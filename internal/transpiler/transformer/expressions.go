@@ -702,6 +702,10 @@ type slot struct {
 	// the branches' own type (see branchingResultType); user-written `any` is
 	// not a placeholder and does not make a slot open.
 	open bool
+	// enclosingTypeParams: every type parameter an open typ names is the
+	// enclosing declaration's, none a placeholder or the callee's own, so a
+	// call passed by name can be lowered against its result (byNameCallValue).
+	enclosingTypeParams bool
 	// hoist: the value is a local declaration's initializer, or an arm of
 	// one lowered as statements, and is stored in this variable: a match or
 	// if-expression whose arms hold a `return`, `break` or `continue` is

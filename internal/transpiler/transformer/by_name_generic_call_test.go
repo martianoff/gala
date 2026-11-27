@@ -66,3 +66,60 @@ func mk() func() int = three
 		})
 	}
 }
+
+// TestByNameGenericCallInGenericCode pins a call passed by name in generic
+// code (#1477): a result naming the enclosing type parameter is the slot's,
+// so `zero()` is `zero[T]()` and not a nil `zero[func() T]()` passed as the
+// thunk. A receiver whose type arguments respell the receiver type's own
+// parameters keeps the old lowering. examples/by_name_generic_call_in_generic_code.gala
+// runs it.
+func TestByNameGenericCallInGenericCode(t *testing.T) {
+	const decls = `package main
+
+struct Cell[T any](V T)
+
+func (c Cell[T]) Or[U any](a U, b func() U) U = b()
+
+func (c Cell[T]) Dflt[U any](u U, d func() T) T = d()
+
+func zero[V any]() V {
+    var z V
+    z
+}
+
+func none[V any]() Option[V] = None()
+
+`
+	tests := []struct {
+		name        string
+		decl        string
+		main        string
+		contains    string
+		notContains string
+	}{
+		{
+			name:        "enclosing type parameter",
+			decl:        "func (c Cell[T]) OrZero() T = c.Or(c.V, zero())",
+			main:        "Println(Cell(7).OrZero())",
+			contains:    "return zero[T]()",
+			notContains: "zero[func() T]()",
+		},
+		{
+			name:        "respelled receiver type arguments keep the slot",
+			decl:        "func f[T any](c Cell[Option[T]]) Option[T] = c.Dflt(1, none())",
+			main:        "Println(f(Cell(Some(3))))",
+			contains:    "return none[T]()",
+			notContains: "none[Option[T]]()",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out, err := newThunkSugarTranspiler().Transpile(decls+tt.decl+"\n\nfunc main() {\n    "+tt.main+"\n}", "")
+			require.NoError(t, err)
+			if tt.contains != "" {
+				assert.Contains(t, out, tt.contains)
+			}
+			assert.NotContains(t, out, tt.notContains)
+		})
+	}
+}
