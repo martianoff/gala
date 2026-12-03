@@ -186,6 +186,22 @@ func prefetchGoPackages(paths []string) {
 	}
 }
 
+// goExportServes reports whether the shared importer reads path from export
+// data the Go toolchain listed (see prefetchGoPackages); false when it lists
+// none, or is not the export-data importer.
+func goExportServes(path string) bool {
+	if getGoImporter() == nil {
+		return false
+	}
+	p, ok := goImporterInst.(*exportDataImporter)
+	if !ok {
+		return false
+	}
+	goImporterMu.Lock()
+	defer goImporterMu.Unlock()
+	return p.hasExportData(path)
+}
+
 // GoImporterAvailable returns whether the Go type importer is available.
 func GoImporterAvailable() bool {
 	getGoImporter() // ensure initialized

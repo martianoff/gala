@@ -615,7 +615,8 @@ func (a *galaAnalyzer) analyzeGoImport(path string) (*transpiler.GoTypeInfo, []s
 // files, which the Go build reads through the replace the build writes for it.
 // Without the entry, the type check cannot read the package and the
 // declaration is left untyped (#1496). A package the table already resolves
-// keeps its entry, and a.goSrcDirs is returned unchanged when nothing is added.
+// keeps its entry, one the Go toolchain lists is read from its export data as
+// before, and a.goSrcDirs is returned unchanged when nothing is added.
 func (a *galaAnalyzer) goSrcDirsFor(dirPath string) map[string]string {
 	if a.resolver == nil {
 		return a.goSrcDirs
@@ -624,7 +625,7 @@ func (a *galaAnalyzer) goSrcDirsFor(dirPath string) map[string]string {
 	if err != nil {
 		return a.goSrcDirs
 	}
-	dirs, added := a.goSrcDirs, false
+	var galaImports []string
 	fset := token.NewFileSet()
 	for _, entry := range entries {
 		name := entry.Name()
@@ -637,23 +638,26 @@ func (a *galaAnalyzer) goSrcDirsFor(dirPath string) map[string]string {
 		}
 		for _, imp := range f.Imports {
 			path := strings.Trim(imp.Path.Value, `"`)
-			if _, known := ResolveGoSrcDir(dirs, path); known || !a.isGalaImport(path) {
-				continue
+			if _, known := ResolveGoSrcDir(a.goSrcDirs, path); !known && a.isGalaImport(path) && !slices.Contains(galaImports, path) {
+				galaImports = append(galaImports, path)
 			}
-			relPath := path
-			if strings.HasPrefix(path, inRepoGalaImportPrefix) {
-				relPath = strings.TrimPrefix(path, inRepoGalaImportPrefix)
-			}
-			dir, err := a.resolver.ResolvePackagePath(relPath)
-			if err != nil || dir == "" {
-				continue
-			}
-			if !added {
-				dirs, added = maps.Clone(a.goSrcDirs), true
-				if dirs == nil {
-					dirs = make(map[string]string)
-				}
-			}
+		}
+	}
+	// What the Go toolchain finds (a package of the module being built, say)
+	// is listed in one batch and read from export data, as the type check
+	// would read it; only the rest is read from its directory.
+	prefetchGoPackages(galaImports)
+	galaImports = slices.DeleteFunc(galaImports, goExportServes)
+	if len(galaImports) == 0 {
+		return a.goSrcDirs
+	}
+	dirs := maps.Clone(a.goSrcDirs)
+	if dirs == nil {
+		dirs = make(map[string]string)
+	}
+	for _, path := range galaImports {
+		relPath := strings.TrimPrefix(path, inRepoGalaImportPrefix)
+		if dir, err := a.resolver.ResolvePackagePath(relPath); err == nil && dir != "" {
 			dirs[path] = dir
 		}
 	}
