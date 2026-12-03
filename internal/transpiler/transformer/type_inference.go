@@ -1919,8 +1919,11 @@ func (t *galaASTTransformer) substituteGoTypeParamsIn(types []transpiler.Type, s
 // type info does not describe typ.
 //
 // A record still of kind "alias" is one whose target Go type info does not
-// describe; target is then that target as the alias names it (`error`, a type
-// of a package this file has no Go type information for), nil when unknown.
+// describe, or an instance of a generic type other than an interface (its
+// record's types name the type's own parameters, which only the target
+// binds); target is then that target as the alias names it (`error`, a type
+// of a package this file has no Go type information for, `Box[int]`), nil
+// when unknown.
 func (t *galaASTTransformer) goTypeDataThroughAliases(typ transpiler.Type) (td *transpiler.GoTypeData, target transpiler.Type) {
 	if t.goTypeInfo == nil {
 		return nil, nil
@@ -1940,7 +1943,19 @@ func (t *galaASTTransformer) goTypeDataThroughAliases(typ transpiler.Type) (td *
 		if target == nil {
 			break
 		}
+		// A target that is an instance of a generic Go interface
+		// (`IntIterAlias = Iter[int]`) is filed under the interface's name:
+		// what it is, an interface with those methods, does not depend on
+		// its type arguments. An instance of another generic type stops
+		// here, its record's field and underlying types naming the type's
+		// own parameters, which only the target binds.
 		next := t.goTypeLookupName(target)
+		if gen, isGeneric := target.(transpiler.GenericType); isGeneric {
+			base := t.goTypeLookupName(gen.Base)
+			if btd := t.goTypeInfo.GetTypeData(base); btd != nil && btd.Kind == "interface" {
+				next = base
+			}
+		}
 		nextTD := t.goTypeInfo.GetTypeData(next)
 		if nextTD == nil {
 			break

@@ -290,7 +290,11 @@ import (
 // v62: a package records its exported `embed val` names (EmbedValNames),
 // which a dot import brings in as it does the package's other vals. A v60
 // payload has no record of them.
-const CacheVersion = "v62"
+//
+// v63: a package's alias of a named type (`os.FileMode`, `IntBox = Box[int]`)
+// spells exactly as its target when GALA code can import every package the
+// target names. A v62 payload holds the lossy spelling.
+const CacheVersion = "v63"
 
 // CompilerVersion is set by the CLI to include the compiler version and git commit
 // in the cache directory path. When the transpiler binary is upgraded, the cache path
