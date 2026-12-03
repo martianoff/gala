@@ -809,6 +809,9 @@ func readDotImportExports(path, pkgName string, richAST *transpiler.RichAST) map
 	for name := range richAST.ImportedVals[path] {
 		exports[name] = true
 	}
+	for _, name := range richAST.ImportedEmbedVals[path] {
+		exports[name] = true
+	}
 	// A prelude package's names the compiler knows without metadata for
 	// them, such as std's `Sendable` and `Ptr`.
 	for _, info := range registry.Global.PreludePackages() {
@@ -965,8 +968,12 @@ func (m *ImportManager) ValidateDotImports(richAST *transpiler.RichAST, line, co
 			}
 			continue
 		}
-		// A GALA package's package-level vals, filed by its path.
+		// A GALA package's package-level vals and `embed val`s, filed by its
+		// path.
 		for name := range richAST.ImportedVals[entry.Path] {
+			note(name, entry.Path)
+		}
+		for _, name := range richAST.ImportedEmbedVals[entry.Path] {
 			note(name, entry.Path)
 		}
 		key := entry.PkgName

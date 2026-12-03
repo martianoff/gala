@@ -547,3 +547,70 @@ func TestDotImportGalaValClash(t *testing.T) {
 		})
 	}
 }
+
+// A dot-imported GALA package's exported `embed val`s are among the names its
+// dot import brings in: `embed val Reader` beside Go's strings.Reader
+// reached go build as "Reader redeclared in this block" (#1499).
+func TestDotImportGalaEmbedValClash(t *testing.T) {
+	if !analyzer.GoImporterAvailable() {
+		t.Skip("Go SDK not available: a Go package's exports come from it")
+	}
+	root := t.TempDir()
+	write := func(rel, content string) {
+		full := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(content), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("gala.mod", "module example.com/embedclash\n\ngala dev\n")
+	write("lib/r.txt", "hello")
+	write("lib/lib.gala", "package lib\n\nembed val Reader = \"r.txt\"\n\nfunc Seven() int = 7\n")
+
+	tests := []struct {
+		name    string
+		imports string
+		use     string   // a use of the Go dot import, which an unused one would fail
+		clashes []string // what the error names; nil when there is no clash
+	}{
+		{
+			name:    "an embed val named like a Go export",
+			imports: "import . \"example.com/embedclash/lib\"\nimport . \"strings\"",
+			use:     `ToUpper("a")`,
+			clashes: []string{`"Reader"`, "lib, strings"},
+		},
+		{
+			name:    "embed vals no dot-imported Go package exports",
+			imports: "import . \"example.com/embedclash/lib\"\nimport . \"sort\"",
+			use:     "IntsAreSorted(nil)",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			src := "package main\n\n" + tc.imports + "\n\nfunc main() {\n    Println(Seven(), " + tc.use + ")\n}\n"
+			_, err := transpileCrossPkg(t, root, src)
+			if tc.clashes == nil {
+				assert.NoError(t, err)
+				return
+			}
+			if assert.Error(t, err) {
+				assert.Contains(t, err.Error(), "GALA-E0032")
+				for _, want := range tc.clashes {
+					assert.Contains(t, err.Error(), want)
+				}
+			}
+		})
+	}
+
+	// A declaration named like one is GALA-E0066, as Go rejects it too.
+	t.Run("a declaration named like an embed val", func(t *testing.T) {
+		src := "package main\n\nimport . \"example.com/embedclash/lib\"\n\nfunc Reader() int = 1\n\nfunc main() {\n    Println(Seven(), Reader())\n}\n"
+		_, err := transpileCrossPkg(t, root, src)
+		if assert.Error(t, err) {
+			assert.Contains(t, err.Error(), "GALA-E0066")
+			assert.Contains(t, err.Error(), "function Reader is also exported by lib")
+		}
+	})
+}

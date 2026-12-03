@@ -1152,6 +1152,11 @@ func (a *galaAnalyzer) analyzeFile(docs galaparser.Docs, handle *galaparser.Nati
 		siblingImports[i] = scanFileImportsNative(sib.nf.root.GalaNodeRef)
 		a.loadGalaImports(siblingImports[i], richAST, mergeVisited)
 	}
+	for _, name := range slices.Sorted(maps.Keys(richAST.PackageEmbedVals)) {
+		if token.IsExported(name) {
+			richAST.EmbedValNames = append(richAST.EmbedValNames, name)
+		}
+	}
 	if len(richAST.PackageKeys) > 0 {
 		// A sibling's import may have keyed a package merged above (see
 		// keySharedNames): read this file's import table against it again.
@@ -2832,6 +2837,10 @@ func (a *galaAnalyzer) analyzePackage(relPath, importPath string) (_ *transpiler
 				}
 				pkgAST.Merge(res)
 				mergeOwnPackageVals(pkgAST, res, sameAsFilePath)
+				// Merge does not carry a package's own embed val names.
+				embedVals := slices.Concat(pkgAST.EmbedValNames, res.EmbedValNames)
+				slices.Sort(embedVals)
+				pkgAST.EmbedValNames = slices.Compact(embedVals)
 				scopes.addFile(canonFile, a.qualifiersFor(scanFileImportsNative(entry.nf.root.GalaNodeRef), res), res)
 			}
 		}
@@ -3066,6 +3075,7 @@ func (a *galaAnalyzer) mergeClosure(target *transpiler.RichAST, path string, vis
 	}
 	target.Merge(src)
 	target.AddImportedVals(path, src.PackageVals)
+	target.AddImportedEmbedVals(path, src.EmbedValNames)
 	for _, imp := range a.analyzedPkgImports[path] {
 		if imp == "" || imp == path {
 			continue

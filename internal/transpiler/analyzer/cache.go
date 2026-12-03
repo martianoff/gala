@@ -286,7 +286,11 @@ import (
 // type with the array's length, an alias of an unnamed type spells exactly,
 // and a defined type over an array keeps its length when its element is
 // spelled lossily. A v59 payload holds the slice spelling.
-const CacheVersion = "v60"
+//
+// v62: a package records its exported `embed val` names (EmbedValNames),
+// which a dot import brings in as it does the package's other vals. A v60
+// payload has no record of them.
+const CacheVersion = "v62"
 
 // CompilerVersion is set by the CLI to include the compiler version and git commit
 // in the cache directory path. When the transpiler binary is upgraded, the cache path
@@ -351,6 +355,7 @@ type CachedRichAST struct {
 	TypeAliases      map[string]transpiler.Type
 	ImportPathMap    map[string]string
 	PackageVals      map[string]*transpiler.PackageValMetadata // this package's own exported package-level val/var bindings
+	EmbedValNames    []string                                  // this package's own exported `embed val` names
 	DepsHash         string                                    // hash of transitive dependency content (for invalidation)
 	DirectImports    []string                                  // GALA import paths this package directly imports (for re-merge on load)
 }
@@ -460,6 +465,7 @@ func toCachedRichAST(r *transpiler.RichAST, depsHash string, directImports []str
 		TypeAliases:      r.TypeAliases, // small; alias entries originate from this package's source
 		ImportPathMap:    r.ImportPathMap,
 		PackageVals:      r.PackageVals, // own by construction: Merge never widens it across packages
+		EmbedValNames:    r.EmbedValNames,
 		DepsHash:         depsHash,
 		DirectImports:    directImports,
 	}
@@ -629,6 +635,7 @@ func projectOwnRichAST(r *transpiler.RichAST) *transpiler.RichAST {
 		TypeAliases:      r.TypeAliases,
 		ImportPathMap:    r.ImportPathMap,
 		PackageVals:      r.PackageVals,
+		EmbedValNames:    r.EmbedValNames,
 		DependencyErrors: r.DependencyErrors,
 	}
 }
@@ -676,6 +683,7 @@ func fromCachedRichAST(c *CachedRichAST) *transpiler.RichAST {
 		TypeAliases:      c.TypeAliases,
 		ImportPathMap:    c.ImportPathMap,
 		PackageVals:      c.PackageVals,
+		EmbedValNames:    c.EmbedValNames,
 	}
 }
 
