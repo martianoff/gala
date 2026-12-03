@@ -128,8 +128,8 @@ def swCtx : Ctx := ⟨(∅ : HashMap String PkgCtx).insert "main" swPkg, "main"�
 def swFs : List (String × Sig × List Stmt) :=
   [("sw", lowerSigOf [("a", .int), ("b", .int), ("n", .int)] .int, swGo)]
 
-theorem sw_buildCtx : buildCtx (progOf swFs) = swCtx := by
-  simp [buildCtx, progOf, swFs, swCtx, swPkg, buildPkg, funDecl, Std.HashMap.fold_eq_foldl_toList]
+theorem sw_buildCtx : buildCtx (progOf [] swFs) = swCtx := by
+  simp [buildCtx, progOf, mainPkg, mainDecls, swFs, swCtx, swPkg, buildPkg, funDecl, Std.HashMap.fold_eq_foldl_toList]
 
 theorem sw_progSigs : progSigs swDs = swSg := by
   unfold progSigs swSg Sigs.ofFn; congr 1; funext f; by_cases h : f = "sw"
@@ -146,24 +146,24 @@ theorem sw_lowerOne : lowerOne 11 swSg "sw" swF = some ("sw", lowerSigOf [("a", 
   simp [lowerOne, show swSg.st = noSt from rfl, h1, sw_lowerFun, h3]
 
 theorem sw_lowerFuns : lowerFuns 11 swDs = some swFs := by
-  have h1 : (sigOf noSt swF).isSome = true := rfl
+  have h1 : (sigOf (structTable swDs) swF).isSome = true := rfl
   have hf : swDs.funcs = [("sw", swF)] := rfl
   unfold lowerFuns
   rw [sw_progSigs, hf]
   simp [h1, sw_lowerOne, swFs]
 
 open Hoist in
-theorem sw_lowerProg : lowerProg 11 swDs = some (progOf swFs) := by
+theorem sw_lowerProg : lowerProg 11 swDs = some (progOf [] swFs) := by
   have hn : namesOK swDs = true := by decide
-  have hfit : fitsAll swFs = true := by
+  have hfit : fitsAll [] swFs = true := by
     simp [fitsAll, swFs, fitsSs, fitsS, fitsOS, fitsE, fitsEs, fieldListNames, swGo, afterS,
       gcScope, funcScope, changeableName,
       Scope.isLocal, Scope.isLType, Scope.ltype?, Scope.obj?, Scope.env, nameOwner,
       Scope.enter, Scope.withIfaces, Scope.bind, sigNames, lowerSigOf, kindName, chSs, chS, chE,
-      chEs, chOS, chOE, isVarObj, buildCtx, buildPkg, progOf, funDecl, Id.run, List.forIn_cons,
+      chEs, chOS, chOE, isVarObj, buildCtx, buildPkg, progOf, mainPkg, mainDecls, funDecl, Id.run, List.forIn_cons,
       List.forIn_nil, List.foldl_cons, List.foldl_nil, id_pure, idb,
       Std.HashMap.getElem?_insert, declaredBy, sw_tmps.1, sw_tmps.2.1, sw_tmps.2.2]
-  simp [lowerProg, hn, sw_lowerFuns, hfit]
+  simp [lowerProg, hn, sw_lowerFuns, hfit, show progStructs swDs = [] from rfl]
 
 /-- `sw`'s `FunRel`, from the context of the lowered program (`lowerProg_funRel`), which is
     the context above (`sw_buildCtx`). -/

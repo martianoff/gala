@@ -115,8 +115,8 @@ def spinCtx : Ctx := ⟨(∅ : HashMap String PkgCtx).insert "main" spinPkg, "ma
 
 def spinFs : List (String × Sig × List Stmt) := [("spin", lowerSigOf [("n", .int)] .int, spinGo)]
 
-theorem spin_buildCtx : buildCtx (progOf spinFs) = spinCtx := by
-  simp [buildCtx, progOf, spinFs, spinCtx, spinPkg, buildPkg, funDecl, Std.HashMap.fold_eq_foldl_toList]
+theorem spin_buildCtx : buildCtx (progOf [] spinFs) = spinCtx := by
+  simp [buildCtx, progOf, mainPkg, mainDecls, spinFs, spinCtx, spinPkg, buildPkg, funDecl, Std.HashMap.fold_eq_foldl_toList]
 
 theorem spin_progSigs : progSigs spinDs = spinSg := by
   unfold progSigs spinSg Sigs.ofFn; congr 1; funext f; by_cases h : f = "spin"
@@ -133,24 +133,24 @@ theorem spin_lowerOne : lowerOne 11 spinSg "spin" spinF = some ("spin", lowerSig
   simp [lowerOne, show spinSg.st = noSt from rfl, h1, spin_lowerFun, h3]
 
 theorem spin_lowerFuns : lowerFuns 11 spinDs = some spinFs := by
-  have h1 : (sigOf noSt spinF).isSome = true := rfl
+  have h1 : (sigOf (structTable spinDs) spinF).isSome = true := rfl
   have hf : spinDs.funcs = [("spin", spinF)] := rfl
   unfold lowerFuns
   rw [spin_progSigs, hf]
   simp [h1, spin_lowerOne, spinFs]
 
 open Hoist in
-theorem spin_lowerProg : lowerProg 11 spinDs = some (progOf spinFs) := by
+theorem spin_lowerProg : lowerProg 11 spinDs = some (progOf [] spinFs) := by
   have hn : namesOK spinDs = true := by decide
-  have hfit : fitsAll spinFs = true := by
+  have hfit : fitsAll [] spinFs = true := by
     simp [fitsAll, spinFs, fitsSs, fitsS, fitsOS, fitsE, fitsEs, fieldListNames, spinGo, afterS,
       gcScope, funcScope, changeableName,
       Scope.isLocal, Scope.isLType, Scope.ltype?, Scope.obj?, Scope.env, nameOwner,
       Scope.enter, Scope.withIfaces, Scope.bind, sigNames, lowerSigOf, kindName, chSs, chS, chE,
-      chEs, chOS, chOE, isVarObj, buildCtx, buildPkg, progOf, funDecl, Id.run, List.forIn_cons,
+      chEs, chOS, chOE, isVarObj, buildCtx, buildPkg, progOf, mainPkg, mainDecls, funDecl, Id.run, List.forIn_cons,
       List.forIn_nil, List.foldl_cons, List.foldl_nil, id_pure, idb,
       Std.HashMap.getElem?_insert, declaredBy, sw_tmps.1]
-  simp [lowerProg, hn, spin_lowerFuns, hfit]
+  simp [lowerProg, hn, spin_lowerFuns, hfit, show progStructs spinDs = [] from rfl]
 
 theorem spin_funRel : FunRel 11 spinSg spinDs spinCtx "main" := by
   have h := lowerProg_funRel spin_lowerProg

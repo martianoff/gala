@@ -60,7 +60,7 @@ def selT : Expr → Bool
 mutual
 /-- `CC`'s shapes and step 4a's: a field read `x.F` (`x` a `selT` target), a call of a
     package's function `q.f(args)` (`std.NewImmutable(a)`), a call of a method of a field
-    read `x.F.m(args)` (`x.F.Get()`), a struct literal `S{F: e, ...}` and its keyed
+    read `x.F.m(args)` (`x.F.Get()`), a composite literal `T{F: e, ...}` and its keyed
     elements. -/
 def CS : Expr → Prop
   | .ident _ | .intLit _ | .strLit _ => True
@@ -72,7 +72,7 @@ def CS : Expr → Prop
   | .call (.selector (.ident _) _) args false => CSs args
   | .call (.selector (.selector x _) _) args false => (CS x ∧ selT x = true) ∧ CSs args
   | .selector x _ => CS x ∧ selT x = true
-  | .composite (some (.ident _)) elts => CSs elts
+  | .composite _ elts => CSs elts
   | .keyValue (.ident _) v => CS v
   | _ => False
 def CSs : List Expr → Prop
@@ -224,9 +224,9 @@ theorem hE_cs (s : Scope) (top : Bool) : ∀ (e : Expr), CS e → LitsQuiet s e 
     simp only [hE]
     show (do let x' ← hE s false false x; pure (Expr.selector x' f)).run h = _
     simp only [StateT.run_bind, hE_cs s false x hc hq h]; rfl
-  | .composite (some (.ident S)) elts, hc, hq, h => by
+  | .composite t elts, hc, hq, h => by
     simp only [hE]
-    show (do let es ← hEs s false elts; pure (Expr.composite (some (.ident S)) es)).run h = _
+    show (do let es ← hEs s false elts; pure (Expr.composite t es)).run h = _
     simp only [StateT.run_bind, hEs_cs s elts hc hq h]; rfl
   | .keyValue (.ident k) v, hc, hq, h => by
     simp only [hE]
@@ -682,7 +682,7 @@ theorem canonS_eq (s : Scope) (top : Bool) : ∀ (e : Expr), CS e → FitsE s e 
       show noSlots (scanE s false (.composite t es) ++ [.read true (some .nil)]) = canon false (.composite t es) ++ _
       rw [noSlots_append, ih hf]; simp [noSlots]
     all_goals simp [selT] at hsel
-  | .composite (some (.ident S)) elts, hc, hf => by
+  | .composite t elts, hc, hf => by
     simp only [scanE, canon]
     exact scanElemsS_eq s _ 0 elts hc hf
   | .keyValue (.ident k) v, hc, hf => by
@@ -734,7 +734,7 @@ def ccB : Expr → Bool
   | .call (.selector (.ident _) _) args false => ccBs args
   | .call (.selector (.selector x _) _) args false => (ccB x && selT x) && ccBs args
   | .selector x _ => ccB x && selT x
-  | .composite (some (.ident _)) elts => ccBs elts
+  | .composite _ elts => ccBs elts
   | .keyValue (.ident _) v => ccB v
   | _ => false
 def ccBs : List Expr → Bool
@@ -791,10 +791,7 @@ theorem ccB_sound : ∀ (e : Expr), ccB e = true → CS e
     simp only [ccB, Bool.and_eq_true] at h
     exact ⟨ccB_sound x h.1, h.2⟩
   | .composite t elts, h => by
-    have ha := ccBs_sound elts
-    rcases t with _ | t
-    · simp [ccB] at h
-    · cases t <;> first | exact ha h | simp [ccB] at h
+    exact ccBs_sound elts h
   | .keyValue k v, h => by
     have hv := ccB_sound v
     cases k <;> first | exact hv h | simp [ccB] at h
@@ -882,10 +879,7 @@ theorem litsQuiet_of (s : Scope) : ∀ (e : Expr), ccB e = true → FitsE s e �
     case ident => trivial
     all_goals first | (simp only [FitsE] at hf; exact hx hf) | simp [selT] at hb
   | .composite t elts, hb, hf => by
-    have ha := litsQuietArgs_of s elts
-    rcases t with _ | t
-    · simp [ccB] at hb
-    · cases t <;> first | exact ha hb hf | simp [ccB] at hb
+    exact litsQuietArgs_of s elts hb hf
   | .keyValue k v, hb, hf => by
     have hv := litsQuiet_of s v
     cases k <;> first | exact hv hb hf | simp [ccB] at hb
