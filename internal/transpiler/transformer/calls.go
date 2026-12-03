@@ -808,6 +808,9 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 	}
 	var funcRefs []funcRefArg
 	preTransformed := make(map[int]ast.Expr)
+	// The by-name arguments only their slot's result can type, lowered once
+	// the others bound what they can (see below).
+	deferred := make(map[int]bool)
 	// The type parameters only an untyped constant argument binds, to its
 	// default type: a lambda argument may need another (see
 	// lowerLambdaOverWeakConst).
@@ -933,6 +936,17 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 					!typeNameMatches(byNameType, func(name string) bool { return name == "any" }) &&
 					t.namesOnlyEnclosingTypeParams(byNameType) &&
 					!t.receiverArgsRespelled(recvSubstituted, byNameType, bindings, typeMeta.TypeParams)
+				// A call only the slot's result can type (`zero()`) waits
+				// for the other arguments: against an open slot its type
+				// argument would be the whole `func() U`, a nil function
+				// passed as the thunk. Lowered with the rest, against the
+				// result they bind, or reported (checkSlotTypedByNameCalls).
+				// Not when a later parameter is left to its default, which
+				// may read this one.
+				if open && !enclosing && !slices.ContainsFunc(slots[i+1:], func(a argSrc) bool { return !a.ok() }) && t.slotTypedGenericCall(v.expr) {
+					deferred[i] = true
+					continue
+				}
 				expr, txErr = t.transformArgument(v.expr, slot{typ: byNameType, open: open, enclosingTypeParams: enclosing}, false)
 				if _, lifted := expr.(*ast.FuncLit); txErr == nil && lifted && sendable {
 					if err := t.enforceSendableCapturesInArg(v); err != nil {
@@ -1131,6 +1145,11 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 		return view
 	}
 	argListLine, argListCol := c.anchor().start()
+	type deferredArg struct {
+		i int
+		v argValue
+	}
+	var deferredArgs []deferredArg
 	for i, arg := range slots {
 		if !arg.ok() {
 			expr, derr := t.methodDefaultArg(methodMeta, i, mArgs, receiver, recvType, typeSubst, argListLine, argListCol)
@@ -1166,6 +1185,11 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 		if expr, ok := preTransformed[i]; ok {
 			t.recordCallArg(v, expr)
 			mArgs = append(mArgs, expr)
+			continue
+		}
+		if deferred[i] {
+			deferredArgs = append(deferredArgs, deferredArg{i, v})
+			mArgs = append(mArgs, nil)
 			continue
 		}
 		lowerIn := func(ctx callContext) (ast.Expr, error) {
@@ -1221,6 +1245,49 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 			funcRefs = append(funcRefs, funcRefArg{i, expr, v.expr.at()})
 		}
 		mArgs = append(mArgs, expr)
+	}
+	// A deferred by-name argument is lowered against what the others bind
+	// now, as Go infers from them: `zero()` beside an `any` value is
+	// `zero[any]()`. A lambda's binding was harvested above; the `any` its
+	// untyped parameters take while U is open is no binding. A type
+	// parameter none binds is GALA-E0067 below (checkSlotTypedByNameCalls).
+	if len(deferredArgs) > 0 && typeMeta != nil && thunksFixable {
+		for j, arg := range mArgs {
+			pj := methodParamIndex(methodMeta, j)
+			if arg == nil || pj < 0 || j >= len(slots) {
+				continue
+			}
+			if v, err := t.argContent(slots[j]); err == nil && v.spread {
+				continue
+			}
+			argType := t.probeExprType(arg)
+			if _, isLambda := arg.(*ast.FuncLit); isLambda || transpiler.IsUnusable(argType) {
+				continue
+			}
+			bound := make(map[string]transpiler.Type)
+			t.unifyGoParam(t.substituteConcreteTypes(methodMeta.ParamTypes[pj], typeMeta.TypeParams, recvTypeArgTypes), argType, methodMeta.TypeParams, bound)
+			for tp, typ := range bound {
+				if _, set := typeSubst[tp]; !set && !transpiler.IsUnusable(typ) {
+					typeSubst[tp] = typ
+				}
+			}
+		}
+	}
+	for _, d := range deferredArgs {
+		ctx := t.buildMethodCallContext(methodMeta, anyView(), false)
+		if typeMeta != nil {
+			ctx.recvTypeParams = typeMeta.TypeParams
+		}
+		expectedType := t.expectedArgType(ctx, d.i, false)
+		open := false
+		if pi := methodParamIndex(methodMeta, d.i); pi >= 0 {
+			open = typeMentionsTypeParam(methodMeta.ParamTypes[pi], unboundTypeParams(methodMeta.TypeParams, typeSubst))
+		}
+		expr, aerr := t.lowerArg(d.v, slot{typ: expectedType, open: open}, false)
+		if aerr != nil {
+			return true, nil, aerr
+		}
+		mArgs[d.i] = expr
 	}
 	// A reference to a generic function takes its type arguments from the
 	// parameter it fills, once the method's own are known.
@@ -7602,11 +7669,14 @@ func unboundTypeParams(typeParams []string, bindings typeSubstMap) []string {
 	return out
 }
 
-// isNamedReceiver reports whether receiver is a name in scope (a parameter,
-// a val or a var), a member of one or of an imported package, or the value
-// of an Immutable such as these hold (`b.cell.Get()`, and `origin.Get()` or
-// `lib.Origin.Get()` for a package-level val): not a call whose type some
-// other call left open.
+// isNamedReceiver reports whether receiver's type arguments are those a
+// declaration spells, not ones some call left open: a name in scope (a
+// parameter, a val or a var, a package-level one included), a member of
+// one, the val of an imported package read through its Immutable
+// (`lib.Origin.Get()`), or what a method of one returns (`b.cellOf()`,
+// `b.cell.Get()`). A method lowered as a Go method call is not generic: its
+// result is its declared type on the receiver's type arguments. A generic
+// method, lowered as a function call, is no such receiver.
 func (t *galaASTTransformer) isNamedReceiver(receiver ast.Expr) bool {
 	switch e := ast.Unparen(receiver).(type) {
 	case *ast.Ident:
@@ -7615,22 +7685,15 @@ func (t *galaASTTransformer) isNamedReceiver(receiver ast.Expr) bool {
 		return t.isNamedReceiver(e.X)
 	case *ast.CallExpr:
 		sel, ok := e.Fun.(*ast.SelectorExpr)
-		if !ok || len(e.Args) != 0 || sel.Sel.Name != "Get" {
+		if !ok {
 			return false
 		}
-		// A read of a field (an Immutable's, or a method's whose result
-		// the field's type fixes) or of a package-level val's Immutable,
-		// this package's or an imported one's.
-		switch x := sel.X.(type) {
-		case *ast.SelectorExpr:
-			if q, ok := x.X.(*ast.Ident); ok && t.importManager.IsPackage(q.Name) && t.shadowingScope(q.Name) == nil {
+		if member, isMember := sel.X.(*ast.SelectorExpr); isMember && sel.Sel.Name == "Get" && len(e.Args) == 0 {
+			if q, ok := member.X.(*ast.Ident); ok && t.importManager.IsPackage(q.Name) && t.shadowingScope(q.Name) == nil {
 				return true
 			}
-			return t.isNamedReceiver(x)
-		case *ast.Ident:
-			return t.isBoxedVal(x.Name)
 		}
-		return false
+		return t.isNamedReceiver(sel.X)
 	}
 	return false
 }
@@ -7773,22 +7836,24 @@ func (t *galaASTTransformer) slotTypedByNameResult(param transpiler.Type, arg ar
 }
 
 // slotTypedGenericCall reports whether e, through parentheses, is a call
-// without type arguments of a generic GALA function of no parameters that
-// returns one of its type parameters (`zero()`): only the slot it fills can
-// type it.
+// without type arguments of a generic GALA function or method of no
+// parameters that returns one of its type parameters (`zero()`,
+// `c.zeroM()`): only the slot it fills can type it.
 func (t *galaASTTransformer) slotTypedGenericCall(e exprSrc) bool {
 	for f := t.classifyExpr(e); f.grouped.ok(); f = t.classifyExpr(e) {
 		e = f.grouped
 	}
 	p := e.solePostfix()
-	if !p.ok() || p.hasCases() || p.primaryIdent() == "" || t.shadowingScope(p.primaryIdent()) != nil {
+	if !p.ok() || p.hasCases() || p.primaryIdent() == "" {
 		return false
 	}
-	var buf [3]suffixSrc
+	var buf [4]suffixSrc
 	suffixes := p.appendSuffixes(buf[:0])
 	var fm *transpiler.FunctionMetadata
 	var ok bool
+	shadowed := t.shadowingScope(p.primaryIdent()) != nil
 	switch {
+	case shadowed:
 	case len(suffixes) == 1 && suffixes[0].opener() == "(":
 		fm, ok = t.functionByName(p.primaryIdent())
 	case len(suffixes) == 2 && suffixes[1].opener() == "(":
@@ -7796,5 +7861,52 @@ func (t *galaASTTransformer) slotTypedGenericCall(e exprSrc) bool {
 			fm, ok = t.functionForQualifier(p.primaryIdent(), sel)
 		}
 	}
-	return ok && len(fm.TypeParams) > 0 && len(fm.ParamTypes) == 0 && fm.ReturnType != nil && slices.Contains(fm.TypeParams, fm.ReturnType.String())
+	if ok {
+		return len(fm.TypeParams) > 0 && len(fm.ParamTypes) == 0 && fm.ReturnType != nil && slices.Contains(fm.TypeParams, fm.ReturnType.String())
+	}
+	return t.slotTypedGenericMethodCall(p, suffixes)
+}
+
+// slotTypedGenericMethodCall is slotTypedGenericCall for a method call: p,
+// with suffixes, ends in `.m()` where m is a generic method of no
+// parameters, written without type arguments, returning one of its own type
+// parameters (`Cell(2).zeroM()`). The receiver is lowered as a trial to
+// find its type.
+func (t *galaASTTransformer) slotTypedGenericMethodCall(p postfixSrc, suffixes []suffixSrc) bool {
+	n := len(suffixes)
+	if n < 2 || suffixes[n-1].opener() != "(" || len(suffixes[n-1].args().list) != 0 {
+		return false
+	}
+	method, _, isMember := suffixes[n-2].member()
+	if !isMember {
+		return false
+	}
+	restore := t.captureScopedState()
+	undo := t.snapshotTrialLowering()
+	temps := t.tempVarCount
+	defer func() {
+		undo()
+		restore()
+		t.tempVarCount = temps
+	}()
+	var recv ast.Expr
+	var err error
+	if n == 2 {
+		recv, err = t.lowerPrimaryOf(p)
+	} else {
+		recv, err = t.lowerSuffixes(p, suffixes[:n-2])
+	}
+	if err != nil {
+		return false
+	}
+	recvType := t.getExprTypeName(recv)
+	if transpiler.IsUnusableOrAny(recvType) {
+		return false
+	}
+	typeMeta, _ := t.getTypeMetaResolved(strings.TrimPrefix(recvType.BaseName(), "*"))
+	if typeMeta == nil {
+		return false
+	}
+	mm, ok := typeMeta.Methods[method]
+	return ok && len(mm.TypeParams) > 0 && len(mm.ParamTypes) == 0 && mm.ReturnType != nil && slices.Contains(mm.TypeParams, mm.ReturnType.String())
 }

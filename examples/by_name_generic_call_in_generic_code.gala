@@ -16,6 +16,10 @@ func (c Cell[T]) Lazy[U any](f func() U) U = f()
 
 struct Box[T any](cell Cell[T])
 
+func (b Box[T]) cellOf() Cell[T] = b.cell
+
+func (c Cell[T]) Fold[U any](z func() U, f func(U, int) U) U = f(z(), 1)
+
 func zero[V any]() V {
     var z V
     z
@@ -46,6 +50,15 @@ val origin = Cell(0)
 // A package-level val as the receiver.
 func g[T any](x T) T = origin.Or(x, zero())
 
+// A method's result as the receiver.
+func (b Box[T]) Y(x T) T = b.cellOf().Or(x, zero())
+
+// An enclosing type parameter spelled like the method's own.
+func keep[U any](c Cell[U]) U = c.Or(c.V, zero())
+
+// U from a lambda.
+func folded() int = Cell(1).Fold(zero(), (a int, x int) => a + x)
+
 func main() {
     Println(Cell(7).OrZero())
     Println(Cell("x").OrZero() == "")
@@ -55,4 +68,7 @@ func main() {
     Println(Cell("s").LazyZero() == "")
     Println(Box(Cell(7)).Z())
     Println(g(2.5))
+    Println(Box(Cell(7)).Y(1))
+    Println(keep(Cell(4)))
+    Println(folded())
 }
