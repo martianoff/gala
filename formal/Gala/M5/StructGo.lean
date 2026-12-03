@@ -4,7 +4,7 @@
   `std.NewImmutable(x)` and `x.Get()` of an `Immutable[T]`, as `stdExcerpt` declares them,
   run in GoCore for whole programs.
 -/
-import Gala.M5.Expr
+import Gala.M5.Call
 import Gala.M5.StdExcerpt
 
 namespace Gala.M5
@@ -173,5 +173,27 @@ theorem composite_imm {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (env : 
   simp only [Functor.map, Except.map]
   simp only [he]
   simp only [hcv]
+  rfl
+
+/-- **`NewImmutable`'s body**, `T` bound to `t` and `v` holding a typed `w` of type `t`:
+    it returns `Immutable[t]{value: w}`. -/
+theorem newImm_body {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (env : Env) (t : Ty) (g : St)
+    (hpk : env.pkg = stdPath) (hlT : env.lookup "T" = none) (hli : env.lookup "Immutable" = none)
+    (ht : env.tenv = [("T", t)])
+    (z : Val) (hz : (zero cx (n + 4) t).run.run g = (.ok z, g))
+    (cell : Nat) (w : Val) (hl : env.lookup "v" = some cell) (hc : g.cells[cell]? = some w)
+    (hwt : w.ty = t) (hw : w.materializeTyped = w) (hp : ∀ what, w ≠ .poison what) :
+    (execStmts cx (n + 9) env newImmBody).run.run g = (.error (.ret [.struct_ (immTy t) [w]]), g) := by
+  rw [newImmBody, show n + 9 = (n + 8) + 1 from rfl, execStmts_cons,
+    show n + 8 = (n + 5) + 3 from rfl, execStmt_ret]
+  have hv : (evalExpr cx (n + 6) env (.composite (some (immE (.ident "T")))
+      [.keyValue (.ident "value") (.ident "v")])).run.run g = (.ok (.struct_ (immTy t) [w]), g) := by
+    rw [evalExpr.eq_def]
+    have he := evalType_immE h (n + 1) env t g hpk hlT hli ht
+    simp only [immE] at he
+    simp only [immE, grun_bind]
+    rw [he]
+    exact composite_imm h n env t g z hz cell w hl hc hwt hw hp
+  rw [show n + 5 + 1 = n + 6 from rfl, hv]
   rfl
 end Gala.M5
