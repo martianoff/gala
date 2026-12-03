@@ -127,3 +127,53 @@ func main() {
 	require.NotNil(t, retType, "sub.Tag should resolve via longest-prefix module root match")
 	assert.Equal(t, "string", retType.String())
 }
+
+// TestGoSrcDirs_MixedPackageGoVarOfGalaPackage covers a Go var in a mixed
+// GALA+Go package that re-exports a function of another GALA package, the
+// shape of concurrent's `var Spawn = go_interop.Spawn` (#1496). No Go source
+// table names that package: its source is found where the analyzer resolves
+// the GALA import, as the build's go.mod replace finds it. The var is typed,
+// so a lambda passed to it gets its func() slot.
+func TestGoSrcDirs_MixedPackageGoVarOfGalaPackage(t *testing.T) {
+	root := t.TempDir()
+	write := func(rel, src string) {
+		t.Helper()
+		path := filepath.Join(root, filepath.FromSlash(rel))
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0755))
+		require.NoError(t, os.WriteFile(path, []byte(src), 0644))
+	}
+	write("spawnhelp/helper.go", `package spawnhelp
+
+func Run(f func()) { f() }
+`)
+	write("mixedspawn/mixed.gala", `package mixedspawn
+
+func Tag() string { return "tag" }
+`)
+	write("mixedspawn/reexport.go", `package mixedspawn
+
+import "martianoff/gala/spawnhelp"
+
+var Run = spawnhelp.Run
+`)
+
+	p := transpiler.NewAntlrGalaParser()
+	batch := analyzer.NewBatchAnalyzer(p, append([]string{root}, getStdSearchPath()...), t.TempDir())
+
+	parsed := p.ParseFile(`package main
+
+import "martianoff/gala/mixedspawn"
+
+func main() {
+    mixedspawn.Run(() => { Println(mixedspawn.Tag()) })
+}
+`)
+	require.NoError(t, parsed.Err())
+	richAST, err := batch.AnalyzeParsed(parsed, "")
+	require.NoError(t, err)
+	require.NotNil(t, richAST.GoTypeInfo)
+
+	runType := richAST.GoTypeInfo.Variables["mixedspawn.Run"]
+	require.NotNil(t, runType, "mixedspawn.Run should be recorded")
+	assert.Equal(t, "func(func())", runType.String())
+}

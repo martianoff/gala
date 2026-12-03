@@ -186,6 +186,22 @@ func prefetchGoPackages(paths []string) {
 	}
 }
 
+// goExportServes reports whether the shared importer reads path from export
+// data the Go toolchain listed (see prefetchGoPackages); false when it lists
+// none, or is not the export-data importer.
+func goExportServes(path string) bool {
+	if getGoImporter() == nil {
+		return false
+	}
+	p, ok := goImporterInst.(*exportDataImporter)
+	if !ok {
+		return false
+	}
+	goImporterMu.Lock()
+	defer goImporterMu.Unlock()
+	return p.hasExportData(path)
+}
+
 // GoImporterAvailable returns whether the Go type importer is available.
 func GoImporterAvailable() bool {
 	getGoImporter() // ensure initialized
@@ -843,24 +859,15 @@ func analyzeGoFilesMemo(dirPath, importPath, pkgName string, goSrcDirs map[strin
 	return r
 }
 
-// analyzeGoFiles is AnalyzeGoFiles without the memo. A non-empty pkgName
-// keeps only the files of that package (see AnalyzeOwnGoFiles).
-//
-// Whatever the caller, a file no build configuration compiles (`//go:build
-// ignore`, say, on a generator) and a file the GALA transpiler wrote (an old
-// `gala transpile -o main.go`) are left out: neither is hand-written source of
-// the package.
-func analyzeGoFiles(dirPath, importPath, pkgName string, goSrcDirs map[string]string) goFilesResult {
-	info := transpiler.NewGoTypeInfo()
-	result := goFilesResult{info: info}
-
+// packageGoFiles parses, in mode, the .go files of dirPath that analyzeGoFiles
+// type-checks, and returns them with the paths they import, each once.
+func packageGoFiles(fset *token.FileSet, dirPath, pkgName string, mode parser.Mode) ([]*ast.File, []string) {
 	entries, err := os.ReadDir(dirPath)
 	if err != nil {
-		return result
+		return nil, nil
 	}
-
-	fset := token.NewFileSet()
 	var files []*ast.File
+	var imports []string
 	for _, entry := range entries {
 		if entry.IsDir() {
 			continue
@@ -874,7 +881,7 @@ func analyzeGoFiles(dirPath, importPath, pkgName string, goSrcDirs map[string]st
 		if genheader.StaleFile(fullPath) {
 			continue
 		}
-		f, err := parser.ParseFile(fset, fullPath, nil, parser.ParseComments)
+		f, err := parser.ParseFile(fset, fullPath, nil, mode)
 		if err != nil {
 			continue
 		}
@@ -883,22 +890,44 @@ func analyzeGoFiles(dirPath, importPath, pkgName string, goSrcDirs map[string]st
 		}
 		files = append(files, f)
 		for _, imp := range f.Imports {
-			if p := strings.Trim(imp.Path.Value, `"`); !slices.Contains(result.imports, p) {
-				result.imports = append(result.imports, p)
+			if p := strings.Trim(imp.Path.Value, `"`); !slices.Contains(imports, p) {
+				imports = append(imports, p)
 			}
 		}
 	}
+	return files, imports
+}
 
+// listedImports is imports without the ones goSrcDirs reads from source: the
+// ones the shared importer lists (see prefetchGoPackages).
+func listedImports(imports []string, goSrcDirs map[string]string) []string {
+	return slices.DeleteFunc(slices.Clone(imports), func(p string) bool {
+		_, fromSource := ResolveGoSrcDir(goSrcDirs, p)
+		return fromSource
+	})
+}
+
+// analyzeGoFiles is AnalyzeGoFiles without the memo. A non-empty pkgName
+// keeps only the files of that package (see AnalyzeOwnGoFiles).
+//
+// Whatever the caller, a file no build configuration compiles (`//go:build
+// ignore`, say, on a generator) and a file the GALA transpiler wrote (an old
+// `gala transpile -o main.go`) are left out: neither is hand-written source of
+// the package.
+func analyzeGoFiles(dirPath, importPath, pkgName string, goSrcDirs map[string]string) goFilesResult {
+	info := transpiler.NewGoTypeInfo()
+	result := goFilesResult{info: info}
+
+	fset := token.NewFileSet()
+	files, imports := packageGoFiles(fset, dirPath, pkgName, parser.ParseComments)
+	result.imports = imports
 	if len(files) == 0 {
 		return result
 	}
 
 	// Type-check the parsed files, the imports the shared importer serves
 	// resolved in one batch first (a wired module's are read from source).
-	prefetchGoPackages(slices.DeleteFunc(slices.Clone(result.imports), func(p string) bool {
-		_, fromSource := ResolveGoSrcDir(goSrcDirs, p)
-		return fromSource
-	}))
+	prefetchGoPackages(listedImports(imports, goSrcDirs))
 	imp := newModuleSourceImporter(goSrcDirs)
 	conf := types.Config{
 		Importer: imp,
