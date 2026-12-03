@@ -617,37 +617,21 @@ func (a *galaAnalyzer) analyzeGoImport(path string) (*transpiler.GoTypeInfo, []s
 // declaration is left untyped (#1496). A package the table already resolves
 // keeps its entry, one the Go toolchain lists is read from its export data as
 // before, and a.goSrcDirs is returned unchanged when nothing is added.
-func (a *galaAnalyzer) goSrcDirsFor(dirPath string) map[string]string {
+func (a *galaAnalyzer) goSrcDirsFor(dirPath, pkgName string) map[string]string {
 	if a.resolver == nil {
 		return a.goSrcDirs
 	}
-	entries, err := os.ReadDir(dirPath)
-	if err != nil {
-		return a.goSrcDirs
-	}
-	var galaImports []string
-	fset := token.NewFileSet()
-	for _, entry := range entries {
-		name := entry.Name()
-		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
-			continue
-		}
-		f, err := goparser.ParseFile(fset, filepath.Join(dirPath, name), nil, goparser.ImportsOnly)
-		if err != nil {
-			continue
-		}
-		for _, imp := range f.Imports {
-			path := strings.Trim(imp.Path.Value, `"`)
-			if _, known := ResolveGoSrcDir(a.goSrcDirs, path); !known && a.isGalaImport(path) && !slices.Contains(galaImports, path) {
-				galaImports = append(galaImports, path)
-			}
-		}
-	}
-	// What the Go toolchain finds (a package of the module being built, say)
-	// is listed in one batch and read from export data, as the type check
-	// would read it; only the rest is read from its directory.
-	prefetchGoPackages(galaImports)
-	galaImports = slices.DeleteFunc(galaImports, goExportServes)
+	// The files the type check reads (analyzeGoFiles), and the imports it
+	// lists, listed here in the same one batch: what the Go toolchain finds
+	// (a package of the module being built, say) is read from export data
+	// as before, and only the rest of the GALA packages from their
+	// directories.
+	_, imports := packageGoFiles(token.NewFileSet(), dirPath, pkgName, goparser.ImportsOnly|goparser.ParseComments)
+	listed := listedImports(imports, a.goSrcDirs)
+	prefetchGoPackages(listed)
+	galaImports := slices.DeleteFunc(listed, func(path string) bool {
+		return !a.isGalaImport(path) || goExportServes(path)
+	})
 	if len(galaImports) == 0 {
 		return a.goSrcDirs
 	}
@@ -1172,7 +1156,7 @@ func (a *galaAnalyzer) analyzeFile(docs galaparser.Docs, handle *galaparser.Nati
 			ownImportPath = a.resolver.PackageImportPath(filePath)
 		}
 		richAST.OwnImportPath = goFilesImportPath(dirPath, ownImportPath)
-		own := analyzeGoFilesMemo(dirPath, richAST.OwnImportPath, pkgName, a.goSrcDirsFor(dirPath))
+		own := analyzeGoFilesMemo(dirPath, richAST.OwnImportPath, pkgName, a.goSrcDirsFor(dirPath, pkgName))
 		goInfo, ownTypes, goImports := own.info, own.ownTypes, own.imports
 		if !goInfo.IsEmpty() {
 			if richAST.GoTypeInfo == nil {
@@ -2934,7 +2918,7 @@ func (a *galaAnalyzer) analyzePackage(relPath, importPath string) (_ *transpiler
 	// Always extract Go type information from .go files, even in mixed GALA+Go packages.
 	// This ensures Go-defined functions and variables (e.g., concurrent.Spawn) are available
 	// for type inference when GALA code calls them.
-	goInfo := analyzeGoFilesMemo(dirPath, importPath, "", a.goSrcDirsFor(dirPath)).info
+	goInfo := analyzeGoFilesMemo(dirPath, importPath, "", a.goSrcDirsFor(dirPath, "")).info
 	if !goInfo.IsEmpty() {
 		if pkgAST.GoTypeInfo == nil {
 			pkgAST.GoTypeInfo = transpiler.NewGoTypeInfo()
