@@ -295,9 +295,10 @@ jobs:
             gomemlimit: 12GiB
           - name: gala-server
             repo: martianoff/gala-server
-            # v2.1.2 on gala-tui 0.16.2, with its unused imports removed
-            # (martianoff/gala-server#24, GALA-E0120).
-            ref: 4d466095d9e21f19d2c2b6d279ab77202cbd2102
+            # v2.1.3: handles the error of the server it spawns in
+            # readme_test.gala (martianoff/gala-server#25), which the CLI
+            # reports as GALA-E0101 since #1496, as Bazel already did.
+            ref: bbabac66f764d6eee2a9f5fba3244a262ae26236
             commands: |
               build
               test
