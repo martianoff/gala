@@ -78,6 +78,41 @@ def usesIf (body : Expr) : Bool :=
 
 def K : Nat := 1000000
 
+/-- Step 4a's shapes in a lowered body: a field read, a method call on one, a literal. -/
+partial def hasStructE : GoCore.Full.Expr → Bool
+  | .selector .. | .composite .. => true
+  | .funcLit _ b => b.any hasStructS
+  | .paren x | .unary _ x | .keyValue _ x => hasStructE x
+  | .binary _ x y => hasStructE x || hasStructE y
+  | .call f as _ => hasStructE f || as.any hasStructE
+  | _ => false
+where hasStructS : GoCore.Full.Stmt → Bool
+  | .decl (.value _ [.mk _ _ es]) => es.any hasStructE
+  | .ret es => es.any hasStructE
+  | .block ss => ss.any hasStructS
+  | .if_ _ c b els => hasStructE c || b.any hasStructS || (els.map hasStructS).getD false
+  | .assign _ l r => l.any hasStructE || r.any hasStructE
+  | .for_ _ _ _ b => b.any hasStructS
+  | _ => false
+
+def hasStructS := hasStructE.hasStructS
+
+def baseName (n : String) : Bool := n == "int" || n == "bool" || n == "string"
+
+/-- A struct the table leaves out only because a field is of a struct type (step 4b). -/
+def nestedStruct (ds : Decls) (n : String) : Bool :=
+  match ds.structs.lookup n with
+  | some fs => (structTable ds n).isNone && fs.all fun f => match f.type with
+    | some (.name m) => baseName m || (ds.structs.lookup m).isSome
+    | _ => false
+  | none => false
+
+/-- A signature of base kinds and structs, one of them a struct with a struct field. -/
+def nestedRefused (ds : Decls) (F : Func) : Bool :=
+  let tys := F.result :: F.params.map (·.type)
+  tys.all (fun | some (.name n) => baseName n || (structTable ds n).isSome || nestedStruct ds n | _ => false) &&
+    tys.any (fun | some (.name n) => nestedStruct ds n | _ => false)
+
 /-- The functions the lowering calls: start from every function with a signature of the
     kinds, drop those whose body does not lower, until nothing changes. -/
 partial def fixSigs (ds : Decls) (sg0 : Sigs) (names : List String) : Sigs :=
@@ -93,21 +128,21 @@ def reason (ds : Decls) (globals : List String) (sg0 sg : Sigs) (fs : List (Stri
     (f : String) (F : Func) : String :=
   if F.result.isNone then "unit-result"
   else match sigOf (structTable ds) F with
-  | none => "signature"
+  | none => if nestedRefused ds F then "nested-struct-field" else "signature"
   | some (xks, ρ) =>
     let names := xks.map (·.1)
     if !decide (ParamsOK names) then "param-names"
     else match lowerFun K sg f F with
     | some lb =>
-      if !body3Ss lb then "order-predicate"
+      if !body3Ss lb then (if lb.any hasStructS then "order-predicate-struct" else "order-predicate")
       else if (GoCore.Full.Hoist.chSs (fun _ _ => false) false lb).any names.contains then "changeable-param"
-      else if !fitsSs (gcScope (progOf fs) "main" 0 none [] (lowerSigOf xks ρ) lb) lb then "not-fit"
+      else if !fitsSs (gcScope (progOf (progStructs ds) fs) "main" 0 none [] (lowerSigOf xks ρ) lb) lb then "not-fit"
       else if loopGate f names.length F.body then "lowered-step3c"
       else if usesIf F.body then "lowered-step3b" else "lowered"
     | none =>
       -- `fixSigs` dropped `f` itself, so the recursive lowering is tried with `f` put back.
       if loopGate f names.length F.body &&
-          (lowerBody K (fun g => if g = f then sg0 f else sg g) F).isSome then "tail-loop-refused" else
+          (lowerBody K { sg with fn := fun g => if g = f then sg0 f else sg g } F).isSome then "tail-loop-refused" else
       let es := subs F.body
       -- A name the body declares (`val`, `var`) is a local, shadowing a package-level one.
       let locals := names ++ es.flatMap (fun | .decl _ ns _ _ _ => ns | _ => [])
@@ -155,15 +190,34 @@ def main (args : List String) : IO UInt32 := do
         let k := if !namesOK ds then "program-refused-names"
           else match lowerFuns K ds with
           | none => "program-refused-lowering"
-          | some lfs => if fitsAll lfs then "program-lowered" else "program-refused-fit"
+          | some lfs => if fitsAll (progStructs ds) lfs then "program-lowered" else "program-refused-fit"
         counts := counts.insert k (counts.getD k 0 + 1)
       for (f, F) in ds.funcs do
         let r := reason ds globals sg0 sg fs f F
         counts := counts.insert r (counts.getD r 0 + 1)
+        -- Step 4a's share: a lowered function with a struct in its signature or body.
+        if r.startsWith "lowered" then
+          let sk := match sigOf (structTable ds) F with
+            | some (xks, ρ) => (ρ :: xks.map (·.2)).any (!·.base)
+            | none => false
+          let sb := match lowerFun K sg f F with
+            | some lb => lb.any hasStructS
+            | none => false
+          if sk || sb then counts := counts.insert "lowered-with-structs" (counts.getD "lowered-with-structs" 0 + 1)
+      -- For step 4b: sealed types with a field of a struct or sealed type.
+      for (_, vs) in ds.sealeds do
+        counts := counts.insert "sealed-types" (counts.getD "sealed-types" 0 + 1)
+        if vs.any (fun v => v.fields.any fun fd => match fd.type with
+            | some (.name m) => (ds.structs.lookup m).isSome || (ds.sealeds.lookup m).isSome
+            | _ => false) then
+          counts := counts.insert "sealed-with-struct-field" (counts.getD "sealed-with-struct-field" 0 + 1)
   -- Every reason, a zero included.
-  for r in ["unit-result", "signature", "param-names", "reads-package-level", "named-args-or-defaults",
+  for r in ["unit-result", "signature", "nested-struct-field", "param-names", "reads-package-level",
+      "named-args-or-defaults",
       "calls-outside", "match-expression", "return-in-iife", "tail-loop-refused", "body-shape",
-      "order-predicate", "not-fit", "changeable-param", "lowered-step3c", "lowered-step3b", "lowered",
-      "program-lowered", "program-refused-names", "program-refused-lowering", "program-refused-fit"] do
+      "order-predicate", "order-predicate-struct", "not-fit", "changeable-param", "lowered-step3c",
+      "lowered-step3b", "lowered", "lowered-with-structs",
+      "program-lowered", "program-refused-names", "program-refused-lowering", "program-refused-fit",
+      "sealed-types", "sealed-with-struct-field"] do
     IO.println s!"{r} {counts.getD r 0}"
   return 0
