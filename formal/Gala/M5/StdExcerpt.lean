@@ -20,20 +20,29 @@ open Gala.GoCore.Full
 /-- `Immutable[T]`, written as a type expression with type argument `t`. -/
 def immE (t : Expr) : Expr := .index (.ident "Immutable") [t]
 
+/-- `[T any]`, the type parameters of `Immutable` and `NewImmutable`. -/
+def immTps : List Field := [.mk ["T"] (.ident "any")]
+
+/-- `Immutable[T any] struct { value T }` -/
+def immSpec : TypeSpec := .mk "Immutable" immTps false (.structType [.mk ["value"] (.ident "T")])
+
 /-- `type Immutable[T any] struct { value T }` -/
-def stdImmutableDecl : Decl :=
-  .type [.mk "Immutable" [.mk ["T"] (.ident "any")] false (.structType [.mk ["value"] (.ident "T")])]
+def stdImmutableDecl : Decl := .type [immSpec]
+
+/-- `Get`'s signature and body. -/
+def getSig : Sig := .mk [] [.mk [] (.ident "T")] false
+def getBody : List Stmt := [.ret [.selector (.ident "i") "value"]]
 
 /-- `func (i Immutable[T]) Get() T { return i.value }` -/
-def stdGetDecl : Decl :=
-  .func "Get" (some (.mk ["i"] (immE (.ident "T")))) [] (.mk [] [.mk [] (.ident "T")] false)
-    (some [.ret [.selector (.ident "i") "value"]])
+def stdGetDecl : Decl := .func "Get" (some (.mk ["i"] (immE (.ident "T")))) [] getSig (some getBody)
+
+/-- `NewImmutable`'s signature and body. -/
+def newImmSig : Sig := .mk [.mk ["v"] (.ident "T")] [.mk [] (immE (.ident "T"))] false
+def newImmBody : List Stmt :=
+  [.ret [.composite (some (immE (.ident "T"))) [.keyValue (.ident "value") (.ident "v")]]]
 
 /-- `func NewImmutable[T any](v T) Immutable[T] { return Immutable[T]{value: v} }` -/
-def stdNewImmutableDecl : Decl :=
-  .func "NewImmutable" none [.mk ["T"] (.ident "any")]
-    (.mk [.mk ["v"] (.ident "T")] [.mk [] (immE (.ident "T"))] false)
-    (some [.ret [.composite (some (immE (.ident "T"))) [.keyValue (.ident "value") (.ident "v")]]])
+def stdNewImmutableDecl : Decl := .func "NewImmutable" none immTps newImmSig (some newImmBody)
 
 /-- The standard library the lowered code reaches. -/
 def stdExcerpt : Package :=
