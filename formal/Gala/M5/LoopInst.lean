@@ -52,7 +52,7 @@ def swF : Spec.Func :=
 
 def swDs : Spec.Decls := { funcs := [("sw", swF)], structs := [], shorthands := [], sealeds := [], unsupported := [] }
 
-def swSg : Sigs := fun f => if f = "sw" then some ([.int, .int, .int], .int) else none
+def swSg : Sigs := Sigs.ofFn fun f => if f = "sw" then some ([.int, .int, .int], .int) else none
 
 /-- The temporaries' names, `_tmp_1`, `_tmp_2`, `_tmp_3`. -/
 theorem sw_tmps : tmpName 0 = "_tmp_1" ∧ tmpName 1 = "_tmp_2" ∧ tmpName 2 = "_tmp_3" := by decide
@@ -88,7 +88,7 @@ theorem tmpParam_loop_lowers :
 /-- A parameter named as a temporary: the function is not lowered. -/
 theorem tmpParam_not_lowered : lowerFun 11 swSg "sw" tmpParamF = none := rfl
 
-def tmpCallSg : Sigs := fun f => if f = "sw" then some ([.int, .int, .int], .int)
+def tmpCallSg : Sigs := Sigs.ofFn fun f => if f = "sw" then some ([.int, .int, .int], .int)
   else if f = "_tmp_1" then some ([.int], .int) else none
 
 def tmpCallBody : Spec.Expr :=
@@ -107,7 +107,7 @@ theorem tmpCall_no_funRel (K : Nat) (ds : Spec.Decls) (cx : Ctx) (P : String) : 
   have := h.noTmp "_tmp_1" rfl
   exact absurd this (by decide)
 
-def okCallSg : Sigs := fun f => if f = "sw" then some ([.int, .int, .int], .int)
+def okCallSg : Sigs := Sigs.ofFn fun f => if f = "sw" then some ([.int, .int, .int], .int)
   else if f = "g" then some ([.int], .int) else none
 
 def okCallBody : Spec.Expr :=
@@ -132,7 +132,7 @@ theorem sw_buildCtx : buildCtx (progOf swFs) = swCtx := by
   simp [buildCtx, progOf, swFs, swCtx, swPkg, buildPkg, funDecl, Std.HashMap.fold_eq_foldl_toList]
 
 theorem sw_progSigs : progSigs swDs = swSg := by
-  funext f; unfold progSigs swSg; by_cases h : f = "sw"
+  unfold progSigs swSg Sigs.ofFn; congr 1; funext f; by_cases h : f = "sw"
   · subst h; rfl
   · have h' : (f == "sw") = false := by simp [h]
     simp [h, h', swDs, List.lookup]

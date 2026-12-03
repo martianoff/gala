@@ -564,8 +564,20 @@ theorem tyKindS_some {t : Spec.Ty} {k : Kind} (h : tyKindS t = some k) : t = .na
 theorem tyKindS_base {t : Spec.Ty} {k : Kind} (h : tyKindS t = some k) : k.base = true := by
   unfold tyKindS at h; split at h <;> cases h <;> rfl
 
-/-- The functions the lowering calls: each one's parameters' kinds and its result's. -/
-abbrev Sigs := String → Option (List Kind × Kind)
+/-- What the lowering knows of the program: the functions it calls, each one's parameters'
+    kinds and its result's (`fn`, which a `Sigs` is used as), and the structs whose values it
+    holds, each one's fields (`st`). -/
+structure Sigs where
+  fn : String → Option (List Kind × Kind)
+  st : String → Option Fields := fun _ => none
+
+instance : CoeFun Sigs (fun _ => String → Option (List Kind × Kind)) := ⟨Sigs.fn⟩
+
+/-- The signatures `fn`, no struct. -/
+def Sigs.ofFn (fn : String → Option (List Kind × Kind)) : Sigs := { fn }
+
+@[simp] theorem Sigs.ofFn_apply (fn : String → Option (List Kind × Kind)) (f : String) :
+    (Sigs.ofFn fn) f = fn f := rfl
 
 /-- A function's parameters and result, when each is of a kind. -/
 def sigOf (F : Spec.Func) : Option (List (String × Kind) × Kind) := do

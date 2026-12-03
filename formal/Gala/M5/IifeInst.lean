@@ -43,7 +43,7 @@ func armNest(b bool, x int) string {
 -/
 
 /-- The functions these bodies call: `g`. -/
-def shapeSg : Sigs := fun f => if f = "g" then some ([.int], .int) else none
+def shapeSg : Sigs := Sigs.ofFn fun f => if f = "g" then some ([.int], .int) else none
 
 def bxParams : List Spec.Param := [⟨"b", some (.name "bool")⟩, ⟨"x", some (.name "int")⟩]
 

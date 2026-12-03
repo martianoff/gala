@@ -22,7 +22,7 @@ def incF : Spec.Func :=
 
 def incDs : Spec.Decls := { funcs := [("inc", incF)], structs := [], shorthands := [], sealeds := [], unsupported := [] }
 
-def incSg : Sigs := fun f => if f = "inc" then some ([.int], .int) else none
+def incSg : Sigs := Sigs.ofFn fun f => if f = "inc" then some ([.int], .int) else none
 
 def incBody : List Stmt := [.ret [.binary "+" (.ident "x") (.intLit 1)]]
 
@@ -40,7 +40,7 @@ theorem inc_buildCtx : buildCtx (progOf incFs) = incCtx := by
   simp [buildCtx, progOf, incFs, incCtx, incPkg, buildPkg, funDecl, Std.HashMap.fold_eq_foldl_toList]
 
 theorem inc_progSigs : progSigs incDs = incSg := by
-  funext f; unfold progSigs incSg; by_cases h : f = "inc"
+  unfold progSigs incSg Sigs.ofFn; congr 1; funext f; by_cases h : f = "inc"
   · subst h; rfl
   · have h' : (f == "inc") = false := by simp [h]
     simp [h, h', incDs, List.lookup]
@@ -165,7 +165,7 @@ def oneF : Spec.Func :=
 
 def oneDs : Spec.Decls := { funcs := [("one", oneF)], structs := [], shorthands := [], sealeds := [], unsupported := [] }
 
-def oneSg : Sigs := fun f => if f = "one" then some ([], .int) else none
+def oneSg : Sigs := Sigs.ofFn fun f => if f = "one" then some ([], .int) else none
 
 def oneBody : List Stmt := [.ret [.intLit 1]]
 
@@ -181,7 +181,7 @@ theorem one_buildCtx : buildCtx (progOf oneFs) = oneCtx := by
   simp [buildCtx, progOf, oneFs, oneCtx, onePkg, buildPkg, funDecl, Std.HashMap.fold_eq_foldl_toList]
 
 theorem one_progSigs : progSigs oneDs = oneSg := by
-  funext f; unfold progSigs oneSg; by_cases h : f = "one"
+  unfold progSigs oneSg Sigs.ofFn; congr 1; funext f; by_cases h : f = "one"
   · subst h; rfl
   · have h' : (f == "one") = false := by simp [h]
     simp [h, h', oneDs, List.lookup]

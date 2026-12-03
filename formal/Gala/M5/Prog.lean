@@ -180,7 +180,7 @@ theorem fitsOS_sound (s : Scope) : ∀ els, fitsOS s els = true → FitsOS s els
 end
 
 /-- The signatures of a program's functions of the lowered kinds. -/
-def progSigs (ds : Spec.Decls) : Sigs := fun f =>
+def progSigs (ds : Spec.Decls) : Sigs := Sigs.ofFn fun f =>
   (ds.funcs.lookup f).bind fun F => (sigOf F).map fun (xks, ρ) => (xks.map (·.2), ρ)
 
 /-- Names a lowered function must not have: the lowering's names for the constants and
@@ -412,7 +412,7 @@ theorem lowerProg_funRel {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerPro
     simp
   · intro f sig hsig
     unfold progSigs at hsig
-    simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff] at hsig
+    simp only [Sigs.ofFn_apply, Option.bind_eq_some_iff, Option.map_eq_some_iff] at hsig
     obtain ⟨F, hF, ⟨xks, ρ⟩, hs, rfl⟩ := hsig
     have hmem : (f, F) ∈ ds.funcs.filter fun x => (sigOf x.2).isSome :=
       List.mem_filter.mpr ⟨lookup_mem hF, by simp [hs]⟩

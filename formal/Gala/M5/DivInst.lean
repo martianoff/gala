@@ -90,7 +90,7 @@ def spinF : Spec.Func :=
 def spinDs : Spec.Decls :=
   { funcs := [("spin", spinF)], structs := [], shorthands := [], sealeds := [], unsupported := [] }
 
-def spinSg : Sigs := fun f => if f = "spin" then some ([.int], .int) else none
+def spinSg : Sigs := Sigs.ofFn fun f => if f = "spin" then some ([.int], .int) else none
 
 theorem spin_kszOf : kszOf spinDs = 7 := rfl
 
@@ -119,7 +119,7 @@ theorem spin_buildCtx : buildCtx (progOf spinFs) = spinCtx := by
   simp [buildCtx, progOf, spinFs, spinCtx, spinPkg, buildPkg, funDecl, Std.HashMap.fold_eq_foldl_toList]
 
 theorem spin_progSigs : progSigs spinDs = spinSg := by
-  funext f; unfold progSigs spinSg; by_cases h : f = "spin"
+  unfold progSigs spinSg Sigs.ofFn; congr 1; funext f; by_cases h : f = "spin"
   · subst h; rfl
   · have h' : (f == "spin") = false := by simp [h]
     simp [h, h', spinDs, List.lookup]

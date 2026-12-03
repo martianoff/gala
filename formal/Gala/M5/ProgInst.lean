@@ -30,7 +30,7 @@ def evenOddDs : Spec.Decls :=
   { funcs := [("isEven", isEvenF), ("isOdd", isOddF)], structs := [], shorthands := [], sealeds := [],
     unsupported := [] }
 
-def evenOddSg : Sigs := fun f =>
+def evenOddSg : Sigs := Sigs.ofFn fun f =>
   if f = "isEven" then some ([.int], .bool) else if f = "isOdd" then some ([.int], .bool) else none
 
 def boolParamG (callee : String) (base : Bool) : List Stmt :=
@@ -45,7 +45,7 @@ def evenOddFs : List (String × Sig × List Stmt) :=
    ("isOdd", lowerSigOf [("n", .int)] .bool, boolParamG "isEven" false)]
 
 theorem evenOdd_progSigs : progSigs evenOddDs = evenOddSg := by
-  funext f; unfold progSigs evenOddSg
+  unfold progSigs evenOddSg Sigs.ofFn; congr 1; funext f
   by_cases h1 : f = "isEven"
   · subst h1; rfl
   by_cases h2 : f = "isOdd"
