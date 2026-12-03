@@ -534,4 +534,154 @@ theorem evalType_immSel {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (env 
   simp only [immSelE]
   simp [hq, himp, h1, h3, immSpec, immTps, hk, immTy]
   rfl
+
+/-! ### A struct `main` declares -/
+
+/-- A field's type expression as the lowering writes it: a `var` field its kind's type
+    name, a `val` field `std.Immutable[T]`. -/
+def fieldTyE (m : Bool) (k : Kind) : Expr :=
+  if m then .ident (kindName k) else immSelE (.ident (kindName k))
+
+/-- A field's Go type. -/
+def fieldTy (m : Bool) (k : Kind) : Ty := if m then kindTy k else immTy (kindTy k)
+
+/-- The field list of `type S struct {..}` for fields `fs`, one name per field. -/
+def Fields.specs : Fields → List Field
+  | .nil => []
+  | .cons x m k r => .mk [x] (fieldTyE m k) :: r.specs
+
+/-- The fields' names and Go types. -/
+def Fields.tys : Fields → List (String × Ty)
+  | .nil => []
+  | .cons x m k r => (x, fieldTy m k) :: r.tys
+
+/-- Every field of a base kind (4a: a struct field of a struct kind is deferred). -/
+def Fields.base : Fields → Bool
+  | .nil => true
+  | .cons _ _ k r => k.base && r.base
+
+/-- The environment of `main`'s file `fi`, where its type declarations are evaluated. -/
+def mainEnv (fi : Nat) : Env := { pkg := "main", file := fi }
+
+/-- **`main` declares struct `S` with fields `fs`**, as the lowering writes it: in file
+    `fi` of package `main` (`pm`), which imports `std`, no generic parameters, every field
+    of a base kind, and `main` declares none of `int`, `bool`, `string`. -/
+structure StructOK (cx : Ctx) (pm : PkgCtx) (fi : Nat) (S : String) (fs : Fields) : Prop where
+  pkg : cx.pkgs.get? "main" = some pm
+  decl : pm.objs.get? S = some (.type fi (.mk S [] false (.structType fs.specs)))
+  imp : importOf cx (mainEnv fi) "std" = some stdPath
+  names : ∀ x ∈ ["int", "bool", "string"], pm.objs.contains x = false
+  local_ : isLocalTypeName S = false
+  base : fs.base = true
+
+/-- A base kind's name is one of `int`, `bool`, `string`. -/
+theorem kindName_mem {k : Kind} (hb : k.base = true) : kindName k ∈ ["int", "bool", "string"] := by
+  cases k <;> simp_all [Kind.base, kindName]
+
+/-- `main` declares no base kind's name, so `nameOwner` finds none. -/
+theorem nameOwner_main {cx : Ctx} {pm : PkgCtx} {fi : Nat} {S : String} {fs : Fields}
+    (h : StructOK cx pm fi S fs) {k : Kind} (hb : k.base = true) :
+    nameOwner cx (mainEnv fi) (kindName k) = none := by
+  have hn := h.names _ (kindName_mem hb)
+  have hp := h.pkg
+  have he : exported (kindName k) = false := by
+    cases k <;> simp [Kind.base] at hb <;> rfl
+  unfold nameOwner
+  simp only [mainEnv, hp, hn, he, Bool.false_eq_true, ite_false, Bool.not_false, ite_true]
+
+/-- A field's type expression in `main`'s file: its Go type. -/
+theorem evalType_fieldTyE {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat} {S : String}
+    {fs : Fields} (h : StructOK cx pm fi S fs) (n : Nat) (m : Bool) (k : Kind) (hb : k.base = true)
+    (g : St) :
+    (evalType cx (n + 4) (mainEnv fi) (fieldTyE m k)).run.run g = (.ok (fieldTy m k), g) := by
+  have ho := nameOwner_main h hb
+  have hl : (mainEnv fi).lookup (kindName k) = none := by simp [mainEnv, Env.lookup]
+  cases m
+  · exact evalType_immSel hs n (mainEnv fi) k hb g (by simp [mainEnv, Env.lookup]) h.imp hl rfl ho
+  · simpa [fieldTyE, fieldTy] using evalType_kind cx (n + 2) (mainEnv fi) k g hb hl rfl ho
+
+/-- The field types of `fs`, evaluated in `main`'s file, in order. -/
+theorem evalType_specs {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat} {S : String}
+    {fs0 : Fields} (h : StructOK cx pm fi S fs0) (n : Nat) :
+    ∀ fs : Fields, fs.base = true → ∀ g : St,
+      ((fieldTypes fs.specs).mapM (evalType cx (n + 4) (mainEnv fi))).run.run g =
+        (.ok (fs.tys.map (·.2)), g)
+  | .nil, _, g => rfl
+  | .cons x m k r, hb, g => by
+    simp only [Fields.base, Bool.and_eq_true] at hb
+    simp only [Fields.specs, Fields.tys, fieldTypes, List.flatMap_cons, List.isEmpty_cons,
+      Bool.false_eq_true, ite_false, List.map_cons, List.map_nil, List.cons_append, List.nil_append,
+      List.mapM_cons] at *
+    rw [grun_bind, evalType_fieldTyE hs h n m k hb.1 g]
+    simp only [grun_bind]
+    have ih := evalType_specs hs h n r hb.2 g
+    simp only [fieldTypes] at ih
+    rw [ih]
+    rfl
+
+theorem specs_names : ∀ fs : Fields, fieldNames fs.specs = fs.tys.map (·.1)
+  | .nil => rfl
+  | .cons x m k r => by
+    simp only [Fields.specs, Fields.tys, fieldNames, List.flatMap_cons, List.map_cons] at *
+    rw [← specs_names r]; rfl
+
+/-- A `for` loop whose body continues at once for every element. -/
+theorem forIn_skip {β : Type} : ∀ (l : List β) (f : β → PUnit → GM (ForInStep PUnit)),
+    (∀ x ∈ l, f x () = pure (.yield ())) → forIn l () f = pure ()
+  | [], _, _ => rfl
+  | x :: l, f, hf => by
+    rw [List.forIn_cons, hf x (by simp)]
+    simp only [pure_bind]
+    exact forIn_skip l f (fun y hy => hf y (by simp [hy]))
+
+/-- No field of `fs.specs` is embedded. -/
+theorem specs_not_embedded : ∀ (fs : Fields) b, b ∈ fs.specs.flatMap (fun
+    | Field.mk ns _ => if ns.isEmpty = true then [true] else ns.map fun _ => false) → b = false
+  | .nil, _, hb => by simp [Fields.specs] at hb
+  | .cons x m k r, b, hb => by
+    simp only [Fields.specs, List.flatMap_cons, List.mem_append] at hb
+    rcases hb with hb | hb
+    · simpa using hb
+    · exact specs_not_embedded r b hb
+
+/-- **`main`'s `struct {..}` of fields `fs`**: the struct type of their names and types. -/
+theorem evalType_structMain {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat} {S : String}
+    {fs : Fields} (h : StructOK cx pm fi S fs) (n : Nat) (g : St) :
+    (evalType cx (n + 5) (mainEnv fi) (.structType fs.specs)).run.run g = (.ok (.struct_ fs.tys), g) := by
+  rw [evalType.eq_2]
+  simp only [grun_bind, evalType_specs hs h n fs h.base g]
+  rw [forIn_skip]
+  · have hz : ∀ l : List (String × Ty), (l.map (·.1)).zip (l.map (·.2)) = l := by
+      intro l; induction l <;> simp_all
+    simp [specs_names, hz]; rfl
+  · intro x hx
+    have := specs_not_embedded fs x.1 (List.of_mem_zip hx).1
+    simp [this]
+
+/-- **The underlying type of `main.S`** is `struct {..}` of `fs`'s names and types. -/
+theorem underlying_main {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat} {S : String}
+    {fs : Fields} (h : StructOK cx pm fi S fs) (n : Nat) (g : St) :
+    (underlying cx (n + 7) (.named "main" S [])).run.run g = (.ok (.struct_ fs.tys), g) := by
+  have h1 := h.pkg; have h2 := h.decl
+  simp only [Std.HashMap.get?_eq_getElem?] at h1 h2
+  have hc : cx.pkgs.contains "main" = true := by
+    simp [Std.HashMap.contains_eq_isSome_getElem?, h1]
+  rw [underlying.eq_2]
+  simp [h.local_, hc, pkgCtx, h1, h2, bindTParams, fieldListNames]
+  have he := evalType_structMain hs h (n + 1) g
+  simp only [mainEnv, show n + 1 + 5 = n + 6 from rfl] at he
+  rw [grun_bind, he]
+  simp only []
+  rw [underlying.eq_def]
+  rfl
+
+/-- **Field `F` of a value of `main.S`**: the value at `F`'s index in `fs`. -/
+theorem field_main {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat} {S : String}
+    {fs : Fields} (h : StructOK cx pm fi S fs) (n : Nat) (ws : List Val) (F : String) (i : Nat)
+    (hi : fs.tys.findIdx? (·.1 == F) = some i) (g : St) :
+    (field? cx (n + 8) (.struct_ (.named "main" S []) ws) F).run.run g =
+      (.ok ((ws[i]?).map fun f => (f, i, (fs.tys[i]?.map (·.2)).getD f.ty)), g) := by
+  rw [field?.eq_2]
+  simp only [grun_bind, underlying_main hs h n g, hi]
+  rfl
 end Gala.M5
