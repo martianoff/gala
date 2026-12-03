@@ -1210,6 +1210,16 @@ const (
 	// used to pass every GALA check with an int key and fail `go build`
 	// with "cannot range over n (variable of type T constrained by ...)".
 	CodeRangeOverTypeParamNoCore ErrorCode = "GALA-E0142"
+
+	// E0143: the generated Go would have to write a Go type of a package
+	// this package cannot import: an internal package of another tree
+	// (`example.com/lib/internal/opts.Options`, reached through an exported
+	// signature of `example.com/lib`). A value of it can pass through Go
+	// calls, where Go infers its type; writing it, as a type argument
+	// (`Some(lib.New())`) or a lambda's parameter, used to pass every GALA
+	// check and fail `go build` with "use of internal package ... not
+	// allowed".
+	CodeInternalPackageType ErrorCode = "GALA-E0143"
 )
 
 // InternalTransformerPanicHint is the hint attached to every GALA-E0017.

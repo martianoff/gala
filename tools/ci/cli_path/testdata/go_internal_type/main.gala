@@ -1,0 +1,11 @@
+package main
+
+import "example.com/gointernal/lib"
+
+// Some(...) would have to write *opts.Options, a type of lib's internal
+// package, which this package cannot import: GALA-E0143, where it used to
+// fail go build with "use of internal package ... not allowed".
+func main() {
+    val o = Some(lib.New(5))
+    Println(o.IsDefined())
+}

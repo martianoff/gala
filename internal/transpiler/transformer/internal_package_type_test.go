@@ -1,0 +1,75 @@
+package transformer_test
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"martianoff/gala/galaerr"
+	"martianoff/gala/internal/transpiler"
+	"martianoff/gala/internal/transpiler/analyzer"
+	"martianoff/gala/internal/transpiler/transformer"
+
+	"github.com/stretchr/testify/require"
+)
+
+// TestInternalPackageType pins GALA-E0143: a Go type of another tree's
+// internal package, reached through an exported signature, can pass through
+// Go calls, but where the generated Go would have to write it (a type
+// argument, a lambda's parameter) GALA reports it instead of emitting Go that
+// `go build` rejects ("use of internal package ... not allowed") (#1497).
+func TestInternalPackageType(t *testing.T) {
+	dir := t.TempDir()
+	write := func(rel, content string) {
+		path := filepath.Join(dir, filepath.FromSlash(rel))
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+	}
+	write("go.mod", "module example.com/internaltype\n\ngo 1.23\n")
+	write("lib/internal/opts/opts.go", "package opts\n\ntype Options struct{ N int }\n")
+	write("lib/lib.go", `package lib
+
+import "example.com/internaltype/lib/internal/opts"
+
+func New(n int) *opts.Options { return &opts.Options{N: n} }
+
+func Each(f func(*opts.Options) int) int { return f(&opts.Options{N: 3}) }
+
+func Size(o *opts.Options) int { return o.N }
+`)
+	originalWd, err := os.Getwd()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.Chdir(originalWd) })
+	require.NoError(t, os.Chdir(dir))
+
+	tests := []struct {
+		name, body string
+		wantErr    bool
+	}{
+		{"a value passed between Go calls", "val o = lib.New(2)\n    Println(lib.Size(o))", false},
+		{"a type argument", "Println(Some(lib.New(5)).IsDefined())", true},
+		{"a lambda's parameter", "Println(lib.Each((x) => lib.Size(x)))", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			src := "package main\n\nimport \"example.com/internaltype/lib\"\n\nfunc main() {\n    " + tt.body + "\n}\n"
+			mainPath := filepath.Join(dir, "main.gala")
+			require.NoError(t, os.WriteFile(mainPath, []byte(src), 0o600))
+			p := transpiler.NewAntlrGalaParser()
+			parsed := p.ParseFile(src)
+			require.NoError(t, parsed.Err())
+			a := analyzer.NewGalaAnalyzer(p, getStdSearchPath())
+			richAST, err := a.AnalyzeParsed(parsed, mainPath)
+			require.NoError(t, err)
+			withNative(richAST, parsed)
+			_, _, err = transformer.NewGalaASTTransformer().Transform(richAST)
+			if !tt.wantErr {
+				require.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			require.Contains(t, err.Error(), string(galaerr.CodeInternalPackageType))
+			require.Contains(t, err.Error(), `"example.com/internaltype/lib/internal/opts"`)
+		})
+	}
+}

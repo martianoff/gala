@@ -2832,21 +2832,11 @@ func importableFrom(t types.Type, home *types.Package) bool {
 // packages (`vendor/...`) never are, their paths not being ones an import
 // names.
 func internalVisible(path string, home *types.Package) bool {
-	if strings.HasPrefix(path, "vendor/") {
-		return false
+	from := ""
+	if home != nil {
+		from = home.Path()
 	}
-	idx := strings.LastIndex("/"+path+"/", "/internal/")
-	if idx < 0 {
-		return true
-	}
-	if home == nil {
-		return false
-	}
-	if idx == 0 {
-		return false // the standard library's own internal packages
-	}
-	parent := path[:idx-1]
-	return home.Path() == parent || strings.HasPrefix(home.Path(), parent+"/")
+	return transpiler.ImportVisible(path, from)
 }
 
 // spellsExactly reports whether convertGoType, exact, types t as Go has it,

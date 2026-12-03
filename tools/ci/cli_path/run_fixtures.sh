@@ -5,7 +5,7 @@
 #
 # With no fixture names, every fixture runs. Fixtures: root_main, cmd_app,
 # nested, lib_only, go_subpkg, go_cmd_main, go_interop, add_gala_to_go, cobra_cli,
-# go_transitive_module, go_module_missing,
+# go_transitive_module, go_module_missing, go_internal_type,
 # gala_dep, dep_go_subpkg, dep_generic_alias, sequence.
 #
 # Every other test lane builds GALA with Bazel from repo sources. Users build
@@ -245,6 +245,25 @@ fixture_go_module_missing() {
   expect_line "the hint names the fix" build.log 'gala mod add github\.com/spf13/cobra@<version> --go'
 }
 
+# go_internal_type: a Go package returns a type of its own internal package
+# from an exported function, and the GALA program wraps it in Some. The
+# generated Go would have to write the type, which this package cannot
+# import, so the build fails with GALA-E0143 rather than in go build.
+fixture_go_internal_type() {
+  local dir
+  dir=$(stage go_internal_type)
+  cd "$dir"
+  echo "+ gala build (expected to fail)"
+  if "$GALA" build >build.log 2>&1; then
+    cat build.log
+    fail "gala build succeeded although the program writes a type of an internal package"
+    return 0
+  fi
+  cat build.log
+  expect_line "the error names the type and its package" build.log \
+    '^error\[GALA-E0143\]: type `opts\.Options` is in internal package "example\.com/gointernal/lib/internal/opts", which this package cannot import'
+}
+
 # go_interop: GALA and Go calling each other in one module, as the Go interop
 # guide (docs/GO_INTEROP.MD) lays it out: a GALA main with a sibling .go file,
 # a package mixing .gala and hand-written .go, a plain Go package importing a
@@ -437,7 +456,7 @@ fixture_sequence() {
 
 fixtures=("$@")
 if [ ${#fixtures[@]} -eq 0 ]; then
-  fixtures=(root_main cmd_app nested lib_only go_subpkg go_cmd_main go_interop add_gala_to_go go_replace cobra_cli go_transitive_module go_module_missing gala_dep dep_go_subpkg dep_generic_alias sequence)
+  fixtures=(root_main cmd_app nested lib_only go_subpkg go_cmd_main go_interop add_gala_to_go go_replace cobra_cli go_transitive_module go_module_missing go_internal_type gala_dep dep_go_subpkg dep_generic_alias sequence)
 fi
 
 for name in "${fixtures[@]}"; do
