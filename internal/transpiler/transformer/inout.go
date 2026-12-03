@@ -781,7 +781,7 @@ func (t *galaASTTransformer) isInoutPlace(expr ast.Expr) bool {
 	case *ast.SelectorExpr:
 		if pkg, ok := e.X.(*ast.Ident); ok && t.bindingScope(pkg.Name) == nil && t.importManager.IsPackage(pkg.Name) {
 			pv := t.importedPackageVal(pkg.Name, e.Sel.Name)
-			return pv != nil && !pv.IsVal
+			return pv != nil && !pv.IsVal && !t.importedEmbed(pkg.Name, e.Sel.Name)
 		}
 		if _, isPtr := t.heldPointer(e.X); isPtr {
 			return true

@@ -34,7 +34,7 @@ import (
 
 // codecMagic identifies a binary cache blob. The trailing byte is the
 // format version; bump alongside CacheVersion when the layout changes.
-var codecMagic = [4]byte{'G', 'A', 'C', 0x0F}
+var codecMagic = [4]byte{'G', 'A', 'C', 0x10}
 
 const (
 	typeTagNil        uint8 = 0 // nil interface
@@ -76,7 +76,7 @@ func encodeCachedRichAST(c *CachedRichAST) ([]byte, error) {
 	e.writeStringTypeMap(c.TypeAliases)
 	e.writeStringStringMap(c.ImportPathMap)
 	e.writeStringPackageValMap(c.PackageVals)
-	e.writeStringSlice(c.EmbedValNames)
+	e.writeStringStringMap(c.EmbedExports)
 	e.writeString(c.DepsHash)
 	e.writeStringSlice(c.DirectImports)
 	if e.err != nil {
@@ -111,7 +111,7 @@ func decodeCachedRichAST(data []byte) (*CachedRichAST, error) {
 	out.TypeAliases = d.readStringTypeMap()
 	out.ImportPathMap = d.readStringStringMap()
 	out.PackageVals = d.readStringPackageValMap()
-	out.EmbedValNames = d.readStringSlice()
+	out.EmbedExports = d.readStringStringMap()
 	out.DepsHash = d.readString()
 	out.DirectImports = d.readStringSlice()
 	if d.err != nil {

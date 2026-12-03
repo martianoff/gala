@@ -1,0 +1,10 @@
+load("@rules_gala//gala:defs.bzl", "gala_exec_test")
+
+# #1502: another package's embed val, qualified or dot-imported, is read as
+# its type.
+gala_exec_test(
+    name = "embed_val_cross_pkg",
+    src = "main.gala",
+    expected = "main.out",
+    deps = ["//examples/embed_val_cross_pkg/lib"],
+)

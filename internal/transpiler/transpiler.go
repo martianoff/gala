@@ -142,14 +142,14 @@ type RichAST struct {
 	PackageEmbedVals map[string]string
 	PackageVals      map[string]*PackageValMetadata      // package-level val/var name -> metadata (for cross-file Immutable unwrap)
 	ImportedVals     map[string]map[string]*PackageValMetadata // import path -> exported package-level val/var name -> metadata (see AddImportedVals)
-	// EmbedValNames lists, sorted, the exported `embed val` names this
-	// package declares, which no PackageVals entry holds, for its importers
-	// (ImportedEmbedVals). A dot import brings them in, as Go dot imports
-	// of the generated package do.
-	EmbedValNames []string
-	// ImportedEmbedVals holds, by import path, the EmbedValNames of each
+	// EmbedExports holds the exported `embed val`s this package
+	// declares, which no PackageVals entry holds, by name, each with its
+	// EmbedDirective.TypeName, for its importers (ImportedEmbedVals): they
+	// read and dot-import them as the generated Go vars they are.
+	EmbedExports map[string]string
+	// ImportedEmbedVals holds, by import path, the EmbedExports of each
 	// imported GALA package (see AddImportedEmbedVals).
-	ImportedEmbedVals map[string][]string
+	ImportedEmbedVals map[string]map[string]string
 	// PackageKeys holds, by import path, the key each imported package is
 	// recorded under when another package of its name is reached too (see
 	// PackageKey); a package absent from it is recorded under its name.
@@ -484,17 +484,17 @@ func (r *RichAST) AddImportedVals(importPath string, vals map[string]*PackageVal
 	}
 }
 
-// AddImportedEmbedVals records the exported `embed val` names of the GALA
-// package at importPath, as AddImportedVals does its other bindings.
-func (r *RichAST) AddImportedEmbedVals(importPath string, names []string) {
-	if len(names) == 0 {
+// AddImportedEmbedVals records the exported `embed val`s of the GALA package
+// at importPath, as AddImportedVals does its other bindings.
+func (r *RichAST) AddImportedEmbedVals(importPath string, vals map[string]string) {
+	if len(vals) == 0 {
 		return
 	}
 	if r.ImportedEmbedVals == nil {
-		r.ImportedEmbedVals = make(map[string][]string)
+		r.ImportedEmbedVals = make(map[string]map[string]string)
 	}
 	if _, ok := r.ImportedEmbedVals[importPath]; !ok {
-		r.ImportedEmbedVals[importPath] = names // shared and read-only
+		r.ImportedEmbedVals[importPath] = vals // shared and read-only
 	}
 }
 

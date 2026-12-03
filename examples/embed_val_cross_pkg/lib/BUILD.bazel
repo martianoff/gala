@@ -1,0 +1,9 @@
+load("@rules_gala//gala:defs.bzl", "gala_library")
+
+gala_library(
+    name = "lib",
+    srcs = ["lib.gala"],
+    embedsrcs = ["r.txt"] + glob(["data/**"]),
+    importpath = "martianoff/gala/examples/embed_val_cross_pkg/lib",
+    visibility = ["//visibility:public"],
+)

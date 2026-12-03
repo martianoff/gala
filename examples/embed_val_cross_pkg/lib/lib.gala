@@ -1,0 +1,10 @@
+package lib
+
+// Greeting is the text of r.txt, embedded: a string, in the packages that
+// import lib as in lib itself.
+embed val Greeting = "r.txt"
+
+// Assets is the data directory, embedded: an EmbeddedFS everywhere.
+embed val Assets EmbeddedFS = "data/*"
+
+func Seven() int = 7

@@ -500,7 +500,7 @@ func (t *galaASTTransformer) lookupLocalBinding(name string) (transpiler.Type, b
 // Called for every qualified selector, so the map lookups run before the
 // scope walk.
 func (t *galaASTTransformer) importedPackageVal(x, sel string) *transpiler.PackageValMetadata {
-	if t.richAST == nil || len(t.richAST.ImportedVals) == 0 || t.importManager == nil {
+	if t.richAST == nil || (len(t.richAST.ImportedVals) == 0 && len(t.richAST.ImportedEmbedVals) == 0) || t.importManager == nil {
 		return nil
 	}
 	entry, isGala, ok := t.importForQualifier(x)
@@ -508,10 +508,40 @@ func (t *galaASTTransformer) importedPackageVal(x, sel string) *transpiler.Packa
 		return nil
 	}
 	pv := t.richAST.ImportedVals[entry.Path][sel]
+	if pv == nil {
+		pv = t.importedEmbedVal(entry.Path, sel)
+	}
 	if pv == nil || t.bindingScope(x) != nil {
 		return nil
 	}
 	return pv
+}
+
+// importedEmbedVal is the binding of the exported `embed val` name of the
+// GALA package at path, or nil: of its embed type (see embedValType),
+// read as the plain Go var it is (see importedEmbed).
+func (t *galaASTTransformer) importedEmbedVal(path, name string) *transpiler.PackageValMetadata {
+	typeName, ok := t.richAST.ImportedEmbedVals[path][name]
+	if !ok {
+		return nil
+	}
+	return &transpiler.PackageValMetadata{Name: name, Type: embedValType(typeName)}
+}
+
+// importedEmbed reports whether the selector `x.sel` names an `embed val`
+// of a GALA package the file imports as x: a val to this package, though
+// its binding is no Immutable box (importedEmbedVal), so no mutable place
+// to lend to an `inout` parameter, as its dot-imported binding is none.
+func (t *galaASTTransformer) importedEmbed(x, sel string) bool {
+	if t.richAST == nil || len(t.richAST.ImportedEmbedVals) == 0 || t.importManager == nil {
+		return false
+	}
+	entry, isGala, ok := t.importForQualifier(x)
+	if !ok || !isGala || entry.IsDot || t.richAST.ImportedVals[entry.Path][sel] != nil {
+		return false
+	}
+	_, isEmbed := t.richAST.ImportedEmbedVals[entry.Path][sel]
+	return isEmbed
 }
 
 // binding is a val/var reference resolved to its declaration. pkg is the
@@ -536,7 +566,7 @@ func (b binding) String() string {
 func (t *galaASTTransformer) lookupBinding(pkg, name string) (binding, bool) {
 	if pkg != "" {
 		if pv := t.importedPackageVal(pkg, name); pv != nil {
-			return binding{pkg: pkg, name: name, typ: pv.Type, isVal: pv.IsVal, boxed: pv.IsVal}, true
+			return binding{pkg: pkg, name: name, typ: pv.Type, isVal: pv.IsVal || t.importedEmbed(pkg, name), boxed: pv.IsVal}, true
 		}
 		return binding{}, false
 	}
@@ -597,21 +627,31 @@ func (t *galaASTTransformer) registerPackageVal(name string, meta *transpiler.Pa
 // under their bare names, after the current package's own (which win a clash).
 func (t *galaASTTransformer) registerDotImportedVals() {
 	t.dotImportedVals = nil
-	if t.richAST == nil || len(t.richAST.ImportedVals) == 0 || t.currentScope == nil {
+	if t.richAST == nil || (len(t.richAST.ImportedVals) == 0 && len(t.richAST.ImportedEmbedVals) == 0) || t.currentScope == nil {
 		return
+	}
+	bind := func(name string, entry *ImportEntry, register func()) {
+		if _, bound := t.currentScope.vals[name]; !bound {
+			register()
+			if t.dotImportedVals == nil {
+				t.dotImportedVals = make(map[string]*ImportEntry)
+			}
+			t.dotImportedVals[name] = entry
+		}
 	}
 	for _, entry := range t.importManager.All() {
 		if !entry.IsDot {
 			continue
 		}
 		for name, meta := range t.richAST.ImportedVals[entry.Path] {
-			if _, bound := t.currentScope.vals[name]; !bound && meta != nil {
-				t.registerPackageVal(name, meta)
-				if t.dotImportedVals == nil {
-					t.dotImportedVals = make(map[string]*ImportEntry)
-				}
-				t.dotImportedVals[name] = entry
+			if meta != nil {
+				bind(name, entry, func() { t.registerPackageVal(name, meta) })
 			}
+		}
+		// An embed val is a val, but no Immutable box (importedEmbedVal).
+		for name := range t.richAST.ImportedEmbedVals[entry.Path] {
+			meta := t.importedEmbedVal(entry.Path, name)
+			bind(name, entry, func() { t.addVal(name, meta.Type) })
 		}
 	}
 }

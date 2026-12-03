@@ -39,7 +39,8 @@ func dotImportCollisions(root native.GalaNodeRef, dotImports map[string][]string
 			_, isFunc := richAST.Functions[key]
 			isVal := slices.ContainsFunc(dotImports[pkg], func(path string) bool {
 				_, ok := richAST.ImportedVals[path][name]
-				return ok || slices.Contains(richAST.ImportedEmbedVals[path], name)
+				_, isEmbed := richAST.ImportedEmbedVals[path][name]
+				return ok || isEmbed
 			})
 			// GoExports holds the names of a GALA package's own .go files.
 			if isType || isFunc || isVal || slices.Contains(richAST.GoExports[pkg], name) {
