@@ -52,6 +52,10 @@ func Ints() Iter[int] { return IntIter{} }
 
 type IntIterAlias = Iter[int]
 
+type IntBoxAlias = Box[int]
+
+func NewIntBoxAlias() *IntBoxAlias { return &IntBoxAlias{V: 9} }
+
 func IntsAliased() IntIterAlias { return IntIter{} }
 
 type Holder struct{ It Iter[int] }
@@ -109,6 +113,7 @@ func NewAliased() *IntNamed { return &Named[int]{} }
 		{"a method of an instance of a generic alias of a generic Go interface", "val s lib.Src[int] = lib.Ints()\n    val x = s.Next()\n    val f = () => x + 1\n    Println(f())", "func() int"},
 		{"a method value promoted from a generic field into a non-generic Go struct", "val g = lib.NewPlain().Get\n    val f = () => g() + 1\n    Println(f())", "func() int"},
 		{"a type pattern on a Go alias of a generic interface instance", "val v lib.IntIterAlias = lib.Ints()\n    val n = v match {\n        case it: lib.IntIter => it.Next()\n        case _ => 0\n    }\n    Println(n)", "any(_subj).(type)"},
+		{"a field read through a Go alias of a generic struct instance", "val b lib.IntBoxAlias = *lib.NewIntBoxAlias()\n    val f = () => b.V + 1\n    Println(f())", "func() int"},
 		{"lambda in a Go struct field", "Println(lib.Handlers(OnBox = (b) => b.V))", "func(b *lib.Box[int]) int"},
 	}
 	for _, tt := range tests {

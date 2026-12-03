@@ -1940,17 +1940,18 @@ func (t *galaASTTransformer) goTypeDataThroughAliases(typ transpiler.Type) (td *
 		if target == nil {
 			break
 		}
-		// A target that is an instance of a generic Go type (`IntBox =
-		// Box[int]`, also behind a pointer) is filed under the type's name,
-		// as typ is above.
-		lookup := target
-		if ptr, isPtr := lookup.(transpiler.PointerType); isPtr {
-			lookup = ptr.Elem
+		// A target that is an instance of a generic Go interface
+		// (`IntIterAlias = Iter[int]`) is filed under the interface's name:
+		// what it is, an interface with those methods, does not depend on
+		// its type arguments. An instance of another generic type stops
+		// here, its record's field and underlying types naming the type's
+		// own parameters, which only the target binds.
+		next := t.goTypeLookupName(target)
+		if gen, isGeneric := target.(transpiler.GenericType); isGeneric {
+			if base := t.goTypeLookupName(gen.Base); t.goTypeInfo.GetTypeData(base) != nil && t.goTypeInfo.GetTypeData(base).Kind == "interface" {
+				next = base
+			}
 		}
-		if gen, isGeneric := lookup.(transpiler.GenericType); isGeneric {
-			lookup = gen.Base
-		}
-		next := t.goTypeLookupName(lookup)
 		nextTD := t.goTypeInfo.GetTypeData(next)
 		if nextTD == nil {
 			break
