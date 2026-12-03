@@ -102,20 +102,19 @@ theorem callValue_fn (c : Ctx) (P f : String) (p : PkgCtx) (fi : Nat) (sig : Sig
   unfold callValue
   simp [declFn, hstd, pkgCtx, h1, h2, bindTParams, fieldListNames]
 
-/-- Go's name of a kind's type, and the type. -/
-def kindName : Kind → String
-  | .int => "int" | .bool => "bool" | .str => "string"
-def kindTy : Kind → Ty
-  | .int => intTy | .bool => .bool | .str => .string
+/-- A value's kind is a base kind. -/
+theorem valKind_base {v : Spec.Val} {k : Kind} (h : valKind v = some k) : k.base = true := by
+  cases v <;> simp [valKind] at h <;> subst h <;> rfl
 
-theorem evalType_kind (c : Ctx) (n : Nat) (env : Env) (k : Kind) (g : St)
+theorem evalType_kind (c : Ctx) (n : Nat) (env : Env) (k : Kind) (g : St) (hb : k.base = true)
     (hl : env.lookup (kindName k) = none) (ht : env.tenv = [])
     (ho : nameOwner c env (kindName k) = none) :
     (evalType c (n + 2) env (.ident (kindName k))).run.run g = (.ok (kindTy k), g) := by
   unfold evalType
   simp only [grun_bind]
   rw [typeOf?.eq_2]
-  cases k <;> simp only [kindName] at hl ho ⊢ <;>
+  cases k; case struct_ => cases hb
+  all_goals simp only [kindName] at hl ho ⊢ <;>
     simp [kindTy, hl, ht, ho, universeType?, IntKind.ofName?] <;> rfl
 
 theorem convert_kind (c : Ctx) (n : Nat) (v : Spec.Val) (w : Val) (k : Kind) (g : St)
@@ -148,7 +147,8 @@ def teTy : Expr → Ty
   | .ident "bool" => .bool
   | _ => .string
 
-theorem teTy_kind (k : Kind) : teTy (.ident (kindName k)) = kindTy k := by cases k <;> rfl
+theorem teTy_kind (k : Kind) (hb : k.base = true) : teTy (.ident (kindName k)) = kindTy k := by
+  cases k <;> first | rfl | cases hb
 
 /-- One parameter bound: a new cell holding the argument with its type. -/
 def paramStep : (String × Expr) × Val → Env × St → Env × St
@@ -230,7 +230,7 @@ theorem allocAs_run (t : Ty) (v : Val) (g : St) :
 
 /-- One parameter bound, as `callBody`'s loop does it. -/
 theorem param_iter (c : Ctx) (n : Nat) (P : String) (fi : Nat)
-    (hnames : ∀ k, nameOwner c (calleeEnv P fi) (kindName k) = none) (x : String) (k : Kind) (v : Spec.Val)
+    (hnames : ∀ k, k.base = true → nameOwner c (calleeEnv P fi) (kindName k) = none) (x : String) (k : Kind) (v : Spec.Val)
     (w : Val) (hv : VRel v w) (hk : valKind v = some k) (env : Env) (g : St) :
     (do let t ← evalType c (n + 2) (calleeEnv P fi) (.ident (kindName k))
         let w' ← convert c (n + 2) t w
@@ -238,8 +238,9 @@ theorem param_iter (c : Ctx) (n : Nat) (P : String) (fi : Nat)
         pure (ForInStep.yield (env.bind x cell)) : GM (ForInStep Env)).run.run g =
       (.ok (.yield (paramStep ((x, .ident (kindName k)), w) (env, g)).1),
         (paramStep ((x, .ident (kindName k)), w) (env, g)).2) := by
-  have he := evalType_kind c n (calleeEnv P fi) k g (by cases k <;> rfl) rfl (hnames k)
-  simp only [grun_bind, he, convert_kind c n v w k g hv hk, allocAs_run, paramStep, teTy_kind]
+  have hb := valKind_base hk
+  have he := evalType_kind c n (calleeEnv P fi) k g hb (by cases k <;> first | rfl | cases hb) rfl (hnames k hb)
+  simp only [grun_bind, he, convert_kind c n v w k g hv hk, allocAs_run, paramStep, teTy_kind k hb]
   rfl
 
 /-- **A lowered function's body, called.** GoCore's `callBody` on the lowered signature,
@@ -248,8 +249,8 @@ theorem param_iter (c : Ctx) (n : Nat) (P : String) (fi : Nat)
     when the body returns a value of the result's kind with that list still empty, the
     call's result is that value with the result's type, and the list is gone. -/
 theorem callBody_ret (c : Ctx) (n : Nat) (P : String) (fi : Nat) (xks : List (String × Kind))
-    (ρ : Kind) (body : List Stmt) (vs : List Val) (g : St) (k : Nat) (hk : g.steps = k + 1)
-    (hargs : ArgsRel xks vs) (hnames : ∀ k, nameOwner c (calleeEnv P fi) (kindName k) = none)
+    (ρ : Kind) (hρ : ρ.base = true) (body : List Stmt) (vs : List Val) (g : St) (k : Nat) (hk : g.steps = k + 1)
+    (hargs : ArgsRel xks vs) (hnames : ∀ k, k.base = true → nameOwner c (calleeEnv P fi) (kindName k) = none)
     (v : Spec.Val) (w : Val) (hw : VRel v w) (hwk : valKind v = some ρ) (g1 : St)
     (hb : (execStmts c (n + 2) (paramsBound xks vs (calleeEnv P fi).push { g with steps := k }).1 body).run.run
       { (paramsBound xks vs (calleeEnv P fi).push { g with steps := k }).2 with
@@ -271,7 +272,7 @@ theorem callBody_ret (c : Ctx) (n : Nat) (P : String) (fi : Nat) (xks : List (St
     simp only at hte; subst hte
     exact param_iter c n P fi hnames x k' v' w hv' hk' env g'
   have hty : ∀ g', (evalType c (n + 2) (calleeEnv P fi) (.ident (kindName ρ))).run.run g' = (.ok (kindTy ρ), g') :=
-    fun g' => evalType_kind c n (calleeEnv P fi) ρ g' (by cases ρ <;> rfl) rfl (hnames ρ)
+    fun g' => evalType_kind c n (calleeEnv P fi) ρ g' hρ (by cases ρ <;> first | rfl | cases hρ) rfl (hnames ρ hρ)
   simp only [List.mapM_cons, List.mapM_nil, grun_bind, hty, run_pureM, List.zip_cons_cons, List.zip_nil_right,
     List.forIn_cons, List.forIn_nil, emptyStr_isEmpty, Bool.not_true, Bool.false_eq_true, ite_false,
     gtryCatch, gget_run, gmodify_run, foldl_paramStep_defers]
@@ -286,8 +287,8 @@ theorem callBody_ret (c : Ctx) (n : Nat) (P : String) (fi : Nat) (xks : List (St
 /-- **... and when it panics**, with its list of deferred calls still empty: the call
     panics the same way, the list gone. -/
 theorem callBody_panic (c : Ctx) (n : Nat) (P : String) (fi : Nat) (xks : List (String × Kind))
-    (ρ : Kind) (body : List Stmt) (vs : List Val) (g : St) (k : Nat) (hk : g.steps = k + 1)
-    (hargs : ArgsRel xks vs) (hnames : ∀ k, nameOwner c (calleeEnv P fi) (kindName k) = none)
+    (ρ : Kind) (hρ : ρ.base = true) (body : List Stmt) (vs : List Val) (g : St) (k : Nat) (hk : g.steps = k + 1)
+    (hargs : ArgsRel xks vs) (hnames : ∀ k, k.base = true → nameOwner c (calleeEnv P fi) (kindName k) = none)
     (pv : Val) (rt : Bool) (g1 : St)
     (hb : (execStmts c (n + 2) (paramsBound xks vs (calleeEnv P fi).push { g with steps := k }).1 body).run.run
       { (paramsBound xks vs (calleeEnv P fi).push { g with steps := k }).2 with
@@ -309,7 +310,7 @@ theorem callBody_panic (c : Ctx) (n : Nat) (P : String) (fi : Nat) (xks : List (
     simp only at hte; subst hte
     exact param_iter c n P fi hnames x k' v' w hv' hk' env g'
   have hty : ∀ g', (evalType c (n + 2) (calleeEnv P fi) (.ident (kindName ρ))).run.run g' = (.ok (kindTy ρ), g') :=
-    fun g' => evalType_kind c n (calleeEnv P fi) ρ g' (by cases ρ <;> rfl) rfl (hnames ρ)
+    fun g' => evalType_kind c n (calleeEnv P fi) ρ g' hρ (by cases ρ <;> first | rfl | cases hρ) rfl (hnames ρ hρ)
   simp only [List.mapM_cons, List.mapM_nil, grun_bind, hty, run_pureM, List.zip_cons_cons, List.zip_nil_right,
     List.forIn_cons, List.forIn_nil, emptyStr_isEmpty, Bool.not_true, Bool.false_eq_true, ite_false,
     gtryCatch, gget_run, gmodify_run, foldl_paramStep_defers]
@@ -319,7 +320,7 @@ theorem callBody_panic (c : Ctx) (n : Nat) (P : String) (fi : Nat) (xks : List (
   simp [gget_run, gmodify_run, hd, grun_bind]
   rfl
 
-theorem callBody0_ret (c : Ctx) (n : Nat) (env : Env) (k : Kind) (body : List Stmt) (g : St) (j : Nat)
+theorem callBody0_ret (c : Ctx) (n : Nat) (env : Env) (k : Kind) (hkb : k.base = true) (body : List Stmt) (g : St) (j : Nat)
     (hj : g.steps = j + 1) (ht : env.tenv = []) (hl : env.lookup (kindName k) = none)
     (ho : nameOwner c env (kindName k) = none)
     (v : Spec.Val) (w : Val) (hw : VRel v w) (hwk : valKind v = some k) (g1 : St)
@@ -332,7 +333,7 @@ theorem callBody0_ret (c : Ctx) (n : Nat) (env : Env) (k : Kind) (body : List St
   simp only [grun_bind, gtick_succ g j hj, Bool.not_false, ite_true, Bool.false_and,
     Bool.false_eq_true, ite_false, run_pureM]
   have hty : ∀ g', (evalType c (n + 2) env (.ident (kindName k))).run.run g' = (.ok (kindTy k), g') :=
-    fun g' => evalType_kind c n env k g' hl ht ho
+    fun g' => evalType_kind c n env k g' hkb hl ht ho
   have hcv : ∀ g', (convert c (n + 2) (kindTy k) w).run.run g' = (.ok (defaultVal w), g') :=
     fun g' => convert_kind c n v w k g' hw hwk
   simp only [List.flatMap_cons, List.isEmpty_nil, ite_true, List.append_nil, List.map_nil, List.flatMap_nil, List.length_nil, bne_self_eq_false, Bool.false_eq_true, ite_false,
@@ -343,7 +344,7 @@ theorem callBody0_ret (c : Ctx) (n : Nat) (env : Env) (k : Kind) (body : List St
   simp [hcv, gget_run, gmodify_run, hd, grun_bind]
   rfl
 
-theorem callBody0_panic (c : Ctx) (n : Nat) (env : Env) (k : Kind) (body : List Stmt) (g : St) (j : Nat)
+theorem callBody0_panic (c : Ctx) (n : Nat) (env : Env) (k : Kind) (hkb : k.base = true) (body : List Stmt) (g : St) (j : Nat)
     (hj : g.steps = j + 1) (ht : env.tenv = []) (hl : env.lookup (kindName k) = none)
     (ho : nameOwner c env (kindName k) = none) (pv : Val) (rt : Bool) (g1 : St)
     (hb : (execStmts c (n + 2) env.push body).run.run { g with steps := j, defers := [] :: g.defers } =
@@ -355,7 +356,7 @@ theorem callBody0_panic (c : Ctx) (n : Nat) (env : Env) (k : Kind) (body : List 
   simp only [grun_bind, gtick_succ g j hj, Bool.not_false, ite_true, Bool.false_and,
     Bool.false_eq_true, ite_false, run_pureM]
   have hty : ∀ g', (evalType c (n + 2) env (.ident (kindName k))).run.run g' = (.ok (kindTy k), g') :=
-    fun g' => evalType_kind c n env k g' hl ht ho
+    fun g' => evalType_kind c n env k g' hkb hl ht ho
   simp only [List.flatMap_cons, List.isEmpty_nil, ite_true, List.append_nil, List.map_nil, List.flatMap_nil,
     List.length_nil, bne_self_eq_false, Bool.false_eq_true, ite_false, List.forIn_nil, run_pureM, grun_bind, hty,
     List.mapM_cons, List.mapM_nil, List.zip_cons_cons, List.zip_nil_right, List.forIn_cons, emptyStr_isEmpty,
@@ -527,9 +528,9 @@ theorem bindArgs_pos (ds : Spec.Decls) (d : Nat) (names : List String) (tys : Li
     simp only
     rw [← hvl, bindDefaults_given ds d names tys dflts false vs (by omega)]
 
-theorem checkTy_kind (ds : Spec.Decls) (k : Kind) (c : Spec.Core) :
+theorem checkTy_kind (ds : Spec.Decls) (k : Kind) (hb : k.base = true) (c : Spec.Core) :
     (Spec.checkTy ds (.name (kindName k))).run.run c = (.ok (kindName k), c) := by
-  cases k <;> rfl
+  cases k <;> first | rfl | cases hb
 
 /-- The frame galaspec calls a function in: its parameters bound to the arguments. -/
 def specFrame (ps : List Spec.Param) (vs : List Spec.Val) : Spec.Env :=
@@ -539,7 +540,7 @@ def specFrame (ps : List Spec.Param) (vs : List Spec.Val) : Spec.Env :=
     arguments as parameters: what its body gives, run in the frame of its parameters,
     unless that is `unit` (which a body of the result's kind never gives). -/
 theorem callFunc_run (ds : Spec.Decls) (d : Nat) (F : Spec.Func) (vs : List Spec.Val) (s : Spec.St)
-    (hp : ∀ p ∈ F.params, ∃ k, p.type = some (.name (kindName k))) (ρ : Kind)
+    (hp : ∀ p ∈ F.params, ∃ k, k.base = true ∧ p.type = some (.name (kindName k))) (ρ : Kind) (hρb : ρ.base = true)
     (hr : F.result = some (.name (kindName ρ))) (hl : vs.length = F.params.length)
     (r : Except Spec.Stop Spec.Val) (t : Spec.St)
     (hrun : (runIn ds d (specFrame F.params vs) F.body).run.run s = (r, t))
@@ -547,13 +548,13 @@ theorem callFunc_run (ds : Spec.Decls) (d : Nat) (F : Spec.Func) (vs : List Spec
     (callFunc ds d F vs).run.run s = (r, t) := by
   rw [Spec.callFunc.eq_def]
   simp only [hl, bne_self_eq_false, Bool.false_eq_true, ite_false]
-  rw [Spec.run_bind_eq, forIn_fold _ (fun _ _ => PUnit.unit) (fun p : Spec.Param => ∃ k, p.type = some (.name (kindName k)))
+  rw [Spec.run_bind_eq, forIn_fold _ (fun _ _ => PUnit.unit) (fun p : Spec.Param => ∃ k, k.base = true ∧ p.type = some (.name (kindName k)))
     ?step _ _ _ hp]
   case step =>
-    rintro p u s' ⟨k, hk⟩
-    simp only [Spec.run_bind_eq, run_discard, Spec.run_liftM, hk, Spec.checkOptTy, checkTy_kind]
+    rintro p u s' ⟨k, hkb, hk⟩
+    simp only [Spec.run_bind_eq, run_discard, Spec.run_liftM, hk, Spec.checkOptTy, checkTy_kind _ _ hkb]
     rfl
-  simp only [hr, Spec.run_bind_eq, run_discard, Spec.run_liftM, checkTy_kind]
+  simp only [hr, Spec.run_bind_eq, run_discard, Spec.run_liftM, checkTy_kind _ _ hρb]
   unfold specFrame at hrun
   simp only [hrun]
   rcases r with e | v
@@ -604,6 +605,9 @@ def tyKindS : Spec.Ty → Option Kind
   | _ => none
 
 theorem tyKindS_some {t : Spec.Ty} {k : Kind} (h : tyKindS t = some k) : t = .name (kindName k) := by
+  unfold tyKindS at h; split at h <;> cases h <;> rfl
+
+theorem tyKindS_base {t : Spec.Ty} {k : Kind} (h : tyKindS t = some k) : k.base = true := by
   unfold tyKindS at h; split at h <;> cases h <;> rfl
 
 /-- The functions the lowering calls: each one's parameters' kinds and its result's. -/
@@ -695,7 +699,7 @@ def lowerC (K : Nat) (sg : Sigs) (κ : String → Option Kind) : Spec.Expr → O
     let (k, st) ← ifOf (lowerC K sg κ c)
       (armOf a (fun _ => lowerT K sg none κ a) (fun _ => lowerC K sg κ a))
       (armOf b (fun _ => lowerT K sg none κ b) (fun _ => lowerC K sg κ b))
-    if (κ (kindName k)).isSome then none else pure (k, iife k st)
+    if (κ (kindName k)).isSome || !k.base then none else pure (k, iife k st)
   | .lit l => lowerLeaf K κ (.lit l)
   | .name x => lowerLeaf K κ (.name x)
   | _ => none
@@ -1945,7 +1949,7 @@ theorem frameRel_bind {κ : String → Option Kind} {c : Spec.Core} {cells : Arr
     · subst hxy
       simp only [ite_true, Option.some.injEq] at hk'
       subst hk'
-      refine ⟨⟨v, false⟩, cells.size, v, defaultVal w, ?_, bval_plain _ v (vrel_not_ref hv), ?_, ?_, hvd, hk,
+      refine ⟨⟨v, false⟩, cells.size, v, defaultVal w, ?_, bval_plain _ v (vrel_not_ref hv), ?_, ?_, kv_of_vrel hvd hk,
         hnu, hnb, hns⟩
       · show Spec.lookup (Spec.bind c.locals x ⟨v, false⟩) x = _
         rw [hb]; simp [Spec.lookup]
@@ -2025,6 +2029,21 @@ theorem mapM_params : ∀ (ps : List Spec.Param) (xks : List (String × Kind)),
     obtain ⟨h1, h2⟩ := mapM_params ps xs hxs
     simp [h1, h2, ht, tyKindS_some hk']
 
+theorem mapM_params_base : ∀ (ps : List Spec.Param) (xks : List (String × Kind)),
+    ps.mapM (fun p => do pure (p.name, ← tyKindS (← p.type))) = some xks → ∀ xk ∈ xks, xk.2.base = true
+  | [], xks, h => by simp at h; subst h; simp
+  | p :: ps, xks, h => by
+    simp only [List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
+      Option.some.injEq] at h
+    obtain ⟨⟨x, k⟩, ⟨t, ht, k', hk', hxk⟩, xs, hxs, rfl⟩ := h
+    simp only [Prod.mk.injEq] at hxk
+    obtain ⟨rfl, rfl⟩ := hxk
+    intro xk hxk
+    simp only [List.mem_cons] at hxk
+    rcases hxk with rfl | hxk
+    · exact tyKindS_base hk'
+    · exact mapM_params_base ps xs hxs xk hxk
+
 /-- What a function's lowered signature says of its galaspec declaration. -/
 theorem sigOf_facts {F : Spec.Func} {xks : List (String × Kind)} {ρ : Kind} (h : sigOf F = some (xks, ρ)) :
     F.params.map (·.name) = xks.map (·.1) ∧
@@ -2037,14 +2056,23 @@ theorem sigOf_facts {F : Spec.Func} {xks : List (String × Kind)} {ρ : Kind} (h
   obtain ⟨h1, h2⟩ := mapM_params F.params xs hxs
   exact ⟨h1, h2, by rw [ht, tyKindS_some hρ]⟩
 
-theorem params_typed {F : Spec.Func} {xks : List (String × Kind)}
-    (h : F.params.map (·.type) = xks.map (fun xk => some (.name (kindName xk.2)))) :
-    ∀ p ∈ F.params, ∃ k, p.type = some (.name (kindName k)) := by
+/-- A lowered signature's kinds are base kinds. -/
+theorem sigOf_base {F : Spec.Func} {xks : List (String × Kind)} {ρ : Kind} (h : sigOf F = some (xks, ρ)) :
+    (∀ xk ∈ xks, xk.2.base = true) ∧ ρ.base = true := by
+  simp only [sigOf, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
+  obtain ⟨xs, hxs, t, ht, ρ', hρ, hpair⟩ := h
+  simp only [Prod.mk.injEq] at hpair
+  obtain ⟨rfl, rfl⟩ := hpair
+  exact ⟨mapM_params_base F.params xs hxs, tyKindS_base hρ⟩
+
+theorem params_typed {F : Spec.Func} {xks : List (String × Kind)} {ρ : Kind} (hs : sigOf F = some (xks, ρ)) :
+    ∀ p ∈ F.params, ∃ k, k.base = true ∧ p.type = some (.name (kindName k)) := by
   intro p hp
+  have h := (sigOf_facts hs).2.1
   have : p.type ∈ xks.map (fun xk => some (Spec.Ty.name (kindName xk.2))) := h ▸ List.mem_map_of_mem hp
   simp only [List.mem_map] at this
-  obtain ⟨xk, -, he⟩ := this
-  exact ⟨xk.2, he.symm⟩
+  obtain ⟨xk, hxk, he⟩ := this
+  exact ⟨xk.2, (sigOf_base hs).1 xk hxk, he.symm⟩
 
 theorem paramStep_env (a : (String × Expr) × Val) (s : Env × St) :
     (paramStep a s).1.pkg = s.1.pkg ∧ (paramStep a s).1.tenv = s.1.tenv ∧ (paramStep a s).1.iota = s.1.iota := by
@@ -2158,17 +2186,19 @@ theorem call_frameP {g₀ pb g₁ : St} (D : List (Val × List Val × Bool)) (hp
 /-- The parameters bound, one by one: each in a new cell, from `n` on, of its kind's type. -/
 theorem params_cells : ∀ (xks : List (String × Kind)) (ws : List Val) (κ : String → Option Kind) (env : Env)
     (g : St) (n : Nat), xks.length = ws.length → (∀ x ∈ xks.map (·.1), x ≠ "_") → g.cells.size = g.types.size →
-    n ≤ g.cells.size → PCells n κ env g →
+    n ≤ g.cells.size → (∀ xk ∈ xks, xk.2.base = true) → PCells n κ env g →
     PCells n (xks.foldl (fun κ xk => upd κ xk.1 xk.2) κ)
       (((xks.map fun xk => (xk.1, Expr.ident (kindName xk.2))).zip ws).foldl (fun s a => paramStep a s) (env, g)).1
       (((xks.map fun xk => (xk.1, Expr.ident (kindName xk.2))).zip ws).foldl (fun s a => paramStep a s) (env, g)).2
-  | [], [], _, _, _, _, _, _, _, _, h => by simpa using h
-  | (y, ky) :: xks, w :: ws, κ, env, g, n, hl, hx, hs, hn, h => by
+  | [], [], _, _, _, _, _, _, _, _, _, h => by simpa using h
+  | (y, ky) :: xks, w :: ws, κ, env, g, n, hl, hx, hs, hn, hbs, h => by
     simp only [List.map_cons, List.zip_cons_cons, List.foldl_cons]
     have hy : y ≠ "_" := hx y (by simp)
+    have hky : ky.base = true := hbs (y, ky) (by simp)
     refine params_cells xks ws (upd κ y ky) (env.bind y g.cells.size)
       { g with cells := g.cells.push (defaultVal w), types := g.types.push (teTy (.ident (kindName ky))) } n
-      (by simpa using hl) (fun x hx' => hx x (by simp [hx'])) (by simp [hs]) (by simp; omega) ⟨?_, ?_⟩
+      (by simpa using hl) (fun x hx' => hx x (by simp [hx'])) (by simp [hs]) (by simp; omega)
+      (fun xk hxk => hbs xk (by simp [hxk])) ⟨?_, ?_⟩
     · intro x k hk
       unfold upd at hk
       by_cases hxy : x = y
@@ -2176,7 +2206,7 @@ theorem params_cells : ∀ (xks : List (String × Kind)) (ws : List Val) (κ : S
         simp only [ite_true, Option.some.injEq] at hk
         subst hk
         refine ⟨g.cells.size, by rw [Env.lookup_bind _ _ _ _ hy]; simp, hn, ?_⟩
-        simp only [hs, teTy_kind]
+        simp only [hs, teTy_kind _ hky]
         simp
       · simp only [hxy, ite_false] at hk
         obtain ⟨cell, hc, hnc, ht⟩ := h.1 x k hk
@@ -2201,7 +2231,7 @@ theorem params_cells : ∀ (xks : List (String × Kind)) (ws : List Val) (κ : S
         cases hzc; exact absurd (hold x _ _ hxk hxc) (Nat.lt_irrefl _)
       · simp only [hxy, hzy, ite_false] at hxk hzk hxc hzc
         exact h.2 x z k k' c hxk hzk hxc hzc
-  | [], _ :: _, _, _, _, _, hl, _, _, _, _ | _ :: _, [], _, _, _, _, hl, _, _, _, _ => by simp at hl
+  | [], _ :: _, _, _, _, _, hl, _, _, _, _, _ | _ :: _, [], _, _, _, _, hl, _, _, _, _, _ => by simp at hl
 
 theorem lowerFun_names {K : Nat} {sg : Sigs} {f : String} {F : Spec.Func} {xks : List (String × Kind)} {ρ : Kind}
     {lb : List Stmt} (hs : sigOf F = some (xks, ρ)) (h : lowerFun K sg f F = some lb) :
@@ -2239,9 +2269,10 @@ theorem predeclared_callee (cx : Ctx) (P : String) (fi : Nat) (p : PkgCtx) (hpk 
     nameOwner_none cx _ x p hpk ho hexp⟩
 
 theorem nameOwner_kinds (cx : Ctx) (P : String) (fi : Nat) (p : PkgCtx) (hpk : cx.pkgs.get? P = some p)
-    (hobj : ∀ x ∈ ["true", "false", "int", "bool", "string"], p.objs.get? x = none) (k : Kind) :
+    (hobj : ∀ x ∈ ["true", "false", "int", "bool", "string"], p.objs.get? x = none) (k : Kind) (hb : k.base = true) :
     nameOwner cx (calleeEnv P fi) (kindName k) = none :=
-  nameOwner_none cx _ _ p hpk (hobj _ (by cases k <;> simp [kindName])) (by cases k <;> decide)
+  nameOwner_none cx _ _ p hpk (hobj _ (by cases k <;> (try cases hb) <;> simp [kindName]))
+    (by cases k <;> (try cases hb) <;> decide)
 
 end CallHelpers
 
@@ -2324,13 +2355,13 @@ theorem evalArgs_nil (c : Ctx) (n : Nat) (env : Env) (g : St) :
     (evalArgs c (n + 1) env []).run.run g = (.ok [], g) := by
   unfold evalArgs; rfl
 
-theorem evalType_func0 (c : Ctx) (n : Nat) (env : Env) (k : Kind) (g : St)
+theorem evalType_func0 (c : Ctx) (n : Nat) (env : Env) (k : Kind) (g : St) (hkb : k.base = true)
     (hl : env.lookup (kindName k) = none) (ht : env.tenv = []) (ho : nameOwner c env (kindName k) = none) :
     (evalType c (n + 3) env (.funcType (lowerSigOf [] k))).run.run g = (.ok (.func_ [] [kindTy k] false), g) := by
   unfold evalType
   simp only [lowerSigOf, List.map_nil, fieldTypes, List.flatMap_nil, List.flatMap_cons, List.isEmpty_nil,
     ite_true, List.flatMap_nil, List.append_nil, List.mapM_nil, List.mapM_cons, grun_bind, run_pureM,
-    evalType_kind c n env k _ hl ht ho]
+    evalType_kind c n env k _ hkb hl ht ho]
   rfl
 
 /-- The closure an IIFE's function literal makes in environment `env`. -/
@@ -2350,8 +2381,8 @@ theorem closure_env (env : Env) (hio : env.iota = none) :
 section
 variable (c : Ctx) (n : Nat) (env : Env) (k : Kind) (st : Stmt) (g : St)
   (hio : env.iota = none) (ht : env.tenv = [])
-  (hl : env.lookup (kindName k) = none) (ho : nameOwner c env (kindName k) = none)
-include hio ht hl ho
+  (hl : env.lookup (kindName k) = none) (ho : nameOwner c env (kindName k) = none) (hkb : k.base = true)
+include hio ht hl ho hkb
 
 /-- **An IIFE, to its call**: the literal makes a closure of the environment (its type
     evaluated), and the call runs it: `callBody` in that environment, from the state with
@@ -2363,7 +2394,7 @@ theorem evalExpr_iife :
   rw [iife, evalExpr_call, show n + 5 = (n + 4) + 1 from rfl, evalCall.eq_2]
   simp only [grun_bind, typeOf_funcLit, declaredFunc_funcLit]
   simp only [show n + 4 = (n + 3) + 1 from rfl, evalExpr, grun_bind]
-  simp only [gget_run, gmodify_run, evalType_func0 c n env k _ hl ht ho, run_pureM, evalArgs_nil]
+  simp only [gget_run, gmodify_run, evalType_func0 c n env k _ hkb hl ht ho, run_pureM, evalArgs_nil]
   unfold callValue
   simp only [grun_bind, gget_run, Array.getElem?_push_size, closure_env env hio]
   rfl
@@ -2375,8 +2406,8 @@ theorem evalExpr_iife_ret (j : Nat) (hj : g.steps = j + 1) (v : Spec.Val) (w : V
     (hb : (execStmts c (n + 2) env.push [st]).run.run (iifeSt env k st g j) = (.error (.ret [w]), g1))
     (hd : g1.defers = [] :: g.defers) :
     (evalExpr c (n + 6) env (iife k st)).run.run g = (.ok (defaultVal w), { g1 with defers := g.defers }) := by
-  rw [evalExpr_iife c n env k st g hio ht hl ho, grun_bind,
-    callBody0_ret c n env k [st] { g with closures := g.closures.push (iifeClosure env k st) } j hj ht hl ho v w hw hwk g1 hb hd]
+  rw [evalExpr_iife c n env k st g hio ht hl ho hkb, grun_bind,
+    callBody0_ret c n env k hkb [st] { g with closures := g.closures.push (iifeClosure env k st) } j hj ht hl ho v w hw hwk g1 hb hd]
   rfl
 
 /-- **An IIFE's panic**: its body's, with the body's list of deferred calls still empty. -/
@@ -2384,8 +2415,8 @@ theorem evalExpr_iife_panic (j : Nat) (hj : g.steps = j + 1) (pv : Val) (rt : Bo
     (hb : (execStmts c (n + 2) env.push [st]).run.run (iifeSt env k st g j) = (.error (.panic pv rt), g1))
     (hd : g1.defers = [] :: g.defers) :
     (evalExpr c (n + 6) env (iife k st)).run.run g = (.error (.panic pv rt), { g1 with defers := g.defers }) := by
-  rw [evalExpr_iife c n env k st g hio ht hl ho, grun_bind,
-    callBody0_panic c n env k [st] { g with closures := g.closures.push (iifeClosure env k st) } j hj ht hl ho pv rt g1 hb hd]
+  rw [evalExpr_iife c n env k st g hio ht hl ho hkb, grun_bind,
+    callBody0_panic c n env k hkb [st] { g with closures := g.closures.push (iifeClosure env k st) } j hj ht hl ho pv rt g1 hb hd]
 end
 
 /-- **A call of a function the lowering calls**: galaspec's call against Go's. GoCore takes
@@ -2481,7 +2512,7 @@ theorem call_sim3 (d : Nat) (hF : FunRel K sg ds cx P) (hK : 7 ≤ K) (ihE : Exp
   have hpc : ParamCells ga.cells.size xks (paramsBound xks ws (calleeEnv P fi).push { ga with steps := k2 }).1
       { (paramsBound xks ws (calleeEnv P fi).push { ga with steps := k2 }).2 with defers := [] :: ga.defers } :=
     params_cells xks ws (fun _ => none) _ { ga with steps := k2 } ga.cells.size
-      (argsRel_length (argsRel_of_krel hkr)) (fun x hx => (hnm x hx).1) hia.sync (Nat.le_refl _)
+      (argsRel_length (argsRel_of_krel hkr)) (fun x hx => (hnm x hx).1) hia.sync (Nat.le_refl _) (sigOf_base hsig).1
       ⟨fun _ _ h => absurd h (by simp), fun _ _ _ _ _ h => absurd h (by simp)⟩
   have hB := ihB f F xks ρ lb hFl hsig hlb { sa with locals := specFrame F.params vs } _ _ ga.cells.size hic
     (by show sa.steps ≤ _; simp only [paramsBound]; rw [hpsteps]; unfold Spent at hspa; simp at hspa ⊢; omega)
@@ -2495,7 +2526,7 @@ theorem call_sim3 (d : Nat) (hF : FunRel K sg ds cx P) (hK : 7 ≤ K) (ihE : Exp
   -- What galaspec's call gives, from its body's result.
   have hcall : ∀ r t', r ≠ .ok .unit → (Spec.runIn ds d (specFrame F.params vs) F.body).run.run sa = (r, t') →
       (Spec.callFunc ds d F vs).run.run sa = (r, t') := fun r t' hr hrun =>
-    callFunc_run ds d F vs sa (params_typed htys) ρ hres hlenV r t' hrun hr
+    callFunc_run ds d F vs sa (params_typed hsig) ρ (sigOf_base hsig).2 hres hlenV r t' hrun hr
   -- Both sides return a value: the call's result.
   have hok : ∀ v, RetOKP ga.cells.size ρ { sa with locals := specFrame F.params vs }
       { (paramsBound xks ws (calleeEnv P fi).push { ga with steps := k2 }).2 with defers := [] :: ga.defers } v t
@@ -2508,7 +2539,7 @@ theorem call_sim3 (d : Nat) (hF : FunRel K sg ds cx P) (hK : 7 ≤ K) (ihE : Exp
     obtain ⟨w, g1, hgo, hvw, hkv, hheap, hglob', hout', hgf1, hsp1⟩ := hret
     have hv1 : v ≠ .unit := by intro h; subst h; cases hvw
     rw [hcall (.ok v) _ (fun h => hv1 (by cases h; rfl)) hrun]
-    rw [grun_bind, callBody_ret cx m P fi xks ρ lb ws ga k2 hk2 (argsRel_of_krel hkr) hnames' v w hvw hkv g1
+    rw [grun_bind, callBody_ret cx m P fi xks ρ (sigOf_base hsig).2 lb ws ga k2 hk2 (argsRel_of_krel hkr) hnames' v w hvw hkv g1
       hgo (by rw [gframeP_defers hgf1])]
     obtain ⟨hvd, hnu, -, -⟩ := vrel_default hvw
     refine ⟨defaultVal w, { g1 with defers := ga.defers }, rfl, hvd, hkv, fun _ => hnu, ?_, ?_, ?_⟩
@@ -2536,7 +2567,7 @@ theorem call_sim3 (d : Nat) (hF : FunRel K sg ds cx P) (hK : 7 ≤ K) (ihE : Exp
       exact h
     | panic pc msg =>
       obtain ⟨pv, g1, hgo, hp, ho, hgf1⟩ := hB
-      have hcb := callBody_panic cx m P fi xks ρ lb ws ga k2 hk2 (argsRel_of_krel hkr) hnames' pv true g1 hgo
+      have hcb := callBody_panic cx m P fi xks ρ (sigOf_base hsig).2 lb ws ga k2 hk2 (argsRel_of_krel hkr) hnames' pv true g1 hgo
           (by rw [gframeP_defers hgf1])
       simp only [calleeEnv] at hcb
       rw [hcall (.error (.panic pc msg)) _ (fun h => nomatch h) (by rw [runIn_res, hrb]), hcb]
@@ -2746,7 +2777,7 @@ theorem inv3_decl {κ : String → Option Kind} {t : Spec.St} {g : St} {env : En
     · subst hyx
       simp only [ite_true, Option.some.injEq] at hk'
       subst hk'
-      refine ⟨b, g.cells.size, v, defaultVal w, ?_, hbv, ?_, ?_, hvd, hkv, hnu, hnb, hns⟩
+      refine ⟨b, g.cells.size, v, defaultVal w, ?_, hbv, ?_, ?_, kv_of_vrel hvd hkv, hnu, hnb, hns⟩
       · show Spec.lookup (declSt m y v t).locals y = some b
         rw [hloc]; simp [Spec.lookup]
       · rw [Env.lookup_bind _ _ _ _ hx_]; simp
@@ -3431,7 +3462,7 @@ theorem execStmts_one_err (n : Nat) (env : Env) (st : Stmt) (g : St) (e : Stop) 
 theorem lowerC_ifExpr {κ : String → Option Kind} {c a b : Spec.Expr} {k : Kind} {le : Expr}
     (h : lowerC K sg κ (.ifExpr c a b) = some (k, le)) :
     ∃ st, ifOf (lowerC K sg κ c) (tailOf K sg none κ a) (tailOf K sg none κ b) = some (k, st) ∧
-      κ (kindName k) = none ∧ le = iife k st := by
+      κ (kindName k) = none ∧ k.base = true ∧ le = iife k st := by
   simp only [lowerC, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
   obtain ⟨⟨k', st⟩, hst, h⟩ := h
   split at h
@@ -3439,7 +3470,8 @@ theorem lowerC_ifExpr {κ : String → Option Kind} {c a b : Spec.Expr} {k : Kin
   · rename_i hκ
     simp only [Option.pure_def, Option.some.injEq, Prod.mk.injEq] at h
     obtain ⟨rfl, rfl⟩ := h
-    exact ⟨st, hst, by simpa using hκ, rfl⟩
+    simp only [Bool.or_eq_true, Bool.not_eq_true', not_or, Bool.not_eq_false] at hκ
+    exact ⟨st, hst, by simpa using hκ.1, hκ.2, rfl⟩
 
 /-- The state relation sees GoCore's cells and output only. -/
 theorem inv3_same {κ : String → Option Kind} {c : Spec.Core} {g g' : St} {env : Env}
@@ -3467,7 +3499,7 @@ theorem iife_sim3 (d : Nat) (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (ihI : If
     (hi : Inv3 cx P sg κ s.toCore g env) (hsg : s.steps ≤ g.steps) (N : Nat) (hN : K * (d + 1) ≤ N) :
     ERes3 k (isLitE (.ifExpr c a b)) s g ((Spec.eval ds (d + 1) (.ifExpr c a b)).run.run s)
       ((evalExpr cx N env le).run.run g) := by
-  obtain ⟨st, hst, hκ, rfl⟩ := lowerC_ifExpr K sg hl
+  obtain ⟨st, hst, hκ, hkb, rfl⟩ := lowerC_ifExpr K sg hl
   rw [show isLitE (.ifExpr c a b) = false from rfl]
   cases hs : s.steps with
   | zero => rw [eval_fuel _ _ _ _ hs]; trivial
@@ -3476,10 +3508,10 @@ theorem iife_sim3 (d : Nat) (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (ihI : If
   obtain ⟨n, rfl⟩ : ∃ n, N = n + 6 := ⟨N - 6, by rw [Nat.mul_succ] at hN; omega⟩
   obtain ⟨p, hpk, hobjs, -⟩ := hF.pkg
   have hio : env.iota = none := hi.inv.pre.1
-  have hl' : env.lookup (kindName k) = none := (hi.closed _ hκ).2 (by cases k <;> rfl)
+  have hl' : env.lookup (kindName k) = none := (hi.closed _ hκ).2 (by cases k <;> (try cases hkb) <;> rfl)
   have ho : nameOwner cx env (kindName k) = none :=
-    nameOwner_none cx env _ p (by rw [hi.pkg]; exact hpk) (hobjs _ (by cases k <;> simp [kindName]))
-      (by cases k <;> decide)
+    nameOwner_none cx env _ p (by rw [hi.pkg]; exact hpk) (hobjs _ (by cases k <;> (try cases hkb) <;> simp [kindName]))
+      (by cases k <;> (try cases hkb) <;> decide)
   have hiI : Inv3 cx P sg κ s.toCore (iifeSt env k st g j) env.push := inv3_same cx P sg (inv3_push cx P sg hi) rfl rfl rfl
   have h := ihI none κ c a b k st hst _ (Or.inl rfl) s kk (iifeSt env k st g j) env.push hs hiI
     (by show kk ≤ j; omega) (n + 1) (by rw [Nat.mul_succ] at hN; omega)
@@ -3491,7 +3523,7 @@ theorem iife_sim3 (d : Nat) (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (ihI : If
   | ok v =>
     obtain ⟨⟨w, g1', hg, hvw, hkv, hh, hgl, hout, hgf, hsp⟩, hloc⟩ := h
     cases hg
-    rw [evalExpr_iife_ret cx n env k st g hio hi.tenv hl' ho j hj v w hvw hkv g1
+    rw [evalExpr_iife_ret cx n env k st g hio hi.tenv hl' ho hkb j hj v w hvw hkv g1
       (execStmts_one_err cx (n + 1) env.push st _ _ g1 hx) (gframe_defers hgf)]
     obtain ⟨hvd, hnu, -, -⟩ := vrel_default hvw
     refine ⟨defaultVal w, { g1 with defers := g.defers }, rfl, hvd, hkv, fun _ => hnu, ?_, iife_frame env k st g j (by omega) hgf, ?_⟩
@@ -3503,7 +3535,7 @@ theorem iife_sim3 (d : Nat) (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (ihI : If
     | panic pc m =>
       obtain ⟨pv, g1', hg, hp, hout, hgf⟩ := h
       cases hg
-      rw [evalExpr_iife_panic cx n env k st g hio hi.tenv hl' ho j hj pv true g1
+      rw [evalExpr_iife_panic cx n env k st g hio hi.tenv hl' ho hkb j hj pv true g1
         (execStmts_one_err cx (n + 1) env.push st _ _ g1 hx) (gframe_defers hgf)]
       exact ⟨pv, _, rfl, hp, hout, iife_frame env k st g j (by omega) hgf⟩
     | _ => trivial

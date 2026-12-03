@@ -543,7 +543,7 @@ theorem treeLSF_of (d j : Nat) (hL : LoopFn ds K sg f F xks ρ st) (hE0 : EnvOK 
     have hcall : ∀ (t : Spec.St) (vs : List Spec.Val), vs.length = xks.length → ∀ r t',
         r ≠ .ok .unit → (Spec.runIn ds d1 (specFrame F.params vs) F.body).run.run t = (r, t') →
         (Spec.callFunc ds d1 F vs).run.run t = (r, t') := fun t vs hlv r t' hr hrun =>
-      callFunc_run ds d1 F vs t (params_typed htys) ρ hresT (by rw [hlv, hlenP]) r t' hrun hr
+      callFunc_run ds d1 F vs t (params_typed hL.sig) ρ (sigOf_base hL.sig).2 hresT (by rw [hlv, hlenP]) r t' hrun hr
     refine ⟨fun hsg => ?_, fun hd hq hf => ?_⟩
     · -- The bound.
       rcases hr : (Spec.evalList ds d1 args).run.run { s with steps := k1 } with ⟨ra, t⟩
@@ -633,7 +633,7 @@ theorem treeLSF_of (d j : Nat) (hL : LoopFn ds K sg f F xks ρ st) (hE0 : EnvOK 
       simp only [List.length_map] at hlv
       have hkS : (storeAll g' (mkAsg env0 0 xks ws)).steps < k := by
         rw [hsteps']; exact Nat.lt_of_le_of_lt hgf.2.2.2.2.1 hk
-      have hbf := callFunc_fuel ds d1 F vs t (params_typed htys) ρ hresT (by rw [hlv, hlenP]) hf
+      have hbf := callFunc_fuel ds d1 F vs t (params_typed hL.sig) ρ (sigOf_base hL.sig).2 hresT (by rw [hlv, hlenP]) hf
       rw [hk1] at hbd hmono
       exact (ihL d1 rfl j (by rw [Nat.mul_succ] at hKj; omega) { t with locals := specFrame F.params vs }
         (storeAll g' (mkAsg env0 0 xks ws)) k hinv hpc' hkS).2 (by show t.steps ≤ d1; omega)

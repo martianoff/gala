@@ -68,8 +68,8 @@ theorem lowerE_CC (κ : String → Option Kind) : ∀ (e : Spec.Expr) (k : Kind)
     simp only [lowerE] at h
     split at h
     · cases h
-    simp only [Option.map_eq_some_iff, Prod.mk.injEq] at h
-    obtain ⟨_, -, -, rfl⟩ := h; simp [CC]
+    obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.mp h
+    split at h <;> cases h; simp [CC]
   | .paren x, k, le, h => by
     simp only [lowerE, Option.map_eq_some_iff] at h
     obtain ⟨⟨k', l'⟩, h', he⟩ := h
@@ -142,7 +142,7 @@ theorem lowerC_CC (K : Nat) (sg : Sigs) (κ : String → Option Kind) : ∀ (e :
     obtain ⟨-, rfl⟩ := hp
     exact lowerArgs_CC K sg κ ks args las hlas
   | .ifExpr c a b, k, le, h => by
-    obtain ⟨st, -, -, rfl⟩ := lowerC_ifExpr K sg h
+    obtain ⟨st, -, -, -, rfl⟩ := lowerC_ifExpr K sg h
     simp [iife, CC]
   | .call (.lit _) _, _, _, h | .call (.paren _) _, _, _, h | .call (.unary ..) _, _, _, h
   | .call (.binary ..) _, _, _, h | .call (.call ..) _, _, _, h | .call (.select ..) _, _, _, h

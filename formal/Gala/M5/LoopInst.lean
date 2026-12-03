@@ -276,7 +276,7 @@ theorem sw_step (m k k' : Nat) (a b n : Int) (hn : n ≠ 0) (v : Spec.Val) (hv :
   rw [eval_call_run swDs (m + 2) (k + 5) "sw" _ swF _ rfl (sw_resolve (swFr a b n) (by simp [swFr, specFrame, swF,
     iParam, Spec.bind, Spec.lookupVar, Spec.lookup])), Spec.run_bind_eq, sw_args m k a b n]
   simp only
-  rw [callFunc_run swDs (m + 2) swF _ _ (by simp [swF, iParam]; exact ⟨.int, rfl⟩) .int rfl rfl (.ok v) _
+  rw [callFunc_run swDs (m + 2) swF _ _ (by simp [swF, iParam]; exact ⟨.int, rfl, rfl⟩) .int rfl rfl rfl (.ok v) _
     (by rw [runIn_res]; erw [h]) (by simpa using hv)]
 
 theorem sw_last (m k : Nat) (a b : Int) :
@@ -319,7 +319,7 @@ theorem sw_spec_ok : (Spec.eval swDs 8 swCall).run.run { incCore with steps := 4
   have h7 := sw_step 3 26 9 1 2 2 (by decide) _ (by simp) h5
   rw [swCall, eval_call_run swDs 7 39 "sw" _ swF _ rfl (sw_resolve [] rfl), Spec.run_bind_eq, sw_call_args]
   simp only
-  rw [callFunc_run swDs 7 swF _ _ (by simp [swF, iParam]; exact ⟨.int, rfl⟩) .int rfl rfl (.ok (.int (-1))) _
+  rw [callFunc_run swDs 7 swF _ _ (by simp [swF, iParam]; exact ⟨.int, rfl, rfl⟩) .int rfl rfl rfl (.ok (.int (-1))) _
     (by rw [runIn_res]; erw [h7]) (by simp)]
 
 /-- **What `calls_correct` then says**: GoCore's run of the loop, at every depth from

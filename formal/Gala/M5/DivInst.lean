@@ -216,7 +216,7 @@ theorem spin_callFunc (d : Nat) (v : Int) (t : Spec.St)
   rw [hb] at h
   simp only at h
   subst h
-  rw [callFunc_run spinDs d spinF [.int v] t (by simp [spinF, iParam]; exact ⟨.int, rfl⟩) .int rfl rfl
+  rw [callFunc_run spinDs d spinF [.int v] t (by simp [spinF, iParam]; exact ⟨.int, rfl, rfl⟩) .int rfl rfl rfl
     (.error .fuel) t' (by rw [runIn_res]; erw [hb]) (fun h => nomatch h)]
 
 theorem spin_resolve' (s : Spec.St) (v : Int) (hl : s.locals = spinFr v) (hg : s.globals = []) :

@@ -142,7 +142,7 @@ theorem inc_spec_ok : (Spec.eval incDs 4 incCall).run.run { incCore with steps :
   simp only
   rw [evalList_nil_run]
   simp only
-  rw [callFunc_run incDs 3 incF [.int 5] _ (by simp [incF]; exact ⟨.int, rfl⟩) .int rfl rfl
+  rw [callFunc_run incDs 3 incF [.int 5] _ (by simp [incF]; exact ⟨.int, rfl, rfl⟩) .int rfl rfl rfl
     (.ok (.int 6)) { incCore with steps := 5 } (by rw [runIn_res]; erw [inc_eval_body]) (by simp)]
 
 /-- **What `calls_correct` then says**: GoCore's run of the lowering, at every depth from

@@ -306,9 +306,8 @@ theorem lowerE_simple (κ : String → Option Kind) : ∀ (e : Spec.Expr) (k : K
     simp only [lowerE] at h
     split at h
     · cases h
-    · simp only [Option.map_eq_some_iff] at h
-      obtain ⟨_, -, h⟩ := h
-      cases h; rfl
+    · obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.mp h
+      split at h <;> cases h; rfl
   | .paren x, k, le, h => by
     simp only [lowerE, Option.map_eq_some_iff] at h
     obtain ⟨_, -, h⟩ := h
@@ -952,7 +951,7 @@ theorem inv3_next {cx : Ctx} {P : String} {sg : Sigs} {xks : List (String × Kin
         _ (List.mem_of_getElem? hA) (by simp only [hc, Option.getD_some]; exact hsz x k c hk hc)
       simpa [hc] using this
     obtain ⟨h1, h2, h3, h4⟩ := defaultVal_vrel2 hvw
-    refine ⟨⟨v, false⟩, c, v, defaultVal (defaultVal w), ?_, bval_plain _ v (vrel_not_ref hvw), hc, hcell, h1, hkv,
+    refine ⟨⟨v, false⟩, c, v, defaultVal (defaultVal w), ?_, bval_plain _ v (vrel_not_ref hvw), hc, hcell, kv_of_vrel h1 hkv,
       h2, h3, h4⟩
     show Spec.lookup (specFrame F.params vs) x = _
     unfold specFrame
@@ -1255,7 +1254,7 @@ theorem treeL_of (d j : Nat) (hL : LoopFn ds K sg f F xks ρ st) (hE0 : EnvOK cx
     have hcall : ∀ r t', r ≠ .ok .unit →
         (Spec.runIn ds d1 (specFrame F.params vs) F.body).run.run t = (r, t') →
         (Spec.callFunc ds d1 F vs).run.run t = (r, t') := fun r t' hr hrun =>
-      callFunc_run ds d1 F vs t (params_typed htys) ρ hresT (by rw [hlv, hlenP]) r t' hrun hr
+      callFunc_run ds d1 F vs t (params_typed hL.sig) ρ (sigOf_base hL.sig).2 hresT (by rw [hlv, hlenP]) r t' hrun hr
     rcases hb : (Spec.eval ds d1 F.body).run.run { t with locals := specFrame F.params vs } with ⟨rb, t2⟩
     rw [hb] at hIH
     have hrun := runIn_res ds d1 (specFrame F.params vs) F.body t

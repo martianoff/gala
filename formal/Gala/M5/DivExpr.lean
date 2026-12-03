@@ -592,7 +592,7 @@ theorem callee_setup {f : String} {F : Spec.Func} {xks : List (String × Kind)} 
       rw [paramsBound, gframe_out hpst']; exact hia.inv.out
     · intro x hx; exact hia.globals x hx
   · exact params_cells xks ws (fun _ => none) _ { ga with steps := k2 } ga.cells.size
-      (argsRel_length (argsRel_of_krel hkr)) (fun x hx => (hnm x hx).1) hia.sync (Nat.le_refl _)
+      (argsRel_length (argsRel_of_krel hkr)) (fun x hx => (hnm x hx).1) hia.sync (Nat.le_refl _) (sigOf_base hsig).1
       ⟨fun _ _ h => absurd h (by simp), fun _ _ _ _ _ h => absurd h (by simp)⟩
   · simp only [paramsBound]; rw [hpsteps]
 
@@ -605,7 +605,7 @@ variable (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs) (Q : Na
 
 /-- galaspec's call runs out of fuel only where its body does. -/
 theorem callFunc_fuel (d : Nat) (F : Spec.Func) (vs : List Spec.Val) (s : Spec.St)
-    (hp : ∀ p ∈ F.params, ∃ k, p.type = some (.name (kindName k))) (ρ : Kind)
+    (hp : ∀ p ∈ F.params, ∃ k, k.base = true ∧ p.type = some (.name (kindName k))) (ρ : Kind) (hρb : ρ.base = true)
     (hr : F.result = some (.name (kindName ρ))) (hl : vs.length = F.params.length)
     (h : ((Spec.callFunc ds d F vs).run.run s).1 = .error .fuel) :
     ((Spec.eval ds d F.body).run.run { s with locals := specFrame F.params vs }).1 = .error .fuel := by
@@ -618,18 +618,18 @@ theorem callFunc_fuel (d : Nat) (F : Spec.Func) (vs : List Spec.Val) (s : Spec.S
     rw [Spec.callFunc.eq_def] at h
     simp only [hl, bne_self_eq_false, Bool.false_eq_true, ite_false] at h
     rw [Spec.run_bind_eq, forIn_fold _ (fun _ _ => PUnit.unit)
-      (fun p : Spec.Param => ∃ k, p.type = some (.name (kindName k))) ?step _ _ _ hp] at h
+      (fun p : Spec.Param => ∃ k, k.base = true ∧ p.type = some (.name (kindName k))) ?step _ _ _ hp] at h
     case step =>
-      rintro p u s' ⟨k, hk⟩
-      simp only [Spec.run_bind_eq, run_discard, Spec.run_liftM, hk, Spec.checkOptTy, checkTy_kind]
+      rintro p u s' ⟨k, hkb, hk⟩
+      simp only [Spec.run_bind_eq, run_discard, Spec.run_liftM, hk, Spec.checkOptTy, checkTy_kind _ _ hkb]
       rfl
-    simp only [hr, Spec.run_bind_eq, run_discard, Spec.run_liftM, checkTy_kind] at h
+    simp only [hr, Spec.run_bind_eq, run_discard, Spec.run_liftM, checkTy_kind _ _ hρb] at h
     unfold specFrame at hrun
     simp only [hrun] at h
     revert h
     simp only [Spec.run_liftM]
     exact fun h => nomatch h
-  · rw [callFunc_run ds d F vs s hp ρ hr hl r t hrun hu] at h
+  · rw [callFunc_run ds d F vs s hp ρ hρb hr hl r t hrun hu] at h
     simp only at h
     subst h
     revert hres
@@ -693,7 +693,7 @@ theorem call_sf (d : Nat) (hF : FunRel K sg ds cx P) (hK : 7 ≤ K) (hQ : KszOK 
   have hcall : ∀ (sa : Spec.St) (vs : List Spec.Val), vs.length = F.params.length → ∀ r t',
       r ≠ .ok .unit → (Spec.runIn ds d (specFrame F.params vs) F.body).run.run sa = (r, t') →
       (Spec.callFunc ds d F vs).run.run sa = (r, t') := fun sa vs hlenV r t' hr hrun =>
-    callFunc_run ds d F vs sa (params_typed htys) ρ hres hlenV r t' hrun hr
+    callFunc_run ds d F vs sa (params_typed hsig) ρ (sigOf_base hsig).2 hres hlenV r t' hrun hr
   refine ⟨fun hsg => ?_, fun hd hq hf => ?_⟩
   · -- The bound.
     have hA := args_sim ds cx P K sg d ihE κ _ args las hlas { s with steps := k1 } g env hi
@@ -746,7 +746,7 @@ theorem call_sf (d : Nat) (hF : FunRel K sg ds cx P) (hK : 7 ≤ K) (hQ : KszOK 
       rw [hgo] at hSB'
       have hv1 : v ≠ .unit := by intro h; subst h; cases hvw
       rw [hcall sa vs hlenV (.ok v) _ (fun h => hv1 (by cases h; rfl)) (by rw [runIn_res, hrb]; rcases hv with rfl | rfl <;> rfl)]
-      rw [grun_bind, callBody_ret cx m P fi xks ρ lb ws ga k2 hk2 (argsRel_of_krel hkr) hnames' v w hvw hkv g1
+      rw [grun_bind, callBody_ret cx m P fi xks ρ (sigOf_base hsig).2 lb ws ga k2 hk2 (argsRel_of_krel hkr) hnames' v w hvw hkv g1
         hgo (by rw [gframeP_defers hgf1])]
       simp only [Stut] at hSA hSB' ⊢
       have : ({ s with steps := k1 } : Spec.St).steps = k1 := rfl
@@ -813,7 +813,7 @@ theorem call_sf (d : Nat) (hF : FunRel K sg ds cx P) (hK : 7 ≤ K) (hQ : KszOK 
     have hia := inv3_frame hi hsfa hgfa
     have hlenV : vs.length = F.params.length := by rw [hlenP, krel_length hkr, List.length_map]
     obtain ⟨hic, hpc, hpsteps, -⟩ := callee_setup cx P K sg (fi := fi) hpk hobjs hsig hlb hkr hia k2 (by omega)
-    have hbf := callFunc_fuel ds d F vs sa (params_typed htys) ρ hres hlenV hf
+    have hbf := callFunc_fuel ds d F vs sa (params_typed hsig) ρ (sigOf_base hsig).2 hres hlenV hf
     dsimp only at hbd hmono
     have := (ihBF f F xks ρ lb hFl hsig hlb { sa with locals := specFrame F.params vs } _ _ ga.cells.size hic
       hpc (m + 2) (by rw [Nat.mul_succ] at hN; omega)).2 (by show sa.steps ≤ d; omega)
@@ -823,7 +823,7 @@ theorem call_sf (d : Nat) (hF : FunRel K sg ds cx P) (hK : 7 ≤ K) (hQ : KszOK 
     rw [hrb] at this
     simp only at this
     subst this
-    have hgf := callBody_fuel cx m P fi xks ρ lb ws ga k2 hk2 (argsRel_of_krel hkr) hnames' g1 hrb
+    have hgf := callBody_fuel cx m P fi xks ρ (sigOf_base hsig).2 lb ws ga k2 hk2 (argsRel_of_krel hkr) hnames' g1 hrb
     simp only [calleeEnv] at hgf
     rcases hga : (callBody cx (m + 3) { pkg := P, file := fi, tenv := [] } (lowerSigOf xks ρ) (some lb) none ws false).run.run ga with ⟨r1, g2⟩
     rw [hga] at hgf; simp only at hgf; subst hgf; rfl
@@ -903,7 +903,7 @@ theorem callBody0_zero (c : Ctx) (n : Nat) (env : Env) (k : Kind) (body : List S
   rw [show n + 3 = (n + 2).succ from rfl, lowerSigOf, callBody.eq_2]
   exact grun_bind_fuel (gtick_zero g hj)
 
-theorem callBody0_fuel (c : Ctx) (n : Nat) (env : Env) (k : Kind) (body : List Stmt) (g : St) (j : Nat)
+theorem callBody0_fuel (c : Ctx) (n : Nat) (env : Env) (k : Kind) (hkb : k.base = true) (body : List Stmt) (g : St) (j : Nat)
     (hj : g.steps = j + 1) (ht : env.tenv = []) (hl : env.lookup (kindName k) = none)
     (ho : nameOwner c env (kindName k) = none) (g1 : St)
     (hb : (execStmts c (n + 2) env.push body).run.run { g with steps := j, defers := [] :: g.defers } =
@@ -913,7 +913,7 @@ theorem callBody0_fuel (c : Ctx) (n : Nat) (env : Env) (k : Kind) (body : List S
   simp only [grun_bind, gtick_succ g j hj, Bool.not_false, ite_true, Bool.false_and,
     Bool.false_eq_true, ite_false, run_pureM]
   have hty : ∀ g', (evalType c (n + 2) env (.ident (kindName k))).run.run g' = (.ok (kindTy k), g') :=
-    fun g' => evalType_kind c n env k g' hl ht ho
+    fun g' => evalType_kind c n env k g' hkb hl ht ho
   simp only [List.flatMap_cons, List.isEmpty_nil, ite_true, List.append_nil, List.map_nil, List.flatMap_nil,
     List.length_nil, bne_self_eq_false, Bool.false_eq_true, ite_false,
     List.forIn_nil, run_pureM, grun_bind, hty, List.mapM_cons, List.mapM_nil, List.zip_cons_cons,
@@ -924,19 +924,19 @@ theorem callBody0_fuel (c : Ctx) (n : Nat) (env : Env) (k : Kind) (body : List S
 section
 variable (c : Ctx) (n : Nat) (env : Env) (k : Kind) (st : Stmt) (g : St)
   (hio : env.iota = none) (ht : env.tenv = [])
-  (hl : env.lookup (kindName k) = none) (ho : nameOwner c env (kindName k) = none)
-include hio ht hl ho
+  (hl : env.lookup (kindName k) = none) (ho : nameOwner c env (kindName k) = none) (hkb : k.base = true)
+include hio ht hl ho hkb
 
 theorem evalExpr_iife_zero (hj : g.steps = 0) :
     ((evalExpr c (n + 6) env (iife k st)).run.run g).1 = .error .fuel := by
-  rw [evalExpr_iife c n env k st g hio ht hl ho]
+  rw [evalExpr_iife c n env k st g hio ht hl ho hkb]
   exact grun_bind_fuel (callBody0_zero c n env k [st] _ hj)
 
 theorem evalExpr_iife_fuel (j : Nat) (hj : g.steps = j + 1) (g1 : St)
     (hb : (execStmts c (n + 2) env.push [st]).run.run (iifeSt env k st g j) = (.error .fuel, g1)) :
     ((evalExpr c (n + 6) env (iife k st)).run.run g).1 = .error .fuel := by
-  rw [evalExpr_iife c n env k st g hio ht hl ho]
-  exact grun_bind_fuel (callBody0_fuel c n env k [st] _ j hj ht hl ho g1 hb)
+  rw [evalExpr_iife c n env k st g hio ht hl ho hkb]
+  exact grun_bind_fuel (callBody0_fuel c n env k hkb [st] _ j hj ht hl ho g1 hb)
 end
 
 theorem iife_sf (d : Nat) (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (ihI : IfTSim ds cx P K sg d)
@@ -946,7 +946,7 @@ theorem iife_sf (d : Nat) (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (ihI : IfTS
     (hi : Inv3 cx P sg κ s.toCore g env) (N : Nat) (hN : K * (d + 1) ≤ N) :
     SF Q (esz (.ifExpr c a b)) (d + 1) s g ((Spec.eval ds (d + 1) (.ifExpr c a b)).run.run s)
       ((evalExpr cx N env le).run.run g) := by
-  obtain ⟨st, hst, hκ, rfl⟩ := lowerC_ifExpr K sg hl
+  obtain ⟨st, hst, hκ, hkb, rfl⟩ := lowerC_ifExpr K sg hl
   simp only [esz]
   cases hs : s.steps with
   | zero => rw [eval_fuel _ _ _ _ hs]; exact ⟨fun _ => trivial, fun _ h _ => by omega⟩
@@ -954,10 +954,10 @@ theorem iife_sf (d : Nat) (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (ihI : IfTS
   obtain ⟨n, rfl⟩ : ∃ n, N = n + 6 := ⟨N - 6, by rw [Nat.mul_succ] at hN; omega⟩
   obtain ⟨p, hpk, hobjs, -⟩ := hF.pkg
   have hio : env.iota = none := hi.inv.pre.1
-  have hl' : env.lookup (kindName k) = none := (hi.closed _ hκ).2 (by cases k <;> rfl)
+  have hl' : env.lookup (kindName k) = none := (hi.closed _ hκ).2 (by cases k <;> (try cases hkb) <;> rfl)
   have ho : nameOwner cx env (kindName k) = none :=
-    nameOwner_none cx env _ p (by rw [hi.pkg]; exact hpk) (hobjs _ (by cases k <;> simp [kindName]))
-      (by cases k <;> decide)
+    nameOwner_none cx env _ p (by rw [hi.pkg]; exact hpk) (hobjs _ (by cases k <;> (try cases hkb) <;> simp [kindName]))
+      (by cases k <;> (try cases hkb) <;> decide)
   refine ⟨fun hsg => ?_, fun hd hq hf => ?_⟩
   · obtain ⟨j, hj⟩ : ∃ j, g.steps = j + 1 := ⟨g.steps - 1, by omega⟩
     have hiI : Inv3 cx P sg κ s.toCore (iifeSt env k st g j) env.push :=
@@ -974,7 +974,7 @@ theorem iife_sf (d : Nat) (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (ihI : IfTS
     | ok v =>
       obtain ⟨⟨w, g1', hg, hvw, hkv, -, -, -, hgf, -⟩, -⟩ := h
       cases hg
-      rw [evalExpr_iife_ret cx n env k st g hio hi.tenv hl' ho j hj v w hvw hkv g1
+      rw [evalExpr_iife_ret cx n env k st g hio hi.tenv hl' ho hkb j hj v w hvw hkv g1
         (execStmts_one_err cx (n + 1) env.push st _ _ g1 hx) (gframe_defers hgf)]
       simp only [Stut, iifeSt] at hS ⊢
       rw [hj, Nat.mul_succ]
@@ -984,7 +984,7 @@ theorem iife_sf (d : Nat) (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (ihI : IfTS
       | ret v => exact (retOK_none h).elim
       | _ => trivial
   · rcases Nat.eq_zero_or_pos g.steps with hj | hj
-    · exact evalExpr_iife_zero cx n env k st g hio hi.tenv hl' ho hj
+    · exact evalExpr_iife_zero cx n env k st g hio hi.tenv hl' ho hkb hj
     obtain ⟨j, hj⟩ : ∃ j, g.steps = j + 1 := ⟨g.steps - 1, by omega⟩
     have hiI : Inv3 cx P sg κ s.toCore (iifeSt env k st g j) env.push :=
       inv3_same cx P sg (inv3_push cx P sg hi) rfl rfl rfl
@@ -995,7 +995,7 @@ theorem iife_sf (d : Nat) (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (ihI : IfTS
     rw [hx] at h
     simp only at h
     subst h
-    exact evalExpr_iife_fuel cx n env k st g hio hi.tenv hl' ho j hj g1
+    exact evalExpr_iife_fuel cx n env k st g hio hi.tenv hl' ho hkb j hj g1
       (execStmts_one_err cx (n + 1) env.push st _ _ g1 hx)
 
 end IifeSF

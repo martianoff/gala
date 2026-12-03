@@ -82,8 +82,8 @@ theorem lowerE_CF (κ : String → Option Kind) : ∀ (e : Spec.Expr) (k : Kind)
     simp only [lowerE] at h
     split at h
     · cases h
-    simp only [Option.map_eq_some_iff, Prod.mk.injEq] at h
-    obtain ⟨_, _, _, rfl⟩ := h; trivial
+    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
+    split at h <;> cases h; trivial
   | .paren x, k, le, h, hn => by
     simp only [lowerE, Option.map_eq_some_iff] at h
     obtain ⟨⟨k', lx⟩, hx, he⟩ := h
