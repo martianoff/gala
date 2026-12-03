@@ -19,7 +19,7 @@ type there: `val o = lib.New(5)` and then `lib.Use(o)`.
 
 It fires only when this package's import path is known (a module or a Bazel
 `importpath`). The standard library's own `internal/...` packages count as
-internal too.
+internal too, and its vendored `vendor/...` packages are reported as vendored.
 
 **Minimal repro.** A module `example.com/app` has a Go package `lib` with an
 internal package `lib/internal/opts`:
@@ -75,4 +75,7 @@ the library has the same limit: it cannot write the type either.
 **Rationale.** Go rejects the import with "use of internal package
 example.com/app/lib/internal/opts not allowed". Such code used to pass every
 GALA check and fail only in `go build`. The error now comes from GALA, at the
-expression whose type would have to be written.
+last position it tracked before writing the type: inside the call or lambda
+whose type would have to be written. Bazel's Go rules do not enforce the
+internal-package rule, so a Bazel build of such code used to compile; it now
+reports GALA-E0143 too, as the program is not portable Go.

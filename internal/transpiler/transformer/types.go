@@ -281,8 +281,12 @@ func (t *galaASTTransformer) typeToExpr(typ transpiler.Type) ast.Expr {
 			t.anonymousStructTypeMessage(typ), anonymousStructTypeHint))
 	}
 	if named, ok := t.unimportableType(typ); ok {
+		kind := "internal"
+		if strings.HasPrefix(named.ImportPath, "vendor/") {
+			kind = "vendored"
+		}
 		panic(galaerr.NewCodedSemanticError(galaerr.CodeInternalPackageType, t.lastLine, t.lastCol,
-			fmt.Sprintf("type `%s` is in internal package %q, which this package cannot import, and the generated Go would have to write it here", t.diagTypeName(named), named.ImportPath),
+			fmt.Sprintf("type `%s` is in %s package %q, which this package cannot import, and the generated Go would have to write it here", t.diagTypeName(named), kind, named.ImportPath),
 			internalPackageTypeHint))
 	}
 	return t.spellType(typ)
