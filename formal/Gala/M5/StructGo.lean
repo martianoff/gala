@@ -237,4 +237,58 @@ theorem callBody_newImm {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (t : 
     simpa only [Val.ty] using this
   simp [hcs, gget_run, gmodify_run, grun_bind, id_pure]
   rfl
+
+/-- `NewImmutable` as a value: the function `std` declares. -/
+def newImmFn (ft : Ty) : Val := .func_ ft (some (.decl stdPath "NewImmutable" []))
+
+/-- `std`'s environment for inferring `NewImmutable`'s type argument. -/
+def stdDEnv : Env := { pkg := stdPath, file := 0 }
+
+/-- **`std.NewImmutable(w)` called** with no type argument written, inference giving `t`:
+    `NewImmutable[t]`'s body runs (`callBody_newImm`). -/
+theorem callValue_newImm {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (ft t : Ty) (w : Val) (g : St)
+    (hinf : (inferTArgs (typeDefs cx stdDEnv) (noCoreType cx stdDEnv) immTps newImmSig [] [w] false).run.run g =
+      (.ok [t], g)) :
+    (callValue cx (n + 11) (newImmFn ft) [w] false).run.run g =
+      (callBody cx (n + 10) (newImmEnv t) newImmSig (some newImmBody) none [w] false).run.run g := by
+  have h1 := h.pkg; have h2 := h.newImm
+  simp only [Std.HashMap.get?_eq_getElem?] at h1 h2
+  have hlib : libFuncs.contains "NewImmutable" = false := by decide
+  unfold callValue
+  simp only [newImmFn, beq_self_eq_true, hlib, Bool.and_false, Bool.false_eq_true, ite_false, grun_bind,
+    pkgCtx, h1, h2]
+  simp [immTps, fieldListNames, stdDEnv] at hinf ⊢
+  simp [h1, h2, id_pure, hinf, bindTParams, fieldListNames, newImmEnv, grun_bind, immTps]
+
+/-- `std.NewImmutable`, as the lowering writes it. -/
+def newImmSel : Expr := .selector (.ident "std") "NewImmutable"
+
+/-- **`std.NewImmutable(a)` in a file importing `std`**, `std` no local and `a` naming no
+    generic function: its argument evaluated, then `NewImmutable` called (`callValue_newImm`). -/
+theorem evalCall_newImm {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (env : Env) (a : Expr) (g : St)
+    (hq : env.lookup "std" = none) (himp : importOf cx env "std" = some stdPath)
+    (hgr : genericRef? cx env a = none) :
+    (evalCall cx (n + 2) env newImmSel [a] false).run.run g =
+      (do callValue cx (n + 1) (newImmFn (.func_ [] [] false)) (← evalArgs cx (n + 1) env [a]) false).run.run g := by
+  have h1 := h.pkg; have h2 := h.newImm; have h3 := h.imm
+  simp only [Std.HashMap.get?_eq_getElem?] at h1 h2 h3
+  have hc : cx.pkgs.contains stdPath = true := by simp [Std.HashMap.contains_eq_isSome_getElem?, h1]
+  have hty : (typeOf? cx (n + 1) env newImmSel).run.run g = (.ok none, g) := by
+    unfold typeOf?
+    simp [newImmSel, hq, himp, h1, h2]
+    rfl
+  have hdf : (declaredFunc? cx (n + 1) env newImmSel).run.run g =
+      (.ok (some (newImmFn (.func_ [] [] false))), g) := by
+    unfold declaredFunc?
+    simp [newImmSel, hq, himp, h1, h2, newImmFn]
+    rfl
+  have hgen : genericArgsNeeded cx env (newImmFn (.func_ [] [] false)) [a] false = false := by
+    simp [genericArgsNeeded, newImmFn, h1, h2, hgr]
+  rw [evalCall.eq_2]
+  simp only [grun_bind, hty]
+  simp only [newImmSel, hq, himp, Option.isNone_none, ite_true, hc]
+  simp (config := { decide := true }) only [stdPath, ite_false]
+  simp only [newImmSel] at hdf
+  rw [grun_bind, hdf]
+  simp [hgen, grun_bind]
 end Gala.M5
