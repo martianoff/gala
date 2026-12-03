@@ -51,6 +51,8 @@ func NewAliased(n int) *Options { return &opts.Options{N: n} }
 		wantErr    bool
 	}{
 		{"a value passed between Go calls", "val o = lib.New(2)\n    Println(lib.Size(o))", false},
+		{"a block lambda's local passed between Go calls", "val f = (n int) int => {\n        val o = lib.New(n)\n        lib.Size(o)\n    }\n    Println(f(4))", false},
+		{"a void block lambda's local passed between Go calls", "val g = (n int) => {\n        val o = lib.New(n)\n        Println(lib.Size(o))\n    }\n    g(4)", false},
 		{"a type argument", "Println(Some(lib.New(5)).IsDefined())", true},
 		{"a lambda's parameter", "Println(lib.Each((x) => lib.Size(x)))", true},
 		// An alias is the same type, written with its target's package.

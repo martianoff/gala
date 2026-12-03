@@ -2743,6 +2743,7 @@ func (a *galaAnalyzer) analyzePackage(relPath, importPath string) (_ *transpiler
 		cacheStart := time.Now()
 		if cached, cachedDirectImports := a.cache.Get(relPath, contentHash, depsHash); cached != nil {
 			cached.OwnImportPath = goFilesImportPath(dirPath, importPath)
+			cached.OwnGoModImportPath = module.GoModImportPathForDir(dirPath)
 			// Re-merge the package's direct imports into the cached own-only
 			// pkgAST. Each import resolves through analyzePackage, which is
 			// itself cache-served — so a deep dependency graph is recovered
@@ -2773,7 +2774,8 @@ func (a *galaAnalyzer) analyzePackage(relPath, importPath string) (_ *transpiler
 		CompanionObjects: make(map[string]*transpiler.CompanionObjectMetadata),
 		// The key its Go type info is recorded under besides its name (see
 		// GoTypeInfo.AddImportPathKeys); the own-package projection keeps it.
-		OwnImportPath: goFilesImportPath(dirPath, importPath),
+		OwnImportPath:      goFilesImportPath(dirPath, importPath),
+		OwnGoModImportPath: module.GoModImportPathForDir(dirPath),
 	}
 
 	// Collect candidate file paths so the parses can run in parallel.
