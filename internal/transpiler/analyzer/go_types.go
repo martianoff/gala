@@ -1246,6 +1246,19 @@ func goFilesImportPath(dirPath, importPath string) string {
 // process, over which module files do not move.
 var derivedImportPaths sync.Map // dirPath -> string
 
+// goModImportPath is module.GoModImportPathForDir memoized per directory, as
+// goFilesImportPath memoizes its own derivation.
+func goModImportPath(dirPath string) string {
+	if cached, ok := goModImportPaths.Load(dirPath); ok {
+		return cached.(string)
+	}
+	derived := module.GoModImportPathForDir(dirPath)
+	goModImportPaths.Store(dirPath, derived)
+	return derived
+}
+
+var goModImportPaths sync.Map // dirPath -> string
+
 // repairUnresolvedSignatures recovers the types go/types could not resolve —
 // in function and method signatures, struct fields and package variables —
 // from the type as it is WRITTEN in the source (a variable without one, from

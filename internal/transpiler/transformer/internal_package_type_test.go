@@ -37,6 +37,8 @@ func Each(f func(*opts.Options) int) int { return f(&opts.Options{N: 3}) }
 
 func Size(o *opts.Options) int { return o.N }
 
+func Run(f func(int)) { f(1) }
+
 type Options = opts.Options
 
 func NewAliased(n int) *Options { return &opts.Options{N: n} }
@@ -53,6 +55,7 @@ func NewAliased(n int) *Options { return &opts.Options{N: n} }
 		{"a value passed between Go calls", "val o = lib.New(2)\n    Println(lib.Size(o))", false},
 		{"a block lambda's local passed between Go calls", "val f = (n int) int => {\n        val o = lib.New(n)\n        lib.Size(o)\n    }\n    Println(f(4))", false},
 		{"a void block lambda's local passed between Go calls", "val g = (n int) => {\n        val o = lib.New(n)\n        Println(lib.Size(o))\n    }\n    g(4)", false},
+		{"a placeholder lambda passed to a void callback", "lib.Run(lib.New(_))", false},
 		{"a type argument", "Println(Some(lib.New(5)).IsDefined())", true},
 		{"a lambda's parameter", "Println(lib.Each((x) => lib.Size(x)))", true},
 		// An alias is the same type, written with its target's package.

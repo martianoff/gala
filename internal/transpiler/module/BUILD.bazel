@@ -9,6 +9,7 @@ go_library(
         "//galaerr",
         "//internal/depman/fetch",
         "//internal/depman/mod",
+        "@org_golang_x_mod//modfile",
     ],
 )
 

@@ -1725,11 +1725,15 @@ func (t *galaASTTransformer) tryRewriteAsPlaceholderLambda(
 	scopeType := placeholderScopeType(typed)
 	var body, bodyResultType ast.Expr
 	var takes *placeholderTakes
+	// A callback with no results never writes the body's type, so it is not
+	// inferred: inferring spells it, which fails (GALA-E0143) for a type the
+	// generated Go may not name, as the explicit lambda path does not.
+	wantResult := len(ft.Results) > 0
 	var err error
 	if scopeType.IsAny() && slices.ContainsFunc(typed, func(p transpiler.Type) bool { return !p.IsAny() }) {
-		body, bodyResultType, takes, err = t.lowerMixedPlaceholderBody(e, scopeType, paramTypes, len(ft.Params))
+		body, bodyResultType, takes, err = t.lowerMixedPlaceholderBody(e, scopeType, paramTypes, len(ft.Params), wantResult)
 	} else {
-		body, bodyResultType, takes, err = t.lowerPlaceholderBody(e, scopeType, nil)
+		body, bodyResultType, takes, err = t.lowerPlaceholderBody(e, scopeType, nil, wantResult)
 	}
 	if err != nil {
 		return nil, false, err
@@ -1862,13 +1866,15 @@ const placeholderNamePrefix = "_#"
 
 // lowerPlaceholderBody lowers e, a placeholder lambda's argument, in a scope
 // binding the `_` it takes, and returns the body, the body's result type
-// (resolved while the `_` are still bound) and what it took. With byPosition
+// (resolved while the `_` are still bound; nil unless wantResult) and what
+// it took. With byPosition
 // nil every taken `_` reads the one `_` binding, of type shared; otherwise
 // each reads a binding of its own, of byPosition[i] for the i-th `_` written.
 func (t *galaASTTransformer) lowerPlaceholderBody(
 	e exprSrc,
 	shared transpiler.Type,
 	byPosition []transpiler.Type,
+	wantResult bool,
 ) (ast.Expr, ast.Expr, *placeholderTakes, error) {
 	takes := newPlaceholderTakes(e)
 	t.pushScope()
@@ -1905,6 +1911,9 @@ func (t *galaASTTransformer) lowerPlaceholderBody(
 	// `func(T) U` where `U` is a free type param). Doing it here keeps
 	// `_.Name` producing a `string` result, exactly like `(p) => p.Name`,
 	// instead of a widened `any`.
+	if !wantResult {
+		return body, nil, takes, nil
+	}
 	return body, t.getExprType(body), takes, nil
 }
 
@@ -1941,6 +1950,7 @@ func (t *galaASTTransformer) lowerMixedPlaceholderBody(
 	shared transpiler.Type,
 	paramTypes []transpiler.Type,
 	params int,
+	wantResult bool,
 ) (ast.Expr, ast.Expr, *placeholderTakes, error) {
 	// A parameter type not yet resolved throughout (a type parameter
 	// nothing has bound) types its `_` as `any`, as it would one shared
@@ -1955,7 +1965,7 @@ func (t *galaASTTransformer) lowerMixedPlaceholderBody(
 	lowerTaking := func(taken []int) (ast.Expr, ast.Expr, *placeholderTakes, error) {
 		undo()
 		restoreScoped := t.captureScopedState()
-		body, result, takes, err := t.lowerPlaceholderBody(e, shared, typesByParameter(paramTypes, taken))
+		body, result, takes, err := t.lowerPlaceholderBody(e, shared, typesByParameter(paramTypes, taken), wantResult)
 		if err != nil {
 			restoreScoped()
 		}
@@ -1988,7 +1998,7 @@ func (t *galaASTTransformer) lowerMixedPlaceholderBody(
 	}
 	undo()
 	restoreScoped := t.captureScopedState()
-	body, result, takes, err := t.lowerPlaceholderBody(e, shared, nil)
+	body, result, takes, err := t.lowerPlaceholderBody(e, shared, nil, wantResult)
 	if err != nil {
 		restoreScoped()
 		if firstErr != nil {
