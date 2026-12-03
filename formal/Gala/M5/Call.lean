@@ -1114,7 +1114,8 @@ def ParamCells (n : Nat) (xks : List (String × Kind)) (env : Env) (g : St) : Pr
     `sig`, with the lowered signature and body (`lowerFun`: a loop where the transformer
     loops it); no such `f` is named as the transformer's temporaries. Each struct of the
     table `sg.st` is one `P` (package `main`) declares as the lowering writes it (`KindOK`),
-    with the fields galaspec's program declares (`structTable`). -/
+    with the fields galaspec's program declares (`structTable`), no function of its name, and
+    the context holds the standard library's `Immutable` (`StdOK`). -/
 structure FunRel (K : Nat) (sg : Sigs) (ds : Spec.Decls) (cx : Ctx) (P : String) : Prop where
   notStd : P ≠ stdPath
   noTmp : ∀ f, (sg f).isSome → isTmp f = false
@@ -1122,7 +1123,8 @@ structure FunRel (K : Nat) (sg : Sigs) (ds : Spec.Decls) (cx : Ctx) (P : String)
     ∀ f sig, sg f = some sig → ∃ F xks ρ lb fi, ds.funcs.lookup f = some F ∧ sigOf sg.st F = some (xks, ρ) ∧
       sig = (xks.map (·.2), ρ) ∧ lowerFun K sg f F = some lb ∧
       p.objs.get? f = some (.func fi [] (lowerSigOf xks ρ) (some lb))
-  structs : ∀ S fs, sg.st S = some fs → P = "main" ∧ KindOK cx (.struct_ S fs) ∧ structTable ds S = some fs
+  structs : ∀ S fs, sg.st S = some fs → P = "main" ∧ KindOK cx (.struct_ S fs) ∧ structTable ds S = some fs ∧
+    ds.funcs.lookup S = none ∧ ∃ p, StdOK cx p
 
 /-! ## galaspec's steps never grow -/
 
@@ -2172,6 +2174,33 @@ theorem structTable_lookup {ds : Spec.Decls} {S : String} {fs : Fields} (h : str
   unfold structTable at h
   cases hl : ds.structs.lookup S <;> simp_all
 
+/-- A struct's fields as kinds have galaspec's names, in order. -/
+theorem kindFields_names : ∀ (fs' : List Spec.Field) (fs : Fields), kindFields fs' = some fs →
+    fs'.map (·.name) = fs.tys.map (·.1)
+  | [], fs, h => by simp only [kindFields, Option.some.injEq] at h; subst h; rfl
+  | f :: fs', fs, h => by
+    simp only [kindFields, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
+      Option.some.injEq] at h
+    obtain ⟨t, -, k, -, r, hr, rfl⟩ := h
+    simp [Fields.tys, kindFields_names fs' r hr]
+
+/-- **galaspec's field read** of a struct whose fields have kinds: the value of field `F`,
+    at the index the kinds give it. -/
+theorem getField_struct (ds : Spec.Decls) {S : String} {fs' : List Spec.Field} {fs : Fields}
+    (hl : ds.structs.lookup S = some fs') (hk : kindFields fs' = some fs) {F : String} {i : Nat} {m : Bool}
+    {kf : Kind} (hf : fs.find F = some (i, m, kf)) {vs : List Spec.Val} {v : Spec.Val} (hv : vs[i]? = some v)
+    (c : Spec.Core) : (Spec.getField ds (.struct_ S vs) F).run.run c = (.ok v, c) := by
+  have hidx : fs'.findIdx? (·.name == F) = some i := by
+    have h1 : fs'.findIdx? (·.name == F) = (fs'.map (·.name)).findIdx? (· == F) := by
+      rw [List.findIdx?_map]; rfl
+    have h2 : fs.tys.findIdx? (·.1 == F) = (fs.tys.map (·.1)).findIdx? (· == F) := by
+      rw [List.findIdx?_map]; rfl
+    rw [h1, kindFields_names fs' fs hk, ← h2]
+    exact (find_some hf).2
+  unfold Spec.getField
+  simp only [hl, Option.getD_some, hidx, hv]
+  rfl
+
 /-- A signature's kind, where `FunRel` holds: one the package's functions hold values of. -/
 theorem stK_kindP {K : Nat} {sg : Sigs} {ds : Spec.Decls} {c : Ctx} {P : String} (hF : FunRel K sg ds c P)
     {k : Kind} (h : StK sg.st k) : KindP c P k := by
@@ -2185,7 +2214,7 @@ theorem stK_specK {K : Nat} {sg : Sigs} {ds : Spec.Decls} {c : Ctx} {P : String}
     {k : Kind} (h : StK sg.st k) : SpecK ds k := by
   rcases h with hb | ⟨S, fs, rfl, hs⟩
   · exact Or.inl hb
-  · exact Or.inr (structTable_lookup (hF.structs S fs hs).2.2)
+  · exact Or.inr (structTable_lookup (hF.structs S fs hs).2.2.1)
 
 /-- The kinds of a signature are kinds functions of `P` hold values of. -/
 theorem sigOf_kindP {K : Nat} {sg : Sigs} {ds : Spec.Decls} {c : Ctx} {P : String} (hF : FunRel K sg ds c P)

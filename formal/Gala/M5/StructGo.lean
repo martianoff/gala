@@ -939,6 +939,33 @@ theorem tys_get : ∀ (fs : Fields) (i : Nat) (x : String) (m : Bool) (k : Kind)
     obtain ⟨rfl, rfl, rfl⟩ := hg; rfl
   | .cons _ _ _ r, i + 1, x, m, k, hg => by simpa [Fields.tys] using tys_get r i x m k hg
 
+/-- Field `F` of `fs`, by name, the first of that name: its index, whether it is a `var`,
+    and its kind. -/
+def Fields.find (fs : Fields) (F : String) : Option (Nat × Bool × Kind) := do
+  let i ← fs.tys.findIdx? (·.1 == F)
+  let (_, m, k) ← fs.get? i
+  pure (i, m, k)
+
+/-- What finding field `F` gives: field `i` is `F`, the first of its name. -/
+theorem find_some {fs : Fields} {F : String} {i : Nat} {m : Bool} {k : Kind}
+    (h : fs.find F = some (i, m, k)) :
+    fs.get? i = some (F, m, k) ∧ fs.tys.findIdx? (·.1 == F) = some i := by
+  simp only [Fields.find, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
+    Option.some.injEq] at h
+  obtain ⟨j, hj, ⟨x, m', k'⟩, hg, he⟩ := h
+  simp only [Prod.mk.injEq] at he
+  obtain ⟨rfl, rfl, rfl⟩ := he
+  have ht := tys_get fs _ x _ _ hg
+  obtain ⟨hlt, hjF, -⟩ := List.findIdx?_eq_some_iff_getElem.mp hj
+  have hx : x = F := by
+    have := hjF
+    rw [List.getElem?_eq_getElem hlt] at ht
+    simp only [Option.some.injEq] at ht
+    rw [ht] at this
+    simpa using this
+  subst hx
+  exact ⟨hg, hj⟩
+
 /-- **`x.F.Get()`, `F` a `val` field of `main.S`**, `x` a local holding the struct: the
     field's `Immutable[t]{value: w}` read in place, then `Get`: `w`, one step, two new cells
     (`evalCall_get`). -/
