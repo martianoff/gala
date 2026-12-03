@@ -1282,6 +1282,11 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 		if err := t.checkEqualReentry(c, method, methodMeta.TypeParams, methodMeta.TypeParamConstraints, typeSubst); err != nil {
 			return true, nil, err
 		}
+		if typeMeta != nil {
+			if err := t.checkSlotTypedByNameCalls(c, methodMeta, typeMeta, recvTypeArgTypes, slots, typeSubst); err != nil {
+				return true, nil, err
+			}
+		}
 		for _, tp := range methodMeta.TypeParams {
 			if _, ok := typeSubst[tp]; !ok {
 				t.warnInference("method type parameter %q defaulted to `any` (unresolved from arguments)", tp)
@@ -7598,11 +7603,36 @@ func unboundTypeParams(typeParams []string, bindings typeSubstMap) []string {
 }
 
 // isNamedReceiver reports whether receiver is a name in scope (a parameter,
-// a val or a var), not a call or member whose type some call left to be
-// inferred.
+// a val or a var), a member of one or of an imported package, or the value
+// of an Immutable such as these hold (`b.cell.Get()`, and `origin.Get()` or
+// `lib.Origin.Get()` for a package-level val): not a call whose type some
+// other call left open.
 func (t *galaASTTransformer) isNamedReceiver(receiver ast.Expr) bool {
-	id, ok := ast.Unparen(receiver).(*ast.Ident)
-	return ok && (t.isVal(id.Name) || t.isVar(id.Name))
+	switch e := ast.Unparen(receiver).(type) {
+	case *ast.Ident:
+		return t.isVal(e.Name) || t.isVar(e.Name)
+	case *ast.SelectorExpr:
+		return t.isNamedReceiver(e.X)
+	case *ast.CallExpr:
+		sel, ok := e.Fun.(*ast.SelectorExpr)
+		if !ok || len(e.Args) != 0 || sel.Sel.Name != "Get" {
+			return false
+		}
+		// A read of a field (an Immutable's, or a method's whose result
+		// the field's type fixes) or of a package-level val's Immutable,
+		// this package's or an imported one's.
+		switch x := sel.X.(type) {
+		case *ast.SelectorExpr:
+			if q, ok := x.X.(*ast.Ident); ok && t.importManager.IsPackage(q.Name) && t.shadowingScope(q.Name) == nil {
+				return true
+			}
+			return t.isNamedReceiver(x)
+		case *ast.Ident:
+			return t.isBoxedVal(x.Name)
+		}
+		return false
+	}
+	return false
 }
 
 // receiverArgsRespelled reports whether substituting bindings into typ, a
@@ -7656,4 +7686,115 @@ func (t *galaASTTransformer) mentionsGalaGoUntypedConst(expr ast.Expr) bool {
 	}
 	ast.Inspect(expr, visit)
 	return found
+}
+
+// checkSlotTypedByNameCalls reports GALA-E0067 for a method type parameter
+// nothing binds that a by-name parameter's result names, when the argument
+// there is a call only that result could type (`c.Lazy(zero())`): its type
+// argument would be the whole `func() U` and its value a nil function
+// passed as the thunk. typeSubst holds what the arguments and the slot the
+// call fills bound. A type parameter another parameter names, filled or left
+// to its default, is Go's to infer from that argument (an `any` value, a
+// lambda): only one nothing else can bind is reported. A variadic by-name
+// parameter (`fs ...func() U`, recorded by element) is one for each argument.
+func (t *galaASTTransformer) checkSlotTypedByNameCalls(c callSrc, methodMeta *transpiler.MethodMetadata, typeMeta *transpiler.TypeMetadata, recvTypeArgTypes []transpiler.Type, slots []argSrc, typeSubst typeSubstMap) error {
+	unbound := unboundTypeParams(methodMeta.TypeParams, typeSubst)
+	if len(unbound) == 0 {
+		return nil
+	}
+	// The method's type parameters are renamed apart before the receiver's
+	// type arguments go in, so one spelled like them (`U` of an enclosing
+	// `Cell[U]`) is not taken for the method's own.
+	rename := make(typeSubstMap, len(methodMeta.TypeParams))
+	fresh := make(map[string]string, len(unbound))
+	var missing []string
+	for i, tp := range methodMeta.TypeParams {
+		name := calleeTypeParamPrefix + itoaInt(i)
+		rename[tp] = transpiler.NamedType{Name: name}
+		if slices.Contains(unbound, tp) {
+			fresh[name] = tp
+			missing = append(missing, name)
+		}
+	}
+	named := map[string]bool{}
+	for i := range slots {
+		pi := methodParamIndex(methodMeta, i)
+		if pi < 0 {
+			continue
+		}
+		param := t.substituteConcreteTypes(t.substituteInType(methodMeta.ParamTypes[pi], rename), typeMeta.TypeParams, recvTypeArgTypes)
+		if result := t.slotTypedByNameResult(param, slots[i]); result != nil {
+			for _, tp := range missing {
+				if typeMentionsTypeParam(result, []string{tp}) {
+					named[tp] = true
+				}
+			}
+			continue
+		}
+		missing = slices.DeleteFunc(missing, func(tp string) bool { return typeMentionsTypeParam(param, []string{tp}) })
+	}
+	resolved := make(map[string]transpiler.Type)
+	var unresolved []string
+	for _, tp := range methodMeta.TypeParams {
+		if typ, ok := typeSubst[tp]; ok {
+			resolved[tp] = typ
+		}
+	}
+	for _, name := range missing {
+		if named[name] {
+			unresolved = append(unresolved, fresh[name])
+		}
+	}
+	if len(unresolved) == 0 {
+		return nil
+	}
+	line, col := c.anchor().start()
+	yields := t.substituteConcreteTypes(methodMeta.ReturnType, typeMeta.TypeParams, recvTypeArgTypes)
+	return t.uninferredTypeArgErrorNamed(line, col, c.methodCallName(methodMeta.Name), valueYields(yields), methodMeta.TypeParams, resolved, unresolved)
+}
+
+// slotTypedByNameResult is the result R of param, a by-name parameter
+// (`func() R`, Sendable or not), when arg fills it with a call only R could
+// type (slotTypedGenericCall); nil otherwise, and for a slot left to its
+// default.
+func (t *galaASTTransformer) slotTypedByNameResult(param transpiler.Type, arg argSrc) transpiler.Type {
+	if !arg.ok() {
+		return nil
+	}
+	ft := t.resolveTranspilerTypeAsFuncType(unwrapValueMarkers(param))
+	if ft == nil || len(ft.Params) != 0 || len(ft.Results) != 1 {
+		return nil
+	}
+	v, err := t.argContent(arg)
+	if err != nil || v.lambda.ok() || v.spread || !t.slotTypedGenericCall(v.expr) {
+		return nil
+	}
+	return ft.Results[0]
+}
+
+// slotTypedGenericCall reports whether e, through parentheses, is a call
+// without type arguments of a generic GALA function of no parameters that
+// returns one of its type parameters (`zero()`): only the slot it fills can
+// type it.
+func (t *galaASTTransformer) slotTypedGenericCall(e exprSrc) bool {
+	for f := t.classifyExpr(e); f.grouped.ok(); f = t.classifyExpr(e) {
+		e = f.grouped
+	}
+	p := e.solePostfix()
+	if !p.ok() || p.hasCases() || p.primaryIdent() == "" || t.shadowingScope(p.primaryIdent()) != nil {
+		return false
+	}
+	var buf [3]suffixSrc
+	suffixes := p.appendSuffixes(buf[:0])
+	var fm *transpiler.FunctionMetadata
+	var ok bool
+	switch {
+	case len(suffixes) == 1 && suffixes[0].opener() == "(":
+		fm, ok = t.functionByName(p.primaryIdent())
+	case len(suffixes) == 2 && suffixes[1].opener() == "(":
+		if sel, _, isMember := suffixes[0].member(); isMember {
+			fm, ok = t.functionForQualifier(p.primaryIdent(), sel)
+		}
+	}
+	return ok && len(fm.TypeParams) > 0 && len(fm.ParamTypes) == 0 && fm.ReturnType != nil && slices.Contains(fm.TypeParams, fm.ReturnType.String())
 }

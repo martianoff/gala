@@ -10,6 +10,12 @@ func (c Cell[T]) Or[U any](a U, b func() U) U = b()
 
 func (c Cell[T]) OrNone[U any](a Option[U], b func() Option[U]) Option[U] = b()
 
+func (c Cell[T]) Or2[U any](b func() U, a U) U = b()
+
+func (c Cell[T]) Lazy[U any](f func() U) U = f()
+
+struct Box[T any](cell Cell[T])
+
 func zero[V any]() V {
     var z V
     z
@@ -26,9 +32,27 @@ func (c Cell[T]) Dflt[U any](u U, d func() T) T = d()
 // A receiver whose type arguments are not the declaration's own spelling.
 func noneIn[T any](c Cell[Option[T]]) Option[T] = c.Dflt(1, none())
 
+// The by-name slot before the argument that binds U.
+func (c Cell[T]) OrZeroFirst() T = c.Or2(zero(), c.V)
+
+// Only the result fixes U.
+func (c Cell[T]) LazyZero() T = c.Lazy(zero())
+
+// A member as the receiver.
+func (b Box[T]) Z() T = b.cell.Or(b.cell.V, zero())
+
+val origin = Cell(0)
+
+// A package-level val as the receiver.
+func g[T any](x T) T = origin.Or(x, zero())
+
 func main() {
     Println(Cell(7).OrZero())
     Println(Cell("x").OrZero() == "")
     Println(Cell(7).Empty())
     Println(noneIn(Cell(Some(3))))
+    Println(Cell(7).OrZeroFirst())
+    Println(Cell("s").LazyZero() == "")
+    Println(Box(Cell(7)).Z())
+    Println(g(2.5))
 }

@@ -82,6 +82,10 @@ func (c Cell[T]) Or[U any](a U, b func() U) U = b()
 
 func (c Cell[T]) Dflt[U any](u U, d func() T) T = d()
 
+func (c Cell[T]) Lazy[U any](f func() U) U = f()
+
+struct Box[T any](cell Cell[T])
+
 func zero[V any]() V {
     var z V
     z
@@ -111,6 +115,20 @@ func none[V any]() Option[V] = None()
 			contains:    "return none[T]()",
 			notContains: "none[Option[T]]()",
 		},
+		{
+			name:        "member receiver",
+			decl:        "func (b Box[T]) Z() T = b.cell.Or(b.cell.V, zero())",
+			main:        "Println(Box(Cell(7)).Z())",
+			contains:    "return zero[T]()",
+			notContains: "zero[func() T]()",
+		},
+		{
+			name:        "package-level val receiver",
+			decl:        "val origin = Cell(0)\n\nfunc g[T any](x T) T = origin.Or(x, zero())",
+			main:        "Println(g(2.5))",
+			contains:    "return zero[T]()",
+			notContains: "zero[func() T]()",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -120,6 +138,101 @@ func none[V any]() Option[V] = None()
 				assert.Contains(t, out, tt.contains)
 			}
 			assert.NotContains(t, out, tt.notContains)
+		})
+	}
+}
+
+// TestByNameGenericCallUninferred pins GALA-E0067 for a call only a by-name
+// slot's result could type when nothing binds that result's type parameter
+// (#1477): it would be passed as a nil function.
+func TestByNameGenericCallUninferred(t *testing.T) {
+	const decls = `package main
+
+struct Cell[T any](V T)
+
+func (c Cell[T]) Lazy[U any](f func() U) U = f()
+
+func (c Cell[T]) LazyS[U any](f Sendable[func() U]) U = f()
+
+func (c Cell[T]) All[U any](fs ...func() U) U = fs[0]()
+
+func zero[V any]() V {
+    var z V
+    z
+}
+
+`
+	tests := []struct {
+		name string
+		src  string
+	}{
+		{name: "variadic", src: "func main() {\n    Println(s\"${Cell(1).All(zero())}\")\n}"},
+		{name: "through Sendable", src: "func main() {\n    Println(s\"${Cell(1).LazyS(zero())}\")\n}"},
+		{name: "in generic code", src: "func (c Cell[T]) Show() string = s\"${c.Lazy(zero())}\"\n\nfunc main() {\n    Println(Cell(1).Show())\n}"},
+		{name: "on a concrete receiver", src: "func main() {\n    Println(s\"${Cell(1).Lazy(zero())}\")\n}"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := newThunkSugarTranspiler().Transpile(decls+tt.src, "")
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "GALA-E0067")
+		})
+	}
+}
+
+// TestByNameGenericCallBuildingAFunction pins that a generic call whose value
+// is a function it builds (`func() V`), not one of its type parameters, is
+// passed as before where nothing binds the slot's type parameter: it is no
+// nil function, so no GALA-E0067.
+func TestByNameGenericCallBuildingAFunction(t *testing.T) {
+	const src = `package main
+
+struct Cell[T any](V T)
+
+func (c Cell[T]) Lazy[U any](f func() U) U = f()
+
+func mk[V any]() func() V = () => {
+    var z V
+    z
+}
+
+func main() {
+    Println(Cell(1).Lazy(mk()))
+}`
+	out, err := newThunkSugarTranspiler().Transpile(src, "")
+	require.NoError(t, err)
+	assert.Contains(t, mainBodyOf(t, out), "mk[any]()")
+}
+
+// TestByNameGenericCallOtherBinder pins that no GALA-E0067 is reported for a
+// by-name slot's type parameter another argument's parameter names: Go
+// infers it from that argument (an `any` value, a lambda).
+func TestByNameGenericCallOtherBinder(t *testing.T) {
+	const decls = `package main
+
+struct Cell[T any](V T)
+
+func (c Cell[T]) Or[U any](a U, b func() U) U = b()
+
+func (c Cell[T]) Fold[U any](z func() U, f func(U, int) U) U = f(z(), 1)
+
+func zero[V any]() V {
+    var z V
+    z
+}
+
+`
+	tests := []struct {
+		name string
+		main string
+	}{
+		{name: "an any-typed argument", main: "val x any = 5\n    Println(Cell(1).Or(x, zero()))"},
+		{name: "a lambda", main: "Println(Cell(1).Fold(zero(), (a, x) => a))"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := newThunkSugarTranspiler().Transpile(decls+"func main() {\n    "+tt.main+"\n}", "")
+			require.NoError(t, err)
 		})
 	}
 }
