@@ -392,7 +392,7 @@ theorem lowerProg_funRel {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerPro
     rw [← hkeys]; exact List.mem_map_of_mem hd
   have hinit : ∀ d ∈ fs, d.1 ≠ "init" := fun d hd he =>
     hres _ (hnames d hd) (by simp [he, reservedNames])
-  refine ⟨by decide, ?_, ?_, fun S fs h => by cases h⟩
+  refine ⟨by decide, ?_, ?_, fun S fs h => (by cases h), fun S fs h => (by cases h)⟩
   · -- no called name is a temporary's
     intro f hf
     unfold progSigs at hf

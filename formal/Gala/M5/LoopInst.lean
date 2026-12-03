@@ -178,7 +178,7 @@ theorem sw_lowerC : lowerC 11 swSg (fun _ => none) swCall = some (.int, swCallG)
 
 theorem sw_inv3 (k : Nat) : Inv3 swCtx "main" swSg (fun _ => none) incCore { incSt with steps := k } incEnv := by
   refine ⟨⟨(fun _ _ h => by cases h), rfl, ?_⟩, rfl, rfl, fun x _ => ⟨rfl, fun _ => by simp [incEnv, Env.lookup]⟩,
-    fun _ _ => rfl, rfl⟩
+    fun _ _ => rfl, rfl, fun _ _ h => nomatch h⟩
   refine ⟨rfl, fun x hx => ?_⟩
   have ho : swPkg.objs.get? x = none := by
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hx

@@ -586,7 +586,7 @@ def BodySF (d : Nat) : Prop :=
 
 /-- The callee's state: related to galaspec's frame of the arguments. -/
 theorem callee_setup {f : String} {F : Spec.Func} {xks : List (String × Kind)} {ρ : Kind} (hF : FunRel K sg ds cx P)
-    {lb : List Stmt} {fi : Nat} {p : PkgCtx} (hpk : cx.pkgs.get? P = some p)
+    {lb : List Stmt} {fi : Nat} {p : PkgCtx} (hpk : cx.pkgs.get? P = some p) (hobj : ∃ tps sig b, p.objs.get? f = some (.func fi tps sig b))
     (hobjs : ∀ x ∈ ["true", "false", "int", "bool", "string"], p.objs.get? x = none)
     (hsig : sigOf sg.st F = some (xks, ρ)) (hlb : lowerFun K sg f F = some lb)
     {κ : String → Option Kind} {sa : Spec.St} {ga : St} {env : Env} {vs : List Spec.Val} {ws : List Val}
@@ -619,7 +619,10 @@ theorem callee_setup {f : String} {F : Spec.Func} {xks : List (String × Kind)} 
   have hpst' := gframe_trans hgac hpst
   refine ⟨?_, ?_, ?_, hpst'⟩
   · refine ⟨⟨hfr.1, ?_, hepre⟩, hepkg, hetenv, fun x hx => ⟨(hfr.2 x hx).1, fun _ => (hfr.2 x hx).2⟩, ?_,
-      by have := hpst'.2.2.2.1; have := hia.sync; simp only [paramsBound] at this ⊢; omega⟩
+      by have := hpst'.2.2.2.1; have := hia.sync; simp only [paramsBound] at this ⊢; omega,
+      fun S fs h => by
+        obtain ⟨_, _, _, ho⟩ := hobj
+        exact (params_importOf cx "std" _ _).trans ((importOf_push cx _ "std").trans (hF.std S fs h p f fi _ _ _ hpk ho))⟩
     · show sa.out = (paramsBound xks ws (calleeEnv P fi).push { ga with steps := k2 }).2.out
       rw [paramsBound, gframe_out hpst']; exact hia.inv.out
     · intro x hx; exact hia.globals x hx
@@ -747,7 +750,7 @@ theorem call_sf (d : Nat) (hF : FunRel K sg ds cx P) (hK : 7 ≤ K) (hQ : KszOK 
     obtain ⟨k2, hk2⟩ : ∃ k2, ga.steps = k2 + 1 := ⟨ga.steps - 1, by simp only [SpentN] at hspa; (try simp at hspa); omega⟩
     have hia := inv3_frame hi hsfa hgfa
     have hlenV : vs.length = F.params.length := by rw [hlenP, krel_length hkr, List.length_map]
-    obtain ⟨hic, hpc, hpsteps, -⟩ := callee_setup ds cx P K sg (fi := fi) hF hpk hobjs hsig hlb hkr hia k2 (by omega)
+    obtain ⟨hic, hpc, hpsteps, -⟩ := callee_setup ds cx P K sg (fi := fi) hF hpk ⟨_, _, _, hobj⟩ hobjs hsig hlb hkr hia k2 (by omega)
     have hsb : sa.steps ≤ k2 := by simp only [SpentN] at hspa; (try simp at hspa); omega
     have hB := ihB f F xks ρ lb hFl hsig hlb { sa with locals := specFrame F.params vs } _ _ ga.cells.size hic
       (by show sa.steps ≤ _; rw [hpsteps]; exact hsb) hpc (m + 2) (by rw [Nat.mul_succ] at hN; omega)
@@ -844,7 +847,7 @@ theorem call_sf (d : Nat) (hF : FunRel K sg ds cx P) (hK : 7 ≤ K) (hQ : KszOK 
     | succ k2 =>
     have hia := inv3_frame hi hsfa hgfa
     have hlenV : vs.length = F.params.length := by rw [hlenP, krel_length hkr, List.length_map]
-    obtain ⟨hic, hpc, hpsteps, -⟩ := callee_setup ds cx P K sg (fi := fi) hF hpk hobjs hsig hlb hkr hia k2 (by omega)
+    obtain ⟨hic, hpc, hpsteps, -⟩ := callee_setup ds cx P K sg (fi := fi) hF hpk ⟨_, _, _, hobj⟩ hobjs hsig hlb hkr hia k2 (by omega)
     have hbf := callFunc_fuel ds d F vs sa (params_typed hsig (sigOf_specK hF hsig).1) ρ (sigOf_specK hF hsig).2 hres hlenV hf
     dsimp only at hbd hmono
     have := (ihBF f F xks ρ lb hFl hsig hlb { sa with locals := specFrame F.params vs } _ _ ga.cells.size hic

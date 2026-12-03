@@ -387,7 +387,7 @@ variable (f : String) (F : Spec.Func) (xks : List (String × Kind)) (ρ : Kind) 
 /-- **A loop step after its temporaries**: the parameters assigned from them, `continue`,
     and the rest of the loop from the state with the parameters stored, which is related to
     galaspec's frame of the call's arguments. -/
-theorem leaf_cont (hL : LoopFn ds K sg f F xks ρ st) (hE0 : EnvOK cx P xks env0)
+theorem leaf_cont (hL : LoopFn ds K sg f F xks ρ st) (hE0 : EnvOK cx P sg xks env0)
     {envA envT' : Env} (henv : ∀ x, envA.lookup x = env0.lookup x) {s t : Spec.St} {g g' : St}
     {vs : List Spec.Val} {ws : List Val} (hpc : ParamCells n xks env0 g)
     (hi : Inv3 cx P sg (paramKinds xks) s.toCore g envA)
@@ -461,7 +461,7 @@ theorem leaf_cont (hL : LoopFn ds K sg f F xks ρ st) (hE0 : EnvOK cx P xks env0
     (paramCells_mono hpc hgf.2.2.1)
     (fun x k' c hk' hc => by obtain ⟨c', hc', -, -, -, hsz⟩ := hcell x k' hk'; rw [hc] at hc'; cases hc'; exact hsz)
     (fun f' hf' => by rw [hgl1]; exact hi.globals f' hf') (by rw [ho1]; exact hi.inv.out.trans (gframe_out hgf).symm)
-    hi'.sync
+    hi'.sync hE0.std
   have hgP : GFrameP n g (storeAll g' (mkAsg env0 0 xks ws)) := gframeP_trans (gframeP_of hgf)
     (gframeP_storeAll g' _ (fun a ha => by
       obtain ⟨m', x, k', w, hx, hw, rfl⟩ := mem_mkAsg env0 0 xks ws a ha
@@ -483,7 +483,7 @@ open Gala.GoCore.Full
 variable (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs) (Q : Nat)
 variable (f : String) (F : Spec.Func) (xks : List (String × Kind)) (ρ : Kind) (st : Stmt) (env0 : Env) (n : Nat)
 
-theorem treeLSF_of (d j : Nat) (hL : LoopFn ds K sg f F xks ρ st) (hE0 : EnvOK cx P xks env0) (hK : 11 ≤ K)
+theorem treeLSF_of (d j : Nat) (hL : LoopFn ds K sg f F xks ρ st) (hE0 : EnvOK cx P sg xks env0) (hK : 11 ≤ K)
     (hQ : KszOK ds Q) (hKj : K * d ≤ j)
     (ihE : ExprSim ds cx P K sg d) (ihEF : ExprSF ds cx P K sg Q d)
     (ihE' : ∀ d', d = d' + 1 → ExprSim ds cx P K sg d') (ihEF' : ∀ d', d = d' + 1 → ExprSF ds cx P K sg Q d')
@@ -733,7 +733,7 @@ theorem loopSF_of (d : Nat) (hL : LoopFn ds K sg f F xks ρ st) (hK : 11 ≤ K) 
   · exact absurd rfl (hne c a b)
 
 /-- **The loop, at every galaspec depth up to `D`.** -/
-theorem loopSF_all (D : Nat) (hL : LoopFn ds K sg f F xks ρ st) (hE0 : EnvOK cx P xks env0) (hK : 11 ≤ K)
+theorem loopSF_all (D : Nat) (hL : LoopFn ds K sg f F xks ρ st) (hE0 : EnvOK cx P sg xks env0) (hK : 11 ≤ K)
     (hQ : KszOK ds Q) (hE : ∀ d, d ≤ D → ExprSim ds cx P K sg d) (hEF : ∀ d, d ≤ D → ExprSF ds cx P K sg Q d) :
     ∀ d, d ≤ D →
     (∀ j, K * d ≤ j → TreeSF ds cx P K sg Q f xks ρ st env0 n d j ∧ IfLSF ds cx P K sg Q f xks ρ st env0 n d j) ∧

@@ -424,7 +424,7 @@ theorem inv3_tmp {cx : Ctx} {P : String} {sg : Sigs} {κ : String → Option Kin
   have hy := tmpName_ne_us i
   refine ⟨⟨?_, hi.inv.out, predeclared_bind hi.inv.pre _ _ hy (tmpName_ne_true i) (tmpName_ne_false i)⟩,
     (env_bind_parts env _ _).1.trans hi.pkg, (env_bind_parts env _ _).2.trans hi.tenv, ?_, hi.globals,
-    by simp [declG, hi.sync]⟩
+    by simp [declG, hi.sync], fun S fs hs => (importOf_bind cx env _ _ "std").trans (hi.std S fs hs)⟩
   · intro x k hk
     have hxt : x ≠ tmpName i := by
       intro he; have := hnt x (by rw [hk]; rfl); rw [he, isTmp_tmpName] at this; cases this
@@ -921,7 +921,8 @@ theorem inv3_next {cx : Ctx} {P : String} {sg : Sigs} {xks : List (String × Kin
     {t : Spec.St} {g' : St} {vs : List Spec.Val} {ws : List Val} (hkr : KRel (xks.map (·.2)) vs ws)
     (hpc : ParamCells n xks env0 g') (hsz : ∀ x k c, paramKinds xks x = some k → env0.lookup x = some c → c < g'.cells.size)
     (hglob : ∀ f, ((sg f).isSome ∨ (sg.st f).isSome) → Spec.lookup t.globals f = none) (hout : t.out = g'.out)
-    (hsync : g'.cells.size = g'.types.size) :
+    (hsync : g'.cells.size = g'.types.size)
+    (hstd : ∀ S fs, sg.st S = some fs → importOf cx env0 "std" = some stdPath) :
     Inv3 cx P sg (paramKinds xks) { t with locals := specFrame F.params vs }.toCore
       (storeAll g' (mkAsg env0 0 xks ws)) env0 := by
   obtain ⟨hpn, -, -⟩ := sigOf_facts hsig
@@ -935,7 +936,7 @@ theorem inv3_next {cx : Ctx} {P : String} {sg : Sigs} {xks : List (String × Kin
     obtain ⟨⟨x', k⟩, hxk, rfl⟩ := List.mem_map.mp hx
     obtain ⟨m, hm⟩ := List.getElem?_of_mem hxk
     exact ⟨k, paramKinds_get xks _ hnames.1 m x' k hm⟩
-  refine ⟨⟨?_, ?_, hpre⟩, hpkg, htenv, ?_, hglob, ?_⟩
+  refine ⟨⟨?_, ?_, hpre⟩, hpkg, htenv, ?_, hglob, ?_, hstd⟩
   · intro x k hk
     obtain ⟨m, hm⟩ := paramKinds_some hk
     have hmk : (xks.map (·.2))[m]? = some k := by simp [hm]
@@ -1019,6 +1020,7 @@ structure EnvOK : Prop where
   tenv : env0.tenv = []
   pre : Predeclared cx env0
   closed : ∀ x, paramKinds xks x = none → isTmp x = false → env0.lookup x = none
+  std : ∀ S fs, sg.st S = some fs → importOf cx env0 "std" = some stdPath
 
 /-- **The loop**, from an iteration's start, against galaspec's body at depth `d`: GoCore's
     iterations at depth `j` from `K * d` on, as many as its budget `k` allows. -/
@@ -1117,7 +1119,7 @@ variable (f : String) (F : Spec.Func) (xks : List (String × Kind)) (ρ : Kind) 
 /-- **A part of the tree**, from its parts one level down: an `if` as `IfLSim`, a step's
     arguments as `tmps_sim`, its parameters assigned and the next iteration as the loop one
     level down (`LoopIH`), a `return` as `ExprSim`. -/
-theorem treeL_of (d j : Nat) (hL : LoopFn ds K sg f F xks ρ st) (hE0 : EnvOK cx P xks env0) (hK : 11 ≤ K)
+theorem treeL_of (d j : Nat) (hL : LoopFn ds K sg f F xks ρ st) (hE0 : EnvOK cx P sg xks env0) (hK : 11 ≤ K)
     (hKj : K * d ≤ j) (ihE : ExprSim ds cx P K sg d) (ihE' : ∀ d', d = d' + 1 → ExprSim ds cx P K sg d')
     (ihI : ∀ d', d = d' + 1 → IfLSim ds cx P K sg f xks ρ st env0 n d' j)
     (ihL : ∀ d', d = d' + 1 → LoopIH ds cx P K sg F xks ρ st env0 n d') :
@@ -1245,7 +1247,7 @@ theorem treeL_of (d j : Nat) (hL : LoopFn ds K sg f F xks ρ st) (hE0 : EnvOK cx
       (paramCells_mono hpc hgf.2.2.1)
       (fun x k' c hk' hc => by obtain ⟨c', hc', -, -, -, hsz⟩ := hcell x k' hk'; rw [hc] at hc'; cases hc'; exact hsz)
       (fun f' hf' => by rw [hgl1]; exact hi.globals f' hf') (by rw [ho1]; exact hi.inv.out.trans (gframe_out hgf).symm)
-      hi'.sync
+      hi'.sync hE0.std
     have hIH := ihL d1 rfl j (by rw [Nat.mul_succ] at hKj; omega) { t with locals := specFrame F.params vs }
       (storeAll g' (mkAsg env0 0 xks ws)) k hinv
       (by show t.steps ≤ _; rw [hsteps']; exact spent_le hsp (by show k1 ≤ g.steps; omega))
@@ -1370,7 +1372,7 @@ theorem loopIH_of (d : Nat) (hL : LoopFn ds K sg f F xks ρ st) (hK : 11 ≤ K)
 
 /-- **The loop, at every galaspec depth up to `D`**, from the expressions' simulation at
     those depths. -/
-theorem loop_all (D : Nat) (hL : LoopFn ds K sg f F xks ρ st) (hE0 : EnvOK cx P xks env0) (hK : 11 ≤ K)
+theorem loop_all (D : Nat) (hL : LoopFn ds K sg f F xks ρ st) (hE0 : EnvOK cx P sg xks env0) (hK : 11 ≤ K)
     (hE : ∀ d, d ≤ D → ExprSim ds cx P K sg d) : ∀ d, d ≤ D →
     (∀ j, K * d ≤ j → TreeSim ds cx P K sg f xks ρ st env0 n d j ∧ IfLSim ds cx P K sg f xks ρ st env0 n d j) ∧
       LoopIH ds cx P K sg F xks ρ st env0 n d
@@ -1432,7 +1434,7 @@ theorem bodySim_of (d : Nat) (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (hE : �
               have := List.all_eq_true.mp hnt
               obtain ⟨xk, hxk, rfl⟩ := List.mem_map.mp hx
               simpa using this xk hxk, hls, ⟨c, a, b, hbody⟩, sigOf_specK hF hsig⟩
-          have hE0 : EnvOK cx P xks env := ⟨hi.pkg, hi.tenv, hi.inv.pre, fun x hx ht => (hi.closed x hx).2 ht⟩
+          have hE0 : EnvOK cx P sg xks env := ⟨hi.pkg, hi.tenv, hi.inv.pre, fun x hx ht => (hi.closed x hx).2 ht, hi.std⟩
           obtain ⟨m, rfl⟩ : ∃ m, N = m + 3 := ⟨N - 3, by omega⟩
           rw [execStmts_for]
           have h := (loop_all ds cx P K sg f F xks ρ st env n d hL hE0 hK hE d (Nat.le_refl _)).2 m (by omega) s g

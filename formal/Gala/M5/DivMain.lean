@@ -50,7 +50,7 @@ theorem bodySF_of (d : Nat) (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (hQ : Ksz
               have := List.all_eq_true.mp hnt
               obtain ⟨xk, hxk, rfl⟩ := List.mem_map.mp hx
               simpa using this xk hxk, hls, ⟨c, a, b, hbody⟩, sigOf_specK hF hsig⟩
-          have hE0 : EnvOK cx P xks env := ⟨hi.pkg, hi.tenv, hi.inv.pre, fun x hx ht => (hi.closed x hx).2 ht⟩
+          have hE0 : EnvOK cx P sg xks env := ⟨hi.pkg, hi.tenv, hi.inv.pre, fun x hx ht => (hi.closed x hx).2 ht, hi.std⟩
           obtain ⟨m, rfl⟩ : ∃ m, N = m + 3 := ⟨N - 3, by omega⟩
           rw [execStmts_for]
           have h := (loopSF_all ds cx P K sg Q f F xks ρ st env n d hL hE0 hK hQ hE hEF d (Nat.le_refl _)).2 m

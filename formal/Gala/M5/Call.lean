@@ -1026,6 +1026,17 @@ structure Inv3 (cx : Ctx) (P : String) (sg : Sigs) (κ : String → Option Kind)
   /-- As many types as cells: true of every state GoCore reaches (`allocAs` pushes both, a
       store pushes neither, a run starts with neither). -/
   sync : g.cells.size = g.types.size
+  /-- Where the lowering knows of a struct, the code's file imports the standard library
+      (the transformer's `std.NewImmutable`, `std.Immutable`). -/
+  std : ∀ S fs, sg.st S = some fs → importOf cx env "std" = some stdPath
+
+theorem importOf_push (cx : Ctx) (env : Env) (x : String) : importOf cx env.push x = importOf cx env x := rfl
+
+theorem importOf_bind (cx : Ctx) (env : Env) (y : String) (c : Nat) (x : String) :
+    importOf cx (env.bind y c) x = importOf cx env x := by
+  unfold Env.bind; split
+  · rfl
+  · split <;> rfl
 
 /-- galaspec's panic and GoCore's agree, with equal outputs; GoCore's state framed. -/
 def PanOK (s : Spec.St) (g : St) (pc : Spec.PanicClass) (m : String) (s' : Spec.St) :
@@ -1137,6 +1148,10 @@ structure FunRel (K : Nat) (sg : Sigs) (ds : Spec.Decls) (cx : Ctx) (P : String)
       p.objs.get? f = some (.func fi [] (lowerSigOf xks ρ) (some lb))
   structs : ∀ S fs, sg.st S = some fs → P = "main" ∧ KindOK cx (.struct_ S fs) ∧ structTable ds S = some fs ∧
     ds.funcs.lookup S = none ∧ ∃ p, StdOK cx p
+  /-- Where the lowering knows of a struct, each file of `P` declaring a function imports
+      the standard library. -/
+  std : ∀ S fs, sg.st S = some fs → ∀ p f fi tps sig b, cx.pkgs.get? P = some p →
+    p.objs.get? f = some (.func fi tps sig b) → importOf cx (calleeEnv P fi) "std" = some stdPath
 
 /-! ## galaspec's steps never grow -/
 
@@ -1391,7 +1406,7 @@ theorem inv3_frame {cx : Ctx} {P : String} {sg : Sigs} {κ : String → Option K
     {g g' : St} {env : Env} (hi : Inv3 cx P sg κ c g env) (hs : SFrame c c') (hg : GFrame g g') :
     Inv3 cx P sg κ c' g' env := by
   obtain ⟨hl, hgl, ho⟩ := sframe_parts hs
-  refine ⟨⟨locRel_mono hi.inv.loc hs.1 hl hg.1, ?_, hi.inv.pre⟩, hi.pkg, hi.tenv, ?_, ?_, ?_⟩
+  refine ⟨⟨locRel_mono hi.inv.loc hs.1 hl hg.1, ?_, hi.inv.pre⟩, hi.pkg, hi.tenv, ?_, ?_, ?_, hi.std⟩
   · rw [ho, gframe_out hg]; exact hi.inv.out
   · intro x hx; rw [hl]; exact hi.closed x hx
   · intro f hf; rw [hgl]; exact hi.globals f hf
@@ -2286,6 +2301,16 @@ theorem paramStep_env (a : (String × Expr) × Val) (s : Env × St) :
   · exact ⟨rfl, rfl, rfl⟩
   · split <;> exact ⟨rfl, rfl, rfl⟩
 
+/-- Binding the parameters keeps the file's imports. -/
+theorem params_importOf (cx : Ctx) (x : String) : ∀ (l : List ((String × Expr) × Val)) (s : Env × St),
+    importOf cx (l.foldl (fun s a => paramStep a s) s).1 x = importOf cx s.1 x
+  | [], _ => rfl
+  | a :: l, s => by
+    rw [List.foldl_cons, params_importOf cx x l]
+    rcases a with ⟨⟨y, te⟩, v⟩
+    rcases s with ⟨env, g⟩
+    exact importOf_bind cx env y _ x
+
 /-- Binding the parameters keeps the package, the type parameters and `iota`, and `true`
     and `false` unshadowed. -/
 theorem params_env : ∀ (l : List ((String × Expr) × Val)) (s : Env × St) (cx : Ctx),
@@ -2705,7 +2730,9 @@ theorem call_sim3 (d : Nat) (hF : FunRel K sg ds cx P) (hK : 7 ≤ K) (ihE : Exp
       { (paramsBound xks ws (calleeEnv P fi).push { ga with steps := k2 }).2 with defers := [] :: ga.defers }
       (paramsBound xks ws (calleeEnv P fi).push { ga with steps := k2 }).1 := by
     refine ⟨⟨hfr.1, ?_, hepre⟩, hepkg, hetenv, fun x hx => ⟨(hfr.2 x hx).1, fun _ => (hfr.2 x hx).2⟩, ?_,
-      by have := hpst'.2.2.2.1; have := hia.sync; simp only [paramsBound] at this ⊢; omega⟩
+      by have := hpst'.2.2.2.1; have := hia.sync; simp only [paramsBound] at this ⊢; omega,
+      fun S fs h => (params_importOf cx "std" _ _).trans ((importOf_push cx _ "std").trans
+        (hF.std S fs h p f fi _ _ _ hpk hobj))⟩
     · show sa.out = (paramsBound xks ws (calleeEnv P fi).push { ga with steps := k2 }).2.out
       rw [paramsBound, gframe_out hpst']; exact hia.inv.out
     · intro x hx; exact hia.globals x hx
@@ -2814,7 +2841,8 @@ def BlockSim3 (d : Nat) : Prop :=
 
 theorem inv3_push {κ : String → Option Kind} {c : Spec.Core} {g : St} {env : Env}
     (h : Inv3 cx P sg κ c g env) : Inv3 cx P sg κ c g env.push :=
-  ⟨inv_push h.inv, h.pkg, h.tenv, fun x hx => by rw [Env.lookup_push]; exact h.closed x hx, h.globals, h.sync⟩
+  ⟨inv_push h.inv, h.pkg, h.tenv, fun x hx => by rw [Env.lookup_push]; exact h.closed x hx, h.globals, h.sync,
+  fun S fs hs => (importOf_push cx env "std").trans (h.std S fs hs)⟩
 
 theorem retOK_trans {ρ : Option Kind} {s s₁ : Spec.St} {g g₁ : St} (hh : Pre s.heap s₁.heap) (hgl : s₁.globals = s.globals)
     (ho : s₁.out = s.out) (hg : GFrame g g₁) (hsp : Spent s s₁ g g₁) {v s' r}
@@ -2964,7 +2992,8 @@ theorem inv3_decl {κ : String → Option Kind} {t : Spec.St} {g : St} {env : En
   obtain ⟨hvd, hnu, hnb, hns⟩ := kv_default hvw
   have hglob : (declSt m x v t).globals = t.globals := by cases m <;> rfl
   refine ⟨⟨?_, ?_, predeclared_bind hi.inv.pre x _ hx_ hxt hxf⟩, (env_bind_parts env x _).1.trans hi.pkg,
-    (env_bind_parts env x _).2.trans hi.tenv, ?_, ?_, by simp [declG, hi.sync]⟩
+    (env_bind_parts env x _).2.trans hi.tenv, ?_, ?_, by simp [declG, hi.sync],
+    fun S fs hs => (importOf_bind cx env x _ "std").trans (hi.std S fs hs)⟩
   · intro y k' hk'
     unfold upd at hk'
     by_cases hyx : y = x
@@ -3673,7 +3702,7 @@ theorem lowerC_ifExpr {κ : String → Option Kind} {c a b : Spec.Expr} {k : Kin
 theorem inv3_same {κ : String → Option Kind} {c : Spec.Core} {g g' : St} {env : Env}
     (hi : Inv3 cx P sg κ c g env) (hc : g'.cells = g.cells) (ht : g'.types = g.types) (ho : g'.out = g.out) :
     Inv3 cx P sg κ c g' env :=
-  ⟨⟨hc ▸ hi.inv.loc, ho ▸ hi.inv.out, hi.inv.pre⟩, hi.pkg, hi.tenv, hi.closed, hi.globals, by rw [hc, ht]; exact hi.sync⟩
+  ⟨⟨hc ▸ hi.inv.loc, ho ▸ hi.inv.out, hi.inv.pre⟩, hi.pkg, hi.tenv, hi.closed, hi.globals, by rw [hc, ht]; exact hi.sync, hi.std⟩
 
 /-- An IIFE's frame: a closure added, its body run with a list of deferred calls of its own,
     the list popped: cells and closures added, nothing else changed but the steps. -/

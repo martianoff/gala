@@ -163,7 +163,7 @@ theorem spin_lowerC : lowerC 11 spinSg (fun _ => none) spinCall = some (.int, sp
 
 theorem spin_inv3 : Inv3 spinCtx "main" spinSg (fun _ => none) incCore incSt incEnv := by
   refine ⟨⟨(fun _ _ h => by cases h), rfl, ?_⟩, rfl, rfl, fun x _ => ⟨rfl, fun _ => by simp [incEnv, Env.lookup]⟩,
-    fun _ _ => rfl, rfl⟩
+    fun _ _ => rfl, rfl, fun _ _ h => nomatch h⟩
   refine ⟨rfl, fun x hx => ?_⟩
   have ho : spinPkg.objs.get? x = none := by
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
