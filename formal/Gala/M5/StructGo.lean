@@ -291,4 +291,49 @@ theorem evalCall_newImm {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (env 
   simp only [newImmSel] at hdf
   rw [grun_bind, hdf]
   simp [hgen, grun_bind]
+
+/-- The zero value of a base kind's type. -/
+def zeroOf : Kind → Val
+  | .int => .int intTy 0 | .bool => .bool .bool false | .str => .str .string ""
+  | .struct_ s _ => .struct_ (.named "main" s []) []
+
+theorem zero_base (cx : Ctx) (n : Nat) (k : Kind) (hb : k.base = true) (g : St) :
+    (zero cx (n + 2) (kindTy k)).run.run g = (.ok (zeroOf k), g) := by
+  cases k <;> simp [Kind.base] at hb <;> (rw [zero.eq_2]; simp [kindTy, grun_bind]; unfold underlying; rfl)
+
+/-- `NewImmutable`'s type argument for an argument related to a value of a base kind `k`:
+    `k`'s type, from the argument's type or an untyped constant's default type. -/
+theorem inferTArgs_newImm_kind (cx : Ctx) {v : Spec.Val} {w : Val} {k : Kind} (hv : VRel v w)
+    (hk : valKind v = some k) (g : St) :
+    (inferTArgs (typeDefs cx stdDEnv) (noCoreType cx stdDEnv) immTps newImmSig [] [w] false).run.run g =
+      (.ok [kindTy k], g) := by
+  have hnc : noCoreType cx stdDEnv (.ident "any") = true := by simp [noCoreType]
+  cases hv <;> simp only [valKind, Option.some.injEq] at hk <;> subst hk
+  · exact inferTArgs_newImm_typed _ _ _ rfl g
+  · exact inferTArgs_newImm_untyped _ _ hnc _ .int rfl _ rfl (by decide) (by decide) g
+  · exact inferTArgs_newImm_typed _ _ _ rfl g
+  · exact inferTArgs_newImm_untyped _ _ hnc _ .bool rfl _ rfl (by decide) (by decide) g
+  · exact inferTArgs_newImm_typed _ _ _ rfl g
+  · exact inferTArgs_newImm_untyped _ _ hnc _ .string rfl _ rfl (by decide) (by decide) g
+
+/-- An argument related to a value of a base kind `k`, converted to `k`'s type: typed, of
+    that type, no poison. -/
+theorem defaultVal_kind {v : Spec.Val} {w : Val} {k : Kind} (hv : VRel v w) (hk : valKind v = some k) :
+    (defaultVal w).ty = kindTy k ∧ (defaultVal w).materializeTyped = defaultVal w ∧
+      ∀ what, defaultVal w ≠ .poison what := by
+  cases hv <;> simp only [valKind, Option.some.injEq] at hk <;> subst hk <;>
+    simp [defaultVal, Val.ty, kindTy, Val.materializeTyped, UKind.default]
+
+/-- **`std.NewImmutable(w)` called, `w` related to a value of a base kind `k`**: one step,
+    a new cell of `k`'s type holding `w` typed, and the result `Immutable[k]{value: w}`. -/
+theorem callValue_newImm_kind {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (ft : Ty) {v : Spec.Val}
+    {w : Val} {k : Kind} (hv : VRel v w) (hk : valKind v = some k) (g : St) (j : Nat) (hj : g.steps = j + 1) :
+    (callValue cx (n + 11) (newImmFn ft) [w] false).run.run g =
+      (.ok [.struct_ (immTy (kindTy k)) [defaultVal w]],
+        { g with steps := j, cells := g.cells.push (defaultVal w), types := g.types.push (kindTy k) }) := by
+  have hb := valKind_base hk
+  obtain ⟨hty, hmat, hpo⟩ := defaultVal_kind hv hk
+  rw [callValue_newImm h n ft (kindTy k) w g (inferTArgs_newImm_kind cx hv hk g)]
+  exact callBody_newImm h n (kindTy k) w (defaultVal w) (zeroOf k) g j hj
+    (fun g' => convert_kind cx (n + 7) v w k g' hv hk) hty hmat hpo (fun g' => zero_base cx (n + 2) k hb g')
 end Gala.M5
