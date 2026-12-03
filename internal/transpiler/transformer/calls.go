@@ -1282,7 +1282,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 		if err := t.checkEqualReentry(c, method, methodMeta.TypeParams, methodMeta.TypeParamConstraints, typeSubst); err != nil {
 			return true, nil, err
 		}
-		if typeMeta != nil && thunksFixable {
+		if typeMeta != nil {
 			if err := t.checkSlotTypedByNameCalls(c, methodMeta, typeMeta, recvTypeArgTypes, slots, typeSubst); err != nil {
 				return true, nil, err
 			}
@@ -7612,20 +7612,21 @@ func (t *galaASTTransformer) isNamedReceiver(receiver ast.Expr) bool {
 	case *ast.Ident:
 		return t.isVal(e.Name) || t.isVar(e.Name)
 	case *ast.SelectorExpr:
-		if q, ok := e.X.(*ast.Ident); ok && t.importManager.IsPackage(q.Name) && t.shadowingScope(q.Name) == nil {
-			return true
-		}
 		return t.isNamedReceiver(e.X)
 	case *ast.CallExpr:
 		sel, ok := e.Fun.(*ast.SelectorExpr)
-		if !ok || len(e.Args) != 0 || sel.Sel.Name != "Get" || !t.isNamedReceiver(sel.X) {
+		if !ok || len(e.Args) != 0 || sel.Sel.Name != "Get" {
 			return false
 		}
 		// A read of a field (an Immutable's, or a method's whose result
-		// the field's type fixes) or of a package-level val's Immutable.
+		// the field's type fixes) or of a package-level val's Immutable,
+		// this package's or an imported one's.
 		switch x := sel.X.(type) {
 		case *ast.SelectorExpr:
-			return true
+			if q, ok := x.X.(*ast.Ident); ok && t.importManager.IsPackage(q.Name) && t.shadowingScope(q.Name) == nil {
+				return true
+			}
+			return t.isNamedReceiver(x)
 		case *ast.Ident:
 			return t.isBoxedVal(x.Name)
 		}
@@ -7694,11 +7695,26 @@ func (t *galaASTTransformer) mentionsGalaGoUntypedConst(expr ast.Expr) bool {
 // passed as the thunk. typeSubst holds what the arguments and the slot the
 // call fills bound. A type parameter another parameter names, filled or left
 // to its default, is Go's to infer from that argument (an `any` value, a
-// lambda): only one nothing else can bind is reported.
+// lambda): only one nothing else can bind is reported. A variadic by-name
+// parameter (`fs ...func() U`) is one for each argument.
 func (t *galaASTTransformer) checkSlotTypedByNameCalls(c callSrc, methodMeta *transpiler.MethodMetadata, typeMeta *transpiler.TypeMetadata, recvTypeArgTypes []transpiler.Type, slots []argSrc, typeSubst typeSubstMap) error {
-	missing := unboundTypeParams(methodMeta.TypeParams, typeSubst)
-	if len(missing) == 0 {
+	unbound := unboundTypeParams(methodMeta.TypeParams, typeSubst)
+	if len(unbound) == 0 {
 		return nil
+	}
+	// The method's type parameters are renamed apart before the receiver's
+	// type arguments go in, so one spelled like them (`U` of an enclosing
+	// `Cell[U]`) is not taken for the method's own.
+	rename := make(typeSubstMap, len(methodMeta.TypeParams))
+	fresh := make(map[string]string, len(unbound))
+	var missing []string
+	for i, tp := range methodMeta.TypeParams {
+		name := calleeTypeParamPrefix + itoaInt(i)
+		rename[tp] = transpiler.NamedType{Name: name}
+		if slices.Contains(unbound, tp) {
+			fresh[name] = tp
+			missing = append(missing, name)
+		}
 	}
 	named := map[string]bool{}
 	for i := range slots {
@@ -7706,7 +7722,10 @@ func (t *galaASTTransformer) checkSlotTypedByNameCalls(c callSrc, methodMeta *tr
 		if pi < 0 {
 			continue
 		}
-		param := t.substituteConcreteTypes(methodMeta.ParamTypes[pi], typeMeta.TypeParams, recvTypeArgTypes)
+		param := t.substituteConcreteTypes(t.substituteInType(methodMeta.ParamTypes[pi], rename), typeMeta.TypeParams, recvTypeArgTypes)
+		if isVariadicParam(len(methodMeta.ParamTypes), methodMeta.Variadic, i) {
+			param = spreadArgType(param)
+		}
 		if result := t.slotTypedByNameResult(param, slots[i]); result != nil {
 			for _, tp := range missing {
 				if typeMentionsTypeParam(result, []string{tp}) {
@@ -7722,8 +7741,11 @@ func (t *galaASTTransformer) checkSlotTypedByNameCalls(c callSrc, methodMeta *tr
 	for _, tp := range methodMeta.TypeParams {
 		if typ, ok := typeSubst[tp]; ok {
 			resolved[tp] = typ
-		} else if named[tp] && slices.Contains(missing, tp) {
-			unresolved = append(unresolved, tp)
+		}
+	}
+	for _, name := range missing {
+		if named[name] {
+			unresolved = append(unresolved, fresh[name])
 		}
 	}
 	if len(unresolved) == 0 {
@@ -7762,7 +7784,7 @@ func (t *galaASTTransformer) slotTypedGenericCall(e exprSrc) bool {
 		e = f.grouped
 	}
 	p := e.solePostfix()
-	if !p.ok() || p.hasCases() || p.primaryIdent() == "" {
+	if !p.ok() || p.hasCases() || p.primaryIdent() == "" || t.shadowingScope(p.primaryIdent()) != nil {
 		return false
 	}
 	var buf [3]suffixSrc
