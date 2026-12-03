@@ -297,6 +297,14 @@ func (t *galaASTTransformer) isInterfaceType(typ transpiler.Type) bool {
 // no Go type information for go_interop).
 func (t *galaASTTransformer) isGoTypeWithoutInfo(typ transpiler.Type) bool {
 	if td, target := t.goTypeDataThroughAliases(typ); td != nil && td.Kind == "alias" {
+		// An instance of a generic type (`otherpkg.Iter[int]`) is a type of
+		// its base's package, described when the base is.
+		if gen, isGeneric := target.(transpiler.GenericType); isGeneric {
+			if t.goTypeInfo.GetTypeData(t.goTypeLookupName(gen.Base)) != nil {
+				return false
+			}
+			target = gen.Base
+		}
 		nt, named := target.(transpiler.NamedType)
 		return named && !t.isOwnPackageType(nt)
 	}
