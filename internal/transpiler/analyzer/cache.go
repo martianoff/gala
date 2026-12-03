@@ -253,7 +253,40 @@ import (
 // v53: a Go interface records the core type of its type set
 // (GoTypeData.CoreType), so a range over a type parameter it constrains to
 // an integer type binds the type parameter. A v52 payload lacks it.
-const CacheVersion = "v53"
+//
+// v54: a Go interface records whether its type set provably has no core
+// type (GoTypeData.NoCoreType), which GALA-E0142 reads. A v53 payload lacks
+// it.
+//
+// v55: a generic Go alias records its underlying type exactly (instance type
+// arguments, array lengths, interface methods), as it types lambdas in slots
+// of its instances. A v54 payload holds the lossy spelling.
+//
+// v56: a Go defined type other than a struct or an interface records its
+// underlying type exactly when GALA can spell it (instance type arguments,
+// array lengths). A v55 payload holds the lossy spelling.
+//
+// v57: a function type records a variadic last parameter (FuncType.Variadic),
+// so `func(...int) int` and `func(int) int` stay distinct. A v56 payload
+// lacks it.
+//
+// v58: a Go function's parameters and results, a Go struct's fields, a Go
+// package variable and a constraint's core type are recorded exactly when
+// GALA can spell them, as v56 does for a defined type's underlying type, and
+// a generic Go type's methods without receiver type parameters of their own
+// record the type's when they name them. A v57 payload holds the lossy
+// spelling.
+//
+// v59: the package being compiled records its own unexported types in its Go
+// functions, struct fields, variables and defined types exactly, as Go
+// written in that package can spell them. A v58 payload holds the lossy
+// spelling.
+//
+// v60: a Go alias over an array (`type Key = [32]byte`) records its underlying
+// type with the array's length, an alias of an unnamed type spells exactly,
+// and a defined type over an array keeps its length when its element is
+// spelled lossily. A v59 payload holds the slice spelling.
+const CacheVersion = "v60"
 
 // CompilerVersion is set by the CLI to include the compiler version and git commit
 // in the cache directory path. When the transpiler binary is upgraded, the cache path

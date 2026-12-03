@@ -307,6 +307,8 @@ func (t *galaASTTransformer) exprMatchesEveryValue(e patExpr, matchedType transp
 // (isPatternBinding). A name bound twice is an error the pattern's lowering
 // reports, so such a pattern is not counted.
 func (t *galaASTTransformer) exprMatchesEveryValueBinding(e patExpr, matchedType transpiler.Type, typeKnown bool, bound map[string]bool) bool {
+	// Parentheses only group: `(x)` binds as `x` does.
+	e = unparenPattern(e)
 	text := e.text()
 	if isWildcard(text) {
 		return true
@@ -325,8 +327,6 @@ func (t *galaASTTransformer) exprMatchesEveryValueBinding(e patExpr, matchedType
 	if !typeKnown {
 		return false
 	}
-	// `(x)` is not counted: a parenthesized name is lowered as a value to
-	// compare with, not as a binding.
 	elems, single, ok := e.parenthesized()
 	if !ok || single {
 		return false
@@ -1062,8 +1062,8 @@ func (t *galaASTTransformer) inferResultType(expr ast.Expr) transpiler.Type {
 	// Check if this is a call to a known multi-return function (like fmt.Printf, fmt.Println)
 	// These should be treated as void for match statement purposes. A call
 	// converted to a Try (see go_results.go) is judged by the call itself.
-	if call, ok := t.rawGoCall(expr).(*ast.CallExpr); ok {
-		if sel, ok := call.Fun.(*ast.SelectorExpr); ok {
+	if callee := t.goCallee(expr); callee != nil {
+		if sel, ok := callee.(*ast.SelectorExpr); ok {
 			if pkgIdent, ok := sel.X.(*ast.Ident); ok {
 				// Check specifically for known multi-return functions
 				pkgName := pkgIdent.Name

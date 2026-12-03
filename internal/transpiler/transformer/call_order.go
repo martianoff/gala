@@ -42,10 +42,11 @@ type frameArg struct {
 	expr      ast.Expr
 }
 
-// frameTemp is the temporary name that holds expr.
+// frameTemp is the temporary name that holds expr, of type typ.
 type frameTemp struct {
 	expr ast.Expr
 	name string
+	typ  transpiler.Type
 }
 
 // topCallFrame is the frame of the innermost call being lowered, nil when
@@ -86,26 +87,119 @@ func (t *galaASTTransformer) recordCallDefault(expr ast.Expr) {
 	}
 }
 
-// boundArgValue is what a default reads for the earlier parameter whose
-// argument is arg: arg itself when reading it again is the same as reading it
-// once (it is inert), or else a temporary the innermost call evaluates arg
-// into.
-func (t *galaASTTransformer) boundArgValue(arg ast.Expr) ast.Expr {
+// boundArgValue is what a default reads for the earlier parameter, of type
+// typ (nil when unknown), whose argument is arg: arg itself when reading it
+// again is the same as reading it once (it is inert), or else a temporary the
+// innermost call evaluates arg into. An inert untyped constant is read at the
+// parameter's type, as a value (atParamType). An untyped constant expression with
+// shifts by values (`1 << n`) takes its type where it is passed, which a
+// temporary would not give it: it is read again over its shift counts' bound
+// values, converted to typ when the parameter is declared with a predeclared
+// numeric type, so that it has the parameter's value wherever the default
+// uses it. Another type (a named one the use site may not be able to spell,
+// or a type parameter, whose type Go infers) leaves the read as it is, typed
+// where the default uses it.
+func (t *galaASTTransformer) boundArgValue(arg ast.Expr, typ transpiler.Type) ast.Expr {
 	if t.inert(arg) {
+		// An untyped constant read again is the parameter's value only at
+		// the parameter's type (`uint8(1 << n)` is 0 for n = 8), and only
+		// as a value, not a constant Go would fold: `int(-u)` for a uint8
+		// u passed 1 is 255, not the constant -1.
+		if t.isConstantArg(arg) {
+			return t.atParamType(arg, typ, true)
+		}
 		return arg
 	}
 	frame := t.topCallFrame()
 	if frame == nil {
 		return arg
 	}
+	// A shift count is never itself such an expression, so boundArgValue
+	// gives it the inert check and a temporary.
+	if read, ok := t.withShiftCountsMapped(arg, func(c ast.Expr) ast.Expr { return t.boundArgValue(c, nil) }); ok {
+		return t.atParamType(read, typ, false)
+	}
+	tmp := t.frameTempOf(frame, arg)
+	read := ast.NewIdent(tmp.name)
+	if !transpiler.ContainsUnusable(tmp.typ) {
+		t.exprTypeCache[read] = tmp.typ
+	}
+	return read
+}
+
+// frameTempOf is the temporary frame evaluates arg into, made on first use and
+// typed as arg is. The type only types the temporary's reads for GALA (the Go
+// temporary takes arg's own), so a type GALA cannot infer is probed for, not
+// counted as an inference failure.
+func (t *galaASTTransformer) frameTempOf(frame *callFrame, arg ast.Expr) frameTemp {
 	for _, tmp := range frame.temps {
 		if tmp.expr == arg {
-			return ast.NewIdent(tmp.name)
+			return tmp
 		}
 	}
-	name := t.nextTempVar()
-	frame.temps = append(frame.temps, frameTemp{expr: arg, name: name})
-	return ast.NewIdent(name)
+	tmp := frameTemp{expr: arg, name: t.nextTempVar(), typ: t.probeExprType(arg)}
+	frame.temps = append(frame.temps, tmp)
+	return tmp
+}
+
+// atParamType is read, a constant expression a default reads for a parameter
+// of type typ, at typ when the parameter is declared with a predeclared
+// numeric type the use site does not shadow: there it has the parameter's
+// value wherever the default uses it (`float64(u / 2)` reads `int64`
+// division, not `float64(7.0 / 2)`). A constant read (constant set) is the
+// value of a function literal called at once, `func() T { return c }()`,
+// not a typed constant: Go folds a constant expression and rejects overflow
+// (`-uint8(1)`) the parameter's value wraps; it makes no call that matters
+// to evaluation order (operandConstRead). Another type (a named one the use site may not be
+// able to spell, or a type parameter, whose type Go infers) leaves read as
+// it is.
+func (t *galaASTTransformer) atParamType(read ast.Expr, typ transpiler.Type, constant bool) ast.Expr {
+	basic, ok := typ.(transpiler.BasicType)
+	if !ok || !isConstantNumericType(basic.Name) || t.namesSomethingElse(basic.Name) {
+		return read
+	}
+	if constant {
+		call := &ast.CallExpr{Fun: thunkLit(&ast.BlockStmt{List: []ast.Stmt{&ast.ReturnStmt{Results: []ast.Expr{read}}}}, ast.NewIdent(basic.Name))}
+		t.markOperand(call, operandConstRead)
+		return call
+	}
+	return &ast.CallExpr{Fun: ast.NewIdent(basic.Name), Args: []ast.Expr{read}}
+}
+
+// isConstantArg reports whether arg, a lowered argument, is a Go constant
+// expression: an untyped constant (isUntypedConstArg, a shift by a value
+// included, whose type its use gives), or one built from constants with
+// operators and conversions to predeclared numeric types (`uint8(1)`,
+// `byte(200) + 50`), which Go folds wherever it is read.
+func (t *galaASTTransformer) isConstantArg(arg ast.Expr) bool {
+	if t.isUntypedConstArg(arg) {
+		return true
+	}
+	switch e := arg.(type) {
+	case *ast.ParenExpr:
+		return t.isConstantArg(e.X)
+	case *ast.UnaryExpr:
+		return e.Op != token.AND && e.Op != token.ARROW && t.isConstantArg(e.X)
+	case *ast.BinaryExpr:
+		return t.isConstantArg(e.X) && t.isConstantArg(e.Y)
+	case *ast.CallExpr:
+		fun, ok := e.Fun.(*ast.Ident)
+		return ok && len(e.Args) == 1 && isConstantNumericType(fun.Name) && !t.namesSomethingElse(fun.Name) && t.isConstantArg(e.Args[0])
+	}
+	return false
+}
+
+// namesSomethingElse reports whether name, a predeclared type the generated
+// read spells, is bound to something else where the default is
+// read: a local of the use site, or a binding or type of this package.
+func (t *galaASTTransformer) namesSomethingElse(name string) bool {
+	return shadowedAt(t.currentScope, name) || t.isTopLevelBinding(name) || t.packageDeclaresType(name)
+}
+
+// isConstantNumericType reports whether name is a predeclared type an untyped
+// numeric constant converts to: an integer, floating-point or complex one.
+func isConstantNumericType(name string) bool {
+	return isNumericPrimitive(name) || name == "complex64" || name == "complex128"
 }
 
 // changeableInScope reports whether name is bound to a variable a call could
@@ -142,11 +236,24 @@ func (t *galaASTTransformer) sequenceCall(expr, fun ast.Expr, frame *callFrame, 
 	slices.SortStableFunc(args, func(a, b frameArg) int {
 		return cmp.Or(cmp.Compare(a.line, b.line), cmp.Compare(a.col, b.col))
 	})
+	// An untyped constant expression with shifts by values (`1 << n`) takes
+	// its type where it is used, which a temporary would not give it: it
+	// stays in place, and its shift counts, which have types of their own and
+	// are all it evaluates, are its operands.
+	addOperand := func(e ast.Expr) {
+		if counts := t.untypedShiftCounts(e); counts != nil {
+			for _, c := range counts {
+				ops = append(ops, callOperand{expr: c})
+			}
+			return
+		}
+		ops = append(ops, callOperand{expr: e})
+	}
 	for _, a := range args {
-		ops = append(ops, callOperand{expr: a.expr})
+		addOperand(a.expr)
 	}
 	for _, d := range frame.defaults {
-		ops = append(ops, callOperand{expr: d})
+		addOperand(d)
 	}
 	for _, tmp := range frame.temps {
 		for i := range ops {
@@ -232,17 +339,27 @@ func (t *galaASTTransformer) orderKeyedElements(lit *ast.CompositeLit, ops []cal
 // where it is unless it makes a call: a pointer-receiver method must see the
 // variable itself, not a copy.
 func (t *galaASTTransformer) evaluateInOrder(expr ast.Expr, ops []callOperand, at map[ast.Expr]int, temps []frameTemp, line, col int) (ast.Expr, error) {
-	var resultType ast.Expr
+	unknown := func() error {
+		return galaerr.NewSemanticErrorAt(line, col,
+			"cannot evaluate the arguments of this call in the order they are written: the type of its result is unknown; write the arguments in parameter order, or bind them to vals first")
+	}
+	var results *ast.FieldList
 	if lit, ok := expr.(*ast.CompositeLit); ok && lit.Type != nil {
-		resultType = lit.Type
+		results = &ast.FieldList{List: []*ast.Field{{Type: lit.Type}}}
+	} else if res := t.goResultsByRaw[asCall(expr)]; res != nil {
+		// A Go call lifted to one GALA value (sequenceGoResults): the
+		// literal returns the call's results as the call does.
+		// A type parameter nothing binds here cannot be spelled.
+		if results = t.goResultsOfValue(res.Type, res.count()); results == nil || t.mentionsUnboundTypeParam(res.Type) {
+			return nil, unknown()
+		}
 	} else {
 		typ := t.getExprTypeName(expr)
 		switch {
 		case transpiler.IsUnusable(typ):
-			return nil, galaerr.NewSemanticErrorAt(line, col,
-				"cannot evaluate the arguments of this call in the order they are written: the type of its result is unknown; write the arguments in parameter order, or bind them to vals first")
+			return nil, unknown()
 		case !typ.IsVoid():
-			resultType = t.typeToExpr(typ)
+			results = t.resultFieldList([]transpiler.Type{typ})
 		}
 	}
 	replace := map[ast.Expr]ast.Expr{}
@@ -284,13 +401,107 @@ func (t *galaASTTransformer) evaluateInOrder(expr ast.Expr, ops []callOperand, a
 	}
 	expr = replaceExprs(expr, replace)
 	fn := &ast.FuncLit{Type: &ast.FuncType{Params: &ast.FieldList{}}, Body: &ast.BlockStmt{List: stmts}}
-	if resultType == nil {
+	if results == nil {
 		fn.Body.List = append(fn.Body.List, &ast.ExprStmt{X: expr})
 	} else {
-		fn.Type.Results = &ast.FieldList{List: []*ast.Field{{Type: resultType}}}
+		fn.Type.Results = results
 		fn.Body.List = append(fn.Body.List, &ast.ReturnStmt{Results: []ast.Expr{expr}})
 	}
 	return &ast.CallExpr{Fun: fn}, nil
+}
+
+// untypedShiftCounts returns the shift counts of expr, in the order Go
+// evaluates them, when expr is an untyped constant expression whose only
+// parts that are not constant are the counts of its shifts (`1 << n`,
+// `(1 << n) + 1`); nil otherwise. A count that is itself such an expression
+// contributes its own counts.
+func (t *galaASTTransformer) untypedShiftCounts(expr ast.Expr) []ast.Expr {
+	if !t.isUntypedConstArg(expr) {
+		return nil
+	}
+	var counts []ast.Expr
+	var walk func(e ast.Expr)
+	walk = func(e ast.Expr) {
+		switch e := e.(type) {
+		case *ast.ParenExpr:
+			walk(e.X)
+		case *ast.UnaryExpr:
+			walk(e.X)
+		case *ast.BinaryExpr:
+			walk(e.X)
+			if (e.Op == token.SHL || e.Op == token.SHR) && !t.isUntypedConstArg(e.Y) {
+				counts = append(counts, e.Y)
+			} else {
+				walk(e.Y)
+			}
+		}
+	}
+	walk(expr)
+	return counts
+}
+
+// withShiftCountsMapped returns a copy of e, when it is an untyped constant
+// expression with shifts by values (see untypedShiftCounts), with each shift
+// count c replaced by f(c), and true; false when e is none. e itself is left
+// as it is: unlike replaceExprs, which rewrites in place, the copy can be
+// read beside it.
+func (t *galaASTTransformer) withShiftCountsMapped(e ast.Expr, f func(ast.Expr) ast.Expr) (ast.Expr, bool) {
+	counts := t.untypedShiftCounts(e)
+	if counts == nil {
+		return nil, false
+	}
+	with := make(map[ast.Expr]ast.Expr, len(counts))
+	for _, c := range counts {
+		with[c] = f(c)
+	}
+	return t.copyUntypedReplacing(e, with), true
+}
+
+// copyUntypedReplacing copies expr, an untyped constant expression (see
+// untypedShiftCounts), with every node that is a key of with replaced by its
+// value; expr itself is left as it is. A rebuilt node keeps the operand marks
+// of the one it copies.
+func (t *galaASTTransformer) copyUntypedReplacing(expr ast.Expr, with map[ast.Expr]ast.Expr) ast.Expr {
+	if r, ok := with[expr]; ok {
+		return r
+	}
+	var rebuilt ast.Expr
+	switch e := expr.(type) {
+	case *ast.ParenExpr:
+		rebuilt = &ast.ParenExpr{X: t.copyUntypedReplacing(e.X, with)}
+	case *ast.UnaryExpr:
+		rebuilt = &ast.UnaryExpr{Op: e.Op, X: t.copyUntypedReplacing(e.X, with)}
+	case *ast.BinaryExpr:
+		rebuilt = &ast.BinaryExpr{X: t.copyUntypedReplacing(e.X, with), Op: e.Op, Y: t.copyUntypedReplacing(e.Y, with)}
+	default:
+		return expr
+	}
+	t.copyMarks(expr, rebuilt)
+	return rebuilt
+}
+
+// sequenceGoResults puts the values of res.raw, the raw Go call that wrapper
+// (from liftGoResults) converts to one GALA value, in GALA's order, as
+// sequenceCall does for any call. When they are evaluated into temporaries,
+// the function literal holding them returns the call's results as they are,
+// and stands for the raw call in wrapper and everywhere the raw call is read
+// back (rawGoCall): a multi-name binding, Try(...), a discarded statement.
+func (t *galaASTTransformer) sequenceGoResults(wrapper *ast.CallExpr, res *goResult, fun ast.Expr, frame *callFrame, line, col int) error {
+	seq, err := t.sequenceCall(res.raw, fun, frame, line, col)
+	if err != nil || seq == res.raw {
+		return err
+	}
+	// A call sequenced into temporaries is the call of the literal holding
+	// them (evaluateInOrder).
+	wrapped, ok := seq.(*ast.CallExpr)
+	if !ok {
+		return galaerr.NewSemanticErrorAt(line, col, "cannot evaluate the arguments of this call in the order they are written; write the arguments in parameter order, or bind them to vals first")
+	}
+	wrapper.Args[0] = wrapped
+	delete(t.goResultsByRaw, res.raw)
+	res.raw = wrapped
+	t.goResultsByRaw[wrapped] = res
+	return nil
 }
 
 // replaceExprs returns expr with every node that is a key of with replaced by

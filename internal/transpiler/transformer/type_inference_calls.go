@@ -63,9 +63,9 @@ func (t *galaASTTransformer) inferSelectorExprType(e *ast.SelectorExpr) transpil
 		}
 		// A Go method value (`file.Close`): its Go signature, as for a Go
 		// function reference below — when the signature spells the method's
-		// type exactly. A FuncType has no variadic marker, and an inexact or
-		// generic signature would not match what Go infers for the value.
-		if sig := t.lookupGoCallSignature(&ast.CallExpr{Fun: e}); sig != nil && !sig.IsVariadic && !sig.Inexact && len(sig.TypeParams) == 0 {
+		// type exactly. An inexact or generic signature would not match what
+		// Go infers for the value.
+		if sig := t.lookupGoCallSignature(&ast.CallExpr{Fun: e}); sig != nil && !sig.Inexact && len(sig.TypeParams) == 0 {
 			return goSignatureFuncType(sig)
 		}
 	}
@@ -133,7 +133,7 @@ func goSignatureFuncType(sig *transpiler.GoFuncSignature) transpiler.FuncType {
 	for _, p := range sig.Params {
 		params = append(params, p.Type)
 	}
-	return transpiler.FuncType{Params: params, Results: sig.Returns}
+	return transpiler.FuncType{Params: params, Results: sig.Returns, Variadic: sig.IsVariadic && len(params) > 0}
 }
 
 // methodValueType is the type of a method value — a GALA method named without
@@ -177,7 +177,7 @@ func (t *galaASTTransformer) methodValueType(recvType transpiler.Type, method st
 	if mm.IsGeneric || len(mm.TypeParams) > 0 {
 		return nil, false
 	}
-	ft := signatureType(mm.ParamTypes, mm.InoutParams, mm.ReturnType, mm.GoResults)
+	ft := signatureType(mm.ParamTypes, mm.InoutParams, mm.Variadic, mm.ReturnType, mm.GoResults)
 	gen, isGeneric := recvType.(transpiler.GenericType)
 	if len(meta.TypeParams) == 0 && !isGeneric {
 		return ft, true
@@ -191,15 +191,29 @@ func (t *galaASTTransformer) methodValueType(recvType transpiler.Type, method st
 	return t.substituteConcreteTypes(ft, meta.TypeParams, gen.Params), true
 }
 
-// namesGoType reports whether fun, a callee spelled `pkg.T` or `pkg.T[...]`,
-// names a Go type of a package the file imports (a Go package, or the .go
-// files of a GALA one, where no GALA type of the name hides it): a call of it is
-// a conversion to that type. A qualifier a local binding shadows is no
-// package here (`x.T(...)` is a method call).
+// namesGoType reports whether fun, a callee spelled `pkg.T`, `pkg.T[...]`,
+// or a bare `T` (parenthesized or not), names a Go type: one of a package
+// the file imports (a Go package, or the .go files of a GALA one, where no
+// GALA type of the name hides it), dot-imported when bare, or one of the
+// package's own .go files. A call of it is a conversion to that type. A
+// qualifier a local binding shadows is no package here (`x.T(...)` is a
+// method call).
 func (t *galaASTTransformer) namesGoType(fun ast.Expr) bool {
-	base, _ := splitCallFunTypeArgs(fun)
+	base, _ := splitCallFunTypeArgs(ast.Unparen(fun))
+	if t.goTypeInfo == nil || t.importManager == nil {
+		return false
+	}
+	// A bare name: a type of a dot-imported Go package (`StringSlice` under
+	// `import . "sort"`) that no binding, type parameter or GALA type hides,
+	// or one the package's own .go files declare (`type Names []string`).
+	if id, isIdent := base.(*ast.Ident); isIdent {
+		// The cheap rejections first: this runs for every index of a local.
+		name := id.Name
+		return t.shadowingScope(name) == nil && !t.isActiveTypeParam(name) &&
+			(t.isOwnGoType(name) || t.dotImportedGoTypeKey(name) != "")
+	}
 	sel, ok := base.(*ast.SelectorExpr)
-	if !ok || t.goTypeInfo == nil || t.importManager == nil {
+	if !ok {
 		return false
 	}
 	pkg, ok := sel.X.(*ast.Ident)
@@ -231,27 +245,29 @@ func (t *galaASTTransformer) inferCallExprType(e *ast.CallExpr) transpiler.Type 
 
 	// A conversion to an opaque type, `UserID(n)` or `billing.UserID(n)`, has
 	// that type.
-	if t.opaqueConversionCallee(e.Fun) != nil {
-		return t.astTypeToTranspilerType(e.Fun)
+	// A conversion is read through parentheses: `(UserID)(n)` as `UserID(n)`.
+	convFun := ast.Unparen(e.Fun)
+	if t.opaqueConversionCallee(convFun) != nil {
+		return t.astTypeToTranspilerType(convFun)
 	}
 	// So has a conversion to a Go type, `sort.StringSlice(xs)` or
 	// `pkg.Bag[string](xs)`.
-	if len(e.Args) == 1 && t.namesGoType(e.Fun) {
-		return t.astTypeToTranspilerType(e.Fun)
+	if len(e.Args) == 1 && t.namesGoType(convFun) {
+		return t.astTypeToTranspilerType(convFun)
 	}
 	// So has a conversion to a type parameter of the enclosing declaration,
 	// `T(v)`.
-	if id, ok := e.Fun.(*ast.Ident); ok && len(e.Args) == 1 && t.typeParamValue(id.Name) {
+	if id, ok := convFun.(*ast.Ident); ok && len(e.Args) == 1 && t.typeParamValue(id.Name) {
 		return t.resolveType(id.Name)
 	}
 	// And a conversion to a generic Go function type written with its type
 	// arguments, `Pred[int](f)` or `iter.Seq[string](f)`.
-	switch e.Fun.(type) {
+	switch convFun.(type) {
 	case *ast.IndexExpr, *ast.IndexListExpr:
-		name := t.extractFuncName(e.Fun)
+		name := t.extractFuncName(convFun)
 		if _, alias := t.typeAliases[name]; !alias && t.getFunction(name) == nil && len(e.Args) == 1 &&
-			!t.marked(e.Fun, operandThroughPointer) && t.conversionFuncType(e.Fun) != nil {
-			return t.astTypeToTranspilerType(e.Fun)
+			!t.marked(convFun, operandThroughPointer) && t.conversionFuncType(convFun) != nil {
+			return t.astTypeToTranspilerType(convFun)
 		}
 	}
 
@@ -469,7 +485,7 @@ func (t *galaASTTransformer) inferCallSelectorType(e *ast.CallExpr, sel *ast.Sel
 			for offset := strings.Index(sel.Sel.Name, "_"); offset != -1; {
 				receiverType := pkgName + "." + sel.Sel.Name[:offset]
 				for _, methodName := range loweredMethodNames(sel.Sel.Name[offset+1:]) {
-					if result := t.resolveMethodCallType(receiverType, methodName, typeArgs, e.Args, 0); !result.IsNil() {
+					if result := t.resolveMethodCallType(receiverType, methodName, typeArgs, e.Args, e.Ellipsis.IsValid(), 0); !result.IsNil() {
 						return result
 					}
 				}
@@ -495,7 +511,7 @@ func (t *galaASTTransformer) inferCallSelectorType(e *ast.CallExpr, sel *ast.Sel
 	xTypeName := xType.String()
 	if !xType.IsNil() {
 		// Try exact type name first (non-generic types)
-		if result := t.resolveMethodCallType(xTypeName, sel.Sel.Name, typeArgs, e.Args, -1); !result.IsNil() {
+		if result := t.resolveMethodCallType(xTypeName, sel.Sel.Name, typeArgs, e.Args, e.Ellipsis.IsValid(), -1); !result.IsNil() {
 			return result
 		}
 		// Unwrap pointer types to get to the underlying type for method lookup
@@ -510,7 +526,7 @@ func (t *galaASTTransformer) inferCallSelectorType(e *ast.CallExpr, sel *ast.Sel
 		// e.g., for Pair[int, string].Swap(), try looking up Pair
 		if genType, ok := underlyingType.(transpiler.GenericType); ok {
 			baseTypeName := genType.Base.String()
-			if result := t.resolveMethodCallTypeWithParams(baseTypeName, sel.Sel.Name, typeArgs, e.Args, -1, genType.Params); !result.IsNil() {
+			if result := t.resolveMethodCallTypeWithParams(baseTypeName, sel.Sel.Name, typeArgs, e.Args, e.Ellipsis.IsValid(), -1, genType.Params); !result.IsNil() {
 				return result
 			}
 		} else if wasPointer {
@@ -518,7 +534,7 @@ func (t *galaASTTransformer) inferCallSelectorType(e *ast.CallExpr, sel *ast.Sel
 			// against the unwrapped type name. Methods defined with pointer
 			// receivers are registered under the base type name, not the
 			// pointer type, so *Buffer.StyleAt → Buffer.StyleAt lookup.
-			if result := t.resolveMethodCallType(underlyingType.String(), sel.Sel.Name, typeArgs, e.Args, -1); !result.IsNil() {
+			if result := t.resolveMethodCallType(underlyingType.String(), sel.Sel.Name, typeArgs, e.Args, e.Ellipsis.IsValid(), -1); !result.IsNil() {
 				return result
 			}
 		}
@@ -716,7 +732,7 @@ func (t *galaASTTransformer) inferCallIdentType(e *ast.CallExpr, id *ast.Ident, 
 			resolvedRecvTypeName = receiverType
 		}
 		for _, methodName := range loweredMethodNames(id.Name[offset+1:]) {
-			if result := t.resolveMethodCallType(resolvedRecvTypeName, methodName, typeArgs, e.Args, 0); !result.IsNil() {
+			if result := t.resolveMethodCallType(resolvedRecvTypeName, methodName, typeArgs, e.Args, e.Ellipsis.IsValid(), 0); !result.IsNil() {
 				return result
 			}
 		}

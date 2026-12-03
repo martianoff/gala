@@ -74,6 +74,10 @@ const (
 	// operandInoutLend is `&x` of an `inout` place x, lent as a call
 	// argument (see checkInoutLend).
 	operandInoutLend
+	// operandConstRead is `func() T { return c }()`, a constant read as a
+	// value of the parameter's type (atParamType): a call that does
+	// nothing.
+	operandConstRead
 )
 
 func (t *galaASTTransformer) markOperand(n ast.Node, mark operandMark) {
@@ -151,10 +155,10 @@ func (t *galaASTTransformer) isPackageVar(name string) bool {
 // written is the base as written, before its Immutable box, if any, was
 // unwrapped: the node (inside any parentheses) the lowering already asked
 // the type of, so asking again reports nothing new. The type is read through
-// the box and a Go named collection type (url.Values, sort.IntSlice), as for
-// the .Size() sugar.
+// the box and a Go named type (url.Values, sort.IntSlice), one with a Size
+// method of its own included (elementBaseType).
 func (t *galaASTTransformer) markIndex(idx *ast.IndexExpr, written ast.Expr) {
-	switch typ := t.followAliasChain(t.sizeSugarReceiverType(ast.Unparen(written))).(type) {
+	switch typ := t.followAliasChain(t.elementBaseType(ast.Unparen(written))).(type) {
 	case transpiler.ArrayType:
 		if typ.Fixed {
 			return
@@ -446,6 +450,12 @@ func (o *operandOrder) compound(as *ast.AssignStmt) {
 func (o *operandOrder) pinTarget(target ast.Expr) {
 	pin := func(slot *ast.Expr) {
 		if vars, pointers := o.readsChangeable(*slot); vars || pointers {
+			// An untyped shift by a value (`m[1 << n]`) keeps the key's
+			// type: only its shift counts are wrapped (see sequence).
+			if wrapped, ok := o.t.withShiftCountsMapped(*slot, o.changeableCount(true)); ok {
+				*slot = wrapped
+				return
+			}
 			*slot = o.t.evalOperand(*slot)
 		}
 	}
@@ -526,9 +536,30 @@ func (o *operandOrder) sequence(slots []*ast.Expr, copyable func(*ast.Expr) bool
 		if vars, pointers := o.readsChangeable(*slot); !vars && !(pointers && laterExact[i]) {
 			continue
 		}
+		// An untyped constant expression with shifts by values (`1 << n`)
+		// takes its type where it is used, which EvalOperand's type
+		// parameter would not give it: its shift counts, all it reads, are
+		// wrapped instead.
+		if wrapped, ok := o.t.withShiftCountsMapped(*slot, o.changeableCount(laterExact[i])); ok {
+			*slot = wrapped
+			continue
+		}
 		*slot = o.t.evalOperand(*slot)
 	}
 	return laterCall[0], laterExact[0]
+}
+
+// changeableCount wraps a shift count in std.EvalOperand when it reads a
+// variable a call could change, or reads through a pointer and exact holds
+// (as sequence and pinTarget wrap an operand); any other count, a constant
+// among them, is left as it is.
+func (o *operandOrder) changeableCount(exact bool) func(ast.Expr) ast.Expr {
+	return func(c ast.Expr) ast.Expr {
+		if vars, pointers := o.readsChangeable(c); vars || (pointers && exact) {
+			return o.t.evalOperand(c)
+		}
+		return c
+	}
 }
 
 // readsChangeable reports whether evaluating e reads a variable that a call
@@ -626,7 +657,7 @@ func (t *galaASTTransformer) makesCallExcept(e ast.Expr, changeable func(string)
 		case *ast.FuncLit:
 			return false
 		case *ast.CallExpr:
-			if !t.isTransparentCall(n, changeable) && !t.isStdHelperCall(n, "EvalOperand", "NewImmutable", "Copy") && !pure(n) {
+			if !t.isTransparentCall(n, changeable) && !t.isStdHelperCall(n, "EvalOperand", "NewImmutable", "Copy") && !t.marked(n, operandConstRead) && !pure(n) {
 				found = true
 			}
 		case *ast.UnaryExpr:
@@ -765,7 +796,7 @@ func (t *galaASTTransformer) namesType(fun ast.Expr) bool {
 	base, _ := splitCallFunTypeArgs(fun)
 	switch b := base.(type) {
 	case *ast.Ident:
-		return t.resolveTypeMetaName(b.Name) != ""
+		return t.resolveTypeMetaName(b.Name) != "" || t.namesGoType(b)
 	case *ast.SelectorExpr:
 		pkg, ok := b.X.(*ast.Ident)
 		if !ok || !t.isPackageQualifier(pkg.Name) {

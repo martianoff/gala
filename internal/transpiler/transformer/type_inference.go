@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"maps"
 	"slices"
 	"strings"
 
@@ -86,6 +87,34 @@ func isUntypedStringConst(expr ast.Expr) bool {
 	return false
 }
 
+// goBareUnderlying is goNamedUnderlying of typ, a Go named type written
+// bare: a dot-imported one (`Values` under `import . "net/url"`) or one of
+// the package's own .go files, through Go aliases. A GALA type or a type
+// parameter of the name is no Go type.
+func (t *galaASTTransformer) goBareUnderlying(typ transpiler.Type) (transpiler.Type, bool) {
+	name, bare := bareTypeName(typ)
+	if !bare || transpiler.IsPrimitiveType(name) || t.isActiveTypeParam(name) {
+		return nil, false
+	}
+	// A GALA type of the name is none of Go's, though a Go package of the
+	// package's name may declare one so named; a type of the package's own
+	// .go files may have GALA methods, which give it metadata too.
+	if !t.isOwnGoType(name) && t.getTypeMeta(name) != nil {
+		return nil, false
+	}
+	switch td, target := t.goTypeDataThroughAliases(typ); {
+	case td == nil || len(td.TypeParams) > 0:
+	case td.Underlying != nil && td.Underlying.IsAny():
+		// The analyzer's stand-in for a struct: nothing to read through.
+	case (td.Kind == "named" || td.Kind == "alias") && td.Underlying != nil:
+		return td.Underlying, true
+	case target != nil:
+		// An alias whose target Go type info does not describe.
+		return target, true
+	}
+	return nil, false
+}
+
 func (t *galaASTTransformer) getExprTypeNameManual(expr ast.Expr) transpiler.Type {
 	if expr == nil {
 		return transpiler.NilType{}
@@ -166,7 +195,7 @@ func (t *galaASTTransformer) getExprTypeNameManualUncached(expr ast.Expr) transp
 		// underlying type. A generic one named without type arguments is
 		// the type being instantiated (`pkg.Bag[string]`), not a value.
 		if _, td := t.goTypeDataFor(xType); td == nil || len(td.TypeParams) == 0 {
-			if u, named := t.goNamedUnderlying(xType); named {
+			if u, ok := t.goNamedUnderlying(xType); ok {
 				xType = u
 			}
 		}
@@ -175,6 +204,11 @@ func (t *galaASTTransformer) getExprTypeNameManualUncached(expr ast.Expr) transp
 			return v.Elem
 		case transpiler.MapType:
 			return v.Elem
+		case transpiler.BasicType:
+			// A string, or a Go type defined over one, indexes to a byte.
+			if v.Name == "string" {
+				return transpiler.BasicType{Name: "byte"}
+			}
 		}
 		// Handle generic type expression like Option[int]
 		return t.astTypeToTranspilerType(e)
@@ -255,34 +289,7 @@ func (t *galaASTTransformer) getExprTypeNameManualUncached(expr ast.Expr) transp
 	case *ast.FuncLit:
 		// Handle lambda expressions - extract their function type
 		if e.Type != nil {
-			var params []transpiler.Type
-			var results []transpiler.Type
-			if e.Type.Params != nil {
-				for _, field := range e.Type.Params.List {
-					paramType := t.astTypeToTranspilerType(field.Type)
-					// If there are multiple names, repeat the type for each
-					if len(field.Names) > 0 {
-						for range field.Names {
-							params = append(params, paramType)
-						}
-					} else {
-						params = append(params, paramType)
-					}
-				}
-			}
-			if e.Type.Results != nil {
-				for _, field := range e.Type.Results.List {
-					resultType := t.astTypeToTranspilerType(field.Type)
-					if len(field.Names) > 0 {
-						for range field.Names {
-							results = append(results, resultType)
-						}
-					} else {
-						results = append(results, resultType)
-					}
-				}
-			}
-			return transpiler.FuncType{Params: params, Results: results, Inout: t.inoutFuncParams(e.Type.Params)}
+			return t.astTypeToTranspilerType(e.Type)
 		}
 	case *ast.CompositeLit:
 		// Use astTypeToTranspilerType to preserve generic type parameters
@@ -306,6 +313,7 @@ func (t *galaASTTransformer) getExprTypeNameManualUncached(expr ast.Expr) transp
 //   - methodName: the method being called (e.g., "Zip", "FlatMap")
 //   - typeArgs: explicit type arguments on the call (e.g., [string] for Zip[string])
 //   - args: all arguments to the call expression
+//   - hasSpread: whether the last argument is spread (`xs...`)
 //   - receiverArgIndex: which arg is the receiver (-1 if the receiver is not among the args,
 //     e.g., for receiver.Method() calls where receiver is sel.X not an arg)
 func (t *galaASTTransformer) resolveMethodCallType(
@@ -313,9 +321,10 @@ func (t *galaASTTransformer) resolveMethodCallType(
 	methodName string,
 	typeArgs []transpiler.Type,
 	args []ast.Expr,
+	hasSpread bool,
 	receiverArgIndex int,
 ) transpiler.Type {
-	return t.resolveMethodCallTypeWithParams(receiverTypeName, methodName, typeArgs, args, receiverArgIndex, nil)
+	return t.resolveMethodCallTypeWithParams(receiverTypeName, methodName, typeArgs, args, hasSpread, receiverArgIndex, nil)
 }
 
 // resolveMethodCallTypeWithParams is like resolveMethodCallType but accepts pre-resolved
@@ -326,6 +335,7 @@ func (t *galaASTTransformer) resolveMethodCallTypeWithParams(
 	methodName string,
 	typeArgs []transpiler.Type,
 	args []ast.Expr,
+	hasSpread bool,
 	receiverArgIndex int,
 	preResolvedGenericParams []transpiler.Type,
 ) transpiler.Type {
@@ -395,7 +405,7 @@ func (t *galaASTTransformer) resolveMethodCallTypeWithParams(
 			if receiverArgIndex >= 0 && receiverArgIndex < len(args) {
 				methodArgs = args[receiverArgIndex+1:]
 			}
-			inferredTypeArgs := t.inferMethodTypeParamsFromArgs(methodMeta, methodRenameMap, methodParamNames, methodArgs, typeMeta.TypeParams, receiverGenericParams)
+			inferredTypeArgs := t.inferMethodTypeParamsFromArgs(methodMeta, methodRenameMap, methodParamNames, methodArgs, hasSpread, typeMeta.TypeParams, receiverGenericParams)
 			if len(inferredTypeArgs) > 0 {
 				result = t.substituteConcreteTypes(result, methodParamNames, inferredTypeArgs)
 			}
@@ -472,7 +482,7 @@ func (t *galaASTTransformer) resolveType(name string) transpiler.Type {
 // Use this when callers need to unify the function's signature against an
 // expected param type to bind both method-level and function-level type params.
 func (t *galaASTTransformer) funcMetaToRawType(fm *transpiler.FunctionMetadata) transpiler.FuncType {
-	return signatureType(fm.ParamTypes, fm.InoutParams, fm.ReturnType, fm.GoResults)
+	return signatureType(fm.ParamTypes, fm.InoutParams, fm.Variadic, fm.ReturnType, fm.GoResults)
 }
 
 // signatureType is the FuncType of a declaration with the given parameter
@@ -480,8 +490,8 @@ func (t *galaASTTransformer) funcMetaToRawType(fm *transpiler.FunctionMetadata) 
 // declaration with a Go result list (goResults non-nil) has those results
 // instead: its value is a Go function with several results, and a call of
 // that value is lifted as a Go call's is. The parameters are copied.
-func signatureType(paramTypes []transpiler.Type, inout []bool, returnType transpiler.Type, goResults []transpiler.Type) transpiler.FuncType {
-	ft := transpiler.FuncType{Params: append([]transpiler.Type(nil), paramTypes...), Inout: inout}
+func signatureType(paramTypes []transpiler.Type, inout []bool, variadic bool, returnType transpiler.Type, goResults []transpiler.Type) transpiler.FuncType {
+	ft := transpiler.FuncType{Params: append([]transpiler.Type(nil), paramTypes...), Inout: inout, Variadic: variadic && len(paramTypes) > 0}
 	if goResults != nil {
 		ft.Results = append([]transpiler.Type(nil), goResults...)
 	} else if transpiler.HasResult(returnType) {
@@ -630,7 +640,7 @@ func itoaInt(i int) string {
 // slice is ordered to match freshParamNames (which is 1:1 with
 // methodMeta.TypeParams). Pass a nil rename map and methodMeta.TypeParams to
 // disable renaming.
-func (t *galaASTTransformer) inferMethodTypeParamsFromArgs(methodMeta *transpiler.MethodMetadata, methodRenameMap map[string]transpiler.Type, freshParamNames []string, args []ast.Expr, structTypeParams []string, structTypeArgs []transpiler.Type) []transpiler.Type {
+func (t *galaASTTransformer) inferMethodTypeParamsFromArgs(methodMeta *transpiler.MethodMetadata, methodRenameMap map[string]transpiler.Type, freshParamNames []string, args []ast.Expr, hasSpread bool, structTypeParams []string, structTypeArgs []transpiler.Type) []transpiler.Type {
 	if len(methodMeta.TypeParams) == 0 || len(methodMeta.ParamTypes) == 0 || len(args) == 0 {
 		return nil
 	}
@@ -660,13 +670,19 @@ func (t *galaASTTransformer) inferMethodTypeParamsFromArgs(methodMeta *transpile
 
 	// Try to infer type params from each argument, untyped constants last
 	// (constantsLast): `FoldLeft(0, f)` takes U from f when f fixes it.
-	order, _ := constantsLast(args, t.isUntypedConstArg)
-	for _, i := range order {
+	order, firstConst := constantsLast(args, t.isUntypedConstArg)
+	var typed map[string]transpiler.Type
+	for n, i := range order {
+		if n == firstConst {
+			typed = maps.Clone(inferredMap)
+		}
 		arg := args[i]
-		if i >= len(substitutedParamTypes) {
+		// A trailing argument of a variadic method fills its last parameter.
+		pi := paramIndex(i, substitutedParamTypes, methodMeta.Variadic)
+		if pi < 0 {
 			continue
 		}
-		paramType := substitutedParamTypes[i]
+		paramType := substitutedParamTypes[pi]
 
 		// A bare (unapplied) reference to a GENERIC function has no type of its
 		// own: its signature still contains its own type variables, so
@@ -683,9 +699,21 @@ func (t *galaASTTransformer) inferMethodTypeParamsFromArgs(methodMeta *transpile
 		if transpiler.IsUnusable(argType) {
 			continue
 		}
+		// A spread `xs...` fills the variadic parameter, recorded element-wise,
+		// with a whole slice: its element binds.
+		if hasSpread && methodMeta.Variadic && i == len(args)-1 {
+			elem, ok := t.spreadElemType(argType)
+			if !ok {
+				continue
+			}
+			argType = elem
+		}
 
 		// Try to unify paramType with argType to find type param substitutions
 		t.unifyGoParam(paramType, argType, freshParamNames, inferredMap)
+		if n >= firstConst {
+			t.widenConstBinding(arg, paramType, freshParamNames, typed, inferredMap)
+		}
 	}
 	t.inferMethodFromConstraints(methodMeta, freshParamNames, structTypeParams, structTypeArgs, inferredMap)
 
@@ -754,7 +782,7 @@ func (t *galaASTTransformer) injectFuncPhantomTypeArgs(fun ast.Expr, funcMeta *t
 		return fun, nil
 	}
 	argBound, phantom := t.phantomTypeParams(funcMeta.TypeParams, inferringParamTypes(filledParamTypes(funcMeta, len(args), hasSpread), funcMeta.Variadic, args))
-	if len(phantom) == 0 && !slices.ContainsFunc(args, t.isUntypedConstArg) {
+	if len(phantom) == 0 && !slices.ContainsFunc(args, t.isWeakConstArg) {
 		// Every type param is determined by an argument — leave it to Go.
 		return fun, nil
 	}
@@ -784,6 +812,12 @@ func (t *galaASTTransformer) injectFuncPhantomTypeArgs(fun ast.Expr, funcMeta *t
 			resolved[tp] = typ
 		}
 	}
+	t.fixConstThunks(args, funcMeta.TypeParams, func(i int) transpiler.Type {
+		if pi := funcParamIndex(funcMeta, i); pi >= 0 {
+			return funcMeta.ParamTypes[pi]
+		}
+		return nil
+	}, resolved)
 	instantiated, missing := t.completeTypeArgs(fun, spelled, nil, resolved)
 	if slices.ContainsFunc(missing, func(tp string) bool { return argBound[tp] }) {
 		// No slot fixes an argument whose type is unknown.
@@ -810,6 +844,7 @@ func (t *galaASTTransformer) injectFuncPhantomTypeArgs(fun ast.Expr, funcMeta *t
 	// arguments it names are spelled.
 	if !hasSpread {
 		for i, arg := range args {
+			arg = ast.Unparen(arg) // `(nil)` is the same nil
 			if !isNilIdent(arg) {
 				continue
 			}
@@ -841,7 +876,8 @@ func (t *galaASTTransformer) injectFuncPhantomTypeArgs(fun ast.Expr, funcMeta *t
 // phantom as one only the result does (`first[T any](p *T = nil)` called as
 // `first()`). A spread argument is no bare nil, so it binds.
 func inferringParamTypes(paramTypes []transpiler.Type, variadic bool, args []ast.Expr) []transpiler.Type {
-	if !slices.ContainsFunc(args, isNilIdent) {
+	isNil := func(arg ast.Expr) bool { return isNilIdent(ast.Unparen(arg)) } // `(nil)` is the same nil
+	if !slices.ContainsFunc(args, isNil) {
 		return paramTypes
 	}
 	// A parameter binds unless an argument reaches it and every one that
@@ -851,7 +887,7 @@ func inferringParamTypes(paramTypes []transpiler.Type, variadic bool, args []ast
 	for i, arg := range args {
 		if pi := paramIndex(i, paramTypes, variadic); pi >= 0 {
 			reached[pi] = true
-			binds[pi] = binds[pi] || !isNilIdent(arg)
+			binds[pi] = binds[pi] || !isNil(arg)
 		}
 	}
 	out := make([]transpiler.Type, 0, len(paramTypes))
@@ -973,18 +1009,18 @@ func (t *galaASTTransformer) inferFuncTypeParamsFromArgs(fMeta *transpiler.Funct
 }
 
 // constSlotTypeArgs reports the type parameters of fMeta that only untyped
-// constant arguments bind (isUntypedConstArg) and that fromSlot, the slot the
-// call fills, binds to another type than the constants'. Go infers such a
-// parameter as the constant's default type (`int` for the `0` of `Id(0)` in
-// an `int64` slot), so the call has to spell the slot's. bound is what all
-// the arguments bind (argTypeArgs).
+// constant arguments, bare or passed by name, bind (isWeakConstArg) and that
+// fromSlot, the slot the call fills, binds to another type than the
+// constants'. Go infers such a parameter as the constant's default type
+// (`int` for the `0` of `Id(0)` in an `int64` slot), so the call has to spell
+// the slot's. bound is what all the arguments bind (argTypeArgs).
 func (t *galaASTTransformer) constSlotTypeArgs(fMeta *transpiler.FunctionMetadata, args []ast.Expr, hasEllipsis bool, bound, fromSlot map[string]transpiler.Type) map[string]bool {
 	if len(fromSlot) == 0 {
 		return nil
 	}
 	typedArgs := make([]ast.Expr, len(args))
 	for i, arg := range args {
-		if !t.isUntypedConstArg(arg) {
+		if !t.isWeakConstArg(arg) {
 			typedArgs[i] = arg
 		}
 	}
@@ -1021,13 +1057,46 @@ func constantsLast(args []ast.Expr, isConst func(ast.Expr) bool) (order []int, f
 	return append(order, consts...), len(order)
 }
 
+// widenConstBinding runs after paramType is unified with the type of arg, an
+// untyped constant (constants bind last, constantsLast). When paramType is a
+// type parameter that only constants bind (typed holds the bindings made
+// before the first constant), it takes the default type of the largest kind
+// among them, as Go infers it: `cmp.Or(0, 2.5)` binds float64, though its
+// first constant is an int.
+func (t *galaASTTransformer) widenConstBinding(arg ast.Expr, paramType transpiler.Type, typeParams []string, typed, inferred map[string]transpiler.Type) {
+	// Spelled bare or, from another package, qualified (`lib.T`), as
+	// unifyForInference matches it.
+	var tp string
+	switch v := unwrapValueMarkers(paramType).(type) {
+	case transpiler.BasicType:
+		tp = v.Name
+	case transpiler.NamedType:
+		tp = v.Name
+	}
+	if !slices.Contains(typeParams, tp) {
+		return
+	}
+	cur, bound := inferred[tp]
+	if _, byTyped := typed[tp]; !bound || byTyped {
+		return
+	}
+	def, numeric := t.untypedNumericConstExprDefault(arg)
+	if have := numericConstRank(cur.String()); numeric && have >= 0 && numericConstRank(def) > have {
+		inferred[tp] = transpiler.BasicType{Name: def}
+	}
+}
+
 // argTypeArgs binds fMeta's type parameters from the lowered arguments of a
 // call, unifying each parameter type with its argument's type; only those an
 // argument determines appear in the result. A nil argument binds nothing.
 func (t *galaASTTransformer) argTypeArgs(fMeta *transpiler.FunctionMetadata, args []ast.Expr, hasEllipsis bool) map[string]transpiler.Type {
 	inferredMap := make(map[string]transpiler.Type)
-	order, _ := constantsLast(args, t.isUntypedConstArg)
-	for _, i := range order {
+	order, firstConst := constantsLast(args, t.isUntypedConstArg)
+	var typed map[string]transpiler.Type
+	for n, i := range order {
+		if n == firstConst {
+			typed = maps.Clone(inferredMap)
+		}
 		arg := args[i]
 		if arg == nil {
 			continue
@@ -1044,17 +1113,22 @@ func (t *galaASTTransformer) argTypeArgs(fMeta *transpiler.FunctionMetadata, arg
 			continue
 		}
 
-		// When spread operator is used (e.g., ArrayOf(keys...)), the arg type is []T
-		// but the variadic param type has already been unwrapped to T, so we need to
-		// unwrap the arg type as well to get the element type.
-		if hasEllipsis {
-			if arrType, ok := argType.(transpiler.ArrayType); ok {
-				argType = arrType.Elem
+		// When spread operator is used (e.g., ArrayOf(keys...)), the last arg's
+		// type is []T but the variadic param type has already been unwrapped
+		// to T, so we need to unwrap the arg type as well to get the element type.
+		if hasEllipsis && i == len(args)-1 {
+			elem, ok := t.spreadElemType(argType)
+			if !ok {
+				continue
 			}
+			argType = elem
 		}
 
 		// Try to unify paramType with argType to find type param substitutions
 		t.unifyGoParam(paramType, argType, fMeta.TypeParams, inferredMap)
+		if n >= firstConst {
+			t.widenConstBinding(arg, paramType, fMeta.TypeParams, typed, inferredMap)
+		}
 	}
 	t.inferFromConstraints(fMeta.TypeParams, fMeta.TypeParamConstraints, inferredMap)
 	return inferredMap
@@ -1097,9 +1171,10 @@ func (t *galaASTTransformer) unifyForInference(pattern, concrete transpiler.Type
 	patternArr, patternIsArr := pattern.(transpiler.ArrayType)
 	concreteArr, concreteIsArr := concrete.(transpiler.ArrayType)
 	if patternIsArr && concreteIsArr {
-		// Arrays of two lengths never unify. A Go signature reads an array
-		// parameter as a slice (see goTypeToTranspilerType), so a slice
-		// pattern still takes an array's element type.
+		// Arrays of two lengths never unify. A Go signature recorded in the
+		// lossy spelling reads an array parameter as a slice (see
+		// goTypeToTranspilerType), so a slice pattern still takes an array's
+		// element type.
 		if patternArr.Fixed && concreteArr.Fixed && patternArr.Len != concreteArr.Len {
 			return false
 		}
@@ -1305,7 +1380,7 @@ func (t *galaASTTransformer) substituteInTypeDepth(typ transpiler.Type, paramMap
 		for i, r := range v.Results {
 			newResults[i] = t.substituteInTypeDepth(r, paramMap, depth, qualifiedToo)
 		}
-		return transpiler.FuncType{Params: newParams, Results: newResults, Inout: v.Inout}
+		return transpiler.FuncType{Params: newParams, Results: newResults, Inout: v.Inout, Variadic: v.Variadic}
 	default:
 		return typ
 	}
@@ -1595,9 +1670,11 @@ func (t *galaASTTransformer) inferGoSignatureTypeArgs(
 	// after the typed arguments and the core types have had their say:
 	// `Fold(floats, 0, f)` with `init E` takes E from floats, not from 0.
 	order, firstConst := constantsLast(args, t.isUntypedConstArg)
+	var typed map[string]transpiler.Type
 	for n, i := range order {
 		if n == firstConst {
 			t.inferFromGoCoreTypes(sig, inferred)
+			typed = maps.Clone(inferred)
 		}
 		arg := args[i]
 		paramType := goSigParamType(sig, i)
@@ -1616,6 +1693,9 @@ func (t *galaASTTransformer) inferGoSignatureTypeArgs(
 			}
 		}
 		t.unifyGoParam(paramType, argType, sig.TypeParams, inferred)
+		if n >= firstConst {
+			t.widenConstBinding(arg, paramType, sig.TypeParams, typed, inferred)
+		}
 	}
 	t.inferFromGoCoreTypes(sig, inferred)
 
@@ -1681,13 +1761,10 @@ func (t *galaASTTransformer) inferFromGoCoreTypes(sig *transpiler.GoFuncSignatur
 // goFuncValueType is the type of name as a value when it is a Go function the
 // file reaches unqualified (its package's hand-written Go, or a dot import),
 // instantiated with typeArgs when it is generic. NilType otherwise, and for a
-// generic one without its type arguments, which is no value Go can hold, and
-// for a variadic one.
+// generic one without its type arguments, which is no value Go can hold.
 func (t *galaASTTransformer) goFuncValueType(name string, typeArgs []transpiler.Type) transpiler.Type {
 	sig := t.lookupGoIdentSignature(name)
-	// FuncType records no variadic parameter, so a variadic function is left
-	// untyped rather than typed as one taking a slice.
-	if sig == nil || sig.IsVariadic || len(typeArgs) != len(sig.TypeParams) {
+	if sig == nil || len(typeArgs) != len(sig.TypeParams) {
 		return transpiler.NilType{}
 	}
 	params := make([]transpiler.Type, len(sig.Params))
@@ -1698,7 +1775,7 @@ func (t *galaASTTransformer) goFuncValueType(name string, typeArgs []transpiler.
 	if subst := t.inferGoSignatureTypeArgs(sig, nil, typeArgs, false); len(subst) > 0 {
 		params, results = t.substituteGoTypeParamsIn(params, subst), t.substituteGoTypeParamsIn(results, subst)
 	}
-	return transpiler.FuncType{Params: params, Results: results}
+	return transpiler.FuncType{Params: params, Results: results, Variadic: sig.IsVariadic && len(params) > 0}
 }
 
 // instantiateGoSignatureReturn substitutes a Go generic signature's type
@@ -1840,6 +1917,14 @@ func (t *galaASTTransformer) substituteGoTypeParamsIn(types []transpiler.Type, s
 func (t *galaASTTransformer) goTypeDataThroughAliases(typ transpiler.Type) (td *transpiler.GoTypeData, target transpiler.Type) {
 	if t.goTypeInfo == nil {
 		return nil, nil
+	}
+	// An instance of a generic Go type (`lib.Iter[int]`) is what the type is:
+	// its record is filed under the type's name. A GALA type's instance is
+	// not looked up: a Go type may share its `pkg.Name` key.
+	if gen, isGeneric := typ.(transpiler.GenericType); isGeneric {
+		if nt, named := gen.Base.(transpiler.NamedType); named && (t.isGoTyped(nt) || t.getTypeMeta(nt.BaseName()) == nil) {
+			typ = gen.Base
+		}
 	}
 	key, td := t.goTypeDataFor(typ)
 	// The hop bound stops an alias chain that refers back to itself.
@@ -2049,6 +2134,11 @@ func (t *galaASTTransformer) goMethodSignature(recv transpiler.Type, method stri
 	if !declaredBySibling {
 		sig = t.goTypeInfo.GetMethodSignature(t.goTypeLookupName(gen.Base), method)
 	}
+	if sig != nil && len(sig.TypeParams) == 0 {
+		// A method that names none of the type's parameters (one promoted
+		// from an embedded non-generic field): nothing to substitute.
+		return sig
+	}
 	if sig == nil || len(sig.TypeParams) != len(gen.Params) {
 		return nil
 	}
@@ -2060,6 +2150,7 @@ func (t *galaASTTransformer) goMethodSignature(recv transpiler.Type, method stri
 		Params:     make([]transpiler.GoParam, len(sig.Params)),
 		Returns:    t.substituteGoTypeParamsIn(sig.Returns, subst),
 		IsVariadic: sig.IsVariadic,
+		Inexact:    sig.Inexact,
 	}
 	for i, p := range sig.Params {
 		inst.Params[i] = transpiler.GoParam{Name: p.Name, Type: p.Type}
@@ -2078,7 +2169,7 @@ func interfaceMethodSignature(it transpiler.InterfaceType, method string) *trans
 	if !ok {
 		return nil
 	}
-	return goResultsSignature(ft.Params, nil, ft.Results, nil)
+	return goResultsSignature(ft.Params, nil, ft.Variadic, ft.Results, nil)
 }
 
 // universeMethodSignature returns the signature of method on a predeclared

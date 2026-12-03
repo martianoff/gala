@@ -37,11 +37,11 @@ type GoFuncSignature struct {
 	Params     []GoParam // parameter names + types
 	Returns    []Type    // return types (supports multi-return)
 	IsVariadic bool      // true if last param is ...T
-	// Inexact is true when a parameter or result has no exact GALA spelling:
-	// a channel (its direction is lost), an anonymous struct or non-empty
-	// interface literal (spelled any), or an instance of a generic type (its
-	// type arguments may be lost). Go written from the signature would not match
-	// the declaration.
+	// Inexact is true when a parameter or result is recorded in the lossy
+	// spelling (GALA cannot spell it exactly, or it holds an anonymous struct
+	// or a non-empty interface literal) and that spelling loses part of it
+	// (the analyzer's inexactGoType). Go written from the signature would not
+	// match the declaration.
 	Inexact bool
 	// TypeParams holds the declared type-parameter names of a generic Go
 	// function, in declaration order (empty for a non-generic function).
@@ -118,6 +118,12 @@ type GoTypeData struct {
 	// that type; nil otherwise. A range over a type parameter it constrains
 	// to an integer core type binds the type parameter.
 	CoreType Type
+	// NoCoreType is true for an interface whose type set provably has no
+	// core type (`any`, methods only, `~int | ~int64`): a range over a type
+	// parameter it constrains is GALA-E0142. False when that is not known,
+	// as for a set with an unresolved type or one read without type
+	// checking.
+	NoCoreType bool
 	// SelfEqual is true when the value method set of this (non-generic,
 	// non-interface) type has `Equal(T) bool` with T the type itself, as
 	// time.Time's does: == on it calls that Equal.
@@ -293,8 +299,9 @@ func (g *GoTypeInfo) GetFuncSignature(qualifiedName string) *GoFuncSignature {
 	return g.Functions[qualifiedName]
 }
 
-// DeclaresType reports whether the Go package filed under pkgName declares a
-// type (or type alias) called name.
+// DeclaresType reports whether the Go package filed under pkgName, a name or
+// an import path (see AddImportPathKeys), declares a type (or type alias)
+// called name.
 func (g *GoTypeInfo) DeclaresType(pkgName, name string) bool {
 	if g == nil {
 		return false

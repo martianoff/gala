@@ -722,8 +722,13 @@ type slot struct {
 	// only the lambda filling it binds — and this is that result, NilType
 	// where it names a type parameter. A lambda there produces a value of it,
 	// a block lambda its trailing value, as one filling a known `func(A) B`
-	// does. Only lowerLambdaArg reads it: a lambda inside another argument
-	// form (an if, a match) does not get it. Nil for any other slot.
+	// does. lowerLambdaArg reads it, for the argument's lambda or for one in
+	// a parenthesized, if or match value: lowerAgainst passes the slot on,
+	// and so does lowerBlockTail for a branch block ending in such a value
+	// (carriesLambda). A branch lowerBranches retries gets a typed slot
+	// instead, without it. It is set only when the call binds no type
+	// argument, so such a slot is never open, and a Try thunk, which takes no
+	// parameter, never has it. Nil for any other slot.
 	funcResult transpiler.Type
 }
 
@@ -757,7 +762,19 @@ func (t *galaASTTransformer) needsExpectedType(e exprSrc) bool {
 	if f.grouped.ok() {
 		return t.needsExpectedType(f.grouped)
 	}
-	return f.lambda.ok() || f.partial.ok() || f.ifExpr.ok() || f.match.ok()
+	return f.partial.ok() || t.carriesLambda(f)
+}
+
+// carriesLambda reports whether a value of form f is one whose lambdas
+// lowerAgainst reaches with a slot that has a function result
+// (slot.funcResult): a lambda, or a parenthesized, if or match value. It
+// reads the form only: an if or match whose branches are plain values counts
+// too, and those branches lower as before.
+func (t *galaASTTransformer) carriesLambda(f exprForm) bool {
+	if f.grouped.ok() {
+		return t.carriesLambda(t.classifyExpr(f.grouped))
+	}
+	return f.lambda.ok() || f.ifExpr.ok() || f.match.ok()
 }
 
 // lowerAgainst lowers e in check mode against the slot it fills. A lambda
@@ -773,14 +790,16 @@ func (t *galaASTTransformer) lowerAgainst(e exprSrc, s slot, strict bool) (ast.E
 	// A result value of a Go-results body is checked where it is written:
 	// each branch of an if or match lowered against the slot is one, with a
 	// slot type or without one (a generic Go callee's).
-	if untyped && s.goResults == nil && s.hoist == "" {
+	// A slot with a function result but no type (slot.funcResult) still
+	// reaches each lambda inside a parenthesized, if or match value.
+	if untyped && s.goResults == nil && s.hoist == "" && s.funcResult == nil {
 		return t.lowerExpr(e)
 	}
 	f := t.classifyExpr(e)
 	if s.goResults != nil && !f.grouped.ok() && !f.ifExpr.ok() && !f.match.ok() {
 		return t.lowerGoResultsValue(e, s, strict)
 	}
-	if untyped && s.goResults == nil && !t.hoistableForm(f) {
+	if untyped && s.goResults == nil && !t.hoistableForm(f) && !(s.funcResult != nil && t.carriesLambda(f)) {
 		return t.lowerExpr(e)
 	}
 	if e.node.Ok() {
@@ -794,13 +813,16 @@ func (t *galaASTTransformer) lowerAgainst(e exprSrc, s slot, strict bool) (ast.E
 		}
 		return &ast.ParenExpr{X: expr}, nil
 	case f.lambda.ok():
-		if expectedRetType, expectedParamTypes, ok := t.lambdaExpectation(s.typ); ok {
+		if expectedRetType, expectedParamTypes, variadic, ok := t.lambdaExpectation(s.typ); ok {
 			b := t.goResultsBodyFor(s.typ, "this lambda").withBody(f.lambda.expression())
-			lit, checks, err := t.lowerLambda(f.lambda, expectedRetType, expectedParamTypes, strict, t.declaresAnyResult(s), b)
+			lit, checks, err := t.lowerLambda(f.lambda, expectedRetType, expectedParamTypes, variadic, strict, t.declaresAnyResult(s), b)
 			if err != nil {
 				return nil, err
 			}
 			return t.finishLambda(lit, checks, s.typ, f.lambda.at(), f.lambda.expression(), b)
+		}
+		if s.funcResult != nil {
+			return t.lowerLambdaArg(f.lambda, s, strict)
 		}
 		return t.lowerExpr(e)
 	case f.partial.ok():
@@ -877,7 +899,8 @@ func (t *galaASTTransformer) lowerAgainst(e exprSrc, s slot, strict bool) (ast.E
 // `nil` has no type of its own, so whatever asks for the value's type
 // afterwards — the void check on a function's trailing value, the branch
 // unification of an if-expression, the common type of a match's arms — would
-// otherwise find none.
+// otherwise find none. An untyped constant there takes the slot's type too
+// (typeConstAs), so constant branches unify to it, not to their default type.
 //
 // A `nil` that is itself a call argument or a tuple element is lowered by
 // lowerAgainst and keeps no type: the call reads it as untyped (an explicit
@@ -890,8 +913,43 @@ func (t *galaASTTransformer) lowerResultAgainst(e exprSrc, s slot, strict bool) 
 	}
 	if !s.open {
 		t.typeNilAs(expr, s.typ)
+		t.typeConstAs(expr, s.typ)
 	}
 	return expr, nil
+}
+
+// typeConstAs gives expr, when it is an untyped constant (isUntypedConst),
+// the type typ of the slot it fills when that is a scalar type (`int64`,
+// `float64`, `string`, `bool`, or a type defined over one, see resolveScalar)
+// of the constant's kind, as a Go assignment converts a constant: the `1` of
+// `val x int64 = if (c) 1 else 0` is an int64, so the if-expression is one
+// too. A constant of another kind (a string for an int64) and any other slot
+// leave expr its default type.
+func (t *galaASTTransformer) typeConstAs(expr ast.Expr, typ transpiler.Type) {
+	if transpiler.IsUnusable(typ) || !isUntypedConst(expr) && !t.isUntypedConstArg(expr) {
+		return
+	}
+	// A constant the slot cannot hold (`0.5` for an int64, `300` for an
+	// int8) keeps its type, so the mismatch is reported as before.
+	if t.constMisfit(expr, typ) != "" {
+		return
+	}
+	_, slotKind, opaque := t.resolveScalar(typ)
+	if slotKind == scalarNone || opaque != nil {
+		return
+	}
+	if _, defKind, _ := t.resolveScalar(t.getExprTypeName(expr)); constKindOf(defKind) == constKindOf(slotKind) {
+		t.exprTypeCache[expr] = typ
+	}
+}
+
+// constKindOf is the kind of untyped constant a scalar of kind k takes: any
+// number for an integer or floating-point type.
+func constKindOf(k scalarKind) scalarKind {
+	if k == scalarUint || k == scalarFloat {
+		return scalarInt
+	}
+	return k
 }
 
 // typeNilAs gives expr, when it is a bare `nil`, the type typ of the slot it
@@ -905,14 +963,16 @@ func (t *galaASTTransformer) typeNilAs(expr ast.Expr, typ transpiler.Type) {
 }
 
 // holdsNil reports whether typ is a type `nil` can have: a pointer, slice,
-// map, function, or an interface other than `any`. A Ptr is a struct, never
-// nil.
+// map, function, or an interface other than `any`. A Ptr is a struct, and a
+// fixed-length array an array, never nil.
 func (t *galaASTTransformer) holdsNil(typ transpiler.Type) bool {
 	if typeHasMaskedPart(typ) || typ.IsAny() {
 		return false
 	}
-	switch t.followAliasChain(typ).(type) {
-	case transpiler.PointerType, transpiler.ArrayType, transpiler.MapType, transpiler.FuncType:
+	switch b := t.followAliasChain(typ).(type) {
+	case transpiler.ArrayType:
+		return !b.Fixed
+	case transpiler.PointerType, transpiler.MapType, transpiler.FuncType:
 		return true
 	}
 	return t.isInterfaceType(typ)

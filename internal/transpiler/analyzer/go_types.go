@@ -666,11 +666,27 @@ func findGoOnPath() (string, error) {
 	return "", os.ErrNotExist
 }
 
-// goPackageCache caches AnalyzeGoPackage results to avoid redundant go/importer calls.
+// goPackageCache caches AnalyzeGoPackage results to avoid redundant go/importer
+// calls, and, by import path, the exported names each package declares
+// (scopeExports).
 var goPackageCache = struct {
-	mu    sync.Mutex
-	cache map[string]*transpiler.GoTypeInfo
-}{cache: make(map[string]*transpiler.GoTypeInfo)}
+	mu      sync.Mutex
+	cache   map[string]*transpiler.GoTypeInfo
+	exports map[string][]string
+}{cache: make(map[string]*transpiler.GoTypeInfo), exports: make(map[string][]string)}
+
+// scopeExports lists, sorted, the exported package-level names pkg declares.
+// Its GoTypeInfo cannot tell them: it also holds the types its API reaches,
+// filed under their own packages' names, which may be pkg's name too.
+func scopeExports(pkg *types.Package) []string {
+	var names []string
+	for _, name := range pkg.Scope().Names() {
+		if token.IsExported(name) {
+			names = append(names, name)
+		}
+	}
+	return names
+}
 
 // forgetGoPackages drops the cached AnalyzeGoPackage results of paths, or of
 // every package when all is set.
@@ -679,10 +695,12 @@ func forgetGoPackages(paths []string, all bool) {
 	defer goPackageCache.mu.Unlock()
 	if all {
 		clear(goPackageCache.cache)
+		clear(goPackageCache.exports)
 		return
 	}
 	for _, p := range paths {
 		delete(goPackageCache.cache, p)
+		delete(goPackageCache.exports, p)
 	}
 }
 
@@ -700,10 +718,19 @@ func goTypeInfoNonEmpty(info *transpiler.GoTypeInfo) bool {
 // Uses go/importer to resolve installed packages (stdlib and third-party).
 // Returns empty GoTypeInfo if Go SDK is not available (e.g., Bazel sandbox).
 func AnalyzeGoPackage(importPath string) *transpiler.GoTypeInfo {
+	info, _ := analyzeGoPackage(importPath)
+	return info
+}
+
+// analyzeGoPackage is AnalyzeGoPackage, with the exported names the package
+// declares (scopeExports), read together with its type info; nil when it did
+// not load.
+func analyzeGoPackage(importPath string) (*transpiler.GoTypeInfo, []string) {
 	goPackageCache.mu.Lock()
 	if cached, ok := goPackageCache.cache[importPath]; ok {
+		exports := goPackageCache.exports[importPath]
 		goPackageCache.mu.Unlock()
-		return cached
+		return cached, exports
 	}
 	goPackageCache.mu.Unlock()
 
@@ -711,22 +738,24 @@ func AnalyzeGoPackage(importPath string) *transpiler.GoTypeInfo {
 
 	imp := getGoImporter()
 	if !goImporterAvailable {
-		return info
+		return info, nil
 	}
 
 	pkg, err := imp.Import(importPath)
 	if err != nil {
-		return info
+		return info, nil
 	}
 
 	extractPackageInfo(pkg, info, false)
 	info.AddImportPathKeys(pkg.Name(), pkg.Path())
+	exports := scopeExports(pkg)
 
 	goPackageCache.mu.Lock()
 	goPackageCache.cache[importPath] = info
+	goPackageCache.exports[importPath] = exports
 	goPackageCache.mu.Unlock()
 
-	return info
+	return info, exports
 }
 
 // goFilesCache memoizes AnalyzeGoFiles results across worker requests.
@@ -749,6 +778,8 @@ type goFilesResult struct {
 	info     *transpiler.GoTypeInfo
 	ownTypes map[string]bool
 	imports  []string // the import paths of the files that took part
+	// exports is the package's portableExports.
+	exports []string
 	// builtinRefs are the Go predeclared identifiers (`len`, `print`, …)
 	// the files refer to.
 	builtinRefs map[string]bool
@@ -901,6 +932,7 @@ func analyzeGoFiles(dirPath, importPath, pkgName string, goSrcDirs map[string]st
 	extractMethodsOnForeignTypes(files, typesInfo, pkg, info, own)
 	recordReadOnlyMethods(files, pkg, info)
 	info.AddImportPathKeys(pkg.Name(), importPath)
+	result.exports = portableExports(pkg, fset, files)
 	result.ownTypes = make(map[string]bool)
 	for _, name := range pkg.Scope().Names() {
 		if tn, ok := pkg.Scope().Lookup(name).(*types.TypeName); ok && (own || tn.Exported()) {
@@ -909,6 +941,158 @@ func analyzeGoFiles(dirPath, importPath, pkgName string, goSrcDirs map[string]st
 	}
 	return result
 }
+
+// portableExports is the scopeExports of pkg, type-checked from files, that
+// every target in portableTargets builds: the files declaring a name build
+// on each of them between them (open_unix.go and open_windows.go). The files
+// are those of every platform (neverBuilt), so a name only some targets get
+// (foo_windows.go alone, `//go:build linux`) may be absent from the build;
+// it is left out.
+func portableExports(pkg *types.Package, fset *token.FileSet, files []*ast.File) []string {
+	declaredIn := make(map[string][]fileBuild)
+	for _, f := range files {
+		fb := newFileBuild(f, fset.Position(f.Package).Filename)
+		for _, name := range topLevelNames(f) {
+			declaredIn[name] = append(declaredIn[name], fb)
+		}
+	}
+	return slices.DeleteFunc(scopeExports(pkg), func(name string) bool {
+		for _, target := range portableTargets {
+			for _, cgo := range []bool{true, false} {
+				if !slices.ContainsFunc(declaredIn[name], func(fb fileBuild) bool {
+					return fb.buildsOn(target[0], target[1], cgo)
+				}) {
+					return true
+				}
+			}
+		}
+		return false
+	})
+}
+
+// portableTargets are the GOOS/GOARCH pairs portableExports requires a name
+// on: the platforms the transpiled programs are built for.
+var portableTargets = [][2]string{
+	{"linux", "amd64"}, {"linux", "arm64"},
+	{"darwin", "amd64"}, {"darwin", "arm64"},
+	{"windows", "amd64"}, {"windows", "arm64"},
+}
+
+// topLevelNames lists the package-level names f declares: its functions (not
+// methods), types, vars and consts.
+func topLevelNames(f *ast.File) []string {
+	var names []string
+	for _, decl := range f.Decls {
+		switch d := decl.(type) {
+		case *ast.FuncDecl:
+			if d.Recv == nil {
+				names = append(names, d.Name.Name)
+			}
+		case *ast.GenDecl:
+			for _, spec := range d.Specs {
+				switch s := spec.(type) {
+				case *ast.TypeSpec:
+					names = append(names, s.Name.Name)
+				case *ast.ValueSpec:
+					for _, n := range s.Names {
+						names = append(names, n.Name)
+					}
+				}
+			}
+		}
+	}
+	return names
+}
+
+// fileBuild is what decides, as go/build does, which targets build a file.
+type fileBuild struct {
+	ignored bool   // go/build skips it by name (`_x.go`, `.x.go`)
+	goos    string // the GOOS its name requires, or ""
+	goarch  string // the GOARCH its name requires, or ""
+	cgo     bool   // it imports "C", so only a cgo build has it
+	unknown bool   // a legacy `// +build` line only, or an unparseable `//go:build`
+	expr    constraint.Expr
+}
+
+func newFileBuild(f *ast.File, path string) fileBuild {
+	base := filepath.Base(path)
+	fb := fileBuild{ignored: strings.HasPrefix(base, "_") || strings.HasPrefix(base, ".")}
+	name, _, _ := strings.Cut(base, ".")
+	if parts := strings.Split(strings.TrimSuffix(name, "_test"), "_"); len(parts) >= 2 {
+		last := parts[len(parts)-1]
+		switch {
+		case knownGOARCH[last]:
+			fb.goarch = last
+			if len(parts) >= 3 && knownGOOS[parts[len(parts)-2]] {
+				fb.goos = parts[len(parts)-2]
+			}
+		case knownGOOS[last]:
+			fb.goos = last
+		}
+	}
+	fb.cgo = slices.ContainsFunc(f.Imports, func(s *ast.ImportSpec) bool { return s.Path.Value == `"C"` })
+	expr, plusBuild, invalid := buildConstraint(f)
+	fb.expr, fb.unknown = expr, invalid || (expr == nil && plusBuild)
+	return fb
+}
+
+// buildsOn reports whether a build for goos/goarch, with cgo as given,
+// compiles the file. go/build matches a linux file on android, a solaris one
+// on illumos and a darwin one on ios.
+func (fb fileBuild) buildsOn(goos, goarch string, cgo bool) bool {
+	osMatches := fb.goos == "" || fb.goos == goos ||
+		(fb.goos == "linux" && goos == "android") || (fb.goos == "solaris" && goos == "illumos") ||
+		(fb.goos == "darwin" && goos == "ios")
+	switch {
+	case fb.ignored || fb.unknown || !osMatches || (fb.goarch != "" && fb.goarch != goarch) || (fb.cgo && !cgo):
+		return false
+	case fb.expr != nil:
+		return buildsFor(fb.expr, goos, goarch, cgo)
+	}
+	return true
+}
+
+// buildConstraint is f's `//go:build` expression, nil when it has none,
+// whether it has a legacy `// +build` line, and whether its `//go:build`
+// line does not parse.
+func buildConstraint(f *ast.File) (expr constraint.Expr, plusBuild, invalid bool) {
+	for _, group := range f.Comments {
+		if group.Pos() >= f.Package {
+			break
+		}
+		for _, c := range group.List {
+			if constraint.IsGoBuild(c.Text) {
+				if e, err := constraint.Parse(c.Text); err == nil {
+					expr = e
+				} else {
+					invalid = true
+				}
+			}
+			plusBuild = plusBuild || constraint.IsPlusBuild(c.Text)
+		}
+	}
+	return expr, plusBuild, invalid
+}
+
+// unixGOOS holds the GOOS values the `unix` build tag matches.
+var unixGOOS = map[string]bool{"aix": true, "android": true, "darwin": true, "dragonfly": true, "freebsd": true, "illumos": true, "ios": true, "linux": true, "netbsd": true, "openbsd": true, "solaris": true}
+
+// buildsFor reports whether expr holds for goos/goarch built by gc, with every
+// Go release on and cgo as given.
+func buildsFor(expr constraint.Expr, goos, goarch string, cgo bool) bool {
+	return expr.Eval(func(tag string) bool {
+		return tag == goos || tag == goarch || (tag == "cgo" && cgo) || tag == "gc" ||
+			(tag == "unix" && unixGOOS[goos]) || strings.HasPrefix(tag, "go1.")
+	})
+}
+
+// knownGOOS and knownGOARCH are every GOOS and GOARCH go/build matches in a
+// file name (name_GOOS.go, name_GOARCH.go, name_GOOS_GOARCH.go), the
+// unsupported ones included.
+var (
+	knownGOOS   = map[string]bool{"aix": true, "android": true, "darwin": true, "dragonfly": true, "freebsd": true, "hurd": true, "illumos": true, "ios": true, "js": true, "linux": true, "nacl": true, "netbsd": true, "openbsd": true, "plan9": true, "solaris": true, "wasip1": true, "windows": true, "zos": true}
+	knownGOARCH = map[string]bool{"386": true, "amd64": true, "amd64p32": true, "arm": true, "armbe": true, "arm64": true, "arm64be": true, "loong64": true, "mips": true, "mipsle": true, "mips64": true, "mips64le": true, "mips64p32": true, "mips64p32le": true, "ppc": true, "ppc64": true, "ppc64le": true, "riscv": true, "riscv64": true, "s390": true, "s390x": true, "sparc": true, "sparc64": true, "wasm": true}
+)
 
 // goosList and goarchList are the configurations neverBuilt tries.
 var (
@@ -921,30 +1105,13 @@ var (
 // on a generator, a custom tag nothing sets. A file built only for some
 // platforms is kept: the transpiler serves every target, not just its host.
 func neverBuilt(f *ast.File) bool {
-	var expr constraint.Expr
-	for _, group := range f.Comments {
-		if group.Pos() >= f.Package {
-			break
-		}
-		for _, c := range group.List {
-			if constraint.IsGoBuild(c.Text) {
-				if e, err := constraint.Parse(c.Text); err == nil {
-					expr = e
-				}
-			}
-		}
-	}
+	expr, _, _ := buildConstraint(f)
 	if expr == nil {
 		return false
 	}
-	unix := map[string]bool{"aix": true, "android": true, "darwin": true, "dragonfly": true, "freebsd": true, "illumos": true, "ios": true, "linux": true, "netbsd": true, "openbsd": true, "solaris": true}
 	for _, goos := range goosList {
 		for _, goarch := range goarchList {
-			ok := expr.Eval(func(tag string) bool {
-				return tag == goos || tag == goarch || tag == "cgo" || tag == "gc" ||
-					(tag == "unix" && unix[goos]) || strings.HasPrefix(tag, "go1.")
-			})
-			if ok {
+			if buildsFor(expr, goos, goarch, true) {
 				return false
 			}
 		}
@@ -992,7 +1159,7 @@ func extractMethodsOnForeignTypes(files []*ast.File, typesInfo *types.Info, pkg 
 			}
 			sig := &transpiler.GoFuncSignature{}
 			if fn, ok := typesInfo.Defs[fd.Name].(*types.Func); ok {
-				sig = convertSignature(fn.Type().(*types.Signature))
+				sig = convertSignatureIn(fn.Type().(*types.Signature), ownPackage(pkg, own))
 				repairSignature(sig, fd, imports, galaQualifier)
 			}
 			data.Methods[fd.Name.Name] = sig
@@ -1399,13 +1566,15 @@ func extractPackageInfo(pkg *types.Package, info *transpiler.GoTypeInfo, own boo
 		switch obj := obj.(type) {
 		case *types.Func:
 			sig := obj.Type().(*types.Signature)
-			info.Functions[qualName] = convertSignature(sig)
+			info.Functions[qualName] = convertSignatureIn(sig, ownPackage(pkg, own))
 
 		case *types.TypeName:
 			if obj.IsAlias() {
 				// Go type alias: type X = Y
-				// Resolve to the aliased type for transparent type inference.
-				underlying := goTypeToTranspilerType(obj.Type())
+				// Resolve to the aliased type for transparent type inference,
+				// exactly when GALA can spell it (`type Gen = func() [4]byte`
+				// keeps the array's length), as a value of it is written.
+				underlying := spelledGoTypeIn(obj.Type(), ownPackage(pkg, own))
 				info.TypeAliases[qualName] = underlying
 				// Also create type data so methods can be looked up on the alias
 				// name (e.g. "os.DirEntry").
@@ -1423,7 +1592,7 @@ func extractPackageInfo(pkg *types.Package, info *transpiler.GoTypeInfo, own boo
 			}
 
 		case *types.Var:
-			info.Variables[qualName] = goTypeToTranspilerType(obj.Type())
+			info.Variables[qualName] = spelledGoTypeIn(obj.Type(), ownPackage(pkg, own))
 
 		case *types.Const:
 			info.Constants[qualName] = goTypeToTranspilerType(obj.Type())
@@ -1633,6 +1802,98 @@ func interfaceCoreType(iface *types.Interface) types.Type {
 	return core
 }
 
+// interfaceHasNoCoreType reports whether iface's type set provably has no
+// core type, so Go cannot range over a type parameter it constrains: the set
+// is unrestricted (`any`, `comparable`, methods only), or holds types of
+// different underlying types. A set with an unresolved type, or with a
+// channel (Go merges channels that differ only in direction), is not known
+// to have none, nor is an empty one, nor one whose types mention a type
+// parameter (an instantiation can make them identical).
+func interfaceHasNoCoreType(iface *types.Interface) bool {
+	set := underlyingTypeSet(iface, nil)
+	if set.all {
+		return true
+	}
+	distinct := false
+	for _, u := range set.types {
+		if _, isChan := u.(*types.Chan); isChan || !settledType(u) {
+			return false
+		}
+		if !types.Identical(set.types[0], u) {
+			distinct = true
+		}
+	}
+	return distinct
+}
+
+// settledType reports whether t mentions neither an unresolved type nor a
+// type parameter, at any depth.
+func settledType(t types.Type) bool {
+	switch t := t.(type) {
+	case *types.Basic:
+		return t.Kind() != types.Invalid
+	case *types.TypeParam:
+		return false
+	case *types.Pointer:
+		return settledType(t.Elem())
+	case *types.Slice:
+		return settledType(t.Elem())
+	case *types.Array:
+		return settledType(t.Elem())
+	case *types.Chan:
+		return settledType(t.Elem())
+	case *types.Map:
+		return settledType(t.Key()) && settledType(t.Elem())
+	case *types.Signature:
+		return settledTuple(t.Params()) && settledTuple(t.Results())
+	case *types.Struct:
+		for i := range t.NumFields() {
+			if !settledType(t.Field(i).Type()) {
+				return false
+			}
+		}
+		return true
+	case *types.Named:
+		for i := range t.TypeArgs().Len() {
+			if !settledType(t.TypeArgs().At(i)) {
+				return false
+			}
+		}
+		return true
+	case *types.Alias:
+		return settledType(types.Unalias(t))
+	case *types.Interface:
+		for i := range t.NumExplicitMethods() {
+			if !settledType(t.ExplicitMethod(i).Type()) {
+				return false
+			}
+		}
+		for i := range t.NumEmbeddeds() {
+			if !settledType(t.EmbeddedType(i)) {
+				return false
+			}
+		}
+		return true
+	case *types.Union:
+		for i := range t.Len() {
+			if !settledType(t.Term(i).Type()) {
+				return false
+			}
+		}
+		return true
+	}
+	return true
+}
+
+func settledTuple(t *types.Tuple) bool {
+	for i := range t.Len() {
+		if !settledType(t.At(i).Type()) {
+			return false
+		}
+	}
+	return true
+}
+
 // typeSet is a type set by underlying type: all types (all), or those whose
 // underlying type is one of types. Telling `~T` from `T` apart is not needed
 // to find a core type: it only shrinks a set whose types share T.
@@ -1737,6 +1998,29 @@ func extractTypeData(tn *types.TypeName, forceKind string, own bool) *transpiler
 	// would copy every field into the cache a second time.
 	if _, isStruct := typ.Underlying().(*types.Struct); isStruct {
 		data.Underlying = transpiler.BasicType{Name: "any"}
+	} else if forceKind == "alias" && isGenericGoType(typ) {
+		// A generic alias's target types the lambdas that fill a slot of
+		// an instance of it (`Handler[int]`), so it is recorded as Go spells
+		// it: an instance keeps its type arguments, an array its length, an
+		// interface literal its methods. A target GALA cannot spell exactly
+		// (a variadic function, an unexported name), a type parameter (whose
+		// Underlying is its constraint) or an interface records the `any`
+		// placeholder, which types nothing.
+		under := typ.Underlying()
+		_, isParam := types.Unalias(typ).(*types.TypeParam)
+		_, isIface := under.(*types.Interface)
+		if isParam || isIface || !spellsExactlyIn(under, ownPackage(tn.Pkg(), own)) {
+			data.Underlying = transpiler.BasicType{Name: "any"}
+		} else {
+			data.Underlying = convertGoType(under, true)
+		}
+	} else if _, isArr := typ.Underlying().(*types.Array); isArr && forceKind == "alias" {
+		// An alias over an array (`type Key = [32]byte`) keeps its length
+		// as a defined type does, so a slot of it is known to hold no nil,
+		// also when its element is spelled lossily (`[4]os.FileMode`).
+		data.Underlying = definedUnderlying(typ.Underlying(), ownPackage(tn.Pkg(), own))
+	} else if _, isIface := typ.Underlying().(*types.Interface); !isIface && forceKind != "alias" {
+		data.Underlying = definedUnderlying(typ.Underlying(), ownPackage(tn.Pkg(), own))
 	} else {
 		data.Underlying = goTypeToTranspilerType(typ.Underlying())
 	}
@@ -1750,10 +2034,11 @@ func extractTypeData(tn *types.TypeName, forceKind string, own bool) *transpiler
 		if core := interfaceCoreType(iface); core != nil {
 			// An unresolved core (types.Typ[Invalid]) converts to NilType:
 			// none is recorded.
-			if ct := goTypeToTranspilerType(core); ct != nil && !ct.IsNil() {
+			if ct := spelledGoTypeIn(core, ownPackage(tn.Pkg(), own)); ct != nil && !ct.IsNil() {
 				data.CoreType = ct
 			}
 		}
+		data.NoCoreType = interfaceHasNoCoreType(iface)
 	} else if !isGenericGoType(typ) {
 		data.SelfEqual = hasSelfEqual(typ)
 	}
@@ -1767,7 +2052,7 @@ func extractTypeData(tn *types.TypeName, forceKind string, own bool) *transpiler
 		for i := 0; i < s.NumFields(); i++ {
 			f := s.Field(i)
 			if visible(f) {
-				data.Fields[f.Name()] = goTypeToTranspilerType(f.Type())
+				data.Fields[f.Name()] = spelledGoTypeIn(f.Type(), ownPackage(tn.Pkg(), own))
 				data.FieldOrder = append(data.FieldOrder, f.Name())
 			}
 		}
@@ -1798,7 +2083,7 @@ func extractTypeData(tn *types.TypeName, forceKind string, own bool) *transpiler
 		if !visible(fn) {
 			continue
 		}
-		data.Methods[fn.Name()] = goMethodSignature(fn, typ)
+		data.Methods[fn.Name()] = goMethodSignature(fn, typ, ownPackage(tn.Pkg(), own))
 	}
 
 	// Also include value receiver methods
@@ -1812,7 +2097,7 @@ func extractTypeData(tn *types.TypeName, forceKind string, own bool) *transpiler
 		}
 		valueMethods[fn.Name()] = true
 		if _, exists := data.Methods[fn.Name()]; !exists {
-			data.Methods[fn.Name()] = goMethodSignature(fn, typ)
+			data.Methods[fn.Name()] = goMethodSignature(fn, typ, ownPackage(tn.Pkg(), own))
 		}
 	}
 
@@ -1848,7 +2133,7 @@ func extractTypeData(tn *types.TypeName, forceKind string, own bool) *transpiler
 				continue
 			}
 			sig := fn.Type().(*types.Signature)
-			data.Methods[fn.Name()] = goMethodSignature(fn, typ)
+			data.Methods[fn.Name()] = goMethodSignature(fn, typ, ownPackage(tn.Pkg(), own))
 			// The method-set difference above sees nothing here (both sets
 			// are empty for an uninstantiated generic), so read the receiver.
 			if recv := sig.Recv(); recv != nil {
@@ -1869,11 +2154,50 @@ func extractTypeData(tn *types.TypeName, forceKind string, own bool) *transpiler
 // type's metadata is read against its declared names. A Go method has no type
 // parameters of its own, so no rename can capture one. A method promoted from
 // an embedded field keeps its signature as is.
-func goMethodSignature(fn *types.Func, typ types.Type) *transpiler.GoFuncSignature {
+func goMethodSignature(fn *types.Func, typ types.Type, home *types.Package) *transpiler.GoFuncSignature {
 	sig := fn.Type().(*types.Signature)
-	result := convertSignature(sig)
+	result := convertSignatureIn(sig, home)
 	named, ok := typ.(*types.Named)
 	recv := sig.RecvTypeParams()
+	// A generic alias's method (`Next() T` of `type Src[T any] = Iter[T]`,
+	// `Get() U` of `type B[U any] = Box[U]`) names the alias's type
+	// parameters: it takes them when it names any, and none otherwise.
+	if alias, isAlias := typ.(*types.Alias); isAlias && alias.TypeParams().Len() > 0 {
+		result.TypeParams, result.CoreTypes = nil, nil
+		if mentionsTypeParam(sig) {
+			for i := 0; i < alias.TypeParams().Len(); i++ {
+				result.TypeParams = append(result.TypeParams, alias.TypeParams().At(i).Obj().Name())
+			}
+		}
+		return result
+	}
+	// A generic interface's method has no receiver type parameters of its
+	// own in go/types but names the interface's (`Next() T` of
+	// `Iter[T any]`): it takes them, so an instance (`Iter[int]`)
+	// substitutes them. One that names none (`String()` promoted from an
+	// embedded strings.Builder) is left as it is.
+	if ok && recv.Len() == 0 && len(result.TypeParams) == 0 && mentionsTypeParam(sig) {
+		if declared := named.Origin().TypeParams(); declared.Len() > 0 {
+			for i := 0; i < declared.Len(); i++ {
+				result.TypeParams = append(result.TypeParams, declared.At(i).Obj().Name())
+			}
+			return result
+		}
+	}
+	// A method promoted from an embedded generic field (`Get() T` of an
+	// embedded `Inner[T]`) keeps that field's receiver type parameters in
+	// go/types, but its signature already names the outer type's: it takes
+	// the outer type's when it names any, and none otherwise.
+	if ok && recv.Len() > 0 && !declaresMethod(named.Origin(), fn.Origin()) {
+		declared := named.Origin().TypeParams()
+		result.TypeParams, result.CoreTypes = nil, nil
+		if mentionsTypeParam(sig) {
+			for i := 0; i < declared.Len(); i++ {
+				result.TypeParams = append(result.TypeParams, declared.At(i).Obj().Name())
+			}
+		}
+		return result
+	}
 	if !ok || recv == nil || fn.Origin().Pkg() != named.Obj().Pkg() || !declaresMethod(named.Origin(), fn.Origin()) {
 		return result
 	}
@@ -1925,6 +2249,102 @@ func declaresMethod(named *types.Named, fn *types.Func) bool {
 	return false
 }
 
+// spelledGoType is t as GALA writes it in Go: exactly when GALA can spell
+// it, so an instance keeps its type arguments and an array its length (a
+// lambda for a `func(*Box[int]) error` is a `func(*Box[int]) error`, a
+// `Some` of a `*Box[int]` an `Option[*Box[int]]`). A type GALA cannot spell
+// exactly (an unexported name, a package's alias of a named type), or that holds an
+// anonymous struct or a non-empty interface literal (which GALA does not
+// write; the lossy spelling keeps them as before), keeps the lossy spelling,
+// which still reads its elements and results. It records the types values
+// are written with: package variables, struct fields, and function
+// parameters and results. A defined type's underlying type keeps type
+// literals too (definedUnderlying).
+func spelledGoType(t types.Type) transpiler.Type { return spelledGoTypeIn(t, nil) }
+
+// ownPackage is pkg when it is the package being compiled (own), whose Go
+// code GALA writes in, and nil otherwise.
+func ownPackage(pkg *types.Package, own bool) *types.Package {
+	if own {
+		return pkg
+	}
+	return nil
+}
+
+// spelledGoTypeIn is spelledGoType for Go written in package home (see
+// spellsExactlyIn): the package's own unexported types spell exactly there.
+func spelledGoTypeIn(t types.Type, home *types.Package) transpiler.Type {
+	if spellsExactlyIn(t, home) && !holdsTypeLiteral(t) {
+		return convertGoType(t, true)
+	}
+	return goTypeToTranspilerType(t)
+}
+
+// definedUnderlying is the underlying type of a Go defined type other than a
+// struct or an interface, as its record keeps it: exactly whenever GALA can
+// spell it, type literals included (a lambda for `type WithBox[T any]
+// func(*Box[T]) error` is a `func(*Box[int]) error`), else the lossy
+// spelling.
+func definedUnderlying(under types.Type, home *types.Package) transpiler.Type {
+	if spellsExactlyIn(under, home) {
+		return convertGoType(under, true)
+	}
+	return withArrayLengths(under, goTypeToTranspilerType(under))
+}
+
+// withArrayLengths is lossy, the lossy spelling of t, with the lengths of the
+// arrays t is made of (`[3][3]os.FileMode`) put back: an array is one
+// whatever its element, so it is never taken for a slice nil can be.
+func withArrayLengths(t types.Type, lossy transpiler.Type) transpiler.Type {
+	arr, isArr := types.Unalias(t).(*types.Array)
+	a, ok := lossy.(transpiler.ArrayType)
+	if !isArr || !ok {
+		return lossy
+	}
+	a.Elem = withArrayLengths(arr.Elem(), a.Elem)
+	a.Len, a.Fixed = arr.Len(), true
+	return a
+}
+
+// holdsTypeLiteral reports whether t holds an anonymous struct or a
+// non-empty interface literal, anywhere inside it.
+func holdsTypeLiteral(t types.Type) bool {
+	switch t := t.(type) {
+	case *types.Struct:
+		return true
+	case *types.Interface:
+		return !t.Empty()
+	case *types.Named:
+		for i := 0; i < t.TypeArgs().Len(); i++ {
+			if holdsTypeLiteral(t.TypeArgs().At(i)) {
+				return true
+			}
+		}
+		return false
+	case *types.Alias:
+		return holdsTypeLiteral(types.Unalias(t))
+	case *types.Pointer:
+		return holdsTypeLiteral(t.Elem())
+	case *types.Slice:
+		return holdsTypeLiteral(t.Elem())
+	case *types.Array:
+		return holdsTypeLiteral(t.Elem())
+	case *types.Chan:
+		return holdsTypeLiteral(t.Elem())
+	case *types.Map:
+		return holdsTypeLiteral(t.Key()) || holdsTypeLiteral(t.Elem())
+	case *types.Signature:
+		return holdsTypeLiteral(t.Params()) || holdsTypeLiteral(t.Results())
+	case *types.Tuple:
+		for i := 0; i < t.Len(); i++ {
+			if holdsTypeLiteral(t.At(i).Type()) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // inexactGoType reports whether goTypeToTranspilerType may lose part of t: a
 // channel, an anonymous struct, a non-empty interface literal, or an instance
 // of a generic type, anywhere inside t. It is conservative for the instances
@@ -1962,9 +2382,16 @@ func inexactGoType(t types.Type) bool {
 
 // convertSignature converts a types.Signature to a transpiler.GoFuncSignature.
 func convertSignature(sig *types.Signature) *transpiler.GoFuncSignature {
+	return convertSignatureIn(sig, nil)
+}
+
+// convertSignatureIn is convertSignature for a function of package home,
+// whose own unexported types its parameters and results spell exactly (nil:
+// any other package).
+func convertSignatureIn(sig *types.Signature, home *types.Package) *transpiler.GoFuncSignature {
 	result := &transpiler.GoFuncSignature{
 		IsVariadic: sig.Variadic(),
-		Inexact:    inexactGoType(sig.Params()) || inexactGoType(sig.Results()),
+		Inexact:    lossyTuple(sig.Params(), home) || lossyTuple(sig.Results(), home),
 	}
 
 	// Record the declared type-parameter names so a call site can instantiate
@@ -1978,7 +2405,7 @@ func convertSignature(sig *types.Signature) *transpiler.GoFuncSignature {
 				if result.CoreTypes == nil {
 					result.CoreTypes = make(map[string]transpiler.Type)
 				}
-				result.CoreTypes[tp.Obj().Name()] = goTypeToTranspilerType(core)
+				result.CoreTypes[tp.Obj().Name()] = spelledGoTypeIn(core, home)
 			}
 		}
 	}
@@ -1996,17 +2423,78 @@ func convertSignature(sig *types.Signature) *transpiler.GoFuncSignature {
 		}
 		result.Params = append(result.Params, transpiler.GoParam{
 			Name: p.Name(),
-			Type: goTypeToTranspilerType(paramType),
+			Type: spelledGoTypeIn(paramType, home),
 		})
 	}
 
 	// Convert return types
 	results := sig.Results()
 	for i := 0; i < results.Len(); i++ {
-		result.Returns = append(result.Returns, goTypeToTranspilerType(results.At(i).Type()))
+		result.Returns = append(result.Returns, spelledGoTypeIn(results.At(i).Type(), home))
 	}
 
 	return result
+}
+
+// mentionsTypeParam reports whether t names a type parameter anywhere
+// inside it.
+func mentionsTypeParam(t types.Type) bool {
+	switch t := t.(type) {
+	case *types.TypeParam:
+		return true
+	case *types.Named:
+		for i := 0; i < t.TypeArgs().Len(); i++ {
+			if mentionsTypeParam(t.TypeArgs().At(i)) {
+				return true
+			}
+		}
+	case *types.Alias:
+		return mentionsTypeParam(types.Unalias(t))
+	case *types.Pointer:
+		return mentionsTypeParam(t.Elem())
+	case *types.Slice:
+		return mentionsTypeParam(t.Elem())
+	case *types.Array:
+		return mentionsTypeParam(t.Elem())
+	case *types.Chan:
+		return mentionsTypeParam(t.Elem())
+	case *types.Map:
+		return mentionsTypeParam(t.Key()) || mentionsTypeParam(t.Elem())
+	case *types.Signature:
+		return mentionsTypeParam(t.Params()) || mentionsTypeParam(t.Results())
+	case *types.Tuple:
+		for i := 0; i < t.Len(); i++ {
+			if mentionsTypeParam(t.At(i).Type()) {
+				return true
+			}
+		}
+	case *types.Struct:
+		for i := 0; i < t.NumFields(); i++ {
+			if mentionsTypeParam(t.Field(i).Type()) {
+				return true
+			}
+		}
+	case *types.Interface:
+		for i := 0; i < t.NumMethods(); i++ {
+			if mentionsTypeParam(t.Method(i).Type()) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// lossyTuple reports whether a parameter or result of t, a signature of a
+// function of package home, is recorded in a spelling that may lose part of
+// it: one spelledGoTypeIn leaves lossy that the lossy conversion does not
+// keep whole (inexactGoType).
+func lossyTuple(t *types.Tuple, home *types.Package) bool {
+	for i := 0; i < t.Len(); i++ {
+		if pt := t.At(i).Type(); (!spellsExactlyIn(pt, home) || holdsTypeLiteral(pt)) && inexactGoType(pt) {
+			return true
+		}
+	}
+	return false
 }
 
 // keepsTypeArgs reports whether convertGoType keeps the type arguments of
@@ -2014,8 +2502,9 @@ func convertSignature(sig *types.Signature) *transpiler.GoFuncSignature {
 // function, slice, map or channel type whose type arguments that mode
 // converts without loss (no array, generic instance, channel, anonymous
 // struct or non-empty interface in them), so each is typed as it is
-// anywhere else. A struct's or an interface's stays the bare type name its
-// fields and methods are looked up by.
+// anywhere else. In the lossy spelling a struct's or an interface's stays the
+// bare type name its fields and methods are looked up by; the exact spelling
+// (spelledGoType) keeps its type arguments.
 func keepsTypeArgs(t *types.Named) bool {
 	switch t.Underlying().(type) {
 	case *types.Signature, *types.Slice, *types.Map, *types.Chan:
@@ -2184,10 +2673,15 @@ func convertGoType(t types.Type, exact bool) transpiler.Type {
 		return transpiler.ChanType{Elem: convertGoType(t.Elem(), exact), Dir: dir}
 
 	case *types.Signature:
-		result := transpiler.FuncType{}
+		result := transpiler.FuncType{Variadic: t.Variadic()}
 		params := t.Params()
 		for i := 0; i < params.Len(); i++ {
-			result.Params = append(result.Params, convertGoType(params.At(i).Type(), exact))
+			pt := params.At(i).Type()
+			// A variadic `...T` is recorded element-wise, as a declaration's is.
+			if s, ok := pt.(*types.Slice); ok && result.Variadic && i == params.Len()-1 {
+				pt = s.Elem()
+			}
+			result.Params = append(result.Params, convertGoType(pt, exact))
 		}
 		results := t.Results()
 		for i := 0; i < results.Len(); i++ {
@@ -2241,52 +2735,64 @@ func convertGoType(t types.Type, exact bool) transpiler.Type {
 	}
 }
 
+// aliasSpellsExactly is spellsExactly of an alias obj of target. An alias is
+// spelled as the type it names. A package's alias of a named type may name
+// one another package cannot write (an internal package's type), so it has
+// no exact form; an unnamed target (`type Key = [32]byte`, or the universe's
+// `any`) is written out as Go has it.
+func aliasSpellsExactly(obj *types.TypeName, target types.Type, home *types.Package) bool {
+	if _, named := target.(*types.Named); named && obj.Pkg() != nil {
+		return false
+	}
+	return spellsExactlyIn(target, home)
+}
+
 // spellsExactly reports whether convertGoType, exact, types t as Go has it,
 // so that the type names the same Go type: every array length, type
 // argument and interface method is kept. A name only t's own package can
-// write (an unexported field, method or type), a type reached through a
-// package's alias, unsafe.Pointer and a variadic function type have no
-// exact form in the type model.
-func spellsExactly(t types.Type) bool {
+// write (an unexported field, method or type), a package's alias of a named
+// type and unsafe.Pointer have no exact form in the type model.
+func spellsExactly(t types.Type) bool { return spellsExactlyIn(t, nil) }
+
+// spellsExactlyIn is spellsExactly for Go written in package home, which
+// spells its own unexported names (nil: any other package).
+func spellsExactlyIn(t types.Type, home *types.Package) bool {
 	switch t := t.(type) {
 	case *types.Basic:
 		return t.Kind() != types.Invalid && t.Kind() != types.UnsafePointer && t.Info()&types.IsUntyped == 0
 	case *types.TypeParam:
 		return true
 	case *types.Alias:
-		// An alias is spelled as the type it names, which another package
-		// may not be able to write (an internal package's type); only the
-		// universe's `any` is kept.
-		return t.Obj().Pkg() == nil && spellsExactly(types.Unalias(t))
+		return aliasSpellsExactly(t.Obj(), types.Unalias(t), home)
 	case *types.Named:
 		obj := t.Obj()
 		if obj.IsAlias() {
-			return obj.Pkg() == nil && spellsExactly(types.Unalias(t))
+			return aliasSpellsExactly(obj, types.Unalias(t), home)
 		}
-		if obj.Pkg() != nil && !obj.Exported() {
+		if obj.Pkg() != nil && !obj.Exported() && obj.Pkg() != home {
 			return false
 		}
 		for i := 0; i < t.TypeArgs().Len(); i++ {
-			if !spellsExactly(t.TypeArgs().At(i)) {
+			if !spellsExactlyIn(t.TypeArgs().At(i), home) {
 				return false
 			}
 		}
 		return true
 	case *types.Pointer:
-		return spellsExactly(t.Elem())
+		return spellsExactlyIn(t.Elem(), home)
 	case *types.Slice:
-		return spellsExactly(t.Elem())
+		return spellsExactlyIn(t.Elem(), home)
 	case *types.Array:
-		return spellsExactly(t.Elem())
+		return spellsExactlyIn(t.Elem(), home)
 	case *types.Map:
-		return spellsExactly(t.Key()) && spellsExactly(t.Elem())
+		return spellsExactlyIn(t.Key(), home) && spellsExactlyIn(t.Elem(), home)
 	case *types.Chan:
-		return spellsExactly(t.Elem())
+		return spellsExactlyIn(t.Elem(), home)
 	case *types.Signature:
-		return !t.Variadic() && spellsExactly(t.Params()) && spellsExactly(t.Results())
+		return spellsExactlyIn(t.Params(), home) && spellsExactlyIn(t.Results(), home)
 	case *types.Tuple:
 		for i := 0; i < t.Len(); i++ {
-			if !spellsExactly(t.At(i).Type()) {
+			if !spellsExactlyIn(t.At(i).Type(), home) {
 				return false
 			}
 		}
@@ -2296,14 +2802,14 @@ func spellsExactly(t types.Type) bool {
 			return false
 		}
 		for i := 0; i < t.NumMethods(); i++ {
-			if m := t.Method(i); !m.Exported() || !spellsExactly(m.Type()) {
+			if m := t.Method(i); !m.Exported() && m.Pkg() != home || !spellsExactlyIn(m.Type(), home) {
 				return false
 			}
 		}
 		return true
 	case *types.Struct:
 		for i := 0; i < t.NumFields(); i++ {
-			if f := t.Field(i); !f.Exported() || !spellsExactly(f.Type()) {
+			if f := t.Field(i); !f.Exported() && f.Pkg() != home || !spellsExactlyIn(f.Type(), home) {
 				return false
 			}
 		}

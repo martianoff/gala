@@ -41,9 +41,9 @@ func (t *galaASTTransformer) argContent(a argSrc) (argValue, error) {
 	p := a.pattern()
 	switch p.kind() {
 	case patKindExpr:
-		return argValue{expr: nativeExpr(p.expr().node)}, nil
+		return argValue{expr: nativeExpr(p.rawExpr().node)}, nil
 	case patKindRest:
-		return argValue{expr: nativeExpr(p.expr().node), spread: true}, nil
+		return argValue{expr: nativeExpr(p.rawExpr().node), spread: true}, nil
 	case patKindNone:
 		return argValue{}, semanticErrorAtStart(a.at(), "only expressions allowed as function arguments")
 	}
@@ -90,6 +90,19 @@ func (t *galaASTTransformer) parenthesized(e exprSrc) (first exprSrc, n int) {
 		return p.parenFirst()
 	}
 	return exprSrc{}, 0
+}
+
+// isParenthesizedNil reports whether e is the literal `nil`, bare or in
+// parentheses (`(nil)`).
+func (t *galaASTTransformer) isParenthesizedNil(e exprSrc) bool {
+	for !e.isNil() {
+		first, n := t.parenthesized(e)
+		if n != 1 {
+			return false
+		}
+		e = first
+	}
+	return true
 }
 
 // lambdaIn is the lambda e is, with no suffix applied to it, and the zero

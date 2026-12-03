@@ -592,16 +592,20 @@ func (a *galaAnalyzer) resolveGoSrcDir(importPath string) (string, bool) {
 // Bazel), it is parsed directly — the same path that already resolves
 // hand-written local .go files, yielding concrete types instead of falling
 // back to `any`.
-func (a *galaAnalyzer) analyzeGoImport(path string) *transpiler.GoTypeInfo {
-	goInfo := AnalyzeGoPackage(path)
+//
+// It also returns the exported names the package declares (scopeExports),
+// which its type info cannot tell (see RichAST.GoDotImportExports).
+func (a *galaAnalyzer) analyzeGoImport(path string) (*transpiler.GoTypeInfo, []string) {
+	goInfo, exports := analyzeGoPackage(path)
 	if !goTypeInfoNonEmpty(goInfo) {
 		if dir, ok := a.resolveGoSrcDir(path); ok {
-			if srcInfo := analyzeGoFilesMemo(dir, path, "", a.goSrcDirs).info; goTypeInfoNonEmpty(srcInfo) {
-				goInfo = srcInfo
+			// A package of constants only has exports but no info that counts.
+			if src := analyzeGoFilesMemo(dir, path, "", a.goSrcDirs); goTypeInfoNonEmpty(src.info) || len(src.exports) > 0 {
+				goInfo, exports = src.info, src.exports
 			}
 		}
 	}
-	return goInfo
+	return goInfo, exports
 }
 
 // ResolveGoSrcDir maps a Go import path to its on-disk .go source directory
@@ -1035,17 +1039,21 @@ func (a *galaAnalyzer) analyzeFile(docs galaparser.Docs, handle *galaparser.Nati
 	// GALA imports were handled above. The importer resolves the Go ones in
 	// one batch first where it can.
 	var goImports []string
+	goDotImports := make(map[string]bool)
 	for _, imp := range fileImports {
 		if !a.isGalaImport(imp.Path) {
 			if err := a.checkGoModuleRequired(imp, filePath); err != nil {
 				return nil, err
 			}
 			goImports = append(goImports, imp.Path)
+			if imp.IsDot {
+				goDotImports[imp.Path] = true
+			}
 		}
 	}
 	prefetchGoPackages(goImports)
 	for _, path := range goImports {
-		goInfo := a.analyzeGoImport(path)
+		goInfo, exports := a.analyzeGoImport(path)
 		if goTypeInfoNonEmpty(goInfo) {
 			if richAST.GoTypeInfo == nil {
 				richAST.GoTypeInfo = transpiler.NewGoTypeInfo()
@@ -1059,6 +1067,14 @@ func (a *galaAnalyzer) analyzeFile(docs galaparser.Docs, handle *galaparser.Nati
 				}
 				richAST.GoImportNames[path] = name
 			}
+		}
+		// Recorded even when nothing is known of it, so the dot import
+		// counts as Go's and not as a GALA package's of its name.
+		if goDotImports[path] {
+			if richAST.GoDotImportExports == nil {
+				richAST.GoDotImportExports = make(map[string][]string)
+			}
+			richAST.GoDotImportExports[path] = exports
 		}
 	}
 
@@ -1162,17 +1178,26 @@ func (a *galaAnalyzer) analyzeFile(docs galaparser.Docs, handle *galaparser.Nati
 	// Collect from main file AND all sibling files so that when resolving types in
 	// sibling struct fields, we correctly qualify types from their dot imports too.
 	dotImportPkgs := make(map[string]bool)
-	// Every dot import of the package, GALA or Go: package name -> paths.
+	// Every GALA dot import of the package: package name -> paths.
 	packageDotImports := make(map[string][]string)
+	// Every Go dot import of the package, by import path, with the exported
+	// names it declares, for GALA-E0066 below: a Go package carries no GALA
+	// metadata, and its name may be a GALA package's too. Only a top-level
+	// file runs that check.
+	packageGoDots := make(map[string]goDotImport)
 	for _, q := range packageQuals {
 		for _, b := range q.dots {
+			if !b.IsGala {
+				if _, seen := packageGoDots[b.Path]; isTopLevel && !seen {
+					packageGoDots[b.Path] = a.goDotImportOf(b)
+				}
+				continue
+			}
 			if b.PkgName == "" {
 				continue
 			}
 			packageDotImports[b.PkgName] = append(packageDotImports[b.PkgName], b.Path)
-			if b.IsGala {
-				dotImportPkgs[b.PkgName] = true
-			}
+			dotImportPkgs[b.PkgName] = true
 		}
 	}
 	// std is always implicitly dot-imported
@@ -1238,7 +1263,7 @@ func (a *galaAnalyzer) analyzeFile(docs galaparser.Docs, handle *galaparser.Nati
 
 	// GALA-E0066: a package-level name a dot import also brings in.
 	if isTopLevel {
-		if err := dotImportCollisions(root, packageDotImports, richAST); err != nil {
+		if err := dotImportCollisions(root, packageDotImports, packageGoDots, richAST); err != nil {
 			return nil, err
 		}
 	}
@@ -1357,7 +1382,7 @@ func (a *galaAnalyzer) analyzeFile(docs galaparser.Docs, handle *galaparser.Nati
 	recordOpaqueBases(richAST, pkgName, underlying)
 	decls.markStoredAsDeclared(aliasStep(ownAliases, pkgName, richAST))
 	for _, check := range fd.pendingDefaultChecks {
-		if err := validateDefaultParams(check.meta, check.line, check.col, filePath, check.spans, underlying); err != nil {
+		if err := validateDefaultParams(check, filePath, underlying); err != nil {
 			return nil, err
 		}
 	}
@@ -2443,6 +2468,13 @@ func (a *galaAnalyzer) resolveBaseName(typeName string, pkgName string) transpil
 		return transpiler.NamedType{Package: registry.StdPackageName, Name: typeName}
 	}
 
+	// A type of a dot-imported Go package (`Duration` under `import .
+	// "time"`), or of a dot-imported GALA package's .go files, which is no
+	// type of the package's own.
+	if goType, ok := a.currentQualifiers.goDotImportedType(typeName, a.currentGoTypeInfo()); ok {
+		return goType
+	}
+
 	return ownTypeRef(typeName, pkgName)
 }
 
@@ -2508,6 +2540,7 @@ func (a *galaAnalyzer) resolveFuncType(typeName string, pkgName string, typePara
 	// Parse parameters
 	var params []transpiler.Type
 	var inout []bool
+	variadic := false
 	if paramsStr != "" {
 		paramStrs := a.splitTypeList(paramsStr)
 		for i, p := range paramStrs {
@@ -2515,6 +2548,10 @@ func (a *galaAnalyzer) resolveFuncType(typeName string, pkgName string, typePara
 			if rest, isInout := strings.CutPrefix(p, transpiler.InoutPrefix); isInout {
 				p = rest
 				inout = transpiler.WithInout(inout, i)
+			}
+			if rest, isVariadic := strings.CutPrefix(p, transpiler.VariadicPrefix); isVariadic && i == len(paramStrs)-1 {
+				p = rest
+				variadic = true
 			}
 			params = append(params, a.resolveTypeWithParams(p, pkgName, typeParams))
 		}
@@ -2534,7 +2571,7 @@ func (a *galaAnalyzer) resolveFuncType(typeName string, pkgName string, typePara
 		}
 	}
 
-	return transpiler.FuncType{Params: params, Results: results, Inout: inout}
+	return transpiler.FuncType{Params: params, Results: results, Inout: inout, Variadic: variadic}
 }
 
 // splitTypeList splits a comma-separated type list, respecting brackets
@@ -3796,9 +3833,24 @@ type defaultExprSpan struct {
 // `type Millis int64`) or `time.Duration` is checked the way Go converts it: a
 // numeric literal is a valid default for any type whose underlying type is
 // numeric.
-func validateDefaultParams(funcMeta *transpiler.FunctionMetadata, line, column int, filePath string, defaultSpans map[int]defaultExprSpan, underlying func(transpiler.Type) transpiler.Type) error {
+func validateDefaultParams(check pendingDefaultCheck, filePath string, underlying func(transpiler.Type) transpiler.Type) error {
 	_ = filePath // filePath is retained for future use; position info now travels via the coded error
+	funcMeta, line, column, defaultSpans := check.meta, check.line, check.col, check.spans
 	if len(funcMeta.DefaultExprs) == 0 {
+		return nil
+	}
+	// In parameter order, so the first mismatch reported is the same each
+	// time.
+	order := slices.Sorted(maps.Keys(funcMeta.DefaultExprs))
+	if check.paramReadsOnly {
+		for _, i := range order {
+			if i >= len(funcMeta.ParamTypes) {
+				continue
+			}
+			if got := paramReadTypeMismatch(funcMeta, i, strings.TrimSpace(funcMeta.DefaultExprs[i].Text)); got != "" {
+				return defaultTypeMismatchError(funcMeta, i, got, funcMeta.ParamTypes[i].String(), line, column, defaultSpans)
+			}
+		}
 		return nil
 	}
 
@@ -3823,7 +3875,8 @@ func validateDefaultParams(funcMeta *transpiler.FunctionMetadata, line, column i
 	}
 
 	// Check literal type compatibility
-	for i, def := range funcMeta.DefaultExprs {
+	for _, i := range order {
+		def := funcMeta.DefaultExprs[i]
 		if i >= len(funcMeta.ParamTypes) {
 			continue
 		}
@@ -3833,34 +3886,85 @@ func validateDefaultParams(funcMeta *transpiler.FunctionMetadata, line, column i
 		}
 		literalType := inferLiteralType(def.Text)
 		if literalType == "" {
+			// A default that is an earlier parameter is that parameter's
+			// value, of its type: `z int64 = u` for a `u int` does not fit,
+			// whatever the call passes for u (a constant included).
+			if mismatch := paramReadTypeMismatch(funcMeta, i, strings.TrimSpace(def.Text)); mismatch != "" && !check.fields {
+				return defaultTypeMismatchError(funcMeta, i, mismatch, paramType, line, column, defaultSpans)
+			}
 			continue // non-literal expression, can't validate statically
 		}
 		if !typesCompatibleForDefault(paramType, literalType) &&
 			(underlying == nil || !typesCompatibleForDefault(underlying(funcMeta.ParamTypes[i]).String(), literalType)) {
-			paramName := ""
-			if i < len(funcMeta.ParamNames) {
-				paramName = funcMeta.ParamNames[i]
-			}
-			// Point the diagnostic at the default expression itself (with an
-			// exact caret span) when we captured its position; otherwise fall
-			// back to the function-declaration start.
-			errLine, errCol := line, column
-			derr := galaerr.NewCodedSemanticError(
-				galaerr.CodeParamDefaultTypeMismatch,
-				errLine, errCol,
-				fmt.Sprintf("default for parameter %q has type %s, expected %s", paramName, literalType, paramType),
-				"fix the default expression or change the parameter type",
-			)
-			if sp, ok := defaultSpans[i]; ok && sp.line > 0 {
-				derr.Line = sp.line
-				derr.Column = sp.startCol
-				derr = derr.WithSpan(sp.endCol)
-			}
-			return derr
+			return defaultTypeMismatchError(funcMeta, i, literalType, paramType, line, column, defaultSpans)
 		}
 	}
 
 	return nil
+}
+
+// paramReadTypeMismatch is the type of the earlier parameter text names, when
+// the default of parameter i is exactly that parameter and both are
+// predeclared types of different names (`z int64 = u` for a `u int`), and ""
+// otherwise. Only predeclared types are compared: a default of an interface,
+// named or generic type needs the type checker.
+func paramReadTypeMismatch(funcMeta *transpiler.FunctionMetadata, i int, text string) string {
+	want, ok := funcMeta.ParamTypes[i].(transpiler.BasicType)
+	if !ok || !isConcretePredeclared(want.Name) {
+		return ""
+	}
+	for j := 0; j < i && j < len(funcMeta.ParamNames) && j < len(funcMeta.ParamTypes); j++ {
+		if funcMeta.ParamNames[j] != text {
+			continue
+		}
+		got, ok := funcMeta.ParamTypes[j].(transpiler.BasicType)
+		if !ok || !isConcretePredeclared(got.Name) || canonicalBasic(got.Name) == canonicalBasic(want.Name) {
+			return ""
+		}
+		return got.Name
+	}
+	return ""
+}
+
+// isConcretePredeclared reports whether name is a predeclared type a value
+// converts to only by conversion: not `any` or `error`, which are interfaces.
+func isConcretePredeclared(name string) bool {
+	return transpiler.IsPrimitiveType(name) && name != "any" && name != "error"
+}
+
+// canonicalBasic is name with Go's predeclared aliases resolved: byte is
+// uint8 and rune is int32.
+func canonicalBasic(name string) string {
+	switch name {
+	case "byte":
+		return "uint8"
+	case "rune":
+		return "int32"
+	}
+	return name
+}
+
+// defaultTypeMismatchError is GALA-E0014 for the default of parameter i of
+// funcMeta, of type got where want is declared: at the default expression,
+// with an exact caret span, when its position was captured, and at the
+// declaration's start (line:column) otherwise.
+func defaultTypeMismatchError(funcMeta *transpiler.FunctionMetadata, i int, got, want string, line, column int, defaultSpans map[int]defaultExprSpan) error {
+	paramName := ""
+	if i < len(funcMeta.ParamNames) {
+		paramName = funcMeta.ParamNames[i]
+	}
+	derr := galaerr.NewCodedSemanticError(
+		galaerr.CodeParamDefaultTypeMismatch,
+		line, column,
+		fmt.Sprintf("default for parameter %q has type %s, expected %s", paramName, got, want),
+		"fix the default expression or change the parameter type",
+	)
+	if sp, ok := defaultSpans[i]; ok && sp.line > 0 {
+		derr.Line = sp.line
+		derr.Column = sp.startCol
+		derr = derr.WithSpan(sp.endCol)
+	}
+	return derr
 }
 
 // aliasStep returns a resolver that follows a type one alias declaration

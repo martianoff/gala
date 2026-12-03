@@ -2,6 +2,7 @@ package yaml
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -411,6 +412,30 @@ func TestEncoderDecoder_QuotedStringRoundTrip(t *testing.T) {
 	}
 }
 
+// A string that would read as a "..." document marker at column 0 is
+// quoted, so a root scalar or a top-level key reads back as itself
+// (#1404).
+func TestEncoderDecoder_DocumentMarkerText(t *testing.T) {
+	for _, s := range []string{"...", "... done", "--- x"} {
+		e := NewYamlEncoder()
+		e.WriteString(s)
+		if got := NewYamlDecoder(e.String()).ReadString(); got != s {
+			t.Errorf("root %q through %q = %q", s, e.String(), got)
+		}
+
+		e = NewYamlEncoder()
+		e.WriteStartObject()
+		e.WriteKey(s)
+		e.WriteInt(1)
+		e.WriteEndObject()
+		d := NewYamlDecoder(e.String())
+		d.StartObject()
+		if k := d.ReadKey(); k != s {
+			t.Errorf("key %q through %q = %q", s, e.String(), k)
+		}
+	}
+}
+
 // ----- Document roots and comments -------------------------------------------
 
 // A key ending in ':' is quoted, so it reads back as the same key rather than
@@ -599,24 +624,31 @@ func TestDecoder_QuotedKeyValueComment(t *testing.T) {
 
 // dumpNode writes a parsed document in a compact flow form, so that two
 // documents can be compared by their structure.
-func dumpNode(n *yNode) string {
+func dumpNode(n *yNode) string { return dumpWith(n, func(s string) string { return s }) }
+
+// dumpQuoted is dumpNode with every scalar and key quoted, so a string
+// reads apart from a nested collection.
+func dumpQuoted(n *yNode) string { return dumpWith(n, strconv.Quote) }
+
+// dumpWith dumps n, writing each scalar and key with text.
+func dumpWith(n *yNode, text func(string) string) string {
 	switch {
 	case n == nil:
 		return "<nil>"
 	case n.kind == yScalar && n.nullish:
 		return "<null>"
 	case n.kind == yScalar:
-		return n.scalar
+		return text(n.scalar)
 	case n.kind == ySeq:
 		items := make([]string, len(n.seq))
 		for i, c := range n.seq {
-			items[i] = dumpNode(c)
+			items[i] = dumpWith(c, text)
 		}
 		return "[" + strings.Join(items, ", ") + "]"
 	default:
 		pairs := make([]string, len(n.mapKeys))
 		for i, k := range n.mapKeys {
-			pairs[i] = k + ": " + dumpNode(n.mapVals[i])
+			pairs[i] = text(k) + ": " + dumpWith(n.mapVals[i], text)
 		}
 		return "{" + strings.Join(pairs, ", ") + "}"
 	}
@@ -624,13 +656,18 @@ func dumpNode(n *yNode) string {
 
 // parseDump parses src and dumps it, or returns the error the parse
 // panicked with.
-func parseDump(src string) (out string) {
+func parseDump(src string) string { return parseDumpWith(src, dumpNode) }
+
+// parseDumpQuoted is parseDump with dumpQuoted.
+func parseDumpQuoted(src string) string { return parseDumpWith(src, dumpQuoted) }
+
+func parseDumpWith(src string, dump func(*yNode) string) (out string) {
 	defer func() {
 		if r := recover(); r != nil {
 			out = "error: " + fmt.Sprint(r)
 		}
 	}()
-	return dumpNode(parseYAML(src))
+	return dump(parseYAML(src))
 }
 
 // A block sequence that is a mapping value may sit at the key's own
@@ -870,27 +907,6 @@ func TestDecoder_QuotedPartOfPlainScalar(t *testing.T) {
 	}
 }
 
-// Flow-style text, which this parser keeps as a string, keeps its quoted
-// items whole: a "#" or ": " inside one is neither a comment nor a key's
-// colon. A comment after the flow text is still dropped.
-func TestDecoder_FlowTextKeepsQuotedItems(t *testing.T) {
-	tests := []struct{ src, want string }{
-		{`key: [a, "b # c"]`, `{key: [a, "b # c"]}`},
-		{`key: [a, "b # c"] # note`, `{key: [a, "b # c"]}`},
-		{`k: {"a": "b # c"}`, `{k: {"a": "b # c"}}`},
-		{`- [1, "a # b"]`, `[[1, "a # b"]]`},
-		{`- ["x: y"]`, `[["x: y"]]`},
-		{`- ['it''s: x']`, `[['it''s: x']]`},
-		{`"k":[a, "b # c"]`, `{k: [a, "b # c"]}`},
-		{`"k":{"a": "b # c"} # note`, `{k: {"a": "b # c"}}`},
-	}
-	for _, tt := range tests {
-		if got := parseDump(tt.src); got != tt.want {
-			t.Errorf("%q => %s, want %s", tt.src, got, tt.want)
-		}
-	}
-}
-
 // A document that is a literal block reads as a string, whatever its body
 // holds: a ": " in it does not make a key.
 func TestDecoder_BareLiteralBlockIsAString(t *testing.T) {
@@ -944,12 +960,16 @@ func TestDecoder_LiteralBlockAndComments(t *testing.T) {
 	}
 }
 
-// A tab between an item's dash and a block indicator ("- \t|") does not
-// open a block: the item's text is not decoded as the block's body.
+// A tab between an item's dash and a block indicator ("- \t|") is white
+// space like a space, so it opens the block as "- |" does (#1350).
 func TestDecoder_TabBeforeItemBlockIndicator(t *testing.T) {
-	for _, src := range []string{"- \t|\n  a\n- b", "- - \t|\n    a"} {
-		if got := parseDump(src); !strings.HasPrefix(got, "error: ") {
-			t.Errorf("%q => %s, want an error", src, got)
+	tests := []struct{ src, want string }{
+		{"- \t|\n  a\n- b", "[a\n, b]"},
+		{"- - \t|\n    a", "[[a]]"},
+	}
+	for _, tt := range tests {
+		if got := parseDump(tt.src); got != tt.want {
+			t.Errorf("%q => %q, want %q", tt.src, got, tt.want)
 		}
 	}
 }
@@ -983,14 +1003,15 @@ func TestDecoder_DeeplyNestedSequenceLine(t *testing.T) {
 // block.
 func TestDecoder_BlockIndicatorInsideQuotes(t *testing.T) {
 	tests := []struct{ src, want string }{
-		{"k: [a, \"b: | # c\"]\nm: 1", `{k: [a, "b: | # c"], m: 1}`},
 		{"k: 'x: | # y'\nm: 1", "{k: x: | # y, m: 1}"},
 		{"- 'a: | # b'\n- c", "[a: | # b, c]"},
 		{"- \"a # b\": |\n    body\n  c: 1", "[{a # b: body\n, c: 1}]"},
 		{"- - 'k # x': |\n      body\n", "[[{k # x: body\n}]]"},
 		{"\"a|b\": | # note\n  body\n", "{a|b: body\n}"},
-		// With no space after a quoted key's colon, "|" is the plain value.
-		{"\"k\":|", "{k: |}"},
+		// With no space after a quoted key's colon, "|" opens no block, and
+		// the error says the space is missing.
+		{"\"k\":|\n  body", `error: yaml: block scalar header "|" at line 1 needs white space after the colon of its quoted key`},
+		{"'k':>-", `error: yaml: block scalar header ">-" at line 1 needs white space after the colon of its quoted key`},
 	}
 	for _, tt := range tests {
 		if got := parseDump(tt.src); got != tt.want {
@@ -1030,7 +1051,6 @@ func TestDecoder_LiteralBlockChomping(t *testing.T) {
 		{"blank line with spaces past the body", "k: |\n  a\n     \n  b\nj: 1", "a\n   \nb\n"},
 		{"tab past the body indentation is text", "k: |\n  a\n  \t\n  b\nj: 1", "a\n\t\nb\n"},
 		{"leading tab past the indentation is text", "k: |\n  \t\n  a\nj: 1", "\t\na\n"},
-		{"tab line at the parent's indentation ends a keep block", "k: |+\n  a\n\t\nj: 1", "a\n"},
 		// Only spaces indent, so a line of spaces and a tab is a text line
 		// and sets the block's indentation like any other.
 		{"a tab line sets the indentation", "k: |\n \t\n  a\nj: 1", "\t\n a\n"},
@@ -1062,8 +1082,203 @@ func TestDecoder_LiteralBlockChomping(t *testing.T) {
 // wider than the text's indentation (YAML 1.2, section 8.1.1.1).
 func TestDecoder_LiteralBlockWideLeadingBlank(t *testing.T) {
 	src := "k: |\n      \n  a\nj: 1"
-	want := "error: yaml: blank line at line 2 is indented more than the literal block's text"
+	want := "error: yaml: blank line at line 2 is indented more than the block scalar's text"
 	if got := parseDump(src); got != want {
 		t.Errorf("%q => %s, want %s", src, got, want)
+	}
+}
+
+// Block scalar forms beyond the plain literal block (#1350): folded blocks,
+// indentation indicators, a header on a line of its own, a scalar on the
+// line below its key or dash, and white space other than one space around
+// a header or after a dash. Each decodes as YAML 1.2 says.
+func TestDecoder_BlockScalarForms(t *testing.T) {
+	tests := []struct{ name, src, want string }{
+		// Folded blocks.
+		{"folded, clip", "k: >\n  a\n  b\nj: 1", "{k: a b\n, j: 1}"},
+		{"folded, strip", "k: >-\n  a\n  b\nj: 1", "{k: a b, j: 1}"},
+		{"folded, keep", "k: >+\n  a\n\nj: 1", "{k: a\n\n, j: 1}"},
+		{"folded, blank line between", "k: >\n  a\n\n  b\nj: 1", "{k: a\nb\n, j: 1}"},
+		{"folded, two blank lines between", "k: >\n  a\n\n\n  b\nj: 1", "{k: a\n\nb\n, j: 1}"},
+		{"folded, more-indented line", "k: >\n  a\n    b\n  c\nj: 1", "{k: a\n  b\nc\n, j: 1}"},
+		{"folded, leading blank line", "k: >\n\n  a\nj: 1", "{k: \na\n, j: 1}"},
+		{"folded, empty", "k: >\nj: 1", "{k: , j: 1}"},
+		{"folded item", "- >\n  echo a\n  echo b", "[echo a echo b]"},
+		{"folded, YAML 1.2 example 8.10",
+			">\n\n folded\n line\n\n next\n line\n   * bullet\n\n   * list\n   * lines\n\n last\n line\n\n# Comment\n",
+			"\nfolded line\nnext line\n  * bullet\n\n  * list\n  * lines\n\nlast line\n"},
+		// Indentation indicators.
+		{"indicator on an item", "- |2\n    echo a", "[  echo a]"},
+		{"indicator on a key", "k: |1\n  a\n b\nj: 1", "{k:  a\nb\n, j: 1}"},
+		{"indicator then chomping", "k: |2-\n    a\nj: 1", "{k:   a, j: 1}"},
+		{"chomping then indicator", "k: |-2\n    a\nj: 1", "{k:   a, j: 1}"},
+		{"indicator allows a wide leading blank line", "k: |2\n     \n  a\nj: 1", "{k:    \na\n, j: 1}"},
+		{"indicator on a folded block", "k: >1\n  a\n b\nj: 1", "{k:  a\nb\n, j: 1}"},
+		{"indicator at the top, counted from column -1", "|1\n  a\n", "  a\n"},
+		// A header on a line of its own.
+		{"header below its key", "k:\n  |\n  a\nj: 1", "{k: a\n, j: 1}"},
+		{"header below its dash", "-\n  >\n  a\n  b", "[a b]"},
+		{"header below a dash with a comment", "- # note\n  |\n  a", "[a]"},
+		{"header below a key with a comment", "k: # note\n  |\n  a", "{k: a}"},
+		{"header alone at the top", "|\na\nb\n", "a\nb\n"},
+		// A scalar on the line below its key or dash.
+		{"scalar below a dash", "-\n  x", "[x]"},
+		{"scalar below a key", "k:\n  x\nj: 1", "{k: x, j: 1}"},
+		{"quoted scalar below a key", "k:\n  \"a b\"", "{k: a b}"},
+		// White space around a header and after a dash.
+		{"two spaces before the header", "k:  |\n  a", "{k: a}"},
+		{"tab before the header", "k:\t|\n  a", "{k: a}"},
+		{"tab between dash and header", "-\t|\n  a", "[a]"},
+		{"tab after a dash", "-\tx\n-\ty", "[x, y]"},
+		// Text that holds '>', '|' or dashes but is no header or marker.
+		{"'>' inside a value", "k: a > b", "{k: a > b}"},
+		{"quoted '>' value", "k: \">=1.0\"", "{k: >=1.0}"},
+		{"dashes inside a value", "k: ---", "{k: ---}"},
+		{"dashes and text at the top", "---x", "---x"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := parseDump(tt.src); got != tt.want {
+				t.Errorf("%q => %q, want %q", tt.src, got, tt.want)
+			}
+		})
+	}
+}
+
+// Input outside the supported subset fails with an error that names it,
+// rather than decoding as text or failing on a later line (#1350).
+func TestDecoder_UnsupportedFormsFail(t *testing.T) {
+	tests := []struct{ name, src, want string }{
+		{"indentation indicator 0", "k: |0\n  a", `yaml: "|0" is not a block scalar header, and a plain scalar cannot start with '|'; quote it`},
+		{"two-digit indentation indicator", "k: |10\n  a", `yaml: "|10" is not a block scalar header, and a plain scalar cannot start with '|'; quote it`},
+		{"two chomping indicators", "k: |-+\n  a", `yaml: "|-+" is not a block scalar header, and a plain scalar cannot start with '|'; quote it`},
+		{"plain scalar starting with '>'", "k: >=1.0", `yaml: ">=1.0" is not a block scalar header, and a plain scalar cannot start with '>'; quote it`},
+		{"long plain scalar starting with '|'", "k: |abc", `yaml: "|abc" is not a block scalar header, and a plain scalar cannot start with '|'; quote it`},
+		{"plain scalar starting with '|'", "k: |x", `yaml: "|x" is not a block scalar header, and a plain scalar cannot start with '|'; quote it`},
+		{"item starting with '>'", "- >foo", `yaml: ">foo" is not a block scalar header, and a plain scalar cannot start with '>'; quote it`},
+		{"header with a comment", "k: >x # c", `yaml: ">x" is not a block scalar header, and a plain scalar cannot start with '>'; quote it`},
+		{"text after a header", "k: | x\n  a", `yaml: "| x" is not a block scalar header, and a plain scalar cannot start with '|'; quote it`},
+		{"tab indentation", "a: 1\n\tb: 2", "yaml: tab used for indentation at line 2; indent with spaces"},
+		{"tab after spaces", "a:\n  \tb: 2", "yaml: tab used for indentation at line 2; indent with spaces"},
+		{"tab before a quoted key", "a: 1\n\t\"k\": v", "yaml: tab used for indentation at line 2; indent with spaces"},
+		{"document start", "---", `yaml: document marker "---" at line 1 is not supported`},
+		{"document end", "...", `yaml: document marker "..." at line 1 is not supported`},
+		{"document start before a mapping", "---\nk: v", `yaml: document marker "---" at line 1 is not supported`},
+		{"document start with a value", "--- a", `yaml: document marker "---" at line 1 is not supported`},
+		{"document end after a mapping", "k: v\n...\n", `yaml: document marker "..." at line 2 is not supported`},
+		{"line without a colon before a pair", "on push\njobs: 1", `yaml: expected 'key:' at line 1, got "on push"`},
+		{"nested line without a colon", "server:\n  host localhost\n  port: 80", `yaml: expected 'key:' at line 2, got "host localhost"`},
+		{"document marker after a block at the top", "|\nfoo\n---\nbar: 1\n", `yaml: document marker "---" at line 3 is not supported`},
+		{"tab before a mapping after a dash", "-\tk: v", "yaml: tab used for indentation at line 1; indent with spaces"},
+		{"tab before a nested sequence after a dash", "- \t- x", "yaml: tab used for indentation at line 1; indent with spaces"},
+		{"tab line inside a block", "k: |\n  a\n\t\n  b\n", "yaml: tab used for indentation at line 3; indent with spaces"},
+		{"tab line after a keep block", "k: |+\n  a\n\t\nj: 1", "yaml: tab used for indentation at line 3; indent with spaces"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := parseDump(tt.src); got != "error: "+tt.want {
+				t.Errorf("%q => %s, want error: %s", tt.src, got, tt.want)
+			}
+		})
+	}
+}
+
+// ----- Flow collections -------------------------------------------------------
+
+// Flow sequences and mappings are parsed as YAML 1.2 reads them (#1374),
+// wherever a value may stand: after a key, as a sequence item, and as the
+// whole document. A "#" or ": " inside a quoted item is text, a comment
+// after the collection is dropped, and an apostrophe inside a plain item
+// is text.
+func TestDecoder_FlowCollections(t *testing.T) {
+	tests := []struct{ name, src, want string }{
+		{"sequence value", "k: [a, b]", `{"k": ["a", "b"]}`},
+		{"mapping value", "k: {a: 1, b: x}", `{"k": {"a": "1", "b": "x"}}`},
+		{"mapping item", "- {a: 1}", `[{"a": "1"}]`},
+		{"JSON-like item", `- {"a": "b"}`, `[{"a": "b"}]`},
+		{"mapping document", `{"a": 1}`, `{"a": "1"}`},
+		{"sequence document", "[1, 2]", `["1", "2"]`},
+		{"empty collections", "a: []\nb: {}\nc: [ ]", `{"a": [], "b": {}, "c": []}`},
+		{"nested", "k: [[1, 2], {a: [x]}]", `{"k": [["1", "2"], {"a": ["x"]}]}`},
+		{"apostrophe in a plain item", "K: [it's, b] # note", `{"K": ["it's", "b"]}`},
+		{"quoted items keep # and :", `k: [a, "b # c", 'x: y'] # note`, `{"k": ["a", "b # c", "x: y"]}`},
+		{"quoted mapping value", `k: {"a": "b # c"} # note`, `{"k": {"a": "b # c"}}`},
+		{"escaped quote", `k: ["a\"b", 'it''s']`, `{"k": ["a\"b", "it's"]}`},
+		{"trailing comma", "k: [a, b, ]", `{"k": ["a", "b"]}`},
+		{"null items", "k: [~, null, '']", `{"k": [<null>, <null>, ""]}`},
+		{"key with no value", "k: {a, b: 1, c: }", `{"k": {"a": <null>, "b": "1", "c": <null>}}`},
+		{"JSON colon after a quoted key", `k: {"a":1}`, `{"k": {"a": "1"}}`},
+		{"colon inside a plain scalar", "k: {url: http://x:80/p}", `{"k": {"url": "http://x:80/p"}}`},
+		{"plain key with a colon and no space", "k: {a:1}", `{"k": {"a:1": <null>}}`},
+		{"pair in a sequence", "k: [a: 1, b]", `{"k": [{"a": "1"}, "b"]}`},
+		{"spaces inside items", "k: [ a b , c ]", `{"k": ["a b", "c"]}`},
+		{"quoted key on the line", `"k": [a, "b # c"]`, `{"k": ["a", "b # c"]}`},
+		{"quoted key with no space", `"k":{"a": "b"} # note`, `{"k": {"a": "b"}}`},
+		{"compact mapping item", "- k: [a]\n  j: {b: 1}", `[{"k": ["a"], "j": {"b": "1"}}]`},
+		{"item keeps a quoted # and drops its comment", `- [a, "b # c"] # d`, `[["a", "b # c"]]`},
+		{"item with a quoted colon", `- ["x: y"]`, `[["x: y"]]`},
+		{"item with an escaped apostrophe", `- ['it''s: x']`, `[["it's: x"]]`},
+		{"quoted key, no space, sequence", `"k":[a, "b # c"]`, `{"k": ["a", "b # c"]}`},
+		{"indicator before a colon starts a plain key", "k: {-: 1, ?: 2}", `{"k": {"-": "1", "?": "2"}}`},
+		{"quoted key, no space, comment", `"k":{"a": "b # c"} # note`, `{"k": {"a": "b # c"}}`},
+		{"block scalar header inside", "k: [a, \"b: | # c\"]\nm: 1", `{"k": ["a", "b: | # c"], "m": "1"}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := parseDumpQuoted(tt.src); got != tt.want {
+				t.Errorf("%q => %s, want %s", tt.src, got, tt.want)
+			}
+		})
+	}
+}
+
+// Malformed flow collections, and the forms this subset leaves out, fail
+// with an error that names them (#1374).
+func TestDecoder_FlowCollectionErrors(t *testing.T) {
+	tests := []struct{ name, src, want string }{
+		{"not closed", "k: [a, b", `yaml: flow collection "[a, b" is not closed on its line; flow collections that span lines are not supported`},
+		{"spans lines", "k: [a,\n  b]", `yaml: flow collection "[a," is not closed on its line; flow collections that span lines are not supported`},
+		{"text after", "k: [a] b", `yaml: unexpected text "b" after flow collection "[a]"`},
+		{"comment with no space", "k: [a]#c", `yaml: unexpected text "#c" after flow collection "[a]"`},
+		{"missing comma", "k: [[a] b]", `yaml: expected ',' or ']' in flow collection "[[a] b]" at "b]"`},
+		// A quote inside a plain scalar is text, as in block context.
+		{"quote inside a plain item", "k: [a \"b\"", `yaml: flow collection "[a \"b\"" is not closed on its line; flow collections that span lines are not supported`},
+		{"empty entry", "k: [a, , b]", `yaml: expected a value in flow collection "[a, , b]" at ", b]"`},
+		{"wrong closer", "k: [a}", `yaml: expected ',' or ']' in flow collection "[a}" at "}"`},
+		{"collection as a key", "k: {[a]: 1}", `yaml: a flow collection as a key is not supported in flow collection "{[a]: 1}" at "[a]: 1}"`},
+		{"unterminated quote", `k: ["a, b]`, `yaml: flow collection "[\"a, b]" is not closed on its line; flow collections that span lines are not supported`},
+		{"comment sign with no space", "k: [a,#b]", `yaml: a plain scalar cannot start with '#' in flow collection "[a,#b]" at "#b]"`},
+		{"block header sign", "k: [foo, >=1.0]", `yaml: a plain scalar cannot start with '>' in flow collection "[foo, >=1.0]" at ">=1.0]"`},
+		{"comment inside", "k: [ # list\n  a, b ]", `yaml: flow collection "[ # list" is not closed on its line; flow collections that span lines are not supported`},
+		{"comment after an item", "k: {a: 1, # c\n b: 2}", `yaml: flow collection "{a: 1, # c" is not closed on its line; flow collections that span lines are not supported`},
+		{"comment after a colon", "k: {a: # c\n 1}", `yaml: flow collection "{a: # c" is not closed on its line; flow collections that span lines are not supported`},
+		{"explicit key", "k: {? a : b}", `yaml: a plain scalar cannot start with '?' before white space or a flow indicator in flow collection "{? a : b}" at "? a : b}"`},
+		{"block entry inside", "k: [- a]", `yaml: a plain scalar cannot start with '-' before white space or a flow indicator in flow collection "[- a]" at "- a]"`},
+		{"lone dash", "k: [a, -]", `yaml: a plain scalar cannot start with '-' before white space or a flow indicator in flow collection "[a, -]" at "-]"`},
+		{"reserved indicator", "k: [@a]", "yaml: a plain scalar cannot start with '@' in flow collection \"[@a]\" at \"@a]\""},
+		{"block key that is a flow collection", "[a]: 1", `yaml: unexpected text ": 1" after flow collection "[a]"`},
+		{"lines after a flow document", "{a: 1}\nb: 2", "yaml: unexpected content at line 2 after a flow collection"},
+		{"text after a quoted item", `k: ["a"x]`, `yaml: expected ',' or ']' in flow collection "[\"a\"x]" at "x]"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := parseDump(tt.src); got != "error: "+tt.want {
+				t.Errorf("%q => %s, want error: %s", tt.src, got, tt.want)
+			}
+		})
+	}
+}
+
+// Flow collections nested past the cap fail instead of recursing until the
+// stack runs out, which would end the process.
+func TestDecoder_DeeplyNestedFlowCollection(t *testing.T) {
+	src := strings.Repeat("[", maxFlowDepth+1) + strings.Repeat("]", maxFlowDepth+1)
+	want := fmt.Sprintf("error: yaml: flow collections nested more than %d deep", maxFlowDepth)
+	if got := parseDump(src); got != want {
+		t.Errorf("got %.80s, want %s", got, want)
+	}
+	ok := strings.Repeat("[", maxFlowDepth) + strings.Repeat("]", maxFlowDepth)
+	if got := parseDump(ok); strings.HasPrefix(got, "error: ") {
+		t.Errorf("%d levels: %.80s", maxFlowDepth, got)
 	}
 }

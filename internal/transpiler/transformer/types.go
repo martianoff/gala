@@ -375,6 +375,9 @@ func (t *galaASTTransformer) spellType(typ transpiler.Type) ast.Expr {
 			if v.IsInout(i) {
 				t.markOperand(pt, operandInoutParam)
 			}
+			if v.IsVariadicParam(i) {
+				pt = &ast.Ellipsis{Elt: pt}
+			}
 			params.List = append(params.List, &ast.Field{Type: pt})
 		}
 		var results *ast.FieldList
@@ -617,9 +620,16 @@ func (t *galaASTTransformer) astTypeToTranspilerType(expr ast.Expr) transpiler.T
 		// Handle function types like func(S) Option[Tuple[T, S]]
 		var params []transpiler.Type
 		var results []transpiler.Type
+		variadic := false
 		if e.Params != nil {
 			for _, field := range e.Params.List {
-				paramType := t.astTypeToTranspilerType(field.Type)
+				typ := field.Type
+				// A variadic `...T` is recorded element-wise, as a
+				// declaration's is.
+				if ell, ok := typ.(*ast.Ellipsis); ok {
+					typ, variadic = ell.Elt, true
+				}
+				paramType := t.astTypeToTranspilerType(typ)
 				// If there are multiple names, repeat the type for each
 				if len(field.Names) > 0 {
 					for range field.Names {
@@ -642,7 +652,7 @@ func (t *galaASTTransformer) astTypeToTranspilerType(expr ast.Expr) transpiler.T
 				}
 			}
 		}
-		return transpiler.FuncType{Params: params, Results: results, Inout: t.inoutFuncParams(e.Params)}
+		return transpiler.FuncType{Params: params, Results: results, Inout: t.inoutFuncParams(e.Params), Variadic: variadic}
 	}
 	return transpiler.NilType{}
 }
@@ -730,6 +740,20 @@ func (t *galaASTTransformer) getExprTypeName(expr ast.Expr) transpiler.Type {
 
 func (t *galaASTTransformer) hasTypeParams(typ transpiler.Type) bool {
 	return typeNameMatches(typ, t.isActiveTypeParam)
+}
+
+// namesOnlyEnclosingTypeParams reports whether every type parameter typ names
+// is one of the enclosing declaration, which the generated Go can name: none
+// a callee left unbound (mentionsUnboundTypeParam), bare or package-qualified.
+func (t *galaASTTransformer) namesOnlyEnclosingTypeParams(typ transpiler.Type) bool {
+	if t.mentionsUnboundTypeParam(typ) {
+		return false
+	}
+	// A package-qualified placeholder (`std.T`) is no parameter of the
+	// enclosing declaration, which is always bare.
+	return !typeNameMatches(typ, func(name string) bool {
+		return t.isActiveTypeParam(name) && !t.activeTypeParams[name]
+	})
 }
 
 // mentionsUnboundTypeParam reports whether typ names a type parameter the code
@@ -861,11 +885,14 @@ func (t *galaASTTransformer) inferRangeTypes(exprType transpiler.Type) (keyType 
 		}
 	}
 	// A type parameter whose constraint has an integer core type (a Go
-	// `interface{ ~int64 }`) binds i to itself (#1378).
-	if c, ok := t.typeParamConstraint(exprType); ok {
-		if data := t.goConstraintData(c); data != nil {
-			if core, isBasic := data.CoreType.(transpiler.BasicType); isBasic && isIntegerName(core.Name) {
-				return exprType, transpiler.NilType{}
+	// `interface{ ~int64 }`) binds i to itself (#1378); one with no core
+	// type is GALA-E0142 before this runs.
+	// Sendable[T] and Immutable[T] range as T.
+	if param := unwrapValueMarkers(exprType); param != nil {
+		if _, c, ok := t.constrainedTypeParam(param); ok {
+			core, _ := t.coreTypeOfConstraint(c)
+			if basic, isBasic := core.(transpiler.BasicType); isBasic && isIntegerName(basic.Name) {
+				return param, transpiler.NilType{}
 			}
 		}
 	}

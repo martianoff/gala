@@ -282,6 +282,242 @@ func main() {
 	_, err = transpileBareVariant(t, mutating+"    val b = mkBox()\n    Println(b.h(3))\n}\n")
 	require.ErrorContains(t, err, "GALA-E0110")
 
+	// A val, a package-level val and a construction called through a
+	// pointer-receiver Apply follow the written-out `v.Apply(...)` rules too
+	// (#1398): an addressed copy for one that only reads its receiver,
+	// GALA-E0110 for one that changes it; a var is called in place.
+	out, err = transpileBareVariant(t, `package main
+
+struct Counter(var n int)
+
+func (c *Counter) Apply(x int) int = c.n + x
+
+val pc = Counter(2)
+
+func main() {
+    val c = Counter(1)
+    var v = Counter(3)
+    Println(c(3), pc(1), Counter(5)(3), v(4))
+}
+`)
+	require.NoError(t, err)
+	for _, w := range []string{"std.AddrOfCopy(c).Apply(3)", "std.AddrOfCopy(pc.Get()).Apply(1)", "std.AddrOfCopy(Counter{n: 5}).Apply(3)", "v.Apply(4)"} {
+		require.Contains(t, out, w)
+	}
+	_, err = transpileBareVariant(t, mutating+"    val b = Counter(1)\n    Println(b(3))\n}\n")
+	require.ErrorContains(t, err, "GALA-E0110")
+
+	// An inout place is not lent to an Apply that may keep its address, as
+	// with `k.Apply(1)` written out (GALA-E0113).
+	for _, use := range []string{
+		"func lend(inout k Keeper) = Println(k(1).n)\n\nfunc main() {\n    var k = Keeper(1)\n    lend(&k)\n}\n",
+		"func lend(inout h Hold) = Println(h.k(1).n)\n\nfunc main() {\n    var h = Hold(Keeper(1))\n    lend(&h)\n}\n",
+	} {
+		_, err = transpileBareVariant(t, `package main
+
+struct Keeper(var n int)
+
+func (k Ptr[Keeper]) Apply(x int) Ptr[Keeper] = k
+
+struct Hold(var k Keeper)
+
+`+use)
+		require.ErrorContains(t, err, "GALA-E0113", use)
+	}
+	// A val that must not be copied is GALA-E0053, as `g.Apply(1)` is.
+	_, err = transpileBareVariant(t, `package main
+
+import "sync"
+
+struct Guarded(var mu sync.Mutex, var n int)
+
+func (g *Guarded) Apply(x int) int = g.n + x
+
+func main() {
+    val g = Guarded(sync.Mutex{}, 1)
+    Println(g(1))
+}
+`)
+	require.ErrorContains(t, err, "GALA-E0053")
+
+	// A pointer is called through the Apply of the type it points to, as
+	// `p.Apply(...)` written out is; one that may be nil fills no Ptr
+	// receiver (GALA-E0080, #1445).
+	out, err = transpileBareVariant(t, `package main
+
+struct Node(var v int)
+
+func (n *Node) Apply(x int) int = n.v + x
+
+struct Plain(var v int)
+
+func (n Plain) Apply(x int) int = n.v + x
+
+struct Hold(var p *Node, var q *Plain)
+
+func ptrOf(n Node) *Node {
+    var c = n
+    &c
+}
+
+func main() {
+    var n = Node(1)
+    var m = Plain(2)
+    val h = Hold(&n, &m)
+    val r = &n
+    Println(h.p(1), h.q(3), r(5), ptrOf(Node(7))(1))
+}
+`)
+	require.NoError(t, err)
+	for _, w := range []string{"h.p.Apply(1)", "h.q.Apply(3)", "r.Apply(5)", "ptrOf(Node{v: 7}).Apply(1)"} {
+		require.Contains(t, out, w)
+	}
+	// Through a generic struct's field typed by a pointer to its type
+	// parameter.
+	out, err = transpileBareVariant(t, `package main
+
+struct Node(var v int)
+
+func (n *Node) Apply(x int) int = n.v + x
+
+struct Box[T any](var p *T)
+
+func main() {
+    var n = Node(1)
+    val b = Box[Node](&n)
+    Println(b.p(3))
+}
+`)
+	require.NoError(t, err)
+	require.Contains(t, out, "b.p.Apply(3)")
+
+	// Through a pointer alias too (#1461), as `w.Apply(...)` written out.
+	out, err = transpileBareVariant(t, `package main
+
+struct Node(var v int)
+
+func (n *Node) Apply(x int = 4) int = n.v + x
+
+struct Gen(var v int)
+
+func (g *Gen) Apply[U any](u U) U = u
+
+type NodeRef *Node
+
+type GenRef *Gen
+
+type PtrOf[T any] *T
+
+struct Hold(var r NodeRef)
+
+struct Box[T any](var v T)
+
+func main() {
+    var n = Node(1)
+    val w NodeRef = &n
+    val h = Hold(&n)
+    var g = Gen(1)
+    val gr GenRef = &g
+    val b = Box[NodeRef](&n)
+    val pw PtrOf[Node] = &n
+    Println(w(2), w(), h.r(3), gr("x"), b.v(5), pw(6))
+}
+`)
+	require.NoError(t, err)
+	for _, want := range []string{"w.Apply(2)", "w.Apply(4)", "h.r.Apply(3)", `Gen_Apply(gr, "x")`, "b.v.Apply(5)", "pw.Apply(6)"} {
+		require.Contains(t, out, want)
+	}
+
+	for _, call := range []string{"Hold(mk()).p(1)", "r(1)", "mk()(1)", "z()", "Box[Node](mk()).p(1)", "Gen(mkG()).g[int]()", "wr(1)"} {
+		_, err = transpileBareVariant(t, `package main
+
+struct Node(var v int)
+
+func (n Ptr[Node]) Apply(x int) int = n.v + x
+
+struct Zero(var v int)
+
+func (z Ptr[Zero]) Apply() int = z.v
+
+struct Hold(var p *Node)
+
+struct Box[T any](var p *T)
+
+struct G(var v int)
+
+func (g Ptr[G]) Apply[A any]() Option[A] = None[A]()
+
+struct Gen(var g *G)
+
+func mkG() *G = nil
+
+type NodeRef *Node
+
+func mk() *Node = nil
+
+func mkZero() *Zero = nil
+
+func main() {
+    val r = mk()
+    val z = mkZero()
+    val wr NodeRef = mk()
+    Println(`+call+`)
+}
+`)
+		require.ErrorContains(t, err, "GALA-E0080", call)
+	}
+
+	// So do they with no arguments.
+	out, err = transpileBareVariant(t, `package main
+
+struct Tick(var n int)
+
+func (t *Tick) Apply() int = t.n
+
+func lend(inout t Tick) int = t()
+
+func main() {
+    val a = Tick(1)
+    var b = Tick(2)
+    Println(a(), Tick(3)(), lend(&b))
+}
+`)
+	require.NoError(t, err)
+	for _, w := range []string{"std.AddrOfCopy(a).Apply()", "std.AddrOfCopy(Tick{n: 3}).Apply()", "(*t).Apply()"} {
+		require.Contains(t, out, w)
+	}
+	_, err = transpileBareVariant(t, `package main
+
+struct Keeper(var n int)
+
+func (k Ptr[Keeper]) Apply() Ptr[Keeper] = k
+
+func lend(inout k Keeper) = Println(k().n)
+
+func main() {
+    var k = Keeper(1)
+    lend(&k)
+}
+`)
+	require.ErrorContains(t, err, "GALA-E0113")
+
+	// One that only reads its receiver is called on the place.
+	out, err = transpileBareVariant(t, `package main
+
+struct Plain(var n int)
+
+func (p Plain) Apply(x int) int = p.n + x
+
+func lend(inout p Plain) = Println(p(1))
+
+func main() {
+    var p = Plain(1)
+    lend(&p)
+}
+`)
+	require.NoError(t, err)
+	require.Contains(t, out, "(*p).Apply(1)")
+
 	// A misplaced spread names the field's type too.
 	_, err = transpileBareVariant(t, `package main
 
@@ -311,7 +547,7 @@ struct Plain(n int)
 
 func (p Plain) Apply(f func(int) int) int = f(p.n)
 
-struct Holder(var P Plain, Q Plain)
+struct Holder(var P Plain, Q Plain, var R *Plain)
 `,
 		"main.gala": `package main
 
@@ -322,8 +558,9 @@ struct Plain(s string)
 func (p Plain) Apply(x string) string = p.s + x
 
 func main() {
-    val h = lib.Holder(lib.Plain(1), lib.Plain(2))
-    Println(h.P((x) => x + 1), h.Q((x) => x * 2), Plain("a")("b"))
+    var p = lib.Plain(3)
+    val h = lib.Holder(lib.Plain(1), lib.Plain(2), &p)
+    Println(h.P((x) => x + 1), h.Q((x) => x * 2), h.R((x) => x - 1), Plain("a")("b"))
 }
 `,
 	}
@@ -331,4 +568,74 @@ func main() {
 	require.NoError(t, err)
 	require.Contains(t, out, "h.P.Apply(func(x int) int")
 	require.Contains(t, out, "h.Q.Get().Apply(func(x int) int")
+	require.Contains(t, out, "h.R.Apply(func(x int) int")
+
+	// A pointer alias of a library package, and an alias of it, called in
+	// that package.
+	libFiles := map[string]string{
+		"go.mod":   "module example.com/aliases\n\ngo 1.25\n",
+		"gala.mod": "module example.com/aliases\n",
+		"lib/lib.gala": `package lib
+
+struct Node(var v int)
+
+func (n *Node) Apply(x int) int = n.v + x
+
+type NodeRef *Node
+
+type Again NodeRef
+
+func Use(w NodeRef, a Again) int = w(2) + a(3)
+`,
+		"main.gala": `package main
+
+import "example.com/aliases/lib"
+
+func main() {
+    var n = lib.Node(1)
+    Println(lib.Use(&n, &n))
+}
+`,
+	}
+	out, err = transpileInModule(t, libFiles, "lib/lib.gala")
+	require.NoError(t, err)
+	require.Contains(t, out, "w.Apply(2)")
+	require.Contains(t, out, "a.Apply(3)")
+
+	// Another package's pointer alias, as a field of its struct and as a
+	// val's type, is read in that package: its target's `Node` is lib's, not
+	// this package's same-named one (#1469).
+	foreignFiles := map[string]string{
+		"go.mod":   "module example.com/foreign\n\ngo 1.25\n",
+		"gala.mod": "module example.com/foreign\n",
+		"lib/lib.gala": `package lib
+
+struct Node(var V int)
+
+func (n *Node) Apply(f func(int) int) int = f(n.V)
+
+type NodeRef *Node
+
+struct Hold(var R NodeRef)
+`,
+		"main.gala": `package main
+
+import "example.com/foreign/lib"
+
+struct Node(var s string)
+
+func (n *Node) Apply(x string) string = n.s + x
+
+func main() {
+    var n = lib.Node(1)
+    val h = lib.Hold(&n)
+    val w lib.NodeRef = &n
+    Println(h.R((x) => x + 1), w((x) => x * 2))
+}
+`,
+	}
+	out, err = transpileInModule(t, foreignFiles, "main.gala")
+	require.NoError(t, err)
+	require.Contains(t, out, "h.R.Apply(func(x int) int")
+	require.Contains(t, out, "w.Apply(func(x int) int")
 }

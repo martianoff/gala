@@ -128,7 +128,8 @@ type galaASTTransformer struct {
 	operandMismatches      int                                           // binary operations lowered inside a probe whose typed numeric operands differ in type (see countOperandMismatch)
 	mismatchProbes         int                                           // depth of the probe lowerings that count operandMismatches (see lowerLambdaOverWeakConst)
 	goResults              map[*ast.CallExpr]*goResult                   // Go calls converted to one GALA value, keyed by the wrapping helper call (see go_results.go)
-	goResultsByRaw         map[*ast.CallExpr]*goResult                   // the same conversions keyed by the raw Go call each wraps (see goCallResults)
+	goResultsByRaw         map[*ast.CallExpr]*goResult                   // the same conversions keyed by the raw call each wraps, the Go call or the literal sequencing it (see goCallResults)
+	constThunks            map[*ast.FuncLit]bool                         // by-name thunks of an untyped constant whose result type the call's type arguments fix (see constThunkArg)
 	genericGoResultCalls   map[*ast.CallExpr]*transpiler.GoFuncSignature // calls of a generic method lowered to a free function that declares a Go result list, with that function's signature (see declaredGoResultsSignature)
 	genericMethodCalls     map[*ast.CallExpr]*transpiler.MethodMetadata  // calls of a generic method lowered to a free function, with the method (see galaCalleeResult)
 	goIdentSignatures      map[string]*transpiler.GoFuncSignature        // lookupGoIdentSignature's answer per bare name (nil: no Go function)
@@ -404,6 +405,7 @@ func (t *galaASTTransformer) transform(richAST *transpiler.RichAST, collectLSPMe
 	t.resetExprTypeCache()
 	t.goResults = nil
 	t.goResultsByRaw = nil
+	t.constThunks = nil
 	t.genericGoResultCalls = nil
 	t.genericMethodCalls = nil
 	t.goIdentSignatures = nil
@@ -1378,7 +1380,8 @@ func (t *galaASTTransformer) dotImportedFunction(name string) *ImportEntry {
 
 // dotImportedGoTypeKey returns the Go type info key of the type named name
 // that the hand-written .go files of a dot-imported GALA package declare
-// (`ExecutionContext` under `import . "martianoff/gala/concurrent"`), "" when
+// (`ExecutionContext` under `import . "martianoff/gala/concurrent"`), or a
+// dot-imported Go package (`StringSlice` under `import . "sort"`), "" when
 // none does. Such a type has no GALA metadata, so a bare reference to it
 // resolves to no package. A name a GALA type answers to (the package's own,
 // std's, a dot import's) is that type instead.
@@ -1386,15 +1389,33 @@ func (t *galaASTTransformer) dotImportedGoTypeKey(name string) string {
 	if t.goTypeInfo == nil || name == "" || strings.Contains(name, ".") || t.isActiveTypeParam(name) {
 		return ""
 	}
+	key := t.dotImportedGoTypeKeyOf(name)
+	// A GALA type of the name wins. Asked only on a hit, which is rare, so a
+	// miss stays a few map lookups.
+	if key != "" && t.resolveTypeMetaName(name) != "" {
+		return ""
+	}
+	return key
+}
+
+// dotImportedGoTypeKeyOf is dotImportedGoTypeKey before a GALA type of the
+// name is ruled out.
+func (t *galaASTTransformer) dotImportedGoTypeKeyOf(name string) string {
 	// Keyed by import path only: a Go package sharing the GALA package's name
 	// (io/fs beside GALA's fs) files its types under the same `pkg.Name`.
 	for _, entry := range t.galaDotImports {
 		if key := entry.Path + "." + name; t.goTypeInfo.GetTypeData(key) != nil {
-			// A GALA type of the name wins. Asked only on a hit, which is
-			// rare, so a miss stays a few map lookups.
-			if t.resolveTypeMetaName(name) != "" {
-				return ""
-			}
+			return key
+		}
+	}
+	if t.importManager == nil {
+		return ""
+	}
+	for _, entry := range t.importManager.dotImports {
+		if t.galaPkgPaths[entry.Path] {
+			continue // a GALA package's .go files: the loop above
+		}
+		if key := entry.Path + "." + name; t.goTypeInfo.GetTypeData(key) != nil {
 			return key
 		}
 	}

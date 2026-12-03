@@ -165,6 +165,24 @@ gala_exec_test(
 )
 
 gala_exec_test(
+    name = "untyped_const_kinds",
+    src = "untyped_const_kinds.gala",
+    expected = "untyped_const_kinds.out",
+)
+
+gala_exec_test(
+    name = "by_name_untyped_const",
+    src = "by_name_untyped_const.gala",
+    expected = "by_name_untyped_const.out",
+)
+
+gala_exec_test(
+    name = "by_name_generic_call",
+    src = "by_name_generic_call.gala",
+    expected = "by_name_generic_call.out",
+)
+
+gala_exec_test(
     name = "receiver_type_param_rename",
     src = "receiver_type_param_rename.gala",
     expected = "receiver_type_param_rename.out",
@@ -281,6 +299,14 @@ gala_exec_test(
     expected = "bind_in_branches.out",
 )
 
+# An if or match of untyped constants takes the basic type of the slot it
+# fills (#1342)
+gala_exec_test(
+    name = "branch_constants_slot_type",
+    src = "branch_constants_slot_type.gala",
+    expected = "branch_constants_slot_type.out",
+)
+
 # A lambda passed by name, or through Sendable, to a generic function whose
 # type parameters only the lambda binds is typed as a positional one (#1327,
 # #1334)
@@ -297,6 +323,14 @@ gala_exec_test(
     src = "block_lambda_generic_result.gala",
     expected = "block_lambda_generic_result.out",
     deps = ["//collection_immutable"],
+)
+
+# The same, for a lambda parenthesized or in a branch of an if or match
+# argument (#1339)
+gala_exec_test(
+    name = "lambda_generic_branch_result",
+    src = "lambda_generic_branch_result.gala",
+    expected = "lambda_generic_branch_result.out",
 )
 
 gala_exec_test(
@@ -368,6 +402,12 @@ gala_exec_test(
     src = "expr_as_thunk_sugar.gala",
     expected = "expr_as_thunk_sugar.out",
     deps = ["//concurrent"],
+)
+
+gala_exec_test(
+    name = "byname_type_param",
+    src = "byname_type_param.gala",
+    expected = "byname_type_param.out",
 )
 
 gala_exec_test(
@@ -863,6 +903,12 @@ gala_exec_test(
 )
 
 gala_exec_test(
+    name = "default_reads_untyped_arg",
+    src = "default_reads_untyped_arg.gala",
+    expected = "default_reads_untyped_arg.out",
+)
+
+gala_exec_test(
     name = "interface_literal",
     src = "interface_literal.gala",
     expected = "interface_literal.out",
@@ -1109,6 +1155,12 @@ gala_exec_test(
 )
 
 gala_exec_test(
+    name = "formal_match_witness",
+    src = "formal_match_witness.gala",
+    expected = "formal_match_witness.out",
+)
+
+gala_exec_test(
     name = "tuple_syntax",
     src = "tuple_syntax.gala",
     expected = "tuple_syntax.out",
@@ -1182,6 +1234,15 @@ gala_exec_test(
     name = "placeholder_compound_body",
     src = "placeholder_compound_body.gala",
     expected = "placeholder_compound_body.out",
+    deps = ["//collection_immutable"],
+)
+
+# Each `_` of a placeholder lambda reads its own parameter's type, so a slot
+# whose parameters differ (`rs.FoldLeft(0, _ + _.Lo)`) takes one (#1387).
+gala_exec_test(
+    name = "placeholder_mixed_types",
+    src = "placeholder_mixed_types.gala",
+    expected = "placeholder_mixed_types.out",
     deps = ["//collection_immutable"],
 )
 
@@ -1273,6 +1334,48 @@ gala_exec_test(
     name = "generic_method_value",
     src = "generic_method_value.gala",
     expected = "generic_method_value.out",
+    deps = ["//collection_immutable"],
+)
+
+gala_exec_test(
+    name = "generic_method_weak_const_args",
+    src = "generic_method_weak_const_args.gala",
+    expected = "generic_method_weak_const_args.out",
+)
+
+gala_exec_test(
+    name = "generic_method_sendable",
+    src = "generic_method_sendable.gala",
+    expected = "generic_method_sendable.out",
+)
+
+gala_exec_test(
+    name = "method_value_variadic_func_type",
+    src = "method_value_variadic_func_type.gala",
+    expected = "method_value_variadic_func_type.out",
+    deps = ["//collection_immutable"],
+)
+
+gala_exec_test(
+    name = "go_results_named_order",
+    src = "go_results_named_order.gala",
+    expected = "go_results_named_order.out",
+)
+
+gala_exec_test(
+    name = "generic_method_variadic",
+    src = "generic_method_variadic.gala",
+    expected = "generic_method_variadic.out",
+    deps = [
+        "//collection_immutable",
+        "//go_interop",
+    ],
+)
+
+gala_exec_test(
+    name = "variadic_func_type",
+    src = "variadic_func_type.gala",
+    expected = "variadic_func_type.out",
     deps = ["//collection_immutable"],
 )
 
@@ -1446,6 +1549,31 @@ gala_exec_test(
     name = "yaml_codec_literal_chomping",
     src = "yaml_codec_literal_chomping.gala",
     expected = "yaml_codec_literal_chomping.out",
+    deps = [
+        "//collection_immutable",
+        "//yaml",
+    ],
+)
+
+# Folded blocks, indentation indicators, a header or scalar on the line
+# below its dash, and clear errors for tab indentation and document markers
+# (#1350).
+gala_exec_test(
+    name = "yaml_codec_block_forms",
+    src = "yaml_codec_block_forms.gala",
+    expected = "yaml_codec_block_forms.out",
+    deps = [
+        "//collection_immutable",
+        "//yaml",
+    ],
+)
+
+# Flow sequences and mappings on one line, as values, items and documents,
+# and the error for one that spans lines (#1374).
+gala_exec_test(
+    name = "yaml_codec_flow_collections",
+    src = "yaml_codec_flow_collections.gala",
+    expected = "yaml_codec_flow_collections.out",
     deps = [
         "//collection_immutable",
         "//yaml",
@@ -1924,6 +2052,20 @@ gala_exec_test(
     expected = "block_function_trailing_value.out",
 )
 
+# Parentheses in a pattern only group: `(x)` binds as `x` does
+gala_exec_test(
+    name = "parenthesized_pattern",
+    src = "parenthesized_pattern.gala",
+    expected = "parenthesized_pattern.out",
+)
+
+# A typed pattern over an interface field does not match nil
+gala_exec_test(
+    name = "typed_field_nil",
+    src = "typed_field_nil.gala",
+    expected = "typed_field_nil.out",
+)
+
 # A '(' that starts a line begins a new statement instead of calling the line before
 gala_exec_test(
     name = "newline_paren_statement",
@@ -2105,6 +2247,38 @@ gala_exec_test(
     deps = ["//go_interop"],
 )
 
+# #1410: a range over a type parameter constrained by an integer type that is
+# no interface binds the type parameter.
+gala_exec_test(
+    name = "range_type_param_int_constraint",
+    src = "range_type_param_int_constraint.gala",
+    expected = "range_type_param_int_constraint.out",
+)
+
+# #1448: nil for a zero-argument function parameter is the function itself
+# when its thunk could not return nil.
+gala_exec_test(
+    name = "nil_function_argument",
+    src = "nil_function_argument.gala",
+    expected = "nil_function_argument.out",
+)
+
+# #1466: more results nil cannot be, among them Go types GALA cannot spell.
+# In a directory of its own for the same reason as go_tilde_constraint_lambda.
+gala_exec_test(
+    name = "nil_function_argument_more",
+    src = "nil_function_argument_more/main.gala",
+    expected = "nil_function_argument_more/main.out",
+    deps = ["//examples/nil_function_argument_bridge"],
+)
+
+# #1426: a self tail call passing an untyped constant to a non-int parameter.
+gala_exec_test(
+    name = "tail_call_untyped_const",
+    src = "tail_call_untyped_const.gala",
+    expected = "tail_call_untyped_const.out",
+)
+
 # #1317: range over a Go defined integer type (time.Duration) binds that type.
 gala_exec_test(
     name = "range_go_defined_int",
@@ -2119,6 +2293,71 @@ gala_exec_test(
     src = "go_named_type_conversion_index.gala",
     expected = "go_named_type_conversion_index.out",
     deps = ["//go_interop"],
+)
+
+# #1347: conversions to and indexing of dot-imported Go types, and indexing
+# a string.
+gala_exec_test(
+    name = "go_dot_import_conversion_string_index",
+    src = "go_dot_import_conversion_string_index.gala",
+    expected = "go_dot_import_conversion_string_index.out",
+    deps = ["//go_interop"],
+)
+
+# #1446: a conversion to an instance of a generic Go type written bare, of the
+# package's own .go files or dot-imported, and its .Size().
+gala_library(
+    name = "go_bare_generic",
+    srcs = ["go_bare_generic/bags.gala"],
+    go_srcs = ["go_bare_generic/bag.go"],
+    importpath = "martianoff/gala/examples/go_bare_generic",
+    visibility = ["//visibility:public"],
+    deps = ["//go_interop"],
+)
+
+gala_exec_test(
+    name = "go_bare_generic_test",
+    src = "go_bare_generic_test.gala",
+    expected = "go_bare_generic_test.out",
+    deps = [
+        ":go_bare_generic",
+        "//go_interop",
+    ],
+)
+
+# #1399: Go named types written bare, dot-imported or of the package's own
+# .go files: .Size() on a slice or map one, and a numeric one an untyped
+# constant fills.
+gala_library(
+    name = "go_bare_named_size",
+    srcs = ["go_bare_named_size/sizes.gala"],
+    go_srcs = ["go_bare_named_size/names.go"],
+    importpath = "martianoff/gala/examples/go_bare_named_size",
+    visibility = ["//visibility:public"],
+    deps = ["//go_interop"],
+)
+
+gala_exec_test(
+    name = "go_bare_named_size_test",
+    src = "go_bare_named_size_test.gala",
+    expected = "go_bare_named_size_test.out",
+    deps = [
+        ":go_bare_named_size",
+        "//go_interop",
+    ],
+)
+
+# #1451: a Size method GALA declares on a Go type is called from another
+# package that dot-imports or aliases it, not lowered to len(); an element of
+# a Go type with a Size method is still read left to right.
+gala_exec_test(
+    name = "go_bare_named_size_dot_test",
+    src = "go_bare_named_size_dot_test.gala",
+    expected = "go_bare_named_size_dot_test.out",
+    deps = [
+        ":go_bare_named_size",
+        "//go_interop",
+    ],
 )
 
 # #1322: the strings iterators (SplitSeq, Lines, FieldsSeq) range over strings.
@@ -2163,6 +2402,34 @@ gala_exec_test(
         "//examples/go_generic_inference_bridge",
         "//go_interop",
     ],
+)
+
+# Lambdas typed by instances of generic Go type aliases of function types,
+# through a Go bridge package (#1362).
+gala_exec_test(
+    name = "go_generic_alias",
+    src = "go_generic_alias/main.gala",
+    expected = "go_generic_alias/main.out",
+    deps = ["//examples/go_generic_alias_bridge"],
+)
+
+# Lambdas passed to Go functions or stored in Go struct fields, and Go
+# function results, whose types name a generic struct instance or a
+# fixed-length array (#1456).
+gala_exec_test(
+    name = "go_exact_signature",
+    src = "go_exact_signature/main.gala",
+    expected = "go_exact_signature/main.out",
+    deps = ["//examples/go_exact_signature_bridge"],
+)
+
+# Lambdas typed by Go defined function types whose signatures name a generic
+# struct instance or a fixed-length array (#1431).
+gala_exec_test(
+    name = "go_inexact_underlying",
+    src = "go_inexact_underlying/main.gala",
+    expected = "go_inexact_underlying/main.out",
+    deps = ["//examples/go_inexact_underlying_bridge"],
 )
 
 # #1298 and #1299 through a Go bridge package: Go types defined over a slice
@@ -4541,6 +4808,23 @@ gala_exec_test(
     deps = [":own_go_func_multi_results"],
 )
 
+# A lambda passed to a function of the package's own .go file is spelled with
+# the generic instances and array lengths its unexported types name (#1456).
+gala_library(
+    name = "own_unexported_generic",
+    srcs = ["own_unexported_generic/cells.gala"],
+    go_srcs = ["own_unexported_generic/cells.go"],
+    importpath = "martianoff/gala/examples/own_unexported_generic",
+    visibility = ["//visibility:public"],
+)
+
+gala_exec_test(
+    name = "own_unexported_generic_test",
+    src = "own_unexported_generic_test.gala",
+    expected = "own_unexported_generic_test.out",
+    deps = [":own_unexported_generic"],
+)
+
 # Retry combinator with backoff strategies
 gala_exec_test(
     name = "retry_backoff",
@@ -4956,6 +5240,16 @@ gala_exec_test(
     name = "untyped_const_immutable_slots",
     src = "untyped_const_immutable_slots.gala",
     expected = "untyped_const_immutable_slots.out",
+)
+
+gala_exec_test(
+    name = "untyped_shift_arg_order",
+    src = "untyped_shift_arg_order.gala",
+    expected = "untyped_shift_arg_order.out",
+    deps = [
+        "//collection_immutable",
+        "//go_interop",
+    ],
 )
 
 # Gap #10 regression: tuple literal passed to Append on Array[Tuple[A,B]]
@@ -6036,4 +6330,29 @@ gala_exec_test(
     src = "inout_lend_receiver_test.gala",
     expected = "inout_lend_receiver_test.out",
     deps = [":inout_lend_receiver"],
+)
+
+# #1452: a field type from the .go files of a dot-imported GALA package,
+# written bare, is that package's type, read so from another package.
+gala_library(
+    name = "gala_dot_go_field_lib",
+    srcs = ["gala_dot_go_field/lib/lib.gala"],
+    go_srcs = ["gala_dot_go_field/lib/names.go"],
+    importpath = "martianoff/gala/examples/gala_dot_go_field/lib",
+    visibility = ["//visibility:public"],
+)
+
+gala_library(
+    name = "gala_dot_go_field_holder",
+    srcs = ["gala_dot_go_field/holder/holder.gala"],
+    importpath = "martianoff/gala/examples/gala_dot_go_field/holder",
+    visibility = ["//visibility:public"],
+    deps = [":gala_dot_go_field_lib"],
+)
+
+gala_exec_test(
+    name = "gala_dot_go_field_test",
+    src = "gala_dot_go_field_test.gala",
+    expected = "gala_dot_go_field_test.out",
+    deps = [":gala_dot_go_field_holder"],
 )

@@ -34,7 +34,7 @@ import (
 
 // codecMagic identifies a binary cache blob. The trailing byte is the
 // format version; bump alongside CacheVersion when the layout changes.
-var codecMagic = [4]byte{'G', 'A', 'C', 0x0C}
+var codecMagic = [4]byte{'G', 'A', 'C', 0x0E}
 
 const (
 	typeTagNil        uint8 = 0 // nil interface
@@ -306,6 +306,7 @@ func (e *encoder) writeType(t transpiler.Type) {
 			e.writeType(p)
 		}
 		e.writeBoolSlice(v.Inout)
+		e.writeBool(v.Variadic)
 	case transpiler.NilType:
 		e.writeByte(typeTagNilType)
 	case transpiler.VoidType:
@@ -581,6 +582,7 @@ func (e *encoder) writeGoTypeData(t *transpiler.GoTypeData) {
 	e.writeBool(t.EmbedsComparable)
 	e.writeBool(t.SelfEqual)
 	e.writeType(t.CoreType)
+	e.writeBool(t.NoCoreType)
 }
 
 func (e *encoder) writeStringGoTypeDataMap(m map[string]*transpiler.GoTypeData) {
@@ -876,7 +878,8 @@ func (d *decoder) readType() transpiler.Type {
 				results[i] = d.readType()
 			}
 		}
-		return transpiler.FuncType{Params: params, Results: results, Inout: d.readBoolSlice()}
+		inout := d.readBoolSlice()
+		return transpiler.FuncType{Params: params, Results: results, Inout: inout, Variadic: d.readBool()}
 	case typeTagNilType:
 		return transpiler.NilType{}
 	case typeTagVoid:
@@ -1210,6 +1213,7 @@ func (d *decoder) readGoTypeData() *transpiler.GoTypeData {
 	t.EmbedsComparable = d.readBool()
 	t.SelfEqual = d.readBool()
 	t.CoreType = d.readType()
+	t.NoCoreType = d.readBool()
 	return t
 }
 

@@ -765,13 +765,16 @@ func (t *galaASTTransformer) lowerBlockTail(b blockSrc, dst []ast.Stmt, st stmtS
 		}
 	} else if !transpiler.IsUnusable(lastValueExpected.typ) &&
 		(t.needsExpectedType(value) || t.consumesSlotType(value, t.followAliasChain(lastValueExpected.typ)) ||
-			value.isNil() || lastValueExpected.goResults != nil) {
+			value.isNil() || lastValueExpected.goResults != nil) ||
+		(lastValueExpected.funcResult != nil && t.carriesLambda(t.classifyExpr(value))) {
 		// The block's value fills a typed slot: a lambda, if or match tail is
 		// lowered against it, and so is a tuple literal, construction or call
 		// that takes the slot's type (consumesSlotType), and a `nil`, which
 		// takes the slot's type as its own (lowerResultAgainst), and any value
-		// of a Go-results body, which is checked (lowerGoResultsValue). Any
-		// other plain tail stays an ordinary statement.
+		// of a Go-results body, which is checked (lowerGoResultsValue). So is
+		// a value carrying a lambda (carriesLambda) where the slot has no type
+		// but a function result (slot.funcResult): its lambdas return a value.
+		// Any other plain tail stays an ordinary statement.
 		var expr ast.Expr
 		if expr, err = t.lowerResultAgainst(value, lastValueExpected, true); err == nil {
 			stmt = &ast.ExprStmt{X: expr}
@@ -792,6 +795,11 @@ func (t *galaASTTransformer) lowerBlockTail(b blockSrc, dst []ast.Stmt, st stmtS
 		}
 	} else {
 		stmt, pre, err = t.lowerStatement(st)
+		// A trailing untyped constant is the block's value: it takes the
+		// slot's type, as a branch's value does (typeConstAs).
+		if es, ok := stmt.(*ast.ExprStmt); ok && err == nil && value.ok() && !lastValueExpected.open {
+			t.typeConstAs(es.X, lastValueExpected.typ)
+		}
 	}
 	if err != nil {
 		return nil, err
@@ -1103,7 +1111,12 @@ func (t *galaASTTransformer) sourceFunctionName(name, receiverTypeName string) s
 // result type promises — subject is "function F" or "this lambda" — at the
 // body's last statement (or its closing brace when it is empty).
 func (t *galaASTTransformer) missingReturnError(body blockSrc, subject, result string) error {
-	msg := fmt.Sprintf("%s returns %s, but its body can finish without a value; end it in the value to return, or add a `return`", subject, result)
+	return t.errorAtBlockEnd(body, fmt.Sprintf("%s returns %s, but its body can finish without a value; end it in the value to return, or add a `return`", subject, result))
+}
+
+// errorAtBlockEnd is the error msg at the end of body, where a missing value
+// belongs: its last statement, or its closing brace when it is empty.
+func (t *galaASTTransformer) errorAtBlockEnd(body blockSrc, msg string) error {
 	if last, ok := body.lastStatement(); ok {
 		return t.semanticErrorAtNode(last.at, msg)
 	}
@@ -1330,6 +1343,9 @@ func (t *galaASTTransformer) lowerForStatement(f forSrc) (ast.Stmt, error) {
 
 		rangeType := t.getExprTypeName(rangeExpr)
 		if err := t.rangeOverGalaTypeError(rangeClause.expr, rangeType); err != nil {
+			return nil, err
+		}
+		if err := t.rangeOverTypeParamError(rangeClause.expr, rangeType); err != nil {
 			return nil, err
 		}
 

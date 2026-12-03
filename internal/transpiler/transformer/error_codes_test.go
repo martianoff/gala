@@ -1248,6 +1248,18 @@ func main() {
 			expectContains: "error_codes_test.gala:5:16 the constant 1.5 cannot be an int, the type of the other operand of *: it is not a whole number",
 		},
 		{
+			// `true` is an untyped constant, but a number beside it is
+			// still reported, not left to go build.
+			name: "GALA-E0091 number constant beside true",
+			input: `package main
+
+func main() {
+    Println(1 + true)
+}`,
+			expectCode:     galaerr.CodeConstantMisfit,
+			expectContains: "the constant 1 cannot be a bool",
+		},
+		{
 			// The constant on the left, compared with a val field.
 			name: "GALA-E0091 constant on the left of a comparison",
 			input: `package main
@@ -1941,6 +1953,37 @@ func main() {
 			expectContains: "package-level value ArrayOf is also exported by collection_immutable",
 		},
 		{
+			// A Go package has no GALA metadata; its exports come from its
+			// type info, and the clash reached go build (#1462).
+			name: "GALA-E0066 function named like a dot-imported Go function",
+			input: `package main
+
+import . "sort"
+import "martianoff/gala/go_interop"
+
+func Strings(x int) int = x
+
+func main() {
+    Println(IntsAreSorted(go_interop.SliceOf(1, 2)), Strings(3))
+}`,
+			expectCode:     galaerr.CodeDeclarationCollidesWithDotImport,
+			expectContains: "function Strings is also exported by sort, which this package dot-imports",
+		},
+		{
+			name: "GALA-E0066 type named like a dot-imported Go type",
+			input: `package main
+
+import . "net/url"
+
+struct Values(N int)
+
+func main() {
+    Println(Values(N = 1).N, PathEscape("a b"))
+}`,
+			expectCode:     galaerr.CodeDeclarationCollidesWithDotImport,
+			expectContains: "type Values is also exported by url, which this package dot-imports",
+		},
+		{
 			// The test's analyzer has no source for golang.org/x/term, as a
 			// build has none for a Go module it could not load. Try used to
 			// be emitted as an uninstantiated `std.Try{}.Apply(...)`.
@@ -2114,6 +2157,20 @@ opaque type OrderID int64
 func main() {
     val id = UserID(1)
     Println(OrderID(id))
+}`,
+			expectCode:     galaerr.CodeOpaqueToOpaqueConversion,
+			expectContains: "cannot convert UserID to OrderID directly",
+		},
+		{
+			name: "GALA-E0063 parenthesized direct conversion between two opaque types",
+			input: `package main
+
+opaque type UserID int64
+opaque type OrderID int64
+
+func main() {
+    val id = UserID(1)
+    Println((OrderID)(id))
 }`,
 			expectCode:     galaerr.CodeOpaqueToOpaqueConversion,
 			expectContains: "cannot convert UserID to OrderID directly",
