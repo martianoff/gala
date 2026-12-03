@@ -1269,7 +1269,7 @@ func GoModImportPathForDir(dir string) string {
 	}
 	for root := abs; ; {
 		if content, err := os.ReadFile(filepath.Join(root, "go.mod")); err == nil {
-			if modPath := modfile.ModulePath(content); modPath != "" {
+			if modPath := modfile.ModulePath([]byte(galaerr.StripBOM(string(content)))); modPath != "" {
 				return moduleImportPath(modPath, root, abs)
 			}
 			return ""
