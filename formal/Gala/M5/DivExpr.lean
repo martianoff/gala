@@ -106,6 +106,32 @@ theorem leaf_sf (κ : String → Option Kind) (e : Spec.Expr) (k : Kind) (le : E
   · have := eval_fuelLt ds e d hcf (by omega) s hf
     omega
 
+/-- A local of a struct kind: galaspec spends a step, GoCore none. -/
+theorem sname_sf (κ : String → Option Kind) (x S : String) (fs : Fields) (hκ : κ x = some (.struct_ S fs))
+    (hx : x ≠ "_") (s : Spec.St) (g : St) (env : Env) (hi : Inv3 cx P sg κ s.toCore g env) (d N : Nat) :
+    (s.steps ≤ g.steps → Stut Q (esz (.name x)) s g ((Spec.eval ds d (.name x)).run.run s)
+      ((evalExpr cx (N + 1) env (.ident x)).run.run g)) ∧
+    (s.steps ≤ d → Q * (g.steps + 1) + esz (.name x) ≤ s.steps → ((Spec.eval ds d (.name x)).run.run s).1 = .error .fuel →
+      ((evalExpr cx (N + 1) env (.ident x)).run.run g).1 = .error .fuel) := by
+  have hcf : CFShape (.name x) := trivial
+  refine ⟨fun _ => ?_, fun hd hq hf => ?_⟩
+  · have h := sname_sim ds cx P sg κ x S fs hκ hx s g env hi d N
+    have hsp := eval_spend ds (.name x) d hcf s
+    rcases hr : (Spec.eval ds d (.name x)).run.run s with ⟨r, s'⟩
+    rw [hr] at h hsp
+    rcases r with er | v
+    · cases er with
+      | ret => exact h.elim
+      | _ => trivial
+    · obtain ⟨w, g', hg, -, -, -, hgf, -⟩ := h
+      rw [hg]
+      have := hgf.2.2.2.2.1
+      simp only [Stut] at hsp ⊢
+      have := Nat.mul_le_mul_left Q this
+      omega
+  · have := eval_fuelLt ds (.name x) d hcf (by omega) s hf
+    omega
+
 theorem paren_sf (d : Nat) (ih : ExprSF ds cx P K sg Q d) (hK : 1 ≤ K) (κ : String → Option Kind)
     (x : Spec.Expr) (k : Kind) (le : Expr) (hl : lowerC K sg κ (.paren x) = some (k, le))
     (hc : hasCall x = true) (s : Spec.St) (g : St) (env : Env) (hi : Inv3 cx P sg κ s.toCore g env)
@@ -677,7 +703,7 @@ theorem call_sf (d : Nat) (hF : FunRel K sg ds cx P) (hK : 7 ≤ K) (hQ : KszOK 
   | succ k1 =>
   obtain ⟨hlocf, henvf⟩ := hi.closed f hκ
   have henvf := henvf (hF.noTmp f (by rw [hsgf]; rfl))
-  have hglob := hi.globals f (by rw [hsgf]; rfl)
+  have hglob := hi.globals f (Or.inl (by rw [hsgf]; rfl))
   have hresolve : Spec.resolve ds s.locals s.globals f = .func F := by
     simp [Spec.resolve, Spec.lookupVar, hlocf, hglob, hFl]
   rw [eval_call_run ds d k1 f args F s hs hresolve]
@@ -1022,7 +1048,11 @@ theorem exprSF_succ (d : Nat) (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (hQ : K
   have hKN : K ≤ N := by rw [Nat.mul_succ] at hN; omega
   match e, hl with
   | .lit l, hl => exact leaf_sf ds cx P K sg Q κ _ k le (by simpa [lowerC] using hl) s g env hi _ N hKN
-  | .name x, hl => exact leaf_sf ds cx P K sg Q κ _ k le (by simpa [lowerC] using hl) s g env hi _ N hKN
+  | .name x, hl =>
+    rcases lowerC_name hl with ⟨S, fs, hκ, hx, rfl, rfl⟩ | hl'
+    · obtain ⟨n, rfl⟩ : ∃ n, N = n + 1 := ⟨N - 1, by omega⟩
+      exact sname_sf ds cx P sg Q κ x S fs hκ hx s g env hi _ n
+    · exact leaf_sf ds cx P K sg Q κ _ k le hl' s g env hi _ N hKN
   | .paren x, hl =>
     cases hc : hasCall x
     · exact leaf_sf ds cx P K sg Q κ _ k le (by simpa [lowerC, hc] using hl) s g env hi _ N hKN

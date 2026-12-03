@@ -370,9 +370,13 @@ theorem lowerC_simple {K : Nat} {sg : Sigs} {κ : String → Option Kind} :
     split at h
     · cases h
     · simp only [Option.pure_def, Option.some.injEq] at h; cases h; rfl
-  | .lit l, k, le, h | .name x, k, le, h => by
+  | .lit l, k, le, h => by
     simp only [lowerC] at h
     exact lowerLeaf_simple h
+  | .name x, k, le, h => by
+    rcases lowerC_name h with ⟨-, -, -, -, -, rfl⟩ | h
+    · rfl
+    · exact lowerLeaf_simple h
   | .call (.lit _) _, _, _, h | .call (.unary ..) _, _, _, h | .call (.binary ..) _, _, _, h
   | .call (.call ..) _, _, _, h | .call (.select ..) _, _, _, h | .call (.paren _) _, _, _, h
   | .call (.tuple _) _, _, _, h | .call (.ifExpr ..) _, _, _, h | .call (.mtch ..) _, _, _, h
@@ -900,12 +904,6 @@ theorem mkAsg_pairwise (env : Env) : ∀ (i : Nat) (xks : List (String × Kind))
 theorem vrel_ne_poison {v : Spec.Val} {w : Val} (h : VRel v w) : ∀ what, w ≠ .poison what := by
   intro what he; subst he; cases h
 
-theorem kv_ne_poison {k : Kind} {v : Spec.Val} {w : Val} (h : KV k v w) : ∀ what, w ≠ .poison what := by
-  intro what he; subst he
-  cases k with
-  | struct_ S fs => obtain ⟨vs, ws, -, h1, -⟩ := kv_struct h; cases h1
-  | _ => cases h.1
-
 theorem defaultVal_vrel2 {v : Spec.Val} {w : Val} (h : VRel v w) :
     VRel v (defaultVal (defaultVal w)) ∧ ¬ UInt (defaultVal (defaultVal w)) ∧
       (∀ t b, defaultVal (defaultVal w) ≠ .bool (.untyped t) b) ∧ (∀ t s, defaultVal (defaultVal w) ≠ .str (.untyped t) s) :=
@@ -919,7 +917,7 @@ theorem inv3_next {cx : Ctx} {P : String} {sg : Sigs} {xks : List (String × Kin
     (hcl : ∀ x, paramKinds xks x = none → isTmp x = false → env0.lookup x = none)
     {t : Spec.St} {g' : St} {vs : List Spec.Val} {ws : List Val} (hkr : KRel (xks.map (·.2)) vs ws)
     (hpc : ParamCells n xks env0 g') (hsz : ∀ x k c, paramKinds xks x = some k → env0.lookup x = some c → c < g'.cells.size)
-    (hglob : ∀ f, (sg f).isSome → Spec.lookup t.globals f = none) (hout : t.out = g'.out)
+    (hglob : ∀ f, ((sg f).isSome ∨ (sg.st f).isSome) → Spec.lookup t.globals f = none) (hout : t.out = g'.out)
     (hsync : g'.cells.size = g'.types.size) :
     Inv3 cx P sg (paramKinds xks) { t with locals := specFrame F.params vs }.toCore
       (storeAll g' (mkAsg env0 0 xks ws)) env0 := by
@@ -1146,7 +1144,7 @@ theorem treeL_of (d j : Nat) (hL : LoopFn ds K sg f F xks ρ st) (hE0 : EnvOK cx
     | zero => rw [eval_fuel _ _ _ _ hs]; trivial
     | succ k1 =>
     obtain ⟨hlocf, -⟩ := hi.closed f hL.kf
-    have hglob := hi.globals f (by rw [hL.sgf]; rfl)
+    have hglob := hi.globals f (Or.inl (by rw [hL.sgf]; rfl))
     have hres : Spec.resolve ds s.locals s.globals f = .func F := by
       simp [Spec.resolve, Spec.lookupVar, hlocf, hglob, hL.lookup]
     rw [eval_call_run ds d1 k1 f args F s hs hres, Spec.run_bind_eq]

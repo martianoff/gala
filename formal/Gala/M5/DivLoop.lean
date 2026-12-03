@@ -518,7 +518,7 @@ theorem treeLSF_of (d j : Nat) (hL : LoopFn ds K sg f F xks ρ st) (hE0 : EnvOK 
       exact ⟨fun _ => trivial, fun _ h _ => by have := esz_pos (.call (.name f) args); omega⟩
     | succ k1 =>
     obtain ⟨hlocf, -⟩ := hi.closed f hL.kf
-    have hglob := hi.globals f (by rw [hL.sgf]; rfl)
+    have hglob := hi.globals f (Or.inl (by rw [hL.sgf]; rfl))
     have hres : Spec.resolve ds s.locals s.globals f = .func F := by
       simp [Spec.resolve, Spec.lookupVar, hlocf, hglob, hL.lookup]
     rw [eval_call_run ds d1 k1 f args F s hs hres, Spec.run_bind_eq]

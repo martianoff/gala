@@ -714,7 +714,10 @@ def lowerC (K : Nat) (sg : Sigs) (κ : String → Option Kind) : Spec.Expr → O
       (armOf b (fun _ => lowerT K sg none κ b) (fun _ => lowerC K sg κ b))
     if (κ (kindName k)).isSome || !k.base then none else pure (k, iife k st)
   | .lit l => lowerLeaf K κ (.lit l)
-  | .name x => lowerLeaf K κ (.name x)
+  | .name x =>
+    match κ x with
+    | some (.struct_ S fs) => if x = "_" then none else some (.struct_ S fs, .ident x)
+    | _ => lowerLeaf K κ (.name x)
   | _ => none
 /-- A call's arguments, by position, each of its parameter's kind. -/
 def lowerArgs (K : Nat) (sg : Sigs) (κ : String → Option Kind) : List Kind → List Spec.Expr → Option (List Expr)
@@ -1007,7 +1010,7 @@ structure Inv3 (cx : Ctx) (P : String) (sg : Sigs) (κ : String → Option Kind)
   pkg : env.pkg = P
   tenv : env.tenv = []
   closed : ∀ x, κ x = none → Spec.lookup c.locals x = none ∧ (isTmp x = false → env.lookup x = none)
-  globals : ∀ f, (sg f).isSome → Spec.lookup c.globals f = none
+  globals : ∀ f, ((sg f).isSome ∨ (sg.st f).isSome) → Spec.lookup c.globals f = none
   /-- As many types as cells: true of every state GoCore reaches (`allocAs` pushes both, a
       store pushes neither, a run starts with neither). -/
   sync : g.cells.size = g.types.size
@@ -1437,6 +1440,47 @@ theorem leaf_sim (ds : Spec.Decls) (cx : Ctx) (P : String) (sg : Sigs) (K : Nat)
         · exact pureEval_noRet ds e s.toCore v h.symm
       | _ => trivial
   · cases hl
+
+/-- A name, lowered: a local of a struct kind, or step 2a's leaf. -/
+theorem lowerC_name {K : Nat} {sg : Sigs} {κ : String → Option Kind} {x : String} {k : Kind} {le : Expr}
+    (h : lowerC K sg κ (.name x) = some (k, le)) :
+    (∃ S fs, κ x = some (.struct_ S fs) ∧ x ≠ "_" ∧ k = .struct_ S fs ∧ le = .ident x) ∨
+      lowerLeaf K κ (.name x) = some (k, le) := by
+  simp only [lowerC] at h
+  split at h
+  · rename_i S fs hκ
+    split at h
+    · cases h
+    · rename_i hx; cases h; exact Or.inl ⟨S, fs, hκ, hx, rfl, rfl⟩
+  · exact Or.inr h
+
+theorem kv_ne_poison {k : Kind} {v : Spec.Val} {w : Val} (h : KV k v w) : ∀ what, w ≠ .poison what := by
+  intro what he; subst he
+  cases k with
+  | struct_ S fs => obtain ⟨vs, ws, -, h1, -⟩ := kv_struct h; cases h1
+  | _ => cases h.1
+
+/-- **A local of a struct kind**: galaspec's value and Go's, related; galaspec spends a
+    step, GoCore none. -/
+theorem sname_sim (ds : Spec.Decls) (cx : Ctx) (P : String) (sg : Sigs) (κ : String → Option Kind)
+    (x S : String) (fs : Fields) (hκ : κ x = some (.struct_ S fs)) (hx : x ≠ "_") (s : Spec.St) (g : St)
+    (env : Env) (hi : Inv3 cx P sg κ s.toCore g env) (d N : Nat) :
+    ERes3 (.struct_ S fs) false s g ((Spec.eval ds d (.name x)).run.run s)
+      ((evalExpr cx (N + 1) env (.ident x)).run.run g) := by
+  obtain ⟨b, cell, v, w, hb, hv, hc, hw, hkv, hu, -⟩ := hi.inv.loc x _ hκ
+  rcases d with _ | d
+  · rw [Spec.eval.eq_def]; trivial
+  rcases hs : s.steps with _ | k
+  · rw [eval_fuel ds d _ s hs]; trivial
+  rw [Spec.eval.eq_def ds (d + 1) _]
+  simp only [Spec.run_bind_eq, tick_succ s k hs]
+  have hres : Spec.resolve ds s.locals s.globals x = .var b := by
+    simp [Spec.resolve, Spec.lookupVar, hb]
+  simp only [Spec.run_liftM, Spec.run_getCore]
+  rw [show ({ s with steps := k } : Spec.St).toCore = s.toCore from rfl]
+  simp only [hres, Spec.run_liftM, deref_bval b s.toCore v hv,
+    evalExpr_local cx N env x cell w g hc hw (kv_ne_poison hkv) hx]
+  exact ⟨w, g, rfl, hkv, fun _ => hu, sframe_refl _, gframe_refl g, by simp only [SpentN]; omega⟩
 
 end Leaf
 
@@ -2531,7 +2575,7 @@ theorem call_sim3 (d : Nat) (hF : FunRel K sg ds cx P) (hK : 7 ≤ K) (ihE : Exp
   | succ k1 =>
   obtain ⟨hlocf, henvf⟩ := hi.closed f hκ
   have henvf := henvf (hF.noTmp f (by rw [hsgf]; rfl))
-  have hglob := hi.globals f (by rw [hsgf]; rfl)
+  have hglob := hi.globals f (Or.inl (by rw [hsgf]; rfl))
   have hresolve : Spec.resolve ds s.locals s.globals f = .func F := by
     simp [Spec.resolve, Spec.lookupVar, hlocf, hglob, hFl]
   rw [eval_call_run ds d k1 f args F s hs hresolve]
@@ -3644,7 +3688,11 @@ theorem exprSim_succ (d : Nat) (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (ihE :
   have hKN : K ≤ N := by rw [Nat.mul_succ] at hN; omega
   match e, hl with
   | .lit l, hl => exact leaf_sim ds cx P sg K κ _ k le (by simpa [lowerC] using hl) s g env hi _ N hKN
-  | .name x, hl => exact leaf_sim ds cx P sg K κ _ k le (by simpa [lowerC] using hl) s g env hi _ N hKN
+  | .name x, hl =>
+    rcases lowerC_name hl with ⟨S, fs, hκ, hx, rfl, rfl⟩ | hl'
+    · obtain ⟨n, rfl⟩ : ∃ n, N = n + 1 := ⟨N - 1, by omega⟩
+      exact sname_sim ds cx P sg κ x S fs hκ hx s g env hi _ n
+    · exact leaf_sim ds cx P sg K κ _ k le hl' s g env hi _ N hKN
   | .paren x, hl =>
     cases hc : hasCall x
     · exact leaf_sim ds cx P sg K κ _ k le (by simpa [lowerC, hc] using hl) s g env hi _ N hKN
@@ -3740,7 +3788,11 @@ mutual
 theorem lowerC_mono (hKK : K ≤ K') (κ : String → Option Kind) : ∀ (e : Spec.Expr) (r : Kind × GoCore.Full.Expr),
     lowerC K sg κ e = some r → lowerC K' sg κ e = some r
   | .lit l, r, h => lowerLeaf_mono hKK h
-  | .name x, r, h => lowerLeaf_mono hKK h
+  | .name x, r, h => by
+    simp only [lowerC] at h ⊢
+    split at h
+    · exact h
+    · exact lowerLeaf_mono hKK h
   | .paren x, r, h => by
     simp only [lowerC] at h ⊢
     split at h

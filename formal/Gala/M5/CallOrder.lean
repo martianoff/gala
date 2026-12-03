@@ -104,7 +104,11 @@ theorem lowerLeaf_CC {K : Nat} {κ : String → Option Kind} {e : Spec.Expr} {k 
 mutual
 theorem lowerC_CC (K : Nat) (sg : Sigs) (κ : String → Option Kind) : ∀ (e : Spec.Expr) (k : Kind) (le : Expr),
     lowerC K sg κ e = some (k, le) → CC le
-  | .lit _, _, _, h | .name _, _, _, h => lowerLeaf_CC h
+  | .lit _, _, _, h => lowerLeaf_CC h
+  | .name _, _, _, h => by
+    rcases lowerC_name h with ⟨-, -, -, -, -, rfl⟩ | h
+    · trivial
+    · exact lowerLeaf_CC h
   | .paren x, k, le, h => by
     simp only [lowerC] at h
     split at h
