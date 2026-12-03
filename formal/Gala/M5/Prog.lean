@@ -182,6 +182,23 @@ end
 /-- No struct: the table of a program lowered without its structs. -/
 def noSt : String → Option Fields := fun _ => none
 
+/-- The signature step 3 read: `int`, `bool` and `string` only. -/
+def sigOfBase (F : Spec.Func) : Option (List (String × Kind) × Kind) := do
+  let xks ← F.params.mapM fun p => do pure (p.name, ← tyKindS (← p.type))
+  let ρ ← tyKindS (← F.result)
+  pure (xks, ρ)
+
+/-- **With no struct in the table, `sigOf` is step 3's signature**: the `sigOf sg.st F`
+    wording of the pinned statements says what it said before for a program of no structs. -/
+theorem sigOf_noSt (F : Spec.Func) : sigOf noSt F = sigOfBase F := by
+  have h : tyKindT noSt = tyKindS := by
+    funext t
+    unfold tyKindT
+    split
+    · rename_i k hk; exact hk.symm
+    · rename_i hk; split <;> simp_all [noSt]
+  simp only [sigOf, sigOfBase, h]
+
 /-- The signatures of a program's functions of the lowered kinds. -/
 def progSigs (ds : Spec.Decls) : Sigs := Sigs.ofFn fun f =>
   (ds.funcs.lookup f).bind fun F => (sigOf noSt F).map fun (xks, ρ) => (xks.map (·.2), ρ)
