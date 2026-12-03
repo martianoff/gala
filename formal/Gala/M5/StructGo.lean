@@ -1134,6 +1134,63 @@ theorem operand_selOK (c : Ctx) (n : Nat) (env : Env) (le : Expr) (hs : selOK le
   | composite t es => exact hval (Or.inr ⟨t, es, rfl⟩)
   | _ => simp [selOK] at hs
 
+/-- **`le.F`, `F` a `var` field of `main.S`**, `le` a local, call or composite literal: the
+    field of `le`'s value, or `le`'s stop. -/
+theorem selVar_go {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat} {S : String} {fs : Fields}
+    (h : StructOK cx pm fi S fs) (n : Nat) (env : Env) (le : Expr) (F : String) (i : Nat)
+    (hsel : selOK le = true) (g : St)
+    (hid : ∀ x, le = .ident x → ∃ cell w, env.lookup x = some cell ∧ g.cells[cell]? = some w ∧
+      (∀ what, w ≠ .poison what) ∧ x ≠ "_")
+    (hi : fs.tys.findIdx? (·.1 == F) = some i) :
+    (∀ ws w g', (evalExpr cx (n + 8) env le).run.run g = (.ok (.struct_ (.named "main" S []) ws), g') →
+      ws[i]? = some w → (evalExpr cx (n + 11) env (.selector le F)).run.run g = (.ok w, g')) ∧
+    (∀ er g', (evalExpr cx (n + 8) env le).run.run g = (.error er, g') →
+      (evalExpr cx (n + 11) env (.selector le F)).run.run g = (.error er, g')) := by
+  obtain ⟨l, hop⟩ := operand_selOK cx (n + 7) env le hsel g hid
+  have he : ∀ q, le = .ident q → (env.lookup q).isSome = true := fun q hq => by
+    obtain ⟨cell, -, hl, -⟩ := hid q hq; simp [hl]
+  refine ⟨fun ws w g' hr hw => ?_, fun er g' hr => ?_⟩
+  · rw [hr] at hop
+    exact evalExpr_sel hs h n env le F i ws w l g g' he hop hi hw
+  · rw [hr] at hop
+    exact evalExpr_sel_err cx n env le F er g g' he hop
+
+/-- **`le.F.Get()`, `F` a `val` field of `main.S`**, `le` a local, call or composite literal:
+    the value the field holds, one step and two new cells, or `le`'s stop. -/
+theorem selVal_go {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat} {S : String} {fs : Fields}
+    (h : StructOK cx pm fi S fs) (n : Nat) (env : Env) (le : Expr) (F : String) (i : Nat)
+    (hsel : selOK le = true) (g : St)
+    (hid : ∀ x, le = .ident x → ∃ cell w, env.lookup x = some cell ∧ g.cells[cell]? = some w ∧
+      (∀ what, w ≠ .poison what) ∧ x ≠ "_")
+    (hi : fs.tys.findIdx? (·.1 == F) = some i) :
+    (∀ ws t w g' k, (evalExpr cx (n + 11) env le).run.run g = (.ok (.struct_ (.named "main" S []) ws), g') →
+      ws[i]? = some (.struct_ (immTy t) [w]) → g'.steps = k + 1 → w.ty = t → w.materializeTyped = w →
+      w.results = [w] →
+      (evalExpr cx (n + 17) env (.call (.selector (.selector le F) "Get") [] false)).run.run g =
+        (.ok w,
+          { g' with
+            steps := k
+            cells := (g'.cells.push (Val.struct_ (immTy t) [w])).push (Val.struct_ (immTy t) [w])
+            types := (g'.types.push (immTy t)).push (immTy t) })) ∧
+    (∀ er g', (evalExpr cx (n + 11) env le).run.run g = (.error er, g') →
+      (evalExpr cx (n + 17) env (.call (.selector (.selector le F) "Get") [] false)).run.run g =
+        (.error er, g')) := by
+  obtain ⟨l, hop⟩ := operand_selOK cx (n + 10) env le hsel g hid
+  have he : ∀ q, le = .ident q → (env.lookup q).isSome = true := fun q hq => by
+    obtain ⟨cell, -, hl, -⟩ := hid q hq; simp [hl]
+  have hc : evalExpr cx (n + 17) env (.call (.selector (.selector le F) "Get") [] false) =
+      (do Val.single (← evalCall cx (n + 16) env (.selector (.selector le F) "Get") [] false)) := by
+    rw [evalExpr]
+  rw [hc]
+  refine ⟨fun ws t w g' k hr hw hk hwt hmt hres => ?_, fun er g' hr => ?_⟩
+  · rw [hr] at hop
+    have hos := operand_sel hs h (n + 3) env le F i ws _ l g g' he hop hi hw
+    rw [grun_bind, evalCall_get hs n env (.selector le F) (fun _ h => by cases h) t w _ g g' k hk hos hwt hmt hres]
+    rfl
+  · rw [hr] at hop
+    have hos := operand_sel_err cx (n + 3) env le F er g g' he hop
+    rw [grun_bind, evalCall_get_err cx n env (.selector le F) (fun _ h => by cases h) er g g' hos]
+
 /-! ### Kinds of values in a package's functions -/
 
 /-- **A kind a function of package `P` may hold a value of**: a base kind, or (in `main`) a
