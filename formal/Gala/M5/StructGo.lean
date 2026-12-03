@@ -1030,6 +1030,63 @@ theorem evalExpr_sel {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat} {S 
     rw [grun_bind, hop]; exact hsel
   all_goals (rw [grun_bind, hop]; exact hsel)
 
+/-- `e.F` as an operand, `e` (no package name) stopping: the same stop. -/
+theorem operand_sel_err (cx : Ctx) (n : Nat) (env : Env) (e : Expr) (F : String) (er : Stop) (g g' : St)
+    (he : ∀ q, e = .ident q → (env.lookup q).isSome = true)
+    (hop : (operand cx (n + 9) env e).run.run g = (.error er, g')) :
+    (operand cx (n + 10) env (.selector e F)).run.run g = (.error er, g') := by
+  rw [show n + 10 = (n + 9) + 1 from rfl, operand.eq_def]
+  simp only
+  cases e
+  case ident q =>
+    have hq : (env.lookup q).isNone = false := by
+      have := he q rfl; cases hh : env.lookup q <;> simp_all
+    simp only [hq, Bool.false_eq_true, ite_false]
+    rw [grun_bind, hop]
+  all_goals (rw [grun_bind, hop])
+
+/-- `e.F` as an expression, `e` (no package name) stopping: the same stop. -/
+theorem evalExpr_sel_err (cx : Ctx) (n : Nat) (env : Env) (e : Expr) (F : String) (er : Stop) (g g' : St)
+    (he : ∀ q, e = .ident q → (env.lookup q).isSome = true)
+    (hop : (operand cx (n + 9) env e).run.run g = (.error er, g')) :
+    (evalExpr cx (n + 11) env (.selector e F)).run.run g = (.error er, g') := by
+  rw [evalExpr.eq_def]
+  simp only
+  unfold selector
+  cases e
+  case ident q =>
+    have hq : (env.lookup q).isNone = false := by
+      have := he q rfl; cases hh : env.lookup q <;> simp_all
+    simp only [hq, Bool.false_eq_true, ite_false]
+    rw [grun_bind, hop]
+  all_goals (rw [grun_bind, hop])
+
+/-- `x.Get()`, `x` (no name) stopping as an operand: the same stop. -/
+theorem evalCall_get_err (cx : Ctx) (n : Nat) (env : Env) (x : Expr) (hx : ∀ q, x ≠ .ident q) (er : Stop)
+    (g g' : St) (hop : (operand cx (n + 13) env x).run.run g = (.error er, g')) :
+    (evalCall cx (n + 16) env (.selector x "Get") [] false).run.run g = (.error er, g') := by
+  have hty : (typeOf? cx (n + 15) env (.selector x "Get")).run.run g = (.ok none, g) := by
+    unfold typeOf?
+    cases x <;> first | (exact absurd rfl (hx _)) | rfl
+  have hdf : (declaredFunc? cx (n + 15) env (.selector x "Get")).run.run g = (.ok none, g) := by
+    unfold declaredFunc?
+    cases x <;> first | (exact absurd rfl (hx _)) | rfl
+  have hred : (evalCall cx (n + 16) env (.selector x "Get") [] false).run.run g =
+      (do let fv ← evalExpr cx (n + 15) env (.selector x "Get")
+          let vs ← evalArgs cx (n + 15) env []
+          callValue cx (n + 15) fv vs false).run.run g := by
+    rw [evalCall.eq_2]
+    simp only [grun_bind, hty]
+    cases x <;> (try exact absurd rfl (hx _)) <;> (simp only []; rw [grun_bind, hdf]; simp only [grun_bind])
+  have hsel : ∀ g0, (selector cx (n + 14) env x "Get").run.run g0 =
+      (do let (v, l) ← operand cx (n + 13) env x
+          selectOn cx (n + 13) v l "Get").run.run g0 := fun g0 => by
+    unfold selector
+    cases x <;> (try exact absurd rfl (hx _)) <;> rfl
+  rw [hred, grun_bind, evalExpr.eq_def]
+  simp only
+  rw [hsel, grun_bind, hop]
+
 /-- An operand that is a call or a composite literal: its value, not addressable. -/
 theorem operand_value (c : Ctx) (n : Nat) (env : Env) (e : Expr)
     (he : (∃ f as d, e = .call f as d) ∨ (∃ t es, e = .composite t es)) (g : St) :
@@ -1045,6 +1102,37 @@ theorem operand_local (c : Ctx) (n : Nat) (env : Env) (x : String) (cell : Nat) 
   rw [operand.eq_def]
   simp only [hl, grun_bind, loadCell, gget_run, hc]
   cases w <;> first | (exact absurd rfl (hp _)) | rfl
+
+/-- The targets a field read is lowered on: a local, a call, a composite literal. -/
+def selOK : Expr → Bool
+  | .ident _ | .call .. | .composite .. => true
+  | _ => false
+
+/-- **A field read's target as an operand**: its value as an expression, at some location
+    (a local's cell; none for a call or a composite literal), or the same stop. -/
+theorem operand_selOK (c : Ctx) (n : Nat) (env : Env) (le : Expr) (hs : selOK le = true) (g : St)
+    (hid : ∀ x, le = .ident x → ∃ cell w, env.lookup x = some cell ∧ g.cells[cell]? = some w ∧
+      (∀ what, w ≠ .poison what) ∧ x ≠ "_") :
+    ∃ l, (operand c (n + 2) env le).run.run g =
+      (Except.map (fun v => (v, l)) ((evalExpr c (n + 1) env le).run.run g).1,
+        ((evalExpr c (n + 1) env le).run.run g).2) := by
+  have hval : ∀ (he : (∃ f as d, le = .call f as d) ∨ (∃ t es, le = .composite t es)),
+      ∃ l, (operand c (n + 2) env le).run.run g =
+        (Except.map (fun v => (v, l)) ((evalExpr c (n + 1) env le).run.run g).1,
+          ((evalExpr c (n + 1) env le).run.run g).2) := fun he => by
+    refine ⟨none, ?_⟩
+    rw [operand_value c (n + 1) env le he g, grun_bind]
+    rcases (evalExpr c (n + 1) env le).run.run g with ⟨r, g'⟩
+    cases r <;> rfl
+  cases le with
+  | ident x =>
+    obtain ⟨cell, w, hl, hc, hp, hx⟩ := hid x rfl
+    refine ⟨some ⟨cell, []⟩, ?_⟩
+    rw [operand_local c (n + 1) env x cell w g hl hc hp, evalExpr_local c n env x cell w g hl hc hp hx]
+    rfl
+  | call f as d => exact hval (Or.inl ⟨f, as, d, rfl⟩)
+  | composite t es => exact hval (Or.inr ⟨t, es, rfl⟩)
+  | _ => simp [selOK] at hs
 
 /-! ### Kinds of values in a package's functions -/
 
