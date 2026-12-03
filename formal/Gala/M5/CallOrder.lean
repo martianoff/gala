@@ -52,6 +52,92 @@ def CCs : List Expr → Prop
   | a :: as => CC a ∧ CCs as
 end
 
+/-- The target of a lowered field read: a local, a call or a struct literal. -/
+def selT : Expr → Bool
+  | .ident _ | .call (.ident _) _ _ | .composite .. => true
+  | _ => false
+
+mutual
+/-- `CC`'s shapes and step 4a's: a field read `x.F` (`x` a `selT` target), a call of a
+    package's function `q.f(args)` (`std.NewImmutable(a)`), a call of a method of a field
+    read `x.F.m(args)` (`x.F.Get()`), a struct literal `S{F: e, ...}` and its keyed
+    elements. -/
+def CS : Expr → Prop
+  | .ident _ | .intLit _ | .strLit _ => True
+  | .paren x => CS x
+  | .unary op x => op ∈ ["-", "+", "^", "!"] ∧ CS x
+  | .binary _ x y => CS x ∧ CS y
+  | .call (.ident _) args false => CSs args
+  | .call (.funcLit _ _) [] false => True
+  | .call (.selector (.ident _) _) args false => CSs args
+  | .call (.selector (.selector x _) _) args false => (CS x ∧ selT x = true) ∧ CSs args
+  | .selector x _ => CS x ∧ selT x = true
+  | .composite (some (.ident _)) elts => CSs elts
+  | .keyValue (.ident _) v => CS v
+  | _ => False
+def CSs : List Expr → Prop
+  | [] => True
+  | a :: as => CS a ∧ CSs as
+end
+
+/-! ## Slots, which no trigger reads
+
+A slot (`Ev.slot`) acts only through `blocked`, which reads it only where `triggers`
+fires, and `triggers` never reads one: dropping them (`noSlots`) changes no trigger
+(`triggers_noSlots`). -/
+
+/-- A level's events with every slot dropped, in it and in its O-nodes. -/
+def noSlots : List Ev → List Ev
+  | [] => []
+  | .slot _ :: es => noSlots es
+  | .read c p :: es => .read c p :: noSlots es
+  | .node e p inn :: es => .node e p (noSlots inn) :: noSlots es
+
+theorem noSlots_append : ∀ (a b : List Ev), noSlots (a ++ b) = noSlots a ++ noSlots b
+  | [], _ => by simp [noSlots]
+  | .slot _ :: a, b => by simp only [List.cons_append, noSlots]; exact noSlots_append a b
+  | .read .. :: a, b => by simp only [List.cons_append, noSlots, noSlots_append a b]
+  | .node .. :: a, b => by simp only [List.cons_append, noSlots, noSlots_append a b]
+
+theorem innerEffect_noSlots : ∀ (l : List Ev), innerEffect (noSlots l) = innerEffect l
+  | [] => by simp [noSlots]
+  | .slot _ :: l => by simp only [noSlots, innerEffect_noSlots l]; simp [innerEffect]
+  | .read .. :: l => by have := innerEffect_noSlots l; simp_all [noSlots, innerEffect]
+  | .node .. :: l => by have := innerEffect_noSlots l; simp_all [noSlots, innerEffect]
+
+theorem innerPanics_noSlots : ∀ (l : List Ev), innerPanics (noSlots l) = innerPanics l
+  | [] => by simp [noSlots]
+  | .slot _ :: l => by simp only [noSlots, innerPanics_noSlots l]; simp [innerPanics]
+  | .read .. :: l => by have := innerPanics_noSlots l; simp_all [noSlots, innerPanics]
+  | .node .. :: l => by have := innerPanics_noSlots l; simp_all [noSlots, innerPanics]
+
+theorem noSlots_mkNode (e : Bool) (p : List PK) (inn rest : List Ev) :
+    noSlots (mkNode e p inn :: rest) = mkNode e p (noSlots inn) :: noSlots rest := by
+  simp only [mkNode, noSlots, innerEffect_noSlots, innerPanics_noSlots]
+
+theorem noSlots_slotEv (s : Scope) (e : Expr) (evs : List Ev) : noSlots (slotEv s e evs) = [] := by
+  unfold slotEv; split
+  · simp [noSlots]
+  · split <;> simp [noSlots]
+
+/-- A test on the O-nodes of a level, by their flags only, reads no slot. -/
+theorem any_noSlots (P : Ev → Bool) (hs : ∀ w, P (.slot w) = false) (hr : ∀ c p, P (.read c p) = false)
+    (hn : ∀ e p i i', P (.node e p i) = P (.node e p i')) :
+    ∀ (l : List Ev), (noSlots l).any P = l.any P
+  | [] => by simp [noSlots]
+  | .slot w :: l => by simp only [noSlots, List.any_cons, hs, Bool.false_or]; exact any_noSlots P hs hr hn l
+  | .read c p :: l => by simp only [noSlots, List.any_cons, hr, Bool.false_or]; exact any_noSlots P hs hr hn l
+  | .node e p i :: l => by simp only [noSlots, List.any_cons, hn e p (noSlots i) i, any_noSlots P hs hr hn l]
+
+/-- **Dropping slots changes no trigger.** -/
+theorem triggers_noSlots : ∀ (l : List Ev), triggers (noSlots l) = triggers l
+  | [] => by simp [noSlots]
+  | .slot _ :: l => by simp only [noSlots, triggers_noSlots l]; simp [triggers]
+  | .read c p :: l => by
+    simp only [noSlots, triggers, triggers_noSlots l, Bool.or_false]
+    rw [any_noSlots _ (fun _ => rfl) (fun _ _ => rfl) (fun _ _ _ _ => rfl)]
+  | .node e p i :: l => by simp only [noSlots, triggers, triggers_noSlots l, triggers_noSlots i]
+
 /-! ## With hoisting off, the rewrite leaves them as they are -/
 
 theorem idb {α β : Type} (a : α) (f : α → Id β) : (a >>= f : Id β) = f a := rfl
@@ -71,6 +157,10 @@ def LitsQuiet (s : Scope) : Expr → Prop
   | .binary _ x y => LitsQuiet s x ∧ LitsQuiet s y
   | .call (.ident _) args _ => LitsQuietArgs s args
   | .call (.funcLit sig b) [] _ => ∀ h, (hSs (litScope s sig) b).run h = (b, h)
+  | .call (.selector y _) args _ => LitsQuiet s y ∧ LitsQuietArgs s args
+  | .selector x _ => LitsQuiet s x
+  | .composite _ elts => LitsQuietArgs s elts
+  | .keyValue _ v => LitsQuiet s v
   | _ => True
 def LitsQuietArgs (s : Scope) : List Expr → Prop
   | [] => True
@@ -78,29 +168,29 @@ def LitsQuietArgs (s : Scope) : List Expr → Prop
 end
 
 mutual
-theorem hE_cc (s : Scope) (top : Bool) : ∀ (e : Expr), CC e → LitsQuiet s e → ∀ h, (hE s false top e).run h = (e, h)
+theorem hE_cs (s : Scope) (top : Bool) : ∀ (e : Expr), CS e → LitsQuiet s e → ∀ h, (hE s false top e).run h = (e, h)
   | .ident _, _, _, h | .intLit _, _, _, h | .strLit _, _, _, h => by simp [hE]; rfl
   | .paren x, hc, hq, h => by
     simp only [hE]
     show (do let x' ← hE s false top x; pure (Expr.paren x')).run h = _
-    simp only [StateT.run_bind, hE_cc s top x hc hq h]; rfl
+    simp only [StateT.run_bind, hE_cs s top x hc hq h]; rfl
   | .unary op x, ⟨_, hc⟩, hq, h => by
     rw [hE]
-    simp only [StateT.run_bind, hE_cc s false x hc hq h, Bool.false_and]
+    simp only [StateT.run_bind, hE_cs s false x hc hq h, Bool.false_and]
     rfl
   | .binary op x y, ⟨hx, hy⟩, ⟨qx, qy⟩, h => by
     rw [hE]
-    simp [hE_cc s false x hx qx h]
+    simp [hE_cs s false x hx qx h]
     show (fun p => (Expr.binary op x p.fst, p.snd)) <$> (hE s false false y).run h = _
-    rw [hE_cc s false y hy qy h]; rfl
+    rw [hE_cs s false y hy qy h]; rfl
   | .call (.ident f) args false, hc, hq, h => by
     rw [hE]
     split
-    · simp only [StateT.run_bind, hEs_cc s args hc hq h, idb, Bool.false_and, Bool.false_eq_true, ite_false]
+    · simp only [StateT.run_bind, hEs_cs s args hc hq h, idb, Bool.false_and, Bool.false_eq_true, ite_false]
       rfl
     · simp only [StateT.run_bind, Bool.false_and, Bool.false_eq_true, ite_false]
       have hid : (hE s false false (.ident f)).run h = (.ident f, h) := by simp [hE]; rfl
-      simp only [idb, StateT.run_pure, id_pure, hid, hArgs_cc s _ args hc hq h]
+      simp only [idb, StateT.run_pure, id_pure, hid, hArgs_cs s _ args hc hq h]
   | .call (.funcLit sig b) [] false, _, hq, h => by
     rw [hE, callKind_funcLit]
     simp only [StateT.run_bind, Bool.false_and, Bool.false_eq_true, ite_false]
@@ -110,16 +200,48 @@ theorem hE_cc (s : Scope) (top : Bool) : ∀ (e : Expr), CC e → LitsQuiet s e 
       rfl
     simp only [idb, StateT.run_pure, id_pure, hid]
     rfl
-theorem hEs_cc (s : Scope) : ∀ (es : List Expr), CCs es → LitsQuietArgs s es → ∀ h, (hEs s false es).run h = (es, h)
+  | .call (.selector (.ident q) m) args false, hc, hq, h => by
+    rw [hE]
+    split
+    · simp only [StateT.run_bind, hEs_cs s args hc hq.2 h, idb, Bool.false_and, Bool.false_eq_true, ite_false]
+      rfl
+    · simp only [StateT.run_bind, Bool.false_and, Bool.false_eq_true, ite_false]
+      have hid : (hE s false false (.selector (.ident q) m)).run h = (.selector (.ident q) m, h) := by
+        simp [hE]; rfl
+      simp only [idb, StateT.run_pure, id_pure, hid, hArgs_cs s _ args hc hq.2 h]
+  | .call (.selector (.selector x F) m) args false, ⟨hc, hca⟩, hq, h => by
+    rw [hE]
+    split
+    · simp only [StateT.run_bind, hEs_cs s args hca hq.2 h, idb, Bool.false_and, Bool.false_eq_true, ite_false]
+      rfl
+    · simp only [StateT.run_bind, Bool.false_and, Bool.false_eq_true, ite_false]
+      have hid : (hE s false false (.selector (.selector x F) m)).run h = (.selector (.selector x F) m, h) := by
+        simp only [hE]
+        show (do let x' ← hE s false false (.selector x F); pure (Expr.selector x' m)).run h = _
+        simp only [StateT.run_bind, hE_cs s false (.selector x F) hc hq.1 h]; rfl
+      simp only [idb, StateT.run_pure, id_pure, hid, hArgs_cs s _ args hca hq.2 h]
+  | .selector x f, ⟨hc, _⟩, hq, h => by
+    simp only [hE]
+    show (do let x' ← hE s false false x; pure (Expr.selector x' f)).run h = _
+    simp only [StateT.run_bind, hE_cs s false x hc hq h]; rfl
+  | .composite (some (.ident S)) elts, hc, hq, h => by
+    simp only [hE]
+    show (do let es ← hEs s false elts; pure (Expr.composite (some (.ident S)) es)).run h = _
+    simp only [StateT.run_bind, hEs_cs s elts hc hq h]; rfl
+  | .keyValue (.ident k) v, hc, hq, h => by
+    simp only [hE]
+    show (do let v' ← hE s false false v; pure (Expr.keyValue (.ident k) v')).run h = _
+    simp only [StateT.run_bind, hE_cs s false v hc hq h]; rfl
+theorem hEs_cs (s : Scope) : ∀ (es : List Expr), CSs es → LitsQuietArgs s es → ∀ h, (hEs s false es).run h = (es, h)
   | [], _, _, h => rfl
   | e :: es, ⟨he, hes⟩, ⟨qe, qes⟩, h => by
-    simp only [hEs, StateT.run_bind, hE_cc s false e he qe h, idb, hEs_cc s es hes qes h]; rfl
-theorem hArgs_cc (s : Scope) (iface : Bool) : ∀ (es : List Expr), CCs es → LitsQuietArgs s es → ∀ h,
+    simp only [hEs, StateT.run_bind, hE_cs s false e he qe h, idb, hEs_cs s es hes qes h]; rfl
+theorem hArgs_cs (s : Scope) (iface : Bool) : ∀ (es : List Expr), CSs es → LitsQuietArgs s es → ∀ h,
     (hArgs s false iface es).run h = (es, h)
   | [], _, _, h => rfl
   | e :: es, ⟨he, hes⟩, ⟨qe, qes⟩, h => by
-    simp only [hArgs, StateT.run_bind, hE_cc s false e he qe h, Bool.false_and, Bool.false_eq_true, ite_false,
-      idb, StateT.run_pure, id_pure, hArgs_cc s iface es hes qes h]
+    simp only [hArgs, StateT.run_bind, hE_cs s false e he qe h, Bool.false_and, Bool.false_eq_true, ite_false,
+      idb, StateT.run_pure, id_pure, hArgs_cs s iface es hes qes h]
 end
 
 /-! ## Statements no trigger fires on -/
@@ -127,13 +249,13 @@ end
 theorem blocked_off {evs : List Ev} (h : triggers evs = false) : blocked evs = none := by
   simp [blocked, h]
 
-theorem hOperands_ccs (s : Scope) (top : Bool) : ∀ (es : List Expr), CCs es → LitsQuietArgs s es → ∀ h,
+theorem hOperands_ccs (s : Scope) (top : Bool) : ∀ (es : List Expr), CSs es → LitsQuietArgs s es → ∀ h,
     (hOperands s false top es).run h = (es, h)
   | [], _, _, h => rfl
   | e :: es, ⟨he, hes⟩, ⟨qe, qes⟩, h => by
-    simp only [hOperands, StateT.run_bind, hE_cc s _ e he qe h, idb, hEs_cc s es hes qes h]; rfl
+    simp only [hOperands, StateT.run_bind, hE_cs s _ e he qe h, idb, hEs_cs s es hes qes h]; rfl
 
-theorem hOperands_cc (s : Scope) (top : Bool) (le : Expr) (hc : CC le) (hq : LitsQuiet s le) (h : HState) :
+theorem hOperands_cc (s : Scope) (top : Bool) (le : Expr) (hc : CS le) (hq : LitsQuiet s le) (h : HState) :
     (hOperands s false top [le]).run h = ([le], h) :=
   hOperands_ccs s top [le] ⟨hc, trivial⟩ ⟨hq, trivial⟩ h
 
@@ -170,7 +292,7 @@ theorem idents_map : ∀ (es : List Expr), es.all isIdentE = true → ∃ xs : L
     case ident x => exact ⟨x :: xs, rfl⟩
     all_goals simp [isIdentE] at h
 
-theorem idents_cc (s : Scope) : ∀ (xs : List String), CCs (xs.map .ident) ∧ LitsQuietArgs s (xs.map .ident)
+theorem idents_cc (s : Scope) : ∀ (xs : List String), CSs (xs.map .ident) ∧ LitsQuietArgs s (xs.map .ident)
   | [] => ⟨trivial, trivial⟩
   | _ :: xs => ⟨⟨trivial, (idents_cc s xs).1⟩, ⟨trivial, (idents_cc s xs).2⟩⟩
 
@@ -180,12 +302,12 @@ mutual
     (`scanOperands`, `scanE`) do not trigger the rewrite (`Hoist.triggers`), and the rewrite
     leaves its IIFEs' bodies as they are (`LitsQuiet`). -/
 def NoTrigS (s : Scope) : Stmt → Prop
-  | .decl d => ∃ x e, declExpr? d = some (x, e) ∧ CC e ∧ LitsQuiet s e ∧ triggers (scanOperands s true [e]) = false
-  | .ret es => ∃ e, es = [e] ∧ CC e ∧ LitsQuiet s e ∧ triggers (scanOperands s true [e]) = false
+  | .decl d => ∃ x e, declExpr? d = some (x, e) ∧ CS e ∧ LitsQuiet s e ∧ triggers (scanOperands s true [e]) = false
+  | .ret es => ∃ e, es = [e] ∧ CS e ∧ LitsQuiet s e ∧ triggers (scanOperands s true [e]) = false
   | .block ss => NoTrigSs s ss
-  | .if_ init c b els => init = none ∧ CC c ∧ LitsQuiet s c ∧ triggers (scanE s false c) = false ∧
+  | .if_ init c b els => init = none ∧ CS c ∧ LitsQuiet s c ∧ triggers (scanE s false c) = false ∧
       NoTrigSs s b ∧ NoTrigOS s els
-  | .assign tok lhs rhs => (tok = ":=" ∨ tok = "=") ∧ lhs.all isIdentE = true ∧ CCs rhs ∧ LitsQuietArgs s rhs ∧
+  | .assign tok lhs rhs => (tok = ":=" ∨ tok = "=") ∧ lhs.all isIdentE = true ∧ CSs rhs ∧ LitsQuietArgs s rhs ∧
       triggers (scanEs s lhs ++ scanOperands s true rhs) = false
   | .branch _ => True
   | .for_ init c p b => init = none ∧ c = none ∧ p = none ∧ NoTrigSs s b
@@ -224,7 +346,7 @@ theorem hS_noTrig (s : Scope) : ∀ (st : Stmt), NoTrigS s st → ∀ h, (hS s s
     obtain ⟨rfl, hc, hq, ht, hb, he⟩ := hst
     obtain ⟨s', hes⟩ := hOS_noTrig s els he h
     simp only [hS, hOS, StateT.run_bind, StateT.run_pure, idb, id_pure]
-    simp only [blocked_off ht, ht, StateT.run_bind, isolated_run _ lc (hE_cc s false lc hc hq), idb,
+    simp only [blocked_off ht, ht, StateT.run_bind, isolated_run _ lc (hE_cs s false lc hc hq), idb,
       hSs_noTrig s la hb h, hes]
     cases els <;> rfl
   | .assign tok lhs rhs, hst, h => by
@@ -245,7 +367,7 @@ theorem hS_noTrig (s : Scope) : ∀ (st : Stmt), NoTrigS s st → ∀ h, (hS s s
         Bool.and_true, List.all_map, Function.comp_def, hall,
         Bool.or_true, Bool.false_eq_true, ite_false, blocked_off ht, ht, StateT.run_bind]
       rw [isolated_run _ (xs.map .ident, rhs) (fun h' => by
-        simp only [StateT.run_bind, StateT.run_pure, hEs_cc s _ hlc.1 hlc.2 h', idb,
+        simp only [StateT.run_bind, StateT.run_pure, hEs_cs s _ hlc.1 hlc.2 h', idb,
           hOperands_ccs s true rhs hc hq h']; rfl) h]
       rfl
   | .branch _, _, h => rfl
@@ -295,6 +417,14 @@ def canon (top : Bool) : Expr → List Ev
     else [mkNode true [.text] ([.read false none] ++ canonArgs args)]
   | .call (.funcLit _ _) args _ =>
     if top then canonArgs args else [mkNode true [.text] (canonArgs args)]
+  | .call (.selector (.ident _) _) args _ =>
+    if top then canonArgs args else [mkNode true [.text] (canonArgs args)]
+  | .call (.selector y _) args _ =>
+    let ef := canon false y ++ [.read true (some .nil)]
+    if top then ef ++ canonArgs args else [mkNode true [.text] (ef ++ canonArgs args)]
+  | .selector x _ => canon false x ++ [.read true (some .nil)]
+  | .composite _ elts => canonArgs elts
+  | .keyValue _ v => canon false v
   | _ => []
 def canonArgs : List Expr → List Ev
   | [] => []
@@ -313,6 +443,15 @@ def FitsE (s : Scope) : Expr → Prop
   | .call (.ident f) args _ => callKind s (.ident f) = .call ∧ changeableName s f = false ∧
       singleResult s (.ident f) = true ∧ FitsEs s args
   | .call (.funcLit sig b) args _ => resultCount sig = 1 ∧ FitsSs (litScope s sig) b ∧ FitsEs s args
+  | .call (.selector (.ident q) m) args _ => callKind s (.selector (.ident q) m) = .call ∧
+      singleResult s (.selector (.ident q) m) = true ∧ isFmtFunc s (.selector (.ident q) m) = false ∧
+      isPkgFunc s (.selector (.ident q) m) = true ∧ FitsEs s args
+  | .call (.selector y m) args _ => callKind s (.selector y m) = .call ∧ singleResult s (.selector y m) = true ∧
+      FitsE s y ∧ FitsEs s args
+  | .selector (.ident q) _ => s.import? q = none ∧ changeableName s q = false
+  | .selector x _ => FitsE s x
+  | .composite _ elts => FitsEs s elts
+  | .keyValue _ v => FitsE s v
   | _ => True
 def FitsEs (s : Scope) : List Expr → Prop
   | [] => True
@@ -444,22 +583,141 @@ def canonOps (top : Bool) : List Expr → List Ev
   | [e] => canon top e
   | es => canonArgs es
 
-theorem scanEs_eq (s : Scope) : ∀ (es : List Expr), CCs es → FitsEs s es → scanEs s es = canonArgs es
-  | [], _, _ => rfl
-  | e :: es, ⟨he, hes⟩, ⟨fe, fes⟩ => by
-    simp only [scanEs, canonArgs, canon_eq s false e he fe, scanEs_eq s es hes fes]
+/-! ## The events of step 4a's shapes, slots dropped
 
-theorem scanSlots_eq (s : Scope) : ∀ (es : List Expr), CCs es → FitsEs s es → scanSlots s es = canonArgs es
-  | [], _, _ => rfl
+A field read is read late and may panic on a nil pointer for all Hoist knows (it has no
+types), so it counts as reading changeable state, and a value reading one, in a place that
+may convert it to an interface, gives a slot (`slotEv`). Slots never fire the trigger
+(`triggers_noSlots`), so the bridge for `CS` is `canon` up to slots (`canonS_eq`); for
+step 3's shapes there are none, and `canon_eq` is exact. -/
+
+theorem noSlots_ite_slotEv (c : Bool) (s : Scope) (e : Expr) (evs : List Ev) :
+    noSlots (if c = true then slotEv s e evs else []) = [] := by
+  split
+  · exact noSlots_slotEv s e evs
+  · simp [noSlots]
+
+/-- The only argument of a call is no call of unknown arity, when it fits (`CS`). -/
+theorem soleUnknown_fitsS (s : Scope) (args : List Expr) (hc : CSs args) (hfs : FitsEs s args) :
+    soleUnknown s args = false := by
+  unfold soleUnknown
+  split
+  · rename_i a
+    have hfa := hfs.1
+    have hca := (show CSs [a] from hc).1
+    unfold unknownArity
+    split
+    · rename_i fn as sp
+      cases fn
+      case ident g =>
+        simp only [FitsE] at hfa
+        simp [hfa.1, hfa.2.2.1]
+      case funcLit sig b =>
+        simp only [FitsE] at hfa
+        simp [callKind_funcLit, singleResult, hfa.1]
+      case selector y m =>
+        cases y
+        all_goals (simp only [FitsE] at hfa; simp [hfa.1, hfa.2.1])
+      all_goals simp [CS] at hca
+    · rfl
+  · rfl
+
+mutual
+/-- **The bridge for step 4a's shapes**: in a scope a `CS` expression fits, gc's model
+    reads `canon`, its slots dropped. -/
+theorem canonS_eq (s : Scope) (top : Bool) : ∀ (e : Expr), CS e → FitsE s e →
+    noSlots (scanE s top e) = canon top e
+  | .ident x, _, hf => by simp only [FitsE] at hf; simp [scanE, canon, hf, noSlots]
+  | .intLit _, _, _ | .strLit _, _, _ => by simp [scanE, canon, noSlots]
+  | .paren x, hc, hf => by simp only [scanE, canon]; exact canonS_eq s top x hc hf
+  | .unary op x, ⟨hop, hc⟩, hf => by
+    have : (op == "<-") = false := by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hop
+      rcases hop with rfl | rfl | rfl | rfl <;> rfl
+    simp only [scanE, canon, this, Bool.false_eq_true, ite_false]
+    exact canonS_eq s false x hc hf
+  | .binary op x y, ⟨hx, hy⟩, ⟨fx, fy⟩ => by
+    have ihx := canonS_eq s false x hx fx
+    have ihy := canonS_eq s false y hy fy
+    simp only [scanE, canon]
+    split
+    · simp only [noSlots_mkNode, ihx, ihy]; simp [noSlots]
+    · simp only [noSlots_append, ihx, ihy, noSlots_ite_slotEv, List.append_nil]
+      split
+      · simp [noSlots]
+      · split <;> simp [noSlots]
+  | .call (.ident f) args false, hc, ⟨hk, hch, hsr, hfs⟩ => by
+    have ha := scanArgsS_eq s (argConv s (.ident f) args.length) args hc hfs
+    simp only [scanE, hk, isPkgFunc, Bool.false_eq_true, ite_false, isMethodSel, soleUnknown_fitsS s args hc hfs,
+      isFmtFunc, hch]
+    cases top <;> simp [canon, noSlots_mkNode, ha, noSlots]
+  | .call (.funcLit sig b) [] false, _, _ => by
+    cases top <;> simp [scanE, callKind_funcLit, isPkgFunc, isMethodSel, soleUnknown, isFmtFunc, scanArgs,
+      canon, canonArgs, noSlots, mkNode, innerEffect, innerPanics]
+  | .call (.selector (.ident q) m) args false, hc, hf => by
+    simp only [FitsE] at hf
+    obtain ⟨hk, -, hfmt, hpk, hfs⟩ := hf
+    have ha := scanArgsS_eq s (argConv s (.selector (.ident q) m) args.length) args hc hfs
+    simp only [scanE, hk, hpk, ite_true, soleUnknown_fitsS s args hc hfs, hfmt, Bool.false_eq_true, ite_false,
+      List.nil_append]
+    cases top <;> simp [canon, noSlots_mkNode, ha, noSlots]
+  | .call (.selector (.selector x F) m) args false, ⟨hy, hca⟩, hf => by
+    simp only [FitsE] at hf
+    obtain ⟨hk, -, hfy, hfs⟩ := hf
+    have ihy := canonS_eq s false (.selector x F) hy hfy
+    have ha := scanArgsS_eq s (argConv s (.selector (.selector x F) m) args.length) args hca hfs
+    simp only [scanE, hk, isPkgFunc, isMethodSel, Bool.false_eq_true, ite_false, soleUnknown_fitsS s args hca hfs,
+      isFmtFunc] at ihy ⊢
+    cases top <;> simp [canon, noSlots_mkNode, noSlots_append, ha, ihy, noSlots]
+  | .selector x F, ⟨hc, hsel⟩, hf => by
+    have ih := canonS_eq s false x hc
+    cases x
+    case ident q =>
+      simp only [FitsE] at hf
+      simp [scanE, hf.1, hf.2, canon, noSlots]
+    case call fn as d =>
+      show noSlots (scanE s false (.call fn as d) ++ [.read true (some .nil)]) = canon false (.call fn as d) ++ _
+      rw [noSlots_append, ih hf]; simp [noSlots]
+    case composite t es =>
+      show noSlots (scanE s false (.composite t es) ++ [.read true (some .nil)]) = canon false (.composite t es) ++ _
+      rw [noSlots_append, ih hf]; simp [noSlots]
+    all_goals simp [selT] at hsel
+  | .composite (some (.ident S)) elts, hc, hf => by
+    simp only [scanE, canon]
+    exact scanElemsS_eq s _ 0 elts hc hf
+  | .keyValue (.ident k) v, hc, hf => by
+    simp only [scanE, canon, List.nil_append]
+    exact canonS_eq s false v hc hf
+theorem scanArgsS_eq (s : Scope) (conv : List Bool) : ∀ (es : List Expr), CSs es → FitsEs s es →
+    noSlots (scanArgs s conv es) = canonArgs es
+  | [], _, _ => by simp [scanArgs, canonArgs, noSlots]
   | e :: es, ⟨he, hes⟩, ⟨fe, fes⟩ => by
-    simp only [scanSlots, canonArgs, canon_eq s false e he fe, slotEv_off s e _ (canon_noRead false e he),
+    simp only [scanArgs, canonArgs, noSlots_append, canonS_eq s false e he fe, noSlots_ite_slotEv,
+      scanArgsS_eq s conv.tail es hes fes, List.append_nil]
+theorem scanElemsS_eq (s : Scope) (conv : Nat → String → Bool) (i : Nat) : ∀ (es : List Expr), CSs es →
+    FitsEs s es → noSlots (scanElems s conv i es) = canonArgs es
+  | [], _, _ => by simp [scanElems, canonArgs, noSlots]
+  | e :: es, ⟨he, hes⟩, ⟨fe, fes⟩ => by
+    simp only [scanElems, canonArgs, noSlots_append, canonS_eq s false e he fe, noSlots_ite_slotEv,
+      scanElemsS_eq s conv (i + 1) es hes fes, List.append_nil]
+end
+
+theorem scanEs_eq (s : Scope) : ∀ (es : List Expr), CSs es → FitsEs s es → noSlots (scanEs s es) = canonArgs es
+  | [], _, _ => by simp [scanEs, canonArgs, noSlots]
+  | e :: es, ⟨he, hes⟩, ⟨fe, fes⟩ => by
+    simp only [scanEs, canonArgs, noSlots_append, canonS_eq s false e he fe, scanEs_eq s es hes fes]
+
+theorem scanSlots_eq (s : Scope) : ∀ (es : List Expr), CSs es → FitsEs s es → noSlots (scanSlots s es) = canonArgs es
+  | [], _, _ => by simp [scanSlots, canonArgs, noSlots]
+  | e :: es, ⟨he, hes⟩, ⟨fe, fes⟩ => by
+    simp only [scanSlots, canonArgs, noSlots_append, canonS_eq s false e he fe, noSlots_slotEv,
       scanSlots_eq s es hes fes, List.append_nil]
 
-theorem scanOperands_eq (s : Scope) (top : Bool) (es : List Expr) (hc : CCs es) (hf : FitsEs s es) :
-    scanOperands s top es = canonOps top es := by
+theorem scanOperands_eq (s : Scope) (top : Bool) (es : List Expr) (hc : CSs es) (hf : FitsEs s es) :
+    noSlots (scanOperands s top es) = canonOps top es := by
   match es, hc, hf with
-  | [e], hc, hf => simp only [scanOperands, canonOps]; exact canon_eq s top e hc.1 hf.1
-  | [], _, _ => rfl
+  | [e], hc, hf => simp only [scanOperands, canonOps]; exact canonS_eq s top e hc.1 hf.1
+  | [], _, _ => simp [scanOperands, scanSlots, canonOps, canonArgs, noSlots]
   | a :: b :: es, hc, hf => simp only [scanOperands, canonOps]; exact scanSlots_eq s _ hc hf
 
 /-! ## The orders step 3a allows -/
@@ -473,6 +731,11 @@ def ccB : Expr → Bool
   | .binary _ x y => ccB x && ccB y
   | .call (.ident _) args false => ccBs args
   | .call (.funcLit _ b) [] false => body3Ss b
+  | .call (.selector (.ident _) _) args false => ccBs args
+  | .call (.selector (.selector x _) _) args false => (ccB x && selT x) && ccBs args
+  | .selector x _ => ccB x && selT x
+  | .composite (some (.ident _)) elts => ccBs elts
+  | .keyValue (.ident _) v => ccB v
   | _ => false
 def ccBs : List Expr → Bool
   | [] => true
@@ -497,7 +760,7 @@ def body3OS : Option Stmt → Bool
 end
 
 mutual
-theorem ccB_sound : ∀ (e : Expr), ccB e = true → CC e
+theorem ccB_sound : ∀ (e : Expr), ccB e = true → CS e
   | .ident _, _ | .intLit _, _ | .strLit _, _ => trivial
   | .paren x, h => ccB_sound x h
   | .unary op x, h => by
@@ -506,22 +769,40 @@ theorem ccB_sound : ∀ (e : Expr), ccB e = true → CC e
   | .binary _ x y, h => by
     simp only [ccB, Bool.and_eq_true] at h
     exact ⟨ccB_sound x h.1, ccB_sound y h.2⟩
-  | .call (.ident _) args false, h => ccBs_sound args h
-  | .call (.funcLit _ _) [] false, _ => trivial
-  | .charLit _, h | .floatLit .., h | .composite .., h | .keyValue .., h | .funcLit .., h
-  | .selector .., h | .index .., h | .sliceExpr .., h | .typeAssert .., h | .star _, h
+  | .call fn args sp, h => by
+    have ha := ccBs_sound args
+    cases sp
+    · cases fn
+      case ident => exact ha h
+      case funcLit sig b => cases args <;> first | trivial | simp [ccB] at h
+      case selector y m =>
+        cases y
+        case ident => exact ha h
+        case selector x F =>
+          simp only [ccB, Bool.and_eq_true] at h
+          exact ⟨⟨ccB_sound x h.1.1, h.1.2⟩, ha h.2⟩
+        all_goals simp [ccB] at h
+      all_goals simp [ccB] at h
+    · cases fn
+      case funcLit => cases args <;> simp [ccB] at h
+      case selector y m => cases y <;> simp [ccB] at h
+      all_goals simp [ccB] at h
+  | .selector x _, h => by
+    simp only [ccB, Bool.and_eq_true] at h
+    exact ⟨ccB_sound x h.1, h.2⟩
+  | .composite t elts, h => by
+    have ha := ccBs_sound elts
+    rcases t with _ | t
+    · simp [ccB] at h
+    · cases t <;> first | exact ha h | simp [ccB] at h
+  | .keyValue k v, h => by
+    have hv := ccB_sound v
+    cases k <;> first | exact hv h | simp [ccB] at h
+  | .charLit _, h | .floatLit .., h | .funcLit .., h
+  | .index .., h | .sliceExpr .., h | .typeAssert .., h | .star _, h
   | .structType _, h | .interfaceType _, h | .funcType _, h | .arrayType .., h | .mapType .., h
-  | .ellipsis, h | .unsupported _, h | .call (.ident _) _ true, h | .call (.funcLit _ _) _ true, h
-  | .call (.funcLit _ _) (_ :: _) false, h => by simp [ccB] at h
-  | .call (.intLit _) _ _, h | .call (.strLit _) _ _, h | .call (.charLit _) _ _, h
-  | .call (.floatLit ..) _ _, h | .call (.composite ..) _ _, h | .call (.keyValue ..) _ _, h
-  | .call (.paren _) _ _, h | .call (.selector ..) _ _, h
-  | .call (.index ..) _ _, h | .call (.sliceExpr ..) _ _, h | .call (.typeAssert ..) _ _, h
-  | .call (.call ..) _ _, h | .call (.star _) _ _, h | .call (.unary ..) _ _, h | .call (.binary ..) _ _, h
-  | .call (.structType _) _ _, h | .call (.interfaceType _) _ _, h | .call (.funcType _) _ _, h
-  | .call (.arrayType ..) _ _, h | .call (.mapType ..) _ _, h | .call .ellipsis _ _, h
-  | .call (.unsupported _) _ _, h => by simp [ccB] at h
-theorem ccBs_sound : ∀ (es : List Expr), ccBs es = true → CCs es
+  | .ellipsis, h | .unsupported _, h => by simp [ccB] at h
+theorem ccBs_sound : ∀ (es : List Expr), ccBs es = true → CSs es
   | [], _ => trivial
   | a :: as, h => by
     simp only [ccBs, Bool.and_eq_true] at h
@@ -536,10 +817,10 @@ abbrev Body3 (body : List Stmt) : Prop := body3Ss body = true
 
 /-- A `Body3` operand in a scope it fits: a lowered shape whose events (`canon_eq`) fire no trigger. -/
 theorem body3E_spec {s : Scope} {top : Bool} {e : Expr} (h : ccB e && !triggers (canon top e) = true)
-    (hf : FitsE s e) : ccB e = true ∧ CC e ∧ triggers (scanE s top e) = false := by
+    (hf : FitsE s e) : ccB e = true ∧ CS e ∧ triggers (scanE s top e) = false := by
   simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
   have hc := ccB_sound e h.1
-  exact ⟨h.1, hc, by rw [canon_eq s top e hc hf]; exact h.2⟩
+  exact ⟨h.1, hc, by rw [← triggers_noSlots, canonS_eq s top e hc hf]; exact h.2⟩
 
 theorem body3S_decl_shape {d : Decl} (h : body3S (.decl d) = true) :
     ∃ x e, d = .value false [.mk [x] none [e]] ∧ (ccB e && !triggers (canon true e)) = true := by
@@ -568,22 +849,50 @@ theorem litsQuiet_of (s : Scope) : ∀ (e : Expr), ccB e = true → FitsE s e �
   | .binary _ x y, hb, hf => by
     simp only [ccB, Bool.and_eq_true] at hb
     exact ⟨litsQuiet_of s x hb.1 hf.1, litsQuiet_of s y hb.2 hf.2⟩
-  | .call (.ident _) args false, hb, hf => litsQuietArgs_of s args hb hf.2.2.2
-  | .call (.funcLit sig b) [] false, hb, hf => fun h => hSs_noTrig _ b (noTrigSs_of (litScope s sig) b hb hf.2.1) h
-  | .charLit _, hb, _ | .floatLit .., hb, _ | .composite .., hb, _ | .keyValue .., hb, _ | .funcLit .., hb, _
-  | .selector .., hb, _ | .index .., hb, _ | .sliceExpr .., hb, _ | .typeAssert .., hb, _ | .star _, hb, _
+  | .call fn args sp, hb, hf => by
+    have ha := litsQuietArgs_of s args
+    cases sp
+    · cases fn
+      case ident => exact ha hb hf.2.2.2
+      case funcLit sig b =>
+        cases args
+        · exact fun h => hSs_noTrig _ b (noTrigSs_of (litScope s sig) b hb hf.2.1) h
+        · simp [ccB] at hb
+      case selector y m =>
+        cases y
+        case ident => exact ⟨trivial, ha hb hf.2.2.2.2⟩
+        case selector x F =>
+          simp only [ccB, Bool.and_eq_true] at hb
+          simp only [FitsE] at hf
+          have hx := litsQuiet_of s x hb.1.1
+          refine ⟨?_, ha hb.2 hf.2.2.2⟩
+          cases x
+          case ident => trivial
+          all_goals first | exact hx hf.2.2.1 | simp [selT] at hb
+        all_goals simp [ccB] at hb
+      all_goals simp [ccB] at hb
+    · cases fn
+      case funcLit => cases args <;> simp [ccB] at hb
+      case selector y m => cases y <;> simp [ccB] at hb
+      all_goals simp [ccB] at hb
+  | .selector x F, hb, hf => by
+    simp only [ccB, Bool.and_eq_true] at hb
+    have hx := litsQuiet_of s x hb.1
+    cases x
+    case ident => trivial
+    all_goals first | (simp only [FitsE] at hf; exact hx hf) | simp [selT] at hb
+  | .composite t elts, hb, hf => by
+    have ha := litsQuietArgs_of s elts
+    rcases t with _ | t
+    · simp [ccB] at hb
+    · cases t <;> first | exact ha hb hf | simp [ccB] at hb
+  | .keyValue k v, hb, hf => by
+    have hv := litsQuiet_of s v
+    cases k <;> first | exact hv hb hf | simp [ccB] at hb
+  | .charLit _, hb, _ | .floatLit .., hb, _ | .funcLit .., hb, _
+  | .index .., hb, _ | .sliceExpr .., hb, _ | .typeAssert .., hb, _ | .star _, hb, _
   | .structType _, hb, _ | .interfaceType _, hb, _ | .funcType _, hb, _ | .arrayType .., hb, _ | .mapType .., hb, _
-  | .ellipsis, hb, _ | .unsupported _, hb, _ | .call (.ident _) _ true, hb, _ | .call (.funcLit _ _) _ true, hb, _
-  | .call (.funcLit _ _) (_ :: _) false, hb, _ => by simp [ccB] at hb
-  | .call (.intLit _) _ _, hb, _ | .call (.strLit _) _ _, hb, _ | .call (.charLit _) _ _, hb, _
-  | .call (.floatLit ..) _ _, hb, _ | .call (.composite ..) _ _, hb, _ | .call (.keyValue ..) _ _, hb, _
-  | .call (.paren _) _ _, hb, _ | .call (.selector ..) _ _, hb, _
-  | .call (.index ..) _ _, hb, _ | .call (.sliceExpr ..) _ _, hb, _ | .call (.typeAssert ..) _ _, hb, _
-  | .call (.call ..) _ _, hb, _ | .call (.star _) _ _, hb, _ | .call (.unary ..) _ _, hb, _
-  | .call (.binary ..) _ _, hb, _
-  | .call (.structType _) _ _, hb, _ | .call (.interfaceType _) _ _, hb, _ | .call (.funcType _) _ _, hb, _
-  | .call (.arrayType ..) _ _, hb, _ | .call (.mapType ..) _ _, hb, _ | .call .ellipsis _ _, hb, _
-  | .call (.unsupported _) _ _, hb, _ => by simp [ccB] at hb
+  | .ellipsis, hb, _ | .unsupported _, hb, _ => by simp [ccB] at hb
 theorem litsQuietArgs_of (s : Scope) : ∀ (es : List Expr), ccBs es = true → FitsEs s es → LitsQuietArgs s es
   | [], _, _ => trivial
   | a :: as, hb, hf => by
@@ -619,7 +928,7 @@ theorem noTrigS_of (s : Scope) : ∀ (st : Stmt), body3S st = true → FitsS s s
     obtain ⟨xs, rfl⟩ := idents_map lhs hl
     have hrc := ccBs_sound rhs hrb
     refine ⟨htok, hl, hrc, litsQuietArgs_of s rhs hrb hf.2, ?_⟩
-    rw [scanEs_eq s _ (idents_cc s xs).1 hf.1, scanOperands_eq s true rhs hrc hf.2]
+    rw [← triggers_noSlots, noSlots_append, scanEs_eq s _ (idents_cc s xs).1 hf.1, scanOperands_eq s true rhs hrc hf.2]
     exact ht
   | .branch _, _, _ => trivial
   | .for_ init c p b, hb, hf => by

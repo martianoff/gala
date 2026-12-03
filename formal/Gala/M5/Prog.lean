@@ -54,6 +54,15 @@ def fitsE (s : Scope) : Expr → Bool
   | .call (.ident f) args _ => isCallKind (callKind s (.ident f)) && !changeableName s f &&
       singleResult s (.ident f) && fitsEs s args
   | .call (.funcLit sig b) args _ => resultCount sig == 1 && fitsSs (litScope s sig) b && fitsEs s args
+  | .call (.selector (.ident q) m) args _ => isCallKind (callKind s (.selector (.ident q) m)) &&
+      singleResult s (.selector (.ident q) m) && !isFmtFunc s (.selector (.ident q) m) &&
+      isPkgFunc s (.selector (.ident q) m) && fitsEs s args
+  | .call (.selector y m) args _ => isCallKind (callKind s (.selector y m)) && singleResult s (.selector y m) &&
+      fitsE s y && fitsEs s args
+  | .selector (.ident q) _ => (s.import? q).isNone && !changeableName s q
+  | .selector x _ => fitsE s x
+  | .composite _ elts => fitsEs s elts
+  | .keyValue _ v => fitsE s v
   | _ => true
 def fitsEs (s : Scope) : List Expr → Bool
   | [] => true
@@ -76,6 +85,28 @@ def fitsOS (s : Scope) : Option Stmt → Bool
 end
 
 open Hoist in
+theorem fitsE_callSel {s : Scope} {y : Expr} {m : String} {args : List Expr} {d : Bool} (hy : ∀ q, y ≠ .ident q) :
+    fitsE s (.call (.selector y m) args d) =
+      (isCallKind (callKind s (.selector y m)) && singleResult s (.selector y m) && fitsE s y && fitsEs s args) := by
+  cases y <;> first | exact absurd rfl (hy _) | rfl
+
+open Hoist in
+theorem FitsE_callSel {s : Scope} {y : Expr} {m : String} {args : List Expr} {d : Bool} (hy : ∀ q, y ≠ .ident q) :
+    FitsE s (.call (.selector y m) args d) =
+      (callKind s (.selector y m) = .call ∧ singleResult s (.selector y m) = true ∧ FitsE s y ∧ FitsEs s args) := by
+  cases y <;> first | exact absurd rfl (hy _) | rfl
+
+open Hoist in
+theorem fitsE_sel {s : Scope} {x : Expr} {F : String} (hx : ∀ q, x ≠ .ident q) :
+    fitsE s (.selector x F) = fitsE s x := by
+  cases x <;> first | exact absurd rfl (hx _) | rfl
+
+open Hoist in
+theorem FitsE_sel {s : Scope} {x : Expr} {F : String} (hx : ∀ q, x ≠ .ident q) :
+    FitsE s (.selector x F) = FitsE s x := by
+  cases x <;> first | exact absurd rfl (hx _) | rfl
+
+open Hoist in
 mutual
 theorem fitsE_sound (s : Scope) : ∀ e, fitsE s e = true → FitsE s e
   | .ident x, h => by simpa [fitsE, FitsE] using h
@@ -90,6 +121,27 @@ theorem fitsE_sound (s : Scope) : ∀ e, fitsE s e = true → FitsE s e
   | .call (.funcLit sig b) args _, h => by
     simp only [fitsE, FitsE, Bool.and_eq_true, beq_iff_eq] at h ⊢
     exact ⟨h.1.1, fitsSs_sound _ b h.1.2, fitsEs_sound s args h.2⟩
+  | .call (.selector y m) args _, h => by
+    by_cases hi : ∃ q, y = .ident q
+    · obtain ⟨q, rfl⟩ := hi
+      simp only [fitsE, FitsE, Bool.and_eq_true, Bool.not_eq_true'] at h ⊢
+      exact ⟨isCallKind_eq h.1.1.1.1, h.1.1.1.2, h.1.1.2, h.1.2, fitsEs_sound s args h.2⟩
+    · have hy : ∀ q, y ≠ .ident q := fun q e => hi ⟨q, e⟩
+      rw [fitsE_callSel hy] at h
+      rw [FitsE_callSel hy]
+      simp only [Bool.and_eq_true] at h
+      exact ⟨isCallKind_eq h.1.1.1, h.1.1.2, fitsE_sound s y h.1.2, fitsEs_sound s args h.2⟩
+  | .selector x _, h => by
+    by_cases hi : ∃ q, x = .ident q
+    · obtain ⟨q, rfl⟩ := hi
+      simp only [fitsE, FitsE, Bool.and_eq_true, Bool.not_eq_true', Option.isNone_iff_eq_none] at h ⊢
+      exact h
+    · have hx : ∀ q, x ≠ .ident q := fun q e => hi ⟨q, e⟩
+      rw [fitsE_sel hx] at h
+      rw [FitsE_sel hx]
+      exact fitsE_sound s x h
+  | .composite _ elts, h => by simp only [fitsE, FitsE] at h ⊢; exact fitsEs_sound s elts h
+  | .keyValue _ v, h => by simp only [fitsE, FitsE] at h ⊢; exact fitsE_sound s v h
   | .call (.intLit _) _ _, _
   | .call (.strLit _) _ _, _
   | .call (.charLit _) _ _, _
@@ -97,7 +149,6 @@ theorem fitsE_sound (s : Scope) : ∀ e, fitsE s e = true → FitsE s e
   | .call (.composite ..) _ _, _
   | .call (.keyValue ..) _ _, _
   | .call (.paren _) _ _, _
-  | .call (.selector ..) _ _, _
   | .call (.index ..) _ _, _
   | .call (.sliceExpr ..) _ _, _
   | .call (.typeAssert ..) _ _, _
@@ -116,10 +167,7 @@ theorem fitsE_sound (s : Scope) : ∀ e, fitsE s e = true → FitsE s e
   | .strLit _, _
   | .charLit _, _
   | .floatLit .., _
-  | .composite .., _
-  | .keyValue .., _
   | .funcLit .., _
-  | .selector .., _
   | .index .., _
   | .sliceExpr .., _
   | .typeAssert .., _
