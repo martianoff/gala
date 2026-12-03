@@ -6900,16 +6900,25 @@ func (t *galaASTTransformer) callArgs(list argsSrc, paramNames []string) []callA
 // whose arguments include lambdas: it binds typeParams from the arguments that
 // are not lambdas (explicit, or placeholder ones such as `_ * 2` in a
 // function-typed slot), unifying each against the type of the slot it fills, so the
-// lambdas can then be lowered against concrete types. Only type parameters an
+// lambdas can then be lowered against concrete types. Values passed by name
+// (`func() U`) then bind what Go would from the thunks' values, where the
+// others leave it to constants (see byNameBindings). Only type parameters an
 // argument determines appear in the result. typed, when not nil, receives the
-// bindings the arguments make without their untyped constants (see
+// bindings the bare arguments make without their untyped constants (see
 // typedPartType).
 func (t *galaASTTransformer) inferTypeArgsFromNonLambdaArgs(typeParams []string, paramTypes []transpiler.Type, variadic bool, args []callArg, typed map[string]transpiler.Type) map[string]transpiler.Type {
 	inferredMap := make(map[string]transpiler.Type)
 	var lowered []ast.Expr
 	var slotTypes []transpiler.Type
+	var thunks []byNameThunk
+	// The type parameters an argument this pass does not bind from (a
+	// lambda, one that fails to lower) may yet bind: no thunk binds them.
+	unseen := map[string]bool{}
 	for _, a := range args {
 		pi := paramIndex(a.slot, paramTypes, variadic)
+		if pi >= 0 && (a.lambda.ok() || t.isPlaceholderLambdaArg(a.expr, paramTypes[pi])) {
+			t.collectReferencedParams(paramTypes[pi], typeParams, unseen)
+		}
 		if a.lambda.ok() || pi < 0 || t.isPlaceholderLambdaArg(a.expr, paramTypes[pi]) {
 			continue
 		}
@@ -6921,10 +6930,24 @@ func (t *galaASTTransformer) inferTypeArgsFromNonLambdaArgs(typeParams []string,
 		// thunk's value, lowered branch by branch against the slot (see
 		// byNameGoResults); lowered on its own, its value types nothing.
 		if isGoResultsThunkSlot(paramType) && t.needsExpectedType(a.expr) {
+			t.collectReferencedParams(paramType, typeParams, unseen)
 			continue
 		}
 		expr, err := t.lowerExpr(a.expr)
 		if err != nil {
+			t.collectReferencedParams(paramType, typeParams, unseen)
+			continue
+		}
+		// A value passed by name (`func() U`, through Sendable or an
+		// alias) is set aside for byNameBindings; a function value is the
+		// function, and unifies as any other argument.
+		if ft := t.aliasedFuncType(unwrapValueMarkers(paramType)); ft != nil && len(ft.Params) == 0 && len(ft.Results) == 1 && t.resolveTranspilerTypeAsFuncType(unwrapValueMarkers(t.getExprTypeNameManual(expr))) == nil {
+			th := byNameThunk{src: a.expr, expr: expr, result: ft.Results[0]}
+			if t.needsExpectedType(a.expr) {
+				// An if or match: only the slot types its value.
+				th.expr = nil
+			}
+			thunks = append(thunks, th)
 			continue
 		}
 		lowered = append(lowered, expr)
@@ -6950,7 +6973,130 @@ func (t *galaASTTransformer) inferTypeArgsFromNonLambdaArgs(typeParams []string,
 			t.unifyGoParam(paramType, t.typedPartType(expr, argType), typeParams, typed)
 		}
 	}
-	return inferredMap
+	if bound == nil {
+		bound = maps.Clone(inferredMap)
+	}
+	return t.byNameBindings(typeParams, thunks, inferredMap, bound, unseen, typed)
+}
+
+// byNameThunk is a value passed by name to a `func() R` parameter: its
+// source, its lowering on its own (nil for an if or match, which only its
+// slot types), and R.
+type byNameThunk struct {
+	src    exprSrc
+	expr   ast.Expr
+	result transpiler.Type
+}
+
+// byNameBindings adds to inferred, which the other arguments bound (strongly
+// those in strong, the rest by untyped constants alone), what the values
+// passed by name bind as their thunks' values, as Go binds a bare `U`
+// argument: an untyped constant weakly, widened with the bare ones
+// (`both(5, 2.5)` binds float64), and a typed value over a binding only
+// constants made when it has a type of its own (`or(0, x64)` binds int64),
+// not one its constants give it, which takes the slot's (`orElse(2.5,
+// Some(1))` keeps float64); the first such value wins. A type parameter in
+// blocked (one a lambda or an argument this pass could not lower may bind)
+// or one some thunk's value cannot type on its own (a Go call's results, an
+// if, a Go untyped constant) is left as the other arguments bound it. The
+// thunks bind no type parameter the others left unbound, unless the others
+// bound none and the thunks bind them all. A typed value binds only over a
+// constant thunk's binding (with no constant at all, as in
+// `firstOf(x64, x64)`, nothing is bound here and Go infers the call); in a
+// call the others bound nothing of, that binding is recorded in typed, as a
+// bare typed argument's is, so the call's own slot does not replace it. A binding over the constants' stays replaceable, as
+// theirs was (`orO(0, n)` in an Option[any] slot).
+func (t *galaASTTransformer) byNameBindings(typeParams []string, thunks []byNameThunk, inferred, strong map[string]transpiler.Type, blocked map[string]bool, typed map[string]transpiler.Type) map[string]transpiler.Type {
+	if len(thunks) == 0 {
+		return inferred
+	}
+	var consts, values []byNameThunk
+	for _, th := range thunks {
+		var argType transpiler.Type = transpiler.NilType{}
+		if th.expr != nil {
+			argType = t.getExprTypeNameManual(th.expr)
+		}
+		// A Go call's results are the thunk's (a Try thunk returns the
+		// value, or panics on the error), not what it converts to alone.
+		goCall := th.expr != nil && (t.goResults[asCall(ast.Unparen(th.expr))] != nil || t.isErrorOnlyCall(th.expr))
+		switch {
+		case th.expr == nil || goCall || transpiler.ContainsUnusable(argType) || argType.IsAny() || t.mentionsUnboundTypeParam(argType) || t.mentionsGalaGoUntypedConst(th.expr):
+			t.collectReferencedParams(th.result, typeParams, blocked)
+		case t.isUntypedConstArg(th.expr):
+			consts = append(consts, th)
+		default:
+			values = append(values, th)
+		}
+	}
+	free := func(result transpiler.Type) bool {
+		named := map[string]bool{}
+		t.collectReferencedParams(result, typeParams, named)
+		for tp := range named {
+			if blocked[tp] {
+				return false
+			}
+		}
+		return true
+	}
+	out := maps.Clone(inferred)
+	for _, th := range consts {
+		if !free(th.result) {
+			continue
+		}
+		t.unifyGoParam(th.result, t.getExprTypeNameManual(th.expr), typeParams, out)
+		t.widenConstBinding(th.expr, th.result, typeParams, strong, out)
+	}
+	strong = maps.Clone(strong)
+	byValue := map[string]transpiler.Type{}
+	for _, th := range values {
+		if !free(th.result) {
+			continue
+		}
+		var constOnly []string
+		for tp := range out {
+			if _, isStrong := strong[tp]; !isStrong && typeMentionsTypeParam(th.result, []string{tp}) {
+				constOnly = append(constOnly, tp)
+			}
+		}
+		if len(constOnly) == 0 {
+			continue
+		}
+		weakSlot := transpiler.FuncType{Results: []transpiler.Type{t.substituteTranspilerTypeParams(th.result, typeSubstMap(out))}}
+		if !t.hasOwnLoweredByNameType(th.src, th.expr, weakSlot) {
+			continue
+		}
+		// Replaced only where the value binds them itself: one that
+		// unifies with nothing (an Array in a `func() Seq[U]` slot) keeps
+		// the constants' binding. The first such value wins, as for bare
+		// typed arguments.
+		own := make(map[string]transpiler.Type)
+		t.unifyGoParam(th.result, t.getExprTypeNameManual(th.expr), typeParams, own)
+		for _, tp := range constOnly {
+			if typ, ok := own[tp]; ok {
+				out[tp] = typ
+				strong[tp] = typ
+				byValue[tp] = typ
+			}
+		}
+	}
+	if len(inferred) == 0 {
+		if len(out) < len(typeParams) {
+			return inferred
+		}
+		// What a typed value bound is as a bare typed argument's, which
+		// the call's own slot does not replace (`val a any =
+		// firstOf(5, x64)` keeps int64).
+		if typed != nil {
+			maps.Copy(typed, byValue)
+		}
+		return out
+	}
+	for tp := range out {
+		if _, ok := inferred[tp]; !ok {
+			delete(out, tp)
+		}
+	}
+	return out
 }
 
 // structCtorTypeSubst returns the type arguments of a generic struct (or sealed
@@ -7333,6 +7479,27 @@ func (t *galaASTTransformer) hasOwnByNameType(expr exprSrc, weakSlot transpiler.
 	if err != nil {
 		return false
 	}
+	return t.ownByNameType(expr, lowered, weakSlot)
+}
+
+// hasOwnLoweredByNameType is hasOwnByNameType for expr already lowered, as
+// lowered: only its lowering against the slot is a trial.
+func (t *galaASTTransformer) hasOwnLoweredByNameType(expr exprSrc, lowered ast.Expr, weakSlot transpiler.Type) bool {
+	if t.needsExpectedType(expr) {
+		return false
+	}
+	restore := t.captureScopedState()
+	undo := t.snapshotTrialLowering()
+	defer func() {
+		undo()
+		restore()
+	}()
+	return t.ownByNameType(expr, lowered, weakSlot)
+}
+
+// ownByNameType is hasOwnByNameType's test of expr, lowered on its own as
+// lowered, inside a trial.
+func (t *galaASTTransformer) ownByNameType(expr exprSrc, lowered ast.Expr, weakSlot transpiler.Type) bool {
 	if t.isUntypedConstArg(lowered) {
 		return true
 	}
@@ -7449,4 +7616,44 @@ func (t *galaASTTransformer) receiverArgsRespelled(typ, substituted transpiler.T
 		drop[tp] = nil
 	}
 	return t.substituteTranspilerTypeParams(typ, withoutKeys(bindings, drop)).String() != substituted.String()
+}
+
+// mentionsGalaGoUntypedConst reports whether expr names an untyped constant
+// declared in the Go files of a GALA package, its own (`Limit` for `const
+// Limit = 10`) or an imported one (`lib.Limit`), which isUntypedConstArg
+// cannot tell from a typed value: its type is the constant's default, though
+// Go types it by where it goes. A field (`cfg.Limit`) or a key is no such
+// reference.
+func (t *galaASTTransformer) mentionsGalaGoUntypedConst(expr ast.Expr) bool {
+	if t.goTypeInfo == nil || len(t.goTypeInfo.UntypedConstants) == 0 {
+		return false
+	}
+	found := false
+	var visit func(n ast.Node) bool
+	visit = func(n ast.Node) bool {
+		if found {
+			return false
+		}
+		switch e := n.(type) {
+		case *ast.SelectorExpr:
+			if q, ok := e.X.(*ast.Ident); ok && t.shadowingScope(q.Name) == nil {
+				if entry, isGala, ok := t.importForQualifier(q.Name); ok && isGala && t.goTypeInfo.UntypedConstants[entry.PkgName+"."+e.Sel.Name] {
+					found = true
+					return false
+				}
+			}
+			ast.Inspect(e.X, visit)
+			return false
+		case *ast.KeyValueExpr:
+			ast.Inspect(e.Value, visit)
+			return false
+		case *ast.Ident:
+			if t.goTypeInfo.UntypedConstants[t.packageName+"."+e.Name] && t.shadowingScope(e.Name) == nil {
+				found = true
+			}
+		}
+		return !found
+	}
+	ast.Inspect(expr, visit)
+	return found
 }
