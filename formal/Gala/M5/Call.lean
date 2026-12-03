@@ -35,7 +35,7 @@
     `Gala/M5/CallOrder.lean` says when GoCore's model of gc's order runs a body as
     written.
 -/
-import Gala.M5.Stmt
+import Gala.M5.CallBase
 
 namespace Gala.M5
 open Gala.GoCore.Full
@@ -101,32 +101,6 @@ theorem callValue_fn (c : Ctx) (P f : String) (p : PkgCtx) (fi : Nat) (sig : Sig
   simp only [Std.HashMap.get?_eq_getElem?] at h1 h2
   unfold callValue
   simp [declFn, hstd, pkgCtx, h1, h2, bindTParams, fieldListNames]
-
-/-- A value's kind is a base kind. -/
-theorem valKind_base {v : Spec.Val} {k : Kind} (h : valKind v = some k) : k.base = true := by
-  cases v <;> simp [valKind] at h <;> subst h <;> rfl
-
-theorem evalType_kind (c : Ctx) (n : Nat) (env : Env) (k : Kind) (g : St) (hb : k.base = true)
-    (hl : env.lookup (kindName k) = none) (ht : env.tenv = [])
-    (ho : nameOwner c env (kindName k) = none) :
-    (evalType c (n + 2) env (.ident (kindName k))).run.run g = (.ok (kindTy k), g) := by
-  unfold evalType
-  simp only [grun_bind]
-  rw [typeOf?.eq_2]
-  cases k; case struct_ => cases hb
-  all_goals simp only [kindName] at hl ho ⊢ <;>
-    simp [kindTy, hl, ht, ho, universeType?, IntKind.ofName?] <;> rfl
-
-theorem convert_kind (c : Ctx) (n : Nat) (v : Spec.Val) (w : Val) (k : Kind) (g : St)
-    (hv : VRel v w) (hk : valKind v = some k) :
-    (convert c (n + 2) (kindTy k) w).run.run g = (.ok (defaultVal w), g) := by
-  cases hv <;> simp only [valKind, Option.some.injEq] at hk <;> subst hk
-  · simp [convert, kindTy, Val.materializeTyped, Val.ty, defaultVal]; rfl
-  · rename_i x hx; simpa [kindTy, defaultVal, UKind.default] using convert_uint c n x g hx
-  · simp [convert, kindTy, Val.materializeTyped, Val.ty, defaultVal]; rfl
-  · simpa [kindTy, defaultVal] using convert_ubool c n _ g
-  · simp [convert, kindTy, Val.materializeTyped, Val.ty, defaultVal]; rfl
-  · simpa [kindTy, defaultVal] using convert_ustr c n _ g
 
 /-! ### A function's body, called -/
 
@@ -194,22 +168,6 @@ theorem flatMap_single {α β : Type} (f : α → β) (l : List α) : l.flatMap 
   | nil => rfl
   | cons a l ih => simp [ih]
 
-theorem gget_run (g : St) : (get : GM St).run.run g = (.ok g, g) := rfl
-
-theorem gmodify_run (f : St → St) (g : St) : (modify f : GM Unit).run.run g = (.ok (), f g) := rfl
-
-theorem emptyStr_isEmpty : ("" : String).isEmpty = true := rfl
-
-theorem gtryCatch {α : Type} (x : GM α) (h : Stop → GM α) (g : St) :
-    (tryCatch x h).run.run g = match x.run.run g with
-      | (.ok a, t) => (.ok a, t)
-      | (.error e, t) => (h e).run.run t := by
-  show (ExceptT.tryCatch x h).run.run g = _
-  simp only [ExceptT.tryCatch, ExceptT.run_mk, StateT.run_bind]
-  rcases hx : x.run.run g with ⟨r, t⟩
-  have h2 : StateT.run x g = (r, t) := hx
-  rw [h2]; cases r <;> rfl
-
 theorem paramStep_defers (a : (String × Expr) × Val) (s : Env × St) : (paramStep a s).2.defers = s.2.defers := by
   rcases a with ⟨⟨x, te⟩, v⟩; rfl
 
@@ -218,15 +176,6 @@ theorem foldl_paramStep_defers : ∀ (l : List ((String × Expr) × Val)) (s : E
   | [], _ => rfl
   | a :: l, s => by rw [List.foldl_cons, foldl_paramStep_defers l, paramStep_defers]
 
-
-theorem gtick_succ (g : St) (k : Nat) (hk : g.steps = k + 1) :
-    (tick : GM Unit).run.run g = (.ok (), { g with steps := k }) := by
-  obtain ⟨cells, types, cl, out, steps, pr, gl, de, re, ma⟩ := g
-  simp only at hk; subst hk; rfl
-
-/-- `allocAs`, run. -/
-theorem allocAs_run (t : Ty) (v : Val) (g : St) :
-    (allocAs t v).run.run g = (.ok g.cells.size, { g with cells := g.cells.push v, types := g.types.push t }) := rfl
 
 /-- One parameter bound, as `callBody`'s loop does it. -/
 theorem param_iter (c : Ctx) (n : Nat) (P : String) (fi : Nat)
@@ -585,15 +534,6 @@ theorem eval_ret_run (ds : Spec.Decls) (d k : Nat) (x : Spec.Expr) (s : Spec.St)
   cases r <;> rfl
 
 end SpecCall
-
-theorem execStmt_ret (c : Ctx) (n : Nat) (env : Env) (le : Expr) (g : St) :
-    (execStmt c (n + 3) env (.ret [le])).run.run g = match (evalExpr c (n + 1) env le).run.run g with
-      | (.ok w, g') => (.error (.ret w.results), g')
-      | (.error e, g') => (.error e, g') := by
-  rw [execStmt]
-  simp only [evalArgs, grun_bind]
-  rcases (evalExpr c (n + 1) env le).run.run g with ⟨r, g'⟩
-  cases r <;> rfl
 
 /-! ## The lowering of calls and `return` -/
 
@@ -2394,10 +2334,6 @@ theorem declaredFunc_funcLit (c : Ctx) (n : Nat) (env : Env) (sig : Sig) (b : Li
     (declaredFunc? c (n + 1) env (.funcLit sig b)).run.run g = (.ok none, g) := by
   unfold declaredFunc?; rfl
 
-theorem evalArgs_nil (c : Ctx) (n : Nat) (env : Env) (g : St) :
-    (evalArgs c (n + 1) env []).run.run g = (.ok [], g) := by
-  unfold evalArgs; rfl
-
 theorem evalType_func0 (c : Ctx) (n : Nat) (env : Env) (k : Kind) (g : St) (hkb : k.base = true)
     (hl : env.lookup (kindName k) = none) (ht : env.tenv = []) (ho : nameOwner c env (kindName k) = none) :
     (evalType c (n + 3) env (.funcType (lowerSigOf [] k))).run.run g = (.ok (.func_ [] [kindTy k] false), g) := by
@@ -2797,12 +2733,6 @@ section Stmts2
 open Gala.GoCore.Full
 
 variable (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs)
-
-theorem env_bind_parts (env : Env) (x : String) (c : Nat) :
-    (env.bind x c).pkg = env.pkg ∧ (env.bind x c).tenv = env.tenv := by
-  unfold Env.bind; split
-  · exact ⟨rfl, rfl⟩
-  · split <;> exact ⟨rfl, rfl⟩
 
 /-- After `val x = e` or `var x = e`: the state relation with `x` of kind `k`. -/
 theorem inv3_decl {κ : String → Option Kind} {t : Spec.St} {g : St} {env : Env}

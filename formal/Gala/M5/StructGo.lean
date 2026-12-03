@@ -4,7 +4,7 @@
   `std.NewImmutable(x)` and `x.Get()` of an `Immutable[T]`, as `stdExcerpt` declares them,
   run in GoCore for whole programs.
 -/
-import Gala.M5.Call
+import Gala.M5.CallBase
 import Gala.M5.StdExcerpt
 
 namespace Gala.M5
