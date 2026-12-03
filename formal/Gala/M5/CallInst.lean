@@ -152,7 +152,7 @@ theorem inc_gocore_ok (N : Nat) (hN : N ≥ 44) :
   have h := calls_correct_instance 10 4 (by decide) N hN
   rw [inc_spec_ok] at h
   obtain ⟨w, g', hg, hv, -⟩ := h
-  exact ⟨w, g', hg, hv⟩
+  exact ⟨w, g', hg, hv.1⟩
 
 /-! ## A call of no arguments: `one()`, the step its body pays (step 4a)
 
@@ -192,7 +192,7 @@ open Hoist in
 theorem one_lowerProg : lowerProg 11 oneDs = some (progOf oneFs) := by
   have h1 : sigOf oneF = some ([], .int) := rfl
   have h3 : body3Ss oneBody = true := by
-    simp [body3Ss, body3S, ccB, canon, triggers, isNonzeroLit, isLit, oneBody]
+    simp [body3Ss, body3S, ccB, canon, triggers, oneBody]
   have hl : lowerFuns 11 oneDs = some oneFs := by
     have hf : oneDs.funcs = [("one", oneF)] := rfl
     unfold lowerFuns
@@ -201,10 +201,9 @@ theorem one_lowerProg : lowerProg 11 oneDs = some (progOf oneFs) := by
   have hn : namesOK oneDs = true := by decide
   have hfit : fitsAll oneFs = true := by
     simp [fitsAll, oneFs, fitsSs, fitsS, fitsE, fitsEs, fieldListNames, oneBody,
-      gcScope, funcScope, changeableName,
-      Scope.isLocal,
-      Scope.enter, Scope.withIfaces, Scope.bind, sigNames, lowerSigOf, kindName, chSs, chS, chE,
-      chEs, buildCtx, buildPkg, progOf, funDecl, Id.run, List.forIn_cons,
+      gcScope, funcScope,
+      Scope.enter, Scope.withIfaces, Scope.bind, sigNames, lowerSigOf, kindName,
+      buildCtx, buildPkg, progOf, funDecl, Id.run, List.forIn_cons,
       List.forIn_nil, List.foldl_cons, List.foldl_nil, id_pure, idb]
   simp [lowerProg, hn, hl, hfit]
 
@@ -258,9 +257,9 @@ theorem one_gocore_strict (N : Nat) (hN : N ≥ 33) :
   have h := calls_correct oneDs oneCtx "main" 11 oneSg one_funRel (by omega) (fun _ => none) oneCall .int oneCallG
     one_lowerC { incCore with steps := 10 } incSt incEnv one_inv3 (by decide) 3 N hN
   rw [one_spec_ok] at h
-  obtain ⟨w, g', hg, hv, -, -, -, -, hsp⟩ := h
+  obtain ⟨w, g', hg, hv, -, -, -, hsp⟩ := h
   unfold SpentN at hsp
-  exact ⟨w, g', hg, hv, by simp [incSt] at hsp; omega⟩
+  exact ⟨w, g', hg, hv.1, by simp [incSt] at hsp; omega⟩
 
 /-! ## The order result on a program: a recursive `fact` and `g(x) = fact(x) + 1`
 

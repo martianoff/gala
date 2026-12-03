@@ -260,8 +260,8 @@ theorem iife_gocore_ok (N : Nat) (hN : N ≥ 33) :
     ∃ w g', (evalExpr incCtx N incEnv ifCallG).run.run incSt = (.ok w, g') ∧ VRel (.int 4) w ∧ ¬ UInt w := by
   have h := iife_correct_instance 10 3 (by decide) N hN
   rw [if_spec_ok] at h
-  obtain ⟨w, g', hg, hv, -, hu, -⟩ := h
-  exact ⟨w, g', hg, hv, hu rfl⟩
+  obtain ⟨w, g', hg, hv, hu, -⟩ := h
+  exact ⟨w, g', hg, hv.1, hu rfl⟩
 
 /-! ## The order result on an IIFE
 

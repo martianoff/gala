@@ -115,13 +115,28 @@ theorem forIn_steps {A : Type} (F : A → Env → GM (ForInStep Env)) (step : A 
     rw [List.forIn_cons, grun_bind, hF a env g (hP a (by simp))]
     exact forIn_steps F step P hF l _ _ (fun b hb => hP b (by simp [hb]))
 
-/-- The type a parameter's type expression names, for the three kinds. -/
+/-- The type a parameter's type expression names, for the kinds: a base kind's name, else
+    a struct of `main`. -/
 def teTy : Expr → Ty
   | .ident "int" => intTy
   | .ident "bool" => .bool
+  | .ident "string" => .string
+  | .ident S => .named "main" S []
   | _ => .string
 
-theorem teTy_kind (k : Kind) (hb : k.base = true) : teTy (.ident (kindName k)) = kindTy k := by
+theorem teTy_kind {c : Ctx} {P : String} (k : Kind) (hk : KindP c P k) : teTy (.ident (kindName k)) = kindTy k := by
+  rcases hk with hb | ⟨_, hk⟩
+  · cases k <;> first | rfl | cases hb
+  · cases k with
+    | struct_ S fs =>
+      obtain ⟨⟨pm, fi, h⟩, _⟩ := hk
+      have hn := structOK_name h
+      simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hn
+      simp only [kindName, kindTy]
+      unfold teTy; split <;> simp_all
+    | _ => rfl
+
+theorem teTy_base (k : Kind) (hb : k.base = true) : teTy (.ident (kindName k)) = kindTy k := by
   cases k <;> first | rfl | cases hb
 
 /-- One parameter bound: a new cell holding the argument with its type. -/
@@ -140,27 +155,27 @@ def calleeEnv (P : String) (fi : Nat) : Env := { pkg := P, file := fi, tenv := [
 def paramsBound (xks : List (String × Kind)) (vs : List Val) (env : Env) (g : St) : Env × St :=
   ((xks.map fun xk => (xk.1, Expr.ident (kindName xk.2))).zip vs).foldl (fun s a => paramStep a s) (env, g)
 
-/-- An argument of a parameter's kind. -/
-def ArgRel (xk : String × Kind) (w : Val) : Prop := ∃ v, VRel v w ∧ valKind v = some xk.2
+/-- An argument of a parameter's kind, a kind functions of `P` hold values of. -/
+def ArgRel (c : Ctx) (P : String) (xk : String × Kind) (w : Val) : Prop := KindP c P xk.2 ∧ ∃ v, KV xk.2 v w
 
 /-- Arguments of the parameters' kinds, one each. -/
-def ArgsRel : List (String × Kind) → List Val → Prop
+def ArgsRel (c : Ctx) (P : String) : List (String × Kind) → List Val → Prop
   | [], [] => True
-  | xk :: xks, w :: ws => ArgRel xk w ∧ ArgsRel xks ws
+  | xk :: xks, w :: ws => ArgRel c P xk w ∧ ArgsRel c P xks ws
   | _, _ => False
 
-theorem argsRel_length : ∀ {xks : List (String × Kind)} {vs : List Val}, ArgsRel xks vs → xks.length = vs.length
+theorem argsRel_length {c : Ctx} {P : String} : ∀ {xks : List (String × Kind)} {vs : List Val}, ArgsRel c P xks vs → xks.length = vs.length
   | [], [], _ => rfl
   | _ :: _, _ :: _, h => by simp [argsRel_length h.2]
 
-theorem zip_args : ∀ {xks : List (String × Kind)} {vs : List Val}, ArgsRel xks vs →
+theorem zip_args {c : Ctx} {P : String} : ∀ {xks : List (String × Kind)} {vs : List Val}, ArgsRel c P xks vs →
     ∀ a ∈ (xks.map fun xk => (xk.1, Expr.ident (kindName xk.2))).zip vs,
-      ∃ k v, a.1.2 = .ident (kindName k) ∧ VRel v a.2 ∧ valKind v = some k
+      ∃ k v, a.1.2 = .ident (kindName k) ∧ KindP c P k ∧ KV k v a.2
   | [], [], _, a, ha => by simp at ha
-  | xk :: xks, w :: ws, ⟨⟨v, hv, hk⟩, h⟩, a, ha => by
+  | xk :: xks, w :: ws, ⟨⟨hkp, v, hv⟩, h⟩, a, ha => by
     simp only [List.map_cons, List.zip_cons_cons, List.mem_cons] at ha
     rcases ha with rfl | ha
-    · exact ⟨xk.2, v, rfl, hv, hk⟩
+    · exact ⟨xk.2, v, rfl, hkp, hv⟩
     · exact zip_args h a ha
 
 theorem flatMap_single {α β : Type} (f : α → β) (l : List α) : l.flatMap (fun a => [f a]) = l.map f := by
@@ -180,16 +195,15 @@ theorem foldl_paramStep_defers : ∀ (l : List ((String × Expr) × Val)) (s : E
 /-- One parameter bound, as `callBody`'s loop does it. -/
 theorem param_iter (c : Ctx) (n : Nat) (P : String) (fi : Nat)
     (hnames : ∀ k, k.base = true → nameOwner c (calleeEnv P fi) (kindName k) = none) (x : String) (k : Kind) (v : Spec.Val)
-    (w : Val) (hv : VRel v w) (hk : valKind v = some k) (env : Env) (g : St) :
+    (w : Val) (hkp : KindP c P k) (hv : KV k v w) (env : Env) (g : St) :
     (do let t ← evalType c (n + 2) (calleeEnv P fi) (.ident (kindName k))
         let w' ← convert c (n + 2) t w
         let cell ← allocAs t w'
         pure (ForInStep.yield (env.bind x cell)) : GM (ForInStep Env)).run.run g =
       (.ok (.yield (paramStep ((x, .ident (kindName k)), w) (env, g)).1),
         (paramStep ((x, .ident (kindName k)), w) (env, g)).2) := by
-  have hb := valKind_base hk
-  have he := evalType_kind c n (calleeEnv P fi) k g hb (by cases k <;> first | rfl | cases hb) rfl (hnames k hb)
-  simp only [grun_bind, he, convert_kind c n v w k g hv hk, allocAs_run, paramStep, teTy_kind k hb]
+  have he := evalType_kindP n (calleeEnv P fi) k hkp rfl (by simp [calleeEnv, Env.lookup]) rfl hnames g
+  simp only [grun_bind, he, convert_kv c n hv g, allocAs_run, paramStep, teTy_kind k hkp]
   rfl
 
 /-- **A lowered function's body, called.** GoCore's `callBody` on the lowered signature,
@@ -198,9 +212,9 @@ theorem param_iter (c : Ctx) (n : Nat) (P : String) (fi : Nat)
     when the body returns a value of the result's kind with that list still empty, the
     call's result is that value with the result's type, and the list is gone. -/
 theorem callBody_ret (c : Ctx) (n : Nat) (P : String) (fi : Nat) (xks : List (String × Kind))
-    (ρ : Kind) (hρ : ρ.base = true) (body : List Stmt) (vs : List Val) (g : St) (k : Nat) (hk : g.steps = k + 1)
-    (hargs : ArgsRel xks vs) (hnames : ∀ k, k.base = true → nameOwner c (calleeEnv P fi) (kindName k) = none)
-    (v : Spec.Val) (w : Val) (hw : VRel v w) (hwk : valKind v = some ρ) (g1 : St)
+    (ρ : Kind) (hρ : KindP c P ρ) (body : List Stmt) (vs : List Val) (g : St) (k : Nat) (hk : g.steps = k + 1)
+    (hargs : ArgsRel c P xks vs) (hnames : ∀ k, k.base = true → nameOwner c (calleeEnv P fi) (kindName k) = none)
+    (v : Spec.Val) (w : Val) (hw : KV ρ v w) (g1 : St)
     (hb : (execStmts c (n + 2) (paramsBound xks vs (calleeEnv P fi).push { g with steps := k }).1 body).run.run
       { (paramsBound xks vs (calleeEnv P fi).push { g with steps := k }).2 with
         defers := [] :: g.defers } = (.error (.ret [w]), g1))
@@ -214,21 +228,21 @@ theorem callBody_ret (c : Ctx) (n : Nat) (P : String) (fi : Nat) (xks : List (St
     List.map_nil, flatMap_single, List.flatMap_cons, List.flatMap_nil, List.isEmpty_nil, ite_true,
     List.append_nil]
   simp only [List.length_map, argsRel_length hargs, bne_self_eq_false, Bool.false_eq_true, ite_false]
-  rw [grun_bind, forIn_steps _ paramStep (fun a => ∃ k v, a.1.2 = .ident (kindName k) ∧ VRel v a.2 ∧ valKind v = some k)
+  rw [grun_bind, forIn_steps _ paramStep (fun a => ∃ k v, a.1.2 = .ident (kindName k) ∧ KindP c P k ∧ KV k v a.2)
     ?step _ _ _ (zip_args hargs)]
   case step =>
-    rintro ⟨⟨x, te⟩, w⟩ env g' ⟨k', v', hte, hv', hk'⟩
+    rintro ⟨⟨x, te⟩, w⟩ env g' ⟨k', v', hte, hk', hv'⟩
     simp only at hte; subst hte
-    exact param_iter c n P fi hnames x k' v' w hv' hk' env g'
+    exact param_iter c n P fi hnames x k' v' w hk' hv' env g'
   have hty : ∀ g', (evalType c (n + 2) (calleeEnv P fi) (.ident (kindName ρ))).run.run g' = (.ok (kindTy ρ), g') :=
-    fun g' => evalType_kind c n (calleeEnv P fi) ρ g' hρ (by cases ρ <;> first | rfl | cases hρ) rfl (hnames ρ hρ)
+    fun g' => evalType_kindP n (calleeEnv P fi) ρ hρ rfl (by simp [calleeEnv, Env.lookup]) rfl hnames g'
   simp only [List.mapM_cons, List.mapM_nil, grun_bind, hty, run_pureM, List.zip_cons_cons, List.zip_nil_right,
     List.forIn_cons, List.forIn_nil, emptyStr_isEmpty, Bool.not_true, Bool.false_eq_true, ite_false,
     gtryCatch, gget_run, gmodify_run, foldl_paramStep_defers]
   simp only [paramsBound] at hb
   simp only [hb]
   have hcv : ∀ g', (convert c (n + 2) (kindTy ρ) w).run.run g' = (.ok (defaultVal w), g') :=
-    fun g' => convert_kind c n v w ρ g' hw hwk
+    fun g' => convert_kv c n hw g'
   simp only [run_pureM]
   simp [hcv, gget_run, gmodify_run, hd, grun_bind]
   rfl
@@ -236,8 +250,8 @@ theorem callBody_ret (c : Ctx) (n : Nat) (P : String) (fi : Nat) (xks : List (St
 /-- **... and when it panics**, with its list of deferred calls still empty: the call
     panics the same way, the list gone. -/
 theorem callBody_panic (c : Ctx) (n : Nat) (P : String) (fi : Nat) (xks : List (String × Kind))
-    (ρ : Kind) (hρ : ρ.base = true) (body : List Stmt) (vs : List Val) (g : St) (k : Nat) (hk : g.steps = k + 1)
-    (hargs : ArgsRel xks vs) (hnames : ∀ k, k.base = true → nameOwner c (calleeEnv P fi) (kindName k) = none)
+    (ρ : Kind) (hρ : KindP c P ρ) (body : List Stmt) (vs : List Val) (g : St) (k : Nat) (hk : g.steps = k + 1)
+    (hargs : ArgsRel c P xks vs) (hnames : ∀ k, k.base = true → nameOwner c (calleeEnv P fi) (kindName k) = none)
     (pv : Val) (rt : Bool) (g1 : St)
     (hb : (execStmts c (n + 2) (paramsBound xks vs (calleeEnv P fi).push { g with steps := k }).1 body).run.run
       { (paramsBound xks vs (calleeEnv P fi).push { g with steps := k }).2 with
@@ -252,14 +266,14 @@ theorem callBody_panic (c : Ctx) (n : Nat) (P : String) (fi : Nat) (xks : List (
     List.map_nil, flatMap_single, List.flatMap_cons, List.flatMap_nil, List.isEmpty_nil, ite_true,
     List.append_nil]
   simp only [List.length_map, argsRel_length hargs, bne_self_eq_false, Bool.false_eq_true, ite_false]
-  rw [grun_bind, forIn_steps _ paramStep (fun a => ∃ k v, a.1.2 = .ident (kindName k) ∧ VRel v a.2 ∧ valKind v = some k)
+  rw [grun_bind, forIn_steps _ paramStep (fun a => ∃ k v, a.1.2 = .ident (kindName k) ∧ KindP c P k ∧ KV k v a.2)
     ?step _ _ _ (zip_args hargs)]
   case step =>
-    rintro ⟨⟨x, te⟩, w⟩ env g' ⟨k', v', hte, hv', hk'⟩
+    rintro ⟨⟨x, te⟩, w⟩ env g' ⟨k', v', hte, hk', hv'⟩
     simp only at hte; subst hte
-    exact param_iter c n P fi hnames x k' v' w hv' hk' env g'
+    exact param_iter c n P fi hnames x k' v' w hk' hv' env g'
   have hty : ∀ g', (evalType c (n + 2) (calleeEnv P fi) (.ident (kindName ρ))).run.run g' = (.ok (kindTy ρ), g') :=
-    fun g' => evalType_kind c n (calleeEnv P fi) ρ g' hρ (by cases ρ <;> first | rfl | cases hρ) rfl (hnames ρ hρ)
+    fun g' => evalType_kindP n (calleeEnv P fi) ρ hρ rfl (by simp [calleeEnv, Env.lookup]) rfl hnames g'
   simp only [List.mapM_cons, List.mapM_nil, grun_bind, hty, run_pureM, List.zip_cons_cons, List.zip_nil_right,
     List.forIn_cons, List.forIn_nil, emptyStr_isEmpty, Bool.not_true, Bool.false_eq_true, ite_false,
     gtryCatch, gget_run, gmodify_run, foldl_paramStep_defers]
@@ -946,7 +960,7 @@ def PanOK (s : Spec.St) (g : St) (pc : Spec.PanicClass) (m : String) (s' : Spec.
 
 /-- A value `v` of kind `ρ` returned: GoCore returns a related one. -/
 def RetOK (ρ : Option Kind) (s : Spec.St) (g : St) (v : Spec.Val) (s' : Spec.St) : Except Stop α × St → Prop
-  | r => ∃ w g', r = (.error (.ret [w]), g') ∧ VRel v w ∧ valKind v = ρ ∧ Pre s.heap s'.heap ∧
+  | r => ∃ w g', r = (.error (.ret [w]), g') ∧ (∃ k, ρ = some k ∧ KV k v w) ∧ Pre s.heap s'.heap ∧
       s'.globals = s.globals ∧ s'.out = s.out ∧ GFrame g g' ∧ SpentN 1 s s' g g'
 
 /-- **An expression's results agree**: a related value of kind `k` (not an untyped integer
@@ -956,7 +970,7 @@ def RetOK (ρ : Option Kind) (s : Spec.St) (g : St) (v : Spec.Val) (s' : Spec.St
     claimed when galaspec runs out of fuel or stops `stuck` or `unsupported`. -/
 def ERes3 (k : Kind) (u : Bool) (s : Spec.St) (g : St) :
     Except Spec.Stop Spec.Val × Spec.St → Except Stop Val × St → Prop
-  | (.ok v, s'), r => ∃ w g', r = (.ok w, g') ∧ VRel v w ∧ valKind v = some k ∧ (u = false → ¬ UInt w) ∧
+  | (.ok v, s'), r => ∃ w g', r = (.ok w, g') ∧ KV k v w ∧ (u = false → ¬ UInt w) ∧
       SFrame s.toCore s'.toCore ∧ GFrame g g' ∧ SpentN 1 s s' g g'
   | (.error (.panic pc m), s'), r => PanOK s g pc m s' r
   | (.error (.ret _), _), _ => False
@@ -965,7 +979,7 @@ def ERes3 (k : Kind) (u : Bool) (s : Spec.St) (g : St) :
 /-- Arguments of kinds `ks`: related values, one each. -/
 def KRel : List Kind → List Spec.Val → List Val → Prop
   | [], [], [] => True
-  | k :: ks, v :: vs, w :: ws => VRel v w ∧ valKind v = some k ∧ KRel ks vs ws
+  | k :: ks, v :: vs, w :: ws => KV k v w ∧ KRel ks vs ws
   | _, _, _ => False
 
 /-- A call's arguments' results agree, GoCore spending at least a step fewer per argument. -/
@@ -1007,7 +1021,7 @@ def ResB (ρ : Kind) (s : Spec.St) (g : St) : Except Spec.Stop Spec.Val × Spec.
 
 /-- `RetOK` of a function body's value, cells from `n` on (its parameters) stored to. -/
 def RetOKP (n : Nat) (ρ : Kind) (s : Spec.St) (g : St) (v : Spec.Val) (s' : Spec.St) : Except Stop α × St → Prop
-  | r => ∃ w g', r = (.error (.ret [w]), g') ∧ VRel v w ∧ valKind v = some ρ ∧ Pre s.heap s'.heap ∧
+  | r => ∃ w g', r = (.error (.ret [w]), g') ∧ KV ρ v w ∧ Pre s.heap s'.heap ∧
       s'.globals = s.globals ∧ s'.out = s.out ∧ GFrameP n g g' ∧ SpentN 1 s s' g g'
 
 /-- `PanOK`, cells from `n` on stored to. -/
@@ -1348,7 +1362,7 @@ theorem leaf_sim (ds : Spec.Decls) (cx : Ctx) (P : String) (sg : Sigs) (K : Nat)
     | ok v =>
       obtain ⟨w, hg, hvw, hk, hu⟩ := hrel
       have hst := eval_strict ds e d (lowerE_shape κ e k le hle) s v s' hr
-      exact ⟨w, g, hg, hvw, hk, hu, by rw [hcore]; exact sframe_refl _, gframe_refl g,
+      exact ⟨w, g, hg, kv_of_vrel hvw hk, hu, by rw [hcore]; exact sframe_refl _, gframe_refl g,
         by unfold SpentN; omega⟩
     | error er =>
       cases er with
@@ -1384,9 +1398,9 @@ theorem panOK_tick {s₁ s : Spec.St} (ht : Ticked s₁ s) {g : St} {pc m s'} {r
 
 theorem retOK_tick {s₁ s : Spec.St} (ht : Ticked s₁ s) {ρ g v s'} {r : Except Stop α × St}
     (h : RetOK ρ s₁ g v s' r) : RetOK ρ s g v s' r := by
-  obtain ⟨w, g', hr, hv, hk, hh, hgl, ho, hg, hsp⟩ := h
+  obtain ⟨w, g', hr, hv, hh, hgl, ho, hg, hsp⟩ := h
   have hc := ht.core
-  refine ⟨w, g', hr, hv, hk, ?_, ?_, ?_, hg, ?_⟩
+  refine ⟨w, g', hr, hv, ?_, ?_, ?_, hg, ?_⟩
   · rw [show s.heap = s₁.heap from (congrArg Spec.Core.heap hc).symm]; exact hh
   · rw [hgl, show s₁.globals = s.globals from congrArg Spec.Core.globals hc]
   · rw [ho, show s₁.out = s.out from congrArg Spec.Core.out hc]
@@ -1400,8 +1414,8 @@ theorem eRes3_tick {s₁ s : Spec.St} (ht : Ticked s₁ s) {k u g} {sr : Except 
     | panic pc m => exact panOK_tick ht h
     | ret => exact h
     | _ => trivial
-  · obtain ⟨w, g', hr, hv, hk, hu, hs, hg, hsp⟩ := h
-    refine ⟨w, g', hr, hv, hk, hu, ht.core ▸ hs, hg, ?_⟩
+  · obtain ⟨w, g', hr, hv, hu, hs, hg, hsp⟩ := h
+    refine ⟨w, g', hr, hv, hu, ht.core ▸ hs, hg, ?_⟩
     simp only [SpentN] at *; have := ht.le; omega
 
 variable (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs)
@@ -1497,7 +1511,8 @@ theorem unary_sim3 (d : Nat) (ih : ExprSim ds cx P K sg d) (hK : 3 ≤ K) (κ : 
     | ret => exact h.elim
     | _ => trivial
   | ok v =>
-    obtain ⟨w, g', hg, hvw, hkv, hnu, hsf, hgf, hsp⟩ := h
+    obtain ⟨w, g', hg, hKV_hvw, hnu, hsf, hgf, hsp⟩ := h
+    obtain ⟨hvw, hkv⟩ := kv_vrel (by first | rfl | exact (binaryKind_base hb).1 | exact (binaryKind_base hb).2 | exact unaryKind_base hku | assumption) hKV_hvw
     rw [hg]
     simp only
     obtain ⟨v', w', hv', hw', hvw', hk', hnu'⟩ := unary_sim cx n op v w kx k g' s'.toCore hvw hkv hku
@@ -1508,7 +1523,7 @@ theorem unary_sim3 (d : Nat) (ih : ExprSim ds cx P K sg d) (hK : 3 ≤ K) (κ : 
       have := readOnly_unop op v s'.toCore
       rw [← hv']; exact Prod.ext rfl this
     rw [hst]
-    exact ⟨w', g', rfl, hvw', hk', fun _ => hnu', hsf, hgf,
+    exact ⟨w', g', rfl, kv_of_vrel hvw' hk', fun _ => hnu', hsf, hgf,
       by simp only [SpentN] at *; (try simp at hsp ⊢); omega⟩
 
 end Sim
@@ -1591,7 +1606,8 @@ theorem binary_sim3 (d : Nat) (ih : ExprSim ds cx P K sg d) (hK : 4 ≤ K) (κ :
     | ret => exact hL.elim
     | _ => trivial
   | ok vl =>
-  obtain ⟨wl, gl, hg, hvl, hkl, hul, hsfl, hgfl, hspl⟩ := hL
+  obtain ⟨wl, gl, hg, hKV_hvl, hul, hsfl, hgfl, hspl⟩ := hL
+  obtain ⟨hvl, hkl⟩ := kv_vrel (by first | rfl | exact (binaryKind_base hb).1 | exact (binaryKind_base hb).2 | exact unaryKind_base hku | assumption) hKV_hvl
   rw [hg]
   simp only
   have hR := ih κ r kr lr hlr sl gl env (inv3_frame hi hsfl hgfl)
@@ -1609,7 +1625,8 @@ theorem binary_sim3 (d : Nat) (ih : ExprSim ds cx P K sg d) (hK : 4 ≤ K) (κ :
     | ret => exact hR.elim
     | _ => trivial
   | ok vr =>
-  obtain ⟨wr, gr, hg, hvr, hkr, hur, hsfr, hgfr, hspr⟩ := hR
+  obtain ⟨wr, gr, hg, hKV_hvr, hur, hsfr, hgfr, hspr⟩ := hR
+  obtain ⟨hvr, hkr⟩ := kv_vrel (by first | rfl | exact (binaryKind_base hb).1 | exact (binaryKind_base hb).2 | exact unaryKind_base hku | assumption) hKV_hvr
   rw [hg]
   simp only
   have hnu : ¬ (UInt wl ∧ UInt wr) := by
@@ -1640,7 +1657,7 @@ theorem binary_sim3 (d : Nat) (ih : ExprSim ds cx P K sg d) (hK : 4 ≤ K) (κ :
   | ok v =>
     obtain ⟨w, hg, hvw, hk, hnuw⟩ := hbs
     rw [hg]
-    exact eRes3_tick ht ⟨w, gr, rfl, hvw, hk, fun _ => hnuw, sframe_trans hsfl hsfr,
+    exact eRes3_tick ht ⟨w, gr, rfl, kv_of_vrel hvw hk, fun _ => hnuw, sframe_trans hsfl hsfr,
       gframe_trans hgfl hgfr, spentN_trans hspl.weak hspr⟩
 
 end Sim3
@@ -1683,7 +1700,8 @@ theorem andor_sim3 (d : Nat) (ih : ExprSim ds cx P K sg d) (hK : 4 ≤ K) (κ : 
       | ret => exact hL.elim
       | _ => trivial
     | ok vl =>
-    obtain ⟨wl, gl, hg, hvl, hkl, hul, hsfl, hgfl, hspl⟩ := hL
+    obtain ⟨wl, gl, hg, hKV_hvl, hul, hsfl, hgfl, hspl⟩ := hL
+    obtain ⟨hvl, hkl⟩ := kv_vrel (by first | rfl | exact (binaryKind_base hb).1 | exact (binaryKind_base hb).2 | exact unaryKind_base hku | assumption) hKV_hvl
     obtain ⟨b, t, rfl, rfl, htb⟩ := vrel_bool hvl hkl
     rw [hg]
     simp only
@@ -1691,7 +1709,7 @@ theorem andor_sim3 (d : Nat) (ih : ExprSim ds cx P K sg d) (hK : 4 ≤ K) (κ : 
     cases b with
     | false =>
       simp only [Bool.false_eq_true, ite_false, run_pureM]
-      exact eRes3_tick ht ⟨_, gl, rfl, vrel_of_bool false t htb, rfl, fun _ => by simp [UInt], hsfl, hgfl, hspl⟩
+      exact eRes3_tick ht ⟨_, gl, rfl, kv_of_vrel (vrel_of_bool false t htb) rfl, fun _ => by simp [UInt], hsfl, hgfl, hspl⟩
     | true =>
       simp only [ite_true]
       have hR := ih κ r .bool lr hlr sl gl env (inv3_frame hi hsfl hgfl)
@@ -1709,12 +1727,13 @@ theorem andor_sim3 (d : Nat) (ih : ExprSim ds cx P K sg d) (hK : 4 ≤ K) (κ : 
         | ret => exact hR.elim
         | _ => trivial
       | ok vr =>
-      obtain ⟨wr, gr, hg, hvr, hkr, -, hsfr, hgfr, hspr⟩ := hR
+      obtain ⟨wr, gr, hg, hKV_hvr, -, hsfr, hgfr, hspr⟩ := hR
+      obtain ⟨hvr, hkr⟩ := kv_vrel (by first | rfl | exact (binaryKind_base hb).1 | exact (binaryKind_base hb).2 | exact unaryKind_base hku | assumption) hKV_hvr
       obtain ⟨b', t', rfl, rfl, htb'⟩ := vrel_bool hvr hkr
       rw [hg]
       simp only
       rw [Spec.run_bind_eq, Spec.run_liftM, spec_asBool_run, grun_bind, gasBool]
-      exact eRes3_tick ht ⟨_, gr, rfl, vrel_of_bool b' _ (boolType_cases t t' true b' htb htb'), rfl,
+      exact eRes3_tick ht ⟨_, gr, rfl, kv_of_vrel (vrel_of_bool b' _ (boolType_cases t t' true b' htb htb')) rfl,
         fun _ => by simp [UInt], sframe_trans hsfl hsfr, gframe_trans hgfl hgfr, spentN_trans hspl.weak hspr⟩
   · rw [eval_or_run ds d k' l r s hs, evalExpr_or]
     rw [Spec.run_bind_eq, grun_bind]
@@ -1727,7 +1746,8 @@ theorem andor_sim3 (d : Nat) (ih : ExprSim ds cx P K sg d) (hK : 4 ≤ K) (κ : 
       | ret => exact hL.elim
       | _ => trivial
     | ok vl =>
-    obtain ⟨wl, gl, hg, hvl, hkl, hul, hsfl, hgfl, hspl⟩ := hL
+    obtain ⟨wl, gl, hg, hKV_hvl, hul, hsfl, hgfl, hspl⟩ := hL
+    obtain ⟨hvl, hkl⟩ := kv_vrel (by first | rfl | exact (binaryKind_base hb).1 | exact (binaryKind_base hb).2 | exact unaryKind_base hku | assumption) hKV_hvl
     obtain ⟨b, t, rfl, rfl, htb⟩ := vrel_bool hvl hkl
     rw [hg]
     simp only
@@ -1735,7 +1755,7 @@ theorem andor_sim3 (d : Nat) (ih : ExprSim ds cx P K sg d) (hK : 4 ≤ K) (κ : 
     cases b with
     | true =>
       simp only [ite_true, run_pureM]
-      exact eRes3_tick ht ⟨_, gl, rfl, vrel_of_bool true t htb, rfl, fun _ => by simp [UInt], hsfl, hgfl, hspl⟩
+      exact eRes3_tick ht ⟨_, gl, rfl, kv_of_vrel (vrel_of_bool true t htb) rfl, fun _ => by simp [UInt], hsfl, hgfl, hspl⟩
     | false =>
       simp only [Bool.false_eq_true, ite_false]
       have hR := ih κ r .bool lr hlr sl gl env (inv3_frame hi hsfl hgfl)
@@ -1753,12 +1773,13 @@ theorem andor_sim3 (d : Nat) (ih : ExprSim ds cx P K sg d) (hK : 4 ≤ K) (κ : 
         | ret => exact hR.elim
         | _ => trivial
       | ok vr =>
-      obtain ⟨wr, gr, hg, hvr, hkr, -, hsfr, hgfr, hspr⟩ := hR
+      obtain ⟨wr, gr, hg, hKV_hvr, -, hsfr, hgfr, hspr⟩ := hR
+      obtain ⟨hvr, hkr⟩ := kv_vrel (by first | rfl | exact (binaryKind_base hb).1 | exact (binaryKind_base hb).2 | exact unaryKind_base hku | assumption) hKV_hvr
       obtain ⟨b', t', rfl, rfl, htb'⟩ := vrel_bool hvr hkr
       rw [hg]
       simp only
       rw [Spec.run_bind_eq, Spec.run_liftM, spec_asBool_run, grun_bind, gasBool]
-      exact eRes3_tick ht ⟨_, gr, rfl, vrel_of_bool b' _ (boolType_cases t t' false b' htb htb'), rfl,
+      exact eRes3_tick ht ⟨_, gr, rfl, kv_of_vrel (vrel_of_bool b' _ (boolType_cases t t' false b' htb htb')) rfl,
         fun _ => by simp [UInt], sframe_trans hsfl hsfr, gframe_trans hgfl hgfr, spentN_trans hspl.weak hspr⟩
 
 end Sim4
@@ -1841,7 +1862,7 @@ theorem mapM_sim (d : Nat) (ih : ExprSim ds cx P K sg d) (κ : String → Option
           | ret => exact hA.elim
           | _ => trivial
         | ok v =>
-        obtain ⟨w, ga, hg, hvw, hk, -, hsfa, hgfa, hspa⟩ := hA
+        obtain ⟨w, ga, hg, hKV_hvw, -, hsfa, hgfa, hspa⟩ := hA
         rw [hg]
         simp only
         have hR := mapM_sim d ih κ ks as ls hls sa ga env (inv3_frame hi hsfa hgfa) (spent_le hspa.weak hsg) M hM
@@ -1859,15 +1880,15 @@ theorem mapM_sim (d : Nat) (ih : ExprSim ds cx P K sg d) (κ : String → Option
         | ok vs =>
         obtain ⟨ws, gr, hg, hkr, hsfr, hgfr, hspr⟩ := hR
         rw [hg]
-        exact ⟨w :: ws, gr, rfl, ⟨hvw, hk, hkr⟩, sframe_trans hsfa hsfr, gframe_trans hgfa hgfr,
+        exact ⟨w :: ws, gr, rfl, ⟨hKV_hvw, hkr⟩, sframe_trans hsfa hsfr, gframe_trans hgfa hgfr,
           by simp only [SpentN, List.length_cons] at *; omega⟩
       · cases h
     · cases h
   | [], _ :: _, _, h, _, _, _, _, _, _, _ | _ :: _, [], _, h, _, _, _, _, _, _, _ => by simp [lowerArgs] at h
 
 theorem krel_vrel : ∀ {ks : List Kind} {vs : List Spec.Val} {w : Val} {ws : List Val},
-    KRel ks vs (w :: ws) → ∃ v, VRel v w
-  | _ :: _, _ :: _, _, _, h => ⟨_, h.1⟩
+    KRel ks vs (w :: ws) → ∃ k v, KV k v w
+  | _ :: _, _ :: _, _, _, h => ⟨_, _, h.1⟩
   | [], [], _, _, h | [], _ :: _, _, _, h | _ :: _, [], _, _, h => by simp [KRel] at h
 
 /-- ... and GoCore's `evalArgs`, which passes a single call's results as they are: here a
@@ -1899,8 +1920,8 @@ theorem args_sim (d : Nat) (ih : ExprSim ds cx P K sg d) (κ : String → Option
         | _ => trivial
       · obtain ⟨ws, g'', hg, hkr, rest⟩ := h
         cases hg
-        obtain ⟨v, hv⟩ := krel_vrel hkr
-        exact ⟨[w], g', by rw [results_of_vrel hv], hkr, rest⟩
+        obtain ⟨_, v, hv⟩ := krel_vrel hkr
+        exact ⟨[w], g', by rw [kv_results hv], hkr, rest⟩
   | [], h => simpa [evalArgs] using h
   | a :: b :: rest, h => simpa [evalArgs] using h
 
@@ -1921,18 +1942,18 @@ theorem bval_plain (h : Array Spec.Val) (v : Spec.Val) (hv : ∀ n, v ≠ .ref n
 /-- One parameter bound on both sides. -/
 theorem frameRel_bind {κ : String → Option Kind} {c : Spec.Core} {cells : Array Val} {env : Env}
     (h : FrameRel κ c cells env) (y : String) (hy : y ≠ "_") (v : Spec.Val) (w : Val) (k : Kind)
-    (hv : VRel v w) (hk : valKind v = some k) :
+    (hv : KV k v w) :
     FrameRel (upd κ y k) { c with locals := Spec.bind c.locals y ⟨v, false⟩ } (cells.push (defaultVal w))
       (env.bind y cells.size) := by
   have hb : Spec.bind c.locals y ⟨v, false⟩ = (y, ⟨v, false⟩) :: c.locals := by simp [Spec.bind, hy]
-  obtain ⟨hvd, hnu, hnb, hns⟩ := vrel_default hv
+  obtain ⟨hvd, hnu, hnb, hns⟩ := kv_default hv
   refine ⟨fun x k' hk' => ?_, fun x hx => ?_⟩
   · unfold upd at hk'
     by_cases hxy : x = y
     · subst hxy
       simp only [ite_true, Option.some.injEq] at hk'
       subst hk'
-      refine ⟨⟨v, false⟩, cells.size, v, defaultVal w, ?_, bval_plain _ v (vrel_not_ref hv), ?_, ?_, kv_of_vrel hvd hk,
+      refine ⟨⟨v, false⟩, cells.size, v, defaultVal w, ?_, bval_plain _ v (kv_not_ref hv), ?_, ?_, hvd,
         hnu, hnb, hns⟩
       · show Spec.lookup (Spec.bind c.locals x ⟨v, false⟩) x = _
         rw [hb]; simp [Spec.lookup]
@@ -1966,9 +1987,9 @@ theorem frameRel_params : ∀ (xks : List (String × Kind)) (ps : List Spec.Para
   | [], [], [], [], κ, c, env, g, _, _, _, h => by simpa using h
   | (x, k) :: xks, p :: ps, v :: vs, w :: ws, κ, c, env, g, hn, hkr, hx, h => by
     simp only [List.map_cons, List.cons.injEq] at hn
-    obtain ⟨hvw, hk, hkr⟩ := hkr
+    obtain ⟨hvw, hkr⟩ := hkr
     simp only [List.map_cons, List.zip_cons_cons, List.foldl_cons]
-    have hstep := frameRel_bind h x (hx x (by simp)) v w k hvw hk
+    have hstep := frameRel_bind h x (hx x (by simp)) v w k hvw
     have := frameRel_params xks ps vs ws (upd κ x k) { c with locals := Spec.bind c.locals x ⟨v, false⟩ }
       (env.bind x g.cells.size) { g with cells := g.cells.push (defaultVal w), types := g.types.push (teTy (.ident (kindName k))) }
       hn.2 hkr (fun y hy => hx y (by simp [hy])) hstep
@@ -2047,6 +2068,11 @@ theorem sigOf_base {F : Spec.Func} {xks : List (String × Kind)} {ρ : Kind} (h 
   simp only [Prod.mk.injEq] at hpair
   obtain ⟨rfl, rfl⟩ := hpair
   exact ⟨mapM_params_base F.params xs hxs, tyKindS_base hρ⟩
+
+/-- The kinds of a signature are kinds functions of `P` hold values of. -/
+theorem sigOf_kindP {c : Ctx} {P : String} {F : Spec.Func} {xks : List (String × Kind)} {ρ : Kind}
+    (h : sigOf F = some (xks, ρ)) : (∀ xk ∈ xks, KindP c P xk.2) ∧ KindP c P ρ :=
+  ⟨fun xk hx => kindP_base c P ((sigOf_base h).1 xk hx), kindP_base c P (sigOf_base h).2⟩
 
 theorem params_typed {F : Spec.Func} {xks : List (String × Kind)} {ρ : Kind} (hs : sigOf F = some (xks, ρ)) :
     ∀ p ∈ F.params, ∃ k, k.base = true ∧ p.type = some (.name (kindName k)) := by
@@ -2189,7 +2215,7 @@ theorem params_cells : ∀ (xks : List (String × Kind)) (ws : List Val) (κ : S
         simp only [ite_true, Option.some.injEq] at hk
         subst hk
         refine ⟨g.cells.size, by rw [Env.lookup_bind _ _ _ _ hy]; simp, hn, ?_⟩
-        simp only [hs, teTy_kind _ hky]
+        simp only [hs, teTy_base _ hky]
         simp
       · simp only [hxy, ite_false] at hk
         obtain ⟨cell, hc, hnc, ht⟩ := h.1 x k hk
@@ -2303,16 +2329,17 @@ theorem lowerBody_names {F : Spec.Func} {xks : List (String × Kind)} {ρ : Kind
   · rename_i hc; exact hc.2
   · cases h
 
-theorem argsRel_of_krel : ∀ {xks : List (String × Kind)} {vs : List Spec.Val} {ws : List Val},
-    KRel (xks.map (·.2)) vs ws → ArgsRel xks ws
-  | [], [], [], _ => trivial
-  | _ :: _, _ :: _, _ :: _, ⟨hv, hk, h⟩ => ⟨⟨_, hv, hk⟩, argsRel_of_krel h⟩
-  | [], _ :: _, _, h | [], [], _ :: _, h | _ :: _, [], _, h | _ :: _, _ :: _, [], h => by simp [KRel] at h
+theorem argsRel_of_krel {c : Ctx} {P : String} : ∀ {xks : List (String × Kind)} {vs : List Spec.Val} {ws : List Val},
+    (∀ xk ∈ xks, KindP c P xk.2) → KRel (xks.map (·.2)) vs ws → ArgsRel c P xks ws
+  | [], [], [], _, _ => trivial
+  | _ :: _, _ :: _, _ :: _, hp, ⟨hv, h⟩ =>
+    ⟨⟨hp _ (List.mem_cons_self ..), _, hv⟩, argsRel_of_krel (fun xk h => hp xk (List.mem_cons_of_mem _ h)) h⟩
+  | [], _ :: _, _, _, h | [], [], _ :: _, _, h | _ :: _, [], _, _, h | _ :: _, _ :: _, [], _, h => by simp [KRel] at h
 
 theorem krel_length : ∀ {ks : List Kind} {vs : List Spec.Val} {ws : List Val}, KRel ks vs ws →
     vs.length = ks.length
   | [], [], [], _ => rfl
-  | _ :: _, _ :: _, _ :: _, ⟨_, _, h⟩ => by simp [krel_length h]
+  | _ :: _, _ :: _, _ :: _, ⟨_, h⟩ => by simp [krel_length h]
   | [], _ :: _, _, h | [], [], _ :: _, h | _ :: _, [], _, h | _ :: _, _ :: _, [], h => by simp [KRel] at h
 
 theorem sframe_mk {c c' : Spec.Core} (hh : Pre c.heap c'.heap) (hl : c'.locals = c.locals)
@@ -2491,7 +2518,7 @@ theorem call_sim3 (d : Nat) (hF : FunRel K sg ds cx P) (hK : 7 ≤ K) (ihE : Exp
   have hpc : ParamCells ga.cells.size xks (paramsBound xks ws (calleeEnv P fi).push { ga with steps := k2 }).1
       { (paramsBound xks ws (calleeEnv P fi).push { ga with steps := k2 }).2 with defers := [] :: ga.defers } :=
     params_cells xks ws (fun _ => none) _ { ga with steps := k2 } ga.cells.size
-      (argsRel_length (argsRel_of_krel hkr)) (fun x hx => (hnm x hx).1) hia.sync (Nat.le_refl _) (sigOf_base hsig).1
+      (argsRel_length (argsRel_of_krel (sigOf_kindP (c := cx) (P := P) hsig).1 hkr)) (fun x hx => (hnm x hx).1) hia.sync (Nat.le_refl _) (sigOf_base hsig).1
       ⟨fun _ _ h => absurd h (by simp), fun _ _ _ _ _ h => absurd h (by simp)⟩
   have hB := ihB f F xks ρ lb hFl hsig hlb { sa with locals := specFrame F.params vs } _ _ ga.cells.size hic
     (by show sa.steps ≤ _; simp only [paramsBound]; rw [hpsteps]; simp only [SpentN] at hspa; (try simp at hspa ⊢); omega)
@@ -2515,13 +2542,13 @@ theorem call_sim3 (d : Nat) (hF : FunRel K sg ds cx P) (hK : 7 ≤ K) (ihE : Exp
       ERes3 ρ false s g ((Spec.callFunc ds d F vs).run.run sa)
         ((do Val.single (← callBody cx (m + 3) (calleeEnv P fi) (lowerSigOf xks ρ) (some lb) none ws false)).run.run ga) := by
     intro v hret hrun
-    obtain ⟨w, g1, hgo, hvw, hkv, hheap, hglob', hout', hgf1, hsp1⟩ := hret
-    have hv1 : v ≠ .unit := by intro h; subst h; cases hvw
+    obtain ⟨w, g1, hgo, hvw, hheap, hglob', hout', hgf1, hsp1⟩ := hret
+    have hv1 : v ≠ .unit := kv_not_unit hvw
     rw [hcall (.ok v) _ (fun h => hv1 (by cases h; rfl)) hrun]
-    rw [grun_bind, callBody_ret cx m P fi xks ρ (sigOf_base hsig).2 lb ws ga k2 hk2 (argsRel_of_krel hkr) hnames' v w hvw hkv g1
+    rw [grun_bind, callBody_ret cx m P fi xks ρ (sigOf_kindP hsig).2 lb ws ga k2 hk2 (argsRel_of_krel (sigOf_kindP (c := cx) (P := P) hsig).1 hkr) hnames' v w hvw g1
       hgo (by rw [gframeP_defers hgf1])]
-    obtain ⟨hvd, hnu, -, -⟩ := vrel_default hvw
-    refine ⟨defaultVal w, { g1 with defers := ga.defers }, rfl, hvd, hkv, fun _ => hnu, ?_, ?_, ?_⟩
+    obtain ⟨hvd, hnu, -, -⟩ := kv_default hvw
+    refine ⟨defaultVal w, { g1 with defers := ga.defers }, rfl, hvd, fun _ => hnu, ?_, ?_, ?_⟩
     · obtain ⟨hl1, hg1, ho1⟩ := sframe_parts hsfa
       exact sframe_mk (pre_trans hsfa.1 hheap) hl1 (hglob'.trans hg1) (hout'.trans ho1)
     · exact gframe_trans hgfa (call_frameP [] hpst' hgf1)
@@ -2546,7 +2573,7 @@ theorem call_sim3 (d : Nat) (hF : FunRel K sg ds cx P) (hK : 7 ≤ K) (ihE : Exp
       exact h
     | panic pc msg =>
       obtain ⟨pv, g1, hgo, hp, ho, hgf1⟩ := hB
-      have hcb := callBody_panic cx m P fi xks ρ (sigOf_base hsig).2 lb ws ga k2 hk2 (argsRel_of_krel hkr) hnames' pv true g1 hgo
+      have hcb := callBody_panic cx m P fi xks ρ (sigOf_kindP hsig).2 lb ws ga k2 hk2 (argsRel_of_krel (sigOf_kindP (c := cx) (P := P) hsig).1 hkr) hnames' pv true g1 hgo
           (by rw [gframeP_defers hgf1])
       simp only [calleeEnv] at hcb
       rw [hcall (.error (.panic pc msg)) _ (fun h => nomatch h) (by rw [runIn_res, hrb]), hcb]
@@ -2598,8 +2625,8 @@ theorem inv3_push {κ : String → Option Kind} {c : Spec.Core} {g : St} {env : 
 theorem retOK_trans {ρ : Option Kind} {s s₁ : Spec.St} {g g₁ : St} (hh : Pre s.heap s₁.heap) (hgl : s₁.globals = s.globals)
     (ho : s₁.out = s.out) (hg : GFrame g g₁) (hsp : Spent s s₁ g g₁) {v s' r}
     (h : RetOK ρ s₁ g₁ v s' r) : RetOK (α := α) ρ s g v s' r := by
-  obtain ⟨w, g', hr, hv, hk, hh', hgl', ho', hg', hsp'⟩ := h
-  exact ⟨w, g', hr, hv, hk, pre_trans hh hh', hgl'.trans hgl, ho'.trans ho, gframe_trans hg hg',
+  obtain ⟨w, g', hr, hv, hh', hgl', ho', hg', hsp'⟩ := h
+  exact ⟨w, g', hr, hv, pre_trans hh hh', hgl'.trans hgl, ho'.trans ho, gframe_trans hg hg',
     spentN_trans hsp hsp'⟩
 
 theorem panOK_trans {s s₁ : Spec.St} {g g₁ : St} (ho : s₁.out = s.out) (hg : GFrame g g₁) {pc m s'} {r : Except Stop α × St}
@@ -2737,10 +2764,10 @@ variable (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs)
 /-- After `val x = e` or `var x = e`: the state relation with `x` of kind `k`. -/
 theorem inv3_decl {κ : String → Option Kind} {t : Spec.St} {g : St} {env : Env}
     (hi : Inv3 cx P sg κ t.toCore g env) (m : Spec.Mut) (x : String) (hx_ : x ≠ "_") (hxt : x ≠ "true")
-    (hxf : x ≠ "false") (v : Spec.Val) (w : Val) (k : Kind) (hvw : VRel v w) (hkv : valKind v = some k) :
+    (hxf : x ≠ "false") (v : Spec.Val) (w : Val) (k : Kind) (hvw : KV k v w) :
     Inv3 cx P sg (upd κ x k) (declSt m x v t).toCore (declG w g) (env.bind x g.cells.size) := by
-  obtain ⟨b, hloc, hbv, hout, hheap⟩ := declSt_facts m x v t hx_ (vrel_not_ref hvw)
-  obtain ⟨hvd, hnu, hnb, hns⟩ := vrel_default hvw
+  obtain ⟨b, hloc, hbv, hout, hheap⟩ := declSt_facts m x v t hx_ (kv_not_ref hvw)
+  obtain ⟨hvd, hnu, hnb, hns⟩ := kv_default hvw
   have hglob : (declSt m x v t).globals = t.globals := by cases m <;> rfl
   refine ⟨⟨?_, ?_, predeclared_bind hi.inv.pre x _ hx_ hxt hxf⟩, (env_bind_parts env x _).1.trans hi.pkg,
     (env_bind_parts env x _).2.trans hi.tenv, ?_, ?_, by simp [declG, hi.sync]⟩
@@ -2750,7 +2777,7 @@ theorem inv3_decl {κ : String → Option Kind} {t : Spec.St} {g : St} {env : En
     · subst hyx
       simp only [ite_true, Option.some.injEq] at hk'
       subst hk'
-      refine ⟨b, g.cells.size, v, defaultVal w, ?_, hbv, ?_, ?_, kv_of_vrel hvd hkv, hnu, hnb, hns⟩
+      refine ⟨b, g.cells.size, v, defaultVal w, ?_, hbv, ?_, ?_, hvd, hnu, hnb, hns⟩
       · show Spec.lookup (declSt m y v t).locals y = some b
         rw [hloc]; simp [Spec.lookup]
       · rw [Env.lookup_bind _ _ _ _ hx_]; simp
@@ -2812,12 +2839,12 @@ theorem decl_sim3 (d : Nat) (ihE : ExprSim ds cx P K sg d) (hK : 3 ≤ K) (ρ : 
     | ret => exact hE.elim
     | _ => trivial
   | ok v =>
-    obtain ⟨w, g', hg, hvw, hkv, -, hsf, hgf, hsp⟩ := hE
-    rw [execStmt_decl_ok cx n env x le g g' w hg (results_of_vrel hvw)]
+    obtain ⟨w, g', hg, hvw, -, hsf, hgf, hsp⟩ := hE
+    rw [execStmt_decl_ok cx n env x le g g' w hg (kv_results hvw)]
     have hit := inv3_frame hi hsf hgf
-    obtain ⟨b, hloc, -, hout, hheap⟩ := declSt_facts m x v t hx_ (vrel_not_ref hvw)
+    obtain ⟨b, hloc, -, hout, hheap⟩ := declSt_facts m x v t hx_ (kv_not_ref hvw)
     obtain ⟨hl1, hg1, -⟩ := sframe_parts hsf
-    refine ⟨_, _, rfl, inv3_decl cx P sg hit m x hx_ hxt hxf v w k hvw hkv, pre_trans hsf.1 hheap, ?_,
+    refine ⟨_, _, rfl, inv3_decl cx P sg hit m x hx_ hxt hxf v w k hvw, pre_trans hsf.1 hheap, ?_,
       ⟨[(x, b)], by rw [hloc]; exact congrArg _ hl1⟩, gframe_trans hgf (gframe_push _ _ _), ?_⟩
     · show (declSt m x v t).globals = s.globals
       cases m <;> exact hg1
@@ -2857,12 +2884,12 @@ theorem ret_sim3 (d : Nat) (ihE : ExprSim ds cx P K sg d) (hK : 3 ≤ K) (ρ : O
         | ret => exact hE.elim
         | _ => trivial
       | ok v =>
-        obtain ⟨w, g', hg, hvw, hkv, -, hsf, hgf, hsp⟩ := hE
+        obtain ⟨w, g', hg, hvw, -, hsf, hgf, hsp⟩ := hE
         rw [hg]
         simp only
-        rw [results_of_vrel hvw]
+        rw [kv_results hvw]
         obtain ⟨hl1, hg1, ho1⟩ := sframe_parts hsf
-        exact retOK_tick ht ⟨w, g', rfl, hvw, hkv, hsf.1, hg1, ho1, hgf, hsp⟩
+        exact retOK_tick ht ⟨w, g', rfl, ⟨_, rfl, hvw⟩, hsf.1, hg1, ho1, hgf, hsp⟩
     · cases hl
   · cases hl
 
@@ -2959,7 +2986,8 @@ theorem ifSim_succ (d : Nat) (ihE : ExprSim ds cx P K sg d) (ihB : BlockSim3 ds 
     | ret => exact hE.elim
     | _ => trivial
   | ok v =>
-  obtain ⟨w, g', hg, hvw, hkv, -, hsf, hgf, hsp⟩ := hE
+  obtain ⟨w, g', hg, hKV_hvw, -, hsf, hgf, hsp⟩ := hE
+  obtain ⟨hvw, hkv⟩ := kv_vrel (by first | rfl | exact (binaryKind_base hb).1 | exact (binaryKind_base hb).2 | exact unaryKind_base hku | assumption) hKV_hvw
   obtain ⟨b, ty, rfl, rfl, -⟩ := vrel_bool hvw hkv
   have hsf' : SFrame s.toCore t.toCore := hsf
   have hsp' : Spent s t g g' := by simp only [Spent, SpentN] at hsp ⊢; (try simp at hsp); omega
@@ -3071,8 +3099,8 @@ def Ext (l l₀ : Spec.Env) : Prop := ∃ pre, l = pre ++ l₀
 /-- A `return` where none is allowed never matches: a related value has a kind. -/
 theorem retOK_none {s : Spec.St} {g : St} {v : Spec.Val} {s' : Spec.St} {r : Except Stop α × St}
     (h : RetOK none s g v s' r) : False := by
-  obtain ⟨w, g', -, hv, hk, -⟩ := h
-  cases hv <;> simp [valKind] at hk
+  obtain ⟨w, g', -, ⟨k, hk, -⟩, -⟩ := h
+  cases hk
 
 /-- The results of code whose GoCore run is passed on when it stops (`Y` is an error where
     `X` is). -/
@@ -3220,7 +3248,8 @@ theorem ifTSim_of (d : Nat) (ihE : ExprSim ds cx P K sg d) (ihT : TailSim ds cx 
     | ret => exact hE.elim
     | _ => trivial
   | ok v =>
-  obtain ⟨w, g', hg, hvw, hkv, -, hsf, hgf, hsp⟩ := hE
+  obtain ⟨w, g', hg, hKV_hvw, -, hsf, hgf, hsp⟩ := hE
+  obtain ⟨hvw, hkv⟩ := kv_vrel (by first | rfl | exact (binaryKind_base hb).1 | exact (binaryKind_base hb).2 | exact unaryKind_base hku | assumption) hKV_hvw
   obtain ⟨bv, ty, rfl, rfl, -⟩ := vrel_bool hvw hkv
   rw [eval_ifE_ok ds d kk c a b e he bv s t hs hr]
   have hit : Inv3 cx P sg κ t.toCore g' env.push.push := inv3_push cx P sg (inv3_frame hip hsf hgf)
@@ -3334,8 +3363,8 @@ theorem tailSim_of (d : Nat) (ihE : ExprSim ds cx P K sg d) (ihE' : ∀ d', d = 
         | ret => exact retOK_tick ht h
         | _ => trivial
       | ok v =>
-        obtain ⟨⟨w, g', hg, hvw, hkv, hh, hgl, ho, hgf, hsp⟩, pre, hpre⟩ := h
-        refine ⟨retOK_tick ht ⟨w, g', hg, hvw, hkv, hh, hgl, ho, hgf, hsp⟩, ?_⟩
+        obtain ⟨⟨w, g', hg, hvw, hh, hgl, ho, hgf, hsp⟩, pre, hpre⟩ := h
+        refine ⟨retOK_tick ht ⟨w, g', hg, hvw, hh, hgl, ho, hgf, hsp⟩, ?_⟩
         show Spec.exitScope t.locals s.locals.length = s.locals
         rw [hpre]; simp [Spec.exitScope]
     · cases hs : s.steps with
@@ -3354,10 +3383,10 @@ theorem tailSim_of (d : Nat) (ihE : ExprSim ds cx P K sg d) (ihE' : ∀ d', d = 
         | ret => exact hE.elim
         | _ => trivial
       | ok v =>
-        obtain ⟨w, g', hg, hvw, hkv, -, hsf, hgf, hsp⟩ := hE
-        rw [hg]; simp only; rw [results_of_vrel hvw]
+        obtain ⟨w, g', hg, hKV_hvw, -, hsf, hgf, hsp⟩ := hE
+        rw [hg]; simp only; rw [kv_results hKV_hvw]
         obtain ⟨-, hg1, ho1⟩ := sframe_parts hsf
-        exact retOK_tick ht ⟨w, g', rfl, hvw, hkv, hsf.1, hg1, ho1, hgf, hsp⟩
+        exact retOK_tick ht ⟨w, g', rfl, ⟨_, by first | rfl | assumption | exact Eq.symm ‹_›, hKV_hvw⟩, hsf.1, hg1, ho1, hgf, hsp⟩
   · -- an expression, returned
     simp only [Option.map_eq_some_iff] at hl
     obtain ⟨⟨k', le⟩, hle, hkl⟩ := hl
@@ -3374,10 +3403,10 @@ theorem tailSim_of (d : Nat) (ihE : ExprSim ds cx P K sg d) (ihE' : ∀ d', d = 
       | ret => exact hE.elim
       | _ => trivial
     | ok v =>
-      obtain ⟨w, g', hg, hvw, hkv, -, hsf, hgf, hsp⟩ := hE
-      rw [hg]; simp only; rw [results_of_vrel hvw]
+      obtain ⟨w, g', hg, hKV_hvw, -, hsf, hgf, hsp⟩ := hE
+      rw [hg]; simp only; rw [kv_results hKV_hvw]
       obtain ⟨hl1, hg1, ho1⟩ := sframe_parts hsf
-      exact ⟨⟨w, g', rfl, hvw, hkv, hsf.1, hg1, ho1, hgf, hsp⟩, hl1⟩
+      exact ⟨⟨w, g', rfl, ⟨_, by first | rfl | assumption | exact Eq.symm ‹_›, hKV_hvw⟩, hsf.1, hg1, ho1, hgf, hsp⟩, hl1⟩
 
 /-- **A block's elements as a tail**: its statements, then its last element's tail. -/
 theorem tsSim_of (d : Nat) (ihS : StmtSim ds cx P K sg d) (ihT : TailSim ds cx P K sg d) : TsSim ds cx P K sg d := by
@@ -3494,12 +3523,14 @@ theorem iife_sim3 (d : Nat) (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (ihI : If
   rw [hx] at h
   cases re with
   | ok v =>
-    obtain ⟨⟨w, g1', hg, hvw, hkv, hh, hgl, hout, hgf, hsp⟩, hloc⟩ := h
+    obtain ⟨⟨w, g1', hg, ⟨k', hk', hKV⟩, hh, hgl, hout, hgf, hsp⟩, hloc⟩ := h
+    cases hk'
+    obtain ⟨hvw, hkv⟩ := kv_vrel hkb hKV
     cases hg
     rw [evalExpr_iife_ret cx n env k st g hio hi.tenv hl' ho hkb j hj v w hvw hkv g1
       (execStmts_one_err cx (n + 1) env.push st _ _ g1 hx) (gframe_defers hgf)]
     obtain ⟨hvd, hnu, -, -⟩ := vrel_default hvw
-    refine ⟨defaultVal w, { g1 with defers := g.defers }, rfl, hvd, hkv, fun _ => hnu, ?_, iife_frame env k st g j (by omega) hgf, ?_⟩
+    refine ⟨defaultVal w, { g1 with defers := g.defers }, rfl, kv_of_vrel hvd hkv, fun _ => hnu, ?_, iife_frame env k st g j (by omega) hgf, ?_⟩
     · exact sframe_mk hh hloc hgl hout
     · simp only [SpentN] at hsp ⊢; simp only [iifeSt] at hsp; simp only [hs]; omega
   | error e =>

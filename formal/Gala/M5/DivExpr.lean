@@ -30,19 +30,19 @@ theorem expr_down {d : Nat} (hE : ExprSim ds cx P K sg d) (hS : ExprSF ds cx P K
     {s : Spec.St} {g : St} {env : Env} (hi : Inv3 cx P sg κ s.toCore g env) {N : Nat} (hN : K * d ≤ N)
     {v : Spec.Val} {s' : Spec.St} (hr : (Spec.eval ds d e).run.run s = (.ok v, s')) :
     ((evalExpr cx N env le).run.run g).1 = .error .fuel ∨ ∃ w g', (evalExpr cx N env le).run.run g = (.ok w, g') ∧
-      VRel v w ∧ valKind v = some k ∧ (isLitE e = false → ¬ UInt w) ∧ SFrame s.toCore s'.toCore ∧
+      KV k v w ∧ (isLitE e = false → ¬ UInt w) ∧ SFrame s.toCore s'.toCore ∧
       GFrame g g' ∧ s.steps + Q * g'.steps ≤ s'.steps + Q * g.steps + esz e ∧ s'.steps ≤ s.steps := by
   have hi' : Inv3 cx P sg κ s.toCore (shift s.steps g) env := (inv3_shift _).2 hi
   have hsg : s.steps ≤ (shift s.steps g).steps := by simp []
   have h1 := hE κ e k le hl s _ env hi' hsg N hN
   have h2 := (hS κ e k le hl s _ env hi' N hN).1 hsg
   rw [hr] at h1 h2
-  obtain ⟨w, g1, hg1, hvw, hkv, hu, hsf, hgf, hsp⟩ := h1
+  obtain ⟨w, g1, hg1, hvw, hu, hsf, hgf, hsp⟩ := h1
   have hmono : s'.steps ≤ s.steps := by have := hgf.2.2.2.2.1; unfold SpentN at hsp; omega
   rw [hg1] at h2
   rcases down ((simAll cx s.steps N N (Nat.le_refl _)).evalExpr env le) g hg1 with hf | ⟨g0, hg0, rfl⟩
   · exact .inl hf
-  · refine .inr ⟨w, g0, hg0, hvw, hkv, hu, hsf, (gframe_shift _).1 hgf, ?_, hmono⟩
+  · refine .inr ⟨w, g0, hg0, hvw, hu, hsf, (gframe_shift _).1 hgf, ?_, hmono⟩
     simp only [Stut] at h2
     rw [Nat.mul_add, Nat.mul_add] at h2
     omega
@@ -97,7 +97,7 @@ theorem leaf_sf (κ : String → Option Kind) (e : Spec.Expr) (k : Kind) (le : E
     · cases er with
       | ret => exact h.elim
       | _ => trivial
-    · obtain ⟨w, g', hg, -, -, -, -, hgf, -⟩ := h
+    · obtain ⟨w, g', hg, -, -, -, hgf, -⟩ := h
       rw [hg]
       have := hgf.2.2.2.2.1
       simp only [Stut] at hsp ⊢
@@ -187,7 +187,8 @@ theorem unary_sf (d : Nat) (ihE : ExprSim ds cx P K sg d) (ih : ExprSF ds cx P K
       | ret => exact hE.elim
       | _ => simp only; trivial
     | ok v =>
-      obtain ⟨w, g', hg, hvw, hkv, hnu, -, -, -⟩ := hE
+      obtain ⟨w, g', hg, hKV_hvw, hnu, -, -, -⟩ := hE
+      obtain ⟨hvw, hkv⟩ := kv_vrel (by first | rfl | exact (binaryKind_base hb).1 | exact (binaryKind_base hb).2 | exact unaryKind_base hku | assumption) hKV_hvw
       rw [hg] at hS ⊢
       simp only
       obtain ⟨v', w', hv', hw', -, -, -⟩ := unary_sim cx n op v w kx k g' s'.toCore hvw hkv hku
@@ -235,7 +236,8 @@ theorem binary_sf (d : Nat) (ihE : ExprSim ds cx P K sg d) (ih : ExprSF ds cx P 
       | ret => exact hL.elim
       | _ => simp only; trivial
     | ok vl =>
-    obtain ⟨wl, gl, hg, hvl, hkl, hul, hsfl, hgfl, hspl⟩ := hL
+    obtain ⟨wl, gl, hg, hKV_hvl, hul, hsfl, hgfl, hspl⟩ := hL
+    obtain ⟨hvl, hkl⟩ := kv_vrel (by first | rfl | exact (binaryKind_base hb).1 | exact (binaryKind_base hb).2 | exact unaryKind_base hku | assumption) hKV_hvl
     rw [hg] at hSL ⊢
     simp only
     have hsgl := spent_le hspl.weak (by show k' ≤ g.steps; omega)
@@ -249,7 +251,8 @@ theorem binary_sf (d : Nat) (ihE : ExprSim ds cx P K sg d) (ih : ExprSF ds cx P 
       | ret => exact hR.elim
       | _ => simp only; trivial
     | ok vr =>
-    obtain ⟨wr, gr, hg, hvr, hkr, hur, hsfr, hgfr, hspr⟩ := hR
+    obtain ⟨wr, gr, hg, hKV_hvr, hur, hsfr, hgfr, hspr⟩ := hR
+    obtain ⟨hvr, hkr⟩ := kv_vrel (by first | rfl | exact (binaryKind_base hb).1 | exact (binaryKind_base hb).2 | exact unaryKind_base hku | assumption) hKV_hvr
     rw [hg] at hSR ⊢
     simp only
     have hnu : ¬ (UInt wl ∧ UInt wr) := by
@@ -280,7 +283,7 @@ theorem binary_sf (d : Nat) (ihE : ExprSim ds cx P K sg d) (ih : ExprSF ds cx P 
     rcases spec_bind_fuel hf with hf | ⟨vl, sl, hrl, hf⟩
     · exact grun_bind_fuel ((ih κ l kl ll hll { s with steps := k' } g env hi (n + 3) hN').2
         (by show k' ≤ d; omega) (by rw [Nat.mul_succ]; show _ ≤ k'; omega) hf)
-    rcases expr_down ds cx P K sg Q ihE ih (s := { s with steps := k' }) hll hi hN' hrl with hgf | ⟨wl, gl, hg, -, -, -, hsfl, hgfl, hb, hmono⟩
+    rcases expr_down ds cx P K sg Q ihE ih (s := { s with steps := k' }) hll hi hN' hrl with hgf | ⟨wl, gl, hg, -, -, hsfl, hgfl, hb, hmono⟩
     · exact grun_bind_fuel hgf
     rw [grun_bind, hg]
     simp only
@@ -335,7 +338,8 @@ theorem andor_sf (d : Nat) (ihE : ExprSim ds cx P K sg d) (ih : ExprSF ds cx P K
         | ret => exact hL.elim
         | _ => simp only; trivial
       | ok vl =>
-      obtain ⟨wl, gl, hg, hvl, hkl, hul, hsfl, hgfl, hspl⟩ := hL
+      obtain ⟨wl, gl, hg, hKV_hvl, hul, hsfl, hgfl, hspl⟩ := hL
+      obtain ⟨hvl, hkl⟩ := kv_vrel (by first | rfl | exact (binaryKind_base hb).1 | exact (binaryKind_base hb).2 | exact unaryKind_base hku | assumption) hKV_hvl
       obtain ⟨b, t, rfl, rfl, htb⟩ := vrel_bool hvl hkl
       rw [hg] at hSL ⊢
       simp only
@@ -356,7 +360,8 @@ theorem andor_sf (d : Nat) (ihE : ExprSim ds cx P K sg d) (ih : ExprSF ds cx P K
              | ret => exact hR.elim
              | _ => simp only; trivial
            | ok vr =>
-           obtain ⟨wr, gr, hg, hvr, hkr, -, hsfr, hgfr, hspr⟩ := hR
+           obtain ⟨wr, gr, hg, hKV_hvr, -, hsfr, hgfr, hspr⟩ := hR
+           obtain ⟨hvr, hkr⟩ := kv_vrel (by first | rfl | exact (binaryKind_base hb).1 | exact (binaryKind_base hb).2 | exact unaryKind_base hku | assumption) hKV_hvr
            obtain ⟨b', t', rfl, rfl, htb'⟩ := vrel_bool hvr hkr
            rw [hg] at hSR ⊢
            simp only
@@ -376,8 +381,9 @@ theorem andor_sf (d : Nat) (ihE : ExprSim ds cx P K sg d) (ih : ExprSF ds cx P K
       rcases spec_bind_fuel hf with hf | ⟨vl, sl, hrl, hf⟩
       · exact grun_bind_fuel (hIL.2 (by show k' ≤ d; omega) (by rw [Nat.mul_succ]; show _ ≤ k'; omega) hf)
       rcases expr_down ds cx P K sg Q ihE ih (s := { s with steps := k' }) hll hi hN' hrl with
-        hgf | ⟨wl, gl, hg, hvl, hkl, -, hsfl, hgfl, hbd, hmono⟩
+        hgf | ⟨wl, gl, hg, hKl, -, hsfl, hgfl, hbd, hmono⟩
       · exact grun_bind_fuel hgf
+      obtain ⟨hvl, hkl⟩ := kv_vrel rfl hKl
       obtain ⟨b, t, rfl, rfl, htb⟩ := vrel_bool hvl hkl
       rw [grun_bind, hg]
       simp only
@@ -462,7 +468,7 @@ theorem mapM_sf (d : Nat) (ihE : ExprSim ds cx P K sg d) (ih : ExprSF ds cx P K 
             | ret => exact hA.elim
             | _ => simp only; trivial
           | ok v =>
-          obtain ⟨w, ga, hg, -, -, -, hsfa, hgfa, hspa⟩ := hA
+          obtain ⟨w, ga, hg, -, -, hsfa, hgfa, hspa⟩ := hA
           rw [hg] at hSA ⊢
           simp only
           have hsga := spent_le hspa.weak hsg
@@ -492,7 +498,7 @@ theorem mapM_sf (d : Nat) (ihE : ExprSim ds cx P K sg d) (ih : ExprSF ds cx P K 
             cases hf
             exact grun_bind_fuel (hIA.2 hd (by omega) (by rw [hra]))
           | ok v =>
-          rcases expr_down ds cx P K sg Q ihE ih hl hi hM hra with hgf | ⟨w, ga, hg, -, -, -, hsfa, hgfa, hbd, hmono⟩
+          rcases expr_down ds cx P K sg Q ihE ih hl hi hM hra with hgf | ⟨w, ga, hg, -, -, hsfa, hgfa, hbd, hmono⟩
           · exact grun_bind_fuel hgf
           rw [grun_bind, hg]
           simp only at hf ⊢
@@ -592,7 +598,7 @@ theorem callee_setup {f : String} {F : Spec.Func} {xks : List (String × Kind)} 
       rw [paramsBound, gframe_out hpst']; exact hia.inv.out
     · intro x hx; exact hia.globals x hx
   · exact params_cells xks ws (fun _ => none) _ { ga with steps := k2 } ga.cells.size
-      (argsRel_length (argsRel_of_krel hkr)) (fun x hx => (hnm x hx).1) hia.sync (Nat.le_refl _) (sigOf_base hsig).1
+      (argsRel_length (argsRel_of_krel (sigOf_kindP (c := cx) (P := P) hsig).1 hkr)) (fun x hx => (hnm x hx).1) hia.sync (Nat.le_refl _) (sigOf_base hsig).1
       ⟨fun _ _ h => absurd h (by simp), fun _ _ _ _ _ h => absurd h (by simp)⟩
   · simp only [paramsBound]; rw [hpsteps]
 
@@ -742,11 +748,11 @@ theorem call_sf (d : Nat) (hF : FunRel K sg ds cx P) (hK : 7 ≤ K) (hQ : KszOK 
           simp only [Stut]
           rw [hpsteps]
           intro h; exact h
-      obtain ⟨w, g1, hgo, hvw, hkv, -, -, -, hgf1, -⟩ := hret
+      obtain ⟨w, g1, hgo, hvw, -, -, -, hgf1, -⟩ := hret
       rw [hgo] at hSB'
-      have hv1 : v ≠ .unit := by intro h; subst h; cases hvw
+      have hv1 : v ≠ .unit := kv_not_unit hvw
       rw [hcall sa vs hlenV (.ok v) _ (fun h => hv1 (by cases h; rfl)) (by rw [runIn_res, hrb]; rcases hv with rfl | rfl <;> rfl)]
-      rw [grun_bind, callBody_ret cx m P fi xks ρ (sigOf_base hsig).2 lb ws ga k2 hk2 (argsRel_of_krel hkr) hnames' v w hvw hkv g1
+      rw [grun_bind, callBody_ret cx m P fi xks ρ (sigOf_kindP hsig).2 lb ws ga k2 hk2 (argsRel_of_krel (sigOf_kindP (c := cx) (P := P) hsig).1 hkr) hnames' v w hvw g1
         hgo (by rw [gframeP_defers hgf1])]
       simp only [Stut] at hSA hSB' ⊢
       have : ({ s with steps := k1 } : Spec.St).steps = k1 := rfl
@@ -823,7 +829,7 @@ theorem call_sf (d : Nat) (hF : FunRel K sg ds cx P) (hK : 7 ≤ K) (hQ : KszOK 
     rw [hrb] at this
     simp only at this
     subst this
-    have hgf := callBody_fuel cx m P fi xks ρ (sigOf_base hsig).2 lb ws ga k2 hk2 (argsRel_of_krel hkr) hnames' g1 hrb
+    have hgf := callBody_fuel cx m P fi xks ρ (sigOf_kindP hsig).2 lb ws ga k2 hk2 (argsRel_of_krel (sigOf_kindP (c := cx) (P := P) hsig).1 hkr) hnames' g1 hrb
     simp only [calleeEnv] at hgf
     rcases hga : (callBody cx (m + 3) { pkg := P, file := fi, tenv := [] } (lowerSigOf xks ρ) (some lb) none ws false).run.run ga with ⟨r1, g2⟩
     rw [hga] at hgf; simp only at hgf; subst hgf; rfl
@@ -972,7 +978,9 @@ theorem iife_sf (d : Nat) (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (ihI : IfTS
     rw [hx] at h hS
     cases re with
     | ok v =>
-      obtain ⟨⟨w, g1', hg, hvw, hkv, -, -, -, hgf, -⟩, -⟩ := h
+      obtain ⟨⟨w, g1', hg, ⟨k', hk', hKV⟩, -, -, -, hgf, -⟩, -⟩ := h
+      cases hk'
+      obtain ⟨hvw, hkv⟩ := kv_vrel hkb hKV
       cases hg
       rw [evalExpr_iife_ret cx n env k st g hio hi.tenv hl' ho hkb j hj v w hvw hkv g1
         (execStmts_one_err cx (n + 1) env.push st _ _ g1 hx) (gframe_defers hgf)]

@@ -329,7 +329,7 @@ theorem sw_gocore_ok (N : Nat) (hN : N ≥ 88) :
   have h := loop_calls_instance 40 8 (by decide) N hN
   rw [sw_spec_ok] at h
   obtain ⟨w, g', hg, hv, -⟩ := h
-  exact ⟨w, g', hg, hv⟩
+  exact ⟨w, g', hg, hv.1⟩
 
 /-! ## The order result on the loop
 

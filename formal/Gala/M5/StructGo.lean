@@ -72,7 +72,7 @@ theorem evalType_immStruct (cx : Ctx) (n : Nat) (t : Ty) (g : St) :
       (.structType [.mk ["value"] (.ident "T")])).run.run g = (.ok (.struct_ [("value", t)]), g) := by
   rw [evalType.eq_2]
   simp only [fieldTypes, List.flatMap_cons, List.flatMap_nil, List.map_cons, List.map_nil,
-    List.append_nil, List.mapM_cons, List.mapM_nil, grun_bind, evalType_T, ExceptT.run_pure, StateT.run_pure]
+    List.append_nil, grun_bind, ExceptT.run_pure, StateT.run_pure]
   simp [fieldNames]
   rfl
 
@@ -169,7 +169,7 @@ theorem composite_imm {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (env : 
   have he := evalExpr_local cx (n + 3) env "v" cell w g hl hc hp (by decide)
   have hcv := convert_same cx (n + 3) w g hw
   simp only [show n + 3 + 1 = n + 4 from rfl] at he hcv
-  simp [grun_bind, hz, he, hcv, List.findIdx?, List.findIdx?.go]
+  simp [grun_bind, hz, List.findIdx?, List.findIdx?.go]
   simp only [Functor.map, Except.map]
   simp only [he]
   simp only [hcv]
@@ -256,7 +256,7 @@ theorem callValue_newImm {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (ft 
   have hlib : libFuncs.contains "NewImmutable" = false := by decide
   unfold callValue
   simp only [newImmFn, beq_self_eq_true, hlib, Bool.and_false, Bool.false_eq_true, ite_false, grun_bind,
-    pkgCtx, h1, h2]
+    pkgCtx]
   simp [immTps, fieldListNames, stdDEnv] at hinf ⊢
   simp [h1, h2, id_pure, hinf, bindTParams, fieldListNames, newImmEnv, grun_bind, immTps]
 
@@ -741,7 +741,7 @@ theorem forIn_ctor (cx : Ctx) (m : Nat) (env : Env) (L : List (String × Ty))
       (by rw [List.length_append, List.length_singleton, ← List.drop_drop, hd]; rfl)
       (by simpa using hz) (by simpa using he)
     simp only [List.length_append, List.length_singleton] at ih
-    simp only [hset, ih, evalConv, bind_assoc, pure_bind]
+    simp only [hset, ih, evalConv]
     refine bind_congr fun us => ?_
     simp [Nat.add_assoc, Nat.add_comm 1]
   | (_, _) :: _, [], _, _, _, _, he => by simp at he
@@ -1018,4 +1018,93 @@ theorem operand_local (c : Ctx) (n : Nat) (env : Env) (x : String) (cell : Nat) 
   rw [operand.eq_def]
   simp only [hl, grun_bind, loadCell, gget_run, hc]
   cases w <;> first | (exact absurd rfl (hp _)) | rfl
+
+/-! ### Kinds of values in a package's functions -/
+
+/-- **A kind a function of package `P` may hold a value of**: a base kind, or (in `main`) a
+    struct `main` declares as the lowering writes it. -/
+def KindP (cx : Ctx) (P : String) (k : Kind) : Prop := k.base = true ∨ (P = "main" ∧ KindOK cx k)
+
+theorem kindP_base (cx : Ctx) (P : String) {k : Kind} (hb : k.base = true) : KindP cx P k := Or.inl hb
+
+/-- A struct `main` declares is named none of `int`, `bool`, `string`. -/
+theorem structOK_name {cx : Ctx} {pm : PkgCtx} {fi : Nat} {S : String} {fs : Fields}
+    (h : StructOK cx pm fi S fs) : S ∉ ["int", "bool", "string"] := by
+  intro hm
+  have hn := h.names S hm
+  have hd := h.decl
+  simp only [Std.HashMap.get?_eq_getElem?] at hd
+  simp [Std.HashMap.contains_eq_isSome_getElem?, hd] at hn
+
+/-- **A kind's type name** in a function of `P` (no local of that name, no generic
+    parameter, no declaration of `P` naming a base kind): the kind's type. -/
+theorem evalType_kindP {cx : Ctx} {P : String} (n : Nat) (env : Env) (k : Kind) (hk : KindP cx P k)
+    (hp : env.pkg = P) (hl : env.lookup (kindName k) = none) (ht : env.tenv = [])
+    (ho : ∀ k : Kind, k.base = true → nameOwner cx env (kindName k) = none) (g : St) :
+    (evalType cx (n + 2) env (.ident (kindName k))).run.run g = (.ok (kindTy k), g) := by
+  rcases hk with hb | ⟨rfl, hk⟩
+  · exact evalType_kind cx n env k g hb hl ht (ho k hb)
+  · cases k with
+    | struct_ S fs =>
+      obtain ⟨⟨pm, fi, h⟩, _⟩ := hk
+      exact evalType_main h n env hp hl ht g
+    | _ => exact evalType_kind cx n env _ g rfl hl ht (ho _ rfl)
+
+/-- A value of a kind converted to the kind's type: its default (itself, unless an untyped
+    constant). -/
+theorem convert_kv (cx : Ctx) (n : Nat) {k : Kind} {v : Spec.Val} {w : Val} (hkv : KV k v w) (g : St) :
+    (convert cx (n + 2) (kindTy k) w).run.run g = (.ok (defaultVal w), g) := by
+  cases k with
+  | struct_ S fs =>
+    cases v <;> cases w <;> simp [KV] at hkv
+    obtain ⟨_, rfl, _⟩ := hkv
+    exact convert_main cx (n + 1) S _ g
+  | _ => exact convert_kind cx n v w _ g hkv.1 hkv.2
+
+/-- A value of a base kind is `VRel`'s, of that kind. -/
+theorem kv_vrel {k : Kind} {v : Spec.Val} {w : Val} (hb : k.base = true) (h : KV k v w) :
+    VRel v w ∧ valKind v = some k := (kv_base hb).1 h
+
+theorem unaryKind_base {op : String} {k k' : Kind} (h : unaryKind op k = some k') : k.base = true := by
+  unfold unaryKind at h; split at h <;> simp_all [Kind.base]
+
+theorem binaryKind_base {op : String} {kl kr k : Kind} (h : binaryKind op kl kr = some k) :
+    kl.base = true ∧ kr.base = true := by
+  cases kl <;> cases kr <;> simp only [Kind.base, and_self, true_and, and_true] <;>
+    (unfold binaryKind at h; split at h <;> simp_all [Kind.base])
+
+/-- A value of a struct kind is a struct value on both sides. -/
+theorem kv_struct {S : String} {fs : Fields} {v : Spec.Val} {w : Val} (h : KV (.struct_ S fs) v w) :
+    ∃ vs ws, v = .struct_ S vs ∧ w = .struct_ (.named "main" S []) ws ∧ FV fs vs ws := by
+  cases v <;> cases w <;> simp [KV] at h
+  obtain ⟨rfl, rfl, h⟩ := h
+  exact ⟨_, _, rfl, rfl, h⟩
+
+/-- `vrel_default` for values of a kind. -/
+theorem kv_default {k : Kind} {v : Spec.Val} {w : Val} (h : KV k v w) :
+    KV k v (defaultVal w) ∧ ¬ UInt (defaultVal w) ∧ (∀ t b, defaultVal w ≠ .bool (.untyped t) b) ∧
+      (∀ t s, defaultVal w ≠ .str (.untyped t) s) := by
+  cases k with
+  | struct_ S fs =>
+    obtain ⟨vs, ws, rfl, rfl, _⟩ := kv_struct h
+    exact ⟨h, by simp [defaultVal, UInt], by simp [defaultVal], by simp [defaultVal]⟩
+  | _ =>
+    obtain ⟨hvd, hr⟩ := vrel_default h.1
+    exact ⟨⟨hvd, h.2⟩, hr⟩
+
+theorem kv_not_ref {k : Kind} {v : Spec.Val} {w : Val} (h : KV k v w) : ∀ n, v ≠ .ref n := by
+  cases k with
+  | struct_ S fs => obtain ⟨vs, ws, rfl, rfl, _⟩ := kv_struct h; simp
+  | _ => exact vrel_not_ref h.1
+
+theorem kv_not_unit {k : Kind} {v : Spec.Val} {w : Val} (h : KV k v w) : v ≠ .unit := by
+  rintro rfl
+  cases k with
+  | struct_ S fs => obtain ⟨vs, ws, h1, _⟩ := kv_struct h; cases h1
+  | _ => cases h.1
+
+theorem kv_results {k : Kind} {v : Spec.Val} {w : Val} (h : KV k v w) : w.results = [w] := by
+  cases k with
+  | struct_ S fs => obtain ⟨vs, ws, rfl, rfl, _⟩ := kv_struct h; rfl
+  | _ => exact results_of_vrel h.1
 end Gala.M5

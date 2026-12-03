@@ -70,7 +70,7 @@ theorem tmps_sf (d : Nat) (ihE : ExprSim ds cx P K sg d) (ihEF : ExprSF ds cx P 
           | ok v =>
           simp only
           rcases expr_down ds cx P K sg Q ihE ihEF hla hi (by omega : K * d ≤ m + 1) hr with
-            hgf | ⟨w, g1, hg, hvw, hkv, -, hsf, hgf, hb1, hm1⟩
+            hgf | ⟨w, g1, hg, hvw, -, hsf, hgf, hb1, hm1⟩
           · -- GoCore runs out on this argument.
             have hfu : ∀ rest, ((execStmts cx (m + 5) envT
                 (.assign ":=" [.ident (tmpName i)] [la] :: (tmpDecls (i + 1) las' ++ rest))).run.run g).1 =
@@ -88,7 +88,7 @@ theorem tmps_sf (d : Nat) (ihE : ExprSim ds cx P K sg d) (ihEF : ExprSF ds cx P 
                 (declG w g1) := by
             intro rest
             rw [execStmts_cons, execStmt_define cx m envT _ la g g1 w (tmpName_ne_us i) hcur (rhsSimple_ta hsimp)
-              (rhsSimple_ix hsimp) hg (results_of_vrel hvw)]
+              (rhsSimple_ix hsimp) hg (kv_results hvw)]
           have hi1 : Inv3 cx P sg κ t1.toCore (declG w g1) (envT.bind (tmpName i) g1.cells.size) :=
             inv3_tmp (inv3_frame hi hsf hgf) hnt i w
           have hgf1 : GFrame g (declG w g1) := gframe_trans hgf (gframe_push _ _ _)
@@ -108,7 +108,7 @@ theorem tmps_sf (d : Nat) (ihE : ExprSim ds cx P K sg d) (ihEF : ExprSF ds cx P 
             · exact .inl fun rest => by rw [hdef]; exact hfu rest
             have hne : ∀ m', tmpName i ≠ tmpName (i + 1 + m') := by
               intro m' he; have := tmpName_inj he; omega
-            refine .inr ⟨w :: ws, g', envT', fun rest => by rw [hdef]; exact hrest rest, ⟨hvw, hkv, hkr⟩,
+            refine .inr ⟨w :: ws, g', envT', fun rest => by rw [hdef]; exact hrest rest, ⟨hvw, hkr⟩,
               sframe_trans hsf hsf', gframe_trans hgf1 hgf', hi', fun x hx => ?_, fun m' hm'' => ?_, ?_, by omega⟩
             · have hx0 : x ≠ tmpName i := by simpa using hx 0
               rw [hlk x (fun m' => by simpa [Nat.add_assoc, Nat.add_comm 1] using hx (m' + 1)),
@@ -195,7 +195,8 @@ theorem ifLSF_of (d j : Nat) (ihE : ExprSim ds cx P K sg d) (ihEF : ExprSF ds cx
       | ret => exact hE.elim
       | _ => trivial
     | ok v =>
-    obtain ⟨w, g', hg, hvw, hkv, -, hsf, hgf, hsp⟩ := hE
+    obtain ⟨w, g', hg, hKV, -, hsf, hgf, hsp⟩ := hE
+    obtain ⟨hvw, hkv⟩ := kv_vrel rfl hKV
     obtain ⟨bv, ty, rfl, rfl, -⟩ := vrel_bool hvw hkv
     rw [hg] at hSC
     simp only [Stut] at hSC
@@ -235,13 +236,14 @@ theorem ifLSF_of (d j : Nat) (ihE : ExprSim ds cx P K sg d) (ihEF : ExprSF ds cx
       rfl
     | ok v =>
     rcases expr_down ds cx P K sg Q ihE ihEF (s := { s with steps := kk }) hc hip (by omega : K * d ≤ m + 3) hr with
-      hgf | ⟨w, g', hg, hvw, hkv, -, hsf, hgf, hbd, hmono⟩
+      hgf | ⟨w, g', hg, hKV, -, hsf, hgf, hbd, hmono⟩
     · rcases hg : (evalExpr cx (m + 3) envA.push lc).run.run g with ⟨rg, g'⟩
       rw [hg] at hgf
       simp only at hgf
       subst hgf
       rw [ifT, execStmt_if_err cx (m + 2) envA lc ta _ g g' _ hg]
       rfl
+    obtain ⟨hvw, hkv⟩ := kv_vrel rfl hKV
     obtain ⟨bv, ty, rfl, rfl, -⟩ := vrel_bool hvw hkv
     rw [eval_ifE_ok ds d kk c a b _ (Or.inl rfl) bv s t hs hr] at hf
     have hit : Inv3 cx P sg (paramKinds xks) t.toCore g' envA.push.push := inv3_push cx P sg (inv3_frame hip hsf hgf)
@@ -318,7 +320,7 @@ theorem tmps_stut (d : Nat) (ihE : ExprSim ds cx P K sg d) (ihEF : ExprSF ds cx 
           | error => cases ht
           | ok v =>
           simp only at ht
-          obtain ⟨w, g1, hg, hvw, hkv, -, hsf, hgf, hsp⟩ := hE
+          obtain ⟨w, g1, hg, hvw, -, hsf, hgf, hsp⟩ := hE
           rw [hg] at hSA
           simp only [Stut] at hSA
           have hdef : ∀ rest, (execStmts cx (m + 5) envT
@@ -327,7 +329,7 @@ theorem tmps_stut (d : Nat) (ihE : ExprSim ds cx P K sg d) (ihEF : ExprSF ds cx 
                 (declG w g1) := by
             intro rest
             rw [execStmts_cons, execStmt_define cx m envT _ la g g1 w (tmpName_ne_us i) hcur (rhsSimple_ta hsimp)
-              (rhsSimple_ix hsimp) hg (results_of_vrel hvw)]
+              (rhsSimple_ix hsimp) hg (kv_results hvw)]
           have hi1 : Inv3 cx P sg κ t1.toCore (declG w g1) (envT.bind (tmpName i) g1.cells.size) :=
             inv3_tmp (inv3_frame hi hsf hgf) hnt i w
           have hgf1 : GFrame g (declG w g1) := gframe_trans hgf (gframe_push _ _ _)
@@ -345,7 +347,7 @@ theorem tmps_stut (d : Nat) (ihE : ExprSim ds cx P K sg d) (ihEF : ExprSF ds cx 
               (tmpsFree_bind hfree _) (m + 5) hM vs' _ hrs
           have hne : ∀ m', tmpName i ≠ tmpName (i + 1 + m') := by
             intro m' he; have := tmpName_inj he; omega
-          refine ⟨w :: ws, g', envT', fun rest => by rw [hdef]; exact hrest rest, ⟨hvw, hkv, hkr⟩,
+          refine ⟨w :: ws, g', envT', fun rest => by rw [hdef]; exact hrest rest, ⟨hvw, hkr⟩,
             sframe_trans hsf hsf', gframe_trans hgf1 hgf', spent_trans hsp1 hsp', hi', fun x hx => ?_,
             fun m' hm'' => ?_, ?_⟩
           · have hx0 : x ≠ tmpName i := by simpa using hx 0
@@ -429,20 +431,20 @@ theorem leaf_cont (hL : LoopFn ds K sg f F xks ρ st) (hE0 : EnvOK cx P xks env0
         by simpa [hc] using hty⟩)
     (fun a ha => by
       obtain ⟨m', x, k', w, hx, hw, rfl⟩ := mem_mkAsg env0 0 xks ws a ha
-      obtain ⟨v, w2, hv, hw2, hvw, hkv⟩ := krel_get hkr m' k' (by simp [hx])
+      obtain ⟨v, w2, hv, hw2, hvw⟩ := krel_get hkr m' k' (by simp [hx])
       rw [hw] at hw2; cases hw2
       have hm' : m' < ws.length := (List.getElem?_eq_some_iff.mp hw).1
       obtain ⟨c, hcT, hcv⟩ := htm m' hm'
       have hws : ws[m'] = w := (List.getElem?_eq_some_iff.mp hw).2
       rw [hws] at hcv
-      have hvd := (vrel_default hvw).1
-      exact ⟨evalExpr_local cx (m1 + 2) envT' _ c _ g' hcT hcv (vrel_ne_poison hvd) (tmpName_ne_us _),
-        results_of_vrel hvd⟩)
+      have hvd := (kv_default hvw).1
+      exact ⟨evalExpr_local cx (m1 + 2) envT' _ c _ g' hcT hcv (kv_ne_poison hvd) (tmpName_ne_us _),
+        kv_results hvd⟩)
     (fun a ha g'' => by
       obtain ⟨m', x, k', w, hx, hw, rfl⟩ := mem_mkAsg env0 0 xks ws a ha
-      obtain ⟨v, w2, hv, hw2, hvw, hkv⟩ := krel_get hkr m' k' (by simp [hx])
+      obtain ⟨v, w2, hv, hw2, hvw⟩ := krel_get hkr m' k' (by simp [hx])
       rw [hw] at hw2; cases hw2
-      exact convert_kind cx (m1 + 1) v (defaultVal w) k' g'' (vrel_default hvw).1 hkv)
+      exact convert_kv cx (m1 + 1) (kv_default hvw).1 g'')
     (fun a ha => by
       obtain ⟨m', x, k', w, hx, hw, rfl⟩ := mem_mkAsg env0 0 xks ws a ha
       have hk' : paramKinds xks x = some k' := paramKinds_get xks (fun _ => none) hL.names.1 m' x k' hx
@@ -580,14 +582,14 @@ theorem treeLSF_of (d j : Nat) (hL : LoopFn ds K sg f F xks ρ st) (hE0 : EnvOK 
       rw [hb] at hIH hSL
       have hrun := runIn_res ds d1 (specFrame F.params vs) F.body t
       rw [hb] at hrun
-      have hfin : ∀ v w gx, VRel v w →
+      have hfin : ∀ v w gx, KV ρ v w →
           (loopM k env0.push (iterF cx j [st])).run.run (storeAll g' (mkAsg env0 0 xks ws)) = (.error (.ret [w]), gx) →
           (Spec.runIn ds d1 (specFrame F.params vs) F.body).run.run t = (.ok v, { t2 with locals := t.locals }) →
           t.steps + Q * gx.steps ≤ t2.steps + Q * (storeAll g' (mkAsg env0 0 xks ws)).steps + 0 →
           Stut Q (eszs args + 2) s g ((Spec.callFunc ds d1 F vs).run.run t)
             ((loopM k env0.push (iterF cx j [st])).run.run (storeAll g' (mkAsg env0 0 xks ws))) := by
         intro v w gx hvw hgx hrn hsl
-        have hv1 : v ≠ .unit := by intro h; subst h; cases hvw
+        have hv1 : v ≠ .unit := kv_not_unit hvw
         rw [hcall t vs hlv _ _ (fun h => hv1 (by cases h; rfl)) hrn, hgx]
         simp only [Stut]
         rw [hsteps'] at hsl
