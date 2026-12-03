@@ -58,10 +58,9 @@ func NewAliased(n int) *Options { return &opts.Options{N: n} }
 		{"a placeholder lambda passed to a void callback", "lib.Run(lib.New(_))", false},
 		{"a type argument", "Println(Some(lib.New(5)).IsDefined())", true},
 		{"a lambda's parameter", "Println(lib.Each((x) => lib.Size(x)))", true},
-		// An alias is the same type, written with its target's package.
 		// Go could write the alias, lib.Options; GALA writes an alias as its
 		// target, so this reports until that is fixed (#1509).
-		{"a type argument through an exported alias, written as its target","Println(Some(lib.NewAliased(5)).IsDefined())", true},
+		{"a type argument through an exported alias, written as its target", "Println(Some(lib.NewAliased(5)).IsDefined())", true},
 	}
 	// GALA code inside lib's tree (example.com/internaltype/lib/cmd) may
 	// import the internal package, so it may write the type.
