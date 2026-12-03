@@ -123,6 +123,20 @@ func none[V any]() Option[V] = None()
 			notContains: "zero[func() T]()",
 		},
 		{
+			name:        "method result receiver",
+			decl:        "func (b Box[T]) cellOf() Cell[T] = b.cell\n\nfunc (b Box[T]) Y(x T) T = b.cellOf().Or(x, zero())",
+			main:        "Println(Box(Cell(7)).Y(1))",
+			contains:    "return zero[T]()",
+			notContains: "zero[func() T]()",
+		},
+		{
+			name:        "enclosing type parameter spelled like the method's",
+			decl:        "func keep[U any](c Cell[U]) U = c.Or(c.V, zero())",
+			main:        "Println(keep(Cell(4)))",
+			contains:    "return zero[U]()",
+			notContains: "zero[func() U]()",
+		},
+		{
 			name:        "package-level val receiver",
 			decl:        "val origin = Cell(0)\n\nfunc g[T any](x T) T = origin.Or(x, zero())",
 			main:        "Println(g(2.5))",
@@ -156,6 +170,11 @@ func (c Cell[T]) LazyS[U any](f Sendable[func() U]) U = f()
 
 func (c Cell[T]) All[U any](fs ...func() U) U = fs[0]()
 
+func (c Cell[T]) zeroM[V any]() V {
+    var z V
+    z
+}
+
 func zero[V any]() V {
     var z V
     z
@@ -166,6 +185,9 @@ func zero[V any]() V {
 		name string
 		src  string
 	}{
+		{name: "a generic method call on a parameter", src: "func show(c Cell[int]) string = s\"${Cell(1).Lazy(c.zeroM())}\"\n\nfunc main() {\n    Println(show(Cell(2)))\n}"},
+		{name: "a generic method call", src: "func main() {\n    Println(s\"${Cell(1).Lazy(Cell(2).zeroM())}\")\n}"},
+		{name: "a receiver spelling the method's type parameter", src: "func show[U any](c Cell[U]) string = s\"${c.Lazy(zero())}\"\n\nfunc main() {\n    Println(show(Cell(1)))\n}"},
 		{name: "variadic", src: "func main() {\n    Println(s\"${Cell(1).All(zero())}\")\n}"},
 		{name: "through Sendable", src: "func main() {\n    Println(s\"${Cell(1).LazyS(zero())}\")\n}"},
 		{name: "in generic code", src: "func (c Cell[T]) Show() string = s\"${c.Lazy(zero())}\"\n\nfunc main() {\n    Println(Cell(1).Show())\n}"},
@@ -205,8 +227,9 @@ func main() {
 }
 
 // TestByNameGenericCallOtherBinder pins that no GALA-E0067 is reported for a
-// by-name slot's type parameter another argument's parameter names: Go
-// infers it from that argument (an `any` value, a lambda).
+// by-name slot's type parameter another argument's parameter names: it binds
+// it (a typed lambda, an `any` value), and the call is lowered against that,
+// or Go is left to infer it (an untyped lambda, as on master).
 func TestByNameGenericCallOtherBinder(t *testing.T) {
 	const decls = `package main
 
@@ -223,16 +246,21 @@ func zero[V any]() V {
 
 `
 	tests := []struct {
-		name string
-		main string
+		name     string
+		main     string
+		contains string
 	}{
-		{name: "an any-typed argument", main: "val x any = 5\n    Println(Cell(1).Or(x, zero()))"},
-		{name: "a lambda", main: "Println(Cell(1).Fold(zero(), (a, x) => a))"},
+		{name: "an any-typed argument", main: "val x any = 5\n    Println(Cell(1).Or(x, zero()))", contains: "return zero[any]()"},
+		{name: "a typed lambda", main: "Println(Cell(1).Fold(zero(), (a int, x int) => a + x))", contains: "return zero[int]()"},
+		{name: "an untyped lambda", main: "Println(Cell(1).Fold(zero(), (a, x) => a))"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := newThunkSugarTranspiler().Transpile(decls+"func main() {\n    "+tt.main+"\n}", "")
+			out, err := newThunkSugarTranspiler().Transpile(decls+"func main() {\n    "+tt.main+"\n}", "")
 			require.NoError(t, err)
+			if tt.contains != "" {
+				assert.Contains(t, mainBodyOf(t, out), tt.contains)
+			}
 		})
 	}
 }
