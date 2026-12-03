@@ -13,4 +13,6 @@ func main() {
     Println(go_alias_exact_bridge.TakePair((p) => p[0] + p[1]))
     Println(Some(go_alias_exact_bridge.NewBox()).Get().V)
     Println(go_alias_exact_bridge.RunModes(() => go_alias_exact_bridge.Modes()))
+    val b = go_alias_exact_bridge.IntBox(V = 9)
+    Println(b.V)
 }
