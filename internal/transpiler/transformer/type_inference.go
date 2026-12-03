@@ -2016,12 +2016,28 @@ func (t *galaASTTransformer) goTypeLookupName(typ transpiler.Type) string {
 	if key := nt.ImportPath + "." + nt.Name; nt.ImportPath != "" && t.goTypeInfo.HasQualified(key) {
 		return key
 	}
+	if key, ok := t.reachedGoKey(nt); ok {
+		return key
+	}
 	if t.isGoTyped(nt) {
 		if name, ok := t.goImportRealName(nt.ImportPath); ok {
 			return name + "." + nt.Name
 		}
 	}
 	return nt.Package + "." + nt.Name
+}
+
+// reachedGoKey is the key of nt, a type of a Go package an imported GALA
+// package's API reaches although this file does not import it
+// (GoTypeInfo.Reaches), and true when the package's type info answers it.
+// Such a package is looked up by that key only, never by a name the file may
+// bind to another package.
+func (t *galaASTTransformer) reachedGoKey(nt transpiler.NamedType) (string, bool) {
+	if nt.ImportPath == "" || !t.goTypeInfo.Reaches(nt.ImportPath) {
+		return "", false
+	}
+	key := transpiler.ReachedKey(nt.ImportPath, nt.Name)
+	return key, t.goTypeInfo.GetTypeData(key) != nil || t.goTypeInfo.ResolveTypeAlias(key) != nil
 }
 
 // ownGoTypeKey returns the Go type info key of a type the package being

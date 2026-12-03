@@ -259,6 +259,10 @@ func (rn packageRenamer) goTypeInfo(g *GoTypeInfo) *GoTypeInfo {
 	c.UntypedConstants = withRenamedKeys(g.UntypedConstants, rn.key)
 	c.TypeAliases = withRenamedKeys(g.TypeAliases, rn.key)
 	c.GalaTypeMethods = withRenamedKeys(g.GalaTypeMethods, rn.key)
+	c.reached = nil // the copy's own, not g's to share
+	for _, r := range g.reached {
+		c.addReached(r)
+	}
 	return &c
 }
 

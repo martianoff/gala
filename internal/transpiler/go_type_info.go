@@ -1,6 +1,9 @@
 package transpiler
 
-import "strings"
+import (
+	"strings"
+	"sync"
+)
 
 // GoTypeInfo holds type information extracted from Go source files and packages.
 // It bridges the gap between Go's type system and GALA's transpiler type system,
@@ -30,6 +33,40 @@ type GoTypeInfo struct {
 	// same name (GALA `fs` beside Go `io/fs`) may declare a type of the same
 	// name, so one map would let either record overwrite the other.
 	GalaTypeMethods map[string]*GoTypeData
+	// reached holds, by import path, the Go packages whose types the API of
+	// an imported GALA package reaches although this file does not import
+	// them (a Go `func Run(f func() time.Time)` of a hand-written .go file,
+	// an alias `type Stamp = time.Time`; see AddReached). Only type lookups
+	// (typeData) consult it: it declares no qualifier and no name, so it
+	// never makes `time.Now()` legal in a file that does not import `time`.
+	// It is built when a closure is merged and is never cached. A reached
+	// package answers only a key made for it (ReachedKey), never one a name
+	// the file may bind to another package qualifies, and is loaded only
+	// when such a key is first looked up.
+	reached map[string]*reachedGoPackage
+}
+
+// reachedKeyMark starts a ReachedKey: no key a record is filed under does.
+const reachedKeyMark = "\x00"
+
+// ReachedKey is the key a lookup gives for type name of the Go package at
+// importPath when the package is a reached one (see reached and Reaches).
+func ReachedKey(importPath, name string) string {
+	return reachedKeyMark + importPath + "." + name
+}
+
+// reachedGoPackage is a Go package an imported GALA package's API reaches,
+// whose type info is loaded on first use.
+type reachedGoPackage struct {
+	path string
+	load func() *GoTypeInfo
+	once sync.Once
+	info *GoTypeInfo
+}
+
+func (r *reachedGoPackage) loaded() *GoTypeInfo {
+	r.once.Do(func() { r.info = r.load() })
+	return r.info
 }
 
 // GoFuncSignature describes a Go function's type signature.
@@ -150,10 +187,70 @@ func (g *GoTypeInfo) IsEmpty() bool {
 		len(g.Constants) == 0 && len(g.TypeAliases) == 0 && len(g.GalaTypeMethods) == 0
 }
 
+// AddReached records the Go package at importPath as one the API of an
+// imported GALA package reaches (see reached); load gives its type info when
+// a lookup first needs it.
+func (g *GoTypeInfo) AddReached(importPath string, load func() *GoTypeInfo) {
+	if g == nil || importPath == "" || load == nil {
+		return
+	}
+	g.addReached(&reachedGoPackage{path: importPath, load: load})
+}
+
+func (g *GoTypeInfo) addReached(r *reachedGoPackage) {
+	if _, have := g.reached[r.path]; have {
+		return
+	}
+	if g.reached == nil {
+		g.reached = make(map[string]*reachedGoPackage)
+	}
+	g.reached[r.path] = r
+}
+
+// Reaches reports whether the Go package at importPath is a reached one (see
+// reached): a key qualified by its import path finds its types.
+func (g *GoTypeInfo) Reaches(importPath string) bool {
+	if g == nil {
+		return false
+	}
+	_, ok := g.reached[importPath]
+	return ok
+}
+
+// reachedInfo is, for key a ReachedKey, the reached package's type info and
+// the key its records are filed under there ("importPath.Name"); nil
+// otherwise.
+func (g *GoTypeInfo) reachedInfo(key string) (*GoTypeInfo, string) {
+	if !strings.HasPrefix(key, reachedKeyMark) {
+		return nil, ""
+	}
+	key = key[len(reachedKeyMark):]
+	dot := strings.LastIndexByte(key, '.')
+	if dot <= 0 {
+		return nil, ""
+	}
+	if r := g.reached[key[:dot]]; r != nil {
+		return r.loaded(), key
+	}
+	return nil, ""
+}
+
+// typeData is the record of the Go type filed under key: this file's own
+// (Types), or, for a ReachedKey, the reached package's.
+func (g *GoTypeInfo) typeData(key string) *GoTypeData {
+	if info, inner := g.reachedInfo(key); info != nil {
+		return info.Types[inner]
+	}
+	return g.Types[key]
+}
+
 // Merge combines another GoTypeInfo into this one.
 func (g *GoTypeInfo) Merge(other *GoTypeInfo) {
 	if other == nil {
 		return
+	}
+	for _, r := range other.reached {
+		g.addReached(r)
 	}
 	for k, v := range other.Functions {
 		g.Functions[k] = v
@@ -317,7 +414,7 @@ func (g *GoTypeInfo) GetTypeData(qualifiedName string) *GoTypeData {
 	if g == nil {
 		return nil
 	}
-	return g.Types[qualifiedName]
+	return g.typeData(qualifiedName)
 }
 
 // GetFieldType returns the type of a struct field, or nil if unknown.
@@ -325,7 +422,7 @@ func (g *GoTypeInfo) GetFieldType(typeName, fieldName string) Type {
 	if g == nil {
 		return nil
 	}
-	td := g.Types[typeName]
+	td := g.typeData(typeName)
 	if td == nil {
 		return nil
 	}
@@ -337,7 +434,7 @@ func (g *GoTypeInfo) GetMethodSignature(typeName, methodName string) *GoFuncSign
 	if g == nil {
 		return nil
 	}
-	td := g.Types[typeName]
+	td := g.typeData(typeName)
 	if td == nil {
 		return nil
 	}
@@ -352,7 +449,7 @@ func (g *GoTypeInfo) GetMethodReturnType(typeName, methodName string) Type {
 	if g == nil {
 		return nil
 	}
-	td := g.Types[typeName]
+	td := g.typeData(typeName)
 	if td == nil {
 		return nil
 	}
@@ -367,6 +464,10 @@ func (g *GoTypeInfo) GetMethodReturnType(typeName, methodName string) Type {
 func (g *GoTypeInfo) ResolveTypeAlias(qualifiedName string) Type {
 	if g == nil {
 		return nil
+	}
+	// An alias a reached package declares (`os.FileInfo = fs.FileInfo`).
+	if info, inner := g.reachedInfo(qualifiedName); info != nil {
+		return info.TypeAliases[inner]
 	}
 	return g.TypeAliases[qualifiedName]
 }

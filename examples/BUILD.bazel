@@ -2478,6 +2478,19 @@ gala_exec_test(
     deps = ["//examples/go_tilde_constraint_bridge"],
 )
 
+# #1472: a Go alias of another package's type is known for what it is in a
+# file that does not import that package. In a directory of its own for the
+# same reason as go_tilde_constraint_lambda.
+gala_exec_test(
+    name = "go_alias_target_unimported",
+    src = "go_alias_target_unimported/main.gala",
+    expected = "go_alias_target_unimported/main.out",
+    deps = [
+        "//examples/gala_alias_target_lib",
+        "//examples/go_alias_target_bridge",
+    ],
+)
+
 gala_exec_test(
     name = "variadic_functions",
     src = "variadic_functions.gala",

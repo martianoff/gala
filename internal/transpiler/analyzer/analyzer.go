@@ -171,7 +171,14 @@ type galaAnalyzer struct {
 	// renamedPkgs memoizes renamedPkg per analyzedPkgs entry and renames.
 	renamedPkgs map[string]*transpiler.RichAST
 	// closures memoizes closureOf per analyzedPkgs entry.
-	closures             map[string][]string
+	closures map[string][]string
+	// reachedGo memoizes reachedGoPackages per analyzedPkgs entry.
+	reachedGo map[string]reachedGoMemo
+	// reachableGoMemo memoizes reachableGo per import path.
+	reachableGoMemo map[string]bool
+	// reachedInfos memoizes the type info of the Go packages reachedGo
+	// lists, loaded on first use (addReachedGo).
+	reachedInfos         *reachedGoInfos
 	checkedDirs          map[string]bool
 	resolver             *module.Resolver           // Handles module root discovery and package path resolution
 	currentRichAST       *transpiler.RichAST        // Set during Analyze() for cross-reference in resolveTypeWithParams
@@ -395,6 +402,7 @@ func NewGalaAnalyzer(p transpiler.GalaParser, searchPaths []string, projectRoot 
 		searchPaths:         searchPaths,
 		analyzedPkgs:        make(map[string]*transpiler.RichAST),
 		analyzedPkgImports:  make(map[string][]string),
+		reachedInfos:        &reachedGoInfos{},
 		checkedDirs:         make(map[string]bool),
 		siblingTreeCache:    make(map[string]*siblingCacheEntry),
 		parsedFileCache:     make(map[string]*parsedFileEntry),
@@ -425,6 +433,7 @@ func NewGalaAnalyzerWithPackageFiles(p transpiler.GalaParser, searchPaths []stri
 		packageFiles:        packageFiles,
 		analyzedPkgs:        make(map[string]*transpiler.RichAST),
 		analyzedPkgImports:  make(map[string][]string),
+		reachedInfos:        &reachedGoInfos{},
 		checkedDirs:         make(map[string]bool),
 		siblingTreeCache:    make(map[string]*siblingCacheEntry),
 		parsedFileCache:     make(map[string]*parsedFileEntry),
@@ -451,6 +460,7 @@ func NewGalaAnalyzerForLSP(p transpiler.GalaParser, searchPaths []string, projec
 		searchPaths:         searchPaths,
 		analyzedPkgs:        make(map[string]*transpiler.RichAST),
 		analyzedPkgImports:  make(map[string][]string),
+		reachedInfos:        &reachedGoInfos{},
 		checkedDirs:         make(map[string]bool),
 		siblingTreeCache:    make(map[string]*siblingCacheEntry),
 		parsedFileCache:     make(map[string]*parsedFileEntry),
@@ -489,6 +499,7 @@ func NewBatchAnalyzer(p transpiler.GalaParser, searchPaths []string, projectRoot
 			searchPaths:         searchPaths,
 			analyzedPkgs:        make(map[string]*transpiler.RichAST),
 			analyzedPkgImports:  make(map[string][]string),
+			reachedInfos:        &reachedGoInfos{},
 			checkedDirs:         make(map[string]bool),
 			siblingTreeCache:    make(map[string]*siblingCacheEntry),
 			parsedFileCache:     make(map[string]*parsedFileEntry),
@@ -515,7 +526,7 @@ func (b *BatchAnalyzer) SetPackageFiles(files []string) {
 // analyzer (see galaAnalyzer.goSrcDirs). Idempotent and invariant for a build,
 // so callers set it once after construction.
 func (b *BatchAnalyzer) SetGoSrcDirs(dirs map[string]string) {
-	b.inner.goSrcDirs = dirs
+	b.inner.SetGoSrcDirs(dirs)
 }
 
 // SetRequiredModules records the paths of every module the build requires
@@ -537,6 +548,12 @@ func (b *BatchAnalyzer) AnalyzeParsed(parsed *galaparser.Parsed, filePath string
 // are not BatchAnalyzers.
 func (a *galaAnalyzer) SetGoSrcDirs(dirs map[string]string) {
 	a.goSrcDirs = dirs
+	// A reached Go package may resolve differently through other sources,
+	// and a path may now be a GALA package's.
+	if a.reachedInfos != nil {
+		a.reachedInfos.setGoSrcDirs(dirs)
+	}
+	a.reachableGoMemo = nil
 }
 
 // SetPackageFiles sets the sibling files that form one package with the file
@@ -596,11 +613,16 @@ func (a *galaAnalyzer) resolveGoSrcDir(importPath string) (string, bool) {
 // It also returns the exported names the package declares (scopeExports),
 // which its type info cannot tell (see RichAST.GoDotImportExports).
 func (a *galaAnalyzer) analyzeGoImport(path string) (*transpiler.GoTypeInfo, []string) {
+	return analyzeGoImportIn(a.goSrcDirs, path)
+}
+
+// analyzeGoImportIn is analyzeGoImport with the wired goSrcDirs table.
+func analyzeGoImportIn(goSrcDirs map[string]string, path string) (*transpiler.GoTypeInfo, []string) {
 	goInfo, exports := analyzeGoPackage(path)
 	if !goTypeInfoNonEmpty(goInfo) {
-		if dir, ok := a.resolveGoSrcDir(path); ok {
+		if dir, ok := ResolveGoSrcDir(goSrcDirs, path); ok {
 			// A package of constants only has exports but no info that counts.
-			if src := analyzeGoFilesMemo(dir, path, "", a.goSrcDirs); goTypeInfoNonEmpty(src.info) || len(src.exports) > 0 {
+			if src := analyzeGoFilesMemo(dir, path, "", goSrcDirs); goTypeInfoNonEmpty(src.info) || len(src.exports) > 0 {
 				goInfo, exports = src.info, src.exports
 			}
 		}
@@ -3119,6 +3141,7 @@ func (a *galaAnalyzer) mergeClosure(target *transpiler.RichAST, path string, vis
 	target.Merge(src)
 	target.AddImportedVals(path, src.PackageVals)
 	target.AddImportedEmbedVals(path, src.EmbedExports)
+	a.addReachedGo(target, path, cached)
 	for _, imp := range a.analyzedPkgImports[path] {
 		if imp == "" || imp == path {
 			continue

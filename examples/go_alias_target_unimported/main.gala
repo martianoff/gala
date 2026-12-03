@@ -1,0 +1,25 @@
+package main
+
+import (
+    "martianoff/gala/examples/go_alias_target_bridge"
+    "martianoff/gala/examples/gala_alias_target_lib"
+)
+
+// An alias of another package's type, in a package's Go (`type Stamp =
+// time.Time`) or GALA source (`type Moment time.Time`), is known for what it
+// is, a struct, although this file does not import `time` (#1472): `nil` for
+// a `func() Stamp` parameter is the function itself. So is a type the
+// signature of a Go function of the package names, `func() time.Time`
+// (#1494).
+
+func year(f func() go_alias_target_bridge.Stamp, n int) int = if (f == nil) n else f().Year()
+
+func galaYear(f func() gala_alias_target_lib.Moment, n int) int = if (f == nil) n else f().Year()
+
+func main() {
+    Println(year(nil, 1))
+    Println(year(() => go_alias_target_bridge.Epoch(), 1))
+    Println(galaYear(nil, 2))
+    Println(galaYear(() => gala_alias_target_lib.Epoch(), 2))
+    Println(go_alias_target_bridge.Year(nil, 3))
+}

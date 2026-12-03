@@ -1,0 +1,9 @@
+package gala_alias_target_lib
+
+import "time"
+
+// Moment is a GALA alias of another package's struct type.
+type Moment time.Time
+
+// Epoch is the Unix epoch, in UTC.
+func Epoch() Moment = time.Unix(0, 0).UTC()
