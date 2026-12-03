@@ -1542,7 +1542,9 @@ theorem body_correct (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (F : Spec.Func) 
     than galaspec spent. galaspec ticks at the body's own node; GoCore's `execStmts` does not
     tick. A call of no arguments (`f()`) needs exactly this: its arguments cost nothing on
     either side, galaspec ticks once at the call, GoCore once in `callBody`, so the call ends
-    a step ahead only because the body is. -/
+    a step ahead only because the body is. The values are related by `KV ρ`: for a base `ρ`
+    that is step 3's `VRel v w` with `valKind v = some ρ` (`kv_vrel`), for a struct `ρ` field
+    by field. -/
 theorem body_strict (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (F : Spec.Func) (xks : List (String × Kind))
     (ρ : Kind) (lb : List Stmt) (hs : sigOf sg.st F = some (xks, ρ)) (hl : lowerBody K sg F = some lb) (s : Spec.St)
     (g : St) (env : Env) (hi : Inv3 cx P sg (paramKinds xks) s.toCore g env) (hsg : s.steps ≤ g.steps) (d : Nat)

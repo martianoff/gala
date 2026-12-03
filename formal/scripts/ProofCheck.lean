@@ -137,6 +137,7 @@ def requiredTheorems : List Name := [
   `Gala.M5.inc_spec_ok,
   `Gala.M5.inc_gocore_ok,
   `Gala.M5.body_strict,
+  `Gala.M5.kv_vrel,
   `Gala.M5.one_spec_ok,
   `Gala.M5.one_gocore_strict,
   `Gala.M5.canon_eq,

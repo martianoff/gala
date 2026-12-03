@@ -672,6 +672,10 @@ theorem inc_gocore_ok : ∀ (N : Nat), N ≥ 44 →
   Gala.M5.inc_gocore_ok
 
 open Gala Gala.M5 GoCore.Full in
+theorem kv_vrel : ∀ {k : Kind} {v : Spec.Val} {w : Val}, k.base = true → KV k v w → VRel v w ∧ valKind v = some k :=
+  Gala.M5.kv_vrel
+
+open Gala Gala.M5 GoCore.Full in
 theorem body_strict : ∀ (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs),
     FunRel K sg ds cx P → 11 ≤ K → ∀ (F : Spec.Func) (xks : List (String × Kind)) (ρ : Kind) (lb : List Stmt),
     sigOf sg.st F = some (xks, ρ) → lowerBody K sg F = some lb → ∀ (s : Spec.St) (g : St) (env : Env),

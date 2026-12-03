@@ -22,6 +22,15 @@
   `lowerProg_gc`: gc's model of the order leaves the lowered program as written. `Inv3`'s
   hypothesis that no galaspec global is named after a lowered function stays a hypothesis,
   which step 5 discharges from the initial state.
+
+  Step 4a: the program's structs whose fields have kinds (`progStructs`, the table
+  `structTable ds`) are declared in `main`'s file as the transformer writes them
+  (`typeDecl`), and when there is one the file imports `martianoff/gala/std` and the
+  program holds the standard library's excerpt (`stdExcerpt`). The checks widen to them:
+  struct and function names all distinct, no struct reserved or named like a local type,
+  each struct's fields distinct. `lowerProg_funRel` proves `FunRel.structs` and
+  `FunRel.std` for the table, and `lowerProg_gc` covers the excerpt's bodies and the type
+  declarations.
 -/
 import Gala.M5.CallOrder
 import Gala.M5.Loop
