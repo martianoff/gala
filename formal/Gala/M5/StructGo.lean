@@ -92,4 +92,86 @@ theorem underlying_imm {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (t : T
   simp only [grun_bind, evalType_immStruct]
   rw [show n + 3 = (n + 2) + 1 from rfl, underlying.eq_def]
   rfl
+
+/-- `T` in an environment of `std` binding it to `t`, no local named `T`. -/
+theorem evalType_T' (cx : Ctx) (n : Nat) (env : Env) (t : Ty) (g : St)
+    (hl : env.lookup "T" = none) (ht : env.tenv = [("T", t)]) :
+    (evalType cx (n + 2) env (.ident "T")).run.run g = (.ok t, g) := by
+  unfold evalType
+  simp only [grun_bind]
+  rw [typeOf?.eq_2]
+  simp [hl, ht]
+  rfl
+
+/-- **`Immutable[T]` in `std`**, `T` bound to `t`: the type `std.Immutable[t]`. -/
+theorem evalType_immE {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (env : Env) (t : Ty) (g : St)
+    (hpk : env.pkg = stdPath) (hl : env.lookup "T" = none) (hli : env.lookup "Immutable" = none)
+    (ht : env.tenv = [("T", t)]) :
+    (evalType cx (n + 4) env (immE (.ident "T"))).run.run g = (.ok (immTy t), g) := by
+  have h1 := h.pkg; have h2 := h.imm
+  simp only [Std.HashMap.get?_eq_getElem?] at h1 h2
+  have hown : nameOwner cx env "Immutable" = some stdPath := by
+    unfold nameOwner
+    rw [hpk]
+    simp [h1, Std.HashMap.contains_eq_isSome_getElem?, h2]
+  simp only [immE]
+  unfold evalType
+  simp only [grun_bind]
+  rw [show n + 3 = (n + 2) + 1 from rfl, typeOf?.eq_def]
+  simp only
+  simp [hli, hown, h1, h2, immSpec, immTps, evalType_T' cx n env t _ hl ht]
+  rfl
+
+mutual
+theorem ty_beq_refl : ∀ t : Ty, Ty.beq t t = true
+  | .int a => by cases a <;> rfl
+  | .bool => by simp [Ty.beq]
+  | .string => by simp [Ty.beq]
+  | .untyped a => by cases a <;> rfl
+  | .named p n as => by simp [Ty.beq, tys_beq_refl as]
+  | .ptr a => by simp [Ty.beq, ty_beq_refl a]
+  | .struct_ fs => by simp [Ty.beq, fields_beq_refl fs]
+  | .iface ms => by simp [Ty.beq, fields_beq_refl ms]
+  | .func_ ps rs v => by simp [Ty.beq, tys_beq_refl ps, tys_beq_refl rs]
+  | .tuple as => by simp [Ty.beq, tys_beq_refl as]
+  | .slice a => by simp [Ty.beq, ty_beq_refl a]
+  | .array n a => by simp [Ty.beq, ty_beq_refl a]
+  | .float a => by simp [Ty.beq]
+  | .map a b => by simp [Ty.beq, ty_beq_refl a, ty_beq_refl b]
+theorem tys_beq_refl : ∀ ts : List Ty, Ty.beqs ts ts = true
+  | [] => by simp [Ty.beqs]
+  | t :: ts => by simp [Ty.beqs, ty_beq_refl t, tys_beq_refl ts]
+theorem fields_beq_refl : ∀ fs : List (String × Ty), Ty.beqFields fs fs = true
+  | [] => by simp [Ty.beqFields]
+  | (n, t) :: fs => by simp [Ty.beqFields, ty_beq_refl t, fields_beq_refl fs]
+end
+
+theorem ty_beq_self (t : Ty) : (t == t) = true := ty_beq_refl t
+
+/-- A typed value of type `t` assigned to a `t`: itself. -/
+theorem convert_same (cx : Ctx) (n : Nat) (w : Val) (g : St) (hw : w.materializeTyped = w) :
+    (convert cx (n + 1) w.ty w).run.run g = (.ok w, g) := by
+  rw [convert.eq_2]
+  simp [hw, ty_beq_self]
+  rfl
+
+/-- **`Immutable[T]{value: v}`**, `T` bound to `t` and `v` a local holding a typed `w` of
+    type `t`: the struct holding `w`. -/
+theorem composite_imm {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (env : Env) (t : Ty) (g : St)
+    (z : Val) (hz : (zero cx (n + 4) t).run.run g = (.ok z, g))
+    (cell : Nat) (w : Val) (hl : env.lookup "v" = some cell) (hc : g.cells[cell]? = some w)
+    (hwt : w.ty = t) (hw : w.materializeTyped = w) (hp : ∀ what, w ≠ .poison what) :
+    (composite cx (n + 5) env (immTy t) [.keyValue (.ident "value") (.ident "v")]).run.run g =
+      (.ok (.struct_ (immTy t) [w]), g) := by
+  rw [composite.eq_def]
+  simp only [grun_bind, underlying_imm h n t g]
+  subst hwt
+  have he := evalExpr_local cx (n + 3) env "v" cell w g hl hc hp (by decide)
+  have hcv := convert_same cx (n + 3) w g hw
+  simp only [show n + 3 + 1 = n + 4 from rfl] at he hcv
+  simp [grun_bind, hz, he, hcv, List.findIdx?, List.findIdx?.go]
+  simp only [Functor.map, Except.map]
+  simp only [he]
+  simp only [hcv]
+  rfl
 end Gala.M5
