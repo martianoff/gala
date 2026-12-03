@@ -8,7 +8,8 @@ rejects it with "redeclared in this block".
 
 The check needs at least two dot imports to run, and considers every exported
 name the analyzer knows about: GALA types (including sealed-variant companions),
-functions, companion objects, and the exports of dot-imported Go packages.
+functions, companion objects, package-level vals, and the exports of dot-imported
+Go packages.
 It runs early in transformation, before any expression is transformed.
 
 **Minimal repro.**

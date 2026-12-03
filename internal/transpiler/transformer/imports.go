@@ -965,6 +965,10 @@ func (m *ImportManager) ValidateDotImports(richAST *transpiler.RichAST, line, co
 			}
 			continue
 		}
+		// A GALA package's package-level vals, filed by its path.
+		for name := range richAST.ImportedVals[entry.Path] {
+			note(name, entry.Path)
+		}
 		key := entry.PkgName
 		if k := richAST.PackageKeys[entry.Path]; k != "" {
 			key = k

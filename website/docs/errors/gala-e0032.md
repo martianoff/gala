@@ -13,7 +13,7 @@ last_modified_at: 2026-07-27
 
 **What it means.** Two or more **dot-imported** packages export the same identifier. A dot import (`import . "path"`) drops every exported name of the package into the current file's namespace; when two of them supply the same name, the generated Go contains two declarations of that identifier and Go rejects it with "redeclared in this block".
 
-The check needs at least two dot imports to run, and considers every exported name the analyzer knows about: GALA types (including sealed-variant companions), functions, companion objects, and the exports of dot-imported Go packages. It runs early in transformation, before any expression is transformed.
+The check needs at least two dot imports to run, and considers every exported name the analyzer knows about: GALA types (including sealed-variant companions), functions, companion objects, package-level vals, and the exports of dot-imported Go packages. It runs early in transformation, before any expression is transformed.
 
 ---
 
