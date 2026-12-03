@@ -387,6 +387,70 @@ theorem buildPkg_main (names : Std.HashMap String String) (sts : List (String ×
       · simp [funDecl, dKey, dObj, h y hy]
   · cases hs : sts.isEmpty <;> simp [buildPkg, mainPkg, hs, stdImport]
 
+theorem foldl_snd {σ τ α : Type} (L : List α) (g : σ → α → σ) (init : σ × τ) :
+    (L.foldl (fun s a => (g s.1 a, s.2)) init).2 = init.2 := by
+  induction L generalizing init with
+  | nil => rfl
+  | cons a L ih => exact ih _
+
+/-- Package `main` declares no method. -/
+theorem buildPkg_main_methods (names : Std.HashMap String String) (sts : List (String × Fields))
+    (fs : List (String × Sig × List Stmt)) (h : ∀ d ∈ fs, d.1 ≠ "init") :
+    (buildPkg names (mainPkg sts fs)).methodsByName = ∅ := by
+  simp [buildPkg, mainPkg]
+  rw [forIn_yield _ _ (fun d (s : Std.HashMap String Obj × Std.HashMap String Method × Array VarDecl ×
+    Array (Nat × Option (List Stmt))) => (s.1.insert (dKey d) (dObj d), s.2))]
+  · rw [foldl_snd _ (fun (m : Std.HashMap String Obj) d => m.insert (dKey d) (dObj d))]
+    simp [Std.HashMap.fold_eq_foldl_toList, Std.HashMap.toList_empty]
+  · intro d hd s
+    simp only [mainDecls, List.mem_append, List.mem_map] at hd
+    rcases hd with ⟨t, -, rfl⟩ | ⟨y, hy, rfl⟩
+    · simp [typeDecl, dKey, dObj]
+    · simp [funDecl, dKey, dObj, h y hy]
+
+theorem toList_singleton {β : Type} (k : String) (v : β) :
+    ((∅ : Std.HashMap String β).insert k v).toList = [(k, v)] :=
+  List.perm_singleton.mp (Std.HashMap.toList_insert_perm.trans (by simp [Std.HashMap.toList_empty]))
+
+/-- The key GoCore's `buildPkg` files `Immutable.Get` under in `methodsByName` (the name
+    after the last dot, `String.splitOn`, which Lean's kernel does not evaluate). -/
+def getKey : String := ("Immutable.Get".splitOn ".").getLast?.getD ""
+
+/-- The standard library's excerpt declares one method, `Get`. -/
+theorem buildPkg_std_methods (names : Std.HashMap String String) :
+    (buildPkg names stdExcerpt).methodsByName = (∅ : Std.HashMap String (List Method)).insert getKey [getMethod] := by
+  simp [buildPkg, stdExcerpt, stdImmutableDecl, stdGetDecl, stdNewImmutableDecl, immSpec, recvBase, immE,
+    Std.HashMap.fold_eq_foldl_toList, toList_singleton, getMethod,
+    show (toString "Immutable" ++ toString "." ++ toString "Get") = "Immutable.Get" from rfl,
+    getKey]
+
+/-- **The methods of a lowered program with structs**, by name: `std`'s `Get` only. -/
+theorem allMethods_progOf (sts : List (String × Fields)) (fs : List (String × Sig × List Stmt))
+    (h : ∀ d ∈ fs, d.1 ≠ "init") (hs : sts.isEmpty = false) :
+    Hoist.allMethods (buildCtx (progOf sts fs)) =
+      (∅ : Std.HashMap String (List Method)).insert getKey ([getMethod] ++ []) := by
+  let N : Std.HashMap String String := ((∅ : Std.HashMap String String).insert "main" "main").insert stdPath "std"
+  have hpk : (buildCtx (progOf sts fs)).pkgs =
+      ((∅ : Std.HashMap String PkgCtx).insert "main" (buildPkg N (mainPkg sts fs))).insert stdPath
+        (buildPkg N stdExcerpt) := by
+    simp [buildCtx, progOf, hs, mainPkg, stdExcerpt, N, stdPath]
+  have hp : (buildCtx (progOf sts fs)).pkgs.toList.Perm
+      [(stdPath, buildPkg N stdExcerpt), ("main", buildPkg N (mainPkg sts fs))] := by
+    rw [hpk]
+    refine Std.HashMap.toList_insert_perm.trans ?_
+    rw [toList_singleton]
+    simp [stdPath]
+  have hA := buildPkg_main_methods N sts fs h
+  have hB := buildPkg_std_methods N
+  unfold Hoist.allMethods
+  rw [Std.HashMap.fold_eq_foldl_toList, hp.foldl_eq' ?_]
+  · simp [hA, hB, Std.HashMap.fold_eq_foldl_toList, toList_singleton, Std.HashMap.toList_empty]
+  · intro x hx y hy z
+    rw [hp.mem_iff] at hx hy
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hx hy
+    rcases hx with rfl | rfl <;> rcases hy with rfl | rfl <;>
+      simp [hA, Std.HashMap.fold_eq_foldl_toList, Std.HashMap.toList_empty]
+
 /-! ## Lookups in the tables -/
 
 theorem foldl_insert_not_mem (g : α → Obj) (key : α → String) (ds : List α) (m : Std.HashMap String Obj)

@@ -37,6 +37,7 @@ import Gala.M5.CallInst
 import Gala.M5.IifeInst
 import Gala.M5.LoopInst
 import Gala.M5.ProgInst
+import Gala.M5.StructInst
 import Gala.M5.GoFuel
 import Gala.M5.GoFuelInst
 import Gala.M5.DivBase

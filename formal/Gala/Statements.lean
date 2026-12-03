@@ -29,6 +29,7 @@ import Gala.M5.LoopInst
 import Gala.M5.GoFuelInst
 import Gala.M5.ProgInst
 import Gala.M5.DivInst
+import Gala.M5.StructInst
 
 namespace Gala.Statements
 
@@ -636,6 +637,15 @@ open Gala Gala.M5 GoCore.Full Hoist in
 theorem canon_eq : ∀ (s : Scope) (top : Bool) (e : Expr), CC e → FitsE s e → scanE s top e = canon top e :=
   Gala.M5.canon_eq
 
+open Gala Gala.M5 GoCore.Full Hoist in
+theorem canonS_eq : ∀ (s : Scope) (top : Bool) (e : Expr), CS e → FitsE s e →
+    noSlots (scanE s top e) = canon top e :=
+  Gala.M5.canonS_eq
+
+open Gala Gala.M5 GoCore.Full Hoist in
+theorem triggers_noSlots : ∀ (l : List Ev), triggers (noSlots l) = triggers l :=
+  Gala.M5.triggers_noSlots
+
 open Gala Gala.M5 GoCore.Full in
 theorem gc_runs3 : RunsAsWritten3 Order.gc :=
   Gala.M5.gc_runs3
@@ -896,6 +906,28 @@ theorem dup_not_lowered :
 open Gala Gala.M5 GoCore.Full in
 theorem int_not_lowered : lowerProg 11 { evenOddDs with funcs := [("int", isEvenF)] } = none :=
   Gala.M5.int_not_lowered
+
+-- M5 step 4a: a program with structs, through `lowerProg` (Gala/M5/StructInst.lean).
+
+open Gala Gala.M5 GoCore.Full in
+theorem mk_lowerFun : lowerFun 11 (progSigs ptDs) "mk" mkF = some mkBody :=
+  Gala.M5.mk_lowerFun
+
+open Gala Gala.M5 GoCore.Full in
+theorem px_lowerFun : lowerFun 11 (progSigs ptDs) "px" pxF = some pxBody :=
+  Gala.M5.px_lowerFun
+
+open Gala Gala.M5 GoCore.Full in
+theorem tw_lowerProg : lowerProg 11 twDs = some (progOf twSts twFs) :=
+  Gala.M5.tw_lowerProg
+
+open Gala Gala.M5 GoCore.Full in
+theorem tw_funRel : FunRel 11 (progSigs twDs) twDs (buildCtx (progOf twSts twFs)) "main" :=
+  Gala.M5.tw_funRel
+
+open Gala Gala.M5 GoCore.Full in
+theorem tw_gc : Order.gc (progOf twSts twFs) = progOf twSts twFs :=
+  Gala.M5.tw_gc
 
 open Gala Gala.M5 GoCore.Full in
 theorem changeable_not_fits : fitsSs chScope [.ret [.binary "+" (.ident "x") (.intLit 1)]] = false :=
