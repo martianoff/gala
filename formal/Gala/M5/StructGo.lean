@@ -684,4 +684,23 @@ theorem field_main {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat} {S : 
   rw [field?.eq_2]
   simp only [grun_bind, underlying_main hs h n g, hi]
   rfl
+
+/-- **`x.F`, `x` a local holding a value of `main.S`** (`ws`, no poison): the field's value
+    `w`, addressable in `x`'s cell. No step, no new cell. -/
+theorem operand_selMain {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat} {S : String}
+    {fs : Fields} (h : StructOK cx pm fi S fs) (n : Nat) (env : Env) (x F : String) (cell i : Nat)
+    (ws : List Val) (w : Val) (g : St) (hl : env.lookup x = some cell)
+    (hc : g.cells[cell]? = some (.struct_ (.named "main" S []) ws))
+    (hi : fs.tys.findIdx? (·.1 == F) = some i) (hw : ws[i]? = some w) :
+    (operand cx (n + 10) env (.selector (.ident x) F)).run.run g = (.ok (w, some ⟨cell, [i]⟩), g) := by
+  rw [show n + 10 = (n + 9) + 1 from rfl, operand.eq_def]
+  simp only [hl, Option.isNone_some, Bool.false_eq_true, ite_false]
+  rw [grun_bind, show n + 9 = (n + 8) + 1 from rfl, operand.eq_def]
+  simp only [hl, grun_bind, loadCell, gget_run, hc]
+  have hf := field_main hs h (n + 1) ws F i hi g
+  simp only [show n + 1 + 8 = n + 8 + 1 from rfl, hw, Option.map_some] at hf
+  simp only [ExceptT.run_pure, StateT.run_pure]
+  simp only [id_pure]
+  rw [grun_bind, hf]
+  rfl
 end Gala.M5
