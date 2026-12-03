@@ -16,4 +16,8 @@ func main() {
     val b = go_alias_exact_bridge.IntBox(V = 9)
     val next = () => b.V + 1
     Println(next())
+
+    val lr = go_alias_exact_bridge.IntLr{Left: 3}
+    Println(lr.Left)
+    Println(go_alias_exact_bridge.Apply(go_alias_exact_bridge.IntFnBox{F: (x) => x + 2}, 5))
 }

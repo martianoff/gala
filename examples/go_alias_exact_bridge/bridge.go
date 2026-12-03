@@ -28,3 +28,18 @@ func Modes() [2]os.FileMode { return [2]os.FileMode{0o644, 0o755} }
 // RunModes counts the modes f returns: a function type naming a package's
 // alias of a named type (os.FileMode = fs.FileMode).
 func RunModes(f func() [2]os.FileMode) int { return len(f()) }
+
+// Lr holds a value in a field named like a std constructor.
+type Lr[T any] struct{ Left T }
+
+// IntLr is an alias of a generic struct instance.
+type IntLr = Lr[int]
+
+// FnBox holds a function.
+type FnBox[T any] struct{ F func(T) T }
+
+// IntFnBox is an alias of a generic struct instance with a func field.
+type IntFnBox = FnBox[int]
+
+// Apply calls the box's function with n.
+func Apply(b IntFnBox, n int) int { return b.F(n) }
