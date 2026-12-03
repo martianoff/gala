@@ -639,3 +639,192 @@ func main() {
 	require.Contains(t, out, "h.R.Apply(func(x int) int")
 	require.Contains(t, out, "w.Apply(func(x int) int")
 }
+
+// Another package's pointer alias whose target is generic, or names a type of
+// a package it imports, is called through the Apply of the type it points to:
+// its target is spelled from here, qualified with the packages it names, and
+// the alias's type arguments substituted (#1469).
+func TestForeignPointerAliasApply(t *testing.T) {
+	// inModule adds the module files every case shares.
+	inModule := func(files map[string]string) map[string]string {
+		files["go.mod"] = "module example.com/foreignalias\n\ngo 1.25\n"
+		files["gala.mod"] = "module example.com/foreignalias\n"
+		return files
+	}
+	const box = "struct Box[T any](var V T)\n\nfunc (b *Box[T]) Apply(x int) int = x + 1\n"
+	tests := []struct {
+		name, lib, decl, use string
+		also                 []string // further calls through Apply
+	}{
+		{
+			name: "a generic alias",
+			lib:  box + "\ntype BoxRef[T any] *Box[T]\n\nstruct Hold(var R BoxRef[int])\n",
+			decl: "var b = lib.Box[int](V = 1)\n    val h = lib.Hold(R = &b)",
+			use:  "h.R(3)",
+		},
+		{
+			name: "an alias of a generic type's instance",
+			lib:  box + "\ntype BoxRef *Box[int]\n\nstruct Hold(var R BoxRef)\n",
+			decl: "var b = lib.Box[int](V = 1)\n    val h = lib.Hold(R = &b)",
+			use:  "h.R(3)",
+		},
+		{
+			name: "a generic alias over the struct's type parameter",
+			lib:  box + "\ntype BoxRef[T any] *Box[T]\n\nstruct Hold[T any](var R BoxRef[T])\n",
+			decl: "var b = lib.Box[int](V = 1)\n    val h = lib.Hold[int](R = &b)",
+			use:  "h.R(3)",
+		},
+		{
+			name: "a val of a generic alias",
+			lib:  box + "\ntype BoxRef[T any] *Box[T]\n",
+			decl: "var b = lib.Box[int](V = 1)\n    val h lib.BoxRef[int] = &b",
+			use:  "h(3)",
+		},
+		{
+			// The alias's element is the struct's type parameter, which the
+			// receiver's type argument names.
+			name: "a generic alias of a pointer to the struct's type parameter",
+			lib:  "type Ref[T any] *T\n\nstruct Hold[T any](var R Ref[T])\n",
+			decl: "var b = o.Node(V = 1)\n    val h = lib.Hold[o.Node](R = &b)",
+			use:  "h.R(3)",
+		},
+		{
+			name: "a chain of generic aliases to the struct's type parameter",
+			lib:  "type B[T any] *T\n\ntype A[T any] B[T]\n\nstruct Hold[T any](var R A[T])\n",
+			decl: "var b = o.Node(V = 1)\n    val h = lib.Hold[o.Node](R = &b)",
+			use:  "h.R(3)",
+		},
+		{
+			// A name the alias declares is lib's type, though a type
+			// parameter of the struct shares it.
+			name: "an alias of a type named like the struct's type parameter",
+			lib:  "struct T(var V int)\n\nfunc (t *T) Apply(x int) int = t.V + x\n\ntype TRef *T\n\nstruct Hold[T any](var R TRef)\n",
+			decl: "var b = lib.T(V = 1)\n    val h = lib.Hold[string](R = &b)",
+			use:  "h.R(3)",
+		},
+		{
+			// lib's T, which the chain names, is no type parameter of Hold.
+			name: "a chain naming a type like the struct's type parameter",
+			lib: "struct T(var V int)\n\nfunc (t *T) Apply(x int) int = t.V + x\n\ntype B[U any] *U\n\ntype A[X any] B[T]\n\n" +
+				"struct Hold[T any](var R A[T])\n",
+			decl: "var b = lib.T(V = 1)\n    val h = lib.Hold[string](R = &b)",
+			use:  "h.R(3)",
+		},
+		{
+			// o.Node is no type parameter of the alias, though one shares its
+			// name.
+			name: "a generic alias naming another package's type like its parameter",
+			lib:  "import other \"example.com/foreignalias/o\"\n\ntype Ref[Node any] *other.Node\n\nstruct Hold(var R Ref[string])\n",
+			decl: "var b = o.Node(V = 1)\n    val h = lib.Hold(R = &b)",
+			use:  "h.R(3)",
+		},
+		{
+			name: "a generic alias over a slice, a map and a func",
+			lib: box + "\ntype BoxRef[T any] *Box[T]\n\n" +
+				"struct Hold(var R BoxRef[[]int], var M BoxRef[map[string]Node], var F BoxRef[func(Node) int])\n\nstruct Node(var V int)\n",
+			decl: "val h = lib.Hold(R = nil, M = nil, F = nil)\n    Println(h.M(1), h.F(2))",
+			use:  "h.R(3)",
+			also: []string{"h.M.Apply(1)", "h.F.Apply(2)"},
+		},
+		{
+			name: "an alias naming a type of a package it imports",
+			lib:  "import other \"example.com/foreignalias/o\"\n\ntype P *other.Node\n\nstruct Hold(var R P)\n",
+			decl: "var b = o.Node(V = 1)\n    val h = lib.Hold(R = &b)",
+			use:  "h.R(3)",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			files := map[string]string{
+				"o/o.gala":     "package o\n\nstruct Node(var V int)\n\nfunc (n *Node) Apply(x int) int = n.V + x\n",
+				"lib/lib.gala": "package lib\n\n" + tc.lib,
+				"main.gala": "package main\n\nimport \"example.com/foreignalias/lib\"\nimport \"example.com/foreignalias/o\"\n\n" +
+					"func main() {\n    " + tc.decl + "\n    Println(" + tc.use + ", o.Node(V = 0).V)\n}\n",
+			}
+			out, err := transpileInModule(t, inModule(files), "main.gala")
+			require.NoError(t, err)
+			call := strings.TrimSuffix(tc.use, "(3)") + ".Apply(3)"
+			require.Contains(t, out, call)
+			for _, c := range tc.also {
+				require.Contains(t, out, c)
+			}
+		})
+	}
+
+	// This package's alias of another package's pointer alias, imported under
+	// an alias of this file's, is followed through that import.
+	t.Run("this package's alias of one", func(t *testing.T) {
+		files := map[string]string{
+			"lib/lib.gala": "package lib\n\nstruct Node(var V int)\n\nfunc (n *Node) Apply(x int) int = n.V + x\n\ntype NodeRef *Node\n",
+			"main.gala": "package main\n\nimport other \"example.com/foreignalias/lib\"\n\ntype MyRef other.NodeRef\n\n" +
+				"func main() {\n    var n = other.Node(V = 1)\n    val r MyRef = &n\n    Println(r(3))\n}\n",
+		}
+		out, err := transpileInModule(t, inModule(files), "main.gala")
+		require.NoError(t, err)
+		require.Contains(t, out, "r.Apply(3)")
+	})
+
+	// The alias's element is lib's type, not this package's of the same name,
+	// and a package this file does not import is still followed.
+	t.Run("shadowed and not imported", func(t *testing.T) {
+		files := map[string]string{
+			"o/o.gala": "package o\n\nstruct Node(var V int)\n\nfunc (n *Node) Apply(x int) int = n.V + x\n",
+			"lib/lib.gala": "package lib\n\nimport other \"example.com/foreignalias/o\"\n\n" + box +
+				"\ntype BoxRef[T any] *Box[T]\n\ntype NodeRef *other.Node\n\n" +
+				"struct Hold(var R BoxRef[int], var N NodeRef)\n",
+			"main.gala": "package main\n\nimport \"example.com/foreignalias/lib\"\n\n" +
+				"struct Box(var S string)\n\nstruct Node(var S string)\n\n" +
+				"func show(h lib.Hold) = Println(h.R(3), h.N(4), Box(S = \"a\").S, Node(S = \"c\").S)\n\nfunc main() {}\n",
+		}
+		out, err := transpileInModule(t, inModule(files), "main.gala")
+		require.NoError(t, err)
+		require.Contains(t, out, "h.R.Apply(3)")
+		require.Contains(t, out, "h.N.Apply(4)")
+	})
+
+	// A chain of lib's generic aliases is followed, and a type argument naming
+	// this package's type is no element of an alias that does not point to it.
+	t.Run("chained and phantom", func(t *testing.T) {
+		files := map[string]string{
+			"lib/lib.gala": "package lib\n\n" + box + "\ntype B[T any] *Box[T]\n\ntype A[T any] B[T]\n\n" +
+				"struct Node(var V int)\n\nfunc (n *Node) Apply(x int) int = n.V + x\n\ntype Tagged[T any] *Node\n\n" +
+				"struct Hold(var R A[int])\n",
+			"main.gala": "package main\n\nimport \"example.com/foreignalias/lib\"\n\nstruct Node(var S string)\n\n" +
+				"func show(h lib.Hold, r lib.Tagged[Node]) = Println(h.R(3), r(4), Node(S = \"a\").S)\n\nfunc main() {}\n",
+		}
+		out, err := transpileInModule(t, inModule(files), "main.gala")
+		require.NoError(t, err)
+		require.Contains(t, out, "h.R.Apply(3)")
+		require.Contains(t, out, "r.Apply(4)")
+	})
+
+	// An alias declared as its type parameter is the type argument as the
+	// file using it spells it: this package's Node, not lib's.
+	t.Run("an alias that is its type parameter", func(t *testing.T) {
+		files := map[string]string{
+			"lib/lib.gala": "package lib\n\nstruct Node(var V int)\n\ntype Id[U any] U\n\n" +
+				"type T *Node\n\ntype MyRef *Node\n\nstruct Hold[T any](var R Id[T])\n",
+			"main.gala": "package main\n\nimport \"example.com/foreignalias/lib\"\n\n" +
+				"struct Node(var S string)\n\nfunc (n *Node) Apply(s string) string = n.S + s\n\n" +
+				"type MyRef *Node\n\ntype Again lib.Id[*Node]\n\n" +
+				"func show(r lib.Id[*Node], m lib.Id[MyRef], a Again) = Println(r(\"a\"), m(\"b\"), a(\"c\"))\n\nfunc main() {}\n",
+		}
+		out, err := transpileInModule(t, inModule(files), "main.gala")
+		require.NoError(t, err)
+		require.Contains(t, out, `r.Apply("a")`)
+		require.Contains(t, out, `m.Apply("b")`)
+		require.Contains(t, out, `a.Apply("c")`)
+	})
+
+	// This package's alias target is spelled at package scope, where a
+	// generic function's type parameter of the same name does not reach.
+	t.Run("an alias chain through a name a type parameter shares", func(t *testing.T) {
+		files := map[string]string{
+			"main.gala": "package main\n\nstruct Node(V int)\n\nfunc (n *Node) Apply(x int) int = n.V + x\n\n" +
+				"type B *Node\n\ntype A B\n\nfunc call[B any](a A, x B) int = a(3)\n\nfunc main() {}\n",
+		}
+		out, err := transpileInModule(t, inModule(files), "main.gala")
+		require.NoError(t, err)
+		require.Contains(t, out, "a.Apply(3)")
+	})
+}

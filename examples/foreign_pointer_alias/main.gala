@@ -1,0 +1,19 @@
+package main
+
+import "martianoff/gala/examples/foreign_pointer_alias/lib"
+import "martianoff/gala/examples/foreign_pointer_alias/o"
+
+// A value typed by another package's pointer alias is called through the Apply
+// of the type the alias points to, as `v.Apply(x)` written out is: a generic
+// alias, an alias of a generic type's instance, and one naming a type of a
+// package lib imports, as fields of lib's struct and as a val's type (#1469).
+
+func main() {
+    var box = lib.Box(V = 1, Scale = 10)
+    var node = o.Node(V = 5)
+    val h = lib.Hold(Generic = &box, Instance = &box, Node = &node)
+    Println(h.Generic(2), h.Instance(3), h.Node(4))
+
+    val ref lib.BoxRef[int] = &box
+    Println(ref(7))
+}

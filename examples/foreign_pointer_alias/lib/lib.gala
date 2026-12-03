@@ -1,0 +1,20 @@
+package lib
+
+import other "martianoff/gala/examples/foreign_pointer_alias/o"
+
+// Box is called through its Apply, which scales by its value.
+struct Box[T any](V T, Scale int)
+
+func (b *Box[T]) Apply(x int) int = x * b.Scale
+
+// BoxRef is a generic alias of a pointer to a Box.
+type BoxRef[T any] *Box[T]
+
+// IntBoxRef is an alias of a pointer to one instance of Box.
+type IntBoxRef *Box[int]
+
+// NodeRef names a type of a package lib imports, under its alias here.
+type NodeRef *other.Node
+
+// Hold has fields of each, one over its own type parameter.
+struct Hold[T any](Generic BoxRef[T], Instance IntBoxRef, Node NodeRef)
