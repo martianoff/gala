@@ -196,4 +196,45 @@ theorem newImm_body {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (env : En
     exact composite_imm h n env t g z hz cell w hl hc hwt hw hp
   rw [show n + 5 + 1 = n + 6 from rfl, hv]
   rfl
+
+/-- `NewImmutable`'s environment, `T` bound to `t`. -/
+def newImmEnv (t : Ty) : Env := { pkg := stdPath, file := 0, tenv := [("T", t)], targs := [t] }
+
+/-- **`NewImmutable[t](w)` called**: one step, a new cell holding `w` converted to `t`
+    (`w'`), and the result `Immutable[t]{value: w'}`, with no deferred call left. -/
+theorem callBody_newImm {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (t : Ty) (w w' z : Val) (g : St)
+    (k : Nat) (hk : g.steps = k + 1)
+    (hcv : ∀ g', (convert cx (n + 9) t w).run.run g' = (.ok w', g'))
+    (hwt : w'.ty = t) (hw : w'.materializeTyped = w') (hp : ∀ what, w' ≠ .poison what)
+    (hz : ∀ g', (zero cx (n + 4) t).run.run g' = (.ok z, g')) :
+    (callBody cx (n + 10) (newImmEnv t) newImmSig (some newImmBody) none [w] false).run.run g =
+      (.ok [.struct_ (immTy t) [w']],
+        { g with steps := k, cells := g.cells.push w', types := g.types.push t }) := by
+  have hT : ∀ g', (evalType cx (n + 9) (newImmEnv t) (.ident "T")).run.run g' = (.ok t, g') :=
+    fun g' => evalType_T' cx (n + 7) (newImmEnv t) t g' (by simp [newImmEnv, Env.lookup]) rfl
+  have hI : ∀ g', (evalType cx (n + 9) (newImmEnv t) (immE (.ident "T"))).run.run g' = (.ok (immTy t), g') :=
+    fun g' => evalType_immE h (n + 5) (newImmEnv t) t g' rfl (by simp [newImmEnv, Env.lookup])
+      (by simp [newImmEnv, Env.lookup]) rfl
+  rw [show n + 10 = (n + 9).succ from rfl, newImmSig, callBody.eq_2]
+  simp only [grun_bind, gtick_succ g k hk, Bool.not_false, ite_true, Bool.false_and,
+    Bool.false_eq_true, ite_false, run_pureM]
+  simp only [List.flatMap_cons, List.isEmpty_cons, List.isEmpty_nil, Bool.false_eq_true, ite_false, ite_true,
+    List.map_cons, List.map_nil, List.flatMap_nil, List.append_nil, List.length_cons, List.length_nil,
+    bne_self_eq_false, List.zip_cons_cons, List.zip_nil_right, List.forIn_cons, List.forIn_nil,
+    grun_bind, hT, hI, hcv, allocAs_run, List.mapM_cons, List.mapM_nil, run_pureM, emptyStr_isEmpty,
+    Bool.not_true, gtryCatch, gget_run, gmodify_run]
+  have hv : ("v" : String) ≠ "_" := by decide
+  have hb := newImm_body h n ((newImmEnv t).push.bind "v" g.cells.size) t
+    { g with cells := g.cells.push w', types := g.types.push t, steps := k, defers := [] :: g.defers }
+    (env_bind_parts _ _ _).1 (by rw [Env.lookup_bind _ _ _ _ hv, Env.lookup_push]; simp [newImmEnv, Env.lookup])
+    (by rw [Env.lookup_bind _ _ _ _ hv, Env.lookup_push]; simp [newImmEnv, Env.lookup])
+    (env_bind_parts _ _ _).2 z (hz _) g.cells.size w' (by rw [Env.lookup_bind _ _ _ _ hv]; simp)
+    (by simp) hwt hw hp
+  rw [hb]
+  have hcs : ∀ g', (convert cx (n + 9) (immTy t) (.struct_ (immTy t) [w'])).run.run g' =
+      (.ok (.struct_ (immTy t) [w']), g') := fun g' => by
+    have := convert_same cx (n + 8) (.struct_ (immTy t) [w']) g' rfl
+    simpa only [Val.ty] using this
+  simp [hcs, gget_run, gmodify_run, grun_bind, id_pure]
+  rfl
 end Gala.M5
