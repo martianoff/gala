@@ -905,4 +905,55 @@ theorem evalType_kindOK {cx : Ctx} (n : Nat) (env : Env) (k : Kind) (hk : KindOK
   | _ =>
     refine evalType_kind cx n env _ g rfl hl ht ?_
     exact nameOwner_base hp hpm rfl
+
+/-- Field `i` of `fs`: its name, whether it is a `var`, and its kind. -/
+def Fields.get? : Fields → Nat → Option (String × Bool × Kind)
+  | .nil, _ => none
+  | .cons x m k _, 0 => some (x, m, k)
+  | .cons _ _ _ r, i + 1 => r.get? i
+
+/-- **Related struct values, field `i`**: galaspec's field value and GoCore's, related at
+    the field's kind; a `val` field's GoCore value is `Immutable[T]{value: w'}` of a related,
+    typed `w'`. -/
+theorem fv_get : ∀ (fs : Fields) (vs : List Spec.Val) (ws : List Val) (i : Nat) (x : String) (m : Bool)
+    (k : Kind), FV fs vs ws → fs.get? i = some (x, m, k) →
+    ∃ v w, vs[i]? = some v ∧ ws[i]? = some w ∧
+      (if m then KV k v w ∧ Typed w
+       else ∃ w', w = .struct_ (immTy (kindTy k)) [w'] ∧ KV k v w' ∧ Typed w')
+  | .nil, _, _, _, _, _, _, _, hg => by simp [Fields.get?] at hg
+  | .cons _ _ _ _, [], _, _, _, _, _, hf, _ => by simp [FV] at hf
+  | .cons _ _ _ _, _ :: _, [], _, _, _, _, hf, _ => by simp [FV] at hf
+  | .cons y m' k' r, v :: vs, w :: ws, 0, x, m, k, hf, hg => by
+    simp only [Fields.get?, Option.some.injEq, Prod.mk.injEq] at hg
+    obtain ⟨rfl, rfl, rfl⟩ := hg
+    exact ⟨v, w, rfl, rfl, hf.1⟩
+  | .cons _ _ _ r, _ :: vs, _ :: ws, i + 1, x, m, k, hf, hg => by
+    simpa using fv_get r vs ws i x m k hf.2 hg
+
+/-- Field `i` of `fs` is the `i`-th of its names and types. -/
+theorem tys_get : ∀ (fs : Fields) (i : Nat) (x : String) (m : Bool) (k : Kind),
+    fs.get? i = some (x, m, k) → fs.tys[i]? = some (x, fieldTy m k)
+  | .nil, _, _, _, _, hg => by simp [Fields.get?] at hg
+  | .cons y m' k' r, 0, x, m, k, hg => by
+    simp only [Fields.get?, Option.some.injEq, Prod.mk.injEq] at hg
+    obtain ⟨rfl, rfl, rfl⟩ := hg; rfl
+  | .cons _ _ _ r, i + 1, x, m, k, hg => by simpa [Fields.tys] using tys_get r i x m k hg
+
+/-- **`x.F.Get()`, `F` a `val` field of `main.S`**, `x` a local holding the struct: the
+    field's `Immutable[t]{value: w}` read in place, then `Get`: `w`, one step, two new cells
+    (`evalCall_get`). -/
+theorem evalCall_getField {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat} {S : String}
+    {fs : Fields} (h : StructOK cx pm fi S fs) (n : Nat) (env : Env) (x F : String) (cell i : Nat)
+    (ws : List Val) (t : Ty) (w : Val) (g : St) (k : Nat) (hk : g.steps = k + 1)
+    (hl : env.lookup x = some cell) (hc : g.cells[cell]? = some (.struct_ (.named "main" S []) ws))
+    (hi : fs.tys.findIdx? (·.1 == F) = some i) (hw : ws[i]? = some (.struct_ (immTy t) [w]))
+    (hwt : w.ty = t) (hmt : w.materializeTyped = w) (hres : w.results = [w]) :
+    (evalCall cx (n + 16) env (.selector (.selector (.ident x) F) "Get") [] false).run.run g =
+      (.ok [w],
+        { g with
+          steps := k
+          cells := (g.cells.push (Val.struct_ (immTy t) [w])).push (Val.struct_ (immTy t) [w])
+          types := (g.types.push (immTy t)).push (immTy t) }) :=
+  evalCall_get hs n env (.selector (.ident x) F) (fun _ h => by cases h) t w _ g g k hk
+    (operand_selMain hs h (n + 3) env x F cell i ws _ g hl hc hi hw) hwt hmt hres
 end Gala.M5
