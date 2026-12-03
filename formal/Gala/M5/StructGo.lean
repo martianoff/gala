@@ -336,4 +336,44 @@ theorem callValue_newImm_kind {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat)
   rw [callValue_newImm h n ft (kindTy k) w g (inferTArgs_newImm_kind cx hv hk g)]
   exact callBody_newImm h n (kindTy k) w (defaultVal w) (zeroOf k) g j hj
     (fun g' => convert_kind cx (n + 7) v w k g' hv hk) hty hmat hpo (fun g' => zero_base cx (n + 2) k hb g')
+
+/-! ### `Get` -/
+
+/-- An `Immutable[t]`'s `value` field: `w`, at index 0. -/
+theorem field_imm_value {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (t : Ty) (w : Val) (g : St) :
+    (field? cx (n + 5) (.struct_ (immTy t) [w]) "value").run.run g = (.ok (some (w, 0, t)), g) := by
+  unfold field?
+  simp only [grun_bind, underlying_imm h n t g]
+  simp [List.findIdx?, List.findIdx?.go]
+  rfl
+
+/-- An `Immutable[t]` has no field `Get`. -/
+theorem field_imm_get {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (t : Ty) (w : Val) (g : St) :
+    (field? cx (n + 5) (.struct_ (immTy t) [w]) "Get").run.run g = (.ok none, g) := by
+  unfold field?
+  simp only [grun_bind, underlying_imm h n t g]
+  simp [List.findIdx?, List.findIdx?.go]
+  rfl
+
+/-- `Get` is in `Immutable[t]`'s method set. -/
+theorem methodSet_imm_get {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (t : Ty) :
+    methodSet cx (immTy t) "Get" = some (stdPath, "Immutable", [t], getMethod) := by
+  simp only [methodSet, immTy, methodOf]
+  rw [show toString "Immutable" ++ toString "." ++ toString "Get" = "Immutable.Get" from rfl]
+  have h1 := h.pkg; have h2 := h.get
+  simp only [Std.HashMap.get?_eq_getElem?] at h1 h2
+  simp [h1, h2, getMethod]
+
+/-- **`i.value`**, `i` a local holding `Immutable[t]{value: w}`: `w`. -/
+theorem evalExpr_imm_value {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (env : Env) (t : Ty) (w : Val)
+    (g : St) (cell : Nat) (hl : env.lookup "i" = some cell) (hc : g.cells[cell]? = some (.struct_ (immTy t) [w])) :
+    (evalExpr cx (n + 8) env (.selector (.ident "i") "value")).run.run g = (.ok w, g) := by
+  rw [evalExpr.eq_def]
+  simp only
+  unfold selector
+  simp only [hl, Option.isNone_some, Bool.false_eq_true, ite_false, grun_bind]
+  unfold operand
+  simp only [hl, grun_bind, loadCell, gget_run, hc]
+  unfold selectOn
+  simp [grun_bind, id_pure, field_imm_value h n t w]
 end Gala.M5
