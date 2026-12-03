@@ -362,8 +362,9 @@ theorem lowerC_simple {K : Nat} {sg : Sigs} {κ : String → Option Kind} :
       · simp only [Option.pure_def, Option.some.injEq] at h; cases h; rfl
     · exact lowerLeaf_simple h
   | .call (.name f) args, k, le, h => by
-    obtain ⟨-, _, _, -, -, rfl⟩ := lowerC_call K sg h
-    rfl
+    cases hsf : sg f with
+    | some _ => obtain ⟨-, _, _, -, -, rfl⟩ := lowerC_call K sg (by rw [hsf]; rfl) h; rfl
+    | none => obtain ⟨-, -, -, -, _, _, -, -, -, rfl⟩ := lowerC_ctor K sg hsf h; rfl
   | .ifExpr c a b, k, le, h => by
     simp only [lowerC, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
     obtain ⟨_, -, h⟩ := h

@@ -683,14 +683,14 @@ variable (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs) (Q : Na
 theorem call_sf (d : Nat) (hF : FunRel K sg ds cx P) (hK : 7 ≤ K) (hQ : KszOK ds Q)
     (ihE : ExprSim ds cx P K sg d) (ihB : BodySim ds cx P K sg d) (ih : ExprSF ds cx P K sg Q d)
     (ihBF : BodySF ds cx P K sg Q d) (κ : String → Option Kind) (f : String) (args : List Spec.Expr) (k : Kind)
-    (le : Expr) (hl : lowerC K sg κ (.call (.name f) args) = some (k, le)) (s : Spec.St) (g : St) (env : Env)
+    (le : Expr) (hsf : (sg f).isSome = true) (hl : lowerC K sg κ (.call (.name f) args) = some (k, le)) (s : Spec.St) (g : St) (env : Env)
     (hi : Inv3 cx P sg κ s.toCore g env) (N : Nat) (hN : K * (d + 1) ≤ N) :
     (s.steps ≤ g.steps → Stut Q (esz (.call (.name f) args)) s g
       ((Spec.eval ds (d + 1) (.call (.name f) args)).run.run s) ((evalExpr cx N env le).run.run g)) ∧
     (s.steps ≤ d + 1 → Q * (g.steps + 1) + esz (.call (.name f) args) ≤ s.steps →
       ((Spec.eval ds (d + 1) (.call (.name f) args)).run.run s).1 = .error .fuel →
       ((evalExpr cx N env le).run.run g).1 = .error .fuel) := by
-  obtain ⟨hκ, ks, las, hsgf, hlas, rfl⟩ := lowerC_call K sg hl
+  obtain ⟨hκ, ks, las, hsgf, hlas, rfl⟩ := lowerC_call K sg hsf hl
   obtain ⟨p, hpk, hobjs, hfun⟩ := hF.pkg
   obtain ⟨F, xks, ρ, lb, fi, hFl, hsig, hks, hlb, hobj⟩ := hfun f _ hsgf
   simp only [Prod.mk.injEq] at hks
@@ -1149,6 +1149,338 @@ theorem select_sf (d : Nat) (hF : FunRel K sg ds cx P) (hK : 9 ≤ K) (ihE : Exp
         rw [Spec.run_liftM, getField_struct ds hl' hk' hf hvi] at hfg
         cases hfg
 
+/-- `std.NewImmutable(la)` with no step left after `la`: out of fuel. -/
+theorem newImm_zero {p : PkgCtx} (hs : StdOK cx p) (q : Nat) (env : Env) (la : Expr) (g : St)
+    (hq : env.lookup "std" = none) (himp : importOf cx env "std" = some stdPath)
+    (hgr : genericRef? cx env la = none) (w : Val) (g' : St) (v : Spec.Val) (k : Kind)
+    (hr : (evalExpr cx (q + 10) env la).run.run g = (.ok w, g')) (hv : VRel v w) (hk : valKind v = some k)
+    (h0 : g'.steps = 0) :
+    ((evalExpr cx (q + 13) env (.call newImmSel [la] false)).run.run g).1 = .error .fuel := by
+  rw [show q + 13 = (q + 12) + 1 from rfl, evalExpr_call]
+  apply grun_bind_fuel
+  rw [show q + 12 = (q + 10) + 2 from rfl, evalCall_newImm hs (q + 10) env la g hq himp hgr, grun_bind]
+  have hargs : (evalArgs cx (q + 10 + 1) env [la]).run.run g = (.ok [w], g') := by
+    simp only [evalArgs, grun_bind, hr]; rw [results_of_vrel hv]; rfl
+  rw [hargs]
+  simp only
+  rw [callValue_newImm hs q _ (kindTy k) w g' (inferTArgs_newImm_kind cx hv hk g'),
+    show q + 10 = (q + 9).succ from rfl]
+  unfold newImmSig
+  rw [callBody.eq_2]
+  exact grun_bind_fuel (gtick_zero g' h0)
+
+/-- **One field of a constructor, steps and fuel**: galaspec's argument against GoCore's
+    element (the argument, wrapped for a `val` field, converted). -/
+theorem elem_sf (d : Nat) (ihE : ExprSim ds cx P K sg d) (ih : ExprSF ds cx P K sg Q d)
+    (κ : String → Option Kind) {p : PkgCtx} (hstd : StdOK cx p) (mu : Bool) (kf : Kind) (hkb : kf.base = true)
+    (a : Spec.Expr) (la : Expr) (hl : lowerC K sg κ a = some (kf, la)) (s : Spec.St) (g : St) (env : Env)
+    (hi : Inv3 cx P sg κ s.toCore g env) (hq : env.lookup "std" = none)
+    (himp : importOf cx env "std" = some stdPath) (hgr : genericRef? cx env la = none) (q : Nat)
+    (hqd : K * d ≤ q + 10) :
+    (s.steps ≤ g.steps → Stut Q (esz a) s g ((Spec.eval ds d a).run.run s)
+      ((do convert cx (q + 13) (fieldTy mu kf) (← evalExpr cx (q + 13) env
+        (if mu then la else .call newImmSel [la] false))).run.run g)) ∧
+    (s.steps ≤ d → Q * (g.steps + 1) + esz a ≤ s.steps → ((Spec.eval ds d a).run.run s).1 = .error .fuel →
+      ((do convert cx (q + 13) (fieldTy mu kf) (← evalExpr cx (q + 13) env
+        (if mu then la else .call newImmSel [la] false))).run.run g).1 = .error .fuel) := by
+  have hgo := newImm_go cx hstd q env la g hq himp hgr
+  cases mu with
+  | true =>
+    simp only [ite_true, fieldTy]
+    have hI := ih κ a kf la hl s g env hi (q + 13) (by omega)
+    refine ⟨fun hsg => ?_, fun hd hqq hf => grun_bind_fuel (hI.2 hd hqq hf)⟩
+    have hE := ihE κ a kf la hl s g env hi hsg (q + 13) (by omega)
+    have hS := hI.1 hsg
+    rw [grun_bind]
+    rcases hr : (Spec.eval ds d a).run.run s with ⟨r, s'⟩
+    rw [hr] at hE hS
+    cases r with
+    | error e => cases e with
+      | ret => exact hE.elim
+      | _ => trivial
+    | ok v =>
+      obtain ⟨w, g', hg, hkv, -⟩ := hE
+      rw [hg] at hS ⊢
+      simp only
+      rw [show q + 13 = (q + 11) + 2 from rfl, convert_kv cx (q + 11) hkv g']
+      exact hS
+  | false =>
+    simp only [Bool.false_eq_true, ite_false, fieldTy]
+    have hI := ih κ a kf la hl s g env hi (q + 10) hqd
+    refine ⟨fun hsg => ?_, fun hd hqq hf => ?_⟩
+    · have hE := ihE κ a kf la hl s g env hi hsg (q + 10) hqd
+      have hS := hI.1 hsg
+      rw [grun_bind]
+      rcases hr : (Spec.eval ds d a).run.run s with ⟨r, s'⟩
+      rw [hr] at hE hS
+      cases r with
+      | error e => cases e with
+        | ret => exact hE.elim
+        | _ => trivial
+      | ok v =>
+        obtain ⟨w, g', hg, hkv, -, -, -, hsp⟩ := hE
+        obtain ⟨hv, hk⟩ := kv_vrel hkb hkv
+        simp only [SpentN] at hsp
+        obtain ⟨j, hj⟩ : ∃ j, g'.steps = j + 1 := ⟨g'.steps - 1, by omega⟩
+        rw [hgo.1 w g' v kf j hg hv hk hj]
+        simp only
+        have hc := convert_same cx (q + 12) (.struct_ (immTy (kindTy kf)) [defaultVal w])
+          { g' with steps := j, cells := g'.cells.push (defaultVal w), types := g'.types.push (kindTy kf) } rfl
+        simp only [Val.ty] at hc
+        rw [hc]
+        rw [hg] at hS
+        simp only [Stut] at hS ⊢
+        have hm : Q * j ≤ Q * g'.steps := Nat.mul_le_mul_left Q (by omega)
+        omega
+    · have h2 := hI.2 hd hqq hf
+      rcases hr2 : (evalExpr cx (q + 10) env la).run.run g with ⟨r2, g2⟩
+      rw [hr2] at h2
+      simp only at h2
+      subst h2
+      exact grun_bind_fuel (by rw [hgo.2 _ g2 hr2])
+
+/-- One field of a constructor, galaspec's argument ending with a value, GoCore's element
+    with any budget: out of fuel, or a value within the bound. -/
+theorem elem_down (d : Nat) (ihE : ExprSim ds cx P K sg d) (ih : ExprSF ds cx P K sg Q d)
+    (κ : String → Option Kind) {p : PkgCtx} (hstd : StdOK cx p) (mu : Bool) (kf : Kind) (hkb : kf.base = true)
+    (a : Spec.Expr) (la : Expr) (hl : lowerC K sg κ a = some (kf, la)) (s : Spec.St) (g : St) (env : Env)
+    (hi : Inv3 cx P sg κ s.toCore g env) (hq : env.lookup "std" = none)
+    (himp : importOf cx env "std" = some stdPath) (hgr : genericRef? cx env la = none) (q : Nat)
+    (hqd : K * d ≤ q + 10) {v : Spec.Val} {sa : Spec.St} (hra : (Spec.eval ds d a).run.run s = (.ok v, sa)) :
+    ((do convert cx (q + 13) (fieldTy mu kf) (← evalExpr cx (q + 13) env
+        (if mu then la else .call newImmSel [la] false))).run.run g).1 = .error .fuel ∨
+    ∃ u g', (do convert cx (q + 13) (fieldTy mu kf) (← evalExpr cx (q + 13) env
+        (if mu then la else .call newImmSel [la] false))).run.run g = (.ok u, g') ∧
+      SFrame s.toCore sa.toCore ∧ GFrame g g' ∧ s.steps + Q * g'.steps ≤ sa.steps + Q * g.steps + esz a ∧
+      sa.steps ≤ s.steps := by
+  have hgo := newImm_go cx hstd q env la g hq himp hgr
+  cases mu with
+  | true =>
+    simp only [ite_true, fieldTy]
+    rcases expr_down ds cx P K sg Q ihE ih hl hi (N := q + 13) (by omega) hra with
+      hf | ⟨w, ga, hg, hkv, -, hsf, hgf, hb, hmono⟩
+    · exact .inl (grun_bind_fuel hf)
+    · refine .inr ⟨defaultVal w, ga, ?_, hsf, hgf, hb, hmono⟩
+      rw [grun_bind, hg]
+      simp only
+      rw [show q + 13 = (q + 11) + 2 from rfl, convert_kv cx (q + 11) hkv ga]
+  | false =>
+    simp only [Bool.false_eq_true, ite_false, fieldTy]
+    rcases expr_down ds cx P K sg Q ihE ih hl hi (N := q + 10) hqd hra with
+      hf | ⟨w, ga, hg, hkv, -, hsf, hgf, hb, hmono⟩
+    · left
+      rcases hr2 : (evalExpr cx (q + 10) env la).run.run g with ⟨r2, g2⟩
+      rw [hr2] at hf
+      simp only at hf
+      subst hf
+      exact grun_bind_fuel (by rw [hgo.2 _ g2 hr2])
+    · obtain ⟨hv, hk⟩ := kv_vrel hkb hkv
+      rcases hj : ga.steps with _ | j
+      · exact .inl (grun_bind_fuel (newImm_zero cx hstd q env la g hq himp hgr w ga v kf hg hv hk hj))
+      · right
+        have hc := convert_same cx (q + 12) (.struct_ (immTy (kindTy kf)) [defaultVal w])
+          { ga with steps := j, cells := ga.cells.push (defaultVal w), types := ga.types.push (kindTy kf) } rfl
+        simp only [Val.ty] at hc
+        refine ⟨.struct_ (immTy (kindTy kf)) [defaultVal w],
+          { ga with steps := j, cells := ga.cells.push (defaultVal w), types := ga.types.push (kindTy kf) }, ?_, hsf,
+          gframe_trans hgf (gframe_trans (gframe_refl' ga j (by omega)) (gframe_push _ (defaultVal w) (kindTy kf))),
+          ?_, hmono⟩
+        · rw [grun_bind, hgo.1 w ga v kf j hg hv hk hj]
+          simp only
+          rw [hc]
+        · have hm : Q * j ≤ Q * ga.steps := Nat.mul_le_mul_left Q (by omega)
+          simp only
+          omega
+
+/-- **A constructor's arguments, steps and fuel**, left to right. -/
+theorem conv_sf (d : Nat) (hK : 9 ≤ K) (ihE : ExprSim ds cx P K sg d) (ih : ExprSF ds cx P K sg Q d)
+    (κ : String → Option Kind) {p : PkgCtx} (hstd : StdOK cx p) :
+    ∀ (fs : Fields) (args : List Spec.Expr) (las : List Expr), fs.base = true →
+    lowerArgs K sg κ fs.kinds args = some las →
+    ∀ (s : Spec.St) (g : St) (env : Env), Inv3 cx P sg κ s.toCore g env →
+    env.lookup "std" = none → importOf cx env "std" = some stdPath →
+    (∀ la ∈ las, genericRef? cx env la = none) → ∀ m, K * d + 4 ≤ m →
+    (s.steps ≤ g.steps → Stut Q (eszs args) s g ((Spec.evalList ds d args).run.run s)
+      ((evalConv cx m env (fs.tys.zip (wrapArgs fs las))).run.run g)) ∧
+    (s.steps ≤ d → Q * (g.steps + 1) + eszs args ≤ s.steps → ((Spec.evalList ds d args).run.run s).1 = .error .fuel →
+      ((evalConv cx m env (fs.tys.zip (wrapArgs fs las))).run.run g).1 = .error .fuel)
+  | .nil, [], las, _, h, s, g, env, _, _, _, _, m, _ => by
+    simp only [Fields.kinds, lowerArgs, Option.some.injEq] at h; subst h
+    rw [evalList_nil_run]
+    refine ⟨fun _ => ?_, fun _ _ h => by simp at h⟩
+    show s.steps + Q * g.steps ≤ s.steps + Q * g.steps + eszs []
+    omega
+  | .cons x mu kf r, a :: as, las, hb, h, s, g, env, hi, hq, himp, hgr, m, hm => by
+    simp only [Fields.kinds, lowerArgs] at h
+    split at h
+    · cases h
+    split at h
+    · rename_i k' l hl
+      split at h
+      · rename_i hk; subst hk
+        simp only [Option.map_eq_some_iff] at h
+        obtain ⟨ls, hls, rfl⟩ := h
+        simp only [Fields.base, Bool.and_eq_true] at hb
+        rcases d with _ | d
+        · refine ⟨fun _ => ?_, fun _ hqq _ => ?_⟩
+          · rw [evalList_cons_run, eval_zero]; trivial
+          · have := esz_pos a; simp only [eszs] at hqq; omega
+        obtain ⟨q, rfl⟩ : ∃ q, m = q + 13 := ⟨m - 13, by
+          have : K ≤ K * (d + 1) := Nat.le_mul_of_pos_right K (Nat.succ_pos d)
+          omega⟩
+        have hgl := hgr l (by simp)
+        have hgr' : ∀ la ∈ ls, genericRef? cx env la = none := fun la hla => hgr la (by simp [hla])
+        have hES := elem_sf ds cx P K sg Q (d + 1) ihE ih κ hstd mu k' hb.1 a l hl s g env hi hq himp hgl q
+          (by omega)
+        simp only [Fields.tys, wrapArgs, List.zip_cons_cons, evalConv, List.mapM_cons]
+        refine ⟨fun hsg => ?_, fun hd hqq hf => ?_⟩
+        · have hV := elem_sim ds cx P K sg (d + 1) ihE κ hstd mu k' hb.1 a l hl s g env hi hsg hq himp hgl q
+            (by omega)
+          have hS := hES.1 hsg
+          rw [evalList_cons_run, grun_bind]
+          rcases hra : (Spec.eval ds (d + 1) a).run.run s with ⟨ra, sa⟩
+          rw [hra] at hV hS
+          cases ra with
+          | error e => cases e with
+            | ret => exact hV.elim
+            | _ => trivial
+          | ok v =>
+            obtain ⟨u, ga, hg, -, hsfa, hgfa, hspa⟩ := hV
+            rw [hg] at hS ⊢
+            simp only
+            have hsga := spent_le hspa hsg
+            have hR := conv_sim ds cx P K sg (d + 1) hK ihE κ hstd r as ls hb.2 hls sa ga env
+              (inv3_frame hi hsfa hgfa) hsga hq himp hgr' (q + 13) hm
+            have hSR := (conv_sf (d + 1) hK ihE ih κ hstd r as ls hb.2 hls sa ga env (inv3_frame hi hsfa hgfa)
+              hq himp hgr' (q + 13) hm).1 hsga
+            rw [grun_bind]
+            rcases hrr : (Spec.evalList ds (d + 1) as).run.run sa with ⟨rr, sr⟩
+            rw [hrr] at hR hSR
+            simp only [evalConv] at hR hSR
+            cases rr with
+            | error e => cases e with
+              | ret => exact hR.elim
+              | _ => trivial
+            | ok vs =>
+              obtain ⟨us, gr, hg', -⟩ := hR
+              rw [hg'] at hSR ⊢
+              simp only [run_pureM, Stut] at hS hSR ⊢
+              simp only [eszs]
+              omega
+        · simp only [eszs] at hqq
+          rw [evalList_cons_run] at hf
+          rcases hra : (Spec.eval ds (d + 1) a).run.run s with ⟨ra, sa⟩
+          rw [hra] at hf
+          cases ra with
+          | error e =>
+            simp only at hf
+            cases hf
+            exact grun_bind_fuel (hES.2 hd (by omega) (by rw [hra]))
+          | ok v =>
+            rcases hrr : (Spec.evalList ds (d + 1) as).run.run sa with ⟨rr, sr⟩
+            simp only at hf
+            rw [hrr] at hf
+            cases rr with
+            | ok => simp at hf
+            | error e =>
+            simp only at hf
+            cases hf
+            rcases elem_down ds cx P K sg Q (d + 1) ihE ih κ hstd mu k' hb.1 a l hl s g env hi hq himp hgl q
+              (by omega) hra with hfe | ⟨u, ga, hg, hsfa, hgfa, hbd, hmono⟩
+            · exact grun_bind_fuel hfe
+            · rw [grun_bind, hg]
+              simp only
+              have hR := (conv_sf (d + 1) hK ihE ih κ hstd r as ls hb.2 hls sa ga env (inv3_frame hi hsfa hgfa)
+                hq himp hgr' (q + 13) hm).2 (by omega)
+                (by rw [Nat.mul_succ] at hqq ⊢; omega) (by rw [hrr])
+              simp only [evalConv] at hR
+              exact grun_bind_fuel hR
+      · cases h
+    · cases h
+  | .nil, _ :: _, _, _, h, _, _, _, _, _, _, _, _, _ | .cons .., [], _, _, h, _, _, _, _, _, _, _, _, _ => by
+    simp [Fields.kinds, lowerArgs] at h
+
+theorem ctor_sf (d : Nat) (hF : FunRel K sg ds cx P) (hK : 9 ≤ K) (ihE : ExprSim ds cx P K sg d)
+    (ih : ExprSF ds cx P K sg Q d) (κ : String → Option Kind) (f : String) (args : List Spec.Expr) (k : Kind)
+    (le : Expr) (hsf : sg f = none) (hl : lowerC K sg κ (.call (.name f) args) = some (k, le)) (s : Spec.St)
+    (g : St) (env : Env) (hi : Inv3 cx P sg κ s.toCore g env) (N : Nat) (hN : K * (d + 1) ≤ N) :
+    (s.steps ≤ g.steps → Stut Q (esz (.call (.name f) args)) s g
+      ((Spec.eval ds (d + 1) (.call (.name f) args)).run.run s) ((evalExpr cx N env le).run.run g)) ∧
+    (s.steps ≤ d + 1 → Q * (g.steps + 1) + esz (.call (.name f) args) ≤ s.steps →
+      ((Spec.eval ds (d + 1) (.call (.name f) args)).run.run s).1 = .error .fuel →
+      ((evalExpr cx N env le).run.run g).1 = .error .fuel) := by
+  obtain ⟨hκ, -, htmp, hstdκ, fs, las, hst, rfl, hlas, rfl⟩ := lowerC_ctor K sg hsf hl
+  obtain ⟨hP, ⟨⟨pm, fi, hso⟩, hnd⟩, hstab, hfn, p, hstd⟩ := hF.structs f fs hst
+  unfold structTable at hstab
+  obtain ⟨fs', hl', hk'⟩ := Option.bind_eq_some_iff.mp hstab
+  obtain ⟨hna, hlen⟩ := lowerArgs_facts K sg κ fs.kinds args las hlas
+  have hlen' := kindFields_length fs' fs hk'
+  have hle : env.lookup f = none := (hi.closed f hκ).2 htmp
+  have hq : env.lookup "std" = none := (hi.closed "std" hstdκ).2 (by decide)
+  have himp := hi.std f fs hst
+  have hgr : ∀ la ∈ las, genericRef? cx env la = none := fun la hla => by
+    obtain ⟨a, k', ha⟩ := lowerArgs_mem K sg κ fs.kinds args las hlas la hla
+    exact genericRef_low cx P K sg ha hi
+  have hres : Spec.resolve ds s.locals s.globals f = .struct_ f fs' := by
+    have h1 := (hi.closed f hκ).1
+    have h2 := hi.globals f (Or.inr (by rw [hst]; rfl))
+    simp [Spec.resolve, Spec.lookupVar, h1, h2, hfn, hl']
+  have hwl : (wrapArgs fs las).length = fs.tys.length := by
+    rw [wrapArgs_length fs las (by have := lowerArgs_length K sg κ _ _ _ hlas; omega), kinds_tys_length]
+  have htys : ∀ j < (fs'.map (·.name)).length, ∃ t, (fs'.map (·.type)).getD j none = some (.name t) := by
+    intro j hj
+    simp only [List.length_map] at hj
+    obtain ⟨k₀, -, ht⟩ := kindFields_types fs' fs hk' fs'[j] (List.getElem_mem hj)
+    refine ⟨kindName k₀, ?_⟩
+    simp [List.getD_eq_getElem?_getD, hj, ht]
+  have hK1 : K ≤ K * (d + 1) := Nat.le_mul_of_pos_right K (Nat.succ_pos d)
+  obtain ⟨n, rfl⟩ : ∃ n, N = n + 9 := ⟨N - 9, by omega⟩
+  rw [evalExpr_ctor hstd hso hnd n env (hi.pkg.trans hP) hle hi.tenv (wrapArgs fs las) hwl g]
+  cases hs : s.steps with
+  | zero =>
+    rw [eval_fuel _ _ _ _ hs]; exact ⟨fun _ => trivial, fun _ h _ => by simp [esz] at h⟩
+  | succ k' =>
+  rw [eval_ctor_run ds d k' f args fs' s hs hres, Spec.run_bind_eq,
+    show (Spec.fieldArgs ds d fs' args).run.run { s with steps := k' } =
+      (Spec.evalList ds d args).run.run { s with steps := k' } from by
+    rw [Spec.fieldArgs.eq_def]
+    exact bindArgs_posF ds d _ _ _ true args hna (by simp [hlen, hlen']) htys _]
+  have hC := conv_sf ds cx P K sg Q d hK ihE ih κ hstd fs args las hso.base hlas { s with steps := k' } g env hi
+    hq himp hgr (n + 7) (by have h2 : K * (d + 1) = K * d + K := Nat.mul_succ K d; omega)
+  refine ⟨fun hsg => ?_, fun hd hqq hf => ?_⟩
+  · have hV := conv_sim ds cx P K sg d hK ihE κ hstd fs args las hso.base hlas { s with steps := k' } g env hi
+      (by show k' ≤ g.steps; omega) hq himp hgr (n + 7) (by have h2 : K * (d + 1) = K * d + K := Nat.mul_succ K d; omega)
+    have hS := hC.1 (by show k' ≤ g.steps; omega)
+    rw [grun_bind]
+    rcases hr : (Spec.evalList ds d args).run.run { s with steps := k' } with ⟨r, s'⟩
+    rw [hr] at hV hS
+    cases r with
+    | error e => cases e with
+      | ret => exact hV.elim
+      | _ => trivial
+    | ok vs =>
+      obtain ⟨us, gr, hg, -⟩ := hV
+      rw [hg] at hS ⊢
+      have hvl : vs.length = fs'.length := by
+        rw [evalList_length ds d args _ vs s' hr, hlen, hlen']
+      simp only
+      rw [Spec.run_bind_eq, Spec.run_liftM, construct_ok ds f hk' vs hvl]
+      simp only [run_pureM, Stut, esz] at hS ⊢
+      omega
+  · simp only [esz] at hqq
+    rcases hr : (Spec.evalList ds d args).run.run { s with steps := k' } with ⟨r, s'⟩
+    rw [hr] at hf
+    cases r with
+    | ok vs =>
+      have hvl : vs.length = fs'.length := by
+        rw [evalList_length ds d args _ vs s' hr, hlen, hlen']
+      simp only [Spec.run_bind_eq, Spec.run_liftM, construct_ok ds f hk' vs hvl] at hf
+      cases hf
+    | error e =>
+      simp only at hf
+      cases hf
+      exact grun_bind_fuel (hC.2 (by show k' ≤ d; omega) (by show _ ≤ k'; omega) (by rw [hr]))
+
 /-- **Expressions with calls, at depth `d + 1`**, from the parts at depth `d`. -/
 theorem exprSF_succ (d : Nat) (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (hQ : KszOK ds Q)
     (ihE : ExprSim ds cx P K sg d) (ihB : BodySim ds cx P K sg d) (ihI : IfTSim ds cx P K sg d)
@@ -1181,7 +1513,9 @@ theorem exprSF_succ (d : Nat) (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (hQ : K
       · simp only [not_or] at hab
         exact binary_sf ds cx P K sg Q d ihE ih (by omega) κ op l r k le hl hc hab.1 hab.2 s g env hi N hN
   | .call (.name f) args, hl =>
-    exact call_sf ds cx P K sg Q d hF (by omega) hQ ihE ihB ih ihBF κ f args k le hl s g env hi N hN
+    cases hsf : sg f with
+    | some _ => exact call_sf ds cx P K sg Q d hF (by omega) hQ ihE ihB ih ihBF κ f args k le (by rw [hsf]; rfl) hl s g env hi N hN
+    | none => exact ctor_sf ds cx P K sg Q d hF (by omega) ihE ih κ f args k le hsf hl s g env hi N hN
   | .ifExpr c a b, hl => exact iife_sf ds cx P K sg Q d hF hK ihI ihIF κ c a b k le hl s g env hi N hN
   | .select x F, hl => exact select_sf ds cx P K sg Q d hF (by omega) ihE ih κ x F k le hl s g env hi N hN
   | .call (.lit _) _, hl | .call (.paren _) _, hl | .call (.unary ..) _, hl | .call (.binary ..) _, hl
