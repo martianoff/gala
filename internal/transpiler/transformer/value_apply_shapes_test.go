@@ -645,6 +645,12 @@ func main() {
 // its target is spelled from here, qualified with the packages it names, and
 // the alias's type arguments substituted (#1469).
 func TestForeignPointerAliasApply(t *testing.T) {
+	// inModule adds the module files every case shares.
+	inModule := func(files map[string]string) map[string]string {
+		files["go.mod"] = "module example.com/foreignalias\n\ngo 1.25\n"
+		files["gala.mod"] = "module example.com/foreignalias\n"
+		return files
+	}
 	const box = "struct Box[T any](var V T)\n\nfunc (b *Box[T]) Apply(x int) int = x + 1\n"
 	tests := []struct {
 		name, lib, decl, use string
@@ -730,14 +736,12 @@ func TestForeignPointerAliasApply(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			files := map[string]string{
-				"go.mod":       "module example.com/foreignalias\n\ngo 1.25\n",
-				"gala.mod":     "module example.com/foreignalias\n",
 				"o/o.gala":     "package o\n\nstruct Node(var V int)\n\nfunc (n *Node) Apply(x int) int = n.V + x\n",
 				"lib/lib.gala": "package lib\n\n" + tc.lib,
 				"main.gala": "package main\n\nimport \"example.com/foreignalias/lib\"\nimport \"example.com/foreignalias/o\"\n\n" +
 					"func main() {\n    " + tc.decl + "\n    Println(" + tc.use + ", o.Node(V = 0).V)\n}\n",
 			}
-			out, err := transpileInModule(t, files, "main.gala")
+			out, err := transpileInModule(t, inModule(files), "main.gala")
 			require.NoError(t, err)
 			call := strings.TrimSuffix(tc.use, "(3)") + ".Apply(3)"
 			require.Contains(t, out, call)
@@ -751,13 +755,11 @@ func TestForeignPointerAliasApply(t *testing.T) {
 	// an alias of this file's, is followed through that import.
 	t.Run("this package's alias of one", func(t *testing.T) {
 		files := map[string]string{
-			"go.mod":       "module example.com/foreignalias\n\ngo 1.25\n",
-			"gala.mod":     "module example.com/foreignalias\n",
 			"lib/lib.gala": "package lib\n\nstruct Node(var V int)\n\nfunc (n *Node) Apply(x int) int = n.V + x\n\ntype NodeRef *Node\n",
 			"main.gala": "package main\n\nimport other \"example.com/foreignalias/lib\"\n\ntype MyRef other.NodeRef\n\n" +
 				"func main() {\n    var n = other.Node(V = 1)\n    val r MyRef = &n\n    Println(r(3))\n}\n",
 		}
-		out, err := transpileInModule(t, files, "main.gala")
+		out, err := transpileInModule(t, inModule(files), "main.gala")
 		require.NoError(t, err)
 		require.Contains(t, out, "r.Apply(3)")
 	})
@@ -766,8 +768,6 @@ func TestForeignPointerAliasApply(t *testing.T) {
 	// and a package this file does not import is still followed.
 	t.Run("shadowed and not imported", func(t *testing.T) {
 		files := map[string]string{
-			"go.mod":   "module example.com/foreignalias\n\ngo 1.25\n",
-			"gala.mod": "module example.com/foreignalias\n",
 			"o/o.gala": "package o\n\nstruct Node(var V int)\n\nfunc (n *Node) Apply(x int) int = n.V + x\n",
 			"lib/lib.gala": "package lib\n\nimport other \"example.com/foreignalias/o\"\n\n" + box +
 				"\ntype BoxRef[T any] *Box[T]\n\ntype NodeRef *other.Node\n\n" +
@@ -776,7 +776,7 @@ func TestForeignPointerAliasApply(t *testing.T) {
 				"struct Box(var S string)\n\nstruct Node(var S string)\n\n" +
 				"func show(h lib.Hold) = Println(h.R(3), h.N(4), Box(S = \"a\").S, Node(S = \"c\").S)\n\nfunc main() {}\n",
 		}
-		out, err := transpileInModule(t, files, "main.gala")
+		out, err := transpileInModule(t, inModule(files), "main.gala")
 		require.NoError(t, err)
 		require.Contains(t, out, "h.R.Apply(3)")
 		require.Contains(t, out, "h.N.Apply(4)")
@@ -786,15 +786,13 @@ func TestForeignPointerAliasApply(t *testing.T) {
 	// this package's type is no element of an alias that does not point to it.
 	t.Run("chained and phantom", func(t *testing.T) {
 		files := map[string]string{
-			"go.mod":   "module example.com/foreignalias\n\ngo 1.25\n",
-			"gala.mod": "module example.com/foreignalias\n",
 			"lib/lib.gala": "package lib\n\n" + box + "\ntype B[T any] *Box[T]\n\ntype A[T any] B[T]\n\n" +
 				"struct Node(var V int)\n\nfunc (n *Node) Apply(x int) int = n.V + x\n\ntype Tagged[T any] *Node\n\n" +
 				"struct Hold(var R A[int])\n",
 			"main.gala": "package main\n\nimport \"example.com/foreignalias/lib\"\n\nstruct Node(var S string)\n\n" +
 				"func show(h lib.Hold, r lib.Tagged[Node]) = Println(h.R(3), r(4), Node(S = \"a\").S)\n\nfunc main() {}\n",
 		}
-		out, err := transpileInModule(t, files, "main.gala")
+		out, err := transpileInModule(t, inModule(files), "main.gala")
 		require.NoError(t, err)
 		require.Contains(t, out, "h.R.Apply(3)")
 		require.Contains(t, out, "r.Apply(4)")
@@ -804,8 +802,6 @@ func TestForeignPointerAliasApply(t *testing.T) {
 	// file using it spells it: this package's Node, not lib's.
 	t.Run("an alias that is its type parameter", func(t *testing.T) {
 		files := map[string]string{
-			"go.mod":   "module example.com/foreignalias\n\ngo 1.25\n",
-			"gala.mod": "module example.com/foreignalias\n",
 			"lib/lib.gala": "package lib\n\nstruct Node(var V int)\n\ntype Id[U any] U\n\n" +
 				"type T *Node\n\ntype MyRef *Node\n\nstruct Hold[T any](var R Id[T])\n",
 			"main.gala": "package main\n\nimport \"example.com/foreignalias/lib\"\n\n" +
@@ -813,7 +809,7 @@ func TestForeignPointerAliasApply(t *testing.T) {
 				"type MyRef *Node\n\ntype Again lib.Id[*Node]\n\n" +
 				"func show(r lib.Id[*Node], m lib.Id[MyRef], a Again) = Println(r(\"a\"), m(\"b\"), a(\"c\"))\n\nfunc main() {}\n",
 		}
-		out, err := transpileInModule(t, files, "main.gala")
+		out, err := transpileInModule(t, inModule(files), "main.gala")
 		require.NoError(t, err)
 		require.Contains(t, out, `r.Apply("a")`)
 		require.Contains(t, out, `m.Apply("b")`)
@@ -824,12 +820,10 @@ func TestForeignPointerAliasApply(t *testing.T) {
 	// generic function's type parameter of the same name does not reach.
 	t.Run("an alias chain through a name a type parameter shares", func(t *testing.T) {
 		files := map[string]string{
-			"go.mod":   "module example.com/foreignalias\n\ngo 1.25\n",
-			"gala.mod": "module example.com/foreignalias\n",
 			"main.gala": "package main\n\nstruct Node(V int)\n\nfunc (n *Node) Apply(x int) int = n.V + x\n\n" +
 				"type B *Node\n\ntype A B\n\nfunc call[B any](a A, x B) int = a(3)\n\nfunc main() {}\n",
 		}
-		out, err := transpileInModule(t, files, "main.gala")
+		out, err := transpileInModule(t, inModule(files), "main.gala")
 		require.NoError(t, err)
 		require.Contains(t, out, "a.Apply(3)")
 	})

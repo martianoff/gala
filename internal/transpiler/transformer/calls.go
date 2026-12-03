@@ -3486,6 +3486,18 @@ func (t *galaASTTransformer) fieldApplyType(recvType transpiler.Type, lookupBase
 	}
 	fieldType = unwrapValueMarkers(fieldType)
 	args := func() []transpiler.Type { return t.getReceiverTypeArgTypes(recvType) }
+	// argPointee is the Apply of a pointer's element that is the struct's
+	// type parameter, the receiver's type argument; isParam false otherwise.
+	argPointee := func(elem transpiler.Type) (applyMeta *transpiler.TypeMetadata, isParam bool) {
+		i := slices.Index(meta.TypeParams, elem.BaseName())
+		if i < 0 {
+			return nil, false
+		}
+		if a := args(); i < len(a) {
+			return t.pointeeApplyType(t.applyTypeByName, unwrapValueMarkers(a[i])), true
+		}
+		return nil, true
+	}
 	// A field typed by the struct's type parameter, never an alias of its
 	// name.
 	if i := slices.Index(meta.TypeParams, fieldType.BaseName()); i >= 0 {
@@ -3509,20 +3521,14 @@ func (t *galaASTTransformer) fieldApplyType(recvType transpiler.Type, lookupBase
 	} else if q, ok := t.qualifyIn(fieldType, meta.Package, meta.TypeParams); ok {
 		if ptr, ok := t.pointerOfIn(meta.Package, q, meta.TypeParams); ok {
 			elem := unwrapValueMarkers(ptr.Elem)
-			if i := slices.Index(meta.TypeParams, elem.BaseName()); i >= 0 {
-				if a := args(); i < len(a) {
-					return t.pointeeApplyType(t.applyTypeByName, unwrapValueMarkers(a[i]))
-				}
-				return nil
+			if applyMeta, isParam := argPointee(elem); isParam {
+				return applyMeta
 			}
 			return t.pointeeApplyType(t.applyTypeByName, elem)
 		}
 	}
-	if i := slices.Index(meta.TypeParams, named.BaseName()); isPtr && i >= 0 {
-		if a := args(); i < len(a) {
-			return t.pointeeApplyType(t.applyTypeByName, unwrapValueMarkers(a[i]))
-		}
-		return nil
+	if applyMeta, isParam := argPointee(named); isPtr && isParam {
+		return applyMeta
 	}
 	// Another package's struct names its field's type as that package does:
 	// a bare name is its own type, never a same-named one of this package.
@@ -3746,8 +3752,11 @@ func (t *galaASTTransformer) qualifyIn(typ transpiler.Type, pkg string, params [
 	switch v := typ.(type) {
 	case transpiler.PointerType:
 		elem, ok := t.qualifyIn(v.Elem, pkg, params)
+		if !ok {
+			return nil, false
+		}
 		v.Elem = elem
-		return v, ok
+		return v, true
 	case transpiler.GenericType:
 		base, ok := t.qualifyIn(v.Base, pkg, params)
 		if !ok {
@@ -3760,18 +3769,33 @@ func (t *galaASTTransformer) qualifyIn(typ transpiler.Type, pkg string, params [
 		return transpiler.GenericType{Base: base, Params: args}, true
 	case transpiler.ArrayType:
 		elem, ok := t.qualifyIn(v.Elem, pkg, params)
+		if !ok {
+			return nil, false
+		}
 		v.Elem = elem
-		return v, ok
+		return v, true
 	case transpiler.MapType:
-		key, okKey := t.qualifyIn(v.Key, pkg, params)
-		elem, okElem := t.qualifyIn(v.Elem, pkg, params)
+		key, ok := t.qualifyIn(v.Key, pkg, params)
+		if !ok {
+			return nil, false
+		}
+		elem, ok := t.qualifyIn(v.Elem, pkg, params)
+		if !ok {
+			return nil, false
+		}
 		v.Key, v.Elem = key, elem
-		return v, okKey && okElem
+		return v, true
 	case transpiler.FuncType:
-		in, okIn := t.qualifyAllIn(v.Params, pkg, params)
-		out, okOut := t.qualifyAllIn(v.Results, pkg, params)
+		in, ok := t.qualifyAllIn(v.Params, pkg, params)
+		if !ok {
+			return nil, false
+		}
+		out, ok := t.qualifyAllIn(v.Results, pkg, params)
+		if !ok {
+			return nil, false
+		}
 		v.Params, v.Results = in, out
-		return v, okIn && okOut
+		return v, true
 	case transpiler.BasicType:
 		if transpiler.IsPrimitiveType(v.Name) || slices.Contains(params, v.Name) {
 			return v, true
@@ -3782,11 +3806,10 @@ func (t *galaASTTransformer) qualifyIn(typ transpiler.Type, pkg string, params [
 			// A Go type, named by its import path wherever it is read.
 			return v, true
 		}
-		qual, _ := splitPackageQualifier(v.Name)
+		qual, bare := splitPackageQualifier(v.Name)
 		if qual == "" {
 			qual = v.Package
 		}
-		_, bare := splitPackageQualifier(v.Name)
 		switch {
 		case qual == pkg && slices.Contains(params, bare):
 			return transpiler.NamedType{Name: bare}, true
