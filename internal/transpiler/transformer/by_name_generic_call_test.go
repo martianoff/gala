@@ -154,6 +154,8 @@ func (c Cell[T]) Lazy[U any](f func() U) U = f()
 
 func (c Cell[T]) LazyS[U any](f Sendable[func() U]) U = f()
 
+func (c Cell[T]) All[U any](fs ...func() U) U = fs[0]()
+
 func zero[V any]() V {
     var z V
     z
@@ -164,6 +166,7 @@ func zero[V any]() V {
 		name string
 		src  string
 	}{
+		{name: "variadic", src: "func main() {\n    Println(s\"${Cell(1).All(zero())}\")\n}"},
 		{name: "through Sendable", src: "func main() {\n    Println(s\"${Cell(1).LazyS(zero())}\")\n}"},
 		{name: "in generic code", src: "func (c Cell[T]) Show() string = s\"${c.Lazy(zero())}\"\n\nfunc main() {\n    Println(Cell(1).Show())\n}"},
 		{name: "on a concrete receiver", src: "func main() {\n    Println(s\"${Cell(1).Lazy(zero())}\")\n}"},

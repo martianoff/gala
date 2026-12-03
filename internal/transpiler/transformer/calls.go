@@ -7696,7 +7696,7 @@ func (t *galaASTTransformer) mentionsGalaGoUntypedConst(expr ast.Expr) bool {
 // call fills bound. A type parameter another parameter names, filled or left
 // to its default, is Go's to infer from that argument (an `any` value, a
 // lambda): only one nothing else can bind is reported. A variadic by-name
-// parameter (`fs ...func() U`) is one for each argument.
+// parameter (`fs ...func() U`, recorded by element) is one for each argument.
 func (t *galaASTTransformer) checkSlotTypedByNameCalls(c callSrc, methodMeta *transpiler.MethodMetadata, typeMeta *transpiler.TypeMetadata, recvTypeArgTypes []transpiler.Type, slots []argSrc, typeSubst typeSubstMap) error {
 	unbound := unboundTypeParams(methodMeta.TypeParams, typeSubst)
 	if len(unbound) == 0 {
@@ -7723,9 +7723,6 @@ func (t *galaASTTransformer) checkSlotTypedByNameCalls(c callSrc, methodMeta *tr
 			continue
 		}
 		param := t.substituteConcreteTypes(t.substituteInType(methodMeta.ParamTypes[pi], rename), typeMeta.TypeParams, recvTypeArgTypes)
-		if isVariadicParam(len(methodMeta.ParamTypes), methodMeta.Variadic, i) {
-			param = spreadArgType(param)
-		}
 		if result := t.slotTypedByNameResult(param, slots[i]); result != nil {
 			for _, tp := range missing {
 				if typeMentionsTypeParam(result, []string{tp}) {
