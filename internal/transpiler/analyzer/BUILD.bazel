@@ -74,7 +74,7 @@ go_test(
         "cross_file_method_import_test.go",
         "default_source_test.go",
         "doc_metadata_test.go",
-        "embed_val_names_cache_test.go",
+        "embed_exports_cache_test.go",
         "fanout_methods_test.go",
         "foreign_gen_go_test.go",
         "go_cgo_test.go",

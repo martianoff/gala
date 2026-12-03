@@ -809,7 +809,7 @@ func readDotImportExports(path, pkgName string, richAST *transpiler.RichAST) map
 	for name := range richAST.ImportedVals[path] {
 		exports[name] = true
 	}
-	for _, name := range richAST.ImportedEmbedVals[path] {
+	for name := range richAST.ImportedEmbedVals[path] {
 		exports[name] = true
 	}
 	// A prelude package's names the compiler knows without metadata for
@@ -973,7 +973,7 @@ func (m *ImportManager) ValidateDotImports(richAST *transpiler.RichAST, line, co
 		for name := range richAST.ImportedVals[entry.Path] {
 			note(name, entry.Path)
 		}
-		for _, name := range richAST.ImportedEmbedVals[entry.Path] {
+		for name := range richAST.ImportedEmbedVals[entry.Path] {
 			note(name, entry.Path)
 		}
 		key := entry.PkgName

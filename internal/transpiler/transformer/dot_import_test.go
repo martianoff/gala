@@ -613,4 +613,21 @@ func TestDotImportGalaEmbedValClash(t *testing.T) {
 			assert.Contains(t, err.Error(), "function Reader is also exported by lib")
 		}
 	})
+
+	// Another package's embed val is read as its type, but is a val to its
+	// importers, never lent to an inout parameter, qualified or dot-imported
+	// (#1502).
+	for _, ref := range []struct{ imports, arg string }{
+		{"import \"example.com/embedclash/lib\"", "lib.Reader"},
+		{"import . \"example.com/embedclash/lib\"", "Reader"},
+	} {
+		t.Run("an embed val is no inout place: "+ref.arg, func(t *testing.T) {
+			src := "package main\n\n" + ref.imports + "\n\nfunc set(inout s string) {\n    s = \"x\"\n}\n\nfunc main() {\n    set(&" + ref.arg + ")\n    Println(" + ref.arg + ".Size())\n}\n"
+			_, err := transpileCrossPkg(t, root, src)
+			if assert.Error(t, err) {
+				assert.Contains(t, err.Error(), "GALA-E0076")
+				assert.Contains(t, err.Error(), ref.arg+" is a val")
+			}
+		})
+	}
 }

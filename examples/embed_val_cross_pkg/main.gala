@@ -1,0 +1,18 @@
+package main
+
+import "martianoff/gala/examples/embed_val_cross_pkg/lib"
+import . "martianoff/gala/examples/embed_val_cross_pkg/lib"
+
+// Another package's `embed val` is read as its type, a string: qualified or
+// dot-imported, its .Size() is its length in characters and its .ByteSize()
+// in bytes (#1502). So is a val of this package it initializes.
+
+val Copy = lib.Greeting
+
+func main() {
+    Println(lib.Greeting)
+    Println(lib.Greeting.Size(), lib.Greeting.ByteSize())
+    Println(Greeting.Size(), Seven())
+    Println(lib.Assets.ReadString("data/note.txt").GetOrElse("missing"))
+    Println(Copy.Size())
+}

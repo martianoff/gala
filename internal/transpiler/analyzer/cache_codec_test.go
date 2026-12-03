@@ -96,7 +96,7 @@ func buildSyntheticCache() *CachedRichAST {
 			},
 			"Counter": {Name: "Counter", Type: transpiler.BasicType{Name: "int"}},
 		},
-		EmbedValNames: []string{"Assets", "Banner"},
+		EmbedExports:  map[string]string{"Assets": "EmbeddedFS", "Banner": "string"},
 		DepsHash:      "deadbeef",
 		DirectImports: []string{"martianoff/gala/std", "martianoff/gala/lazy"},
 	}
