@@ -65,8 +65,8 @@ theorem evenOdd_get_odd (a b : Obj) :
 attribute [local simp high] evenOdd_get_even evenOdd_get_odd in
 open Hoist in
 theorem evenOdd_lowerProg : lowerProg 11 evenOddDs = some (progOf evenOddFs) := by
-  have hE : sigOf isEvenF = some ([("n", .int)], .bool) := rfl
-  have hO : sigOf isOddF = some ([("n", .int)], .bool) := rfl
+  have hE : sigOf noSt isEvenF = some ([("n", .int)], .bool) := rfl
+  have hO : sigOf noSt isOddF = some ([("n", .int)], .bool) := rfl
   have hb : ∀ c b, body3Ss (boolParamG c b) = true := by
     intro c b
     cases b <;> simp [boolParamG, ifT, body3Ss, body3S, body3OS, ccB, ccBs, canon, canonArgs,
@@ -75,7 +75,7 @@ theorem evenOdd_lowerProg : lowerProg 11 evenOddDs = some (progOf evenOddFs) := 
     have hf : evenOddDs.funcs = [("isEven", isEvenF), ("isOdd", isOddF)] := rfl
     unfold lowerFuns
     rw [evenOdd_progSigs, hf]
-    simp [hE, hO, lowerOne, isEven_lowerFun, isOdd_lowerFun, hb, evenOddFs]
+    simp [hE, hO, show evenOddSg.st = noSt from rfl, lowerOne, isEven_lowerFun, isOdd_lowerFun, hb, evenOddFs]
   have hn : namesOK evenOddDs = true := by decide
   have hfit : fitsAll evenOddFs = true := by
     simp [fitsAll, evenOddFs, boolParamG, ifT, fitsSs, fitsS, fitsOS, fitsE, fitsEs, isCallKind, fieldListNames,

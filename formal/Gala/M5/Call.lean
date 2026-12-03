@@ -491,9 +491,17 @@ theorem bindArgs_pos (ds : Spec.Decls) (d : Nat) (names : List String) (tys : Li
     simp only
     rw [← hvl, bindDefaults_given ds d names tys dflts false vs (by omega)]
 
-theorem checkTy_kind (ds : Spec.Decls) (k : Kind) (hb : k.base = true) (c : Spec.Core) :
+/-- A kind galaspec checks as a type: `int`, `bool`, `string`, or a struct the program
+    declares. -/
+def SpecK (ds : Spec.Decls) (k : Kind) : Prop :=
+  k.base = true ∨ (ds.structs.lookup (kindName k)).isSome = true
+
+theorem checkTy_kind (ds : Spec.Decls) (k : Kind) (hb : SpecK ds k) (c : Spec.Core) :
     (Spec.checkTy ds (.name (kindName k))).run.run c = (.ok (kindName k), c) := by
-  cases k <;> first | rfl | cases hb
+  rcases hb with hb | hb
+  · cases k <;> first | rfl | cases hb
+  · simp only [Spec.checkTy, hb, Bool.or_true]
+    rfl
 
 /-- The frame galaspec calls a function in: its parameters bound to the arguments. -/
 def specFrame (ps : List Spec.Param) (vs : List Spec.Val) : Spec.Env :=
@@ -503,7 +511,7 @@ def specFrame (ps : List Spec.Param) (vs : List Spec.Val) : Spec.Env :=
     arguments as parameters: what its body gives, run in the frame of its parameters,
     unless that is `unit` (which a body of the result's kind never gives). -/
 theorem callFunc_run (ds : Spec.Decls) (d : Nat) (F : Spec.Func) (vs : List Spec.Val) (s : Spec.St)
-    (hp : ∀ p ∈ F.params, ∃ k, k.base = true ∧ p.type = some (.name (kindName k))) (ρ : Kind) (hρb : ρ.base = true)
+    (hp : ∀ p ∈ F.params, ∃ k, SpecK ds k ∧ p.type = some (.name (kindName k))) (ρ : Kind) (hρb : SpecK ds ρ)
     (hr : F.result = some (.name (kindName ρ))) (hl : vs.length = F.params.length)
     (r : Except Spec.Stop Spec.Val) (t : Spec.St)
     (hrun : (runIn ds d (specFrame F.params vs) F.body).run.run s = (r, t))
@@ -511,7 +519,7 @@ theorem callFunc_run (ds : Spec.Decls) (d : Nat) (F : Spec.Func) (vs : List Spec
     (callFunc ds d F vs).run.run s = (r, t) := by
   rw [Spec.callFunc.eq_def]
   simp only [hl, bne_self_eq_false, Bool.false_eq_true, ite_false]
-  rw [Spec.run_bind_eq, forIn_fold _ (fun _ _ => PUnit.unit) (fun p : Spec.Param => ∃ k, k.base = true ∧ p.type = some (.name (kindName k)))
+  rw [Spec.run_bind_eq, forIn_fold _ (fun _ _ => PUnit.unit) (fun p : Spec.Param => ∃ k, SpecK ds k ∧ p.type = some (.name (kindName k)))
     ?step _ _ _ hp]
   case step =>
     rintro p u s' ⟨k, hkb, hk⟩
@@ -579,10 +587,49 @@ def Sigs.ofFn (fn : String → Option (List Kind × Kind)) : Sigs := { fn }
 @[simp] theorem Sigs.ofFn_apply (fn : String → Option (List Kind × Kind)) (f : String) :
     (Sigs.ofFn fn) f = fn f := rfl
 
-/-- A function's parameters and result, when each is of a kind. -/
-def sigOf (F : Spec.Func) : Option (List (String × Kind) × Kind) := do
-  let xks ← F.params.mapM fun p => do pure (p.name, ← tyKindS (← p.type))
-  let ρ ← tyKindS (← F.result)
+/-- A struct's fields as kinds, each field of type `int`, `bool` or `string` (a field of a
+    struct type is not lowered yet), with whether it is a `var`. -/
+def kindFields : List Spec.Field → Option Fields
+  | [] => some .nil
+  | f :: fs => do
+    let k ← tyKindS (← f.type)
+    let r ← kindFields fs
+    pure (.cons f.name f.mutable k r)
+
+/-- The program's structs whose fields have kinds: each one's fields. -/
+def structTable (ds : Spec.Decls) (S : String) : Option Fields :=
+  (ds.structs.lookup S).bind kindFields
+
+/-- The kind of a type: `int`, `bool`, `string`, or a struct of the table `st`. -/
+def tyKindT (st : String → Option Fields) (t : Spec.Ty) : Option Kind :=
+  match tyKindS t with
+  | some k => some k
+  | none =>
+    match t with
+    | .name S => (st S).map (.struct_ S)
+    | _ => none
+
+/-- A kind of a signature: `int`, `bool`, `string`, or a struct of the table `st`. -/
+def StK (st : String → Option Fields) (k : Kind) : Prop :=
+  k.base = true ∨ ∃ S fs, k = .struct_ S fs ∧ st S = some fs
+
+theorem tyKindT_some {st : String → Option Fields} {t : Spec.Ty} {k : Kind} (h : tyKindT st t = some k) :
+    t = .name (kindName k) ∧ StK st k := by
+  unfold tyKindT at h
+  split at h
+  · rename_i k' hk; cases h; exact ⟨tyKindS_some hk, Or.inl (tyKindS_base hk)⟩
+  · split at h
+    · rename_i S _
+      simp only [Option.map_eq_some_iff] at h
+      obtain ⟨fs, hfs, rfl⟩ := h
+      exact ⟨rfl, Or.inr ⟨S, fs, rfl, hfs⟩⟩
+    · cases h
+
+/-- A function's parameters and result, when each is of a kind, its structs those of the
+    table `st`. -/
+def sigOf (st : String → Option Fields) (F : Spec.Func) : Option (List (String × Kind) × Kind) := do
+  let xks ← F.params.mapM fun p => do pure (p.name, ← tyKindT st (← p.type))
+  let ρ ← tyKindT st (← F.result)
   pure (xks, ρ)
 
 /-- A call somewhere in an operator tree, or an `if` used as a value (Go's function literal
@@ -801,7 +848,7 @@ end
     `{ if c { .. } else { .. } }` with a tail in each arm; and no Go scope of it declares a
     name twice (`scopeOK`, the parameters declared in its top scope). -/
 def lowerBody (K : Nat) (sg : Sigs) (F : Spec.Func) : Option (List Stmt) :=
-  match sigOf F with
+  match sigOf sg.st F with
   | none => none
   | some (xks, ρ) =>
     if ParamsOK (xks.map (·.1)) then
@@ -903,7 +950,7 @@ def lowerLoop (K : Nat) (sg : Sigs) (f : String) (xks : List (String × Kind)) (
     not, nothing (never the recursive lowering the transformer did not emit). Elsewhere,
     `lowerBody`. -/
 def lowerFun (K : Nat) (sg : Sigs) (f : String) (F : Spec.Func) : Option (List Stmt) :=
-  match sigOf F with
+  match sigOf sg.st F with
   | none => none
   | some (xks, ρ) =>
     if loopGate f xks.length F.body then
@@ -1062,14 +1109,17 @@ def ParamCells (n : Nat) (xks : List (String × Kind)) (env : Env) (g : St) : Pr
     standard library) declares no `true`, `false`, `int`, `bool` or `string`, and declares
     each function `f` with `sg f = some sig` as the lowering of galaspec's `f`, of signature
     `sig`, with the lowered signature and body (`lowerFun`: a loop where the transformer
-    loops it); no such `f` is named as the transformer's temporaries. -/
+    loops it); no such `f` is named as the transformer's temporaries. Each struct of the
+    table `sg.st` is one `P` (package `main`) declares as the lowering writes it (`KindOK`),
+    with the fields galaspec's program declares (`structTable`). -/
 structure FunRel (K : Nat) (sg : Sigs) (ds : Spec.Decls) (cx : Ctx) (P : String) : Prop where
   notStd : P ≠ stdPath
   noTmp : ∀ f, (sg f).isSome → isTmp f = false
   pkg : ∃ p, cx.pkgs.get? P = some p ∧ (∀ x ∈ ["true", "false", "int", "bool", "string"], p.objs.get? x = none) ∧
-    ∀ f sig, sg f = some sig → ∃ F xks ρ lb fi, ds.funcs.lookup f = some F ∧ sigOf F = some (xks, ρ) ∧
+    ∀ f sig, sg f = some sig → ∃ F xks ρ lb fi, ds.funcs.lookup f = some F ∧ sigOf sg.st F = some (xks, ρ) ∧
       sig = (xks.map (·.2), ρ) ∧ lowerFun K sg f F = some lb ∧
       p.objs.get? f = some (.func fi [] (lowerSigOf xks ρ) (some lb))
+  structs : ∀ S fs, sg.st S = some fs → P = "main" ∧ KindOK cx (.struct_ S fs) ∧ structTable ds S = some fs
 
 /-! ## galaspec's steps never grow -/
 
@@ -2032,9 +2082,10 @@ theorem runIn_res (ds : Spec.Decls) (d : Nat) (fr : Spec.Env) (body : Spec.Expr)
   | ok => rfl
   | error e => cases e <;> rfl
 
-theorem mapM_params : ∀ (ps : List Spec.Param) (xks : List (String × Kind)),
-    ps.mapM (fun p => do pure (p.name, ← tyKindS (← p.type))) = some xks →
-      ps.map (·.name) = xks.map (·.1) ∧ ps.map (·.type) = xks.map (fun xk => some (.name (kindName xk.2)))
+theorem mapM_params (st : String → Option Fields) : ∀ (ps : List Spec.Param) (xks : List (String × Kind)),
+    ps.mapM (fun p => do pure (p.name, ← tyKindT st (← p.type))) = some xks →
+      ps.map (·.name) = xks.map (·.1) ∧ ps.map (·.type) = xks.map (fun xk => some (.name (kindName xk.2))) ∧
+        ∀ xk ∈ xks, StK st xk.2
   | [], xks, h => by simp at h; subst h; simp
   | p :: ps, xks, h => by
     simp only [List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
@@ -2042,26 +2093,17 @@ theorem mapM_params : ∀ (ps : List Spec.Param) (xks : List (String × Kind)),
     obtain ⟨⟨x, k⟩, ⟨t, ht, k', hk', hxk⟩, xs, hxs, rfl⟩ := h
     simp only [Prod.mk.injEq] at hxk
     obtain ⟨rfl, rfl⟩ := hxk
-    obtain ⟨h1, h2⟩ := mapM_params ps xs hxs
-    simp [h1, h2, ht, tyKindS_some hk']
-
-theorem mapM_params_base : ∀ (ps : List Spec.Param) (xks : List (String × Kind)),
-    ps.mapM (fun p => do pure (p.name, ← tyKindS (← p.type))) = some xks → ∀ xk ∈ xks, xk.2.base = true
-  | [], xks, h => by simp at h; subst h; simp
-  | p :: ps, xks, h => by
-    simp only [List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
-      Option.some.injEq] at h
-    obtain ⟨⟨x, k⟩, ⟨t, ht, k', hk', hxk⟩, xs, hxs, rfl⟩ := h
-    simp only [Prod.mk.injEq] at hxk
-    obtain ⟨rfl, rfl⟩ := hxk
+    obtain ⟨h1, h2, h3⟩ := mapM_params st ps xs hxs
+    refine ⟨by simp [h1], by simp [h2, ht, (tyKindT_some hk').1], ?_⟩
     intro xk hxk
     simp only [List.mem_cons] at hxk
     rcases hxk with rfl | hxk
-    · exact tyKindS_base hk'
-    · exact mapM_params_base ps xs hxs xk hxk
+    · exact (tyKindT_some hk').2
+    · exact h3 xk hxk
 
 /-- What a function's lowered signature says of its galaspec declaration. -/
-theorem sigOf_facts {F : Spec.Func} {xks : List (String × Kind)} {ρ : Kind} (h : sigOf F = some (xks, ρ)) :
+theorem sigOf_facts {st : String → Option Fields} {F : Spec.Func} {xks : List (String × Kind)} {ρ : Kind}
+    (h : sigOf st F = some (xks, ρ)) :
     F.params.map (·.name) = xks.map (·.1) ∧
     F.params.map (·.type) = xks.map (fun xk => some (.name (kindName xk.2))) ∧
     F.result = some (.name (kindName ρ)) := by
@@ -2069,31 +2111,59 @@ theorem sigOf_facts {F : Spec.Func} {xks : List (String × Kind)} {ρ : Kind} (h
   obtain ⟨xs, hxs, t, ht, ρ', hρ, hpair⟩ := h
   simp only [Prod.mk.injEq] at hpair
   obtain ⟨rfl, rfl⟩ := hpair
-  obtain ⟨h1, h2⟩ := mapM_params F.params xs hxs
-  exact ⟨h1, h2, by rw [ht, tyKindS_some hρ]⟩
+  obtain ⟨h1, h2, -⟩ := mapM_params st F.params xs hxs
+  exact ⟨h1, h2, by rw [ht, (tyKindT_some hρ).1]⟩
 
-/-- A lowered signature's kinds are base kinds. -/
-theorem sigOf_base {F : Spec.Func} {xks : List (String × Kind)} {ρ : Kind} (h : sigOf F = some (xks, ρ)) :
-    (∀ xk ∈ xks, xk.2.base = true) ∧ ρ.base = true := by
+/-- A lowered signature's kinds are base kinds or structs of the table. -/
+theorem sigOf_stK {st : String → Option Fields} {F : Spec.Func} {xks : List (String × Kind)} {ρ : Kind}
+    (h : sigOf st F = some (xks, ρ)) : (∀ xk ∈ xks, StK st xk.2) ∧ StK st ρ := by
   simp only [sigOf, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
   obtain ⟨xs, hxs, t, ht, ρ', hρ, hpair⟩ := h
   simp only [Prod.mk.injEq] at hpair
   obtain ⟨rfl, rfl⟩ := hpair
-  exact ⟨mapM_params_base F.params xs hxs, tyKindS_base hρ⟩
+  exact ⟨(mapM_params st F.params xs hxs).2.2, (tyKindT_some hρ).2⟩
+
+theorem structTable_lookup {ds : Spec.Decls} {S : String} {fs : Fields} (h : structTable ds S = some fs) :
+    (ds.structs.lookup S).isSome = true := by
+  unfold structTable at h
+  cases hl : ds.structs.lookup S <;> simp_all
+
+/-- A signature's kind, where `FunRel` holds: one the package's functions hold values of. -/
+theorem stK_kindP {K : Nat} {sg : Sigs} {ds : Spec.Decls} {c : Ctx} {P : String} (hF : FunRel K sg ds c P)
+    {k : Kind} (h : StK sg.st k) : KindP c P k := by
+  rcases h with hb | ⟨S, fs, rfl, hs⟩
+  · exact kindP_base c P hb
+  · obtain ⟨hp, hk, -⟩ := hF.structs S fs hs
+    exact Or.inr ⟨hp, hk⟩
+
+/-- A signature's kind, where `FunRel` holds: a type galaspec checks. -/
+theorem stK_specK {K : Nat} {sg : Sigs} {ds : Spec.Decls} {c : Ctx} {P : String} (hF : FunRel K sg ds c P)
+    {k : Kind} (h : StK sg.st k) : SpecK ds k := by
+  rcases h with hb | ⟨S, fs, rfl, hs⟩
+  · exact Or.inl hb
+  · exact Or.inr (structTable_lookup (hF.structs S fs hs).2.2)
 
 /-- The kinds of a signature are kinds functions of `P` hold values of. -/
-theorem sigOf_kindP {c : Ctx} {P : String} {F : Spec.Func} {xks : List (String × Kind)} {ρ : Kind}
-    (h : sigOf F = some (xks, ρ)) : (∀ xk ∈ xks, KindP c P xk.2) ∧ KindP c P ρ :=
-  ⟨fun xk hx => kindP_base c P ((sigOf_base h).1 xk hx), kindP_base c P (sigOf_base h).2⟩
+theorem sigOf_kindP {K : Nat} {sg : Sigs} {ds : Spec.Decls} {c : Ctx} {P : String} (hF : FunRel K sg ds c P)
+    {F : Spec.Func} {xks : List (String × Kind)} {ρ : Kind}
+    (h : sigOf sg.st F = some (xks, ρ)) : (∀ xk ∈ xks, KindP c P xk.2) ∧ KindP c P ρ :=
+  ⟨fun xk hx => stK_kindP hF ((sigOf_stK h).1 xk hx), stK_kindP hF (sigOf_stK h).2⟩
 
-theorem params_typed {F : Spec.Func} {xks : List (String × Kind)} {ρ : Kind} (hs : sigOf F = some (xks, ρ)) :
-    ∀ p ∈ F.params, ∃ k, k.base = true ∧ p.type = some (.name (kindName k)) := by
+/-- The kinds of a signature are types galaspec checks. -/
+theorem sigOf_specK {K : Nat} {sg : Sigs} {ds : Spec.Decls} {c : Ctx} {P : String} (hF : FunRel K sg ds c P)
+    {F : Spec.Func} {xks : List (String × Kind)} {ρ : Kind}
+    (h : sigOf sg.st F = some (xks, ρ)) : (∀ xk ∈ xks, SpecK ds xk.2) ∧ SpecK ds ρ :=
+  ⟨fun xk hx => stK_specK hF ((sigOf_stK h).1 xk hx), stK_specK hF (sigOf_stK h).2⟩
+
+theorem params_typed {ds : Spec.Decls} {st : String → Option Fields} {F : Spec.Func}
+    {xks : List (String × Kind)} {ρ : Kind} (hs : sigOf st F = some (xks, ρ)) (hk : ∀ xk ∈ xks, SpecK ds xk.2) :
+    ∀ p ∈ F.params, ∃ k, SpecK ds k ∧ p.type = some (.name (kindName k)) := by
   intro p hp
   have h := (sigOf_facts hs).2.1
   have : p.type ∈ xks.map (fun xk => some (Spec.Ty.name (kindName xk.2))) := h ▸ List.mem_map_of_mem hp
   simp only [List.mem_map] at this
   obtain ⟨xk, hxk, he⟩ := this
-  exact ⟨xk.2, (sigOf_base hs).1 xk hxk, he.symm⟩
+  exact ⟨xk.2, hk xk hxk, he.symm⟩
 
 theorem paramStep_env (a : (String × Expr) × Val) (s : Env × St) :
     (paramStep a s).1.pkg = s.1.pkg ∧ (paramStep a s).1.tenv = s.1.tenv ∧ (paramStep a s).1.iota = s.1.iota := by
@@ -2205,9 +2275,9 @@ theorem call_frameP {g₀ pb g₁ : St} (D : List (Val × List Val × Bool)) (hp
     simp_all
 
 /-- The parameters bound, one by one: each in a new cell, from `n` on, of its kind's type. -/
-theorem params_cells : ∀ (xks : List (String × Kind)) (ws : List Val) (κ : String → Option Kind) (env : Env)
+theorem params_cells {c : Ctx} {P : String} : ∀ (xks : List (String × Kind)) (ws : List Val) (κ : String → Option Kind) (env : Env)
     (g : St) (n : Nat), xks.length = ws.length → (∀ x ∈ xks.map (·.1), x ≠ "_") → g.cells.size = g.types.size →
-    n ≤ g.cells.size → (∀ xk ∈ xks, xk.2.base = true) → PCells n κ env g →
+    n ≤ g.cells.size → (∀ xk ∈ xks, KindP c P xk.2) → PCells n κ env g →
     PCells n (xks.foldl (fun κ xk => upd κ xk.1 xk.2) κ)
       (((xks.map fun xk => (xk.1, Expr.ident (kindName xk.2))).zip ws).foldl (fun s a => paramStep a s) (env, g)).1
       (((xks.map fun xk => (xk.1, Expr.ident (kindName xk.2))).zip ws).foldl (fun s a => paramStep a s) (env, g)).2
@@ -2215,7 +2285,7 @@ theorem params_cells : ∀ (xks : List (String × Kind)) (ws : List Val) (κ : S
   | (y, ky) :: xks, w :: ws, κ, env, g, n, hl, hx, hs, hn, hbs, h => by
     simp only [List.map_cons, List.zip_cons_cons, List.foldl_cons]
     have hy : y ≠ "_" := hx y (by simp)
-    have hky : ky.base = true := hbs (y, ky) (by simp)
+    have hky : KindP c P ky := hbs (y, ky) (by simp)
     refine params_cells xks ws (upd κ y ky) (env.bind y g.cells.size)
       { g with cells := g.cells.push (defaultVal w), types := g.types.push (teTy (.ident (kindName ky))) } n
       (by simpa using hl) (fun x hx' => hx x (by simp [hx'])) (by simp [hs]) (by simp; omega)
@@ -2227,7 +2297,7 @@ theorem params_cells : ∀ (xks : List (String × Kind)) (ws : List Val) (κ : S
         simp only [ite_true, Option.some.injEq] at hk
         subst hk
         refine ⟨g.cells.size, by rw [Env.lookup_bind _ _ _ _ hy]; simp, hn, ?_⟩
-        simp only [hs, teTy_base _ hky]
+        simp only [hs, teTy_kind _ hky]
         simp
       · simp only [hxy, ite_false] at hk
         obtain ⟨cell, hc, hnc, ht⟩ := h.1 x k hk
@@ -2255,7 +2325,7 @@ theorem params_cells : ∀ (xks : List (String × Kind)) (ws : List Val) (κ : S
   | [], _ :: _, _, _, _, _, hl, _, _, _, _, _ | _ :: _, [], _, _, _, _, hl, _, _, _, _, _ => by simp at hl
 
 theorem lowerFun_names {K : Nat} {sg : Sigs} {f : String} {F : Spec.Func} {xks : List (String × Kind)} {ρ : Kind}
-    {lb : List Stmt} (hs : sigOf F = some (xks, ρ)) (h : lowerFun K sg f F = some lb) :
+    {lb : List Stmt} (hs : sigOf sg.st F = some (xks, ρ)) (h : lowerFun K sg f F = some lb) :
     ∀ x ∈ xks.map (·.1), x ≠ "_" ∧ x ≠ "true" ∧ x ≠ "false" := by
   unfold lowerFun at h
   rw [hs] at h
@@ -2307,14 +2377,14 @@ variable (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs)
 /-- The function bodies a call runs, at galaspec depth `d` and GoCore depth from `K * d + 3`
     on, the parameters' cells from `n` on (a loop stores to them). -/
 def BodySim (d : Nat) : Prop :=
-  ∀ f F xks ρ lb, ds.funcs.lookup f = some F → sigOf F = some (xks, ρ) → lowerFun K sg f F = some lb →
+  ∀ f F xks ρ lb, ds.funcs.lookup f = some F → sigOf sg.st F = some (xks, ρ) → lowerFun K sg f F = some lb →
     ∀ (s : Spec.St) (g : St) (env : Env) (n : Nat), Inv3 cx P sg (paramKinds xks) s.toCore g env →
       s.steps ≤ g.steps → ParamCells n xks env g → ∀ N, K * d + 3 ≤ N →
         ResBP n ρ s g ((Spec.eval ds d F.body).run.run s) ((execStmts cx N env lb).run.run g)
 
 /-- The bodies `lowerBody` gives, at galaspec depth `d`: `body_correct`'s relation. -/
 def BodySimB (d : Nat) : Prop :=
-  ∀ F xks ρ lb, sigOf F = some (xks, ρ) → lowerBody K sg F = some lb → ∀ (s : Spec.St) (g : St) (env : Env),
+  ∀ F xks ρ lb, sigOf sg.st F = some (xks, ρ) → lowerBody K sg F = some lb → ∀ (s : Spec.St) (g : St) (env : Env),
     Inv3 cx P sg (paramKinds xks) s.toCore g env → s.steps ≤ g.steps → ∀ N, K * d + 3 ≤ N →
       ResB ρ s g ((Spec.eval ds d F.body).run.run s) ((execStmts cx N env lb).run.run g)
 
@@ -2334,7 +2404,7 @@ theorem lowerC_call {κ : String → Option Kind} {f : String} {args : List Spec
     exact ⟨hκ, ks, las, hsg, hlas, rfl⟩
 
 theorem lowerBody_names {F : Spec.Func} {xks : List (String × Kind)} {ρ : Kind} {lb : List Stmt}
-    (hs : sigOf F = some (xks, ρ)) (h : lowerBody K sg F = some lb) :
+    (hs : sigOf sg.st F = some (xks, ρ)) (h : lowerBody K sg F = some lb) :
     ∀ x ∈ xks.map (·.1), x ≠ "_" ∧ x ≠ "true" ∧ x ≠ "false" := by
   simp only [lowerBody, hs] at h
   split at h
@@ -2530,7 +2600,7 @@ theorem call_sim3 (d : Nat) (hF : FunRel K sg ds cx P) (hK : 7 ≤ K) (ihE : Exp
   have hpc : ParamCells ga.cells.size xks (paramsBound xks ws (calleeEnv P fi).push { ga with steps := k2 }).1
       { (paramsBound xks ws (calleeEnv P fi).push { ga with steps := k2 }).2 with defers := [] :: ga.defers } :=
     params_cells xks ws (fun _ => none) _ { ga with steps := k2 } ga.cells.size
-      (argsRel_length (argsRel_of_krel (sigOf_kindP (c := cx) (P := P) hsig).1 hkr)) (fun x hx => (hnm x hx).1) hia.sync (Nat.le_refl _) (sigOf_base hsig).1
+      (argsRel_length (argsRel_of_krel (sigOf_kindP hF hsig).1 hkr)) (fun x hx => (hnm x hx).1) hia.sync (Nat.le_refl _) (sigOf_kindP hF hsig).1
       ⟨fun _ _ h => absurd h (by simp), fun _ _ _ _ _ h => absurd h (by simp)⟩
   have hB := ihB f F xks ρ lb hFl hsig hlb { sa with locals := specFrame F.params vs } _ _ ga.cells.size hic
     (by show sa.steps ≤ _; simp only [paramsBound]; rw [hpsteps]; simp only [SpentN] at hspa; (try simp at hspa ⊢); omega)
@@ -2544,7 +2614,7 @@ theorem call_sim3 (d : Nat) (hF : FunRel K sg ds cx P) (hK : 7 ≤ K) (ihE : Exp
   -- What galaspec's call gives, from its body's result.
   have hcall : ∀ r t', r ≠ .ok .unit → (Spec.runIn ds d (specFrame F.params vs) F.body).run.run sa = (r, t') →
       (Spec.callFunc ds d F vs).run.run sa = (r, t') := fun r t' hr hrun =>
-    callFunc_run ds d F vs sa (params_typed hsig) ρ (sigOf_base hsig).2 hres hlenV r t' hrun hr
+    callFunc_run ds d F vs sa (params_typed hsig (sigOf_specK hF hsig).1) ρ (sigOf_specK hF hsig).2 hres hlenV r t' hrun hr
   -- Both sides return a value: the call's result.
   have hok : ∀ v, RetOKP ga.cells.size ρ { sa with locals := specFrame F.params vs }
       { (paramsBound xks ws (calleeEnv P fi).push { ga with steps := k2 }).2 with defers := [] :: ga.defers } v t
@@ -2557,7 +2627,7 @@ theorem call_sim3 (d : Nat) (hF : FunRel K sg ds cx P) (hK : 7 ≤ K) (ihE : Exp
     obtain ⟨w, g1, hgo, hvw, hheap, hglob', hout', hgf1, hsp1⟩ := hret
     have hv1 : v ≠ .unit := kv_not_unit hvw
     rw [hcall (.ok v) _ (fun h => hv1 (by cases h; rfl)) hrun]
-    rw [grun_bind, callBody_ret cx m P fi xks ρ (sigOf_kindP hsig).2 lb ws ga k2 hk2 (argsRel_of_krel (sigOf_kindP (c := cx) (P := P) hsig).1 hkr) hnames' v w hvw g1
+    rw [grun_bind, callBody_ret cx m P fi xks ρ (sigOf_kindP hF hsig).2 lb ws ga k2 hk2 (argsRel_of_krel (sigOf_kindP hF hsig).1 hkr) hnames' v w hvw g1
       hgo (by rw [gframeP_defers hgf1])]
     obtain ⟨hvd, hnu, -, -⟩ := kv_default hvw
     refine ⟨defaultVal w, { g1 with defers := ga.defers }, rfl, hvd, fun _ => hnu, ?_, ?_, ?_⟩
@@ -2585,7 +2655,7 @@ theorem call_sim3 (d : Nat) (hF : FunRel K sg ds cx P) (hK : 7 ≤ K) (ihE : Exp
       exact h
     | panic pc msg =>
       obtain ⟨pv, g1, hgo, hp, ho, hgf1⟩ := hB
-      have hcb := callBody_panic cx m P fi xks ρ (sigOf_kindP hsig).2 lb ws ga k2 hk2 (argsRel_of_krel (sigOf_kindP (c := cx) (P := P) hsig).1 hkr) hnames' pv true g1 hgo
+      have hcb := callBody_panic cx m P fi xks ρ (sigOf_kindP hF hsig).2 lb ws ga k2 hk2 (argsRel_of_krel (sigOf_kindP hF hsig).1 hkr) hnames' pv true g1 hgo
           (by rw [gframeP_defers hgf1])
       simp only [calleeEnv] at hcb
       rw [hcall (.error (.panic pc msg)) _ (fun h => nomatch h) (by rw [runIn_res, hrb]), hcb]

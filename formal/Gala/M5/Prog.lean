@@ -179,9 +179,12 @@ theorem fitsOS_sound (s : Scope) : ∀ els, fitsOS s els = true → FitsOS s els
   | some st, h => by simp only [fitsOS, FitsOS] at h ⊢; exact fitsS_sound s st h
 end
 
+/-- No struct: the table of a program lowered without its structs. -/
+def noSt : String → Option Fields := fun _ => none
+
 /-- The signatures of a program's functions of the lowered kinds. -/
 def progSigs (ds : Spec.Decls) : Sigs := Sigs.ofFn fun f =>
-  (ds.funcs.lookup f).bind fun F => (sigOf F).map fun (xks, ρ) => (xks.map (·.2), ρ)
+  (ds.funcs.lookup f).bind fun F => (sigOf noSt F).map fun (xks, ρ) => (xks.map (·.2), ρ)
 
 /-- Names a lowered function must not have: the lowering's names for the constants and
     types it uses, and `init`. -/
@@ -189,7 +192,7 @@ def reservedNames : List String := ["true", "false", "int", "bool", "string", "i
 
 /-- One function lowered: its name, Go signature and body, if the body is `Body3`. -/
 def lowerOne (K : Nat) (sg : Sigs) (f : String) (F : Spec.Func) : Option (String × Sig × List Stmt) := do
-  let (xks, ρ) ← sigOf F
+  let (xks, ρ) ← sigOf sg.st F
   let lb ← lowerFun K sg f F
   if body3Ss lb then some (f, lowerSigOf xks ρ, lb) else none
 
@@ -202,7 +205,7 @@ def progOf (fs : List (String × Sig × List Stmt)) : Program :=
 
 /-- The names of the functions of the lowered kinds: those `lowerProg` declares. -/
 def kindNames (ds : Spec.Decls) : List String :=
-  (ds.funcs.filter fun x => (sigOf x.2).isSome).map (·.1)
+  (ds.funcs.filter fun x => (sigOf noSt x.2).isSome).map (·.1)
 
 /-- The checks on the names (see the module docstring): all names distinct; the declared
     ones neither reserved nor temporaries'. -/
@@ -212,7 +215,7 @@ def namesOK (ds : Spec.Decls) : Bool :=
 
 /-- The functions of the lowered kinds, each lowered. -/
 def lowerFuns (K : Nat) (ds : Spec.Decls) : Option (List (String × Sig × List Stmt)) :=
-  (ds.funcs.filter fun x => (sigOf x.2).isSome).mapM fun x => lowerOne K (progSigs ds) x.1 x.2
+  (ds.funcs.filter fun x => (sigOf noSt x.2).isSome).mapM fun x => lowerOne K (progSigs ds) x.1 x.2
 
 /-- Every lowered body fits the scope gc's rewrite gives it in the program. -/
 def fitsAll (fs : List (String × Sig × List Stmt)) : Bool :=
@@ -340,7 +343,7 @@ theorem lowerOne_fst {K : Nat} {sg : Sigs} {f : String} {F : Spec.Func} {y : Str
   · cases h
 
 theorem lowerOne_some {K : Nat} {sg : Sigs} {f : String} {F : Spec.Func} {y : String × Sig × List Stmt}
-    (h : lowerOne K sg f F = some y) : ∃ xks ρ, sigOf F = some (xks, ρ) ∧ y.2.1 = lowerSigOf xks ρ ∧
+    (h : lowerOne K sg f F = some y) : ∃ xks ρ, sigOf sg.st F = some (xks, ρ) ∧ y.2.1 = lowerSigOf xks ρ ∧
       lowerFun K sg f F = some y.2.2 ∧ body3Ss y.2.2 = true := by
   unfold lowerOne at h
   simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
@@ -389,14 +392,14 @@ theorem lowerProg_funRel {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerPro
     rw [← hkeys]; exact List.mem_map_of_mem hd
   have hinit : ∀ d ∈ fs, d.1 ≠ "init" := fun d hd he =>
     hres _ (hnames d hd) (by simp [he, reservedNames])
-  refine ⟨by decide, ?_, ?_⟩
+  refine ⟨by decide, ?_, ?_, fun S fs h => by cases h⟩
   · -- no called name is a temporary's
     intro f hf
     unfold progSigs at hf
     rcases hF : ds.funcs.lookup f with _ | F
     · simp [hF] at hf
-    have hs : (sigOf F).isSome = true := by
-      cases hsF : sigOf F with
+    have hs : (sigOf noSt F).isSome = true := by
+      cases hsF : sigOf noSt F with
       | none => simp [hF, hsF] at hf
       | some _ => rfl
     have hm : f ∈ kindNames ds :=
@@ -414,11 +417,11 @@ theorem lowerProg_funRel {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerPro
     unfold progSigs at hsig
     simp only [Sigs.ofFn_apply, Option.bind_eq_some_iff, Option.map_eq_some_iff] at hsig
     obtain ⟨F, hF, ⟨xks, ρ⟩, hs, rfl⟩ := hsig
-    have hmem : (f, F) ∈ ds.funcs.filter fun x => (sigOf x.2).isSome :=
+    have hmem : (f, F) ∈ ds.funcs.filter fun x => (sigOf noSt x.2).isSome :=
       List.mem_filter.mpr ⟨lookup_mem hF, by simp [hs]⟩
     obtain ⟨y, hy, hly⟩ := mapM_some_mem hfs hmem
     obtain ⟨xks', ρ', hs', hsig', hl, -⟩ := lowerOne_some hly
-    rw [hs] at hs'
+    rw [show (progSigs ds).st = noSt from rfl, show (f, F).snd = F from rfl, hs] at hs'
     cases hs'
     have hy1 : y.1 = f := lowerOne_fst hly
     refine ⟨F, xks, ρ, y.2.2, 0, hF, hs, rfl, hl, ?_⟩

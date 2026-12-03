@@ -18,7 +18,7 @@ variable (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs) (Q : Na
 
 /-- **A function's body, as `lowerFun` lowers it**: a loop as `loopSF_all` says (its
     iterations' steps pay for the body), any other body as its tail. -/
-theorem bodySF_of (d : Nat) (hK : 11 ≤ K) (hQ : KszOK ds Q) (hE : ∀ d', d' ≤ d → ExprSim ds cx P K sg d')
+theorem bodySF_of (d : Nat) (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (hQ : KszOK ds Q) (hE : ∀ d', d' ≤ d → ExprSim ds cx P K sg d')
     (hEF : ∀ d', d' ≤ d → ExprSF ds cx P K sg Q d') (ihT : TailSF ds cx P K sg Q d) : BodySF ds cx P K sg Q d := by
   intro f F xks ρ lb hFl hsig hlb s g env n hi hpc N hN
   unfold lowerFun at hlb
@@ -49,7 +49,7 @@ theorem bodySF_of (d : Nat) (hK : 11 ≤ K) (hQ : KszOK ds Q) (hE : ∀ d', d' �
             ⟨hFl, hsig, hsgf, hkf, hpok, fun x hx => by
               have := List.all_eq_true.mp hnt
               obtain ⟨xk, hxk, rfl⟩ := List.mem_map.mp hx
-              simpa using this xk hxk, hls, ⟨c, a, b, hbody⟩⟩
+              simpa using this xk hxk, hls, ⟨c, a, b, hbody⟩, sigOf_specK hF hsig⟩
           have hE0 : EnvOK cx P xks env := ⟨hi.pkg, hi.tenv, hi.inv.pre, fun x hx ht => (hi.closed x hx).2 ht⟩
           obtain ⟨m, rfl⟩ : ∃ m, N = m + 3 := ⟨N - 3, by omega⟩
           rw [execStmts_for]
@@ -95,7 +95,7 @@ theorem sf_all (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (hQ : KszOK ds Q) : �
     have hS := stmtSF_zero ds cx P K sg Q
     have hT := tailSF_of ds cx P K sg Q 0 hE (fun _ h => by cases h) (fun _ h => by cases h)
       (fun _ h => by cases h) (by omega)
-    exact ⟨hE', bodySF_of ds cx P K sg Q 0 hK hQ hS0.1 hE' hT, hS, listSF_of ds cx P K sg Q 0 hS0.2.2.1 hS,
+    exact ⟨hE', bodySF_of ds cx P K sg Q 0 hF hK hQ hS0.1 hE' hT, hS, listSF_of ds cx P K sg Q 0 hS0.2.2.1 hS,
       blockSF_zero ds cx P K sg Q, ifSF_zero ds cx P K sg Q, hT, tsSF_of ds cx P K sg Q 0 hS0.2.2.1 hS hT,
       ifTSF_of ds cx P K sg Q 0 (hS0.1 0 (Nat.le_refl _)) hE hT⟩
   | d + 1 => by
@@ -114,7 +114,7 @@ theorem sf_all (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (hQ : KszOK ds Q) : �
     have hS1 := stmtSF_succ ds cx P K sg Q d hEd hE hBl1 hI1 (by omega)
     have hT1 := tailSF_of ds cx P K sg Q (d + 1) hE1 (fun d' h => by cases h; exact hE)
       (fun d' h => by cases h; exact hTs) (fun d' h => by cases h; exact hIT) (by omega)
-    exact ⟨hEs1, bodySF_of ds cx P K sg Q (d + 1) hK hQ hSd1.1 hEs1 hT1, hS1,
+    exact ⟨hEs1, bodySF_of ds cx P K sg Q (d + 1) hF hK hQ hSd1.1 hEs1 hT1, hS1,
       listSF_of ds cx P K sg Q (d + 1) hSd1.2.2.1 hS1, hBl1, hI1, hT1,
       tsSF_of ds cx P K sg Q (d + 1) hSd1.2.2.1 hS1 hT1, ifTSF_of ds cx P K sg Q (d + 1) (hSd1.1 _ (Nat.le_refl _)) hE1 hT1⟩
 

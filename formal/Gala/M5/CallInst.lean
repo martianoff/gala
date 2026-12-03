@@ -49,14 +49,14 @@ theorem inc_lowerFun : lowerFun 11 incSg "inc" incF = some incBody := rfl
 
 open Hoist in
 theorem inc_lowerProg : lowerProg 11 incDs = some (progOf incFs) := by
-  have h1 : sigOf incF = some ([("x", .int)], .int) := rfl
+  have h1 : sigOf noSt incF = some ([("x", .int)], .int) := rfl
   have h3 : body3Ss incBody = true := by
     simp [body3Ss, body3S, ccB, canon, triggers, isNonzeroLit, isLit, incBody]
   have hl : lowerFuns 11 incDs = some incFs := by
     have hf : incDs.funcs = [("inc", incF)] := rfl
     unfold lowerFuns
     rw [inc_progSigs, hf]
-    simp [h1, lowerOne, inc_lowerFun, h3, incFs]
+    simp [h1, show (incSg).st = noSt from rfl, lowerOne, inc_lowerFun, h3, incFs]
   have hn : namesOK incDs = true := by decide
   have hfit : fitsAll incFs = true := by
     simp [fitsAll, incFs, fitsSs, fitsS, fitsE, fitsEs, fieldListNames, incBody,
@@ -142,7 +142,7 @@ theorem inc_spec_ok : (Spec.eval incDs 4 incCall).run.run { incCore with steps :
   simp only
   rw [evalList_nil_run]
   simp only
-  rw [callFunc_run incDs 3 incF [.int 5] _ (by simp [incF]; exact ⟨.int, rfl, rfl⟩) .int rfl rfl rfl
+  rw [callFunc_run incDs 3 incF [.int 5] _ (by simp [incF]; exact ⟨.int, Or.inl rfl, rfl⟩) .int (Or.inl rfl) rfl rfl
     (.ok (.int 6)) { incCore with steps := 5 } (by rw [runIn_res]; erw [inc_eval_body]) (by simp)]
 
 /-- **What `calls_correct` then says**: GoCore's run of the lowering, at every depth from
@@ -190,14 +190,14 @@ theorem one_lowerFun : lowerFun 11 oneSg "one" oneF = some oneBody := rfl
 
 open Hoist in
 theorem one_lowerProg : lowerProg 11 oneDs = some (progOf oneFs) := by
-  have h1 : sigOf oneF = some ([], .int) := rfl
+  have h1 : sigOf noSt oneF = some ([], .int) := rfl
   have h3 : body3Ss oneBody = true := by
     simp [body3Ss, body3S, ccB, canon, triggers, oneBody]
   have hl : lowerFuns 11 oneDs = some oneFs := by
     have hf : oneDs.funcs = [("one", oneF)] := rfl
     unfold lowerFuns
     rw [one_progSigs, hf]
-    simp [h1, lowerOne, one_lowerFun, h3, oneFs]
+    simp [h1, show (oneSg).st = noSt from rfl, lowerOne, one_lowerFun, h3, oneFs]
   have hn : namesOK oneDs = true := by decide
   have hfit : fitsAll oneFs = true := by
     simp [fitsAll, oneFs, fitsSs, fitsS, fitsE, fitsEs, fieldListNames, oneBody,
@@ -241,7 +241,7 @@ theorem one_spec_ok : (Spec.eval oneDs 3 oneCall).run.run { incCore with steps :
     exact evalList_nil_run oneDs 2 _
   rw [hargs]
   simp only
-  rw [callFunc_run oneDs 2 oneF [] _ (by simp [oneF]) .int rfl rfl rfl (.ok (.int 1)) { incCore with steps := 8 }
+  rw [callFunc_run oneDs 2 oneF [] _ (by simp [oneF]) .int (Or.inl rfl) rfl rfl (.ok (.int 1)) { incCore with steps := 8 }
     ?_ (by simp)]
   rw [runIn_res]
   simp only [oneF]

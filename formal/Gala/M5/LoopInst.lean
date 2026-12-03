@@ -139,14 +139,14 @@ theorem sw_progSigs : progSigs swDs = swSg := by
 
 open Hoist in
 theorem sw_lowerOne : lowerOne 11 swSg "sw" swF = some ("sw", lowerSigOf [("a", .int), ("b", .int), ("n", .int)] .int, swGo) := by
-  have h1 : sigOf swF = some ([("a", .int), ("b", .int), ("n", .int)], .int) := rfl
+  have h1 : sigOf noSt swF = some ([("a", .int), ("b", .int), ("n", .int)], .int) := rfl
   have h3 : body3Ss swGo = true := by
     simp [body3Ss, body3S, body3OS, ccB, ccBs, canon, canonArgs, canonOps, triggers,
       isNonzeroLit, isLit, isIdentE, swGo]
-  simp [lowerOne, h1, sw_lowerFun, h3]
+  simp [lowerOne, show swSg.st = noSt from rfl, h1, sw_lowerFun, h3]
 
 theorem sw_lowerFuns : lowerFuns 11 swDs = some swFs := by
-  have h1 : (sigOf swF).isSome = true := rfl
+  have h1 : (sigOf noSt swF).isSome = true := rfl
   have hf : swDs.funcs = [("sw", swF)] := rfl
   unfold lowerFuns
   rw [sw_progSigs, hf]
@@ -276,7 +276,7 @@ theorem sw_step (m k k' : Nat) (a b n : Int) (hn : n ≠ 0) (v : Spec.Val) (hv :
   rw [eval_call_run swDs (m + 2) (k + 5) "sw" _ swF _ rfl (sw_resolve (swFr a b n) (by simp [swFr, specFrame, swF,
     iParam, Spec.bind, Spec.lookupVar, Spec.lookup])), Spec.run_bind_eq, sw_args m k a b n]
   simp only
-  rw [callFunc_run swDs (m + 2) swF _ _ (by simp [swF, iParam]; exact ⟨.int, rfl, rfl⟩) .int rfl rfl rfl (.ok v) _
+  rw [callFunc_run swDs (m + 2) swF _ _ (by simp [swF, iParam]; exact ⟨.int, Or.inl rfl, rfl⟩) .int (Or.inl rfl) rfl rfl (.ok v) _
     (by rw [runIn_res]; erw [h]) (by simpa using hv)]
 
 theorem sw_last (m k : Nat) (a b : Int) :
@@ -319,7 +319,7 @@ theorem sw_spec_ok : (Spec.eval swDs 8 swCall).run.run { incCore with steps := 4
   have h7 := sw_step 3 26 9 1 2 2 (by decide) _ (by simp) h5
   rw [swCall, eval_call_run swDs 7 39 "sw" _ swF _ rfl (sw_resolve [] rfl), Spec.run_bind_eq, sw_call_args]
   simp only
-  rw [callFunc_run swDs 7 swF _ _ (by simp [swF, iParam]; exact ⟨.int, rfl, rfl⟩) .int rfl rfl rfl (.ok (.int (-1))) _
+  rw [callFunc_run swDs 7 swF _ _ (by simp [swF, iParam]; exact ⟨.int, Or.inl rfl, rfl⟩) .int (Or.inl rfl) rfl rfl (.ok (.int (-1))) _
     (by rw [runIn_res]; erw [h7]) (by simp)]
 
 /-- **What `calls_correct` then says**: GoCore's run of the loop, at every depth from

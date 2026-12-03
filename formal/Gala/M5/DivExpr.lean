@@ -550,7 +550,7 @@ variable (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs) (Q : Na
 
 /-- The fuel claim and the bound for the bodies a call runs (`BodySim`'s). -/
 def BodySF (d : Nat) : Prop :=
-  ∀ f F xks ρ lb, ds.funcs.lookup f = some F → sigOf F = some (xks, ρ) → lowerFun K sg f F = some lb →
+  ∀ f F xks ρ lb, ds.funcs.lookup f = some F → sigOf sg.st F = some (xks, ρ) → lowerFun K sg f F = some lb →
     ∀ (s : Spec.St) (g : St) (env : Env) (n : Nat), Inv3 cx P sg (paramKinds xks) s.toCore g env →
       ParamCells n xks env g → ∀ N, K * d + 3 ≤ N →
         (s.steps ≤ g.steps → Stut Q (esz F.body) s g ((Spec.eval ds d F.body).run.run s)
@@ -559,10 +559,10 @@ def BodySF (d : Nat) : Prop :=
           ((execStmts cx N env lb).run.run g).1 = .error .fuel)
 
 /-- The callee's state: related to galaspec's frame of the arguments. -/
-theorem callee_setup {f : String} {F : Spec.Func} {xks : List (String × Kind)} {ρ : Kind}
+theorem callee_setup {f : String} {F : Spec.Func} {xks : List (String × Kind)} {ρ : Kind} (hF : FunRel K sg ds cx P)
     {lb : List Stmt} {fi : Nat} {p : PkgCtx} (hpk : cx.pkgs.get? P = some p)
     (hobjs : ∀ x ∈ ["true", "false", "int", "bool", "string"], p.objs.get? x = none)
-    (hsig : sigOf F = some (xks, ρ)) (hlb : lowerFun K sg f F = some lb)
+    (hsig : sigOf sg.st F = some (xks, ρ)) (hlb : lowerFun K sg f F = some lb)
     {κ : String → Option Kind} {sa : Spec.St} {ga : St} {env : Env} {vs : List Spec.Val} {ws : List Val}
     (hkr : KRel (xks.map (·.2)) vs ws) (hia : Inv3 cx P sg κ sa.toCore ga env) (k2 : Nat) (hk2 : k2 ≤ ga.steps) :
     Inv3 cx P sg (paramKinds xks) { sa with locals := specFrame F.params vs }.toCore
@@ -598,7 +598,7 @@ theorem callee_setup {f : String} {F : Spec.Func} {xks : List (String × Kind)} 
       rw [paramsBound, gframe_out hpst']; exact hia.inv.out
     · intro x hx; exact hia.globals x hx
   · exact params_cells xks ws (fun _ => none) _ { ga with steps := k2 } ga.cells.size
-      (argsRel_length (argsRel_of_krel (sigOf_kindP (c := cx) (P := P) hsig).1 hkr)) (fun x hx => (hnm x hx).1) hia.sync (Nat.le_refl _) (sigOf_base hsig).1
+      (argsRel_length (argsRel_of_krel (sigOf_kindP hF hsig).1 hkr)) (fun x hx => (hnm x hx).1) hia.sync (Nat.le_refl _) (sigOf_kindP hF hsig).1
       ⟨fun _ _ h => absurd h (by simp), fun _ _ _ _ _ h => absurd h (by simp)⟩
   · simp only [paramsBound]; rw [hpsteps]
 
@@ -611,7 +611,7 @@ variable (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs) (Q : Na
 
 /-- galaspec's call runs out of fuel only where its body does. -/
 theorem callFunc_fuel (d : Nat) (F : Spec.Func) (vs : List Spec.Val) (s : Spec.St)
-    (hp : ∀ p ∈ F.params, ∃ k, k.base = true ∧ p.type = some (.name (kindName k))) (ρ : Kind) (hρb : ρ.base = true)
+    (hp : ∀ p ∈ F.params, ∃ k, SpecK ds k ∧ p.type = some (.name (kindName k))) (ρ : Kind) (hρb : SpecK ds ρ)
     (hr : F.result = some (.name (kindName ρ))) (hl : vs.length = F.params.length)
     (h : ((Spec.callFunc ds d F vs).run.run s).1 = .error .fuel) :
     ((Spec.eval ds d F.body).run.run { s with locals := specFrame F.params vs }).1 = .error .fuel := by
@@ -624,7 +624,7 @@ theorem callFunc_fuel (d : Nat) (F : Spec.Func) (vs : List Spec.Val) (s : Spec.S
     rw [Spec.callFunc.eq_def] at h
     simp only [hl, bne_self_eq_false, Bool.false_eq_true, ite_false] at h
     rw [Spec.run_bind_eq, forIn_fold _ (fun _ _ => PUnit.unit)
-      (fun p : Spec.Param => ∃ k, k.base = true ∧ p.type = some (.name (kindName k))) ?step _ _ _ hp] at h
+      (fun p : Spec.Param => ∃ k, SpecK ds k ∧ p.type = some (.name (kindName k))) ?step _ _ _ hp] at h
     case step =>
       rintro p u s' ⟨k, hkb, hk⟩
       simp only [Spec.run_bind_eq, run_discard, Spec.run_liftM, hk, Spec.checkOptTy, checkTy_kind _ _ hkb]
@@ -699,7 +699,7 @@ theorem call_sf (d : Nat) (hF : FunRel K sg ds cx P) (hK : 7 ≤ K) (hQ : KszOK 
   have hcall : ∀ (sa : Spec.St) (vs : List Spec.Val), vs.length = F.params.length → ∀ r t',
       r ≠ .ok .unit → (Spec.runIn ds d (specFrame F.params vs) F.body).run.run sa = (r, t') →
       (Spec.callFunc ds d F vs).run.run sa = (r, t') := fun sa vs hlenV r t' hr hrun =>
-    callFunc_run ds d F vs sa (params_typed hsig) ρ (sigOf_base hsig).2 hres hlenV r t' hrun hr
+    callFunc_run ds d F vs sa (params_typed hsig (sigOf_specK hF hsig).1) ρ (sigOf_specK hF hsig).2 hres hlenV r t' hrun hr
   refine ⟨fun hsg => ?_, fun hd hq hf => ?_⟩
   · -- The bound.
     have hA := args_sim ds cx P K sg d ihE κ _ args las hlas { s with steps := k1 } g env hi
@@ -721,7 +721,7 @@ theorem call_sf (d : Nat) (hF : FunRel K sg ds cx P) (hK : 7 ≤ K) (hQ : KszOK 
     obtain ⟨k2, hk2⟩ : ∃ k2, ga.steps = k2 + 1 := ⟨ga.steps - 1, by simp only [SpentN] at hspa; (try simp at hspa); omega⟩
     have hia := inv3_frame hi hsfa hgfa
     have hlenV : vs.length = F.params.length := by rw [hlenP, krel_length hkr, List.length_map]
-    obtain ⟨hic, hpc, hpsteps, -⟩ := callee_setup cx P K sg (fi := fi) hpk hobjs hsig hlb hkr hia k2 (by omega)
+    obtain ⟨hic, hpc, hpsteps, -⟩ := callee_setup ds cx P K sg (fi := fi) hF hpk hobjs hsig hlb hkr hia k2 (by omega)
     have hsb : sa.steps ≤ k2 := by simp only [SpentN] at hspa; (try simp at hspa); omega
     have hB := ihB f F xks ρ lb hFl hsig hlb { sa with locals := specFrame F.params vs } _ _ ga.cells.size hic
       (by show sa.steps ≤ _; rw [hpsteps]; exact hsb) hpc (m + 2) (by rw [Nat.mul_succ] at hN; omega)
@@ -752,7 +752,7 @@ theorem call_sf (d : Nat) (hF : FunRel K sg ds cx P) (hK : 7 ≤ K) (hQ : KszOK 
       rw [hgo] at hSB'
       have hv1 : v ≠ .unit := kv_not_unit hvw
       rw [hcall sa vs hlenV (.ok v) _ (fun h => hv1 (by cases h; rfl)) (by rw [runIn_res, hrb]; rcases hv with rfl | rfl <;> rfl)]
-      rw [grun_bind, callBody_ret cx m P fi xks ρ (sigOf_kindP hsig).2 lb ws ga k2 hk2 (argsRel_of_krel (sigOf_kindP (c := cx) (P := P) hsig).1 hkr) hnames' v w hvw g1
+      rw [grun_bind, callBody_ret cx m P fi xks ρ (sigOf_kindP hF hsig).2 lb ws ga k2 hk2 (argsRel_of_krel (sigOf_kindP hF hsig).1 hkr) hnames' v w hvw g1
         hgo (by rw [gframeP_defers hgf1])]
       simp only [Stut] at hSA hSB' ⊢
       have : ({ s with steps := k1 } : Spec.St).steps = k1 := rfl
@@ -818,8 +818,8 @@ theorem call_sf (d : Nat) (hF : FunRel K sg ds cx P) (hK : 7 ≤ K) (hQ : KszOK 
     | succ k2 =>
     have hia := inv3_frame hi hsfa hgfa
     have hlenV : vs.length = F.params.length := by rw [hlenP, krel_length hkr, List.length_map]
-    obtain ⟨hic, hpc, hpsteps, -⟩ := callee_setup cx P K sg (fi := fi) hpk hobjs hsig hlb hkr hia k2 (by omega)
-    have hbf := callFunc_fuel ds d F vs sa (params_typed hsig) ρ (sigOf_base hsig).2 hres hlenV hf
+    obtain ⟨hic, hpc, hpsteps, -⟩ := callee_setup ds cx P K sg (fi := fi) hF hpk hobjs hsig hlb hkr hia k2 (by omega)
+    have hbf := callFunc_fuel ds d F vs sa (params_typed hsig (sigOf_specK hF hsig).1) ρ (sigOf_specK hF hsig).2 hres hlenV hf
     dsimp only at hbd hmono
     have := (ihBF f F xks ρ lb hFl hsig hlb { sa with locals := specFrame F.params vs } _ _ ga.cells.size hic
       hpc (m + 2) (by rw [Nat.mul_succ] at hN; omega)).2 (by show sa.steps ≤ d; omega)
@@ -829,7 +829,7 @@ theorem call_sf (d : Nat) (hF : FunRel K sg ds cx P) (hK : 7 ≤ K) (hQ : KszOK 
     rw [hrb] at this
     simp only at this
     subst this
-    have hgf := callBody_fuel cx m P fi xks ρ (sigOf_kindP hsig).2 lb ws ga k2 hk2 (argsRel_of_krel (sigOf_kindP (c := cx) (P := P) hsig).1 hkr) hnames' g1 hrb
+    have hgf := callBody_fuel cx m P fi xks ρ (sigOf_kindP hF hsig).2 lb ws ga k2 hk2 (argsRel_of_krel (sigOf_kindP hF hsig).1 hkr) hnames' g1 hrb
     simp only [calleeEnv] at hgf
     rcases hga : (callBody cx (m + 3) { pkg := P, file := fi, tenv := [] } (lowerSigOf xks ρ) (some lb) none ws false).run.run ga with ⟨r1, g2⟩
     rw [hga] at hgf; simp only at hgf; subst hgf; rfl

@@ -126,14 +126,14 @@ theorem spin_progSigs : progSigs spinDs = spinSg := by
 
 open Hoist in
 theorem spin_lowerOne : lowerOne 11 spinSg "spin" spinF = some ("spin", lowerSigOf [("n", .int)] .int, spinGo) := by
-  have h1 : sigOf spinF = some ([("n", .int)], .int) := rfl
+  have h1 : sigOf noSt spinF = some ([("n", .int)], .int) := rfl
   have h3 : body3Ss spinGo = true := by
     simp [body3Ss, body3S, body3OS, ccB, ccBs, canon, canonArgs, canonOps, triggers,
       isIdentE, spinGo]
-  simp [lowerOne, h1, spin_lowerFun, h3]
+  simp [lowerOne, show spinSg.st = noSt from rfl, h1, spin_lowerFun, h3]
 
 theorem spin_lowerFuns : lowerFuns 11 spinDs = some spinFs := by
-  have h1 : (sigOf spinF).isSome = true := rfl
+  have h1 : (sigOf noSt spinF).isSome = true := rfl
   have hf : spinDs.funcs = [("spin", spinF)] := rfl
   unfold lowerFuns
   rw [spin_progSigs, hf]
@@ -216,7 +216,7 @@ theorem spin_callFunc (d : Nat) (v : Int) (t : Spec.St)
   rw [hb] at h
   simp only at h
   subst h
-  rw [callFunc_run spinDs d spinF [.int v] t (by simp [spinF, iParam]; exact ⟨.int, rfl, rfl⟩) .int rfl rfl rfl
+  rw [callFunc_run spinDs d spinF [.int v] t (by simp [spinF, iParam]; exact ⟨.int, Or.inl rfl, rfl⟩) .int (Or.inl rfl) rfl rfl
     (.error .fuel) t' (by rw [runIn_res]; erw [hb]) (fun h => nomatch h)]
 
 theorem spin_resolve' (s : Spec.St) (v : Int) (hl : s.locals = spinFr v) (hg : s.globals = []) :
