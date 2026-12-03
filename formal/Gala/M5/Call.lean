@@ -35,7 +35,7 @@
     `Gala/M5/CallOrder.lean` says when GoCore's model of gc's order runs a body as
     written.
 -/
-import Gala.M5.CallBase
+import Gala.M5.StructGo
 
 namespace Gala.M5
 open Gala.GoCore.Full
