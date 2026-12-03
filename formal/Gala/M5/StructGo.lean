@@ -475,4 +475,43 @@ theorem callValue_get {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (t : Ty
   unfold callValue
   simp only [getValue, hm, grun_bind, loadCell, gget_run, hc]
   rfl
+
+/-- **`x.Get()`**, `x` no name, its operand an `Immutable[t]{value: w}` (`w` typed, of
+    type `t`): `w`, one step, two new cells (the method value's receiver and `Get`'s). -/
+theorem evalCall_get {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (env : Env) (x : Expr)
+    (hx : ∀ q, x ≠ .ident q) (t : Ty) (w : Val) (l : Option Loc) (g g' : St) (k : Nat) (hk : g'.steps = k + 1)
+    (hop : (operand cx (n + 13) env x).run.run g = (.ok (.struct_ (immTy t) [w], l), g'))
+    (hwt : w.ty = t) (hw : w.materializeTyped = w) (hres : w.results = [w]) :
+    (evalCall cx (n + 16) env (.selector x "Get") [] false).run.run g =
+      (.ok [w],
+        { g' with
+          steps := k
+          cells := (g'.cells.push (Val.struct_ (immTy t) [w])).push (Val.struct_ (immTy t) [w])
+          types := (g'.types.push (immTy t)).push (immTy t) }) := by
+  have hty : (typeOf? cx (n + 15) env (.selector x "Get")).run.run g = (.ok none, g) := by
+    unfold typeOf?
+    cases x <;> first | (exact absurd rfl (hx _)) | rfl
+  have hdf : (declaredFunc? cx (n + 15) env (.selector x "Get")).run.run g = (.ok none, g) := by
+    unfold declaredFunc?
+    cases x <;> first | (exact absurd rfl (hx _)) | rfl
+  have hred : (evalCall cx (n + 16) env (.selector x "Get") [] false).run.run g =
+      (do let fv ← evalExpr cx (n + 15) env (.selector x "Get")
+          let vs ← evalArgs cx (n + 15) env []
+          callValue cx (n + 15) fv vs false).run.run g := by
+    rw [evalCall.eq_2]
+    simp only [grun_bind, hty]
+    cases x <;> (try exact absurd rfl (hx _)) <;> (simp only []; rw [grun_bind, hdf]; simp only [grun_bind])
+  have hsel : ∀ g0, (selector cx (n + 14) env x "Get").run.run g0 =
+      (do let (v, l) ← operand cx (n + 13) env x
+          selectOn cx (n + 13) v l "Get").run.run g0 := fun g0 => by
+    unfold selector
+    cases x <;> (try exact absurd rfl (hx _)) <;> rfl
+  rw [hred, grun_bind, evalExpr.eq_def]
+  simp only
+  rw [hsel, grun_bind, hop]
+  simp only
+  rw [selectOn_imm_get h (n + 7) t w l g']
+  simp only [grun_bind, evalArgs_nil]
+  rw [callValue_get h (n + 1) t w _ g'.cells.size (by simp)]
+  exact callMethod_get h (n + 1) t w _ k hk hwt hw hres
 end Gala.M5
