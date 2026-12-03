@@ -38,7 +38,7 @@ theorem expr_down {d : Nat} (hE : ExprSim ds cx P K sg d) (hS : ExprSF ds cx P K
   have h2 := (hS κ e k le hl s _ env hi' N hN).1 hsg
   rw [hr] at h1 h2
   obtain ⟨w, g1, hg1, hvw, hkv, hu, hsf, hgf, hsp⟩ := h1
-  have hmono : s'.steps ≤ s.steps := by have := hgf.2.2.2.2.1; unfold Spent at hsp; omega
+  have hmono : s'.steps ≤ s.steps := by have := hgf.2.2.2.2.1; unfold SpentN at hsp; omega
   rw [hg1] at h2
   rcases down ((simAll cx s.steps N N (Nat.le_refl _)).evalExpr env le) g hg1 with hf | ⟨g0, hg0, rfl⟩
   · exact .inl hf
@@ -238,7 +238,7 @@ theorem binary_sf (d : Nat) (ihE : ExprSim ds cx P K sg d) (ih : ExprSF ds cx P 
     obtain ⟨wl, gl, hg, hvl, hkl, hul, hsfl, hgfl, hspl⟩ := hL
     rw [hg] at hSL ⊢
     simp only
-    have hsgl := spent_le hspl (by show k' ≤ g.steps; omega)
+    have hsgl := spent_le hspl.weak (by show k' ≤ g.steps; omega)
     have hR := ihE κ r kr lr hlr sl gl env (inv3_frame hi hsfl hgfl) hsgl (n + 3) hN'
     have hSR := (ih κ r kr lr hlr sl gl env (inv3_frame hi hsfl hgfl) (n + 3) hN').1 hsgl
     rw [Spec.run_bind_eq, grun_bind]
@@ -340,7 +340,7 @@ theorem andor_sf (d : Nat) (ihE : ExprSim ds cx P K sg d) (ih : ExprSF ds cx P K
       rw [hg] at hSL ⊢
       simp only
       rw [Spec.run_bind_eq, Spec.run_liftM, spec_asBool_run, grun_bind, gasBool]
-      have hsgl := spent_le hspl (by show k' ≤ g.steps; omega)
+      have hsgl := spent_le hspl.weak (by show k' ≤ g.steps; omega)
       have hR := ihE κ r .bool lr hlr sl gl env (inv3_frame hi hsfl hgfl) hsgl (n + 3) hN'
       have hSR := (ih κ r .bool lr hlr sl gl env (inv3_frame hi hsfl hgfl) (n + 3) hN').1 hsgl
       cases b
@@ -465,7 +465,7 @@ theorem mapM_sf (d : Nat) (ihE : ExprSim ds cx P K sg d) (ih : ExprSF ds cx P K 
           obtain ⟨w, ga, hg, -, -, -, hsfa, hgfa, hspa⟩ := hA
           rw [hg] at hSA ⊢
           simp only
-          have hsga := spent_le hspa hsg
+          have hsga := spent_le hspa.weak hsg
           have hR := mapM_sim ds cx P K sg d ihE κ ks as ls hls sa ga env (inv3_frame hi hsfa hgfa) hsga M hM
           have hSR := (mapM_sf d ihE ih κ ks as ls hls sa ga env (inv3_frame hi hsfa hgfa) M hM).1 hsga
           rw [grun_bind]
@@ -525,7 +525,7 @@ theorem args_down {d : Nat} (hE : ExprSim ds cx P K sg d) (hS : ExprSF ds cx P K
   have h2 := stut_congr Q (evalArgs_mapM cx M env las (shift s.steps g)).1 h2
   rw [hr] at h1 h2
   obtain ⟨ws, g1, hg1, hkr, hsf, hgf, hsp⟩ := h1
-  have hmono : s'.steps ≤ s.steps := by have := hgf.2.2.2.2.1; unfold Spent at hsp; omega
+  have hmono : s'.steps ≤ s.steps := by have := hgf.2.2.2.2.1; unfold SpentN at hsp; omega
   rw [hg1] at h2
   rcases down ((simAll cx s.steps (M + 1) (M + 1) (Nat.le_refl _)).evalArgs env las) g hg1 with
     hf | ⟨g0, hg0, rfl⟩
@@ -712,11 +712,11 @@ theorem call_sf (d : Nat) (hF : FunRel K sg ds cx P) (hK : 7 ≤ K) (hQ : KszOK 
     rw [hg] at hSA ⊢
     simp only
     rw [hi.pkg, callValue_fn cx P f p fi _ lb hpk hobj hF.notStd (m + 3) ws ga]
-    obtain ⟨k2, hk2⟩ : ∃ k2, ga.steps = k2 + 1 := ⟨ga.steps - 1, by unfold Spent at hspa; simp at hspa; omega⟩
+    obtain ⟨k2, hk2⟩ : ∃ k2, ga.steps = k2 + 1 := ⟨ga.steps - 1, by simp only [SpentN] at hspa; (try simp at hspa); omega⟩
     have hia := inv3_frame hi hsfa hgfa
     have hlenV : vs.length = F.params.length := by rw [hlenP, krel_length hkr, List.length_map]
     obtain ⟨hic, hpc, hpsteps, -⟩ := callee_setup cx P K sg (fi := fi) hpk hobjs hsig hlb hkr hia k2 (by omega)
-    have hsb : sa.steps ≤ k2 := by unfold Spent at hspa; simp at hspa; omega
+    have hsb : sa.steps ≤ k2 := by simp only [SpentN] at hspa; (try simp at hspa); omega
     have hB := ihB f F xks ρ lb hFl hsig hlb { sa with locals := specFrame F.params vs } _ _ ga.cells.size hic
       (by show sa.steps ≤ _; rw [hpsteps]; exact hsb) hpc (m + 2) (by rw [Nat.mul_succ] at hN; omega)
     have hSB := (ihBF f F xks ρ lb hFl hsig hlb { sa with locals := specFrame F.params vs } _ _ ga.cells.size hic

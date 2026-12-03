@@ -201,7 +201,7 @@ theorem ifLSF_of (d j : Nat) (ihE : ExprSim ds cx P K sg d) (ihEF : ExprSF ds cx
     simp only [Stut] at hSC
     rw [eval_ifE_ok ds d kk c a b _ (Or.inl rfl) bv s t hs hr]
     have hit : Inv3 cx P sg (paramKinds xks) t.toCore g' envA.push.push := inv3_push cx P sg (inv3_frame hip hsf hgf)
-    have hstg : t.steps ≤ g'.steps := spent_le hsp hsg
+    have hstg : t.steps ≤ g'.steps := spent_le hsp.weak hsg
     have hpc' := paramCells_mono hpc hgf.2.2.1
     have hk' : g'.steps < k := Nat.lt_of_le_of_lt hgf.2.2.2.2.1 hk
     cases bv with
@@ -292,7 +292,7 @@ theorem tmps_stut (d : Nat) (ihE : ExprSim ds cx P K sg d) (ihEF : ExprSF ds cx 
     subst h
     rw [evalList_nil_run] at ht
     cases ht
-    exact ⟨[], g, envT, fun _ => rfl, trivial, sframe_refl _, gframe_refl _, by unfold Spent; omega, hi,
+    exact ⟨[], g, envT, fun _ => rfl, trivial, sframe_refl _, gframe_refl _, by simp only [Spent]; omega, hi,
       fun _ _ => rfl, fun m hm => absurd hm (by simp), by simp [eszs]⟩
   | k :: ks, a :: as, las, i, h, s, g, envT, hi, hsg, hfree, M, hM, vs, t, ht => by
     simp only [lowerArgs] at h
@@ -331,7 +331,7 @@ theorem tmps_stut (d : Nat) (ihE : ExprSim ds cx P K sg d) (ihEF : ExprSF ds cx 
           have hi1 : Inv3 cx P sg κ t1.toCore (declG w g1) (envT.bind (tmpName i) g1.cells.size) :=
             inv3_tmp (inv3_frame hi hsf hgf) hnt i w
           have hgf1 : GFrame g (declG w g1) := gframe_trans hgf (gframe_push _ _ _)
-          have hsp1 : Spent s t1 g (declG w g1) := by unfold Spent at hsp ⊢; simpa [declG] using hsp
+          have hsp1 : Spent s t1 g (declG w g1) := by simp only [Spent, SpentN, declG] at hsp ⊢; omega
           rcases hrs : (Spec.evalList ds d as).run.run t1 with ⟨rs, t'⟩
           rw [hrs] at ht
           cases rs with

@@ -154,6 +154,114 @@ theorem inc_gocore_ok (N : Nat) (hN : N ≥ 44) :
   obtain ⟨w, g', hg, hv, -⟩ := h
   exact ⟨w, g', hg, hv⟩
 
+/-! ## A call of no arguments: `one()`, the step its body pays (step 4a)
+
+`func one() int { return 1 }` called as `one()`. galaspec ticks once at the call and once at
+the body's literal; GoCore once, in `callBody`. The arguments cost nothing on either side, so
+the call is a step ahead of GoCore only because the body is (`body_strict`). -/
+
+def oneF : Spec.Func :=
+  { name := "one", params := [], defaults := [], result := some (.name "int"), body := .lit (.int 1) }
+
+def oneDs : Spec.Decls := { funcs := [("one", oneF)], structs := [], shorthands := [], sealeds := [], unsupported := [] }
+
+def oneSg : Sigs := fun f => if f = "one" then some ([], .int) else none
+
+def oneBody : List Stmt := [.ret [.intLit 1]]
+
+def oneFs : List (String × Sig × List Stmt) := [("one", lowerSigOf [] .int, oneBody)]
+
+def onePkg : PkgCtx :=
+  ⟨"main", "main", #[[]], (∅ : HashMap String Obj).insert "one" (.func 0 [] (lowerSigOf [] .int) (some oneBody)),
+    {}, #[], #[], {}, false⟩
+
+def oneCtx : Ctx := ⟨(∅ : HashMap String PkgCtx).insert "main" onePkg, "main"⟩
+
+theorem one_buildCtx : buildCtx (progOf oneFs) = oneCtx := by
+  simp [buildCtx, progOf, oneFs, oneCtx, onePkg, buildPkg, funDecl, Std.HashMap.fold_eq_foldl_toList]
+
+theorem one_progSigs : progSigs oneDs = oneSg := by
+  funext f; unfold progSigs oneSg; by_cases h : f = "one"
+  · subst h; rfl
+  · have h' : (f == "one") = false := by simp [h]
+    simp [h, h', oneDs, List.lookup]
+
+theorem one_lowerFun : lowerFun 11 oneSg "one" oneF = some oneBody := rfl
+
+open Hoist in
+theorem one_lowerProg : lowerProg 11 oneDs = some (progOf oneFs) := by
+  have h1 : sigOf oneF = some ([], .int) := rfl
+  have h3 : body3Ss oneBody = true := by
+    simp [body3Ss, body3S, ccB, canon, triggers, isNonzeroLit, isLit, oneBody]
+  have hl : lowerFuns 11 oneDs = some oneFs := by
+    have hf : oneDs.funcs = [("one", oneF)] := rfl
+    unfold lowerFuns
+    rw [one_progSigs, hf]
+    simp [h1, lowerOne, one_lowerFun, h3, oneFs]
+  have hn : namesOK oneDs = true := by decide
+  have hfit : fitsAll oneFs = true := by
+    simp [fitsAll, oneFs, fitsSs, fitsS, fitsE, fitsEs, fieldListNames, oneBody,
+      gcScope, funcScope, changeableName,
+      Scope.isLocal,
+      Scope.enter, Scope.withIfaces, Scope.bind, sigNames, lowerSigOf, kindName, chSs, chS, chE,
+      chEs, buildCtx, buildPkg, progOf, funDecl, Id.run, List.forIn_cons,
+      List.forIn_nil, List.foldl_cons, List.foldl_nil, id_pure, idb]
+  simp [lowerProg, hn, hl, hfit]
+
+theorem one_funRel : FunRel 11 oneSg oneDs oneCtx "main" := by
+  have h := lowerProg_funRel one_lowerProg
+  rwa [one_buildCtx, one_progSigs] at h
+
+def oneCall : Spec.Expr := .call (.name "one") []
+def oneCallG : Expr := .call (.ident "one") [] false
+
+theorem one_lowerC : lowerC 11 oneSg (fun _ => none) oneCall = some (.int, oneCallG) := rfl
+
+theorem one_inv3 : Inv3 oneCtx "main" oneSg (fun _ => none) incCore incSt incEnv := by
+  refine ⟨⟨(fun _ _ h => by cases h), rfl, ?_⟩, rfl, rfl, fun x _ => ⟨rfl, fun _ => by simp [incEnv, Env.lookup]⟩,
+    fun _ _ => rfl, rfl⟩
+  refine ⟨rfl, fun x hx => ?_⟩
+  have ho : onePkg.objs.get? x = none := by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+    rcases hx with rfl | rfl <;> simp [onePkg]
+  have hexp : exported x = false := by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+    rcases hx with rfl | rfl <;> decide
+  have hpk : oneCtx.pkgs.get? incEnv.pkg = some onePkg := by simp [oneCtx, incEnv]
+  exact ⟨by simp [incEnv, Env.lookup], onePkg, hpk, ho, nameOwner_none oneCtx incEnv x onePkg hpk ho hexp⟩
+
+/-- **galaspec's run of `one()` from 10 steps ends with `1` and 8 steps left**: a step at the
+    call, a step at the body's literal. -/
+theorem one_spec_ok : (Spec.eval oneDs 3 oneCall).run.run { incCore with steps := 10 } =
+    (.ok (.int 1), { incCore with steps := 8 }) := by
+  rw [oneCall, eval_call_run oneDs 2 9 "one" _ oneF _ rfl rfl, Spec.run_bind_eq]
+  have hargs : (Spec.funcArgs oneDs 2 oneF []).run.run { incCore with steps := 9 } =
+      (.ok [], { incCore with steps := 9 }) := by
+    rw [Spec.funcArgs.eq_def]
+    rw [bindArgs_pos oneDs 2 _ _ _ _ (by simp) rfl (by intro j hj; simp [oneF] at hj)]
+    exact evalList_nil_run oneDs 2 _
+  rw [hargs]
+  simp only
+  rw [callFunc_run oneDs 2 oneF [] _ (by simp [oneF]) .int rfl rfl rfl (.ok (.int 1)) { incCore with steps := 8 }
+    ?_ (by simp)]
+  rw [runIn_res]
+  simp only [oneF]
+  rw [Spec.eval.eq_def]
+  simp [Spec.run_bind_eq, tick_run, Spec.run_liftM, Spec.intLit, minInt_eq, maxInt_eq]
+  rfl
+
+/-- **The strict count on `one()`**: `calls_correct` from galaspec's run above says GoCore's run
+    of `one()`, from 10 steps, ends with a related `int` and at least 9 steps left: the one
+    step GoCore takes (its `callBody` tick) is paid for, with the body's step to spare. -/
+theorem one_gocore_strict (N : Nat) (hN : N ≥ 33) :
+    ∃ w g', (evalExpr oneCtx N incEnv oneCallG).run.run incSt = (.ok w, g') ∧ VRel (.int 1) w ∧ 9 ≤ g'.steps := by
+  have h := calls_correct oneDs oneCtx "main" 11 oneSg one_funRel (by omega) (fun _ => none) oneCall .int oneCallG
+    one_lowerC { incCore with steps := 10 } incSt incEnv one_inv3 (by decide) 3 N hN
+  rw [one_spec_ok] at h
+  obtain ⟨w, g', hg, hv, -, -, -, -, hsp⟩ := h
+  unfold SpentN at hsp
+  exact ⟨w, g', hg, hv, by simp [incSt] at hsp; omega⟩
+
 /-! ## The order result on a program: a recursive `fact` and `g(x) = fact(x) + 1`
 
 `func fact(n int) int { if n <= 1 { return 1 }; return n * fact(n - 1) }` and

@@ -269,7 +269,7 @@ theorem ifSF_succ (d : Nat) (ihE : ExprSim ds cx P K sg d) (ihEF : ExprSF ds cx 
     simp only [Stut] at hSC
     have hb1 : s.steps + Q * g'.steps ≤ t.steps + Q * g.steps + (esz c + 1) := by omega
     have hit : Inv3 cx P sg κ' t.toCore g' env.push := inv3_frame hip hsf hgf
-    have hstg : t.steps ≤ g'.steps := spent_le hsp (by show k ≤ g.steps; omega)
+    have hstg : t.steps ≤ g'.steps := spent_le hsp.weak (by show k ≤ g.steps; omega)
     cases els with
     | none =>
       simp only [lowerElse3, Option.some.injEq] at hle
@@ -529,7 +529,7 @@ theorem ifTSF_of (d : Nat) (ihE : ExprSim ds cx P K sg d) (ihEF : ExprSF ds cx P
     simp only [Stut] at hSC
     rw [eval_ifE_ok ds d kk c a b e he bv s t hs hr]
     have hit : Inv3 cx P sg κ t.toCore g' env.push.push := inv3_push cx P sg (inv3_frame hip hsf hgf)
-    have hstg : t.steps ≤ g'.steps := spent_le hsp hsg
+    have hstg : t.steps ≤ g'.steps := spent_le hsp.weak hsg
     cases bv with
     | true =>
       rw [ifT, execStmt_if_true cx (n + 2) env lc ta _ g g' ty hg, execBlock_run]

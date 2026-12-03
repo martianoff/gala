@@ -662,6 +662,26 @@ theorem inc_gocore_ok : ∀ (N : Nat), N ≥ 44 →
   Gala.M5.inc_gocore_ok
 
 open Gala Gala.M5 GoCore.Full in
+theorem body_strict : ∀ (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs),
+    FunRel K sg ds cx P → 11 ≤ K → ∀ (F : Spec.Func) (xks : List (String × Kind)) (ρ : Kind) (lb : List Stmt),
+    sigOf F = some (xks, ρ) → lowerBody K sg F = some lb → ∀ (s : Spec.St) (g : St) (env : Env),
+    Inv3 cx P sg (paramKinds xks) s.toCore g env → s.steps ≤ g.steps → ∀ (d : Nat) {v : Spec.Val} {s' : Spec.St},
+    ((Spec.eval ds d F.body).run.run s = (.ok v, s') ∨ (Spec.eval ds d F.body).run.run s = (.error (.ret v), s')) →
+    ∀ N ≥ K * d + 3, ∃ w g', (execStmts cx N env lb).run.run g = (.error (.ret [w]), g') ∧ VRel v w ∧
+      g.steps + s'.steps + 1 ≤ g'.steps + s.steps :=
+  Gala.M5.body_strict
+
+open Gala Gala.M5 GoCore.Full in
+theorem one_spec_ok : (Spec.eval oneDs 3 oneCall).run.run { incCore with steps := 10 } =
+    (.ok (.int 1), { incCore with steps := 8 }) :=
+  Gala.M5.one_spec_ok
+
+open Gala Gala.M5 GoCore.Full in
+theorem one_gocore_strict : ∀ (N : Nat), N ≥ 33 →
+    ∃ w g', (evalExpr oneCtx N incEnv oneCallG).run.run incSt = (.ok w, g') ∧ VRel (.int 1) w ∧ 9 ≤ g'.steps :=
+  Gala.M5.one_gocore_strict
+
+open Gala Gala.M5 GoCore.Full in
 theorem ordProg_gc :
     declAt (Order.gc ordProg) 0 0 0 = some (.func "fact" none [] factSig (some factBody)) ∧
     declAt (Order.gc ordProg) 0 0 1 = some (.func "g" none [] gSig (some gBody)) :=
