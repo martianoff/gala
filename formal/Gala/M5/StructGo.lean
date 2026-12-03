@@ -418,4 +418,61 @@ theorem callMethod_get {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (t : T
   rw [hb]
   simp [hcv, gget_run, gmodify_run, grun_bind, id_pure]
   rfl
+
+/-- `Get`'s type, `T` bound to `t`: `func() t`. -/
+theorem evalType_getSig (cx : Ctx) (n : Nat) (t : Ty) (g : St) :
+    (evalType cx (n + 3) { pkg := stdPath, file := 0, tenv := [("T", t)] } (.funcType getSig)).run.run g =
+      (.ok (.func_ [] [t] false), g) := by
+  rw [evalType.eq_def]
+  simp only [getSig, fieldTypes, List.flatMap_cons, List.flatMap_nil, List.map_nil,
+    List.append_nil, List.mapM_nil, grun_bind]
+  simp [evalType_T, id_pure]
+  rfl
+
+/-- The method value `Get` of `Immutable[t]` with receiver `recv`. -/
+def getValue (t : Ty) (cell : Nat) : Val :=
+  .func_ (.func_ [] [t] false) (some (.method stdPath "Immutable" "Get" [t] cell))
+
+/-- **`recv.Get`, the method value**: the receiver saved in a new cell. -/
+theorem boundMethod_get {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (t : Ty) (recv : Val) (g : St) :
+    (boundMethod cx (n + 4) stdPath "Immutable" "Get" [t] recv).run.run g =
+      (.ok (getValue t g.cells.size), { g with cells := g.cells.push recv, types := g.types.push recv.ty }) := by
+  have hm : methodOf cx stdPath "Immutable" "Get" = some getMethod := by
+    have h1 := h.pkg; have h2 := h.get
+    simp only [Std.HashMap.get?_eq_getElem?] at h1 h2
+    simp only [methodOf]
+    rw [show toString "Immutable" ++ toString "." ++ toString "Get" = "Immutable.Get" from rfl]
+    simp [h1, h2]
+  unfold boundMethod
+  simp only [grun_bind, alloc, allocAs_run, hm, getMethod, bindTParams, fieldListNames, List.map_cons,
+    List.map_nil, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.length_cons, List.length_nil,
+    bne_self_eq_false, Bool.false_eq_true, ite_false, run_pureM, List.zip_cons_cons, List.zip_nil_right]
+  simp [evalType_getSig, getValue]
+
+/-- **`.Get` of an `Immutable[t]` value**: no field, so the method value (`boundMethod_get`). -/
+theorem selectOn_imm_get {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (t : Ty) (w : Val)
+    (l : Option Loc) (g : St) :
+    (selectOn cx (n + 6) (.struct_ (immTy t) [w]) l "Get").run.run g =
+      (.ok (getValue t g.cells.size),
+        { g with cells := g.cells.push (Val.struct_ (immTy t) [w]), types := g.types.push (immTy t) }) := by
+  unfold selectOn
+  simp only [grun_bind, field_imm_get h n t w g]
+  simp only [Val.ty, methodSet_imm_get h t, getMethod]
+  exact boundMethod_get h (n + 1) t _ g
+
+/-- **The method value `Get` called**, its receiver `Immutable[t]{value: w}` in its cell:
+    `Get` runs on it (`callMethod_get`). -/
+theorem callValue_get {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (t : Ty) (w : Val) (g : St)
+    (cell : Nat) (hc : g.cells[cell]? = some (.struct_ (immTy t) [w])) :
+    (callValue cx (n + 14) (getValue t cell) [] false).run.run g =
+      (callMethod cx (n + 13) stdPath [t] getMethod (.struct_ (immTy t) [w]) [] false).run.run g := by
+  have hm : methodOf cx stdPath "Immutable" "Get" = some getMethod := by
+    have h1 := h.pkg; have h2 := h.get
+    simp only [Std.HashMap.get?_eq_getElem?] at h1 h2
+    simp only [methodOf]
+    rw [show toString "Immutable" ++ toString "." ++ toString "Get" = "Immutable.Get" from rfl]
+    simp [h1, h2]
+  unfold callValue
+  simp only [getValue, hm, grun_bind, loadCell, gget_run, hc]
+  rfl
 end Gala.M5
