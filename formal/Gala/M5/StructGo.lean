@@ -514,4 +514,24 @@ theorem evalCall_get {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (env : E
   simp only [grun_bind, evalArgs_nil]
   rw [callValue_get h (n + 1) t w _ g'.cells.size (by simp)]
   exact callMethod_get h (n + 1) t w _ k hk hwt hw hres
+
+/-! ### A `val` field's type, written in `main` -/
+
+/-- `std.Immutable[T]` as the lowering writes a `val` field's type, `T` the type expression `te`. -/
+def immSelE (te : Expr) : Expr := .index (.selector (.ident "std") "Immutable") [te]
+
+/-- **`std.Immutable[k]`** in a file importing `std` (no local `std`), `k` a base kind
+    whose name nothing shadows there: `std.Immutable[t]` of `k`'s type `t`. -/
+theorem evalType_immSel {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (env : Env) (k : Kind)
+    (hb : k.base = true) (g : St) (hq : env.lookup "std" = none) (himp : importOf cx env "std" = some stdPath)
+    (hl : env.lookup (kindName k) = none) (ht : env.tenv = []) (ho : nameOwner cx env (kindName k) = none) :
+    (evalType cx (n + 4) env (immSelE (.ident (kindName k)))).run.run g = (.ok (immTy (kindTy k)), g) := by
+  have h1 := h.pkg; have h3 := h.imm
+  simp only [Std.HashMap.get?_eq_getElem?] at h1 h3
+  have hk := evalType_kind cx n env k g hb hl ht ho
+  unfold evalType
+  rw [show n + 3 = (n + 2) + 1 from rfl, typeOf?.eq_def]
+  simp only [immSelE]
+  simp [hq, himp, h1, h3, immSpec, immTps, hk, immTy]
+  rfl
 end Gala.M5
