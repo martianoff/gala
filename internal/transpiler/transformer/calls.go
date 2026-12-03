@@ -3495,7 +3495,9 @@ func (t *galaASTTransformer) fieldApplyType(recvType transpiler.Type, lookupBase
 		return nil
 	}
 	// A pointer is looked up by the type it points to (applyTypeOf); another
-	// package's alias of one is not known here by its bare name.
+	// package's alias of one is followed with the names its field spells
+	// qualified with that package, type arguments included (qualifyIn), the
+	// struct's own type parameters aside.
 	foreign := meta.Package != "" && meta.Package != t.packageName
 	named, isPtr := fieldType, false
 	if ptr, ok := fieldType.(transpiler.PointerType); ok {
@@ -3504,10 +3506,17 @@ func (t *galaASTTransformer) fieldApplyType(recvType transpiler.Type, lookupBase
 		if elem, ok := t.pointee(fieldType); ok {
 			named, isPtr = elem, true
 		}
-	} else if ptr, ok := t.pointerOfIn(meta.Package, unwrapValueMarkers(fieldType)); ok {
-		// Its own package's alias of a pointer, its element qualified with
-		// that package (pointerOfIn).
-		return t.pointeeApplyType(t.applyTypeByName, unwrapValueMarkers(ptr.Elem))
+	} else if q, ok := t.qualifyIn(fieldType, meta.Package, meta.TypeParams); ok {
+		if ptr, ok := t.pointerOfIn(meta.Package, q, meta.TypeParams); ok {
+			elem := unwrapValueMarkers(ptr.Elem)
+			if i := slices.Index(meta.TypeParams, elem.BaseName()); i >= 0 {
+				if a := args(); i < len(a) {
+					return t.pointeeApplyType(t.applyTypeByName, unwrapValueMarkers(a[i]))
+				}
+				return nil
+			}
+			return t.pointeeApplyType(t.applyTypeByName, elem)
+		}
 	}
 	if i := slices.Index(meta.TypeParams, named.BaseName()); isPtr && i >= 0 {
 		if a := args(); i < len(a) {
@@ -3532,9 +3541,8 @@ func (t *galaASTTransformer) fieldApplyType(recvType transpiler.Type, lookupBase
 		return t.applyTypeByName(own)
 	}
 	if foreign && !isPtr {
-		// Not its package's pointer alias (pointerOfIn): its qualifier is
-		// spelled with that package's imports, not this file's, so it is
-		// not followed as an alias here.
+		// No pointer alias pointerOfIn follows: it is looked up by its name
+		// alone, not followed as an alias of this file's.
 		if transpiler.IsUnusable(fieldType) {
 			return nil
 		}
@@ -3580,29 +3588,35 @@ func (t *galaASTTransformer) pointerOf(typ transpiler.Type) (transpiler.PointerT
 	if transpiler.IsUnusable(typ) || t.isActiveTypeParam(typ.BaseName()) {
 		return transpiler.PointerType{}, false
 	}
-	return t.pointerOfIn("", typ)
+	return t.pointerOfIn("", typ, nil)
 }
 
 // pointerOfIn is pointerOf for typ as package pkg spells it ("" for this
 // package): this package's alias is keyed by its bare name, another's by
-// `pkg.Name` (aliasTargetByKey), and the names another package's alias
-// target spells bare are that package's, so the pointer's element is
-// qualified with it (`*Node` in lib is `*lib.Node`).
-func (t *galaASTTransformer) pointerOfIn(pkg string, typ transpiler.Type) (transpiler.PointerType, bool) {
+// `pkg.Name`. A qualifier this file writes may be one of its import aliases;
+// this package's alias target keeps the ones its file wrote. Another
+// package's alias target is read as that package spells it (foreignAlias),
+// qualified with package names, and its qualifiers are followed only as
+// recordedPackage accepts. params are the type parameters typ is written
+// over, which no alias names (#1469).
+func (t *galaASTTransformer) pointerOfIn(pkg string, typ transpiler.Type, params []string) (transpiler.PointerType, bool) {
 	cur := typ
-	for range len(t.typeAliases) + 1 { // an alias cycle in malformed input cannot loop
+	// cur's qualifiers are this file's, not package names.
+	written := pkg == ""
+	// cur is spelled where typ is used, in the scope of the code there.
+	atUse := written
+	for hop := range len(t.typeAliases) + 1 { // an alias cycle in malformed input cannot loop
 		qual, bare := splitPackageQualifier(cur.BaseName())
 		if qual == "" {
 			qual = cur.GetPackage()
 		}
 		switch {
-		case qual == "" || qual == pkg:
-		case pkg != "":
-			// A qualifier in another package's alias target is spelled
-			// with that package's imports, which this file cannot
-			// resolve; it is not followed.
+		case qual == "" && (slices.Contains(params, bare) || atUse && t.isActiveTypeParam(bare)):
+			// One of typ's type parameters, or of the code this file is in,
+			// never an alias.
 			return transpiler.PointerType{}, false
-		default:
+		case qual == "" || qual == pkg:
+		case written:
 			// A qualifier this file wrote may be one of its import aliases.
 			pkg = qual
 			if actual, isImport := t.importManager.ResolveAlias(qual); isImport {
@@ -3613,34 +3627,42 @@ func (t *galaASTTransformer) pointerOfIn(pkg string, typ transpiler.Type) (trans
 				}
 				pkg = actual
 			}
+		default:
+			if !t.recordedPackage(cur, qual) {
+				return transpiler.PointerType{}, false
+			}
+			pkg = qual
 		}
 		if pkg == t.packageName {
 			pkg = ""
 		}
-		key := bare
-		if pkg != "" {
-			// Another package's generic alias would substitute this
-			// package's type arguments into names spelled in that one
-			// (#1469); it is not followed.
-			if _, isGeneric := cur.(transpiler.GenericType); isGeneric {
+		var target transpiler.Type
+		if pkg == "" {
+			// A generic alias's target with its type arguments substituted, or
+			// none when they are not given.
+			next, isAlias := t.aliasTargetByKey(bare, cur)
+			if !isAlias {
 				return transpiler.PointerType{}, false
 			}
-			key = pkg + "." + bare
-		}
-		// A generic alias's target with its type arguments substituted, or
-		// none when they are not given.
-		target, isAlias := t.aliasTargetByKey(key, cur)
-		if !isAlias {
-			return transpiler.PointerType{}, false
+			target, written, atUse = next, true, false
+		} else {
+			next, isArg, isAlias := t.foreignAlias(pkg+"."+bare, pkg, cur)
+			// An alias that is its type argument gives it as cur spells it:
+			// as this file does while written, else partly as the alias
+			// package does and partly as typ does, which is not followed.
+			if !isAlias || isArg && hop > 0 && !written {
+				return transpiler.PointerType{}, false
+			}
+			target, written = next, written && isArg
+			atUse = atUse && isArg
+			if written {
+				// A bare name this file wrote is this package's.
+				pkg = ""
+			}
 		}
 		cur = unwrapValueMarkers(target)
 		if ptr, isPtr := cur.(transpiler.PointerType); isPtr {
-			elem, ok := t.qualifyBareIn(unwrapValueMarkers(ptr.Elem), pkg)
-			if !ok {
-				return transpiler.PointerType{}, false
-			}
-			ptr.Elem = elem
-			return ptr, true
+			return ptr, ptr.Elem != nil
 		}
 		if transpiler.IsUnusable(cur) {
 			return transpiler.PointerType{}, false
@@ -3649,36 +3671,157 @@ func (t *galaASTTransformer) pointerOfIn(pkg string, typ transpiler.Type) (trans
 	return transpiler.PointerType{}, false
 }
 
-// qualifyBareIn is typ, a type package pkg spells, with the package named
-// when typ is a bare name of one of its own types (or of std, which every
-// package names bare); typ itself for this package (""), for a predeclared
-// name and for one qualified with pkg. False for any other qualifier and any
-// other shape of another package's type (a generic one, say), whose names
-// are not re-spelled here (#1469).
-func (t *galaASTTransformer) qualifyBareIn(typ transpiler.Type, pkg string) (transpiler.Type, bool) {
-	if pkg == "" {
-		return typ, true
+// foreignAlias is the target of another package's alias keyed key, named
+// as this file reads it: what its package declares qualified with package
+// names (qualifyIn), and then typ's type arguments substituted, which are
+// spelled as typ is. isArg reports an alias that is one of its type
+// parameters, whose target is typ's type argument alone.
+func (t *galaASTTransformer) foreignAlias(key, pkg string, typ transpiler.Type) (target transpiler.Type, isArg, ok bool) {
+	next, isAlias := t.typeAliases[key]
+	if !isAlias || next.IsNil() {
+		return nil, false, false
 	}
-	named, ok := typ.(transpiler.NamedType)
+	var params []string
+	if meta := t.getTypeMeta(key); meta != nil {
+		params = meta.TypeParams
+	}
+	gen, isGeneric := typ.(transpiler.GenericType)
+	if isGeneric != (len(params) > 0) || isGeneric && len(gen.Params) != len(params) {
+		// The target cannot be instantiated: as declared it would hand its
+		// parameter names (`T`) on as if they were types.
+		return nil, false, false
+	}
+	declared, ok := t.qualifyIn(unwrapValueMarkers(next), pkg, params)
 	if !ok {
-		return nil, false
+		return nil, false, false
 	}
-	if transpiler.IsPrimitiveType(named.Name) {
-		return typ, true
+	if !isGeneric {
+		return declared, false, true
 	}
-	qual, _ := splitPackageQualifier(named.Name)
-	if qual == "" {
-		qual = named.Package
+	if i := slices.Index(params, declared.BaseName()); i >= 0 {
+		arg := gen.Params[i]
+		return arg, true, arg != nil
 	}
-	if qual != "" {
-		// A qualifier pkg wrote is spelled with its imports, which this
-		// file's do not resolve; only its own name is read here.
-		return typ, qual == pkg
+	// Its parameters are bare now: a qualified name is another package's type.
+	args := make(map[string]transpiler.Type, len(params))
+	for i, p := range params {
+		args[p] = gen.Params[i]
 	}
-	if t.getTypeMeta(pkg+"."+named.Name) == nil && t.getTypeMeta(registry.StdPackageName+"."+named.Name) != nil {
+	return t.substituteGoTypeParams(declared, args), false, true
+}
+
+// recordedPackage reports whether qual, the qualifier of typ as another
+// package's metadata records it, names a GALA package this file knows by
+// that name alone: not a Go import's (whose type keeps its import path), not
+// this package's name, and no name two packages share.
+func (t *galaASTTransformer) recordedPackage(typ transpiler.Type, qual string) bool {
+	if named, ok := typ.(transpiler.NamedType); ok && named.ImportPath != "" {
+		return false
+	}
+	if gen, ok := typ.(transpiler.GenericType); ok {
+		if named, ok := gen.Base.(transpiler.NamedType); ok && named.ImportPath != "" {
+			return false
+		}
+	}
+	if qual == t.packageName || t.richAST == nil {
+		return false
+	}
+	n := 0
+	for _, name := range t.richAST.Packages {
+		if name == qual {
+			n++
+		}
+	}
+	return n == 1
+}
+
+// qualifyIn is typ, a type package pkg spells, read from this file: a bare
+// name of one of pkg's own types qualified with pkg (or with std, which
+// every package names bare), through pointers, slices, maps, funcs and type
+// arguments; a predeclared name, one of params (the type parameters typ is
+// written over), a Go type (named by its import path) and one qualified with
+// pkg or a package recordedPackage accepts kept. False for any other
+// qualifier, and any other shape, whose names are not re-spelled here.
+func (t *galaASTTransformer) qualifyIn(typ transpiler.Type, pkg string, params []string) (transpiler.Type, bool) {
+	switch v := typ.(type) {
+	case transpiler.PointerType:
+		elem, ok := t.qualifyIn(v.Elem, pkg, params)
+		v.Elem = elem
+		return v, ok
+	case transpiler.GenericType:
+		base, ok := t.qualifyIn(v.Base, pkg, params)
+		if !ok {
+			return nil, false
+		}
+		args, ok := t.qualifyAllIn(v.Params, pkg, params)
+		if !ok {
+			return nil, false
+		}
+		return transpiler.GenericType{Base: base, Params: args}, true
+	case transpiler.ArrayType:
+		elem, ok := t.qualifyIn(v.Elem, pkg, params)
+		v.Elem = elem
+		return v, ok
+	case transpiler.MapType:
+		key, okKey := t.qualifyIn(v.Key, pkg, params)
+		elem, okElem := t.qualifyIn(v.Elem, pkg, params)
+		v.Key, v.Elem = key, elem
+		return v, okKey && okElem
+	case transpiler.FuncType:
+		in, okIn := t.qualifyAllIn(v.Params, pkg, params)
+		out, okOut := t.qualifyAllIn(v.Results, pkg, params)
+		v.Params, v.Results = in, out
+		return v, okIn && okOut
+	case transpiler.BasicType:
+		if transpiler.IsPrimitiveType(v.Name) || slices.Contains(params, v.Name) {
+			return v, true
+		}
+		return t.qualifyNameIn(v.Name, pkg), true
+	case transpiler.NamedType:
+		if v.ImportPath != "" {
+			// A Go type, named by its import path wherever it is read.
+			return v, true
+		}
+		qual, _ := splitPackageQualifier(v.Name)
+		if qual == "" {
+			qual = v.Package
+		}
+		_, bare := splitPackageQualifier(v.Name)
+		switch {
+		case qual == pkg && slices.Contains(params, bare):
+			return transpiler.NamedType{Name: bare}, true
+		case qual == pkg:
+			return v, true
+		case qual != "":
+			return v, t.recordedPackage(v, qual)
+		case transpiler.IsPrimitiveType(v.Name) || slices.Contains(params, v.Name):
+			return v, true
+		}
+		return t.qualifyNameIn(v.Name, pkg), true
+	}
+	return nil, false
+}
+
+// qualifyAllIn is qualifyIn over each of types.
+func (t *galaASTTransformer) qualifyAllIn(types []transpiler.Type, pkg string, params []string) ([]transpiler.Type, bool) {
+	out := make([]transpiler.Type, len(types))
+	for i, typ := range types {
+		q, ok := t.qualifyIn(typ, pkg, params)
+		if !ok {
+			return nil, false
+		}
+		out[i] = q
+	}
+	return out, true
+}
+
+// qualifyNameIn is name, a bare name package pkg spells, as one of pkg's
+// own types, or std's when pkg declares none of the name.
+func (t *galaASTTransformer) qualifyNameIn(name, pkg string) transpiler.Type {
+	if t.getTypeMeta(pkg+"."+name) == nil && t.getTypeMeta(registry.StdPackageName+"."+name) != nil {
 		pkg = registry.StdPackageName
 	}
-	return transpiler.NamedType{Package: pkg, Name: named.Name}, true
+	return transpiler.NamedType{Package: pkg, Name: name}
 }
 
 // pointeeApplyType is the metadata lookup finds for elem, a pointer's element

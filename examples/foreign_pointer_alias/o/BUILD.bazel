@@ -1,0 +1,8 @@
+load("@rules_gala//gala:defs.bzl", "gala_library")
+
+gala_library(
+    name = "o",
+    srcs = ["o.gala"],
+    importpath = "martianoff/gala/examples/foreign_pointer_alias/o",
+    visibility = ["//visibility:public"],
+)

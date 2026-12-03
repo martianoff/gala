@@ -1,0 +1,14 @@
+load("@rules_gala//gala:defs.bzl", "gala_exec_test")
+
+# #1469: another package's pointer alias, generic, of a generic type's
+# instance, or naming a type of a package it imports, is called through the
+# Apply of the type it points to.
+gala_exec_test(
+    name = "foreign_pointer_alias",
+    src = "main.gala",
+    expected = "main.out",
+    deps = [
+        "//examples/foreign_pointer_alias/lib",
+        "//examples/foreign_pointer_alias/o",
+    ],
+)

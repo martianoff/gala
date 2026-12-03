@@ -1,0 +1,6 @@
+package o
+
+// Node is called through its Apply, which adds its value.
+struct Node(V int)
+
+func (n *Node) Apply(x int) int = n.V + x
