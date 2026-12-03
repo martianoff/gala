@@ -919,9 +919,21 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 				if len(weakConst) > 0 && thunksFixable && typeMentionsTypeParam(byNameType, slices.Collect(maps.Keys(weakConst))) && t.hasOwnByNameType(v.expr, t.substituteTranspilerTypeParams(byNameType, typeSubst)) {
 					bindings = withoutKeys(typeSubst, weakConst)
 				}
+				recvSubstituted := byNameType
 				byNameType = t.substituteTranspilerTypeParams(byNameType, bindings)
 				open := typeMentionsTypeParam(byNameType, methodMeta.TypeParams) || typeMentionsTypeParam(byNameType, typeMeta.TypeParams)
-				expr, txErr = t.transformArgument(v.expr, slot{typ: byNameType, open: open}, false)
+				// With the receiver a name in scope (not a call or member
+				// whose type some call left open), every receiver type
+				// argument known and not respelled, and no method type
+				// parameter left unbound or spelled by one, a type
+				// parameter the result still names is the enclosing
+				// declaration's (`T` of `func (c Cell[T]) OrZero() T`).
+				enclosing := open && thunksFixable && t.isNamedReceiver(receiver) && len(recvTypeArgTypes) == len(typeMeta.TypeParams) &&
+					!typeMentionsTypeParam(byNameType, unboundTypeParams(methodMeta.TypeParams, bindings)) &&
+					!typeNameMatches(byNameType, func(name string) bool { return name == "any" }) &&
+					t.namesOnlyEnclosingTypeParams(byNameType) &&
+					!t.receiverArgsRespelled(recvSubstituted, byNameType, bindings, typeMeta.TypeParams)
+				expr, txErr = t.transformArgument(v.expr, slot{typ: byNameType, open: open, enclosingTypeParams: enclosing}, false)
 				if _, lifted := expr.(*ast.FuncLit); txErr == nil && lifted && sendable {
 					if err := t.enforceSendableCapturesInArg(v); err != nil {
 						return true, nil, err
@@ -7367,11 +7379,12 @@ func (t *galaASTTransformer) byNameCallValue(e exprSrc, s slot, byName *goResult
 	// spelled; one nothing binds cannot. In an open slot a type parameter
 	// may be the callee's, left to Go, though it is spelled like an
 	// enclosing one, and `any` anywhere in it is a placeholder: those keep
-	// the slot.
+	// the slot, unless the slot says its type parameters are all the
+	// enclosing declaration's (enclosingTypeParams).
 	if !isFunc || len(ft.Params) != 0 || len(ft.Results) != 1 || transpiler.IsUnusable(ft.Results[0]) || t.mentionsUnboundTypeParam(ft.Results[0]) {
 		return nil, false
 	}
-	if s.open && (t.hasTypeParams(ft.Results[0]) || typeNameMatches(ft.Results[0], func(name string) bool { return name == "any" })) {
+	if s.open && !s.enclosingTypeParams && (t.hasTypeParams(ft.Results[0]) || typeNameMatches(ft.Results[0], func(name string) bool { return name == "any" })) {
 		return nil, false
 	}
 	// Through parentheses: `(zero())` is the call.
@@ -7403,4 +7416,37 @@ func (t *galaASTTransformer) byNameCallValue(e exprSrc, s slot, byName *goResult
 	restore()
 	t.tempVarCount = temps
 	return nil, false
+}
+
+// unboundTypeParams is the type parameters among typeParams bindings leaves
+// out.
+func unboundTypeParams(typeParams []string, bindings typeSubstMap) []string {
+	var out []string
+	for _, tp := range typeParams {
+		if _, bound := bindings[tp]; !bound {
+			out = append(out, tp)
+		}
+	}
+	return out
+}
+
+// isNamedReceiver reports whether receiver is a name in scope (a parameter,
+// a val or a var), not a call or member whose type some call left to be
+// inferred.
+func (t *galaASTTransformer) isNamedReceiver(receiver ast.Expr) bool {
+	id, ok := ast.Unparen(receiver).(*ast.Ident)
+	return ok && (t.isVal(id.Name) || t.isVar(id.Name))
+}
+
+// receiverArgsRespelled reports whether substituting bindings into typ, a
+// slot type its receiver's type arguments already went into, rewrites those
+// once more: a receiver type argument naming one of the receiver type's own
+// parameters elsewhere (`Cell[Option[T]]`, `Pair[B, A]`) is substituted
+// again. Such a slot type is not the enclosing declaration's.
+func (t *galaASTTransformer) receiverArgsRespelled(typ, substituted transpiler.Type, bindings typeSubstMap, recvTypeParams []string) bool {
+	drop := make(map[string]transpiler.Type, len(recvTypeParams))
+	for _, tp := range recvTypeParams {
+		drop[tp] = nil
+	}
+	return t.substituteTranspilerTypeParams(typ, withoutKeys(bindings, drop)).String() != substituted.String()
 }
