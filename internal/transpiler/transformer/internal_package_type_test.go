@@ -96,3 +96,44 @@ func NewAliased(n int) *Options { return &opts.Options{N: n} }
 		})
 	}
 }
+
+// TestInternalPackageTypeGalaModDiffers pins that GALA-E0143 reads the
+// internal-package rule against the package's go.mod path too: with gala.mod
+// declaring `module app` and go.mod `module example.com/realmod`, GALA code
+// in lib/cmd is inside lib's tree by go.mod, the path Go checks, and may
+// write a type of lib/internal/opts.
+func TestInternalPackageTypeGalaModDiffers(t *testing.T) {
+	dir := t.TempDir()
+	write := func(rel, content string) {
+		path := filepath.Join(dir, filepath.FromSlash(rel))
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+	}
+	write("gala.mod", "module app\n\ngala 0.83.1\n")
+	write("go.mod", "module example.com/realmod\n\ngo 1.23\n")
+	write("lib/internal/opts/opts.go", "package opts\n\ntype Options struct{ N int }\n")
+	write("lib/lib.go", `package lib
+
+import "example.com/realmod/lib/internal/opts"
+
+func New(n int) *opts.Options { return &opts.Options{N: n} }
+`)
+	originalWd, err := os.Getwd()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.Chdir(originalWd) })
+	require.NoError(t, os.Chdir(dir))
+
+	src := "package main\n\nimport \"example.com/realmod/lib\"\n\nfunc main() {\n    Println(Some(lib.New(5)).IsDefined())\n}\n"
+	mainPath := filepath.Join(dir, "lib", "cmd", "main.gala")
+	write("lib/cmd/main.gala", src)
+	p := transpiler.NewAntlrGalaParser()
+	parsed := p.ParseFile(src)
+	require.NoError(t, parsed.Err())
+	a := analyzer.NewGalaAnalyzer(p, getStdSearchPath())
+	richAST, err := a.AnalyzeParsed(parsed, mainPath)
+	require.NoError(t, err)
+	require.Equal(t, "example.com/realmod/lib/cmd", richAST.OwnGoModImportPath)
+	withNative(richAST, parsed)
+	_, _, err = transformer.NewGalaASTTransformer().Transform(richAST)
+	require.NoError(t, err)
+}

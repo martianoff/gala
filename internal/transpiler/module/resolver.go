@@ -1257,6 +1257,31 @@ func DeclaredModulePath(dir string) string {
 	return ""
 }
 
+// GoModImportPathForDir is PackageImportPathForDir by go.mod alone: the import
+// path Go tooling gives the package in dir, which differs from the gala.mod
+// one when the two module files declare different module paths.
+func GoModImportPathForDir(dir string) string {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return ""
+	}
+	for root := abs; ; {
+		if content, err := os.ReadFile(filepath.Join(root, "go.mod")); err == nil {
+			for line := range strings.SplitSeq(galaerr.StripBOM(string(content)), "\n") {
+				if rest, ok := strings.CutPrefix(strings.TrimSpace(line), "module "); ok {
+					return moduleImportPath(strings.TrimSpace(rest), root, abs)
+				}
+			}
+			return ""
+		}
+		parent := filepath.Dir(root)
+		if parent == root {
+			return ""
+		}
+		root = parent
+	}
+}
+
 // PackageImportPathForDir returns the import path of the package in directory
 // dir: the path declared by the nearest enclosing module (gala.mod, or failing
 // that go.mod, at dir or any ancestor) joined with dir's slash-separated path

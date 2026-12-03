@@ -299,15 +299,18 @@ const internalPackageTypeHint = "pass the value only between Go calls (`val o = 
 
 // unimportableType returns the Go type inside typ, typ itself included, of a
 // package this package cannot import by Go's internal-package rule (GALA-E0143).
-// It reports none when this package's import path is not known.
+// It reports none when this package's import path is not known. A package
+// visible from either of its import paths, by gala.mod or by go.mod, counts
+// as importable.
 func (t *galaASTTransformer) unimportableType(typ transpiler.Type) (transpiler.NamedType, bool) {
 	if typ.IsNil() || t.richAST == nil || t.richAST.OwnImportPath == "" {
 		return transpiler.NamedType{}, false
 	}
-	own := t.richAST.OwnImportPath
+	own, goModOwn := t.richAST.OwnImportPath, t.richAST.OwnGoModImportPath
 	found := transpiler.FirstType(typ, func(x transpiler.Type) bool {
 		nt, isNamed := x.(transpiler.NamedType)
-		return isNamed && nt.ImportPath != "" && !transpiler.ImportVisible(nt.ImportPath, own)
+		return isNamed && nt.ImportPath != "" && !transpiler.ImportVisible(nt.ImportPath, own) &&
+			(goModOwn == "" || !transpiler.ImportVisible(nt.ImportPath, goModOwn))
 	})
 	named, ok := found.(transpiler.NamedType)
 	return named, ok

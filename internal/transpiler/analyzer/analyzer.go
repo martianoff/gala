@@ -1156,6 +1156,7 @@ func (a *galaAnalyzer) analyzeFile(docs galaparser.Docs, handle *galaparser.Nati
 			ownImportPath = a.resolver.PackageImportPath(filePath)
 		}
 		richAST.OwnImportPath = goFilesImportPath(dirPath, ownImportPath)
+		richAST.OwnGoModImportPath = module.GoModImportPathForDir(dirPath)
 		own := analyzeGoFilesMemo(dirPath, richAST.OwnImportPath, pkgName, a.goSrcDirsFor(dirPath, pkgName))
 		goInfo, ownTypes, goImports := own.info, own.ownTypes, own.imports
 		if !goInfo.IsEmpty() {

@@ -68,9 +68,9 @@ error[GALA-E0143]: type `opts.Options` is in internal package "example.com/app/l
 to the library's other functions, and read its fields. Do not put it in a
 GALA container or a lambda's parameter. If the program needs those, the
 library has to declare the type in a package outside its internal tree. An
-exported alias (`type Options = opts.Options`) does not help: an alias is the
-same type, and it is written with its target's package. A Go caller outside
-the library has the same limit: it cannot write the type either.
+exported alias (`type Options = opts.Options`) does not help yet: Go code
+could write `lib.Options`, but GALA writes an alias as its target, so the
+generated Go would still name the internal package.
 
 **Rationale.** Go rejects the import with "use of internal package
 example.com/app/lib/internal/opts not allowed". Such code used to pass every

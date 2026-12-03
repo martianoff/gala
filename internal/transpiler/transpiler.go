@@ -122,6 +122,11 @@ type PackageValMetadata struct {
 type RichAST struct {
 	PackageName      string
 	OwnImportPath    string // this package's import path, when known; types carrying it are emitted unqualified
+	// OwnGoModImportPath is this package's import path by its go.mod alone,
+	// when known: the path Go tooling checks the internal-package rule
+	// against, which differs from OwnImportPath when gala.mod and go.mod
+	// declare different module paths (GALA-E0143).
+	OwnGoModImportPath string
 	Types            map[string]*TypeMetadata
 	Functions        map[string]*FunctionMetadata
 	Packages         map[string]string                   // path -> pkgName
