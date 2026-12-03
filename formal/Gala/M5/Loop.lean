@@ -377,6 +377,9 @@ theorem lowerC_simple {K : Nat} {sg : Sigs} {κ : String → Option Kind} :
     rcases lowerC_name h with ⟨-, -, -, -, -, rfl⟩ | h
     · rfl
     · exact lowerLeaf_simple h
+  | .select x F, k, le, h => by
+    obtain ⟨-, -, -, -, m, -, -, -, -, rfl⟩ := lowerC_select h
+    cases m <;> rfl
   | .call (.lit _) _, _, _, h | .call (.unary ..) _, _, _, h | .call (.binary ..) _, _, _, h
   | .call (.call ..) _, _, _, h | .call (.select ..) _, _, _, h | .call (.paren _) _, _, _, h
   | .call (.tuple _) _, _, _, h | .call (.ifExpr ..) _, _, _, h | .call (.mtch ..) _, _, _, h
@@ -384,7 +387,7 @@ theorem lowerC_simple {K : Nat} {sg : Sigs} {κ : String → Option Kind} :
   | .call (.assign ..) _, _, _, h | .call (.incdec ..) _, _, _, h | .call (.decl ..) _, _, _, h
   | .call (.interp _) _, _, _, h | .call (.lambda ..) _, _, _, h | .call (.named ..) _, _, _, h
   | .call (.unsupported _) _, _, _, h
-  | .select .., _, _, h | .tuple _, _, _, h | .mtch .., _, _, h
+  | .tuple _, _, _, h | .mtch .., _, _, h
   | .block _, _, _, h | .ifStmt .., _, _, h | .ret _, _, _, h | .assign .., _, _, h | .incdec .., _, _, h
   | .decl .., _, _, h | .interp _, _, _, h | .lambda .., _, _, h | .named .., _, _, h
   | .unsupported _, _, _, h => by simp [lowerC] at h
