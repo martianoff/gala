@@ -13,29 +13,9 @@ import (
 	"martianoff/gala/internal/formal/gocoreexport"
 )
 
-// dropPositions removes every "pos" and "namePos" field of a decoded JSON value.
-func dropPositions(v any) any {
-	switch v := v.(type) {
-	case map[string]any:
-		delete(v, "pos")
-		delete(v, "namePos")
-		for k, x := range v {
-			v[k] = dropPositions(x)
-		}
-		return v
-	case []any:
-		for i, x := range v {
-			v[i] = dropPositions(x)
-		}
-		return v
-	default:
-		return v
-	}
-}
-
 // excerptDecl reports whether a declaration of std's immutable.gen.go is one
 // stdExcerpt copies, keeping only the `Immutable` spec of a type declaration.
-func excerptDecl(t *testing.T, d map[string]any) bool {
+func excerptDecl(t *testing.T, d obj) bool {
 	t.Helper()
 	switch d["kind"] {
 	case "func-decl":
@@ -50,8 +30,8 @@ func excerptDecl(t *testing.T, d map[string]any) bool {
 		}
 	case "type-decl":
 		var keep []any
-		for _, s := range d["specs"].([]any) {
-			if s.(map[string]any)["name"] == "Immutable" {
+		for _, s := range list(d["specs"]) {
+			if s.(obj)["name"] == "Immutable" {
 				keep = append(keep, s)
 			}
 		}
@@ -79,19 +59,19 @@ func TestStdExcerpt(t *testing.T) {
 	require.NoError(t, err)
 	raw, err := gocoreexport.Marshal(prog)
 	require.NoError(t, err)
-	var doc map[string]any
-	require.NoError(t, json.Unmarshal(raw, &doc))
-	file := doc["packages"].([]any)[0].(map[string]any)["files"].([]any)[0].(map[string]any)
+	doc := decoded(t, raw)
+	file := list(list(doc["packages"])[0].(obj)["files"])[0].(obj)
 	var decls []any
-	for _, d := range file["decls"].([]any) {
-		if excerptDecl(t, d.(map[string]any)) {
+	for _, d := range list(file["decls"]) {
+		if excerptDecl(t, d.(obj)) {
 			decls = append(decls, d)
 		}
 	}
 	require.Len(t, decls, 3, "Immutable, Get and NewImmutable")
 	file["decls"] = decls
 	file["imports"] = []any{}
-	want, err := json.Marshal(dropPositions(doc))
+	walk(doc, func(n obj) { delete(n, "pos"); delete(n, "namePos") })
+	want, err := json.Marshal(doc)
 	require.NoError(t, err)
 
 	leanPath, err := runfiles.Rlocation(os.Getenv("STD_EXCERPT_CHECK_LEAN"))

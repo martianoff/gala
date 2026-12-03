@@ -676,7 +676,7 @@ column lists what each milestone's claim rests on beyond them.
   `S{X: std.NewImmutable(a), N: b}` (a `val` field wrapped in `std.Immutable`), and a
   field read of a local, a call or a constructor to `x.F` for a `var` field and
   `x.F.Get()` for a `val` one. Values are related by `KV k`: step 3's `VRel` for a base
-  kind (`kv_vrel`), field by field for a struct. The step-3 statements keep their text and
+  kind (`kv_vrel`), field by field for a struct. The step-3 statements keep their shape and
   cover these, with signatures read through the program's struct table (`sigOf sg.st`; with
   no struct it is step 3's signature, `sigOf_noSt`), and they are strengthened: an
   expression that ends with a value spends at least one GoCore step fewer than galaspec

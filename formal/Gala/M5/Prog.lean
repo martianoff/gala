@@ -28,7 +28,11 @@
   (`typeDecl`), and when there is one the file imports `martianoff/gala/std` and the
   program holds the standard library's excerpt (`stdExcerpt`). The checks widen to them:
   struct and function names all distinct, no struct reserved or named like a local type,
-  each struct's fields distinct. `lowerProg_funRel` proves `FunRel.structs` and
+  each struct's fields distinct, nothing named `std` beside the import. The transformer's
+  file always uses `std` (every struct's generated `String` calls `std.FormatStruct`); the
+  lowering leaves the generated methods no lowered code calls out (M6's normalization), so
+  with only `var` fields its import is unused, which Go rejects and GoCore does not check.
+  `lowerProg_funRel` proves `FunRel.structs` and
   `FunRel.std` for the table, and `lowerProg_gc` covers the excerpt's bodies and the type
   declarations.
 -/
@@ -310,12 +314,14 @@ def kindNames (ds : Spec.Decls) : List String :=
 
 /-- The checks on the names (see the module docstring): the functions' and the declared
     structs' names all distinct; the declared ones neither reserved nor (a function's)
-    temporaries'; no struct named like a local type, and each one's fields distinct. -/
+    temporaries'; no struct named like a local type, and each one's fields distinct; where
+    the file imports `std`, nothing declared named `std`. -/
 def namesOK (ds : Spec.Decls) : Bool :=
   decide (ds.funcs.map (·.1) ++ (progStructs ds).map (·.1)).Nodup &&
     !(kindNames ds ++ (progStructs ds).map (·.1)).any reservedNames.contains &&
     !(kindNames ds).any isTmp &&
-    (progStructs ds).all fun x => !isLocalTypeName x.1 && decide (x.2.tys.map (·.1)).Nodup
+    (progStructs ds).all (fun x => !isLocalTypeName x.1 && decide (x.2.tys.map (·.1)).Nodup) &&
+    ((progStructs ds).isEmpty || !(kindNames ds ++ (progStructs ds).map (·.1)).contains "std")
 
 /-- The functions of the lowered kinds, each lowered. -/
 def lowerFuns (K : Nat) (ds : Spec.Decls) : Option (List (String × Sig × List Stmt)) :=
@@ -629,7 +635,7 @@ theorem lowerProg_funRel {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerPro
   obtain ⟨fs, hok, hfs, -, rfl⟩ := lowerProg_some h
   simp only [namesOK, Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq, List.any_eq_false,
     List.all_eq_true] at hok
-  obtain ⟨⟨⟨hnd, hres⟩, htmp⟩, hst⟩ := hok
+  obtain ⟨⟨⟨⟨hnd, hres⟩, htmp⟩, hst⟩, -⟩ := hok
   obtain ⟨hndF, hndS, hdis⟩ := List.nodup_append.mp hnd
   -- the lowered functions' names are the kinds-filtered functions' names
   have hkeys : fs.map (·.1) = kindNames ds :=
@@ -748,17 +754,6 @@ theorem lowerProg_funRel {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerPro
 
 /-! ## gc's order leaves a lowered program as written -/
 
-open Hoist in
-theorem mapM_run_id {σ α : Type} (f : α → StateM σ α) :
-    ∀ (xs : List α), (∀ x ∈ xs, ∀ h, ((f x).run h).1 = x) → ∀ h, ((xs.mapM f).run h).1 = xs
-  | [], _, _ => rfl
-  | a :: as, hf, h => by
-    simp only [List.mapM_cons, StateT.run_bind, StateT.run_pure]
-    have h1 := hf a (List.mem_cons_self ..) h
-    have h2 := mapM_run_id f as (fun x hx => hf x (List.mem_cons_of_mem _ hx)) ((f a).run h).2
-    show (_ :: _) = _
-    rw [h1, h2]
-
 theorem mapM_run_map {σ α β : Type} (g : α → StateM σ β) (k : α → β) :
     ∀ (xs : List α), (∀ x ∈ xs, ∀ h, ((g x).run h).1 = k x) → ∀ h, ((xs.mapM g).run h).1 = xs.map k
   | [], _, _ => rfl
@@ -768,6 +763,10 @@ theorem mapM_run_map {σ α β : Type} (g : α → StateM σ β) (k : α → β)
     have h2 := mapM_run_map g k as (fun x hx => hg x (List.mem_cons_of_mem _ hx)) ((g a).run h).2
     show (_ :: _) = _
     rw [h1, h2]; rfl
+
+theorem mapM_run_id {σ α : Type} (f : α → StateM σ α) (xs : List α)
+    (hf : ∀ x ∈ xs, ∀ h, ((f x).run h).1 = x) (h : σ) : ((xs.mapM f).run h).1 = xs :=
+  (mapM_run_map f id xs hf h).trans (List.map_id xs)
 
 /-- **gc's model leaves a program as written** when it leaves each file's declarations so. -/
 theorem gcOrder_id (prog : Program)

@@ -1,19 +1,21 @@
 /-
-  # M5 step 4a: a program with a struct, through `lowerProg`
+  # M5 step 4a: structs, through the lowering
 
   ```
   struct Point(X int, Y int)
+  struct Tally(var N int)
   func mk(a int, b int) Point = Point(a, b)
   func px(p Point) int = p.X
+  func tn(t Tally) int = t.N
   ```
 
-  `lowerProg` lowers it (`pt_lowerProg`) to the Go the gala CLI writes for it: package
-  `main` importing `martianoff/gala/std`, declaring `type Point struct { X std.Immutable[int];
-  Y std.Immutable[int] }`, `func mk(a int, b int) Point { return Point{X: std.NewImmutable(a),
-  Y: std.NewImmutable(b)} }` and `func px(p Point) int { return p.X.Get() }`, beside the
-  standard library's excerpt. The context GoCore builds from it meets `FunRel` with the
-  program's struct table (`pt_funRel`: `FunRel.structs` and `FunRel.std` of a table that is
-  not empty), and gc's model leaves it as written (`pt_gc`).
+  `mk` and `px` lower to the Go the gala CLI writes for them (`mk_lowerFun`, `px_lowerFun`):
+  `return Point{X: std.NewImmutable(a), Y: std.NewImmutable(b)}` and `return p.X.Get()`, both
+  `Body3` (`pt_lowerFuns`). `mk` and `tn` lower as a whole program (`tw_lowerProg`): package
+  `main` importing `martianoff/gala/std` and declaring `type Point struct { X
+  std.Immutable[int]; Y std.Immutable[int] }` and `type Tally struct { N int }`, beside the
+  standard library's excerpt. The context GoCore builds from it meets `FunRel` with a struct
+  table that is not empty (`tw_funRel`), and gc's model leaves it as written (`tw_gc`).
 -/
 import Gala.M5.ProgInst
 
@@ -38,8 +40,6 @@ def ptDs : Spec.Decls :=
 
 def ptFields : Fields := .cons "X" false .int (.cons "Y" false .int .nil)
 
-def ptSts : List (String × Fields) := [("Point", ptFields)]
-
 /-- `return Point{X: std.NewImmutable(a), Y: std.NewImmutable(b)}` -/
 def mkBody : List Stmt :=
   [.ret [.composite (some (.ident "Point"))
@@ -53,26 +53,24 @@ def ptFs : List (String × Sig × List Stmt) :=
   [("mk", lowerSigOf [("a", .int), ("b", .int)] (.struct_ "Point" ptFields), mkBody),
    ("px", lowerSigOf [("p", .struct_ "Point" ptFields)] .int, pxBody)]
 
-theorem pt_structTable : structTable ptDs "Point" = some ptFields := rfl
-
-theorem pt_progStructs : progStructs ptDs = ptSts := rfl
-
 theorem mk_lowerFun : lowerFun 11 (progSigs ptDs) "mk" mkF = some mkBody := rfl
 
 theorem px_lowerFun : lowerFun 11 (progSigs ptDs) "px" pxF = some pxBody := rfl
 
 open Hoist in
+theorem mk_body3 : body3Ss mkBody = true := by
+  simp [body3Ss, body3S, ccB, ccBs, canon, canonArgs, triggers, mkNode, innerEffect, innerPanics, mkBody, newImmSel]
+
+open Hoist in
 theorem pt_lowerFuns : lowerFuns 11 ptDs = some ptFs := by
   have h1 : sigOf (structTable ptDs) mkF = some ([("a", .int), ("b", .int)], .struct_ "Point" ptFields) := rfl
   have h2 : sigOf (structTable ptDs) pxF = some ([("p", .struct_ "Point" ptFields)], .int) := rfl
-  have hb1 : body3Ss mkBody = true := by
-    simp [body3Ss, body3S, ccB, ccBs, canon, canonArgs, triggers, mkNode, innerEffect, innerPanics, mkBody, newImmSel]
   have hb2 : body3Ss pxBody = true := by
     simp [body3Ss, body3S, ccB, ccBs, canon, canonArgs, triggers, selT, pxBody]
   have hf : ptDs.funcs = [("mk", mkF), ("px", pxF)] := rfl
   unfold lowerFuns
   rw [hf]
-  simp [h1, h2, show (progSigs ptDs).st = structTable ptDs from rfl, lowerOne, mk_lowerFun, px_lowerFun, hb1, hb2,
+  simp [h1, h2, show (progSigs ptDs).st = structTable ptDs from rfl, lowerOne, mk_lowerFun, px_lowerFun, mk_body3, hb2,
     ptFs]
 
 /-! ## The whole program: `mk` and a `var` field's read
@@ -119,14 +117,12 @@ theorem tw_lowerFuns : lowerFuns 11 twDs = some twFs := by
   have h2 : sigOf (structTable twDs) tnF = some ([("t", .struct_ "Tally" tallyFields)], .int) := rfl
   have hl1 : lowerFun 11 (progSigs twDs) "mk" mkF = some mkBody := rfl
   have hl2 : lowerFun 11 (progSigs twDs) "tn" tnF = some tnBody := rfl
-  have hb1 : body3Ss mkBody = true := by
-    simp [body3Ss, body3S, ccB, ccBs, canon, canonArgs, triggers, mkNode, innerEffect, innerPanics, mkBody, newImmSel]
   have hb2 : body3Ss tnBody = true := by
     simp [body3Ss, body3S, ccB, canon, triggers, selT, tnBody]
   have hf : twDs.funcs = [("mk", mkF), ("tn", tnF)] := rfl
   unfold lowerFuns
   rw [hf]
-  simp [h1, h2, show (progSigs twDs).st = structTable twDs from rfl, lowerOne, hl1, hl2, hb1, hb2, twFs]
+  simp [h1, h2, show (progSigs twDs).st = structTable twDs from rfl, lowerOne, hl1, hl2, mk_body3, hb2, twFs]
 
 open Hoist in
 /-- **`lowerProg` lowers the program**: both structs declared as the transformer writes
@@ -167,10 +163,6 @@ theorem tw_lowerProg : lowerProg 11 twDs = some (progOf twSts twFs) := by
     file imports it). -/
 theorem tw_funRel : FunRel 11 (progSigs twDs) twDs (buildCtx (progOf twSts twFs)) "main" :=
   lowerProg_funRel tw_lowerProg
-
-/-- The table `tw_funRel` speaks of is not empty. -/
-theorem tw_table : (progSigs twDs).st "Point" = some ptFields ∧ (progSigs twDs).st "Tally" = some tallyFields :=
-  ⟨rfl, rfl⟩
 
 /-- **gc's model leaves the program as written**, the standard library's excerpt included. -/
 theorem tw_gc : Order.gc (progOf twSts twFs) = progOf twSts twFs := lowerProg_gc tw_lowerProg

@@ -97,13 +97,13 @@ where hasStructS : GoCore.Full.Stmt → Bool
 
 def hasStructS := hasStructE.hasStructS
 
-def baseName (n : String) : Bool := n == "int" || n == "bool" || n == "string"
+def baseName (n : String) : Bool := (tyKindS (.name n)).isSome
 
 /-- A struct the table leaves out only because a field is of a struct type (step 4b). -/
 def nestedStruct (ds : Decls) (n : String) : Bool :=
   match ds.structs.lookup n with
   | some fs => (structTable ds n).isNone && fs.all fun f => match f.type with
-    | some (.name m) => baseName m || (ds.structs.lookup m).isSome
+    | some (.name m) => baseName m || (structTable ds m).isSome
     | _ => false
   | none => false
 
