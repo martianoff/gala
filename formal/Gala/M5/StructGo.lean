@@ -376,4 +376,46 @@ theorem evalExpr_imm_value {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (e
   simp only [hl, grun_bind, loadCell, gget_run, hc]
   unfold selectOn
   simp [grun_bind, id_pure, field_imm_value h n t w]
+
+/-- **`Get`'s body**, `i` holding `Immutable[t]{value: w}`: it returns `w`. -/
+theorem get_body {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (env : Env) (t : Ty) (w : Val)
+    (g : St) (cell : Nat) (hl : env.lookup "i" = some cell) (hc : g.cells[cell]? = some (.struct_ (immTy t) [w]))
+    (hres : w.results = [w]) :
+    (execStmts cx (n + 11) env getBody).run.run g = (.error (.ret [w]), g) := by
+  rw [getBody, show n + 11 = (n + 10) + 1 from rfl, execStmts_cons, show n + 10 = (n + 7) + 3 from rfl,
+    execStmt_ret, show n + 7 + 1 = n + 8 from rfl, evalExpr_imm_value h n env t w g cell hl hc]
+  simp only [hres]
+
+/-- **`Get` called on `Immutable[t]{value: w}`**, `w` a typed value of type `t`: one step,
+    a new cell for the receiver, and the result `w`. -/
+theorem callMethod_get {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (t : Ty) (w : Val) (g : St)
+    (k : Nat) (hk : g.steps = k + 1) (hwt : w.ty = t) (hw : w.materializeTyped = w) (hres : w.results = [w]) :
+    (callMethod cx (n + 13) stdPath [t] getMethod (.struct_ (immTy t) [w]) [] false).run.run g =
+      (.ok [w],
+        { g with steps := k, cells := g.cells.push (.struct_ (immTy t) [w]), types := g.types.push (immTy t) }) := by
+  have hT : ∀ g', (evalType cx (n + 11) (newImmEnv t) (.ident "T")).run.run g' = (.ok t, g') :=
+    fun g' => evalType_T' cx (n + 9) (newImmEnv t) t g' (by simp [newImmEnv, Env.lookup]) rfl
+  have hcv : ∀ g', (convert cx (n + 11) t w).run.run g' = (.ok w, g') := fun g' => by
+    have := convert_same cx (n + 10) w g' hw
+    rwa [hwt] at this
+  unfold callMethod
+  simp only [getMethod, Bool.false_eq_true, ite_false, grun_bind, run_pureM]
+  rw [show n + 12 = (n + 11).succ from rfl, getSig, callBody.eq_2]
+  simp only [grun_bind, gtick_succ g k hk, Bool.not_false, ite_true, Bool.false_and,
+    Bool.false_eq_true, ite_false, run_pureM]
+  simp only [alloc, allocAs_run, Val.ty]
+  simp only [List.flatMap_cons, List.flatMap_nil, List.isEmpty_cons, List.isEmpty_nil, Bool.false_eq_true,
+    ite_false, ite_true, List.map_nil, List.append_nil, List.length_nil, bne_self_eq_false,
+    List.zip_cons_cons, List.zip_nil_right, List.forIn_nil, grun_bind,
+    List.mapM_cons, List.mapM_nil, run_pureM, gtryCatch, gget_run, gmodify_run]
+  simp only [newImmEnv] at hT
+  simp only [hT, grun_bind, List.zip_cons_cons, List.zip_nil_right, List.forIn_cons, List.forIn_nil,
+    emptyStr_isEmpty, Bool.not_true, Bool.false_eq_true, ite_false, run_pureM]
+  let env1 : Env := ({ pkg := stdPath, file := 0, tenv := [("T", t)], targs := [t] } : Env).push.bind "i" g.cells.size
+  let g1 : St := { g with cells := g.cells.push (Val.struct_ (immTy t) [w]), types := g.types.push (immTy t), steps := k, defers := [] :: g.defers }
+  have hb := get_body h n env1 t w g1 g.cells.size (by rw [Env.lookup_bind _ _ _ _ (by decide)]; simp) (by simp [g1]) hres
+  simp only [env1, g1] at hb
+  rw [hb]
+  simp [hcv, gget_run, gmodify_run, grun_bind, id_pure]
+  rfl
 end Gala.M5
