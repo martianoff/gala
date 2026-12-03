@@ -11,6 +11,8 @@ import (
 	"martianoff/gala/galaerr"
 	"martianoff/gala/internal/depman/fetch"
 	"martianoff/gala/internal/depman/mod"
+
+	"golang.org/x/mod/modfile"
 )
 
 // Resolver handles module root discovery and package path resolution.
@@ -1255,6 +1257,29 @@ func DeclaredModulePath(dir string) string {
 		}
 	}
 	return ""
+}
+
+// GoModImportPathForDir is PackageImportPathForDir by go.mod alone: the import
+// path Go tooling gives the package in dir, which differs from the gala.mod
+// one when the two module files declare different module paths.
+func GoModImportPathForDir(dir string) string {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return ""
+	}
+	for root := abs; ; {
+		if content, err := os.ReadFile(filepath.Join(root, "go.mod")); err == nil {
+			if modPath := modfile.ModulePath([]byte(galaerr.StripBOM(string(content)))); modPath != "" {
+				return moduleImportPath(modPath, root, abs)
+			}
+			return ""
+		}
+		parent := filepath.Dir(root)
+		if parent == root {
+			return ""
+		}
+		root = parent
+	}
 }
 
 // PackageImportPathForDir returns the import path of the package in directory

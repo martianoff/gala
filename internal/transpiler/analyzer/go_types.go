@@ -1246,6 +1246,19 @@ func goFilesImportPath(dirPath, importPath string) string {
 // process, over which module files do not move.
 var derivedImportPaths sync.Map // dirPath -> string
 
+// goModImportPath is module.GoModImportPathForDir memoized per directory, as
+// goFilesImportPath memoizes its own derivation.
+func goModImportPath(dirPath string) string {
+	if cached, ok := goModImportPaths.Load(dirPath); ok {
+		return cached.(string)
+	}
+	derived := module.GoModImportPathForDir(dirPath)
+	goModImportPaths.Store(dirPath, derived)
+	return derived
+}
+
+var goModImportPaths sync.Map // dirPath -> string
+
 // repairUnresolvedSignatures recovers the types go/types could not resolve —
 // in function and method signatures, struct fields and package variables —
 // from the type as it is WRITTEN in the source (a variable without one, from
@@ -2832,21 +2845,11 @@ func importableFrom(t types.Type, home *types.Package) bool {
 // packages (`vendor/...`) never are, their paths not being ones an import
 // names.
 func internalVisible(path string, home *types.Package) bool {
-	if strings.HasPrefix(path, "vendor/") {
-		return false
+	from := ""
+	if home != nil {
+		from = home.Path()
 	}
-	idx := strings.LastIndex("/"+path+"/", "/internal/")
-	if idx < 0 {
-		return true
-	}
-	if home == nil {
-		return false
-	}
-	if idx == 0 {
-		return false // the standard library's own internal packages
-	}
-	parent := path[:idx-1]
-	return home.Path() == parent || strings.HasPrefix(home.Path(), parent+"/")
+	return transpiler.ImportVisible(path, from)
 }
 
 // spellsExactly reports whether convertGoType, exact, types t as Go has it,

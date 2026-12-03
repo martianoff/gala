@@ -83,6 +83,39 @@ func containsType(t Type, match func(Type) bool) bool {
 	return false
 }
 
+// FirstType returns the first type inside t, t itself included, for which
+// match holds, or nil when there is none.
+func FirstType(t Type, match func(Type) bool) Type {
+	var found Type
+	containsType(t, func(x Type) bool {
+		if match(x) {
+			found = x
+			return true
+		}
+		return false
+	})
+	return found
+}
+
+// ImportVisible reports whether Go code in the package at import path from
+// may import the package at path, by Go's internal-package rule: a package
+// under `a/internal/` only from inside `a/...`, the standard library's own
+// `internal/...` and vendored `vendor/...` packages from no user package.
+func ImportVisible(path, from string) bool {
+	if strings.HasPrefix(path, "vendor/") {
+		return false
+	}
+	idx := strings.LastIndex("/"+path+"/", "/internal/")
+	if idx < 0 {
+		return true
+	}
+	if idx == 0 || from == "" {
+		return false
+	}
+	parent := path[:idx-1]
+	return from == parent || strings.HasPrefix(from, parent+"/")
+}
+
 // anyContainsType reports whether containsType(t, match) holds for any t in ts.
 func anyContainsType(ts []Type, match func(Type) bool) bool {
 	for _, t := range ts {

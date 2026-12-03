@@ -1,11 +1,13 @@
 package transformer
 
 import (
+	"fmt"
 	"go/ast"
 	"go/token"
 	"martianoff/gala/galaerr"
 	"martianoff/gala/internal/transpiler"
 	"martianoff/gala/internal/transpiler/registry"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -279,7 +281,48 @@ func (t *galaASTTransformer) typeToExpr(typ transpiler.Type) ast.Expr {
 		panic(galaerr.NewCodedSemanticError(galaerr.CodeAnonymousStructType, t.lastLine, t.lastCol,
 			t.anonymousStructTypeMessage(typ), anonymousStructTypeHint))
 	}
+	if named, ok := t.unimportableType(typ); ok {
+		kind := "internal"
+		if strings.HasPrefix(named.ImportPath, "vendor/") {
+			kind = "vendored"
+		}
+		panic(galaerr.NewCodedSemanticError(galaerr.CodeInternalPackageType, t.lastLine, t.lastCol,
+			fmt.Sprintf("type `%s` is in %s package %q, which this package cannot import, and the generated Go would have to write it here", t.diagTypeName(named), kind, named.ImportPath),
+			internalPackageTypeHint))
+	}
 	return t.spellType(typ)
+}
+
+// internalPackageTypeHint is the GALA-E0143 hint: the ways to use the value
+// without writing its type.
+const internalPackageTypeHint = "pass the value only between Go calls (`val o = lib.New()`, `lib.Use(o)`), where Go infers its type; " +
+	"or ask the library to declare the type in a package outside its internal tree"
+
+// unimportableType returns the Go type inside typ, typ itself included, of a
+// package this package cannot import by Go's internal-package rule (GALA-E0143).
+// It reports none when neither of this package's import paths, by gala.mod
+// or by go.mod, is known; a package visible from either counts as importable.
+func (t *galaASTTransformer) unimportableType(typ transpiler.Type) (transpiler.NamedType, bool) {
+	if typ.IsNil() || t.richAST == nil {
+		return transpiler.NamedType{}, false
+	}
+	var owns []string
+	for _, own := range []string{t.richAST.OwnImportPath, t.richAST.OwnGoModImportPath} {
+		if own != "" {
+			owns = append(owns, own)
+		}
+	}
+	if len(owns) == 0 {
+		return transpiler.NamedType{}, false
+	}
+	found := transpiler.FirstType(typ, func(x transpiler.Type) bool {
+		nt, isNamed := x.(transpiler.NamedType)
+		return isNamed && nt.ImportPath != "" && !slices.ContainsFunc(owns, func(own string) bool {
+			return transpiler.ImportVisible(nt.ImportPath, own)
+		})
+	})
+	named, ok := found.(transpiler.NamedType)
+	return named, ok
 }
 
 // spellType is typeToExpr without the anonymous-struct check, which

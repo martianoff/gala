@@ -2498,6 +2498,13 @@ func main() {
 				return renderReproWithGo(t, rangeNoCoreMain, rangeNoCoreBridge)
 			},
 		},
+		{
+			// The internal package is Go, in a module, so the repro needs
+			// the module on disk.
+			name: "a Go type of an internal package as a type argument",
+			code: galaerr.CodeInternalPackageType, // GALA-E0143
+			render: renderInternalPackageTypeRepro,
+		},
 		// The GALA-E0038 page also documents the rune-literal shape in prose
 		// (`'\d'`), but quotes no output for it, so there is nothing to pin.
 		// Its numeric forms (`'\x41'`) are not guardable here at all: GALA's
@@ -2680,6 +2687,56 @@ func main() {
 	rangeNoCoreBridge = `package main
 
 type Number interface{ ~int | ~int64 }
+`
+)
+
+// renderInternalPackageTypeRepro drives GALA-E0143: main.gala, at the root of
+// module example.com/app, wraps a value of a type of
+// example.com/app/lib/internal/opts in Some.
+func renderInternalPackageTypeRepro(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	write := func(rel, content string) {
+		path := filepath.Join(dir, filepath.FromSlash(rel))
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+	}
+	write("go.mod", "module example.com/app\n\ngo 1.23\n")
+	write("lib/internal/opts/opts.go", internalTypeOpts)
+	write("lib/lib.go", internalTypeLib)
+	originalWd, err := os.Getwd()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.Chdir(originalWd) })
+	require.NoError(t, os.Chdir(dir))
+	mainPath := filepath.Join(dir, "main.gala")
+	write("main.gala", internalTypeMain)
+
+	rendered := renderRepro(t, mainPath, internalTypeMain)
+	rendered = strings.ReplaceAll(rendered, mainPath, "main.gala")
+	return strings.ReplaceAll(rendered, filepath.ToSlash(mainPath), "main.gala")
+}
+
+// internalTypeOpts, internalTypeLib and internalTypeMain are GALA-E0143's
+// repro, as its page quotes them.
+const (
+	internalTypeOpts = `package opts
+
+type Options struct{ N int }
+`
+	internalTypeLib = `package lib
+
+import "example.com/app/lib/internal/opts"
+
+func New(n int) *opts.Options { return &opts.Options{N: n} }
+`
+	internalTypeMain = `package main
+
+import "example.com/app/lib"
+
+func main() {
+    val o = Some(lib.New(5))
+    Println(o.IsDefined())
+}
 `
 )
 
