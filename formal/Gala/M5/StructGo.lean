@@ -815,4 +815,33 @@ theorem composite_main {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat} {
     simp only [hk]
     have ht : fs.tys[j]!.2 = t := by simp [getElem!_def, hj]
     rw [ht]
+
+/-- **`S` names `main`'s struct type** in an environment of `main` where no local is
+    named `S`. -/
+theorem evalType_main {cx : Ctx} {pm : PkgCtx} {fi : Nat} {S : String} {fs : Fields}
+    (h : StructOK cx pm fi S fs) (n : Nat) (env : Env) (hp : env.pkg = "main")
+    (hl : env.lookup S = none) (ht : env.tenv = []) (g : St) :
+    (evalType cx (n + 2) env (.ident S)).run.run g = (.ok (.named "main" S []), g) := by
+  have h1 := h.pkg; have h2 := h.decl
+  simp only [Std.HashMap.get?_eq_getElem?] at h1 h2
+  have ho : nameOwner cx env S = some "main" := by
+    unfold nameOwner; rw [hp]
+    simp [h1, Std.HashMap.contains_eq_isSome_getElem?, h2]
+  unfold evalType
+  simp only [grun_bind]
+  rw [typeOf?.eq_2]
+  simp [hl, ht, ho, h1, h2]
+  rfl
+
+/-- **The constructor's literal `S{F1: e1, ..}`** in a function of `main`. -/
+theorem evalExpr_ctor {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat} {S : String}
+    {fs : Fields} (h : StructOK cx pm fi S fs) (hn : (fs.tys.map (·.1)).Nodup) (n : Nat) (env : Env)
+    (hp : env.pkg = "main") (hl : env.lookup S = none) (ht : env.tenv = [])
+    (es : List Expr) (he : es.length = fs.tys.length) (g : St) :
+    (evalExpr cx (n + 9) env (.composite (some (.ident S)) (ctorElts fs es))).run.run g =
+      (do let us ← evalConv cx (n + 7) env (fs.tys.zip es); pure (Val.struct_ (.named "main" S []) us)).run.run g := by
+  rw [evalExpr.eq_def]
+  simp only
+  rw [grun_bind, evalType_main h (n + 6) env hp hl ht g]
+  exact composite_main hs h hn n env es he g
 end Gala.M5
