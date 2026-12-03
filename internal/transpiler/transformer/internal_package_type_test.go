@@ -36,6 +36,10 @@ func New(n int) *opts.Options { return &opts.Options{N: n} }
 func Each(f func(*opts.Options) int) int { return f(&opts.Options{N: 3}) }
 
 func Size(o *opts.Options) int { return o.N }
+
+type Options = opts.Options
+
+func NewAliased(n int) *Options { return &opts.Options{N: n} }
 `)
 	originalWd, err := os.Getwd()
 	require.NoError(t, err)
@@ -49,7 +53,26 @@ func Size(o *opts.Options) int { return o.N }
 		{"a value passed between Go calls", "val o = lib.New(2)\n    Println(lib.Size(o))", false},
 		{"a type argument", "Println(Some(lib.New(5)).IsDefined())", true},
 		{"a lambda's parameter", "Println(lib.Each((x) => lib.Size(x)))", true},
+		// An alias is the same type, written with its target's package.
+		{"a type argument through an exported alias", "Println(Some(lib.NewAliased(5)).IsDefined())", true},
 	}
+	// GALA code inside lib's tree (example.com/internaltype/lib/cmd) may
+	// import the internal package, so it may write the type.
+	t.Run("a type argument inside the internal package's tree", func(t *testing.T) {
+		src := "package main\n\nimport \"example.com/internaltype/lib\"\n\nfunc main() {\n    Println(Some(lib.New(5)).IsDefined())\n}\n"
+		mainPath := filepath.Join(dir, "lib", "cmd", "main.gala")
+		require.NoError(t, os.MkdirAll(filepath.Dir(mainPath), 0o755))
+		require.NoError(t, os.WriteFile(mainPath, []byte(src), 0o600))
+		p := transpiler.NewAntlrGalaParser()
+		parsed := p.ParseFile(src)
+		require.NoError(t, parsed.Err())
+		a := analyzer.NewGalaAnalyzer(p, getStdSearchPath())
+		richAST, err := a.AnalyzeParsed(parsed, mainPath)
+		require.NoError(t, err)
+		withNative(richAST, parsed)
+		_, _, err = transformer.NewGalaASTTransformer().Transform(richAST)
+		require.NoError(t, err)
+	})
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			src := "package main\n\nimport \"example.com/internaltype/lib\"\n\nfunc main() {\n    " + tt.body + "\n}\n"

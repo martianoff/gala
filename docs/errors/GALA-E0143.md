@@ -61,15 +61,16 @@ error[GALA-E0143]: type `opts.Options` is in internal package "example.com/app/l
 6 |     val o = Some(lib.New(5))
   |                          ^ pass the value only between Go calls
   |
-  = hint: pass the value only between Go calls (`val o = lib.New()`, `lib.Use(o)`), where Go infers its type; or ask the library to export the type, or an alias of it
+  = hint: pass the value only between Go calls (`val o = lib.New()`, `lib.Use(o)`), where Go infers its type; or ask the library to declare the type in a package outside its internal tree
 ```
 
 **Fix.** Keep the value where Go infers its type: bind it with `val`, pass it
 to the library's other functions, and read its fields. Do not put it in a
 GALA container or a lambda's parameter. If the program needs those, the
-library has to export the type, or an alias of it (`type Options =
-opts.Options`). A Go caller outside the library has the same limit: it cannot
-write the type either.
+library has to declare the type in a package outside its internal tree. An
+exported alias (`type Options = opts.Options`) does not help: an alias is the
+same type, and it is written with its target's package. A Go caller outside
+the library has the same limit: it cannot write the type either.
 
 **Rationale.** Go rejects the import with "use of internal package
 example.com/app/lib/internal/opts not allowed". Such code used to pass every

@@ -291,7 +291,7 @@ func (t *galaASTTransformer) typeToExpr(typ transpiler.Type) ast.Expr {
 // internalPackageTypeHint is the GALA-E0143 hint: the ways to use the value
 // without writing its type.
 const internalPackageTypeHint = "pass the value only between Go calls (`val o = lib.New()`, `lib.Use(o)`), where Go infers its type; " +
-	"or ask the library to export the type, or an alias of it"
+	"or ask the library to declare the type in a package outside its internal tree"
 
 // unimportableType returns the Go type inside typ, typ itself included, of a
 // package this package cannot import by Go's internal-package rule (GALA-E0143).
