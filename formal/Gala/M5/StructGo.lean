@@ -956,4 +956,66 @@ theorem evalCall_getField {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat
           types := (g.types.push (immTy t)).push (immTy t) }) :=
   evalCall_get hs n env (.selector (.ident x) F) (fun _ h => by cases h) t w _ g g k hk
     (operand_selMain hs h (n + 3) env x F cell i ws _ g hl hc hi hw) hwt hmt hres
+
+/-- **`e.F` as an operand, `e` any operand of `main.S`** (no package name): field `F` of
+    its value, addressable where `e` is. -/
+theorem operand_sel {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat} {S : String}
+    {fs : Fields} (h : StructOK cx pm fi S fs) (n : Nat) (env : Env) (e : Expr) (F : String) (i : Nat)
+    (ws : List Val) (w : Val) (l : Option Loc) (g g' : St)
+    (he : ∀ q, e = .ident q → (env.lookup q).isSome = true)
+    (hop : (operand cx (n + 9) env e).run.run g = (.ok (.struct_ (.named "main" S []) ws, l), g'))
+    (hi : fs.tys.findIdx? (·.1 == F) = some i) (hw : ws[i]? = some w) :
+    (operand cx (n + 10) env (.selector e F)).run.run g =
+      (.ok (w, l.map fun l => ⟨l.cell, l.path ++ [i]⟩), g') := by
+  have hf := field_main hs h (n + 1) ws F i hi g'
+  simp only [show n + 1 + 8 = n + 9 from rfl, hw, Option.map_some] at hf
+  rw [show n + 10 = (n + 9) + 1 from rfl, operand.eq_def]
+  simp only
+  cases e
+  case ident q =>
+    have hq : (env.lookup q).isNone = false := by
+      have := he q rfl; cases hh : env.lookup q <;> simp_all
+    simp only [hq, Bool.false_eq_true, ite_false]
+    rw [grun_bind, hop]; simp only; rw [grun_bind, hf]; rfl
+  all_goals (rw [grun_bind, hop]; simp only; rw [grun_bind, hf]; rfl)
+
+/-- **`e.F` as an expression, `e` any operand of `main.S`** (no package name): field `F`
+    of its value. -/
+theorem evalExpr_sel {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat} {S : String}
+    {fs : Fields} (h : StructOK cx pm fi S fs) (n : Nat) (env : Env) (e : Expr) (F : String) (i : Nat)
+    (ws : List Val) (w : Val) (l : Option Loc) (g g' : St)
+    (he : ∀ q, e = .ident q → (env.lookup q).isSome = true)
+    (hop : (operand cx (n + 9) env e).run.run g = (.ok (.struct_ (.named "main" S []) ws, l), g'))
+    (hi : fs.tys.findIdx? (·.1 == F) = some i) (hw : ws[i]? = some w) :
+    (evalExpr cx (n + 11) env (.selector e F)).run.run g = (.ok w, g') := by
+  have hf := field_main hs h n ws F i hi g'
+  simp only [hw, Option.map_some] at hf
+  have hsel : (selectOn cx (n + 9) (.struct_ (.named "main" S []) ws) l F).run.run g' = (.ok w, g') := by
+    rw [selectOn.eq_def]; simp only; rw [grun_bind, hf]; rfl
+  rw [evalExpr.eq_def]
+  simp only
+  unfold selector
+  cases e
+  case ident q =>
+    have hq : (env.lookup q).isNone = false := by
+      have := he q rfl; cases hh : env.lookup q <;> simp_all
+    simp only [hq, Bool.false_eq_true, ite_false]
+    rw [grun_bind, hop]; exact hsel
+  all_goals (rw [grun_bind, hop]; exact hsel)
+
+/-- An operand that is a call or a composite literal: its value, not addressable. -/
+theorem operand_value (c : Ctx) (n : Nat) (env : Env) (e : Expr)
+    (he : (∃ f as d, e = .call f as d) ∨ (∃ t es, e = .composite t es)) (g : St) :
+    (operand c (n + 1) env e).run.run g =
+      (do let v ← evalExpr c n env e; pure (v, (none : Option Loc))).run.run g := by
+  rw [operand.eq_def]
+  rcases he with ⟨f, as, d, rfl⟩ | ⟨t, es, rfl⟩ <;> rfl
+
+/-- A local as an operand: its cell's value, there. -/
+theorem operand_local (c : Ctx) (n : Nat) (env : Env) (x : String) (cell : Nat) (w : Val) (g : St)
+    (hl : env.lookup x = some cell) (hc : g.cells[cell]? = some w) (hp : ∀ what, w ≠ .poison what) :
+    (operand c (n + 1) env (.ident x)).run.run g = (.ok (w, some ⟨cell, []⟩), g) := by
+  rw [operand.eq_def]
+  simp only [hl, grun_bind, loadCell, gget_run, hc]
+  cases w <;> first | (exact absurd rfl (hp _)) | rfl
 end Gala.M5
