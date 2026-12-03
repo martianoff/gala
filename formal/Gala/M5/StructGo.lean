@@ -703,4 +703,116 @@ theorem operand_selMain {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat} 
   simp only [id_pure]
   rw [grun_bind, hf]
   rfl
+
+/-- `F: e` for each field `F` of `fs` and its element `e`, in field order. -/
+def ctorElts (fs : Fields) (es : List Expr) : List Expr :=
+  (fs.tys.zip es).map fun (xt, e) => .keyValue (.ident xt.1) e
+
+/-- Each element `e`, evaluated and converted to type `t`. -/
+def evalConv (cx : Ctx) (m : Nat) (env : Env) (xs : List ((String × Ty) × Expr)) : GM (List Val) :=
+  xs.mapM fun (xt, e) => do convert cx m xt.2 (← evalExpr cx m env e)
+
+/-- **A keyed struct literal's loop**, its keys the fields from `j` on in order: each
+    element evaluated and converted in turn, stored at its field's index. -/
+theorem forIn_ctor (cx : Ctx) (m : Nat) (env : Env) (L : List (String × Ty))
+    (body : Expr → List Val × Nat → GM (ForInStep (List Val × Nat)))
+    (hb : ∀ j x t e vals, L[j]? = some (x, t) → body (.keyValue (.ident x) e) (vals, j) =
+      (do let v ← evalExpr cx m env e; let u ← convert cx m t v; pure (.yield (vals.set j u, j + 1)))) :
+    ∀ (sfx : List (String × Ty)) (es : List Expr) (pre zs : List Val), L.drop pre.length = sfx →
+      zs.length = sfx.length → es.length = sfx.length →
+      forIn ((sfx.zip es).map fun (xt, e) => Expr.keyValue (.ident xt.1) e) (pre ++ zs, pre.length) body =
+        (do let us ← evalConv cx m env (sfx.zip es); pure (pre ++ us, pre.length + sfx.length))
+  | [], es, pre, zs, _, hz, _ => by
+    simp at hz; subst hz; simp [evalConv]
+  | (x, t) :: sfx, e :: es, pre, z :: zs, hd, hz, he => by
+    have hj : L[pre.length]? = some (x, t) := by
+      rw [← List.head?_drop, hd]; rfl
+    simp only [List.zip_cons_cons, List.map_cons, List.forIn_cons, hb _ x t e _ hj, evalConv,
+      List.mapM_cons, bind_assoc, pure_bind]
+    refine bind_congr fun v => bind_congr fun u => ?_
+    have hset : (pre ++ z :: zs).set pre.length u = (pre ++ [u]) ++ zs := by simp
+    have ih := forIn_ctor cx m env L body hb sfx es (pre ++ [u]) zs
+      (by rw [List.length_append, List.length_singleton, ← List.drop_drop, hd]; rfl)
+      (by simpa using hz) (by simpa using he)
+    simp only [List.length_append, List.length_singleton] at ih
+    simp only [hset, ih, evalConv, bind_assoc, pure_bind]
+    refine bind_congr fun us => ?_
+    simp [Nat.add_assoc, Nat.add_comm 1]
+  | (_, _) :: _, [], _, _, _, _, he => by simp at he
+  | (_, _) :: _, _ :: _, _, [], _, hz, _ => by simp at hz
+
+/-- `forIn_ctor` from the first field. -/
+theorem forIn_ctor0 (cx : Ctx) (m : Nat) (env : Env) (L : List (String × Ty))
+    (body : Expr → List Val × Nat → GM (ForInStep (List Val × Nat)))
+    (hb : ∀ j x t e vals, L[j]? = some (x, t) → body (.keyValue (.ident x) e) (vals, j) =
+      (do let v ← evalExpr cx m env e; let u ← convert cx m t v; pure (.yield (vals.set j u, j + 1))))
+    (es : List Expr) (zs : List Val) (hz : zs.length = L.length) (he : es.length = L.length) :
+    forIn ((L.zip es).map fun (xt, e) => Expr.keyValue (.ident xt.1) e) (zs, 0) body =
+      (do let us ← evalConv cx m env (L.zip es); pure (us, L.length)) := by
+  simpa using forIn_ctor cx m env L body hb L es [] zs rfl hz he
+
+/-- A field's zero value. -/
+def zeroF (m : Bool) (k : Kind) : Val := if m then zeroOf k else .struct_ (immTy (kindTy k)) [zeroOf k]
+
+theorem zero_fieldTy {cx : Ctx} {p : PkgCtx} (hs : StdOK cx p) (n : Nat) (m : Bool) (k : Kind)
+    (hb : k.base = true) (g : St) :
+    (zero cx (n + 6) (fieldTy m k)).run.run g = (.ok (zeroF m k), g) := by
+  cases m
+  · simp only [fieldTy, zeroF, Bool.false_eq_true, ite_false]
+    rw [zero.eq_2]
+    simp only [grun_bind, underlying_imm hs (n + 1) (kindTy k) g]
+    have hz := zero_base cx (n + 3) k hb g
+    simp only [show n + 3 + 2 = n + 5 from rfl] at hz
+    simp only [List.mapM_cons, List.mapM_nil, grun_bind, hz]
+    rfl
+  · simpa [fieldTy, zeroF] using zero_base cx (n + 4) k hb g
+
+/-- The zero values of a struct's fields, one each; no step. -/
+theorem zero_fields {cx : Ctx} {p : PkgCtx} (hs : StdOK cx p) (n : Nat) (g : St) :
+    ∀ fs : Fields, fs.base = true → ∃ zs : List Val, zs.length = fs.tys.length ∧
+      (fs.tys.mapM fun x => zero cx (n + 6) x.2).run.run g = (.ok zs, g)
+  | .nil, _ => ⟨[], rfl, rfl⟩
+  | .cons x m k r, hb => by
+    simp only [Fields.base, Bool.and_eq_true] at hb
+    obtain ⟨zs, hl, hz⟩ := zero_fields hs n g r hb.2
+    refine ⟨zeroF m k :: zs, by simp [Fields.tys, hl], ?_⟩
+    simp only [Fields.tys, List.mapM_cons, grun_bind, zero_fieldTy hs n m k hb.1 g, hz]
+    rfl
+
+/-- In a list of distinct names, the index of the `j`-th name is `j`. -/
+theorem findIdx_nodup : ∀ (L : List (String × Ty)), (L.map (·.1)).Nodup → ∀ j x t,
+    L[j]? = some (x, t) → L.findIdx? (·.1 == x) = some j
+  | [], _, _, _, _, hj => by simp at hj
+  | (y, u) :: L, hn, j, x, t, hj => by
+    simp only [List.map_cons, List.nodup_cons, List.mem_map] at hn
+    cases j with
+    | zero =>
+      simp at hj; obtain ⟨rfl, rfl⟩ := hj; simp [List.findIdx?_cons]
+    | succ j =>
+      simp only [List.getElem?_cons_succ] at hj
+      have hne : (y == x) = false := by
+        simp only [beq_eq_false_iff_ne]; rintro rfl
+        exact hn.1 ⟨(y, t), List.mem_of_getElem? hj, rfl⟩
+      rw [List.findIdx?_cons]
+      simp [hne, findIdx_nodup L hn.2 j x t hj]
+
+/-- **`S{F1: e1, ..}` of `main`'s struct `S`, keyed in field order** (distinct field
+    names): each element evaluated and converted to its field's type in turn. -/
+theorem composite_main {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat} {S : String}
+    {fs : Fields} (h : StructOK cx pm fi S fs) (hn : (fs.tys.map (·.1)).Nodup) (n : Nat) (env : Env)
+    (es : List Expr) (hl : es.length = fs.tys.length) (g : St) :
+    (composite cx (n + 8) env (.named "main" S []) (ctorElts fs es)).run.run g =
+      (do let us ← evalConv cx (n + 7) env (fs.tys.zip es); pure (Val.struct_ (.named "main" S []) us)).run.run g := by
+  obtain ⟨zs, hzl, hz⟩ := zero_fields hs (n + 1) g fs h.base
+  rw [composite.eq_def]
+  simp only [grun_bind, underlying_main hs h n g, hz]
+  simp only [ctorElts]
+  rw [forIn_ctor0 cx (n + 7) env fs.tys _ ?_ es zs hzl hl]
+  · simp only [grun_bind]
+    rcases (evalConv cx (n + 7) env (fs.tys.zip es)).run.run g with ⟨_ | us, g'⟩ <;> rfl
+  · intro j x t e vals hj
+    have hk := findIdx_nodup _ hn j x t hj
+    simp only [hk]
+    have ht : fs.tys[j]!.2 = t := by simp [getElem!_def, hj]
+    rw [ht]
 end Gala.M5
