@@ -128,7 +128,7 @@ func (t *galaASTTransformer) countOperandMismatch(e *ast.BinaryExpr) {
 }
 
 // lowerLambdaOverWeakConst lowers, with lower, a lambda argument filling a
-// parameter of type param, of a generic method call in which an untyped
+// parameter of type param, of a generic function or method call in which an untyped
 // constant argument alone binds a type parameter (weak, to its default type;
 // typeSubst holds the bindings lower sees). `FoldLeft(0, (acc, x) => acc + x)`
 // over an `Array[float64]` binds U to the `0`'s `int`, and the lambda then
@@ -142,8 +142,9 @@ func (t *galaASTTransformer) countOperandMismatch(e *ast.BinaryExpr) {
 // constant argument binds last, see constantsLast). With none, the lambda is
 // lowered with the default type, and GALA-E0091 or Go reports the operation.
 // A lambda that mixes none but whose body gives the type parameter another
-// type of its own (weakConstBodyBindings, `(n) => toFloat(n)` filling
-// `func(int) U`) takes that type, as Go infers it from the lambda.
+// type of its own (weakConstBodyBindings, `fold(0, (n) => toFloat(n))` for
+// `func fold[U any](zero U, f func(int) U) U`) takes that type, as Go infers
+// it from the lambda.
 func (t *galaASTTransformer) lowerLambdaOverWeakConst(param transpiler.Type, weak map[string]transpiler.Type, typeSubst typeSubstMap, lower func() (ast.Expr, error)) (ast.Expr, error) {
 	ft := t.resolveTranspilerTypeAsFuncType(param)
 	var tps []string
@@ -157,12 +158,21 @@ func (t *galaASTTransformer) lowerLambdaOverWeakConst(param transpiler.Type, wea
 	}
 	t.mismatchProbes++
 	defer func() { t.mismatchProbes-- }()
-	// Each lowering starts from the same state: the mismatches a discarded
-	// one counted, and the editor hints it recorded, are dropped.
-	start, hints := t.operandMismatches, len(t.lspLambdaParamHints)
+	// Each lowering starts from the same state: what a discarded one
+	// recorded (the mismatches it counted, its editor hints, the call
+	// arguments it recorded, see snapshotTrialLowering) is dropped.
+	start := t.operandMismatches
+	undo := t.snapshotTrialLowering()
+	frame := t.topCallFrame()
+	var recorded int
+	if frame != nil {
+		recorded = len(frame.args)
+	}
 	try := func() (ast.Expr, bool, error) {
-		t.operandMismatches = start
-		t.lspLambdaParamHints = t.lspLambdaParamHints[:hints]
+		undo()
+		if frame != nil {
+			frame.args = frame.args[:recorded]
+		}
 		expr, err := lower()
 		if isConstMisfit(err) {
 			return nil, false, err
@@ -207,55 +217,6 @@ func (t *galaASTTransformer) lowerLambdaOverWeakConst(param transpiler.Type, wea
 	}
 	expr, _, err = try()
 	return expr, err
-}
-
-// lowerLambdaOverWeakConstResult lowers, with lower, a lambda argument
-// filling a parameter of type param of a generic function call in which an
-// untyped constant argument alone binds a type parameter the parameter's
-// result names (weak; typeSubst holds the bindings lower reads, and is
-// changed in place). `fold(0, (n) => toFloat(n))` for `func fold[U any](zero
-// U, f func(int) U) U` binds U to the `0`'s int, and the lambda returning a
-// float64 as an int does not build. Go infers U from the lambda, whose type
-// is its own, and converts the constant (it binds last, see constantsLast):
-// when the lambda's body gives such a type parameter another type
-// (weakConstBodyBindings), the lambda is lowered again with that binding.
-func (t *galaASTTransformer) lowerLambdaOverWeakConstResult(param transpiler.Type, weak map[string]bool, typeSubst typeSubstMap, lower func() (ast.Expr, error)) (ast.Expr, error) {
-	ft := t.resolveTranspilerTypeAsFuncType(param)
-	if ft == nil {
-		return lower()
-	}
-	var tps []string
-	for _, tp := range slices.Sorted(maps.Keys(weak)) {
-		if slices.ContainsFunc(ft.Results, func(r transpiler.Type) bool { return typeMentionsTypeParam(r, []string{tp}) }) {
-			tps = append(tps, tp)
-		}
-	}
-	if len(tps) == 0 {
-		return lower()
-	}
-	undo := t.snapshotTrialLowering()
-	frame := t.topCallFrame()
-	var recorded int
-	if frame != nil {
-		recorded = len(frame.args)
-	}
-	expr, err := lower()
-	if err != nil {
-		return nil, err
-	}
-	rebind := t.weakConstBodyBindings(expr, *ft, tps, typeSubst)
-	if len(rebind) == 0 {
-		return expr, nil
-	}
-	undo()
-	if frame != nil {
-		frame.args = frame.args[:recorded]
-	}
-	maps.Copy(typeSubst, rebind)
-	for tp := range rebind {
-		delete(weak, tp)
-	}
-	return lower()
 }
 
 // weakConstBodyBindings is what lit, a lowered lambda filling a function of

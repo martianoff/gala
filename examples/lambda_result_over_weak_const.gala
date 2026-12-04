@@ -12,6 +12,8 @@ func fold[U any](zero U, f func(int) U) U = f(2)
 
 func both[U any](a U, b U, f func(int) U) U = f(4)
 
+func fold2[U any](zero U, f func(U, float64) U) U = f(zero, 2.5)
+
 struct Acc(N int)
 
 func (a Acc) Fold[U any](zero U, f func(int) U) U = f(a.N)
@@ -30,6 +32,8 @@ func main() {
     Println(both(1, 2, (n) => toFloat(n)))
     Println(Acc(6).Fold(0, (n) => toFloat(n)))
     Println(fold(zero = 0, f = (n) => toFloat(n)))
+    // The constant takes the type of the operand it meets, as for a method.
+    Println(fold2(0, (acc, x) => acc + x))
     // A body the constant types, or one of the constant's own type, keeps
     // the constant's binding.
     Println(fold(0.5, (n) => 1))
