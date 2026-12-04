@@ -255,6 +255,7 @@ GALA_SRCS = [
     "Gala/M5/StdExcerpt.lean",
     "Gala/M5/StdExcerptCheck.lean",
     "Gala/M5/StructGo.lean",
+    "Gala/M5/SealedGo.lean",
     "Gala/M5/Call.lean",
     "Gala/M5/Loop.lean",
     "Gala/M5/CallOrder.lean",

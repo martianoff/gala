@@ -768,10 +768,10 @@ theorem slotFields_decl (pm : PkgCtx) : ∀ l : List (String × BKind), (slotFie
 
 /-- `uint8` in `main`'s file, which declares no `uint8`: Go's `uint8`. -/
 theorem evalType_uint8 {cx : Ctx} {pm : PkgCtx} {fi : Nat} {T : String} {cs : Cases}
-    (h : SealedOK cx pm fi T cs) (n : Nat) (g : St) :
-    (evalType cx (n + 2) (mainEnv fi) (.ident "uint8")).run.run g = (.ok (.int .uint8), g) := by
-  have hl : (mainEnv fi).lookup "uint8" = none := by simp [mainEnv, Env.lookup]
-  have ho : nameOwner cx (mainEnv fi) "uint8" = none := by
+    (h : SealedOK cx pm fi T cs) (n fi' : Nat) (g : St) :
+    (evalType cx (n + 2) (mainEnv fi') (.ident "uint8")).run.run g = (.ok (.int .uint8), g) := by
+  have hl : (mainEnv fi').lookup "uint8" = none := by simp [mainEnv, Env.lookup]
+  have ho : nameOwner cx (mainEnv fi') "uint8" = none := by
     have he : exported "uint8" = false := rfl
     unfold nameOwner
     simp only [mainEnv, h.pkg, h.u8, he, Bool.false_eq_true, ite_false, Bool.not_false, ite_true]
@@ -793,7 +793,7 @@ theorem evalType_sealedSpecs {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : 
   rw [grun_bind, h1]
   simp only [List.flatMap_cons, List.flatMap_nil, List.isEmpty_cons, Bool.false_eq_true, ite_false,
     List.map_cons, List.map_nil, List.append_nil, List.mapM_cons, List.mapM_nil, grun_bind,
-    evalType_uint8 h (n + 2) g]
+    evalType_uint8 h (n + 2) fi g]
   rfl
 
 theorem sealedSpecs_names (cs : Cases) : fieldNames (sealedSpecs cs) = (sealedTys cs).map (·.1) := by

@@ -557,18 +557,6 @@ theorem lowerOne_some {K : Nat} {sg : Sigs} {f : String} {F : Spec.Func} {y : St
   · rename_i hb; cases h; exact ⟨xks, ρ, hs, rfl, hl, hb⟩
   · cases h
 
-theorem lookup_mem {l : List (String × β)} {a : String} {b : β} (h : l.lookup a = some b) :
-    (a, b) ∈ l := by
-  induction l with
-  | nil => cases h
-  | cons kv l ih =>
-    obtain ⟨k, v⟩ := kv
-    simp only [List.lookup] at h
-    by_cases hk : a = k
-    · subst hk; simp at h; subst h; exact List.mem_cons_self ..
-    · have : (a == k) = false := by simp [hk]
-      rw [this] at h
-      exact List.mem_cons_of_mem _ (ih h)
 
 theorem foldl_insert_val (g : α → Obj) (key : α → String) (ds : List α) (m : Std.HashMap String Obj)
     (x : String) (o : Obj) (h : (ds.foldl (fun m d => m.insert (key d) (g d)) m)[x]? = some o) :
