@@ -32,6 +32,6 @@ func main() {
     Println(applyPair(Rect(_, _)).Area())
     Println(applyTo(5, Square(_)).Area())
     Println(Factory(Square(_)).Make(6).Area())
-    Println(applyOpt(Some(Square(_))).Get().Area())
+    Println(applyOpt(Some(Square(_))).Map(_.Area()))
     Println(applyShape((n) => Square(n)).Area())
 }

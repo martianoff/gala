@@ -63,3 +63,33 @@ func main() {
 		})
 	}
 }
+
+// TestPlaceholderValuelessBodyForKnownResult pins that a placeholder whose
+// body gives no value, passed where a function with a known result is
+// expected, is a GALA error at the call, not Go that fails to build because a
+// result-less literal is no `func(int) any`.
+func TestPlaceholderValuelessBodyForKnownResult(t *testing.T) {
+	const header = `package main
+
+type Shape interface {
+    Area() int
+}
+
+func apply(f func(int) any) any = f(1)
+
+func applyShape(f func(int) Shape) Shape = f(1)
+
+func shout(n int) {
+    Println(n)
+}
+
+func main() {
+    `
+	for _, body := range []string{"Println(apply(shout(_)))", "Println(applyShape(shout(_)))", "Println(apply(Println(_)))"} {
+		t.Run(body, func(t *testing.T) {
+			_, err := transpileForVoidPlaceholder(t, header+body+"\n}\n")
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "produces no value, but its value is used")
+		})
+	}
+}

@@ -1738,7 +1738,8 @@ func (t *galaASTTransformer) tryRewriteAsPlaceholderLambda(
 	// (GALA-E0143) for a type the generated Go may not name, as the explicit
 	// lambda path does not. A Go callback of several results takes the body's
 	// one value (a Try, a Tuple) spread over them, so it needs that value's type.
-	knownResult := len(ft.Results) == 1 && (t.declaresAnyResult(s) || t.concreteResults(ft.Results))
+	knownResult := len(ft.Results) == 1 && !transpiler.ContainsUnusable(ft.Results[0]) &&
+		(t.declaresAnyResult(s) || t.concreteResults(ft.Results))
 	want := placeholderResult{infer: len(ft.Results) > 0 && !knownResult}
 	if knownResult {
 		want.known = ft.Results[0]
