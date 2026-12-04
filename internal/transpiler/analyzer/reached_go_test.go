@@ -58,7 +58,8 @@ func TestReachedGoPackages(t *testing.T) {
 			"bridge.Now": {Package: "bridge", ReturnType: named("os", "os", "File")},
 		},
 		Types: map[string]*transpiler.TypeMetadata{
-			"bridge.Event": {Package: "bridge", Fields: map[string]transpiler.Type{"at": named("net/url", "url", "URL")}},
+			"bridge.Event":    {Package: "bridge", Fields: map[string]transpiler.Type{"at": named("net/url", "url", "URL")}},
+			"bridge.Deadline": {Package: "bridge", Underlying: named("crypto/x509", "x509", "Certificate")},
 			"bridge.Ev": {Package: "bridge", SealedVariants: []transpiler.SealedVariant{
 				{Name: "At", FieldNames: []string{"when"}, FieldTypes: []transpiler.Type{named("math/rand", "rand", "Rand")}},
 			}},
@@ -69,7 +70,7 @@ func TestReachedGoPackages(t *testing.T) {
 		},
 	}
 	a := &galaAnalyzer{}
-	assert.ElementsMatch(t, []string{"time", "text/template", "math/big", "encoding/json", "math", "net/netip", "os", "net/url", "hash/crc32", "math/rand"},
+	assert.ElementsMatch(t, []string{"time", "text/template", "math/big", "encoding/json", "math", "net/netip", "os", "net/url", "hash/crc32", "math/rand", "crypto/x509"},
 		a.reachedGoPackages("example.com/m/bridge", pkg))
 }
 
@@ -108,10 +109,11 @@ func TestReachedGoPackages_FromCache(t *testing.T) {
 // change, and reused otherwise.
 func TestReachedGoInfos_Reloads(t *testing.T) {
 	r := &reachedGoInfos{}
-	first := r.get("example.com/dep")
-	assert.Same(t, first, r.get("example.com/dep"), "reused")
 	entry := func() *reachedGoInfo { return r.infos["example.com/dep"] }
+	r.get("example.com/dep")
 	before := entry()
+	r.get("example.com/dep")
+	assert.Same(t, before, entry(), "reused")
 	forgetGoPackages([]string{"example.com/dep"}, false)
 	r.get("example.com/dep")
 	assert.NotSame(t, before, entry(), "analyzed again after the Go packages' caches were invalidated")

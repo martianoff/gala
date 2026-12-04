@@ -189,14 +189,25 @@ func (a *galaAnalyzer) reachedGoPackages(path string, pkg *transpiler.RichAST) [
 			walk(val.Type)
 		}
 	}
+	walkAll := func(types ...[]transpiler.Type) {
+		for _, ts := range types {
+			for _, t := range ts {
+				walk(t)
+			}
+		}
+	}
+	walkConstraints := func(constraints map[string]transpiler.Type) {
+		for _, c := range constraints {
+			walk(c)
+		}
+	}
 	for key, fn := range pkg.Functions {
 		if !exported(key) || fn == nil || fn.Package != pkg.PackageName {
 			continue
 		}
-		for _, p := range fn.ParamTypes {
-			walk(p)
-		}
+		walkAll(fn.ParamTypes, fn.GoResults)
 		walk(fn.ReturnType)
+		walkConstraints(fn.TypeParamConstraints)
 	}
 	for key, meta := range pkg.Types {
 		if !exported(key) || meta == nil || meta.Package != pkg.PackageName {
@@ -207,14 +218,16 @@ func (a *galaAnalyzer) reachedGoPackages(path string, pkg *transpiler.RichAST) [
 		for _, f := range meta.Fields {
 			walk(f)
 		}
+		walk(meta.Underlying) // an opaque type's (`opaque type Deadline time.Time`)
+		walk(meta.UnderlyingBase)
+		walkConstraints(meta.TypeParamConstraints)
 		for name, m := range meta.Methods {
 			if m == nil || !token.IsExported(name) {
 				continue
 			}
-			for _, p := range m.ParamTypes {
-				walk(p)
-			}
+			walkAll(m.ParamTypes, m.GoResults)
 			walk(m.ReturnType)
+			walkConstraints(m.TypeParamConstraints)
 		}
 		for _, v := range meta.SealedVariants {
 			if !token.IsExported(v.Name) {
