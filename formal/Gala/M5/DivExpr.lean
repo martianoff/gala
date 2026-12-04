@@ -38,7 +38,7 @@ theorem expr_down {d : Nat} (hE : ExprSim ds cx P K sg d) (hS : ExprSF ds cx P K
   have h2 := (hS κ e k le hl s _ env hi' N hN).1 hsg
   rw [hr] at h1 h2
   obtain ⟨w, g1, hg1, hvw, hu, hsf, hgf, hsp⟩ := h1
-  have hmono : s'.steps ≤ s.steps := mul_le_cancel (sf := sg.S) (by have := hgf.2.2.2.2.1; unfold SpentN at hsp; omega) sg.S_pos
+  have hmono : s'.steps ≤ s.steps := Nat.le_of_mul_le_mul_left (by have := hgf.2.2.2.2.1; unfold SpentN at hsp; omega) sg.S_pos
   rw [hg1] at h2
   rcases down ((simAll cx (sg.S * s.steps) N N (Nat.le_refl _)).evalExpr env le) g hg1 with hf | ⟨g0, hg0, rfl⟩
   · exact .inl hf
@@ -557,7 +557,7 @@ theorem args_down {d : Nat} (hE : ExprSim ds cx P K sg d) (hS : ExprSF ds cx P K
   have h2 := stut_congr Q (evalArgs_mapM cx M env las (shift (sg.S * s.steps) g)).1 h2
   rw [hr] at h1 h2
   obtain ⟨ws, g1, hg1, hkr, hsf, hgf, hsp⟩ := h1
-  have hmono : s'.steps ≤ s.steps := mul_le_cancel (sf := sg.S) (by have := hgf.2.2.2.2.1; unfold SpentN at hsp; omega) sg.S_pos
+  have hmono : s'.steps ≤ s.steps := Nat.le_of_mul_le_mul_left (by have := hgf.2.2.2.2.1; unfold SpentN at hsp; omega) sg.S_pos
   rw [hg1] at h2
   rcases down ((simAll cx (sg.S * s.steps) (M + 1) (M + 1) (Nat.le_refl _)).evalArgs env las) g hg1 with
     hf | ⟨g0, hg0, rfl⟩

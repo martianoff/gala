@@ -1438,22 +1438,7 @@ theorem spentN_trans {j : Nat} {s₁ s₂ s₃ : Spec.St} {g₁ g₂ g₃ : St} 
 
 /-! The step factor's arithmetic: galaspec's steps scaled by `sf`. -/
 
-theorem mul_tick {a k b : Nat} (hs : a = k + 1) (h : sf * a ≤ b) : sf * k + sf ≤ b := by
-  rw [hs, Nat.mul_succ] at h; exact h
-
-theorem mul_tick' {a k b : Nat} (hs : a = k + 1) (h : sf * a ≤ b) : sf * k ≤ b := by
-  have := mul_tick hs h; omega
-
-theorem mul_le {a b : Nat} (h : a ≤ b) : sf * a ≤ sf * b := Nat.mul_le_mul_left _ h
-
-/-- A galaspec step fewer is at least one scaled step fewer. -/
-theorem mul_lt {a b : Nat} (h : a + 1 ≤ b) : sf * a + sf ≤ sf * b := by
-  have := Nat.mul_le_mul_left sf h; rw [Nat.mul_succ] at this; exact this
-
 theorem mul_eq_succ {a k : Nat} (hs : a = k + 1) : sf * a = sf * k + sf := by rw [hs, Nat.mul_succ]
-
-theorem mul_le_cancel {a b : Nat} (h : sf * a ≤ sf * b) (hS : 1 ≤ sf) : a ≤ b :=
-  Nat.le_of_mul_le_mul_left h hS
 
 set_option hygiene false in
 /-- Closes a goal about steps: unfolds `Spent`/`SpentN`, distributes the step factor over
@@ -1539,7 +1524,7 @@ theorem leaf_sim (ds : Spec.Decls) (cx : Ctx) (P : String) (sg : Sigs) (K : Nat)
       obtain ⟨w, hg, hvw, hk, hu⟩ := hrel
       have hst := eval_strict ds e d (lowerE_shape κ e k le hle) s v s' hr
       exact ⟨w, g, hg, kv_of_vrel hvw hk, hu, by rw [hcore]; exact sframe_refl _, gframe_refl g,
-        by unfold SpentN; have := mul_lt (sf := sg.S) hst; have := sg.S_pos; omega⟩
+        by unfold SpentN; have := Nat.mul_le_mul_left sg.S hst; rw [Nat.mul_succ] at this; have := sg.S_pos; omega⟩
     | error er =>
       cases er with
       | panic pc m =>
@@ -1649,7 +1634,7 @@ theorem retOK_tick {s₁ s : Spec.St} (ht : Ticked s₁ s) {ρ g v s'} {r : Exce
   · rw [show s.heap = s₁.heap from (congrArg Spec.Core.heap hc).symm]; exact hh
   · rw [hgl, show s₁.globals = s.globals from congrArg Spec.Core.globals hc]
   · rw [ho, show s₁.out = s.out from congrArg Spec.Core.out hc]
-  · simp only [SpentN] at *; have := mul_le (sf := sf) ht.le; omega
+  · simp only [SpentN] at *; have := Nat.mul_le_mul_left sf ht.le; omega
 
 theorem eRes3_tick {s₁ s : Spec.St} (ht : Ticked s₁ s) {k u g} {sr : Except Spec.Stop Spec.Val × Spec.St}
     {r : Except Stop Val × St} (h : ERes3 sf k u s₁ g sr r) : ERes3 sf k u s g sr r := by
@@ -1661,7 +1646,7 @@ theorem eRes3_tick {s₁ s : Spec.St} (ht : Ticked s₁ s) {k u g} {sr : Except 
     | _ => trivial
   · obtain ⟨w, g', hr, hv, hu, hs, hg, hsp⟩ := h
     refine ⟨w, g', hr, hv, hu, ht.core ▸ hs, hg, ?_⟩
-    simp only [SpentN] at *; have := mul_le (sf := sf) ht.le; omega
+    simp only [SpentN] at *; have := Nat.mul_le_mul_left sf ht.le; omega
 
 variable (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs)
 

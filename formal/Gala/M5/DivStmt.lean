@@ -155,7 +155,7 @@ theorem stmt_down {d : Nat} (hS : StmtSim ds cx P K sg d) (hF : StmtSF ds cx P K
   have h2 := (hF ρ κ st κ' l hl s _ env hi' N hN).1 hsg
   rw [hr] at h1 h2
   obtain ⟨env', g1, hg1, hinv, hh, hgl, hpre, hgf, hsp⟩ := h1
-  have hmono : t.steps ≤ s.steps := mul_le_cancel (sf := sg.S) (by have := hgf.2.2.2.2.1; unfold Spent at hsp; omega) sg.S_pos
+  have hmono : t.steps ≤ s.steps := Nat.le_of_mul_le_mul_left (by have := hgf.2.2.2.2.1; unfold Spent at hsp; omega) sg.S_pos
   rw [hg1] at h2
   rcases down ((simAll cx (sg.S * s.steps) N N (Nat.le_refl _)).execStmt env l) g hg1 with hf | ⟨g0, hg0, rfl⟩
   · exact .inl hf

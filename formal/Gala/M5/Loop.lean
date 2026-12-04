@@ -751,14 +751,14 @@ theorem resBP_tick {s₁ s : Spec.St} (ht : Ticked s₁ s) {n : Nat} {ρ : Kind}
       · rw [← show s₁.heap = s.heap from congrArg Spec.Core.heap hc]; exact hh
       · rw [hgl, show s₁.globals = s.globals from congrArg Spec.Core.globals hc]
       · rw [ho, show s₁.out = s.out from congrArg Spec.Core.out hc]
-      · simp only [SpentN] at hsp ⊢; have := mul_le (sf := sf) ht.le; omega
+      · simp only [SpentN] at hsp ⊢; have := Nat.mul_le_mul_left sf ht.le; omega
     | _ => trivial
   · obtain ⟨w, g', hr, hv, hh, hgl, ho, hg, hsp⟩ := h
     refine ⟨w, g', hr, hv, ?_, ?_, ?_, hg, ?_⟩
     · rw [← show s₁.heap = s.heap from congrArg Spec.Core.heap hc]; exact hh
     · rw [hgl, show s₁.globals = s.globals from congrArg Spec.Core.globals hc]
     · rw [ho, show s₁.out = s.out from congrArg Spec.Core.out hc]
-    · simp only [SpentN] at hsp ⊢; have := mul_le (sf := sf) ht.le; omega
+    · simp only [SpentN] at hsp ⊢; have := Nat.mul_le_mul_left sf ht.le; omega
 
 theorem resBP_after {n : Nat} {ρ : Kind} {s t : Spec.St} {g g₁ : St} (hh : Pre s.heap t.heap)
     (hgl : t.globals = s.globals) (ho : t.out = s.out) (hg : GFrameP n g g₁) (hsp : Spent sf s t g g₁)
