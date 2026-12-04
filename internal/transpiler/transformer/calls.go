@@ -6191,6 +6191,18 @@ func (t *galaASTTransformer) declaresAnyResult(s slot) bool {
 	return spellsAny
 }
 
+// concreteResults reports whether every one of results is a known type: none
+// is, or holds, an unusable type, an `any` that stands for a type not
+// inferred yet, or an unbound type parameter.
+func (t *galaASTTransformer) concreteResults(results []transpiler.Type) bool {
+	for _, r := range results {
+		if r == nil || transpiler.FirstType(r, transpiler.IsUnusableOrAny) != nil || typeNameMatches(r, t.isUnboundTypeParam) {
+			return false
+		}
+	}
+	return true
+}
+
 // goTypeKey returns the Go type info key of a type named as written: a bare
 // name the package's own .go files declare, or `qualifier.Name` of an import.
 func (t *galaASTTransformer) goTypeKey(name string) string {
@@ -6370,7 +6382,7 @@ func (t *galaASTTransformer) transformArgument(e exprSrc, s slot, strict bool) (
 
 	// L4: Try to rewrite as a placeholder lambda if the expected type is a
 	// function type and the expression contains `_` identifiers.
-	if expr, handled, err := t.tryRewriteAsPlaceholderLambda(e, funcSlot); err != nil {
+	if expr, handled, err := t.tryRewriteAsPlaceholderLambda(e, funcSlot, s); err != nil {
 		return nil, err
 	} else if handled {
 		// The placeholder lambda's body is e, lowered on its own: its one

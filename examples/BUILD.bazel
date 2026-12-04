@@ -1280,6 +1280,14 @@ gala_exec_test(
     expected = "placeholder_generic_ctor.out",
 )
 
+# A placeholder lambda passed where a function with a known result (an
+# interface) is expected returns that result, as the explicit lambda does (#1513).
+gala_exec_test(
+    name = "placeholder_expected_result",
+    src = "placeholder_expected_result.gala",
+    expected = "placeholder_expected_result.out",
+)
+
 # Regression: a placeholder lambda in a void position (ForEach) must lower to a
 # result-less Go func literal. Prior to the fix it emitted the non-existent Go
 # type `void` as the literal's result, so the generated file did not compile.

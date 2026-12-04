@@ -1673,9 +1673,17 @@ func (p *placeholderTakes) taken(body ast.Node) []int {
 // produced Go AST and renames each `_` ident to a fresh `__pN`, finally
 // wrapping the result in a `*ast.FuncLit` whose parameter list matches the
 // expected FuncType.
+//
+// The literal's result is the expected one when that is known, as for an
+// explicit lambda (lowerLambda): declared by slot s (an `any` in it is that
+// type, `func(int) any`) or free of `any` and unbound type parameters
+// (`func(int) Shape`). Go accepts a function literal only of the exact type,
+// so the body's own type (`func(int) Square`) would not do. Only a result not
+// inferred yet takes the body's type.
 func (t *galaASTTransformer) tryRewriteAsPlaceholderLambda(
 	e exprSrc,
 	expectedType transpiler.Type,
+	s slot,
 ) (*ast.FuncLit, bool, error) {
 	ft, ok := expectedType.(transpiler.FuncType)
 	if !ok {
@@ -1725,10 +1733,13 @@ func (t *galaASTTransformer) tryRewriteAsPlaceholderLambda(
 	scopeType := placeholderScopeType(typed)
 	var body, bodyResultType ast.Expr
 	var takes *placeholderTakes
-	// A callback with no results never writes the body's type, so it is not
-	// inferred: inferring spells it, which fails (GALA-E0143) for a type the
-	// generated Go may not name, as the explicit lambda path does not.
-	wantResult := len(ft.Results) > 0
+	// A callback with no results, or a known one, never writes the body's
+	// type, so it is not inferred: inferring spells it, which fails
+	// (GALA-E0143) for a type the generated Go may not name, as the explicit
+	// lambda path does not. A Go callback of several results takes the body's
+	// one value (a Try, a Tuple) spread over them, so it needs that value's type.
+	knownResult := len(ft.Results) == 1 && (t.declaresAnyResult(s) || t.concreteResults(ft.Results))
+	wantResult := len(ft.Results) > 0 && !knownResult
 	var err error
 	if scopeType.IsAny() && slices.ContainsFunc(typed, func(p transpiler.Type) bool { return !p.IsAny() }) {
 		body, bodyResultType, takes, err = t.lowerMixedPlaceholderBody(e, scopeType, paramTypes, len(ft.Params), wantResult)
@@ -1805,15 +1816,18 @@ func (t *galaASTTransformer) tryRewriteAsPlaceholderLambda(
 	// result nor a VoidType inferred from the body may be emitted as a result.
 	expectsVoid := len(ft.Results) == 0 || isVoidTypeIdent(bodyResultType)
 
-	// Build the result type. Prefer the concrete type inferred from the body —
-	// this matches the explicit lambda path and avoids widening a resolvable
-	// result (e.g. `string`) to the callback's unresolved `any`. Fall back to
-	// the expected FuncType's declared result only when the body type could not
-	// be resolved concretely.
+	// Build the result type. A known result is written as expected (see the
+	// doc comment). Otherwise prefer the concrete type inferred from the
+	// body — this matches the explicit lambda path and avoids widening a
+	// resolvable result (e.g. `string`) to the `any` of a type parameter not
+	// inferred yet. Fall back to the expected FuncType's result only when the
+	// body type could not be resolved concretely.
 	var resultField *ast.FieldList
 	switch {
 	case expectsVoid:
 		// No results: the func literal returns nothing.
+	case knownResult:
+		resultField = t.resultFieldList(ft.Results)
 	case !isAnyTypeExpr(bodyResultType):
 		resultField = &ast.FieldList{
 			List: []*ast.Field{{Type: bodyResultType}},

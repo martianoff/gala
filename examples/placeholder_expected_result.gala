@@ -1,0 +1,34 @@
+package main
+
+// A placeholder lambda passed where a function with a known result is
+// expected returns that result, as the explicit lambda it stands for does:
+// Go accepts a function literal only of the exact type, so a
+// `func(int) Square` is no `func(int) Shape`.
+
+type Shape interface {
+    Area() int
+}
+
+struct Square(Side int)
+
+func (s Square) Area() int = s.Side * s.Side
+
+struct Rect(W int, H int)
+
+func (r Rect) Area() int = r.W * r.H
+
+func applyShape(f func(int) Shape) Shape = f(3)
+
+func applyPair(f func(int, int) Shape) Shape = f(3, 4)
+
+func applyTo[T any](x T, f func(T) Shape) Shape = f(x)
+
+struct Factory(Make func(int) Shape)
+
+func main() {
+    Println(applyShape(Square(_)).Area())
+    Println(applyPair(Rect(_, _)).Area())
+    Println(applyTo(5, Square(_)).Area())
+    Println(Factory(Square(_)).Make(6).Area())
+    Println(applyShape((n) => Square(n)).Area())
+}
