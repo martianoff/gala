@@ -615,13 +615,114 @@ theorem progStructs_table {ds : Spec.Decls} {x : String × Fields} (h : x ∈ pr
   obtain ⟨fs, h1, rfl⟩ := hy
   exact h1
 
-theorem kindFields_base : ∀ (l : List Spec.Field) (fs : Fields), kindFields l = some fs → fs.base = true
-  | [], fs, h => by simp [kindFields] at h; subst h; rfl
+theorem fieldsWith_mono {tk tk' : Spec.Ty → Option Kind} (h : ∀ t k, tk t = some k → tk' t = some k) :
+    ∀ (l : List Spec.Field) (fs : Fields), fieldsWith tk l = some fs → fieldsWith tk' l = some fs
+  | [], _, hl => hl
+  | f :: l, fs, hl => by
+    simp only [fieldsWith, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
+      Option.some.injEq] at hl ⊢
+    obtain ⟨t, ht, k, hk, r, hr, rfl⟩ := hl
+    exact ⟨t, ht, k, h t k hk, r, fieldsWith_mono h l r hr, rfl⟩
+
+/-- A field type's kind at one depth is its kind at the next. -/
+theorem tyKindD_succ {ds : Spec.Decls} : ∀ (d : Nat) (t : Spec.Ty) (k : Kind),
+    tyKindD ds d t = some k → tyKindD ds (d + 1) t = some k
+  | 0, t, k, h => by simp only [tyKindD] at h ⊢; simp [h]
+  | d + 1, t, k, h => by
+    cases hs : tyKindS t with
+    | some k' => simp only [tyKindD, hs] at h ⊢; exact h
+    | none =>
+      simp only [tyKindD, hs] at h ⊢
+      cases t with
+      | name S =>
+        simp only [Option.map_eq_some_iff, Option.bind_eq_some_iff] at h ⊢
+        obtain ⟨fs, ⟨l, hl, hf⟩, rfl⟩ := h
+        exact ⟨fs, ⟨l, hl, fieldsWith_mono (tyKindD_succ d) l fs hf⟩, rfl⟩
+      | _ => cases h
+
+theorem tyKindD_le {ds : Spec.Decls} {d e : Nat} (hde : d ≤ e) {t : Spec.Ty} {k : Kind}
+    (h : tyKindD ds d t = some k) : tyKindD ds e t = some k := by
+  induction hde with
+  | refl => exact h
+  | step _ ih => exact tyKindD_succ _ _ _ ih
+
+/-- A struct kind at depth `d` is a struct the program declares, its fields' kinds those
+    at a smaller depth. -/
+theorem tyKindD_struct {ds : Spec.Decls} : ∀ (d : Nat) (t : Spec.Ty) (P : String) (fs : Fields),
+    tyKindD ds d t = some (.struct_ P fs) →
+    ∃ l d', d' < d ∧ ds.structs.lookup P = some l ∧ fieldsWith (tyKindD ds d') l = some fs
+  | 0, t, P, fs, h => by
+    simp only [tyKindD] at h; exact absurd (tyKindS_base h) (by simp [Kind.base])
+  | d + 1, t, P, fs, h => by
+    cases hs : tyKindS t with
+    | some k' =>
+      simp only [tyKindD, hs, Option.some.injEq] at h; subst h
+      exact absurd (tyKindS_base hs) (by simp [Kind.base])
+    | none =>
+      simp only [tyKindD, hs] at h
+      cases t with
+      | name S =>
+        simp only [Option.map_eq_some_iff, Option.bind_eq_some_iff] at h
+        obtain ⟨fs', ⟨l, hl, hf⟩, he⟩ := h
+        cases he
+        exact ⟨l, d, Nat.lt_succ_self d, hl, hf⟩
+      | _ => cases h
+
+/-- Each struct kind among `fs`'s fields is one of the struct table. -/
+def TableClosed (ds : Spec.Decls) : Fields → Prop
+  | .nil => True
+  | .cons _ _ k r => (∀ P fs, k = .struct_ P fs → structTable ds P = some fs) ∧ TableClosed ds r
+
+theorem tableClosed {ds : Spec.Decls} {d : Nat} (hd : d ≤ typeFuel ds) :
+    ∀ (l : List Spec.Field) (fs : Fields), fieldsWith (tyKindD ds d) l = some fs → TableClosed ds fs
+  | [], fs, h => by simp only [fieldsWith, Option.some.injEq] at h; subst h; trivial
   | f :: l, fs, h => by
-    simp only [kindFields, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
+    simp only [fieldsWith, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
       Option.some.injEq] at h
     obtain ⟨t, -, k, hk, r, hr, rfl⟩ := h
-    simp [Fields.base, tyKindS_base hk, kindFields_base l r hr]
+    refine ⟨fun P fs' he => ?_, tableClosed hd l r hr⟩
+    subst he
+    obtain ⟨l', d', hd', hl', hf⟩ := tyKindD_struct d t P fs' hk
+    unfold structTable kindFields kindFieldsD
+    rw [hl']
+    exact fieldsWith_mono (fun t k h => tyKindD_le (by omega) h) l' fs' hf
+
+theorem structTable_closed {ds : Spec.Decls} {S : String} {fs : Fields} (h : structTable ds S = some fs) :
+    TableClosed ds fs := by
+  obtain ⟨l, -, hk⟩ := Option.bind_eq_some_iff.mp h
+  exact tableClosed (Nat.le_refl _) l fs hk
+
+/-- Each field's kind resolves in `pm`, where every struct of the table is declared. -/
+theorem fields_decl {ds : Spec.Decls} {pm : PkgCtx}
+    (hdecl : ∀ P fs, structTable ds P = some fs → isLocalTypeName P = false ∧
+      ∃ fi, pm.objs.get? P = some (.type fi (.mk P [] false (.structType fs.specs)))) :
+    ∀ fs : Fields, TableClosed ds fs → fs.decl pm
+  | .nil, _ => trivial
+  | .cons _ _ k r, ⟨hk, hr⟩ => by
+    refine ⟨?_, fields_decl hdecl r hr⟩
+    cases k with
+    | struct_ P fs' => exact hdecl P fs' (hk P fs' rfl)
+    | _ => trivial
+
+mutual
+/-- Where every struct of the table is declared as the lowering writes it, its kind is a
+    `KindOK` one, nested structs included. -/
+theorem kindOK_table {ds : Spec.Decls} {cx : Ctx}
+    (hS : ∀ S fs, structTable ds S = some fs → (∃ pm fi, StructOK cx pm fi S fs) ∧ (fs.tys.map (·.1)).Nodup) :
+    ∀ k : Kind, (∀ P fs, k = .struct_ P fs → structTable ds P = some fs) → KindOK cx k
+  | .struct_ S fs, hk => by
+    have ht := hk S fs rfl
+    obtain ⟨ho, hn⟩ := hS S fs ht
+    exact ⟨ho, hn, fieldsOK_table hS fs (structTable_closed ht)⟩
+  | .int, _ => trivial
+  | .bool, _ => trivial
+  | .str, _ => trivial
+theorem fieldsOK_table {ds : Spec.Decls} {cx : Ctx}
+    (hS : ∀ S fs, structTable ds S = some fs → (∃ pm fi, StructOK cx pm fi S fs) ∧ (fs.tys.map (·.1)).Nodup) :
+    ∀ fs : Fields, TableClosed ds fs → FieldsOK cx fs
+  | .nil, _ => trivial
+  | .cons _ _ k r, hc => ⟨kindOK_table hS k hc.1, fieldsOK_table hS r hc.2⟩
+end
 
 /-- **`FunRel` for lowered programs.** The context GoCore builds from a lowered program
     (`buildCtx`) meets every side condition of `FunRel`, with the program's own
@@ -711,16 +812,35 @@ theorem lowerProg_funRel {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerPro
     rw [hlook, ← hy1, show y.1 = dKey (funDecl y) from rfl, foldl_insert_mem _ _ _ _ hndk _ hd]
     simp [dObj, funDecl, hsig']
   · -- the structs
-    intro S fs' hS
-    obtain ⟨hm, hne⟩ := hsts' S fs' hS
-    have hS' : structTable ds S = some fs' := hS
-    obtain ⟨hloc, hnd'⟩ := hst (S, fs') hm
-    have hd : typeDecl (S, fs') ∈ mainDecls sts fs := List.mem_append_left _ (List.mem_map_of_mem hm)
-    refine ⟨rfl, ⟨⟨buildPkg names (mainPkg sts fs), 0, ?_⟩, by simpa using hnd'⟩, hS', ?_, _, stdOK_buildPkg _ names (hstd hne)⟩
-    · refine ⟨hmain, ?_, ?_, ?_, by simpa using hloc, ?_⟩
-      · rw [hlook, show S = dKey (typeDecl (S, fs')) from rfl, foldl_insert_mem _ _ _ _ hndk _ hd]
-        rfl
-      · simp [importOf, mainEnv, hmain', himps, hne, hin hne]
+    have hdeclT : ∀ P fsP, structTable ds P = some fsP → isLocalTypeName P = false ∧
+        ∃ fi, (buildPkg names (mainPkg sts fs)).objs.get? P =
+          some (.type fi (.mk P [] false (.structType fsP.specs))) := by
+      intro P fsP hP
+      obtain ⟨hm, -⟩ := hsts' P fsP hP
+      obtain ⟨hloc, -⟩ := hst (P, fsP) hm
+      have hd : typeDecl (P, fsP) ∈ mainDecls sts fs := List.mem_append_left _ (List.mem_map_of_mem hm)
+      refine ⟨by simpa using hloc, 0, ?_⟩
+      rw [hlook, show P = dKey (typeDecl (P, fsP)) from rfl, foldl_insert_mem _ _ _ _ hndk _ hd]
+      rfl
+    have hOK : ∀ P fsP, structTable ds P = some fsP →
+        (∃ pm fi, StructOK (buildCtx (progOf sts fs)) pm fi P fsP) ∧ (fsP.tys.map (·.1)).Nodup := by
+      intro P fsP hP
+      obtain ⟨hm, hne⟩ := hsts' P fsP hP
+      obtain ⟨-, hnd'⟩ := hst (P, fsP) hm
+      obtain ⟨hloc, fi, hdP⟩ := hdeclT P fsP hP
+      refine ⟨⟨buildPkg names (mainPkg sts fs), fi, hmain, hdP, ?_, ?_, hloc,
+        fields_decl hdeclT fsP (structTable_closed hP)⟩, by simpa using hnd'⟩
+      · -- every declaration of `main` is in file 0, which imports `std`
+        have : fi = 0 := by
+          rw [hlook] at hdP
+          rcases foldl_insert_val _ _ _ _ _ _ hdP with h0 | ⟨d, hd, hdo⟩
+          · simp at h0
+          · simp only [mainDecls, List.mem_append, List.mem_map] at hd
+            rcases hd with ⟨t, -, rfl⟩ | ⟨y, -, rfl⟩
+            · simp only [typeDecl, dObj, Obj.type.injEq] at hdo; exact hdo.1.symm
+            · simp [funDecl, dObj] at hdo
+        subst this
+        simp [importOf, mainEnv, hmain', himps, hne, hin hne]
       · intro x hx
         have hx' : reservedNames.contains x = true := by
           simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
@@ -728,8 +848,11 @@ theorem lowerProg_funRel {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerPro
         have := hnone x hx'
         rw [Std.HashMap.get?_eq_getElem?] at this
         simp [Std.HashMap.contains_eq_isSome_getElem?, this]
-      · obtain ⟨l, hl, hk⟩ := Option.bind_eq_some_iff.mp hS'
-        exact kindFields_base l fs' hk
+    intro S fs' hS
+    obtain ⟨hm, hne⟩ := hsts' S fs' hS
+    have hS' : structTable ds S = some fs' := hS
+    refine ⟨rfl, kindOK_table hOK (.struct_ S fs') (fun P fsP he => by cases he; exact hS'), hS', ?_, _,
+      stdOK_buildPkg _ names (hstd hne)⟩
     · cases hl : ds.funcs.lookup S with
       | none => rfl
       | some F =>

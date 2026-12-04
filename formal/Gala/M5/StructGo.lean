@@ -526,20 +526,26 @@ theorem evalCall_get {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (env : E
 /-- `std.Immutable[T]` as the lowering writes a `val` field's type, `T` the type expression `te`. -/
 def immSelE (te : Expr) : Expr := .index (.selector (.ident "std") "Immutable") [te]
 
-/-- **`std.Immutable[k]`** in a file importing `std` (no local `std`), `k` a base kind
-    whose name nothing shadows there: `std.Immutable[t]` of `k`'s type `t`. -/
-theorem evalType_immSel {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (env : Env) (k : Kind)
-    (hb : k.base = true) (g : St) (hq : env.lookup "std" = none) (himp : importOf cx env "std" = some stdPath)
-    (hl : env.lookup (kindName k) = none) (ht : env.tenv = []) (ho : nameOwner cx env (kindName k) = none) :
-    (evalType cx (n + 4) env (immSelE (.ident (kindName k)))).run.run g = (.ok (immTy (kindTy k)), g) := by
+/-- `std.Immutable[te]`, `te` a type expression of type `t` there. -/
+theorem evalType_immSelT {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (env : Env) (te : Expr) (t : Ty)
+    (g : St) (hq : env.lookup "std" = none) (himp : importOf cx env "std" = some stdPath)
+    (hk : (evalType cx (n + 2) env te).run.run g = (.ok t, g)) :
+    (evalType cx (n + 4) env (immSelE te)).run.run g = (.ok (immTy t), g) := by
   have h1 := h.pkg; have h3 := h.imm
   simp only [Std.HashMap.get?_eq_getElem?] at h1 h3
-  have hk := evalType_kind cx n env k g hb hl ht ho
   unfold evalType
   rw [show n + 3 = (n + 2) + 1 from rfl, typeOf?.eq_def]
   simp only [immSelE]
   simp [hq, himp, h1, h3, immSpec, immTps, hk, immTy]
   rfl
+
+/-- **`std.Immutable[k]`** in a file importing `std` (no local `std`), `k` a base kind
+    whose name nothing shadows there: `std.Immutable[t]` of `k`'s type `t`. -/
+theorem evalType_immSel {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (env : Env) (k : Kind)
+    (hb : k.base = true) (g : St) (hq : env.lookup "std" = none) (himp : importOf cx env "std" = some stdPath)
+    (hl : env.lookup (kindName k) = none) (ht : env.tenv = []) (ho : nameOwner cx env (kindName k) = none) :
+    (evalType cx (n + 4) env (immSelE (.ident (kindName k)))).run.run g = (.ok (immTy (kindTy k)), g) :=
+  evalType_immSelT h n env _ _ g hq himp (evalType_kind cx n env k g hb hl ht ho)
 
 /-! ### A struct `main` declares -/
 
@@ -569,16 +575,28 @@ def Fields.base : Fields → Bool
 /-- The environment of `main`'s file `fi`, where its type declarations are evaluated. -/
 def mainEnv (fi : Nat) : Env := { pkg := "main", file := fi }
 
+/-- A kind whose type name `main` (`pm`) resolves: a base kind, or a struct `main` declares
+    as the lowering writes it (its fields' own types are the struct's `StructOK`'s). -/
+def KindDecl (pm : PkgCtx) : Kind → Prop
+  | .struct_ P fs => isLocalTypeName P = false ∧
+      ∃ fi, pm.objs.get? P = some (.type fi (.mk P [] false (.structType fs.specs)))
+  | _ => True
+
+/-- `KindDecl` of each field's kind. -/
+def Fields.decl (pm : PkgCtx) : Fields → Prop
+  | .nil => True
+  | .cons _ _ k r => KindDecl pm k ∧ r.decl pm
+
 /-- **`main` declares struct `S` with fields `fs`**, as the lowering writes it: in file
-    `fi` of package `main` (`pm`), which imports `std`, no generic parameters, every field
-    of a base kind, and `main` declares none of `int`, `bool`, `string`. -/
+    `fi` of package `main` (`pm`), which imports `std`, no generic parameters, each field's
+    kind one `main` resolves, and `main` declares none of `int`, `bool`, `string`. -/
 structure StructOK (cx : Ctx) (pm : PkgCtx) (fi : Nat) (S : String) (fs : Fields) : Prop where
   pkg : cx.pkgs.get? "main" = some pm
   decl : pm.objs.get? S = some (.type fi (.mk S [] false (.structType fs.specs)))
   imp : importOf cx (mainEnv fi) "std" = some stdPath
   names : ∀ x ∈ ["int", "bool", "string"], pm.objs.contains x = false
   local_ : isLocalTypeName S = false
-  base : fs.base = true
+  fields : fs.decl pm
 
 /-- A base kind's name is one of `int`, `bool`, `string`. -/
 theorem kindName_mem {k : Kind} (hb : k.base = true) : kindName k ∈ ["int", "bool", "string"] := by
@@ -595,26 +613,52 @@ theorem nameOwner_main {cx : Ctx} {pm : PkgCtx} {fi : Nat} {S : String} {fs : Fi
   unfold nameOwner
   simp only [mainEnv, hp, hn, he, Bool.false_eq_true, ite_false, Bool.not_false, ite_true]
 
+/-- **A type name `main` declares** (`pm` its package), in an environment of `main` with no
+    local of that name and no generic parameter: `main.P`. -/
+theorem evalType_declMain {cx : Ctx} {pm : PkgCtx} {P : String} {fi : Nat} {te : Expr}
+    (hpm : cx.pkgs.get? "main" = some pm) (hd : pm.objs.get? P = some (.type fi (.mk P [] false te)))
+    (n : Nat) (env : Env) (hp : env.pkg = "main") (hl : env.lookup P = none) (ht : env.tenv = []) (g : St) :
+    (evalType cx (n + 2) env (.ident P)).run.run g = (.ok (.named "main" P []), g) := by
+  simp only [Std.HashMap.get?_eq_getElem?] at hpm hd
+  have ho : nameOwner cx env P = some "main" := by
+    unfold nameOwner; rw [hp]
+    simp [hpm, Std.HashMap.contains_eq_isSome_getElem?, hd]
+  unfold evalType
+  simp only [grun_bind]
+  rw [typeOf?.eq_2]
+  simp [hl, ht, ho, hpm, hd]
+  rfl
+
+/-- A kind `main` resolves, named in `main`'s file: its type. -/
+theorem evalType_kindDecl {cx : Ctx} {pm : PkgCtx} {fi : Nat} {S : String} {fs : Fields}
+    (h : StructOK cx pm fi S fs) (n : Nat) (k : Kind) (hk : KindDecl pm k) (g : St) :
+    (evalType cx (n + 2) (mainEnv fi) (.ident (kindName k))).run.run g = (.ok (kindTy k), g) := by
+  have hl : (mainEnv fi).lookup (kindName k) = none := by simp [mainEnv, Env.lookup]
+  cases k with
+  | struct_ P fs' =>
+    obtain ⟨-, fi', hd⟩ := hk
+    exact evalType_declMain h.pkg hd n (mainEnv fi) rfl hl rfl g
+  | _ => exact evalType_kind cx n (mainEnv fi) _ g rfl hl rfl (nameOwner_main h rfl)
+
 /-- A field's type expression in `main`'s file: its Go type. -/
 theorem evalType_fieldTyE {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat} {S : String}
-    {fs : Fields} (h : StructOK cx pm fi S fs) (n : Nat) (m : Bool) (k : Kind) (hb : k.base = true)
+    {fs : Fields} (h : StructOK cx pm fi S fs) (n : Nat) (m : Bool) (k : Kind) (hk : KindDecl pm k)
     (g : St) :
     (evalType cx (n + 4) (mainEnv fi) (fieldTyE m k)).run.run g = (.ok (fieldTy m k), g) := by
-  have ho := nameOwner_main h hb
-  have hl : (mainEnv fi).lookup (kindName k) = none := by simp [mainEnv, Env.lookup]
   cases m
-  · exact evalType_immSel hs n (mainEnv fi) k hb g (by simp [mainEnv, Env.lookup]) h.imp hl rfl ho
-  · simpa [fieldTyE, fieldTy] using evalType_kind cx (n + 2) (mainEnv fi) k g hb hl rfl ho
+  · exact evalType_immSelT hs n (mainEnv fi) _ _ g (by simp [mainEnv, Env.lookup]) h.imp
+      (evalType_kindDecl h n k hk g)
+  · simpa [fieldTyE, fieldTy] using evalType_kindDecl h (n + 2) k hk g
 
 /-- The field types of `fs`, evaluated in `main`'s file, in order. -/
 theorem evalType_specs {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat} {S : String}
     {fs0 : Fields} (h : StructOK cx pm fi S fs0) (n : Nat) :
-    ∀ fs : Fields, fs.base = true → ∀ g : St,
+    ∀ fs : Fields, fs.decl pm → ∀ g : St,
       ((fieldTypes fs.specs).mapM (evalType cx (n + 4) (mainEnv fi))).run.run g =
         (.ok (fs.tys.map (·.2)), g)
   | .nil, _, g => rfl
   | .cons x m k r, hb, g => by
-    simp only [Fields.base, Bool.and_eq_true] at hb
+    simp only [Fields.decl] at hb
     simp only [Fields.specs, Fields.tys, fieldTypes, List.flatMap_cons, List.isEmpty_cons,
       Bool.false_eq_true, ite_false, List.map_cons, List.map_nil, List.cons_append, List.nil_append,
       List.mapM_cons] at *
@@ -655,7 +699,7 @@ theorem evalType_structMain {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : N
     {fs : Fields} (h : StructOK cx pm fi S fs) (n : Nat) (g : St) :
     (evalType cx (n + 5) (mainEnv fi) (.structType fs.specs)).run.run g = (.ok (.struct_ fs.tys), g) := by
   rw [evalType.eq_2]
-  simp only [grun_bind, evalType_specs hs h n fs h.base g]
+  simp only [grun_bind, evalType_specs hs h n fs h.fields g]
   rw [forIn_skip]
   · have hz : ∀ l : List (String × Ty), (l.map (·.1)).zip (l.map (·.2)) = l := by
       intro l; induction l <;> simp_all
@@ -760,29 +804,102 @@ theorem forIn_ctor0 (cx : Ctx) (m : Nat) (env : Env) (L : List (String × Ty))
 /-- A field's zero value. -/
 def zeroF (m : Bool) (k : Kind) : Val := if m then zeroOf k else .struct_ (immTy (kindTy k)) [zeroOf k]
 
+/-- A field's zero value, given its kind's at one step less (a `val` field) and at the
+    same depth (a `var` one). -/
 theorem zero_fieldTy {cx : Ctx} {p : PkgCtx} (hs : StdOK cx p) (n : Nat) (m : Bool) (k : Kind)
-    (hb : k.base = true) (g : St) :
+    (hz : ∀ g, (zero cx (n + 5) (kindTy k)).run.run g = (.ok (zeroOf k), g))
+    (hz' : ∀ g, (zero cx (n + 6) (kindTy k)).run.run g = (.ok (zeroOf k), g)) (g : St) :
     (zero cx (n + 6) (fieldTy m k)).run.run g = (.ok (zeroF m k), g) := by
   cases m
   · simp only [fieldTy, zeroF, Bool.false_eq_true, ite_false]
     rw [zero.eq_2]
     simp only [grun_bind, underlying_imm hs (n + 1) (kindTy k) g]
-    have hz := zero_base cx (n + 3) k hb g
-    simp only [show n + 3 + 2 = n + 5 from rfl] at hz
-    simp only [List.mapM_cons, List.mapM_nil, grun_bind, hz]
+    simp only [List.mapM_cons, List.mapM_nil, grun_bind, hz g]
     rfl
-  · simpa [fieldTy, zeroF] using zero_base cx (n + 4) k hb g
+  · simpa [fieldTy, zeroF] using hz' g
 
-/-- The zero values of a struct's fields, one each; no step. -/
-theorem zero_fields {cx : Ctx} {p : PkgCtx} (hs : StdOK cx p) (n : Nat) (g : St) :
-    ∀ fs : Fields, fs.base = true →
-      (fs.tys.mapM fun x => zero cx (n + 6) x.2).run.run g = (.ok (zerosOf fs), g)
-  | .nil, _ => rfl
-  | .cons x m k r, hb => by
-    simp only [Fields.base, Bool.and_eq_true] at hb
-    simp only [Fields.tys, List.mapM_cons, grun_bind, zero_fieldTy hs n m k hb.1 g,
-      zero_fields hs n g r hb.2]
+mutual
+/-- How deep a kind nests structs: `0` for a base kind. -/
+def Kind.depth : Kind → Nat
+  | .struct_ _ fs => fs.depth + 1
+  | _ => 0
+/-- The deepest field's `Kind.depth`. -/
+def Fields.depth : Fields → Nat
+  | .nil => 0
+  | .cons _ _ k r => max k.depth r.depth
+end
+
+mutual
+/-- **A kind the lowering gives a value**: `int`, `bool`, `string`, or a struct `main`
+    declares as the lowering writes it, its field names distinct and its fields' kinds
+    such kinds. -/
+def KindOK (cx : Ctx) : Kind → Prop
+  | .struct_ S fs => (∃ pm fi, StructOK cx pm fi S fs) ∧ (fs.tys.map (·.1)).Nodup ∧ FieldsOK cx fs
+  | _ => True
+/-- `KindOK` of each field's kind. -/
+def FieldsOK (cx : Ctx) : Fields → Prop
+  | .nil => True
+  | .cons _ _ k r => KindOK cx k ∧ FieldsOK cx r
+end
+
+mutual
+/-- **The zero value of a kind's type**, with fuel for its nesting: no step. -/
+theorem zero_kind {cx : Ctx} {p : PkgCtx} (hs : StdOK cx p) : ∀ (k : Kind), KindOK cx k → ∀ (n : Nat) (g : St),
+    (zero cx (n + 2 + 8 * k.depth) (kindTy k)).run.run g = (.ok (zeroOf k), g)
+  | .struct_ S fs, hk, n, g => by
+    obtain ⟨⟨pm, fi, h⟩, -, hf⟩ := hk
+    have e : n + 2 + 8 * (Kind.struct_ S fs).depth = (n + 2 + 8 * fs.depth) + 8 := by
+      simp only [Kind.depth]; omega
+    rw [e, zero.eq_2]
+    simp only [kindTy, grun_bind, underlying_main hs h (n + 2 + 8 * fs.depth) g]
+    rw [show n + 2 + 8 * fs.depth + 7 = (n + 3) + 6 + 8 * fs.depth by omega, zero_fieldsK hs fs hf (n + 3) g]
     rfl
+  | .int, _, n, g => by simpa [Kind.depth] using zero_base cx n .int rfl g
+  | .bool, _, n, g => by simpa [Kind.depth] using zero_base cx n .bool rfl g
+  | .str, _, n, g => by simpa [Kind.depth] using zero_base cx n .str rfl g
+/-- The zero values of a struct's fields, one each, with fuel for their nesting; no step. -/
+theorem zero_fieldsK {cx : Ctx} {p : PkgCtx} (hs : StdOK cx p) : ∀ (fs : Fields), FieldsOK cx fs →
+    ∀ (n : Nat) (g : St), (fs.tys.mapM fun x => zero cx (n + 6 + 8 * fs.depth) x.2).run.run g = (.ok (zerosOf fs), g)
+  | .nil, _, _, _ => rfl
+  | .cons x m k r, hf, n, g => by
+    obtain ⟨hk, hr⟩ := hf
+    have hd1 : k.depth ≤ (Fields.cons x m k r).depth := by simp only [Fields.depth]; omega
+    have hd2 : r.depth ≤ (Fields.cons x m k r).depth := by simp only [Fields.depth]; omega
+    generalize (Fields.cons x m k r).depth = D at hd1 hd2 ⊢
+    have hzk : ∀ a g, (zero cx (a + 2 + 8 * D) (kindTy k)).run.run g = (.ok (zeroOf k), g) := by
+      intro a g
+      rw [show a + 2 + 8 * D = (a + 8 * (D - k.depth)) + 2 + 8 * k.depth by
+        have := Nat.mul_le_mul_left 8 hd1; omega]
+      exact zero_kind hs k hk _ g
+    simp only [Fields.tys, List.mapM_cons, grun_bind]
+    rw [show n + 6 + 8 * D = (n + 8 * D) + 6 by omega]
+    rw [zero_fieldTy hs (n + 8 * D) m k
+      (fun g => by rw [show n + 8 * D + 5 = (n + 3) + 2 + 8 * D by omega]; exact hzk _ g)
+      (fun g => by rw [show n + 8 * D + 6 = (n + 4) + 2 + 8 * D by omega]; exact hzk _ g) g]
+    simp only []
+    rw [show n + 8 * D + 6 = (n + 8 * (D - r.depth)) + 6 + 8 * r.depth by
+      have := Nat.mul_le_mul_left 8 hd2; omega]
+    rw [zero_fieldsK hs r hr _ g]
+    rfl
+end
+
+/-- **`std.NewImmutable(w)` called, `w` a value of `main.S`** (a struct `main` declares,
+    nested at most `n / 8` deep): one step, a new cell of type `main.S` holding `w`, and the
+    result `Immutable[main.S]{value: w}`. -/
+theorem callValue_newImm_struct {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (ft : Ty) {S : String}
+    {fs : Fields} (hk : KindOK cx (.struct_ S fs)) (hd : 8 * (Kind.struct_ S fs).depth ≤ n)
+    (ws : List Val) (g : St) (j : Nat) (hj : g.steps = j + 1) :
+    (callValue cx (n + 11) (newImmFn ft) [.struct_ (.named "main" S []) ws] false).run.run g =
+      (.ok [.struct_ (immTy (.named "main" S [])) [.struct_ (.named "main" S []) ws]],
+        { g with
+          steps := j
+          cells := g.cells.push (.struct_ (.named "main" S []) ws)
+          types := g.types.push (.named "main" S []) }) := by
+  rw [callValue_newImm h n ft (.named "main" S []) _ g (inferTArgs_newImm_typed _ _ _ rfl g)]
+  refine callBody_newImm h n _ _ _ (zeroOf (.struct_ S fs)) g j hj
+    (fun g' => convert_same cx (n + 8) _ g' rfl) rfl rfl (fun _ h => by cases h) (fun g' => ?_)
+  have := zero_kind h _ hk (n + 2 - 8 * (Kind.struct_ S fs).depth) g'
+  rwa [show n + 2 - 8 * (Kind.struct_ S fs).depth + 2 + 8 * (Kind.struct_ S fs).depth = n + 4 by omega] at this
 
 theorem zerosOf_length : ∀ fs : Fields, (zerosOf fs).length = fs.tys.length
   | .nil => rfl
@@ -808,11 +925,14 @@ theorem findIdx_nodup : ∀ (L : List (String × Ty)), (L.map (·.1)).Nodup → 
 /-- **`S{F1: e1, ..}` of `main`'s struct `S`, keyed in field order** (distinct field
     names): each element evaluated and converted to its field's type in turn. -/
 theorem composite_main {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat} {S : String}
-    {fs : Fields} (h : StructOK cx pm fi S fs) (hn : (fs.tys.map (·.1)).Nodup) (n : Nat) (env : Env)
+    {fs : Fields} (h : StructOK cx pm fi S fs) (hn : (fs.tys.map (·.1)).Nodup) (hf : FieldsOK cx fs)
+    (n : Nat) (hd : 8 * fs.depth ≤ n) (env : Env)
     (es : List Expr) (hl : es.length = fs.tys.length) (g : St) :
     (composite cx (n + 8) env (.named "main" S []) (ctorElts fs es)).run.run g =
       (do let us ← evalConv cx (n + 7) env (fs.tys.zip es); pure (Val.struct_ (.named "main" S []) us)).run.run g := by
-  have hz := zero_fields hs (n + 1) g fs h.base
+  have hz : (fs.tys.mapM fun x => zero cx (n + 1 + 6) x.2).run.run g = (.ok (zerosOf fs), g) := by
+    rw [show n + 1 + 6 = (n + 1 - 8 * fs.depth) + 6 + 8 * fs.depth by omega]
+    exact zero_fieldsK hs fs hf _ g
   rw [composite.eq_def]
   simp only [grun_bind, underlying_main hs h n g, hz]
   simp only [ctorElts]
@@ -844,7 +964,8 @@ theorem evalType_main {cx : Ctx} {pm : PkgCtx} {fi : Nat} {S : String} {fs : Fie
 
 /-- **The constructor's literal `S{F1: e1, ..}`** in a function of `main`. -/
 theorem evalExpr_ctor {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat} {S : String}
-    {fs : Fields} (h : StructOK cx pm fi S fs) (hn : (fs.tys.map (·.1)).Nodup) (n : Nat) (env : Env)
+    {fs : Fields} (h : StructOK cx pm fi S fs) (hn : (fs.tys.map (·.1)).Nodup) (hf : FieldsOK cx fs)
+    (n : Nat) (hd : 8 * fs.depth ≤ n) (env : Env)
     (hp : env.pkg = "main") (hl : env.lookup S = none) (ht : env.tenv = [])
     (es : List Expr) (he : es.length = fs.tys.length) (g : St) :
     (evalExpr cx (n + 9) env (.composite (some (.ident S)) (ctorElts fs es))).run.run g =
@@ -852,15 +973,8 @@ theorem evalExpr_ctor {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat} {S
   rw [evalExpr.eq_def]
   simp only
   rw [grun_bind, evalType_main h (n + 6) env hp hl ht g]
-  exact composite_main hs h hn n env es he g
+  exact composite_main hs h hn hf n hd env es he g
 
-/-- **The zero value of `main.S`**: each field's. No step. -/
-theorem zero_main {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat} {S : String}
-    {fs : Fields} (h : StructOK cx pm fi S fs) (n : Nat) (g : St) :
-    (zero cx (n + 8) (.named "main" S [])).run.run g = (.ok (zeroOf (.struct_ S fs)), g) := by
-  rw [zero.eq_2]
-  simp only [grun_bind, underlying_main hs h n g, zero_fields hs (n + 1) g fs h.base]
-  rfl
 
 /-- A value of `main.S`, converted to `main.S`: itself. -/
 theorem convert_main (cx : Ctx) (n : Nat) (S : String) (ws : List Val) (g : St) :
@@ -868,11 +982,6 @@ theorem convert_main (cx : Ctx) (n : Nat) (S : String) (ws : List Val) (g : St) 
       (.ok (.struct_ (.named "main" S []) ws), g) :=
   convert_same cx n _ g rfl
 
-/-- **A kind the lowering gives a value**: `int`, `bool`, `string`, or a struct `main`
-    declares as the lowering writes it, its field names distinct. -/
-def KindOK (cx : Ctx) : Kind → Prop
-  | .struct_ S fs => (∃ pm fi, StructOK cx pm fi S fs) ∧ (fs.tys.map (·.1)).Nodup
-  | _ => True
 
 theorem kindOK_base (cx : Ctx) {k : Kind} (hb : k.base = true) : KindOK cx k := by
   cases k <;> simp_all [Kind.base, KindOK]
