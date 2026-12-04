@@ -402,7 +402,6 @@ func NewGalaAnalyzer(p transpiler.GalaParser, searchPaths []string, projectRoot 
 		searchPaths:         searchPaths,
 		analyzedPkgs:        make(map[string]*transpiler.RichAST),
 		analyzedPkgImports:  make(map[string][]string),
-		reachedInfos:        &reachedGoInfos{},
 		checkedDirs:         make(map[string]bool),
 		siblingTreeCache:    make(map[string]*siblingCacheEntry),
 		parsedFileCache:     make(map[string]*parsedFileEntry),
@@ -433,7 +432,6 @@ func NewGalaAnalyzerWithPackageFiles(p transpiler.GalaParser, searchPaths []stri
 		packageFiles:        packageFiles,
 		analyzedPkgs:        make(map[string]*transpiler.RichAST),
 		analyzedPkgImports:  make(map[string][]string),
-		reachedInfos:        &reachedGoInfos{},
 		checkedDirs:         make(map[string]bool),
 		siblingTreeCache:    make(map[string]*siblingCacheEntry),
 		parsedFileCache:     make(map[string]*parsedFileEntry),
@@ -460,7 +458,6 @@ func NewGalaAnalyzerForLSP(p transpiler.GalaParser, searchPaths []string, projec
 		searchPaths:         searchPaths,
 		analyzedPkgs:        make(map[string]*transpiler.RichAST),
 		analyzedPkgImports:  make(map[string][]string),
-		reachedInfos:        &reachedGoInfos{},
 		checkedDirs:         make(map[string]bool),
 		siblingTreeCache:    make(map[string]*siblingCacheEntry),
 		parsedFileCache:     make(map[string]*parsedFileEntry),
@@ -499,7 +496,6 @@ func NewBatchAnalyzer(p transpiler.GalaParser, searchPaths []string, projectRoot
 			searchPaths:         searchPaths,
 			analyzedPkgs:        make(map[string]*transpiler.RichAST),
 			analyzedPkgImports:  make(map[string][]string),
-			reachedInfos:        &reachedGoInfos{},
 			checkedDirs:         make(map[string]bool),
 			siblingTreeCache:    make(map[string]*siblingCacheEntry),
 			parsedFileCache:     make(map[string]*parsedFileEntry),
@@ -547,13 +543,12 @@ func (b *BatchAnalyzer) AnalyzeParsed(parsed *galaparser.Parsed, filePath string
 // (see galaAnalyzer.goSrcDirs). Used by the single-file/LSP analyzers that
 // are not BatchAnalyzers.
 func (a *galaAnalyzer) SetGoSrcDirs(dirs map[string]string) {
-	a.goSrcDirs = dirs
-	// A reached Go package may resolve differently through other sources,
-	// and a path may now be a GALA package's.
-	if a.reachedInfos != nil {
+	// A reached Go package may resolve differently through other sources.
+	// A persistent worker wires the same ones request after request.
+	if a.reachedInfos != nil && !maps.Equal(a.goSrcDirs, dirs) {
 		a.reachedInfos.setGoSrcDirs(dirs)
 	}
-	a.reachableGoMemo = nil
+	a.goSrcDirs = dirs
 }
 
 // SetPackageFiles sets the sibling files that form one package with the file
@@ -588,16 +583,6 @@ func (a *galaAnalyzer) SetParsedFiles(files *ParsedFiles) {
 		return
 	}
 	a.parsedFileCache, a.parsedFileCacheMu = files.files, &files.mu
-}
-
-// resolveGoSrcDir maps a Go import path to its on-disk .go source directory
-// using the wired goSrcDirs table. It first tries an exact match, then the
-// longest registered import-path prefix (a module path), appending the
-// remaining package subpath. Returns ("", false) when nothing is wired or
-// no prefix matches — in which case the caller leaves Go type resolution to
-// go/importer (correct for stdlib, which is always on GOROOT).
-func (a *galaAnalyzer) resolveGoSrcDir(importPath string) (string, bool) {
-	return ResolveGoSrcDir(a.goSrcDirs, importPath)
 }
 
 // analyzeGoImport returns the type info of the Go package at path.

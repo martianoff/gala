@@ -58,9 +58,9 @@ func TestReachedGoPackages(t *testing.T) {
 			"bridge.Now": {Package: "bridge", ReturnType: named("os", "os", "File")},
 		},
 		Types: map[string]*transpiler.TypeMetadata{
-			"bridge.Event": {Package: "bridge", Fields: map[string]transpiler.Type{"At": named("net/url", "url", "URL")}},
+			"bridge.Event": {Package: "bridge", Fields: map[string]transpiler.Type{"at": named("net/url", "url", "URL")}},
 			"bridge.Ev": {Package: "bridge", SealedVariants: []transpiler.SealedVariant{
-				{Name: "At", FieldNames: []string{"When"}, FieldTypes: []transpiler.Type{named("math/rand", "rand", "Rand")}},
+				{Name: "At", FieldNames: []string{"when"}, FieldTypes: []transpiler.Type{named("math/rand", "rand", "Rand")}},
 			}},
 		},
 		PackageVals: map[string]*transpiler.PackageValMetadata{

@@ -83,7 +83,7 @@ func (a *galaAnalyzer) addReachedGo(target *transpiler.RichAST, path string, pkg
 
 // reachableGo reports whether importPath may be a reached Go package: not a
 // GALA package, whose types come with the closure (mergeClosure). Memoized
-// per path until the wired source directories change (SetGoSrcDirs).
+// per path.
 func (a *galaAnalyzer) reachableGo(importPath string) bool {
 	if ok, done := a.reachableGoMemo[importPath]; done {
 		return ok
@@ -105,7 +105,15 @@ func (a *galaAnalyzer) reachedGoPackages(path string, pkg *transpiler.RichAST) [
 	}
 	seen := map[string]bool{path: true, pkg.OwnImportPath: true, "": true}
 	var paths []string
-	var walk func(transpiler.Type)
+	walk := func(t transpiler.Type) {
+		transpiler.FirstType(t, func(x transpiler.Type) bool {
+			if nt, ok := x.(transpiler.NamedType); ok && nt.Package != "" && !seen[nt.ImportPath] {
+				seen[nt.ImportPath] = true
+				paths = append(paths, nt.ImportPath)
+			}
+			return false
+		})
+	}
 	walkSig := func(sig *transpiler.GoFuncSignature) {
 		if sig == nil {
 			return
@@ -115,40 +123,6 @@ func (a *galaAnalyzer) reachedGoPackages(path string, pkg *transpiler.RichAST) [
 		}
 		for _, r := range sig.Returns {
 			walk(r)
-		}
-	}
-	walk = func(t transpiler.Type) {
-		switch t := t.(type) {
-		case transpiler.NamedType:
-			if !seen[t.ImportPath] && t.Package != "" {
-				seen[t.ImportPath] = true
-				paths = append(paths, t.ImportPath)
-			}
-		case transpiler.GenericType:
-			walk(t.Base)
-			for _, p := range t.Params {
-				walk(p)
-			}
-		case transpiler.PointerType:
-			walk(t.Elem)
-		case transpiler.ArrayType:
-			walk(t.Elem)
-		case transpiler.MapType:
-			walk(t.Key)
-			walk(t.Elem)
-		case transpiler.ChanType:
-			walk(t.Elem)
-		case transpiler.FuncType:
-			for _, p := range t.Params {
-				walk(p)
-			}
-			for _, r := range t.Results {
-				walk(r)
-			}
-		case transpiler.StructType, transpiler.InterfaceType:
-			for _, m := range transpiler.MemberTypes(t) {
-				walk(m)
-			}
 		}
 	}
 	// An entry is filed under the package's name and, by AddImportPathKeys,
@@ -228,10 +202,10 @@ func (a *galaAnalyzer) reachedGoPackages(path string, pkg *transpiler.RichAST) [
 		if !exported(key) || meta == nil || meta.Package != pkg.PackageName {
 			continue
 		}
-		for name, f := range meta.Fields {
-			if token.IsExported(name) {
-				walk(f)
-			}
+		// A GALA field is its importers' to read or match, whatever its case
+		// (`case At(when time.Time)`).
+		for _, f := range meta.Fields {
+			walk(f)
 		}
 		for name, m := range meta.Methods {
 			if m == nil || !token.IsExported(name) {
@@ -246,10 +220,8 @@ func (a *galaAnalyzer) reachedGoPackages(path string, pkg *transpiler.RichAST) [
 			if !token.IsExported(v.Name) {
 				continue
 			}
-			for i, f := range v.FieldTypes {
-				if i < len(v.FieldNames) && token.IsExported(v.FieldNames[i]) {
-					walk(f)
-				}
+			for _, f := range v.FieldTypes {
+				walk(f)
 			}
 		}
 	}
