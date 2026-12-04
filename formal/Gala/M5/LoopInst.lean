@@ -191,11 +191,11 @@ theorem sw_inv3 (k : Nat) : Inv3 swCtx "main" swSg (fun _ => none) incCore { inc
 
 /-- **`calls_correct` on `sw(1, 2, 2)`**, every hypothesis discharged: the callee is the loop. -/
 theorem loop_calls_instance (steps d : Nat) (hs : steps ≤ 40) :
-    ∀ N ≥ 11 * d, ERes3 sf .int (isLitE swCall) { incCore with steps } { incSt with steps := 40 }
+    ∀ N ≥ 11 * d, ERes3 1 .int (isLitE swCall) { incCore with steps } { incSt with steps := 40 }
       ((Spec.eval swDs d swCall).run.run { incCore with steps })
       ((evalExpr swCtx N incEnv swCallG).run.run { incSt with steps := 40 }) :=
   calls_correct swDs swCtx "main" 11 swSg sw_funRel (by omega) (fun _ => none) swCall .int swCallG
-    sw_lowerC { incCore with steps } { incSt with steps := 40 } incEnv (sw_inv3 40) hs d
+    sw_lowerC { incCore with steps } { incSt with steps := 40 } incEnv (sw_inv3 40) (by show 1 * steps ≤ 40; omega) d
 
 /-! galaspec's side, iteration by iteration through the unfolding lemmas (`eval` is
 well-founded, so the kernel does not compute it): `sw_step` is one iteration of the

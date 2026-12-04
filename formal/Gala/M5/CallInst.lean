@@ -96,11 +96,11 @@ theorem inc_inv3 : Inv3 incCtx "main" incSg (fun _ => none) incCore incSt incEnv
 
 /-- **`calls_correct` on `inc(5)`**, every hypothesis discharged. -/
 theorem calls_correct_instance (steps d : Nat) (hs : steps ≤ 10) :
-    ∀ N ≥ 11 * d, ERes3 sf .int (isLitE incCall) { incCore with steps } incSt
+    ∀ N ≥ 11 * d, ERes3 1 .int (isLitE incCall) { incCore with steps } incSt
       ((Spec.eval incDs d incCall).run.run { incCore with steps })
       ((evalExpr incCtx N incEnv incCallG).run.run incSt) :=
   calls_correct incDs incCtx "main" 11 incSg inc_funRel (by omega) (fun _ => none) incCall .int incCallG
-    inc_lowerC { incCore with steps } incSt incEnv inc_inv3 hs d
+    inc_lowerC { incCore with steps } incSt incEnv inc_inv3 (by show 1 * steps ≤ 10; omega) d
 
 /-! galaspec's side, step by step through the unfolding lemmas (`eval` is well-founded). -/
 
@@ -259,7 +259,7 @@ theorem one_gocore_strict (N : Nat) (hN : N ≥ 33) :
   rw [one_spec_ok] at h
   obtain ⟨w, g', hg, hv, -, -, -, hsp⟩ := h
   unfold SpentN at hsp
-  exact ⟨w, g', hg, hv.1, by simp [incSt] at hsp; omega⟩
+  exact ⟨w, g', hg, hv.1, by simp [incSt, oneSg, Sigs.ofFn] at hsp; omega⟩
 
 /-! ## The order result on a program: a recursive `fact` and `g(x) = fact(x) + 1`
 

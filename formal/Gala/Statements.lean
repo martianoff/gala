@@ -656,7 +656,7 @@ theorem leftToRight_runs3 : RunsAsWritten3 Order.leftToRight :=
 
 open Gala Gala.M5 GoCore.Full in
 theorem calls_correct_instance : ∀ (steps d : Nat), steps ≤ 10 →
-    ∀ N ≥ 11 * d, ERes3 sf .int (isLitE incCall) { incCore with steps } incSt
+    ∀ N ≥ 11 * d, ERes3 1 .int (isLitE incCall) { incCore with steps } incSt
       ((Spec.eval incDs d incCall).run.run { incCore with steps })
       ((evalExpr incCtx N incEnv incCallG).run.run incSt) :=
   Gala.M5.calls_correct_instance
@@ -682,7 +682,7 @@ theorem body_strict : ∀ (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (s
     Inv3 cx P sg (paramKinds xks) s.toCore g env → sg.S * s.steps ≤ g.steps → ∀ (d : Nat) {v : Spec.Val} {s' : Spec.St},
     ((Spec.eval ds d F.body).run.run s = (.ok v, s') ∨ (Spec.eval ds d F.body).run.run s = (.error (.ret v), s')) →
     ∀ N ≥ K * d + 3, ∃ w g', (execStmts cx N env lb).run.run g = (.error (.ret [w]), g') ∧ KV ρ v w ∧
-      g.steps + s'.steps + 1 ≤ g'.steps + s.steps :=
+      g.steps + sg.S * s'.steps + 1 ≤ g'.steps + sg.S * s.steps :=
   Gala.M5.body_strict
 
 open Gala Gala.M5 GoCore.Full in
@@ -732,7 +732,7 @@ theorem retInArm_not_lowered :
 
 open Gala Gala.M5 GoCore.Full in
 theorem iife_correct_instance : ∀ (steps d : Nat), steps ≤ 10 →
-    ∀ N ≥ 11 * d, ERes3 sf .int false { incCore with steps } incSt
+    ∀ N ≥ 11 * d, ERes3 1 .int false { incCore with steps } incSt
       ((Spec.eval incDs d ifCall).run.run { incCore with steps })
       ((evalExpr incCtx N incEnv ifCallG).run.run incSt) :=
   Gala.M5.iife_correct_instance
@@ -810,7 +810,7 @@ theorem tmpCall_no_funRel : ∀ (K : Nat) (ds : Spec.Decls) (cx : Ctx) (P : Stri
 
 open Gala Gala.M5 GoCore.Full in
 theorem loop_calls_instance : ∀ (steps d : Nat), steps ≤ 40 →
-    ∀ N ≥ 11 * d, ERes3 sf .int (isLitE swCall) { incCore with steps } { incSt with steps := 40 }
+    ∀ N ≥ 11 * d, ERes3 1 .int (isLitE swCall) { incCore with steps } { incSt with steps := 40 }
       ((Spec.eval swDs d swCall).run.run { incCore with steps })
       ((evalExpr swCtx N incEnv swCallG).run.run { incSt with steps := 40 }) :=
   Gala.M5.loop_calls_instance

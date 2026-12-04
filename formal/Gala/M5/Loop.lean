@@ -1570,6 +1570,39 @@ theorem stmts3_correct (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (ρ : Kind) (�
     ∀ N ≥ K * d + 1, ResL3 cx P sg ρ κ' s g ((Spec.evalBlock ds d ss).run.run s) ((execStmts cx N env ls).run.run g) :=
   fun N hN => (sim3_all ds cx P K sg hF hK d).2.2.2.1 ρ κ ss κ' ls hl s g env hi hsg N hN
 
+/-! ### Step factor `S = 1`: the step-3 and step-4a statements
+
+With `sg.S = 1` (every program without a construct that costs GoCore more than galaspec
+at its node; `Sigs.ofFn` and the default) the step factor drops out: the counts are
+step 3's and step 4a's, word for word. -/
+
+theorem spent_one {s s' : Spec.St} {g g' : St} :
+    Spent 1 s s' g g' ↔ g.steps + s'.steps ≤ g'.steps + s.steps := by simp [Spent]
+
+theorem spentN_one {j : Nat} {s s' : Spec.St} {g g' : St} :
+    SpentN 1 j s s' g g' ↔ g.steps + s'.steps + j ≤ g'.steps + s.steps := by simp [SpentN]
+
+/-- **`calls_correct` at `S = 1`**: step 4a's statement, the precondition `s.steps ≤ g.steps`
+    and the count `SpentN 1 1` (`spentN_one`: GoCore at least a step fewer). -/
+theorem calls_correct_one (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (hS : sg.S = 1) (κ : String → Option Kind)
+    (e : Spec.Expr) (k : Kind) (le : Expr) (hl : lowerC K sg κ e = some (k, le)) (s : Spec.St) (g : St) (env : Env)
+    (hi : Inv3 cx P sg κ s.toCore g env) (hsg : s.steps ≤ g.steps) (d : Nat) :
+    ∀ N ≥ K * d, ERes3 1 k (isLitE e) s g ((Spec.eval ds d e).run.run s) ((evalExpr cx N env le).run.run g) := by
+  have h := calls_correct ds cx P K sg hF hK κ e k le hl s g env hi (by rw [hS, Nat.one_mul]; exact hsg) d
+  rw [hS] at h; exact h
+
+/-- **`body_strict` at `S = 1`**: step 4a's statement word for word. -/
+theorem body_strict_one (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (hS : sg.S = 1) (F : Spec.Func)
+    (xks : List (String × Kind)) (ρ : Kind) (lb : List Stmt) (hs : sigOf sg.st F = some (xks, ρ))
+    (hl : lowerBody K sg F = some lb) (s : Spec.St) (g : St) (env : Env)
+    (hi : Inv3 cx P sg (paramKinds xks) s.toCore g env) (hsg : s.steps ≤ g.steps) (d : Nat)
+    {v : Spec.Val} {s' : Spec.St}
+    (hr : (Spec.eval ds d F.body).run.run s = (.ok v, s') ∨ (Spec.eval ds d F.body).run.run s = (.error (.ret v), s')) :
+    ∀ N ≥ K * d + 3, ∃ w g', (execStmts cx N env lb).run.run g = (.error (.ret [w]), g') ∧ KV ρ v w ∧
+      g.steps + s'.steps + 1 ≤ g'.steps + s.steps := by
+  have h := body_strict ds cx P K sg hF hK F xks ρ lb hs hl s g env hi (by rw [hS, Nat.one_mul]; exact hsg) d hr
+  simpa [hS] using h
+
 
 /-- **M5, step 3c: a function the transformer loops.** A function's body as `lowerFun`
     lowers it, `for { if .. }` where the transformer turns its self-tail-calls into a loop
