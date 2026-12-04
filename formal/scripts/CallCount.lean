@@ -1,12 +1,13 @@
 /-
-  # How much of a corpus steps 3a to 3d cover
+  # How much of a corpus steps 3a to 4b1 cover
 
       lake env lean --run scripts/CallCount.lean <file.json or directory>...
 
   For each Core JSON document (as `galacore` exports a `.gala` file), each function is
   sorted by the first reason the lowering leaves it out, in this order, or counted as lowered:
-  `unit-result` (no result), `signature` (a parameter or result not `int`, `bool` or
-  `string`), `param-names`, then, for a body the lowering rejects: `reads-package-level`
+  `unit-result` (no result), `signature` (a parameter or result not `int`, `bool`,
+  `string` or a struct of the table; a recursive struct is one), `nested-struct-field` (a
+  struct the table leaves out though each field's type is in it), `param-names`, then, for a body the lowering rejects: `reads-package-level`
   (it names a package-level variable), `named-args-or-defaults` (a call of a program
   function names an argument or leaves one out), `calls-outside` (it calls something not
   lowered: another function left out, `Println`, a constructor, a lambda, ...),
@@ -15,7 +16,8 @@
   (the transformer loops it, `loopGate`, and the loop lowering refuses it where the
   recursive one would not), `var-struct-field-read` (a field read through a `var` field of a
   struct type, `s.B.Y`), `body-shape` (anything else). A lowered body (`lowerFun`) is
-  `order-predicate` when `Body3` fails (`Gala/M5/CallOrder.lean`), `changeable-param` when
+  `order-predicate` when `Body3` fails (`Gala/M5/CallOrder.lean`; `order-predicate-struct`
+  when the body has a field read, a `Get` call or a struct literal), `changeable-param` when
   a call may change a parameter (`chSs`: a function literal assigns it), `not-fit` when it
   does not fit the scope gc's rewrite gives it in the program of the file's lowered
   functions (`fitsSs`, the check `lowerProg` makes, `Gala/M5/Prog.lean`), else
@@ -100,7 +102,9 @@ def hasStructS := hasStructE.hasStructS
 
 def baseName (n : String) : Bool := (tyKindS (.name n)).isSome
 
-/-- A struct the table leaves out only because a field is of a struct type (step 4b). -/
+/-- A struct the table leaves out though each field's type is a base type or in the table
+    (0 since step 4b1; a recursive struct's own field is not in the table, so it counts as
+    `signature`). -/
 def nestedStruct (ds : Decls) (n : String) : Bool :=
   match ds.structs.lookup n with
   | some fs => (structTable ds n).isNone && fs.all fun f => match f.type with
@@ -161,10 +165,11 @@ def reason (ds : Decls) (globals : List String) (sg0 sg : Sigs) (fs : List (Stri
       else if es.any (fun | .mtch .. => true | _ => false) then "match-expression"
       else if (iifeArms true F.body).any (fun a => (subs a).any (fun | .ret _ => true | _ => false)) then
         "return-in-iife"
-      -- A field of a struct read through a field: the lowering reads through a `val` field
-      -- (`s.A.Get().Y`), not through a `var` one (`s.B.Y`), so a body it refuses with one
-      -- is the `var` case (step 4b1).
-      else if es.any (fun | .select (.select ..) _ => true | _ => false) then "var-struct-field-read"
+      -- A field read through a `var` field of some struct of the program (`s.B.Y`): the
+      -- lowering reads through a `val` field (`s.A.Get().Y`), not a `var` one (step 4b1).
+      else if es.any (fun
+          | .select (.select _ b) _ => ds.structs.any fun (_, fs) => fs.any fun fd => fd.name == b && fd.mutable
+          | _ => false) then "var-struct-field-read"
       else "body-shape"
 
 def main (args : List String) : IO UInt32 := do

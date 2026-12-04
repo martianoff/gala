@@ -583,7 +583,7 @@ theorem tyKindS_base {t : Spec.Ty} {k : Kind} (h : tyKindS t = some k) : k.base 
     kinds and its result's (`fn`, which a `Sigs` is used as), and the structs whose values it
     holds, each one's fields (`st`); and the program's step factor `S` (step 4b): GoCore
     spends at most `S` steps for each of galaspec's (`Spent`), `1` unless a construct of the
-    program costs GoCore more than galaspec at its own node (`progS`). -/
+    program costs GoCore more than galaspec at its own node (`progSigs` sets it, `progSigs_S`). -/
 structure Sigs where
   fn : String → Option (List Kind × Kind)
   st : String → Option Fields := fun _ => none

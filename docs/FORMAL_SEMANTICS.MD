@@ -691,8 +691,9 @@ column lists what each milestone's claim rests on beyond them.
   field read before a call in one operand list is refused, and a value that reads one may
   give a type-dependent slot; the order bridge is `canon` up to slots (`canonS_eq`), which
   no trigger reads (`triggers_noSlots`), and stays exact for step 3's shapes (`canon_eq`).
-  A precise model for fields of a local struct value would lower no further function of
-  `examples/`, so Hoist is unchanged. A Go test keeps `stdExcerpt` equal to the `std` the
+  A precise model for fields of a local struct value would have lowered no further function
+  of `examples/` at step 4a, so Hoist is unchanged (since step 4b1's nested fields, one
+  function is refused for a field read before a call). A Go test keeps `stdExcerpt` equal to the `std` the
   CLI embeds. `mk` and `px` lower to the CLI's Go; `mk` with a `var` field read lowers as a
   whole program meeting `FunRel` with a table of two structs and gc's order (`tw_funRel`,
   `tw_gc`). A whole-program instance with a `val` field read is not pinned: its fit check
@@ -706,8 +707,9 @@ column lists what each milestone's claim rests on beyond them.
   (`s.B.Y.Get()`) is refused. It also brings in the program's step factor `S`: GoCore
   spends at most `S` steps for each of galaspec's (`go + 1 ≤ S * gal` for an expression,
   `go ≤ S * gal` for statements and bodies), so that a construct costing GoCore more than
-  galaspec at its own node can be lowered. At `S = 1` the statements are step 4a's word for
-  word (`calls_correct_one`, `body_strict_one`), and every program lowered so far has
+  galaspec at its own node can be lowered. At `S = 1` the counts are step 4a's
+  (`spent_one`, `spentN_one`), `calls_correct` and `body_strict` are restated in step 4a's
+  words (`calls_correct_one`, `body_strict_one`), and every program lowered so far has
   `S = 1` (`progSigs_S`); `calls_fuel` and `calls_diverge` are unchanged. Of `examples/`,
   60 of the 246 functions of the lowered kinds lower, 10 of them with structs, and 27 of
   the 118 files with such a function lower whole.
