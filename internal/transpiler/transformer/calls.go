@@ -6191,20 +6191,28 @@ func (t *galaASTTransformer) declaresAnyResult(s slot) bool {
 	return spellsAny
 }
 
-// concreteResult reports whether r, a function slot's result, is a type a
-// placeholder lambda filling the slot takes as its own result: neither is nor
-// holds an unusable type, an `any` that stands for a type not inferred yet,
-// or an unbound type parameter, and is no basic Go type (`int`, `float64`,
-// `string`, ...; `error` is an interface). A basic result may be a
-// type parameter only an untyped constant bound (`fold(0, toFloat(_))` binds
-// U to the `0`'s `int` until Go infers float64 from the literal), and for a
-// basic result the body's own type is the only one Go accepts anyway.
-func (t *galaASTTransformer) concreteResult(r transpiler.Type) bool {
-	if r == nil || transpiler.FirstType(r, transpiler.IsUnusableOrAny) != nil || t.mentionsUnboundTypeParam(r) {
+// knownPlaceholderResult reports whether r, the one result of the function
+// slot s, is a type a placeholder lambda filling s takes as its own result
+// rather than its body's: the result s declares with an `any` in it
+// (declaresAnyResult), or a concrete one (`Shape`, `Option[Shape]`). Neither
+// is one that is, or holds, an unusable type, an unbound type parameter, or a
+// basic Go type (`int`, `string`, ...; `any` and the `error` interface aside):
+// only an untyped constant may have bound that one (`fold(0, toFloat(_))`
+// binds U to the `0`'s `int` until Go infers float64 from the literal, and
+// `foldO(0, Some(toFloat(_)))` binds Option[U] to Option[int]), and the
+// body's own type is what Go infers the call from.
+func (t *galaASTTransformer) knownPlaceholderResult(s slot, r transpiler.Type) bool {
+	if r == nil || transpiler.ContainsUnusable(r) || t.mentionsUnboundTypeParam(r) {
 		return false
 	}
-	b, isBasic := r.(transpiler.BasicType)
-	return !isBasic || !transpiler.IsPrimitiveType(b.Name) || b.Name == "error"
+	basic := transpiler.FirstType(r, func(x transpiler.Type) bool {
+		b, ok := x.(transpiler.BasicType)
+		return ok && transpiler.IsPrimitiveType(b.Name) && b.Name != "any" && b.Name != "error"
+	})
+	if basic != nil {
+		return false
+	}
+	return t.declaresAnyResult(s) || transpiler.FirstType(r, transpiler.IsUnusableOrAny) == nil
 }
 
 // goTypeKey returns the Go type info key of a type named as written: a bare

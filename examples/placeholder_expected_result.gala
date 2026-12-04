@@ -33,6 +33,8 @@ struct Factory(Make func(int) Shape)
 // float64, from which Go infers U.
 func fold[U any](zero U, f func(int) U) U = f(2)
 
+func foldO[U any](zero U, f func(int) Option[U]) Option[U] = f(2)
+
 func both[U any](a U, b U, f func(int) U) U = f(4)
 
 struct Acc(N int)
@@ -50,6 +52,7 @@ func main() {
     Println(applyShape(if (_ > 2) Square(4) else Rect(1, 1)).Area())
     Println(combine(Rect(_.Area(), _)).Area())
     Println(fold(0, toFloat(_)))
+    Println(foldO(0, Some(toFloat(_))))
     Println(both(1, 2, toFloat(_)))
     Println(Acc(6).Fold(0, toFloat(_)))
     Println(applyShape((n) => Square(n)).Area())
