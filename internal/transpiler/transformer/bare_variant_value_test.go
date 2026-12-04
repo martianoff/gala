@@ -57,6 +57,11 @@ sealed type Slot[T any] {
 			contains: []string{"Empty{}.Apply().String()", "_subj := Empty{}.Apply()"},
 		},
 		{
+			name:     "generic variant with written type arguments",
+			body:     "func main() {\n    val v = Vacant[int]\n    Println(v, Vacant[string].String())\n}\n",
+			contains: []string{"v = Vacant[int]{}.Apply()", "Vacant[string]{}.Apply().String()"},
+		},
+		{
 			name:     "generic variant takes the slot's type arguments",
 			body:     "func pick(n int) Slot[int] = if (n > 0) Full(n) else Vacant\n\nfunc main() {\n    val s Slot[string] = Vacant\n    Println(pick(1), s)\n}\n",
 			contains: []string{"Vacant[int]{}.Apply()", "Vacant[string]{}.Apply()"},

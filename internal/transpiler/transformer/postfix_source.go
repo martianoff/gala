@@ -212,7 +212,7 @@ func (t *galaASTTransformer) lowerSuffix(base ast.Expr, p postfixSrc, suffixes [
 		t.suffixShape(s, "selector")
 		// A bare zero-field variant a member is read from is its value
 		// (`Empty.String()`), as one standing alone is.
-		base, err := t.bareVariantValue(base, p.at())
+		base, err := t.bareVariantValue(base, p.at(), s.ident(), false)
 		if err != nil {
 			return nil, err
 		}

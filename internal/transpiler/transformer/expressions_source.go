@@ -6,6 +6,7 @@ import (
 
 	galaparser "martianoff/gala/internal/parser"
 	"martianoff/gala/internal/parser/native"
+	"martianoff/gala/internal/transpiler"
 )
 
 // Expressions on galop's native tree. The walk below covers the operator
@@ -227,36 +228,29 @@ func (t *galaASTTransformer) lowerPostfixNative(p native.PostfixExprNode) (ast.E
 	if err != nil {
 		return nil, err
 	}
-	return t.bareVariantValue(expr, srcNode{node: p.GalaNodeRef})
+	return t.bareVariantValue(expr, srcNode{node: p.GalaNodeRef}, "", true)
 }
 
 // bareVariantValue is expr, a postfix expression written at at and read as a
-// value, unless it names a zero-field sealed variant, bare or qualified
-// (`Empty`, `shapes.Empty`): that is the variant's value, the call of it with
-// no arguments (`Empty()`), as the parentheses are optional on such a variant
-// in its declaration and in a pattern. Where only a type can stand (a type
-// argument, an extractor) the name is the type. A call's callee never comes
-// here: lowerSuffixedNative lowers it as part of the call.
-func (t *galaASTTransformer) bareVariantValue(expr ast.Expr, at srcNode) (ast.Expr, error) {
-	// Nearly every name is no variant's: one map lookup settles it.
-	var name string
-	switch e := expr.(type) {
-	case *ast.Ident:
-		name = e.Name
-	case *ast.SelectorExpr:
-		name = e.Sel.Name
-	}
-	if !t.variantNames[name] || t.typeNameDepth > 0 || !t.isTypeBaseExpr(expr) || t.namesOwnFunction(expr) {
+// value, unless it names a zero-field sealed variant, bare, qualified or with
+// type arguments (`Empty`, `shapes.Empty`, `Vacant[int]`): that is the
+// variant's value, the call of it with no arguments (`Empty()`), as the
+// parentheses are optional on such a variant in its declaration and in a
+// pattern. Where only a type can stand (a type argument, an extractor) the
+// name is the type. A call's callee never comes here: lowerSuffixedNative
+// lowers it as part of the call. member is the member read from expr ("" when
+// none): one the variant's own type declares (`Empty.Unapply`) is read from
+// the type. Only a value standing alone (slotted) takes its type arguments
+// from the slot it fills; a receiver or a match subject fills none.
+func (t *galaASTTransformer) bareVariantValue(expr ast.Expr, at srcNode, member string, slotted bool) (ast.Expr, error) {
+	typeName, typeMeta, apply := t.zeroFieldVariantNamed(expr)
+	if typeMeta == nil || typeMeta.Methods[member] != nil {
 		return expr, nil
 	}
-	typeName := t.getBaseTypeName(expr)
-	typeMeta := t.getTypeMeta(typeName)
-	if typeMeta == nil {
-		return expr, nil
-	}
-	apply := typeMeta.Methods["Apply"]
-	if apply == nil || len(apply.ParamTypes) > 0 || t.sealedVariantOf(typeName).parent == nil {
-		return expr, nil
+	if !slotted {
+		// An empty hint over the stack: the slot below is another value's.
+		release := t.expectedArgTypes.push(nil)
+		defer release()
 	}
 	line, col := at.start()
 	// A sealed case's Apply has no type parameters of its own, so it is not
@@ -266,6 +260,38 @@ func (t *galaASTTransformer) bareVariantValue(expr ast.Expr, at srcNode) (ast.Ex
 		return expr, nil
 	}
 	return call, err
+}
+
+// zeroFieldVariantNamed is the type name, metadata and Apply of the zero-field
+// sealed variant expr names, bare, package-qualified or with type arguments,
+// where a value can stand; nil metadata when it names none.
+func (t *galaASTTransformer) zeroFieldVariantNamed(expr ast.Expr) (string, *transpiler.TypeMetadata, *transpiler.MethodMetadata) {
+	base, _ := splitCallFunTypeArgs(expr)
+	// Nearly every name is no variant's: one map lookup settles it.
+	var name string
+	switch e := base.(type) {
+	case *ast.Ident:
+		name = e.Name
+	case *ast.SelectorExpr:
+		// A binding named like an import is the binding.
+		if pkg, ok := e.X.(*ast.Ident); !ok || t.shadowingScope(pkg.Name) != nil {
+			return "", nil, nil
+		}
+		name = e.Sel.Name
+	}
+	if !t.variantNames[name] || t.typeNameDepth > 0 || !t.isTypeBaseExpr(expr) || t.namesOwnFunction(base) {
+		return "", nil, nil
+	}
+	typeName := t.getBaseTypeName(base)
+	typeMeta := t.getTypeMeta(typeName)
+	if typeMeta == nil {
+		return "", nil, nil
+	}
+	apply := typeMeta.Methods["Apply"]
+	if apply == nil || len(apply.ParamTypes) > 0 || t.sealedVariantOf(typeName).parent == nil {
+		return "", nil, nil
+	}
+	return typeName, typeMeta, apply
 }
 
 // lowerPrimaryExprNative lowers n, a primaryExpr node.

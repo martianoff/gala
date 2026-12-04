@@ -47,6 +47,7 @@ func main() {
     Println(show(fill(0)))
     val v Slot[string] = Vacant
     Println(v)
+    Println(show(Vacant[int]))
     val o Option[int] = None
     Println(o.GetOrElse(7))
 }

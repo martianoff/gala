@@ -1052,8 +1052,14 @@ func (t *galaASTTransformer) consumesSlotType(e exprSrc, hint transpiler.Type) b
 	if t.isTupleLiteralFor(e, hint) {
 		return true
 	}
-	if name := bareValueName(e); name != "" && t.shadowingScope(strings.SplitN(name, ".", 2)[0]) == nil && t.isConstructionOf(name, hint) {
-		return true
+	if name := bareValueName(e); name != "" && t.isConstructionOf(name, hint) {
+		var ref ast.Expr = ast.NewIdent(name)
+		if pkg, member, qualified := strings.Cut(name, "."); qualified {
+			ref = &ast.SelectorExpr{X: ast.NewIdent(pkg), Sel: ast.NewIdent(member)}
+		}
+		if _, meta, _ := t.zeroFieldVariantNamed(ref); meta != nil {
+			return true
+		}
 	}
 	name, typeArgs, noArgs := calleeOfCall(e)
 	if name != "" && (t.isConstructionOf(name, hint) || !typeArgs && (t.isResultGenericCall(name, noArgs) || t.isResultGenericValueApply(name))) {

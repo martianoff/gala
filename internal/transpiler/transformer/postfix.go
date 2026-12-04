@@ -510,7 +510,7 @@ func (t *galaASTTransformer) lowerMatch(p postfixSrc, s slot) (ast.Expr, error) 
 		}
 	}
 	// A bare zero-field variant matched on is its value (`Empty match {...}`).
-	if subject, err = t.bareVariantValue(subject, p.at()); err != nil {
+	if subject, err = t.bareVariantValue(subject, p.at(), "", false); err != nil {
 		return nil, err
 	}
 	t.matchInStatementPos = stmtPosition
