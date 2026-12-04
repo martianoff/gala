@@ -142,6 +142,10 @@ Rectangle(3, 4) => area 12
 Point() => area 0
 ```
 
+A zero-field variant needs no parentheses, in its declaration, a pattern or an
+expression: `case Point`, `case Point =>` and `Point` as a value (`area(Point)`)
+mean the same as with `()`.
+
 ## Default Case
 
 A sealed type's `default case` is its zero value: a field a struct literal

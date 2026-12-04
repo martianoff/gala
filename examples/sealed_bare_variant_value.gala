@@ -36,6 +36,11 @@ func main() {
     Println(describe(e))
     Println(describe(Empty))
     Println(e == Empty())
+    Println(Empty.String())
+    Println(Empty match {
+        case Circle(r) => s"circle $r"
+        case Empty     => "matched empty"
+    })
     val shapes = ArrayOf(Circle(2), Empty, Circle(3))
     Println(shapes.Map(describe).MkString(", "))
     Println(show(fill(4)))

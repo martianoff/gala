@@ -1052,7 +1052,7 @@ func (t *galaASTTransformer) consumesSlotType(e exprSrc, hint transpiler.Type) b
 	if t.isTupleLiteralFor(e, hint) {
 		return true
 	}
-	if name := bareValueName(e); name != "" && t.isConstructionOf(name, hint) {
+	if name := bareValueName(e); name != "" && t.shadowingScope(strings.SplitN(name, ".", 2)[0]) == nil && t.isConstructionOf(name, hint) {
 		return true
 	}
 	name, typeArgs, noArgs := calleeOfCall(e)

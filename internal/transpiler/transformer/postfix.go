@@ -509,6 +509,10 @@ func (t *galaASTTransformer) lowerMatch(p postfixSrc, s slot) (ast.Expr, error) 
 			return nil, err
 		}
 	}
+	// A bare zero-field variant matched on is its value (`Empty match {...}`).
+	if subject, err = t.bareVariantValue(subject, p.at()); err != nil {
+		return nil, err
+	}
 	t.matchInStatementPos = stmtPosition
 	t.nativeShape(p.node, "match")
 	return t.buildMatchExpressionFromClauses(subject, matchSubjectName, t.nativeCases(p.node), p.at(), s)

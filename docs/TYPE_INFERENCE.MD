@@ -535,6 +535,9 @@ Five contexts feed the expected type:
 | 4 | Container element type | `ArrayOf[Cmd[Msg]](NoCmd(), QuitCmd())` |
 | 5 | Match arm with externally-pinned result | `val c Cmd[Msg] = m match { case Tick() => NoCmd() … }` |
 
+A zero-field variant written without parentheses (`val c Cmd[int] = NoCmd`) is
+the same construction and takes its type arguments from the same contexts.
+
 An expected type spelled as an [alias](GALA.MD#type-aliases) works in every
 one of these contexts as the type it names. With `type Checked Try[Email]`,
 `func f() Checked = Failure(err)` is a `Failure[Email]`, and the same holds for

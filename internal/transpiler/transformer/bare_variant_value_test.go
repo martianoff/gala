@@ -52,6 +52,11 @@ sealed type Slot[T any] {
 			contains: []string{"e = Empty{}.Apply()", "id(Empty{}.Apply())"},
 		},
 		{
+			name:     "receiver of a member and match subject",
+			body:     "func main() {\n    Println(Empty.String())\n    Println(Empty match {\n        case Circle(_) => 1\n        case Empty => 2\n    })\n}\n",
+			contains: []string{"Empty{}.Apply().String()", "_subj := Empty{}.Apply()"},
+		},
+		{
 			name:     "generic variant takes the slot's type arguments",
 			body:     "func pick(n int) Slot[int] = if (n > 0) Full(n) else Vacant\n\nfunc main() {\n    val s Slot[string] = Vacant\n    Println(pick(1), s)\n}\n",
 			contains: []string{"Vacant[int]{}.Apply()", "Vacant[string]{}.Apply()"},
