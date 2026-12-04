@@ -364,7 +364,7 @@ theorem lowerC_simple {K : Nat} {sg : Sigs} {κ : String → Option Kind} :
   | .call (.name f) args, k, le, h => by
     cases hsf : sg f with
     | some _ => obtain ⟨-, _, _, -, -, rfl⟩ := lowerC_call K sg (by rw [hsf]; rfl) h; rfl
-    | none => obtain ⟨-, -, -, -, _, _, -, -, -, rfl⟩ := lowerC_ctor K sg hsf h; rfl
+    | none => obtain ⟨-, -, -, -, _, _, -, -, -, -, rfl⟩ := lowerC_ctor K sg hsf h; rfl
   | .ifExpr c a b, k, le, h => by
     simp only [lowerC, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
     obtain ⟨_, -, h⟩ := h
@@ -468,7 +468,7 @@ variable (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs)
 def TmpRes (κ : String → Option Kind) (i : Nat) (ks : List Kind) (s : Spec.St) (g : St) (envT : Env)
     (rest : List Stmt) (M : Nat) : Except Spec.Stop (List Spec.Val) × Spec.St → Except Stop Env × St → Prop
   | (.ok vs, t), r => ∃ ws g' envT', r = (execStmts cx M envT' rest).run.run g' ∧ KRel ks vs ws ∧
-      SFrame s.toCore t.toCore ∧ GFrame g g' ∧ Spent s t g g' ∧ Inv3 cx P sg κ t.toCore g' envT' ∧
+      SFrame s.toCore t.toCore ∧ GFrame g g' ∧ Spent sg.S s t g g' ∧ Inv3 cx P sg κ t.toCore g' envT' ∧
       (∀ x, (∀ m, x ≠ tmpName (i + m)) → envT'.lookup x = envT.lookup x) ∧
       (∀ m (hm : m < ws.length), ∃ c, envT'.lookup (tmpName (i + m)) = some c ∧ g'.cells[c]? = some (defaultVal ws[m]))
   | (.error (.panic pc m), t), r => PanOK s g pc m t r
@@ -480,7 +480,7 @@ def TmpRes (κ : String → Option Kind) (i : Nat) (ks : List Kind) (s : Spec.St
 theorem tmps_sim (d : Nat) (ihE : ExprSim ds cx P K sg d) (κ : String → Option Kind)
     (hnt : ∀ x, (κ x).isSome → isTmp x = false) :
     ∀ (ks : List Kind) (args : List Spec.Expr) (las : List Expr) (i : Nat), lowerArgs K sg κ ks args = some las →
-    ∀ (s : Spec.St) (g : St) (envT : Env), Inv3 cx P sg κ s.toCore g envT → s.steps ≤ g.steps → TmpsFree envT i →
+    ∀ (s : Spec.St) (g : St) (envT : Env), Inv3 cx P sg κ s.toCore g envT → sg.S * s.steps ≤ g.steps → TmpsFree envT i →
     ∀ M, K * d + 5 ≤ M → ∀ rest, TmpRes cx P sg κ i ks s g envT rest M ((Spec.evalList ds d args).run.run s)
       ((execStmts cx M envT (tmpDecls i las ++ rest)).run.run g)
   | [], [], las, i, h, s, g, envT, hi, hsg, _, M, _, rest => by
@@ -526,7 +526,7 @@ theorem tmps_sim (d : Nat) (ihE : ExprSim ds cx P K sg d) (κ : String → Optio
           have hi1 : Inv3 cx P sg κ t1.toCore (declG w g1) (envT.bind (tmpName i) g1.cells.size) :=
             inv3_tmp (inv3_frame hi hsf hgf) hnt i w
           have hgf1 : GFrame g (declG w g1) := gframe_trans hgf (gframe_push _ _ _)
-          have hsp1 : Spent s t1 g (declG w g1) := by simp only [Spent, SpentN, declG] at hsp ⊢; omega
+          have hsp1 : Spent sg.S s t1 g (declG w g1) := by simp only [Spent, SpentN, declG] at hsp ⊢; omega
           have ih := tmps_sim d ihE κ hnt ks as las' (i + 1) hlas' t1 (declG w g1) _ hi1
             (spent_le hsp1 hsg) (tmpsFree_bind hfree _) (m + 5) hM rest
           rcases hrs : (Spec.evalList ds d as).run.run t1 with ⟨rs, t⟩
@@ -737,7 +737,7 @@ theorem frame_get : ∀ (ps : List Spec.Param) (vs : List Spec.Val) (ρ0 : Spec.
 /-! ### Results -/
 
 theorem resBP_tick {s₁ s : Spec.St} (ht : Ticked s₁ s) {n : Nat} {ρ : Kind} {g : St}
-    {sr : Except Spec.Stop Spec.Val × Spec.St} {X : Except Stop α × St} (h : ResBP n ρ s₁ g sr X) : ResBP n ρ s g sr X := by
+    {sr : Except Spec.Stop Spec.Val × Spec.St} {X : Except Stop α × St} (h : ResBP sf n ρ s₁ g sr X) : ResBP sf n ρ s g sr X := by
   have hc := ht.core
   rcases sr with ⟨_ | v, s'⟩
   · rename_i e
@@ -751,18 +751,18 @@ theorem resBP_tick {s₁ s : Spec.St} (ht : Ticked s₁ s) {n : Nat} {ρ : Kind}
       · rw [← show s₁.heap = s.heap from congrArg Spec.Core.heap hc]; exact hh
       · rw [hgl, show s₁.globals = s.globals from congrArg Spec.Core.globals hc]
       · rw [ho, show s₁.out = s.out from congrArg Spec.Core.out hc]
-      · simp only [SpentN] at hsp ⊢; have := ht.le; omega
+      · simp only [SpentN] at hsp ⊢; have := Nat.mul_le_mul_left sf ht.le; omega
     | _ => trivial
   · obtain ⟨w, g', hr, hv, hh, hgl, ho, hg, hsp⟩ := h
     refine ⟨w, g', hr, hv, ?_, ?_, ?_, hg, ?_⟩
     · rw [← show s₁.heap = s.heap from congrArg Spec.Core.heap hc]; exact hh
     · rw [hgl, show s₁.globals = s.globals from congrArg Spec.Core.globals hc]
     · rw [ho, show s₁.out = s.out from congrArg Spec.Core.out hc]
-    · simp only [SpentN] at hsp ⊢; have := ht.le; omega
+    · simp only [SpentN] at hsp ⊢; have := Nat.mul_le_mul_left sf ht.le; omega
 
 theorem resBP_after {n : Nat} {ρ : Kind} {s t : Spec.St} {g g₁ : St} (hh : Pre s.heap t.heap)
-    (hgl : t.globals = s.globals) (ho : t.out = s.out) (hg : GFrameP n g g₁) (hsp : Spent s t g g₁)
-    {sr : Except Spec.Stop Spec.Val × Spec.St} {X : Except Stop α × St} (h : ResBP n ρ t g₁ sr X) : ResBP n ρ s g sr X := by
+    (hgl : t.globals = s.globals) (ho : t.out = s.out) (hg : GFrameP n g g₁) (hsp : Spent sf s t g g₁)
+    {sr : Except Spec.Stop Spec.Val × Spec.St} {X : Except Stop α × St} (h : ResBP sf n ρ t g₁ sr X) : ResBP sf n ρ s g sr X := by
   rcases sr with ⟨_ | v, s'⟩
   · rename_i e
     cases e with
@@ -777,7 +777,7 @@ theorem resBP_after {n : Nat} {ρ : Kind} {s t : Spec.St} {g g₁ : St} (hh : Pr
     exact ⟨w, g', hr, hv, pre_trans hh hh', hgl'.trans hgl, ho'.trans ho, gframeP_trans hg hg', spentN_trans hsp hsp'⟩
 
 theorem resBP_of_resB {n : Nat} {ρ : Kind} {s : Spec.St} {g : St} {sr : Except Spec.Stop Spec.Val × Spec.St}
-    {X : Except Stop Env × St} (h : ResB ρ s g sr X) : ResBP n ρ s g sr X := by
+    {X : Except Stop Env × St} (h : ResB sf ρ s g sr X) : ResBP sf n ρ s g sr X := by
   rcases sr with ⟨_ | v, s'⟩
   · rename_i e
     cases e with
@@ -790,7 +790,7 @@ theorem resBP_of_resB {n : Nat} {ρ : Kind} {s : Spec.St} {g : St} {sr : Except 
     error. -/
 theorem resBP_err {n : Nat} {ρ : Kind} {s : Spec.St} {g : St} {sr : Except Spec.Stop Spec.Val × Spec.St}
     {X : Except Stop α × St} {Y : Except Stop β × St} (hY : ∀ e g', X = (.error e, g') → Y = (.error e, g'))
-    (h : ResBP n ρ s g sr X) : ResBP n ρ s g sr Y := by
+    (h : ResBP sf n ρ s g sr X) : ResBP sf n ρ s g sr Y := by
   rcases sr with ⟨_ | v, s'⟩
   · rename_i e
     cases e with
@@ -1027,16 +1027,16 @@ structure EnvOK : Prop where
     iterations at depth `j` from `K * d` on, as many as its budget `k` allows. -/
 def LoopIH (d : Nat) : Prop :=
   ∀ j, K * d ≤ j → ∀ (s : Spec.St) (g : St) (k : Nat), Inv3 cx P sg (paramKinds xks) s.toCore g env0 →
-    s.steps ≤ g.steps → ParamCells n xks env0 g → g.steps < k →
-    ResBP n ρ s g ((Spec.eval ds d F.body).run.run s) ((loopM k env0.push (iterF cx j [st])).run.run g)
+    sg.S * s.steps ≤ g.steps → ParamCells n xks env0 g → g.steps < k →
+    ResBP sg.S n ρ s g ((Spec.eval ds d F.body).run.run s) ((loopM k env0.push (iterF cx j [st])).run.run g)
 
 /-- **A part of the loop's `if` tree** at galaspec depth `d`, its statements and then the
     rest of the loop. -/
 def TreeSim (d j : Nat) : Prop :=
   ∀ e ls, lowerLoop K sg f xks ρ (paramKinds xks) e = some ls → ∀ (s : Spec.St) (g : St) (envA : Env) (k : Nat),
-    Inv3 cx P sg (paramKinds xks) s.toCore g envA → s.steps ≤ g.steps → (∀ x, envA.lookup x = env0.lookup x) →
+    Inv3 cx P sg (paramKinds xks) s.toCore g envA → sg.S * s.steps ≤ g.steps → (∀ x, envA.lookup x = env0.lookup x) →
     TmpsFree envA 0 → ParamCells n xks env0 g → g.steps < k → ∀ M, K * d + 5 ≤ M →
-      ResBP n ρ s g ((Spec.eval ds d e).run.run s)
+      ResBP sg.S n ρ s g ((Spec.eval ds d e).run.run s)
         (afterIter k env0.push (iterF cx j [st]) ((execStmts cx M envA ls).run.run g))
 
 /-- An `if` of the tree at galaspec depth `d + 1`, its step taken. -/
@@ -1044,9 +1044,9 @@ def IfLSim (d j : Nat) : Prop :=
   ∀ c a b lc ta tb, lowerC K sg (paramKinds xks) c = some (.bool, lc) →
     lowerLoop K sg f xks ρ (paramKinds xks) a = some ta → lowerLoop K sg f xks ρ (paramKinds xks) b = some tb →
     ∀ (s : Spec.St) (kk : Nat) (g : St) (envA : Env) (k : Nat), s.steps = kk + 1 →
-    Inv3 cx P sg (paramKinds xks) s.toCore g envA → kk ≤ g.steps → (∀ x, envA.lookup x = env0.lookup x) →
+    Inv3 cx P sg (paramKinds xks) s.toCore g envA → sg.S * kk ≤ g.steps → (∀ x, envA.lookup x = env0.lookup x) →
     ParamCells n xks env0 g → g.steps < k → ∀ M, K * d + 9 ≤ M →
-      ResBP n ρ { s with steps := kk } g ((Spec.eval ds (d + 1) (.ifExpr c a b)).run.run s)
+      ResBP sg.S n ρ { s with steps := kk } g ((Spec.eval ds (d + 1) (.ifExpr c a b)).run.run s)
         (afterIter k env0.push (iterF cx j [st]) ((execStmts cx M envA [ifT lc ta tb]).run.run g))
 
 theorem afterIter_withEnv (k : Nat) (E : Env) (Fi : Env → GM (Option Env)) (env : Env) (r : Except Stop α × St)
@@ -1083,7 +1083,7 @@ theorem ifL_of (d j : Nat) (ihE : ExprSim ds cx P K sg d) (ihT : TreeSim ds cx P
   obtain ⟨bv, ty, rfl, rfl, -⟩ := vrel_bool hvw hkv
   rw [eval_ifE_ok ds d kk c a b _ (Or.inl rfl) bv s t hs hr]
   have hit : Inv3 cx P sg (paramKinds xks) t.toCore g' envA.push.push := inv3_push cx P sg (inv3_frame hip hsf hgf)
-  have hstg : t.steps ≤ g'.steps := spent_le hsp.weak hsg
+  have hstg : sg.S * t.steps ≤ g'.steps := spent_le hsp.weak hsg
   have henv' : ∀ x, envA.push.push.lookup x = env0.lookup x := fun x => by simp [Env.lookup_push, henv]
   have hpc' := paramCells_mono hpc hgf.2.2.1
   have hk' : g'.steps < k := Nat.lt_of_le_of_lt hgf.2.2.2.2.1 hk
@@ -1140,7 +1140,7 @@ theorem treeL_of (d j : Nat) (hL : LoopFn ds K sg f F xks ρ st) (hE0 : EnvOK cx
     cases hs : s.steps with
     | zero => rw [eval_fuel _ _ _ _ hs]; trivial
     | succ kk =>
-    exact resBP_tick (ticked_of s kk hs) (ihI d1 rfl c a b lc ta tb hc ha hb s kk g envA k hs hi (by omega) henv hpc hk M
+    exact resBP_tick (ticked_of s kk hs) (ihI d1 rfl c a b lc ta tb hc ha hb s kk g envA k hs hi (by spent_omega) henv hpc hk M
       (by rw [Nat.mul_succ] at hM; omega))
   · -- A loop step.
     cases d with
@@ -1168,7 +1168,7 @@ theorem treeL_of (d j : Nat) (hL : LoopFn ds K sg f F xks ρ st) (hE0 : EnvOK cx
     rw [hfa]
     obtain ⟨m, rfl⟩ : ∃ m, M = m + 6 := ⟨M - 6, by rw [Nat.mul_succ] at hM; omega⟩
     have hT := tmps_sim ds cx P K sg d1 (ihE' d1 rfl) (paramKinds xks) hnt (xks.map (·.2)) args las 0 hlas
-      { s with steps := k1 } g envA hi (by show k1 ≤ g.steps; omega) hfree (m + 6) (by rw [Nat.mul_succ] at hM; omega)
+      { s with steps := k1 } g envA hi (by show sg.S * k1 ≤ g.steps; spent_omega) hfree (m + 6) (by rw [Nat.mul_succ] at hM; omega)
       [.assign "=" ((xks.map (·.1)).map .ident) (tmpIdents 0 (xks.map (·.1)).length), .branch "continue"]
     simp only [stepOf]
     rcases hr : (Spec.evalList ds d1 args).run.run { s with steps := k1 } with ⟨ra, t⟩
@@ -1234,7 +1234,7 @@ theorem treeL_of (d j : Nat) (hL : LoopFn ds K sg f F xks ρ st) (hE0 : EnvOK cx
       List.length_map, hasg]
     simp only
     rw [execStmts_cons, execStmt_continue]
-    show ResBP n ρ s g _ ((loopM k env0.push (iterF cx j [st])).run.run (storeAll g' (mkAsg env0 0 xks ws)))
+    show ResBP sg.S n ρ s g _ ((loopM k env0.push (iterF cx j [st])).run.run (storeAll g' (mkAsg env0 0 xks ws)))
     -- The next iteration, one level down.
     have hrest := storeAll_rest g' (mkAsg env0 0 xks ws)
     have hty' : (storeAll g' (mkAsg env0 0 xks ws)).types = g'.types := by
@@ -1251,7 +1251,7 @@ theorem treeL_of (d j : Nat) (hL : LoopFn ds K sg f F xks ρ st) (hE0 : EnvOK cx
       hi'.sync hE0.std
     have hIH := ihL d1 rfl j (by rw [Nat.mul_succ] at hKj; omega) { t with locals := specFrame F.params vs }
       (storeAll g' (mkAsg env0 0 xks ws)) k hinv
-      (by show t.steps ≤ _; rw [hsteps']; exact spent_le hsp (by show k1 ≤ g.steps; omega))
+      (by show sg.S * t.steps ≤ _; rw [hsteps']; exact spent_le hsp (by show sg.S * k1 ≤ g.steps; spent_omega))
       (paramCells_mono (paramCells_mono hpc hgf.2.2.1) (by rw [hty']; exact pre_refl _))
       (by rw [hsteps']; exact Nat.lt_of_le_of_lt hgf.2.2.2.2.1 hk)
     -- From galaspec's body to its call, and back to the step.
@@ -1261,8 +1261,8 @@ theorem treeL_of (d j : Nat) (hL : LoopFn ds K sg f F xks ρ st) (hE0 : EnvOK cx
         have hk' : paramKinds xks x = some k' := paramKinds_get xks (fun _ => none) hL.names.1 m' x k' hx
         obtain ⟨c, hc, -, hnc, -⟩ := hcell x k' hk'
         simpa [hc] using hnc))
-    have hspP : Spent s { t with locals := specFrame F.params vs } g (storeAll g' (mkAsg env0 0 xks ws)) := by
-      simp only [Spent] at hsp ⊢; simp only [hsteps'] at ⊢; (try simp only at hsp); omega
+    have hspP : Spent sg.S s { t with locals := specFrame F.params vs } g (storeAll g' (mkAsg env0 0 xks ws)) := by
+      simp only [Spent] at hsp ⊢; simp only [hsteps'] at ⊢; (try simp only at hsp); spent_omega
     have hcall : ∀ r t', r ≠ .ok .unit →
         (Spec.runIn ds d1 (specFrame F.params vs) F.body).run.run t = (r, t') →
         (Spec.callFunc ds d1 F vs).run.run t = (r, t') := fun r t' hr hrun =>
@@ -1324,9 +1324,9 @@ variable (f : String) (F : Spec.Func) (xks : List (String × Kind)) (ρ : Kind) 
 
 /-- An iteration's results, from after GoCore's step and galaspec's for the body's `if`
     back to before both. -/
-theorem resBP_root {s : Spec.St} {kk : Nat} {g : St} {gk : Nat} (hs : s.steps = kk + 1) (hg : g.steps = gk + 1)
+theorem resBP_root {s : Spec.St} {kk : Nat} {g : St} {gk : Nat} (hS : 1 ≤ sf) (hs : s.steps = kk + 1) (hg : g.steps = gk + 1)
     {sr : Except Spec.Stop Spec.Val × Spec.St} {X : Except Stop α × St}
-    (h : ResBP n ρ { s with steps := kk } { g with steps := gk } sr X) : ResBP n ρ s g sr X := by
+    (h : ResBP sf n ρ { s with steps := kk } { g with steps := gk } sr X) : ResBP sf n ρ s g sr X := by
   have hgf : GFrameP n g { g with steps := gk } := gframeP_of (gframe_refl' g gk (by omega))
   rcases sr with ⟨_ | v, s'⟩
   · rename_i e
@@ -1334,10 +1334,12 @@ theorem resBP_root {s : Spec.St} {kk : Nat} {g : St} {gk : Nat} (hs : s.steps = 
     | panic => obtain ⟨pv, g', hr, hp, ho, hg'⟩ := h; exact ⟨pv, g', hr, hp, ho, gframeP_trans hgf hg'⟩
     | ret =>
       obtain ⟨w, g', hr, hv, hh, hgl, ho, hg', hsp⟩ := h
-      exact ⟨w, g', hr, hv, hh, hgl, ho, gframeP_trans hgf hg', by simp only [SpentN] at hsp ⊢; (try simp at hsp); omega⟩
+      exact ⟨w, g', hr, hv, hh, hgl, ho, gframeP_trans hgf hg',
+        by simp only [SpentN] at hsp ⊢; have := mul_eq_succ (sf := sf) hs; omega⟩
     | _ => trivial
   · obtain ⟨w, g', hr, hv, hh, hgl, ho, hg', hsp⟩ := h
-    exact ⟨w, g', hr, hv, hh, hgl, ho, gframeP_trans hgf hg', by simp only [SpentN] at hsp ⊢; (try simp at hsp); omega⟩
+    exact ⟨w, g', hr, hv, hh, hgl, ho, gframeP_trans hgf hg',
+      by simp only [SpentN] at hsp ⊢; have := mul_eq_succ (sf := sf) hs; omega⟩
 
 /-- **The loop at galaspec depth `d`**: an iteration (GoCore's step, the body's `if` as
     `IfLSim` one level down), then the rest of the loop. -/
@@ -1359,14 +1361,14 @@ theorem loopIH_of (d : Nat) (hL : LoopFn ds K sg f F xks ρ st) (hK : 11 ≤ K)
     cases hs : s.steps with
     | zero => rw [eval_fuel _ _ _ _ hs]; trivial
     | succ kk =>
-    obtain ⟨gk, hgk⟩ : ∃ gk, g.steps = gk + 1 := ⟨g.steps - 1, by omega⟩
+    obtain ⟨gk, hgk⟩ : ∃ gk, g.steps = gk + 1 := ⟨g.steps - 1, by spent_omega⟩
     obtain ⟨j', rfl⟩ : ∃ j', j = j' + 1 := ⟨j - 1, by rw [Nat.mul_succ] at hj; omega⟩
     rw [loop_iter cx k' j' env0 _ g gk hgk]
-    refine resBP_root (n := n) (ρ := ρ) hs hgk ?_
+    refine resBP_root (n := n) (ρ := ρ) sg.S_pos hs hgk ?_
     have hi1 : Inv3 cx P sg (paramKinds xks) s.toCore { g with steps := gk } env0.push.push :=
       inv3_push cx P sg (inv3_push cx P sg (inv3_same cx P sg hi rfl rfl rfl))
     exact ihI d1 rfl (j' + 1) hj c a b lc ta tb hc ha hb s kk { g with steps := gk } env0.push.push k' hs hi1
-      (by show kk ≤ gk; omega) (fun x => by simp [Env.lookup_push]) hpc (by show gk < k'; omega) j'
+      (by show sg.S * kk ≤ gk; spent_omega) (fun x => by simp [Env.lookup_push]) hpc (by show gk < k'; omega) j'
       (by rw [Nat.mul_succ] at hj; omega)
   · cases he
   · exact absurd rfl (hne c a b)
@@ -1525,16 +1527,16 @@ theorem sim3_all (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) : ∀ d,
       `gc_runs3` say when GoCore's model of gc's order runs a lowered body as written. -/
 theorem calls_correct (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (κ : String → Option Kind) (e : Spec.Expr)
     (k : Kind) (le : Expr) (hl : lowerC K sg κ e = some (k, le)) (s : Spec.St) (g : St) (env : Env)
-    (hi : Inv3 cx P sg κ s.toCore g env) (hsg : s.steps ≤ g.steps) (d : Nat) :
-    ∀ N ≥ K * d, ERes3 k (isLitE e) s g ((Spec.eval ds d e).run.run s) ((evalExpr cx N env le).run.run g) :=
+    (hi : Inv3 cx P sg κ s.toCore g env) (hsg : sg.S * s.steps ≤ g.steps) (d : Nat) :
+    ∀ N ≥ K * d, ERes3 sg.S k (isLitE e) s g ((Spec.eval ds d e).run.run s) ((evalExpr cx N env le).run.run g) :=
   fun N hN => (sim3_all ds cx P K sg hF hK d).1 d (Nat.le_refl _) κ e k le hl s g env hi hsg N hN
 
 /-- **A function's body**, called: the value galaspec's body gives or returns is the value
     Go's body `return`s, or the same panic; as `calls_correct`. -/
 theorem body_correct (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (F : Spec.Func) (xks : List (String × Kind))
     (ρ : Kind) (lb : List Stmt) (hs : sigOf sg.st F = some (xks, ρ)) (hl : lowerBody K sg F = some lb) (s : Spec.St)
-    (g : St) (env : Env) (hi : Inv3 cx P sg (paramKinds xks) s.toCore g env) (hsg : s.steps ≤ g.steps) (d : Nat) :
-    ∀ N ≥ K * d + 3, ResB ρ s g ((Spec.eval ds d F.body).run.run s) ((execStmts cx N env lb).run.run g) :=
+    (g : St) (env : Env) (hi : Inv3 cx P sg (paramKinds xks) s.toCore g env) (hsg : sg.S * s.steps ≤ g.steps) (d : Nat) :
+    ∀ N ≥ K * d + 3, ResB sg.S ρ s g ((Spec.eval ds d F.body).run.run s) ((execStmts cx N env lb).run.run g) :=
   fun N hN => bodySimB_of ds cx P K sg d (sim3_all ds cx P K sg hF hK d).2.2.2.2.2.2.1 F xks ρ lb hs hl s g env hi hsg N hN
 
 /-- **A function body supplies a step** (step 4a): a body galaspec runs to a value, given or
@@ -1547,14 +1549,14 @@ theorem body_correct (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (F : Spec.Func) 
     by field. -/
 theorem body_strict (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (F : Spec.Func) (xks : List (String × Kind))
     (ρ : Kind) (lb : List Stmt) (hs : sigOf sg.st F = some (xks, ρ)) (hl : lowerBody K sg F = some lb) (s : Spec.St)
-    (g : St) (env : Env) (hi : Inv3 cx P sg (paramKinds xks) s.toCore g env) (hsg : s.steps ≤ g.steps) (d : Nat)
+    (g : St) (env : Env) (hi : Inv3 cx P sg (paramKinds xks) s.toCore g env) (hsg : sg.S * s.steps ≤ g.steps) (d : Nat)
     {v : Spec.Val} {s' : Spec.St}
     (hr : (Spec.eval ds d F.body).run.run s = (.ok v, s') ∨ (Spec.eval ds d F.body).run.run s = (.error (.ret v), s')) :
     ∀ N ≥ K * d + 3, ∃ w g', (execStmts cx N env lb).run.run g = (.error (.ret [w]), g') ∧ KV ρ v w ∧
-      g.steps + s'.steps + 1 ≤ g'.steps + s.steps := by
+      g.steps + sg.S * s'.steps + 1 ≤ g'.steps + sg.S * s.steps := by
   intro N hN
   have h := body_correct ds cx P K sg hF hK F xks ρ lb hs hl s g env hi hsg d N hN
-  have hret : RetOK (α := Env) (some ρ) s g v s' ((execStmts cx N env lb).run.run g) := by
+  have hret : RetOK sg.S (α := Env) (some ρ) s g v s' ((execStmts cx N env lb).run.run g) := by
     rcases hr with hr | hr <;> rw [hr] at h <;> exact h
   obtain ⟨w, g', hg, ⟨_, hρ, hv⟩, -, -, -, -, hsp⟩ := hret
   cases hρ
@@ -1564,9 +1566,42 @@ theorem body_strict (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (F : Spec.Func) (
     calls in the expressions, and a `return` of the result's kind `ρ` matched by Go's. -/
 theorem stmts3_correct (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (ρ : Kind) (κ κ' : String → Option Kind)
     (ss : List Spec.Expr) (ls : List Stmt) (hl : lowerSs3 K sg ρ κ ss = some (κ', ls)) (s : Spec.St) (g : St)
-    (env : Env) (hi : Inv3 cx P sg κ s.toCore g env) (hsg : s.steps ≤ g.steps) (d : Nat) :
+    (env : Env) (hi : Inv3 cx P sg κ s.toCore g env) (hsg : sg.S * s.steps ≤ g.steps) (d : Nat) :
     ∀ N ≥ K * d + 1, ResL3 cx P sg ρ κ' s g ((Spec.evalBlock ds d ss).run.run s) ((execStmts cx N env ls).run.run g) :=
   fun N hN => (sim3_all ds cx P K sg hF hK d).2.2.2.1 ρ κ ss κ' ls hl s g env hi hsg N hN
+
+/-! ### Step factor `S = 1`: the step-3 and step-4a statements
+
+With `sg.S = 1` (every program without a construct that costs GoCore more than galaspec
+at its node; `Sigs.ofFn` and the default) the step factor drops out: the counts are
+step 3's and step 4a's, word for word. -/
+
+theorem spent_one {s s' : Spec.St} {g g' : St} :
+    Spent 1 s s' g g' ↔ g.steps + s'.steps ≤ g'.steps + s.steps := by simp [Spent]
+
+theorem spentN_one {j : Nat} {s s' : Spec.St} {g g' : St} :
+    SpentN 1 j s s' g g' ↔ g.steps + s'.steps + j ≤ g'.steps + s.steps := by simp [SpentN]
+
+/-- **`calls_correct` at `S = 1`**: step 4a's statement, the precondition `s.steps ≤ g.steps`
+    and the count `SpentN 1 1` (`spentN_one`: GoCore at least a step fewer). -/
+theorem calls_correct_one (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (hS : sg.S = 1) (κ : String → Option Kind)
+    (e : Spec.Expr) (k : Kind) (le : Expr) (hl : lowerC K sg κ e = some (k, le)) (s : Spec.St) (g : St) (env : Env)
+    (hi : Inv3 cx P sg κ s.toCore g env) (hsg : s.steps ≤ g.steps) (d : Nat) :
+    ∀ N ≥ K * d, ERes3 1 k (isLitE e) s g ((Spec.eval ds d e).run.run s) ((evalExpr cx N env le).run.run g) := by
+  have h := calls_correct ds cx P K sg hF hK κ e k le hl s g env hi (by rw [hS, Nat.one_mul]; exact hsg) d
+  rw [hS] at h; exact h
+
+/-- **`body_strict` at `S = 1`**: step 4a's statement word for word. -/
+theorem body_strict_one (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (hS : sg.S = 1) (F : Spec.Func)
+    (xks : List (String × Kind)) (ρ : Kind) (lb : List Stmt) (hs : sigOf sg.st F = some (xks, ρ))
+    (hl : lowerBody K sg F = some lb) (s : Spec.St) (g : St) (env : Env)
+    (hi : Inv3 cx P sg (paramKinds xks) s.toCore g env) (hsg : s.steps ≤ g.steps) (d : Nat)
+    {v : Spec.Val} {s' : Spec.St}
+    (hr : (Spec.eval ds d F.body).run.run s = (.ok v, s') ∨ (Spec.eval ds d F.body).run.run s = (.error (.ret v), s')) :
+    ∀ N ≥ K * d + 3, ∃ w g', (execStmts cx N env lb).run.run g = (.error (.ret [w]), g') ∧ KV ρ v w ∧
+      g.steps + s'.steps + 1 ≤ g'.steps + s.steps := by
+  have h := body_strict ds cx P K sg hF hK F xks ρ lb hs hl s g env hi (by rw [hS, Nat.one_mul]; exact hsg) d hr
+  simpa [hS] using h
 
 
 /-- **M5, step 3c: a function the transformer loops.** A function's body as `lowerFun`
@@ -1583,9 +1618,9 @@ theorem stmts3_correct (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (ρ : Kind) (�
 theorem loop_correct (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (f : String) (F : Spec.Func)
     (xks : List (String × Kind)) (ρ : Kind) (lb : List Stmt) (hFl : ds.funcs.lookup f = some F)
     (hs : sigOf sg.st F = some (xks, ρ)) (hl : lowerFun K sg f F = some lb) (s : Spec.St) (g : St) (env : Env) (n : Nat)
-    (hi : Inv3 cx P sg (paramKinds xks) s.toCore g env) (hsg : s.steps ≤ g.steps) (hpc : ParamCells n xks env g)
+    (hi : Inv3 cx P sg (paramKinds xks) s.toCore g env) (hsg : sg.S * s.steps ≤ g.steps) (hpc : ParamCells n xks env g)
     (d : Nat) :
-    ∀ N ≥ K * d + 3, ResBP n ρ s g ((Spec.eval ds d F.body).run.run s) ((execStmts cx N env lb).run.run g) :=
+    ∀ N ≥ K * d + 3, ResBP sg.S n ρ s g ((Spec.eval ds d F.body).run.run s) ((execStmts cx N env lb).run.run g) :=
   fun N hN => (sim3_all ds cx P K sg hF hK d).2.1 f F xks ρ lb hFl hs hl s g env n hi hsg hpc N hN
 
 end Main

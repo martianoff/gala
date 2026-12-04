@@ -127,7 +127,7 @@ theorem sf_all (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (hQ : KszOK ds Q) : �
     between two of them. -/
 theorem calls_stutter (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (hQ : KszOK ds Q) (κ : String → Option Kind)
     (e : Spec.Expr) (k : Kind) (le : Expr) (hl : lowerC K sg κ e = some (k, le)) (s : Spec.St) (g : St) (env : Env)
-    (hi : Inv3 cx P sg κ s.toCore g env) (hsg : s.steps ≤ g.steps) (d : Nat) :
+    (hi : Inv3 cx P sg κ s.toCore g env) (hsg : sg.S * s.steps ≤ g.steps) (d : Nat) :
     ∀ N ≥ K * d, Stut Q (esz e) s g ((Spec.eval ds d e).run.run s) ((evalExpr cx N env le).run.run g) :=
   fun N hN => ((sf_all ds cx P K sg Q hF hK hQ d).1 d (Nat.le_refl _) κ e k le hl s g env hi N hN).1 hsg
 

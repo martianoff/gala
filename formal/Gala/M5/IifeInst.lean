@@ -235,11 +235,11 @@ theorem if_lowerC : lowerC 11 incSg (fun _ => none) ifCall = some (.int, ifCallG
 
 /-- **`calls_correct` on `(if (true) 1 else 2) + 3`**, every hypothesis discharged. -/
 theorem iife_correct_instance (steps d : Nat) (hs : steps ≤ 10) :
-    ∀ N ≥ 11 * d, ERes3 .int false { incCore with steps } incSt
+    ∀ N ≥ 11 * d, ERes3 1 .int false { incCore with steps } incSt
       ((Spec.eval incDs d ifCall).run.run { incCore with steps })
       ((evalExpr incCtx N incEnv ifCallG).run.run incSt) :=
   calls_correct incDs incCtx "main" 11 incSg inc_funRel (by omega) (fun _ => none) ifCall .int ifCallG
-    if_lowerC { incCore with steps } incSt incEnv inc_inv3 hs d
+    if_lowerC { incCore with steps } incSt incEnv inc_inv3 (by show 1 * steps ≤ 10; omega) d
 
 /-- **galaspec's run of `(if (true) 1 else 2) + 3` ends with `4`.** -/
 theorem if_spec_ok : (Spec.eval incDs 3 ifCall).run.run { incCore with steps := 10 } =

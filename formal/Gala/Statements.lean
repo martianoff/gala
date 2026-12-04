@@ -597,23 +597,23 @@ open Gala Gala.M5 GoCore.Full in
 theorem calls_correct : ∀ (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs),
     FunRel K sg ds cx P → 11 ≤ K → ∀ (κ : String → Option Kind) (e : Spec.Expr) (k : Kind) (le : Expr),
     lowerC K sg κ e = some (k, le) → ∀ (s : Spec.St) (g : St) (env : Env),
-    Inv3 cx P sg κ s.toCore g env → s.steps ≤ g.steps → ∀ (d : Nat),
-    ∀ N ≥ K * d, ERes3 k (isLitE e) s g ((Spec.eval ds d e).run.run s) ((evalExpr cx N env le).run.run g) :=
+    Inv3 cx P sg κ s.toCore g env → sg.S * s.steps ≤ g.steps → ∀ (d : Nat),
+    ∀ N ≥ K * d, ERes3 sg.S k (isLitE e) s g ((Spec.eval ds d e).run.run s) ((evalExpr cx N env le).run.run g) :=
   Gala.M5.calls_correct
 
 open Gala Gala.M5 GoCore.Full in
 theorem body_correct : ∀ (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs),
     FunRel K sg ds cx P → 11 ≤ K → ∀ (F : Spec.Func) (xks : List (String × Kind)) (ρ : Kind) (lb : List Stmt),
     sigOf sg.st F = some (xks, ρ) → lowerBody K sg F = some lb → ∀ (s : Spec.St) (g : St) (env : Env),
-    Inv3 cx P sg (paramKinds xks) s.toCore g env → s.steps ≤ g.steps → ∀ (d : Nat),
-    ∀ N ≥ K * d + 3, ResB ρ s g ((Spec.eval ds d F.body).run.run s) ((execStmts cx N env lb).run.run g) :=
+    Inv3 cx P sg (paramKinds xks) s.toCore g env → sg.S * s.steps ≤ g.steps → ∀ (d : Nat),
+    ∀ N ≥ K * d + 3, ResB sg.S ρ s g ((Spec.eval ds d F.body).run.run s) ((execStmts cx N env lb).run.run g) :=
   Gala.M5.body_correct
 
 open Gala Gala.M5 GoCore.Full in
 theorem stmts3_correct : ∀ (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs),
     FunRel K sg ds cx P → 11 ≤ K → ∀ (ρ : Kind) (κ κ' : String → Option Kind) (ss : List Spec.Expr)
     (ls : List Stmt), lowerSs3 K sg ρ κ ss = some (κ', ls) → ∀ (s : Spec.St) (g : St) (env : Env),
-    Inv3 cx P sg κ s.toCore g env → s.steps ≤ g.steps → ∀ (d : Nat),
+    Inv3 cx P sg κ s.toCore g env → sg.S * s.steps ≤ g.steps → ∀ (d : Nat),
     ∀ N ≥ K * d + 1, ResL3 cx P sg ρ κ' s g ((Spec.evalBlock ds d ss).run.run s)
       ((execStmts cx N env ls).run.run g) :=
   Gala.M5.stmts3_correct
@@ -656,7 +656,7 @@ theorem leftToRight_runs3 : RunsAsWritten3 Order.leftToRight :=
 
 open Gala Gala.M5 GoCore.Full in
 theorem calls_correct_instance : ∀ (steps d : Nat), steps ≤ 10 →
-    ∀ N ≥ 11 * d, ERes3 .int (isLitE incCall) { incCore with steps } incSt
+    ∀ N ≥ 11 * d, ERes3 1 .int (isLitE incCall) { incCore with steps } incSt
       ((Spec.eval incDs d incCall).run.run { incCore with steps })
       ((evalExpr incCtx N incEnv incCallG).run.run incSt) :=
   Gala.M5.calls_correct_instance
@@ -679,11 +679,61 @@ open Gala Gala.M5 GoCore.Full in
 theorem body_strict : ∀ (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs),
     FunRel K sg ds cx P → 11 ≤ K → ∀ (F : Spec.Func) (xks : List (String × Kind)) (ρ : Kind) (lb : List Stmt),
     sigOf sg.st F = some (xks, ρ) → lowerBody K sg F = some lb → ∀ (s : Spec.St) (g : St) (env : Env),
+    Inv3 cx P sg (paramKinds xks) s.toCore g env → sg.S * s.steps ≤ g.steps → ∀ (d : Nat) {v : Spec.Val} {s' : Spec.St},
+    ((Spec.eval ds d F.body).run.run s = (.ok v, s') ∨ (Spec.eval ds d F.body).run.run s = (.error (.ret v), s')) →
+    ∀ N ≥ K * d + 3, ∃ w g', (execStmts cx N env lb).run.run g = (.error (.ret [w]), g') ∧ KV ρ v w ∧
+      g.steps + sg.S * s'.steps + 1 ≤ g'.steps + sg.S * s.steps :=
+  Gala.M5.body_strict
+
+/-! The step factor at `S = 1` (step 4b1): the counts above are step 4a's word for word. -/
+
+open Gala Gala.M5 GoCore.Full in
+theorem spent_one : ∀ {s s' : Spec.St} {g g' : St},
+    Spent 1 s s' g g' ↔ g.steps + s'.steps ≤ g'.steps + s.steps :=
+  Gala.M5.spent_one
+
+open Gala Gala.M5 GoCore.Full in
+theorem spentN_one : ∀ {j : Nat} {s s' : Spec.St} {g g' : St},
+    SpentN 1 j s s' g g' ↔ g.steps + s'.steps + j ≤ g'.steps + s.steps :=
+  Gala.M5.spentN_one
+
+open Gala Gala.M5 GoCore.Full in
+theorem calls_correct_one : ∀ (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs),
+    FunRel K sg ds cx P → 11 ≤ K → sg.S = 1 → ∀ (κ : String → Option Kind) (e : Spec.Expr) (k : Kind) (le : Expr),
+    lowerC K sg κ e = some (k, le) → ∀ (s : Spec.St) (g : St) (env : Env),
+    Inv3 cx P sg κ s.toCore g env → s.steps ≤ g.steps → ∀ (d : Nat),
+    ∀ N ≥ K * d, ERes3 1 k (isLitE e) s g ((Spec.eval ds d e).run.run s) ((evalExpr cx N env le).run.run g) :=
+  Gala.M5.calls_correct_one
+
+open Gala Gala.M5 GoCore.Full in
+theorem body_strict_one : ∀ (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs),
+    FunRel K sg ds cx P → 11 ≤ K → sg.S = 1 → ∀ (F : Spec.Func) (xks : List (String × Kind)) (ρ : Kind) (lb : List Stmt),
+    sigOf sg.st F = some (xks, ρ) → lowerBody K sg F = some lb → ∀ (s : Spec.St) (g : St) (env : Env),
     Inv3 cx P sg (paramKinds xks) s.toCore g env → s.steps ≤ g.steps → ∀ (d : Nat) {v : Spec.Val} {s' : Spec.St},
     ((Spec.eval ds d F.body).run.run s = (.ok v, s') ∨ (Spec.eval ds d F.body).run.run s = (.error (.ret v), s')) →
     ∀ N ≥ K * d + 3, ∃ w g', (execStmts cx N env lb).run.run g = (.error (.ret [w]), g') ∧ KV ρ v w ∧
       g.steps + s'.steps + 1 ≤ g'.steps + s.steps :=
-  Gala.M5.body_strict
+  Gala.M5.body_strict_one
+
+open Gala Gala.M5 GoCore.Full in
+theorem progSigs_S : ∀ (ds : Spec.Decls), (progSigs ds).S = 1 :=
+  Gala.M5.progSigs_S
+
+open Gala Gala.M5 GoCore.Full in
+theorem seg_table : structTable segDs "Seg" = some segFields :=
+  Gala.M5.seg_table
+
+open Gala Gala.M5 GoCore.Full in
+theorem mkSeg_lowerFun : lowerFun 17 (progSigs segDs) "mkSeg" mkSegF = some mkSegBody :=
+  Gala.M5.mkSeg_lowerFun
+
+open Gala Gala.M5 GoCore.Full in
+theorem segAX_lowerFun : lowerFun 11 (progSigs segDs) "segAX" segAXF = some segAXBody :=
+  Gala.M5.segAX_lowerFun
+
+open Gala Gala.M5 GoCore.Full in
+theorem segBY_not_lowered : lowerFun 11 (progSigs segDs) "segBY" segBYF = none :=
+  Gala.M5.segBY_not_lowered
 
 open Gala Gala.M5 GoCore.Full in
 theorem one_spec_ok : (Spec.eval oneDs 3 oneCall).run.run { incCore with steps := 10 } =
@@ -732,7 +782,7 @@ theorem retInArm_not_lowered :
 
 open Gala Gala.M5 GoCore.Full in
 theorem iife_correct_instance : ∀ (steps d : Nat), steps ≤ 10 →
-    ∀ N ≥ 11 * d, ERes3 .int false { incCore with steps } incSt
+    ∀ N ≥ 11 * d, ERes3 1 .int false { incCore with steps } incSt
       ((Spec.eval incDs d ifCall).run.run { incCore with steps })
       ((evalExpr incCtx N incEnv ifCallG).run.run incSt) :=
   Gala.M5.iife_correct_instance
@@ -810,7 +860,7 @@ theorem tmpCall_no_funRel : ∀ (K : Nat) (ds : Spec.Decls) (cx : Ctx) (P : Stri
 
 open Gala Gala.M5 GoCore.Full in
 theorem loop_calls_instance : ∀ (steps d : Nat), steps ≤ 40 →
-    ∀ N ≥ 11 * d, ERes3 .int (isLitE swCall) { incCore with steps } { incSt with steps := 40 }
+    ∀ N ≥ 11 * d, ERes3 1 .int (isLitE swCall) { incCore with steps } { incSt with steps := 40 }
       ((Spec.eval swDs d swCall).run.run { incCore with steps })
       ((evalExpr swCtx N incEnv swCallG).run.run { incSt with steps := 40 }) :=
   Gala.M5.loop_calls_instance
@@ -949,7 +999,7 @@ open Gala Gala.M5 GoCore.Full in
 theorem calls_stutter : ∀ (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs) (Q : Nat),
     FunRel K sg ds cx P → 11 ≤ K → KszOK ds Q → ∀ (κ : String → Option Kind) (e : Spec.Expr) (k : Kind)
     (le : Expr), lowerC K sg κ e = some (k, le) → ∀ (s : Spec.St) (g : St) (env : Env),
-    Inv3 cx P sg κ s.toCore g env → s.steps ≤ g.steps → ∀ (d : Nat),
+    Inv3 cx P sg κ s.toCore g env → sg.S * s.steps ≤ g.steps → ∀ (d : Nat),
     ∀ N ≥ K * d, Stut Q (esz e) s g ((Spec.eval ds d e).run.run s) ((evalExpr cx N env le).run.run g) :=
   Gala.M5.calls_stutter
 
