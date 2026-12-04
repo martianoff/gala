@@ -850,6 +850,20 @@ func TestForeignPointerAliasApply(t *testing.T) {
 		require.Contains(t, out, `p.Apply("e")`)
 	})
 
+	// The type argument this package's alias hands to lib's is spelled at
+	// package scope too: main's T, not the function's (#1516).
+	t.Run("a type argument of this package's alias named like a type parameter", func(t *testing.T) {
+		files := map[string]string{
+			"lib/lib.gala": "package lib\n\ntype Id[U any] U\n",
+			"main.gala": "package main\n\nimport \"example.com/foreignalias/lib\"\n\n" +
+				"struct Node(V int)\n\nfunc (n *Node) Apply(x int) int = n.V + x\n\n" +
+				"type T *Node\n\ntype Ref lib.Id[T]\n\nfunc call[T any](r Ref, x T) int = r(3)\n\nfunc main() {}\n",
+		}
+		out, err := transpileInModule(t, inModule(files), "main.gala")
+		require.NoError(t, err)
+		require.Contains(t, out, "r.Apply(3)")
+	})
+
 	// This package's alias target is spelled at package scope, where a
 	// generic function's type parameter of the same name does not reach.
 	t.Run("an alias chain through a name a type parameter shares", func(t *testing.T) {

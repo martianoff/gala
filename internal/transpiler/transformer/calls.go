@@ -3642,7 +3642,7 @@ func (t *galaASTTransformer) fieldApplyType(recvType transpiler.Type, lookupBase
 		if elem, ok := t.pointee(fieldType); ok {
 			named, isPtr = elem, true
 		}
-	} else if q, ok := t.qualifyIn(fieldType, meta.Package, meta.TypeParams); ok {
+	} else if q, ok := t.qualifyIn(fieldType, meta.Package, func(n string) bool { return slices.Contains(meta.TypeParams, n) }); ok {
 		switch end := t.aliasEndIn(meta.Package, q).(type) {
 		case nil:
 		case transpiler.PointerType:
@@ -3745,6 +3745,10 @@ func (t *galaASTTransformer) aliasEndIn(pkg string, typ transpiler.Type) transpi
 	cur := typ
 	// cur's qualifiers are this file's, not package names.
 	written := pkg == ""
+	// cur is spelled where typ is used, in the scope of the code there: a
+	// bare name may be one of its type parameters. This package's alias
+	// target is spelled at package scope, where they do not reach.
+	atUse := written
 	// Whether another package's alias was followed, which spells this
 	// package's names qualified.
 	crossed := false
@@ -3785,12 +3789,16 @@ func (t *galaASTTransformer) aliasEndIn(pkg string, typ transpiler.Type) transpi
 			if !isAlias {
 				return nil
 			}
-			target, written = next, true
+			target, written, atUse = next, true, false
 		} else {
 			if written {
 				// The type arguments this file wrote, spelled with package
 				// names as the alias's target is (#1516).
-				q, ok := t.qualifyIn(cur, "", nil)
+				keep := func(string) bool { return false }
+				if atUse {
+					keep = t.isActiveTypeParam
+				}
+				q, ok := t.qualifyIn(cur, "", keep)
 				if !ok {
 					return nil
 				}
@@ -3840,7 +3848,7 @@ func (t *galaASTTransformer) foreignAlias(key, pkg string, typ transpiler.Type) 
 		// parameter names (`T`) on as if they were types.
 		return nil, false
 	}
-	declared, ok := t.qualifyIn(unwrapValueMarkers(next), pkg, params)
+	declared, ok := t.qualifyIn(unwrapValueMarkers(next), pkg, func(n string) bool { return slices.Contains(params, n) })
 	if !ok {
 		return nil, false
 	}
@@ -3915,61 +3923,61 @@ func (t *galaASTTransformer) recordedPackage(typ transpiler.Type, qual string) b
 // qualifyIn is typ, a type package pkg spells, read from this file: a bare
 // name of one of pkg's own types qualified with pkg (or with std, which
 // every package names bare), through pointers, slices, maps, funcs and type
-// arguments; a predeclared name, one of params (the type parameters typ is
-// written over), a Go type (named by its import path) and one qualified with
-// pkg or a package recordedPackage accepts kept. False for any other
-// qualifier, and any other shape, whose names are not re-spelled here. pkg
-// "" is a type this file writes, its names spelled as qualifyWritten does.
-func (t *galaASTTransformer) qualifyIn(typ transpiler.Type, pkg string, params []string) (transpiler.Type, bool) {
+// arguments; a predeclared name, a bare one keep reports (the type parameters typ is written over), a Go type
+// (named by its import path) and one qualified with pkg or a package
+// recordedPackage accepts kept. False for any other qualifier, and any other
+// shape, whose names are not re-spelled here. pkg "" is a type this file
+// writes, its names spelled as qualifyWritten does.
+func (t *galaASTTransformer) qualifyIn(typ transpiler.Type, pkg string, keep func(string) bool) (transpiler.Type, bool) {
 	switch v := typ.(type) {
 	case transpiler.PointerType:
-		elem, ok := t.qualifyIn(v.Elem, pkg, params)
+		elem, ok := t.qualifyIn(v.Elem, pkg, keep)
 		if !ok {
 			return nil, false
 		}
 		v.Elem = elem
 		return v, true
 	case transpiler.GenericType:
-		base, ok := t.qualifyIn(v.Base, pkg, params)
+		base, ok := t.qualifyIn(v.Base, pkg, keep)
 		if !ok {
 			return nil, false
 		}
-		args, ok := t.qualifyAllIn(v.Params, pkg, params)
+		args, ok := t.qualifyAllIn(v.Params, pkg, keep)
 		if !ok {
 			return nil, false
 		}
 		return transpiler.GenericType{Base: base, Params: args}, true
 	case transpiler.ArrayType:
-		elem, ok := t.qualifyIn(v.Elem, pkg, params)
+		elem, ok := t.qualifyIn(v.Elem, pkg, keep)
 		if !ok {
 			return nil, false
 		}
 		v.Elem = elem
 		return v, true
 	case transpiler.MapType:
-		key, ok := t.qualifyIn(v.Key, pkg, params)
+		key, ok := t.qualifyIn(v.Key, pkg, keep)
 		if !ok {
 			return nil, false
 		}
-		elem, ok := t.qualifyIn(v.Elem, pkg, params)
+		elem, ok := t.qualifyIn(v.Elem, pkg, keep)
 		if !ok {
 			return nil, false
 		}
 		v.Key, v.Elem = key, elem
 		return v, true
 	case transpiler.FuncType:
-		in, ok := t.qualifyAllIn(v.Params, pkg, params)
+		in, ok := t.qualifyAllIn(v.Params, pkg, keep)
 		if !ok {
 			return nil, false
 		}
-		out, ok := t.qualifyAllIn(v.Results, pkg, params)
+		out, ok := t.qualifyAllIn(v.Results, pkg, keep)
 		if !ok {
 			return nil, false
 		}
 		v.Params, v.Results = in, out
 		return v, true
 	case transpiler.BasicType:
-		if transpiler.IsPrimitiveType(v.Name) || slices.Contains(params, v.Name) {
+		if transpiler.IsPrimitiveType(v.Name) || keep(v.Name) {
 			return v, true
 		}
 		if pkg == "" {
@@ -3986,15 +3994,17 @@ func (t *galaASTTransformer) qualifyIn(typ transpiler.Type, pkg string, params [
 			qual = v.Package
 		}
 		switch {
+		case pkg == "" && qual == "" && keep(bare):
+			return v, true
 		case pkg == "":
 			return t.qualifyWritten(v)
-		case qual == pkg && slices.Contains(params, bare):
+		case qual == pkg && keep(bare):
 			return transpiler.NamedType{Name: bare}, true
 		case qual == pkg:
 			return v, true
 		case qual != "":
 			return v, t.recordedPackage(v, qual)
-		case transpiler.IsPrimitiveType(v.Name) || slices.Contains(params, v.Name):
+		case transpiler.IsPrimitiveType(v.Name) || keep(v.Name):
 			return v, true
 		}
 		return t.qualifyNameIn(v.Name, pkg), true
@@ -4005,14 +4015,14 @@ func (t *galaASTTransformer) qualifyIn(typ transpiler.Type, pkg string, params [
 // qualifyWritten is typ, a name this file writes, spelled with package
 // names: an import alias as the package's name (writtenPackage), and a bare
 // name of this package's (or std's) qualified with it. A predeclared name
-// and a type parameter of the code this file is in are kept.
+// is kept.
 func (t *galaASTTransformer) qualifyWritten(typ transpiler.Type) (transpiler.Type, bool) {
 	qual, bare := splitPackageQualifier(typ.BaseName())
 	if qual == "" {
 		qual = typ.GetPackage()
 	}
 	if qual == "" {
-		if transpiler.IsPrimitiveType(bare) || t.isActiveTypeParam(bare) {
+		if transpiler.IsPrimitiveType(bare) {
 			return typ, true
 		}
 		return t.qualifyNameIn(bare, t.packageName), true
@@ -4037,10 +4047,10 @@ func (t *galaASTTransformer) writtenPackage(qual string) (string, bool) {
 }
 
 // qualifyAllIn is qualifyIn over each of types.
-func (t *galaASTTransformer) qualifyAllIn(types []transpiler.Type, pkg string, params []string) ([]transpiler.Type, bool) {
+func (t *galaASTTransformer) qualifyAllIn(types []transpiler.Type, pkg string, keep func(string) bool) ([]transpiler.Type, bool) {
 	out := make([]transpiler.Type, len(types))
 	for i, typ := range types {
-		q, ok := t.qualifyIn(typ, pkg, params)
+		q, ok := t.qualifyIn(typ, pkg, keep)
 		if !ok {
 			return nil, false
 		}
