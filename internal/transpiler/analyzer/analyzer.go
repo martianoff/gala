@@ -174,8 +174,6 @@ type galaAnalyzer struct {
 	closures map[string][]string
 	// reachedGo memoizes reachedGoPackages per analyzedPkgs entry.
 	reachedGo map[string]reachedGoMemo
-	// reachableGoMemo memoizes reachableGo per import path.
-	reachableGoMemo map[string]bool
 	// reachedInfos memoizes the type info of the Go packages reachedGo
 	// lists, loaded on first use (addReachedGo).
 	reachedInfos         *reachedGoInfos

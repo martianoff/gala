@@ -82,15 +82,13 @@ func (a *galaAnalyzer) addReachedGo(target *transpiler.RichAST, path string, pkg
 }
 
 // reachableGo reports whether importPath may be a reached Go package: not a
-// GALA package, whose types come with the closure (mergeClosure). Memoized
-// per path.
+// GALA package this analyzer loaded, whose types come with the closure
+// (mergeClosure). A GALA package an imported package's API names is one it
+// imports, so it is loaded by the time its closure is merged. A path's
+// module or prefix does not tell: a module holds Go-only packages too.
 func (a *galaAnalyzer) reachableGo(importPath string) bool {
-	if ok, done := a.reachableGoMemo[importPath]; done {
-		return ok
-	}
-	ok := !a.isGalaImport(importPath)
-	setEntry(&a.reachableGoMemo, importPath, ok)
-	return ok
+	_, gala := a.analyzedPkgs[importPath]
+	return !gala
 }
 
 // reachedGoPackages is the import paths of the packages, other than pkg's own
@@ -123,6 +121,9 @@ func (a *galaAnalyzer) reachedGoPackages(path string, pkg *transpiler.RichAST) [
 		}
 		for _, r := range sig.Returns {
 			walk(r)
+		}
+		for _, c := range sig.CoreTypes {
+			walk(c)
 		}
 	}
 	// An entry is filed under the package's name and, by AddImportPathKeys,
@@ -167,6 +168,7 @@ func (a *galaAnalyzer) reachedGoPackages(path string, pkg *transpiler.RichAST) [
 				continue
 			}
 			walk(data.Underlying)
+			walk(data.CoreType)
 			for name, f := range data.Fields {
 				if token.IsExported(name) {
 					walk(f)
@@ -201,8 +203,12 @@ func (a *galaAnalyzer) reachedGoPackages(path string, pkg *transpiler.RichAST) [
 			walk(c)
 		}
 	}
+	// An entry is the package's own as projectOwnRichAST keeps it.
+	own := func(key, entryPkg string) bool {
+		return entryPkg == pkg.PackageName || entryPkg == "" && belongsToPkg(key, pkg.PackageName)
+	}
 	for key, fn := range pkg.Functions {
-		if !exported(key) || fn == nil || fn.Package != pkg.PackageName {
+		if !exported(key) || fn == nil || !own(key, fn.Package) {
 			continue
 		}
 		walkAll(fn.ParamTypes, fn.GoResults)
@@ -210,7 +216,7 @@ func (a *galaAnalyzer) reachedGoPackages(path string, pkg *transpiler.RichAST) [
 		walkConstraints(fn.TypeParamConstraints)
 	}
 	for key, meta := range pkg.Types {
-		if !exported(key) || meta == nil || meta.Package != pkg.PackageName {
+		if !exported(key) || meta == nil || !own(key, meta.Package) {
 			continue
 		}
 		// A GALA field is its importers' to read or match, whatever its case

@@ -55,7 +55,8 @@ func TestReachedGoPackages(t *testing.T) {
 		GoTypeInfo:    gi,
 		TypeAliases:   map[string]transpiler.Type{"bridge.Moment": named("encoding/json", "json", "Number")},
 		Functions: map[string]*transpiler.FunctionMetadata{
-			"bridge.Now": {Package: "bridge", ReturnType: named("os", "os", "File")},
+			"bridge.Now":   {Package: "bridge", ReturnType: named("os", "os", "File")},
+			"bridge.Epoch": {ReturnType: named("archive/zip", "zip", "File")}, // owned by its key
 		},
 		Types: map[string]*transpiler.TypeMetadata{
 			"bridge.Event":    {Package: "bridge", Fields: map[string]transpiler.Type{"at": named("net/url", "url", "URL")}},
@@ -70,7 +71,7 @@ func TestReachedGoPackages(t *testing.T) {
 		},
 	}
 	a := &galaAnalyzer{}
-	assert.ElementsMatch(t, []string{"time", "text/template", "math/big", "encoding/json", "math", "net/netip", "os", "net/url", "hash/crc32", "math/rand", "crypto/x509"},
+	assert.ElementsMatch(t, []string{"time", "text/template", "math/big", "encoding/json", "math", "net/netip", "os", "net/url", "hash/crc32", "math/rand", "crypto/x509", "archive/zip"},
 		a.reachedGoPackages("example.com/m/bridge", pkg))
 }
 
@@ -122,4 +123,16 @@ func TestReachedGoInfos_Reloads(t *testing.T) {
 	r.get("example.com/dep")
 	assert.NotSame(t, before, entry(), "analyzed again after the source directories changed")
 	assert.NotNil(t, r.goSrcDirs, "with the new directories")
+}
+
+// TestReachableGo pins that a reached path is a Go package unless it is a GALA
+// package the analyzer loaded: a Go-only package of this repository or of the
+// module being compiled is reachable, whatever its path's prefix.
+func TestReachableGo(t *testing.T) {
+	a := &galaAnalyzer{analyzedPkgs: map[string]*transpiler.RichAST{
+		"martianoff/gala/std": {PackageName: "std"},
+	}}
+	assert.False(t, a.reachableGo("martianoff/gala/std"))
+	assert.True(t, a.reachableGo("martianoff/gala/examples/go_alias_target_bridge"))
+	assert.True(t, a.reachableGo("time"))
 }
