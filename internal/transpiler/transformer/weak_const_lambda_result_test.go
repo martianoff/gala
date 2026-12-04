@@ -1,0 +1,54 @@
+package transformer_test
+
+import (
+	"testing"
+
+	"martianoff/gala/internal/transpiler"
+	"martianoff/gala/internal/transpiler/analyzer"
+	"martianoff/gala/internal/transpiler/generator"
+	"martianoff/gala/internal/transpiler/transformer"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// TestWeakConstLambdaResult: where an untyped constant argument alone binds a
+// type parameter a lambda argument's result names, the lambda returns its
+// body's own type, from which Go infers the type argument (the constant binds
+// last). It used to take the constant's default type as its result, and go
+// build rejected `func(n int) int { return toFloat(n) }`. A body an untyped
+// constant types, or one of the bound type, keeps the constant's binding.
+func TestWeakConstLambdaResult(t *testing.T) {
+	p := transpiler.NewAntlrGalaParser()
+	a := analyzer.NewGalaAnalyzer(p, getStdSearchPath())
+	trans := newCheckedTranspiler(p, a, transformer.NewGalaASTTransformer(), generator.NewGoCodeGenerator())
+
+	const decls = `
+func fold[U any](zero U, f func(int) U) U = f(2)
+
+struct Acc(N int)
+
+func (a Acc) Fold[U any](zero U, f func(int) U) U = f(a.N)
+
+func toFloat(n int) float64 = float64(n) * 1.5
+`
+	tests := []struct {
+		name     string
+		call     string
+		contains string
+	}{
+		{"function, body of its own type", "fold(0, (n) => toFloat(n))", "func(n int) float64"},
+		{"function, block body", "fold(0, (n) => { val x = toFloat(n)\n x * 2 })", "func(n int) float64"},
+		{"function, named arguments", "fold(zero = 0, f = (n) => toFloat(n))", "func(n int) float64"},
+		{"method, body of its own type", "Acc(6).Fold(0, (n) => toFloat(n))", "func(n int) float64"},
+		{"constant body keeps the binding", "fold(0.5, (n) => 1)", "func(n int) float64"},
+		{"body of the bound type keeps it", "fold(0, (n) => n * 3)", "func(n int) int"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := trans.Transpile("package main\n"+decls+"\nfunc main() {\n    Println("+tt.call+")\n}\n", "")
+			require.NoError(t, err)
+			assert.Contains(t, got, tt.contains)
+		})
+	}
+}

@@ -1,0 +1,38 @@
+package main
+
+// A lambda passed where an untyped constant alone binds the type parameter its
+// result names returns its body's own type, as Go infers it: the constant
+// binds last and takes that type. `fold(0, (n) => toFloat(n))` is a
+// `fold[float64]`, not a `fold[int]` whose lambda would return a float64 as
+// an int.
+
+type Celsius float64
+
+func fold[U any](zero U, f func(int) U) U = f(2)
+
+func both[U any](a U, b U, f func(int) U) U = f(4)
+
+struct Acc(N int)
+
+func (a Acc) Fold[U any](zero U, f func(int) U) U = f(a.N)
+
+func toFloat(n int) float64 = float64(n) * 1.5
+
+func main() {
+    Println(fold(0, (n) => toFloat(n)))
+    val r = fold(0, (n) => toFloat(n))
+    Println(r + 0.25)
+    Println(fold(0, (n) => {
+        val x = toFloat(n)
+        x * 2
+    }))
+    Println(fold(0, (n) => Celsius(n) + 0.5))
+    Println(both(1, 2, (n) => toFloat(n)))
+    Println(Acc(6).Fold(0, (n) => toFloat(n)))
+    Println(fold(zero = 0, f = (n) => toFloat(n)))
+    // A body the constant types, or one of the constant's own type, keeps
+    // the constant's binding.
+    Println(fold(0.5, (n) => 1))
+    Println(fold(0, (n) => n * 3))
+    Println(fold(1.5, (n) => toFloat(n)))
+}

@@ -188,6 +188,14 @@ gala_exec_test(
     expected = "by_name_generic_call_in_generic_code.out",
 )
 
+# A lambda returns its body's own type where an untyped constant alone binds
+# the type parameter its result names, as Go infers it.
+gala_exec_test(
+    name = "lambda_result_over_weak_const",
+    src = "lambda_result_over_weak_const.gala",
+    expected = "lambda_result_over_weak_const.out",
+)
+
 gala_exec_test(
     name = "receiver_type_param_rename",
     src = "receiver_type_param_rename.gala",
