@@ -46,10 +46,27 @@ namespace Gala.M5
 
 open Gala.GoCore.Full (Ty IntKind UKind)
 
-/-- The kinds of value this step lowers. -/
+mutual
+/-- The kinds of value the lowering lowers: `int`, `bool`, `string`, and (step 4) a struct
+    of the program, by name, with its fields' layout. The layout is part of the kind, so
+    the relations need no table of the program's types. -/
 inductive Kind
   | int | bool | str
-  deriving DecidableEq, Repr
+  /-- Struct `name` of package `main`, with its fields in declaration order. -/
+  | struct_ (name : String) (fields : Fields)
+/-- A struct's fields: each one's name, whether it is a `var` (held plainly in Go) or a
+    `val` (held as `std.Immutable[T]`), and its kind. -/
+inductive Fields
+  | nil
+  | cons (name : String) (mutable : Bool) (k : Kind) (rest : Fields)
+end
+deriving instance DecidableEq for Kind, Fields
+deriving instance Repr for Kind, Fields
+
+/-- `int`, `bool` or `string`. -/
+def Kind.base : Kind → Bool
+  | .int | .bool | .str => true
+  | _ => false
 
 /-- A galaspec value's kind. -/
 def valKind : Spec.Val → Option Kind
@@ -81,12 +98,62 @@ def bval (heap : Array Spec.Val) (b : Spec.Binding) : Option Spec.Val :=
   | .ref n => heap[n]?
   | v => some v
 
+/-- Go's name of a kind's type. -/
+def kindName : Kind → String
+  | .int => "int" | .bool => "bool" | .str => "string"
+  | .struct_ s _ => s
+
+/-- Go's type of a kind: a struct of the program is the defined type `main.S`. -/
+def kindTy : Kind → Ty
+  | .int => intTy | .bool => .bool | .str => .string
+  | .struct_ s _ => .named "main" s []
+
+/-- `std.Immutable[t]`, the type of a `val` field holding a `t`. -/
+def immTy (t : Ty) : Ty := .named GoCore.Full.stdPath "Immutable" [t]
+
+/-- A typed value: no untyped constant (a declaration, a parameter and a struct field give
+    a constant its type). -/
+def Typed (w : GoCore.Full.Val) : Prop :=
+  ¬ UInt w ∧ (∀ t b, w ≠ .bool (.untyped t) b) ∧ (∀ t s, w ≠ .str (.untyped t) s)
+
+mutual
+/-- **Values of a kind.** Of `int`, `bool` or `string`, `VRel`. Of a struct kind, galaspec's
+    struct value of that name is Go's value of the defined type `main.S`, field by field: a
+    `var` field the related value itself, a `val` field `std.Immutable[T]{value: w}` of the
+    related `w`, each typed. -/
+def KV : Kind → Spec.Val → GoCore.Full.Val → Prop
+  | .struct_ s fs, .struct_ s' vs, .struct_ t ws => s' = s ∧ t = .named "main" s [] ∧ FV fs vs ws
+  | .struct_ .., _, _ => False
+  | k, v, w => VRel v w ∧ valKind v = some k
+/-- `KV` field by field. -/
+def FV : Fields → List Spec.Val → List GoCore.Full.Val → Prop
+  | .nil, [], [] => True
+  | .cons _ m k fs, v :: vs, w :: ws =>
+    (if m then KV k v w ∧ Typed w
+     else ∃ w', w = .struct_ (immTy (kindTy k)) [w'] ∧ KV k v w' ∧ Typed w') ∧ FV fs vs ws
+  | _, _, _ => False
+end
+
+/-- A base kind's values are `VRel`'s. -/
+theorem kv_base {k : Kind} (hk : k.base = true) {v : Spec.Val} {w : GoCore.Full.Val} :
+    KV k v w ↔ VRel v w ∧ valKind v = some k := by
+  cases k <;> simp_all [Kind.base, KV]
+
+/-- `VRel` at a value's kind is `KV`. -/
+theorem kv_of_vrel {k : Kind} {v : Spec.Val} {w : GoCore.Full.Val} (hv : VRel v w)
+    (hk : valKind v = some k) : KV k v w := by
+  cases k
+  · exact ⟨hv, hk⟩
+  · exact ⟨hv, hk⟩
+  · exact ⟨hv, hk⟩
+  · cases v <;> simp [valKind] at hk
+
 /-- **Locals.** Each local the lowering is told of, with its kind, is bound in galaspec
     and in GoCore to related values of that kind; GoCore's is typed. -/
 def LocRel (κ : String → Option Kind) (c : Spec.Core) (cells : Array GoCore.Full.Val)
     (env : GoCore.Full.Env) : Prop :=
   ∀ x k, κ x = some k → ∃ b cell v w, Spec.lookup c.locals x = some b ∧ bval c.heap b = some v ∧
-    env.lookup x = some cell ∧ cells[cell]? = some w ∧ VRel v w ∧ valKind v = some k ∧ ¬ UInt w ∧
+    env.lookup x = some cell ∧ cells[cell]? = some w ∧ KV k v w ∧ ¬ UInt w ∧
     (∀ t b, w ≠ .bool (.untyped t) b) ∧ (∀ t s, w ≠ .str (.untyped t) s)
 
 /-- `true` and `false` mean Go's predeclared constants where `env` is: no variable and no
@@ -106,7 +173,7 @@ def lowerLit : Spec.Lit → Kind × GoCore.Full.Expr
 def binaryKind (op : String) (kl kr : Kind) : Option Kind :=
   match op, kl, kr with
   | "&&", .bool, .bool | "||", .bool, .bool => some .bool
-  | "==", _, _ | "!=", _, _ => if kl = kr then some .bool else none
+  | "==", _, _ | "!=", _, _ => if kl = kr ∧ kl.base = true then some .bool else none
   | "<", .int, .int | "<=", .int, .int | ">", .int, .int | ">=", .int, .int => some .bool
   | "+", .int, .int | "-", .int, .int | "*", .int, .int | "/", .int, .int | "%", .int, .int =>
     some .int
@@ -141,7 +208,7 @@ def negLitE : Spec.Expr → Bool
 /-- **The lowering** of a call-free expression, with its kind; `none` outside this step. -/
 def lowerE (κ : String → Option Kind) : Spec.Expr → Option (Kind × GoCore.Full.Expr)
   | .lit l => some (lowerLit l)
-  | .name x => if x = "_" then none else (κ x).map (·, .ident x)
+  | .name x => if x = "_" then none else (κ x).bind fun k => if k.base then some (k, .ident x) else none
   | .paren e => (lowerE κ e).map fun (k, le) => (k, .paren le)
   | .unary op e => do
     let (k, le) ← lowerE κ e
@@ -387,7 +454,7 @@ theorem binary_int_typed (cx : Ctx) (n : Nat) (op : String) (x y : Int) (g : St)
       op = "&^" := by
     unfold binaryKind at hk; split at hk <;> simp_all [isShift]
   rcases hop with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-    simp only [binaryKind, ite_true, Option.some.injEq] at hk <;> subst hk
+    simp only [binaryKind, Kind.base, and_self, ite_true, Option.some.injEq] at hk <;> subst hk
   all_goals (first | rw [binop_and] | rw [binop_or] | rw [binop_xor] | rw [binop_andNot] | skip)
   all_goals simp [Spec.binop, binary, grun_bind, underlying_int, intOp, cmpOp, Val.ty, Val.materializeTyped,
     equal, Val.dyn, Ty.isUntyped, runtimePanic, RRel, Spec.valEq, cmp_lt, cmp_gt,
@@ -410,7 +477,7 @@ theorem binary_bool_same (cx : Ctx) (n : Nat) (op : String) (t : Ty) (x y : Bool
       ((binary cx (n + 3) op (.bool t x) (.bool t y)).run.run g) := by
   have hop : op = "==" ∨ op = "!=" := by
     unfold binaryKind at hk; split at hk <;> simp_all
-  rcases hop with rfl | rfl <;> simp only [binaryKind, ite_true, Option.some.injEq] at hk <;> subst hk <;>
+  rcases hop with rfl | rfl <;> simp only [binaryKind, Kind.base, and_self, ite_true, Option.some.injEq] at hk <;> subst hk <;>
     rcases ht with rfl | rfl
   all_goals simp [Spec.binop, binary, Val.ty, Val.materializeTyped, equal, Val.dyn, Ty.isUntyped,
     RRel, Spec.valEq]
@@ -462,7 +529,7 @@ theorem binary_str_same (cx : Ctx) (n : Nat) (op : String) (t : Ty) (x y : Strin
   have hop : op = "==" ∨ op = "!=" ∨ op = "+" ∨ op = "<" ∨ op = "<=" ∨ op = ">" ∨ op = ">=" := by
     unfold binaryKind at hk; split at hk <;> simp_all
   rcases hop with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-    simp only [binaryKind, ite_true, Option.some.injEq] at hk <;> subst hk <;> rcases ht with rfl | rfl
+    simp only [binaryKind, Kind.base, and_self, ite_true, Option.some.injEq] at hk <;> subst hk <;> rcases ht with rfl | rfl
   all_goals simp [Spec.binop, binary, Val.ty, Val.materializeTyped, equal, Val.dyn, Ty.isUntyped,
     RRel, Spec.valEq, cmpOp, scmp_lt, scmp_gt, scmp_le, scmp_ge]
   all_goals first
@@ -757,9 +824,15 @@ theorem pure_sim (ds : Spec.Decls) (cx : Ctx) (κ : String → Option Kind) :
     split at hl
     · cases hl
     rename_i hx
-    simp only [Option.map_eq_some_iff, Prod.mk.injEq] at hl
-    obtain ⟨k', hk, rfl, rfl⟩ := hl
-    obtain ⟨b, cell, v, w, hb, hv, hcell, hw, hvw, hkv, hnu, -, -⟩ := hloc x k' hk
+    obtain ⟨k', hk, hl⟩ := Option.bind_eq_some_iff.mp hl
+    obtain ⟨hbase, hl⟩ : k'.base = true ∧ (k', GoCore.Full.Expr.ident x) = (k, le) := by
+      split at hl
+      · rename_i hb; exact ⟨hb, Option.some.inj hl⟩
+      · cases hl
+    simp only [Prod.mk.injEq] at hl
+    obtain ⟨rfl, rfl⟩ := hl
+    obtain ⟨b, cell, v, w, hb, hv, hcell, hw, hkvw, hnu, -, -⟩ := hloc x k' hk
+    obtain ⟨hvw, hkv⟩ := (kv_base hbase).mp hkvw
     obtain ⟨n, rfl⟩ : ∃ n, N = n + 1 := ⟨N - 1, by simp [gdepth] at hN; omega⟩
     have hp : ∀ what, w ≠ .poison what := by intro what h; subst h; cases hvw
     have hs : ((pureEval ds (.name x)).run.run c).1 = .ok v := by
@@ -987,8 +1060,7 @@ theorem pure_of_lower (κ : String → Option Kind) (c : Spec.Core) (cells : Arr
     simp only [lowerE] at hl
     split at hl
     · cases hl
-    simp only [Option.map_eq_some_iff, Prod.mk.injEq] at hl
-    obtain ⟨k', hk, -, -⟩ := hl
+    obtain ⟨k', hk, -⟩ := Option.bind_eq_some_iff.mp hl
     obtain ⟨b, -, -, -, hb, -⟩ := hloc x k' hk
     simp [Pure, hb]
   | .paren x, k, le, hl => by
@@ -1054,7 +1126,7 @@ theorem inst_locRel : LocRel instKinds instCore #[.int intTy 5] instEnv := by
   split at hk
   · subst_vars
     simp only [Option.some.injEq] at hk; subst hk
-    exact ⟨_, 0, .int 5, .int intTy 5, rfl, rfl, rfl, rfl, .int 5 rfl, rfl, by simp [UInt],
+    exact ⟨_, 0, .int 5, .int intTy 5, rfl, rfl, rfl, rfl, ⟨.int 5 rfl, rfl⟩, by simp [UInt],
       by simp, by simp⟩
   · cases hk
 

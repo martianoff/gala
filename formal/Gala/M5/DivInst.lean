@@ -90,7 +90,7 @@ def spinF : Spec.Func :=
 def spinDs : Spec.Decls :=
   { funcs := [("spin", spinF)], structs := [], shorthands := [], sealeds := [], unsupported := [] }
 
-def spinSg : Sigs := fun f => if f = "spin" then some ([.int], .int) else none
+def spinSg : Sigs := Sigs.ofFn fun f => if f = "spin" then some ([.int], .int) else none
 
 theorem spin_kszOf : kszOf spinDs = 7 := rfl
 
@@ -115,42 +115,42 @@ def spinCtx : Ctx := ⟨(∅ : HashMap String PkgCtx).insert "main" spinPkg, "ma
 
 def spinFs : List (String × Sig × List Stmt) := [("spin", lowerSigOf [("n", .int)] .int, spinGo)]
 
-theorem spin_buildCtx : buildCtx (progOf spinFs) = spinCtx := by
-  simp [buildCtx, progOf, spinFs, spinCtx, spinPkg, buildPkg, funDecl, Std.HashMap.fold_eq_foldl_toList]
+theorem spin_buildCtx : buildCtx (progOf [] spinFs) = spinCtx := by
+  simp [buildCtx, progOf, mainPkg, mainDecls, spinFs, spinCtx, spinPkg, buildPkg, funDecl, Std.HashMap.fold_eq_foldl_toList]
 
 theorem spin_progSigs : progSigs spinDs = spinSg := by
-  funext f; unfold progSigs spinSg; by_cases h : f = "spin"
+  unfold progSigs spinSg Sigs.ofFn; congr 1; funext f; by_cases h : f = "spin"
   · subst h; rfl
   · have h' : (f == "spin") = false := by simp [h]
     simp [h, h', spinDs, List.lookup]
 
 open Hoist in
 theorem spin_lowerOne : lowerOne 11 spinSg "spin" spinF = some ("spin", lowerSigOf [("n", .int)] .int, spinGo) := by
-  have h1 : sigOf spinF = some ([("n", .int)], .int) := rfl
+  have h1 : sigOf noSt spinF = some ([("n", .int)], .int) := rfl
   have h3 : body3Ss spinGo = true := by
     simp [body3Ss, body3S, body3OS, ccB, ccBs, canon, canonArgs, canonOps, triggers,
       isIdentE, spinGo]
-  simp [lowerOne, h1, spin_lowerFun, h3]
+  simp [lowerOne, show spinSg.st = noSt from rfl, h1, spin_lowerFun, h3]
 
 theorem spin_lowerFuns : lowerFuns 11 spinDs = some spinFs := by
-  have h1 : (sigOf spinF).isSome = true := rfl
+  have h1 : (sigOf (structTable spinDs) spinF).isSome = true := rfl
   have hf : spinDs.funcs = [("spin", spinF)] := rfl
   unfold lowerFuns
   rw [spin_progSigs, hf]
   simp [h1, spin_lowerOne, spinFs]
 
 open Hoist in
-theorem spin_lowerProg : lowerProg 11 spinDs = some (progOf spinFs) := by
+theorem spin_lowerProg : lowerProg 11 spinDs = some (progOf [] spinFs) := by
   have hn : namesOK spinDs = true := by decide
-  have hfit : fitsAll spinFs = true := by
+  have hfit : fitsAll [] spinFs = true := by
     simp [fitsAll, spinFs, fitsSs, fitsS, fitsOS, fitsE, fitsEs, fieldListNames, spinGo, afterS,
       gcScope, funcScope, changeableName,
       Scope.isLocal, Scope.isLType, Scope.ltype?, Scope.obj?, Scope.env, nameOwner,
       Scope.enter, Scope.withIfaces, Scope.bind, sigNames, lowerSigOf, kindName, chSs, chS, chE,
-      chEs, chOS, chOE, isVarObj, buildCtx, buildPkg, progOf, funDecl, Id.run, List.forIn_cons,
+      chEs, chOS, chOE, isVarObj, buildCtx, buildPkg, progOf, mainPkg, mainDecls, funDecl, Id.run, List.forIn_cons,
       List.forIn_nil, List.foldl_cons, List.foldl_nil, id_pure, idb,
       Std.HashMap.getElem?_insert, declaredBy, sw_tmps.1]
-  simp [lowerProg, hn, spin_lowerFuns, hfit]
+  simp [lowerProg, hn, spin_lowerFuns, hfit, show progStructs spinDs = [] from rfl]
 
 theorem spin_funRel : FunRel 11 spinSg spinDs spinCtx "main" := by
   have h := lowerProg_funRel spin_lowerProg
@@ -163,7 +163,7 @@ theorem spin_lowerC : lowerC 11 spinSg (fun _ => none) spinCall = some (.int, sp
 
 theorem spin_inv3 : Inv3 spinCtx "main" spinSg (fun _ => none) incCore incSt incEnv := by
   refine ⟨⟨(fun _ _ h => by cases h), rfl, ?_⟩, rfl, rfl, fun x _ => ⟨rfl, fun _ => by simp [incEnv, Env.lookup]⟩,
-    fun _ _ => rfl, rfl⟩
+    fun _ _ => rfl, rfl, fun _ _ h => nomatch h⟩
   refine ⟨rfl, fun x hx => ?_⟩
   have ho : spinPkg.objs.get? x = none := by
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
@@ -216,7 +216,7 @@ theorem spin_callFunc (d : Nat) (v : Int) (t : Spec.St)
   rw [hb] at h
   simp only at h
   subst h
-  rw [callFunc_run spinDs d spinF [.int v] t (by simp [spinF, iParam]; exact ⟨.int, rfl⟩) .int rfl rfl
+  rw [callFunc_run spinDs d spinF [.int v] t (by simp [spinF, iParam]; exact ⟨.int, Or.inl rfl, rfl⟩) .int (Or.inl rfl) rfl rfl
     (.error .fuel) t' (by rw [runIn_res]; erw [hb]) (fun h => nomatch h)]
 
 theorem spin_resolve' (s : Spec.St) (v : Int) (hl : s.locals = spinFr v) (hg : s.globals = []) :

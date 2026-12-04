@@ -321,8 +321,8 @@ theorem callBody_zero (c : Ctx) (n : Nat) (P : String) (fi : Nat) (xks : List (S
 
 /-- A call whose body runs out of fuel runs out of fuel. -/
 theorem callBody_fuel (c : Ctx) (n : Nat) (P : String) (fi : Nat) (xks : List (String × Kind))
-    (ρ : Kind) (body : List Stmt) (vs : List Val) (g : St) (k : Nat) (hk : g.steps = k + 1)
-    (hargs : ArgsRel xks vs) (hnames : ∀ k, nameOwner c (calleeEnv P fi) (kindName k) = none) (g1 : St)
+    (ρ : Kind) (hρ : KindP c P ρ) (body : List Stmt) (vs : List Val) (g : St) (k : Nat) (hk : g.steps = k + 1)
+    (hargs : ArgsRel c P xks vs) (hnames : ∀ k, k.base = true → nameOwner c (calleeEnv P fi) (kindName k) = none) (g1 : St)
     (hb : (execStmts c (n + 2) (paramsBound xks vs (calleeEnv P fi).push { g with steps := k }).1 body).run.run
       { (paramsBound xks vs (calleeEnv P fi).push { g with steps := k }).2 with
         defers := [] :: g.defers } = (.error .fuel, g1)) :
@@ -335,14 +335,14 @@ theorem callBody_fuel (c : Ctx) (n : Nat) (P : String) (fi : Nat) (xks : List (S
     List.map_nil, flatMap_single, List.flatMap_cons, List.flatMap_nil, List.isEmpty_nil, ite_true,
     List.append_nil]
   simp only [List.length_map, argsRel_length hargs, bne_self_eq_false, Bool.false_eq_true, ite_false]
-  rw [grun_bind, forIn_steps _ paramStep (fun a => ∃ k v, a.1.2 = .ident (kindName k) ∧ VRel v a.2 ∧ valKind v = some k)
+  rw [grun_bind, forIn_steps _ paramStep (fun a => ∃ k v, a.1.2 = .ident (kindName k) ∧ KindP c P k ∧ KV k v a.2)
     ?step _ _ _ (zip_args hargs)]
   case step =>
-    rintro ⟨⟨x, te⟩, w⟩ env g' ⟨k', v', hte, hv', hk'⟩
+    rintro ⟨⟨x, te⟩, w⟩ env g' ⟨k', v', hte, hk', hv'⟩
     simp only at hte; subst hte
-    exact param_iter c n P fi hnames x k' v' w hv' hk' env g'
+    exact param_iter c n P fi hnames x k' v' w hk' hv' env g'
   have hty : ∀ g', (evalType c (n + 2) (calleeEnv P fi) (.ident (kindName ρ))).run.run g' = (.ok (kindTy ρ), g') :=
-    fun g' => evalType_kind c n (calleeEnv P fi) ρ g' (by cases ρ <;> rfl) rfl (hnames ρ)
+    fun g' => evalType_kindP n (calleeEnv P fi) ρ hρ rfl (by simp [calleeEnv, Env.lookup]) rfl hnames g'
   simp only [List.mapM_cons, List.mapM_nil, grun_bind, hty, run_pureM, List.zip_cons_cons, List.zip_nil_right,
     List.forIn_cons, List.forIn_nil, emptyStr_isEmpty, Bool.not_true, Bool.false_eq_true, ite_false,
     gtryCatch, gget_run, gmodify_run, foldl_paramStep_defers]

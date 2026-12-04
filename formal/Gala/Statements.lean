@@ -29,6 +29,7 @@ import Gala.M5.LoopInst
 import Gala.M5.GoFuelInst
 import Gala.M5.ProgInst
 import Gala.M5.DivInst
+import Gala.M5.StructInst
 
 namespace Gala.Statements
 
@@ -603,7 +604,7 @@ theorem calls_correct : ∀ (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) 
 open Gala Gala.M5 GoCore.Full in
 theorem body_correct : ∀ (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs),
     FunRel K sg ds cx P → 11 ≤ K → ∀ (F : Spec.Func) (xks : List (String × Kind)) (ρ : Kind) (lb : List Stmt),
-    sigOf F = some (xks, ρ) → lowerBody K sg F = some lb → ∀ (s : Spec.St) (g : St) (env : Env),
+    sigOf sg.st F = some (xks, ρ) → lowerBody K sg F = some lb → ∀ (s : Spec.St) (g : St) (env : Env),
     Inv3 cx P sg (paramKinds xks) s.toCore g env → s.steps ≤ g.steps → ∀ (d : Nat),
     ∀ N ≥ K * d + 3, ResB ρ s g ((Spec.eval ds d F.body).run.run s) ((execStmts cx N env lb).run.run g) :=
   Gala.M5.body_correct
@@ -636,6 +637,15 @@ open Gala Gala.M5 GoCore.Full Hoist in
 theorem canon_eq : ∀ (s : Scope) (top : Bool) (e : Expr), CC e → FitsE s e → scanE s top e = canon top e :=
   Gala.M5.canon_eq
 
+open Gala Gala.M5 GoCore.Full Hoist in
+theorem canonS_eq : ∀ (s : Scope) (top : Bool) (e : Expr), CS e → FitsE s e →
+    noSlots (scanE s top e) = canon top e :=
+  Gala.M5.canonS_eq
+
+open Gala Gala.M5 GoCore.Full Hoist in
+theorem triggers_noSlots : ∀ (l : List Ev), triggers (noSlots l) = triggers l :=
+  Gala.M5.triggers_noSlots
+
 open Gala Gala.M5 GoCore.Full in
 theorem gc_runs3 : RunsAsWritten3 Order.gc :=
   Gala.M5.gc_runs3
@@ -660,6 +670,30 @@ open Gala Gala.M5 GoCore.Full in
 theorem inc_gocore_ok : ∀ (N : Nat), N ≥ 44 →
     ∃ w g', (evalExpr incCtx N incEnv incCallG).run.run incSt = (.ok w, g') ∧ VRel (.int 6) w :=
   Gala.M5.inc_gocore_ok
+
+open Gala Gala.M5 GoCore.Full in
+theorem kv_vrel : ∀ {k : Kind} {v : Spec.Val} {w : Val}, k.base = true → KV k v w → VRel v w ∧ valKind v = some k :=
+  Gala.M5.kv_vrel
+
+open Gala Gala.M5 GoCore.Full in
+theorem body_strict : ∀ (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs),
+    FunRel K sg ds cx P → 11 ≤ K → ∀ (F : Spec.Func) (xks : List (String × Kind)) (ρ : Kind) (lb : List Stmt),
+    sigOf sg.st F = some (xks, ρ) → lowerBody K sg F = some lb → ∀ (s : Spec.St) (g : St) (env : Env),
+    Inv3 cx P sg (paramKinds xks) s.toCore g env → s.steps ≤ g.steps → ∀ (d : Nat) {v : Spec.Val} {s' : Spec.St},
+    ((Spec.eval ds d F.body).run.run s = (.ok v, s') ∨ (Spec.eval ds d F.body).run.run s = (.error (.ret v), s')) →
+    ∀ N ≥ K * d + 3, ∃ w g', (execStmts cx N env lb).run.run g = (.error (.ret [w]), g') ∧ KV ρ v w ∧
+      g.steps + s'.steps + 1 ≤ g'.steps + s.steps :=
+  Gala.M5.body_strict
+
+open Gala Gala.M5 GoCore.Full in
+theorem one_spec_ok : (Spec.eval oneDs 3 oneCall).run.run { incCore with steps := 10 } =
+    (.ok (.int 1), { incCore with steps := 8 }) :=
+  Gala.M5.one_spec_ok
+
+open Gala Gala.M5 GoCore.Full in
+theorem one_gocore_strict : ∀ (N : Nat), N ≥ 33 →
+    ∃ w g', (evalExpr oneCtx N incEnv oneCallG).run.run incSt = (.ok w, g') ∧ VRel (.int 1) w ∧ 9 ≤ g'.steps :=
+  Gala.M5.one_gocore_strict
 
 open Gala Gala.M5 GoCore.Full in
 theorem ordProg_gc :
@@ -841,31 +875,31 @@ theorem lowerProg_gc : ∀ {K : Nat} {ds : Spec.Decls} {p : Program}, lowerProg 
   Gala.M5.lowerProg_gc
 
 open Gala Gala.M5 GoCore.Full in
-theorem sw_lowerProg : lowerProg 11 swDs = some (progOf swFs) :=
+theorem sw_lowerProg : lowerProg 11 swDs = some (progOf [] swFs) :=
   Gala.M5.sw_lowerProg
 
 open Gala Gala.M5 GoCore.Full in
-theorem inc_lowerProg : lowerProg 11 incDs = some (progOf incFs) :=
+theorem inc_lowerProg : lowerProg 11 incDs = some (progOf [] incFs) :=
   Gala.M5.inc_lowerProg
 
 open Gala Gala.M5 GoCore.Full in
-theorem sw_buildCtx : buildCtx (progOf swFs) = swCtx :=
+theorem sw_buildCtx : buildCtx (progOf [] swFs) = swCtx :=
   Gala.M5.sw_buildCtx
 
 open Gala Gala.M5 GoCore.Full in
-theorem inc_buildCtx : buildCtx (progOf incFs) = incCtx :=
+theorem inc_buildCtx : buildCtx (progOf [] incFs) = incCtx :=
   Gala.M5.inc_buildCtx
 
 open Gala Gala.M5 GoCore.Full in
-theorem evenOdd_lowerProg : lowerProg 11 evenOddDs = some (progOf evenOddFs) :=
+theorem evenOdd_lowerProg : lowerProg 11 evenOddDs = some (progOf [] evenOddFs) :=
   Gala.M5.evenOdd_lowerProg
 
 open Gala Gala.M5 GoCore.Full in
-theorem evenOdd_funRel : FunRel 11 evenOddSg evenOddDs (buildCtx (progOf evenOddFs)) "main" :=
+theorem evenOdd_funRel : FunRel 11 evenOddSg evenOddDs (buildCtx (progOf [] evenOddFs)) "main" :=
   Gala.M5.evenOdd_funRel
 
 open Gala Gala.M5 GoCore.Full in
-theorem evenOdd_gc : Order.gc (progOf evenOddFs) = progOf evenOddFs :=
+theorem evenOdd_gc : Order.gc (progOf [] evenOddFs) = progOf [] evenOddFs :=
   Gala.M5.evenOdd_gc
 
 open Gala Gala.M5 GoCore.Full in
@@ -876,6 +910,28 @@ theorem dup_not_lowered :
 open Gala Gala.M5 GoCore.Full in
 theorem int_not_lowered : lowerProg 11 { evenOddDs with funcs := [("int", isEvenF)] } = none :=
   Gala.M5.int_not_lowered
+
+-- M5 step 4a: a program with structs, through `lowerProg` (Gala/M5/StructInst.lean).
+
+open Gala Gala.M5 GoCore.Full in
+theorem mk_lowerFun : lowerFun 11 (progSigs ptDs) "mk" mkF = some mkBody :=
+  Gala.M5.mk_lowerFun
+
+open Gala Gala.M5 GoCore.Full in
+theorem px_lowerFun : lowerFun 11 (progSigs ptDs) "px" pxF = some pxBody :=
+  Gala.M5.px_lowerFun
+
+open Gala Gala.M5 GoCore.Full in
+theorem tw_lowerProg : lowerProg 11 twDs = some (progOf twSts twFs) :=
+  Gala.M5.tw_lowerProg
+
+open Gala Gala.M5 GoCore.Full in
+theorem tw_funRel : FunRel 11 (progSigs twDs) twDs (buildCtx (progOf twSts twFs)) "main" :=
+  Gala.M5.tw_funRel
+
+open Gala Gala.M5 GoCore.Full in
+theorem tw_gc : Order.gc (progOf twSts twFs) = progOf twSts twFs :=
+  Gala.M5.tw_gc
 
 open Gala Gala.M5 GoCore.Full in
 theorem changeable_not_fits : fitsSs chScope [.ret [.binary "+" (.ident "x") (.intLit 1)]] = false :=
@@ -942,7 +998,7 @@ theorem spin_lowerFun : lowerFun 11 spinSg "spin" spinF = some spinGo :=
   Gala.M5.spin_lowerFun
 
 open Gala Gala.M5 GoCore.Full in
-theorem spin_lowerProg : lowerProg 11 spinDs = some (progOf spinFs) :=
+theorem spin_lowerProg : lowerProg 11 spinDs = some (progOf [] spinFs) :=
   Gala.M5.spin_lowerProg
 
 open Gala Gala.M5 GoCore.Full in

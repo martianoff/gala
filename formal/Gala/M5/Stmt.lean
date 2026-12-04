@@ -535,7 +535,7 @@ theorem decl_sim (ds : Spec.Decls) (cx : Ctx) (κ κ' : String → Option Kind) 
       · subst hyx
         simp only [ite_true, Option.some.injEq] at hk'
         subst hk'
-        refine ⟨b, g.cells.size, v, defaultVal w, ?_, hbv, ?_, ?_, hvd, hkv, hnu, hnb, hns⟩
+        refine ⟨b, g.cells.size, v, defaultVal w, ?_, hbv, ?_, ?_, kv_of_vrel hvd hkv, hnu, hnb, hns⟩
         · show Spec.lookup (declSt m y v t).locals y = some b
           rw [hloc]; simp [Spec.lookup]
         · rw [Env.lookup_bind _ _ _ _ hx_]; simp

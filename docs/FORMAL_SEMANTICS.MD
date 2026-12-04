@@ -671,6 +671,36 @@ column lists what each milestone's claim rests on beyond them.
   the only budget `calls_fuel` reaches, so it shows only that the hypotheses can be met).
   The bound is sound but loose: its factor is the largest body's size. A pinned
   non-tail instance (`f(n) = f(n) + 1`) is not given; recursion is covered by the theorem.
+  Step 4a is proved: structs whose fields are `int`, `bool` or `string`. A local of a
+  struct kind lowers to Go's identifier, a constructor `S(a, b)` to the transformer's
+  `S{X: std.NewImmutable(a), N: b}` (a `val` field wrapped in `std.Immutable`), and a
+  field read of a local, a call or a constructor to `x.F` for a `var` field and
+  `x.F.Get()` for a `val` one. Values are related by `KV k`: step 3's `VRel` for a base
+  kind (`kv_vrel`), field by field for a struct. The step-3 statements keep their shape and
+  cover these, with signatures read through the program's struct table (`sigOf sg.st`; with
+  no struct it is step 3's signature, `sigOf_noSt`), and they are strengthened: an
+  expression that ends with a value spends at least one GoCore step fewer than galaspec
+  (statements and bodies no more), and a body galaspec runs to a value is a step ahead
+  (`body_strict`). `FunRel` gains the struct table's conditions (each struct declared in
+  `main` as the transformer writes it, beside the standard library's excerpt) and the
+  import of `std`; `Inv3` the import and, in its condition on package-level names, the
+  structs. `lowerProg` now declares the structs, imports `std` and adds `stdExcerpt`
+  (`Immutable`, `Get`, `NewImmutable`) when there is a struct, and `lowerProg_funRel`
+  proves the new conditions for the program's table. GoCore's model of gc has no types:
+  it counts a field read as reading state a call may change and as able to panic, so a
+  field read before a call in one operand list is refused, and a value that reads one may
+  give a type-dependent slot; the order bridge is `canon` up to slots (`canonS_eq`), which
+  no trigger reads (`triggers_noSlots`), and stays exact for step 3's shapes (`canon_eq`).
+  A precise model for fields of a local struct value would lower no further function of
+  `examples/`, so Hoist is unchanged. A Go test keeps `stdExcerpt` equal to the `std` the
+  CLI embeds. `mk` and `px` lower to the CLI's Go; `mk` with a `var` field read lowers as a
+  whole program meeting `FunRel` with a table of two structs and gc's order (`tw_funRel`,
+  `tw_gc`). A whole-program instance with a `val` field read is not pinned: its fit check
+  reads the method key GoCore's `buildPkg` computes with `String.splitOn`, which Lean's
+  kernel does not evaluate. Of `examples/`, 59 of the 241 functions of the lowered kinds
+  lower (50 of 202 before), 9 of them with structs, and 27 of the 116 files with such a
+  function lower whole (22 of 98 before). A struct field of a struct type is left to step
+  4b (5 functions wait on it).
   Of step 1, the uncapped run and the order parameter are in place: GoCore runs in
   gc's order of evaluation, and `runProgramAt` takes the order (see [Evaluation
   order](#evaluation-order)); fuel adequacy is step 3d's, above.
@@ -1333,16 +1363,19 @@ below; this is their order and where they stand.
     galaspec's depth allows) and 3d: GoCore's fuel adequacy (`runProgramAt_adequate`),
     `Inv3.sync` for every state a run reaches, the whole-program lowering
     (`lowerProg_funRel`, `lowerProg_gc`) and divergence (`calls_diverge`: galaspec
-    diverging on a lowered expression, GoCore never ends normally). Of `examples/`, 49
-    of 194 functions of the lowered kinds lower, and 21 of the 93 files with a function of
-    those kinds lower whole.
+    diverging on a lowered expression, GoCore never ends normally).
     The order obligations steps 2a and 2b left open (gc's `&&`/`||` temporaries,
     `untriggered_orders_agree`) and full hoisting are M6's.
-  - Step 4 (next): structs and sealed values on the flat layout; `match` re-proved
-    against GoCore for whole programs (22 of the functions above wait on `match` as a
-    value); M3's fragment retired.
+  - Step 4: structs and sealed values on the flat layout; `match` re-proved against
+    GoCore for whole programs; M3's fragment retired. 4a, structs with fields of `int`,
+    `bool` or `string`: proved. Of `examples/`, 59 of 241 functions of the lowered kinds
+    lower, and 27 of the 116 files with a function of those kinds lower whole. Next: 4b
+    (sealed values, and struct fields of a struct type), 4c (`match`, 41 of the functions
+    wait on it), 4d (M3's fragment retired).
   - Step 5: package-level initialization and printing, then the theorems for whole
-    programs.
+    programs. It discharges `Inv3`'s hypotheses on the initial state: no galaspec
+    package-level name is a lowered function's or (since 4a) a struct's (`Inv3.globals`),
+    and the code's file imports `std` where the lowering knows a struct (`Inv3.std`, 4a).
 - **M6:** per-program translation validation, with the six normalization lemmas M3 left,
   the temporaries' renaming M5 step 3c adds, and the order obligations M5 leaves (real
   gc's copying, below).

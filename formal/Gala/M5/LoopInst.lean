@@ -52,7 +52,7 @@ def swF : Spec.Func :=
 
 def swDs : Spec.Decls := { funcs := [("sw", swF)], structs := [], shorthands := [], sealeds := [], unsupported := [] }
 
-def swSg : Sigs := fun f => if f = "sw" then some ([.int, .int, .int], .int) else none
+def swSg : Sigs := Sigs.ofFn fun f => if f = "sw" then some ([.int, .int, .int], .int) else none
 
 /-- The temporaries' names, `_tmp_1`, `_tmp_2`, `_tmp_3`. -/
 theorem sw_tmps : tmpName 0 = "_tmp_1" ∧ tmpName 1 = "_tmp_2" ∧ tmpName 2 = "_tmp_3" := by decide
@@ -88,7 +88,7 @@ theorem tmpParam_loop_lowers :
 /-- A parameter named as a temporary: the function is not lowered. -/
 theorem tmpParam_not_lowered : lowerFun 11 swSg "sw" tmpParamF = none := rfl
 
-def tmpCallSg : Sigs := fun f => if f = "sw" then some ([.int, .int, .int], .int)
+def tmpCallSg : Sigs := Sigs.ofFn fun f => if f = "sw" then some ([.int, .int, .int], .int)
   else if f = "_tmp_1" then some ([.int], .int) else none
 
 def tmpCallBody : Spec.Expr :=
@@ -107,7 +107,7 @@ theorem tmpCall_no_funRel (K : Nat) (ds : Spec.Decls) (cx : Ctx) (P : String) : 
   have := h.noTmp "_tmp_1" rfl
   exact absurd this (by decide)
 
-def okCallSg : Sigs := fun f => if f = "sw" then some ([.int, .int, .int], .int)
+def okCallSg : Sigs := Sigs.ofFn fun f => if f = "sw" then some ([.int, .int, .int], .int)
   else if f = "g" then some ([.int], .int) else none
 
 def okCallBody : Spec.Expr :=
@@ -128,42 +128,42 @@ def swCtx : Ctx := ⟨(∅ : HashMap String PkgCtx).insert "main" swPkg, "main"�
 def swFs : List (String × Sig × List Stmt) :=
   [("sw", lowerSigOf [("a", .int), ("b", .int), ("n", .int)] .int, swGo)]
 
-theorem sw_buildCtx : buildCtx (progOf swFs) = swCtx := by
-  simp [buildCtx, progOf, swFs, swCtx, swPkg, buildPkg, funDecl, Std.HashMap.fold_eq_foldl_toList]
+theorem sw_buildCtx : buildCtx (progOf [] swFs) = swCtx := by
+  simp [buildCtx, progOf, mainPkg, mainDecls, swFs, swCtx, swPkg, buildPkg, funDecl, Std.HashMap.fold_eq_foldl_toList]
 
 theorem sw_progSigs : progSigs swDs = swSg := by
-  funext f; unfold progSigs swSg; by_cases h : f = "sw"
+  unfold progSigs swSg Sigs.ofFn; congr 1; funext f; by_cases h : f = "sw"
   · subst h; rfl
   · have h' : (f == "sw") = false := by simp [h]
     simp [h, h', swDs, List.lookup]
 
 open Hoist in
 theorem sw_lowerOne : lowerOne 11 swSg "sw" swF = some ("sw", lowerSigOf [("a", .int), ("b", .int), ("n", .int)] .int, swGo) := by
-  have h1 : sigOf swF = some ([("a", .int), ("b", .int), ("n", .int)], .int) := rfl
+  have h1 : sigOf noSt swF = some ([("a", .int), ("b", .int), ("n", .int)], .int) := rfl
   have h3 : body3Ss swGo = true := by
     simp [body3Ss, body3S, body3OS, ccB, ccBs, canon, canonArgs, canonOps, triggers,
       isNonzeroLit, isLit, isIdentE, swGo]
-  simp [lowerOne, h1, sw_lowerFun, h3]
+  simp [lowerOne, show swSg.st = noSt from rfl, h1, sw_lowerFun, h3]
 
 theorem sw_lowerFuns : lowerFuns 11 swDs = some swFs := by
-  have h1 : (sigOf swF).isSome = true := rfl
+  have h1 : (sigOf (structTable swDs) swF).isSome = true := rfl
   have hf : swDs.funcs = [("sw", swF)] := rfl
   unfold lowerFuns
   rw [sw_progSigs, hf]
   simp [h1, sw_lowerOne, swFs]
 
 open Hoist in
-theorem sw_lowerProg : lowerProg 11 swDs = some (progOf swFs) := by
+theorem sw_lowerProg : lowerProg 11 swDs = some (progOf [] swFs) := by
   have hn : namesOK swDs = true := by decide
-  have hfit : fitsAll swFs = true := by
+  have hfit : fitsAll [] swFs = true := by
     simp [fitsAll, swFs, fitsSs, fitsS, fitsOS, fitsE, fitsEs, fieldListNames, swGo, afterS,
       gcScope, funcScope, changeableName,
       Scope.isLocal, Scope.isLType, Scope.ltype?, Scope.obj?, Scope.env, nameOwner,
       Scope.enter, Scope.withIfaces, Scope.bind, sigNames, lowerSigOf, kindName, chSs, chS, chE,
-      chEs, chOS, chOE, isVarObj, buildCtx, buildPkg, progOf, funDecl, Id.run, List.forIn_cons,
+      chEs, chOS, chOE, isVarObj, buildCtx, buildPkg, progOf, mainPkg, mainDecls, funDecl, Id.run, List.forIn_cons,
       List.forIn_nil, List.foldl_cons, List.foldl_nil, id_pure, idb,
       Std.HashMap.getElem?_insert, declaredBy, sw_tmps.1, sw_tmps.2.1, sw_tmps.2.2]
-  simp [lowerProg, hn, sw_lowerFuns, hfit]
+  simp [lowerProg, hn, sw_lowerFuns, hfit, show progStructs swDs = [] from rfl]
 
 /-- `sw`'s `FunRel`, from the context of the lowered program (`lowerProg_funRel`), which is
     the context above (`sw_buildCtx`). -/
@@ -178,7 +178,7 @@ theorem sw_lowerC : lowerC 11 swSg (fun _ => none) swCall = some (.int, swCallG)
 
 theorem sw_inv3 (k : Nat) : Inv3 swCtx "main" swSg (fun _ => none) incCore { incSt with steps := k } incEnv := by
   refine ⟨⟨(fun _ _ h => by cases h), rfl, ?_⟩, rfl, rfl, fun x _ => ⟨rfl, fun _ => by simp [incEnv, Env.lookup]⟩,
-    fun _ _ => rfl, rfl⟩
+    fun _ _ => rfl, rfl, fun _ _ h => nomatch h⟩
   refine ⟨rfl, fun x hx => ?_⟩
   have ho : swPkg.objs.get? x = none := by
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
@@ -276,7 +276,7 @@ theorem sw_step (m k k' : Nat) (a b n : Int) (hn : n ≠ 0) (v : Spec.Val) (hv :
   rw [eval_call_run swDs (m + 2) (k + 5) "sw" _ swF _ rfl (sw_resolve (swFr a b n) (by simp [swFr, specFrame, swF,
     iParam, Spec.bind, Spec.lookupVar, Spec.lookup])), Spec.run_bind_eq, sw_args m k a b n]
   simp only
-  rw [callFunc_run swDs (m + 2) swF _ _ (by simp [swF, iParam]; exact ⟨.int, rfl⟩) .int rfl rfl (.ok v) _
+  rw [callFunc_run swDs (m + 2) swF _ _ (by simp [swF, iParam]; exact ⟨.int, Or.inl rfl, rfl⟩) .int (Or.inl rfl) rfl rfl (.ok v) _
     (by rw [runIn_res]; erw [h]) (by simpa using hv)]
 
 theorem sw_last (m k : Nat) (a b : Int) :
@@ -319,7 +319,7 @@ theorem sw_spec_ok : (Spec.eval swDs 8 swCall).run.run { incCore with steps := 4
   have h7 := sw_step 3 26 9 1 2 2 (by decide) _ (by simp) h5
   rw [swCall, eval_call_run swDs 7 39 "sw" _ swF _ rfl (sw_resolve [] rfl), Spec.run_bind_eq, sw_call_args]
   simp only
-  rw [callFunc_run swDs 7 swF _ _ (by simp [swF, iParam]; exact ⟨.int, rfl⟩) .int rfl rfl (.ok (.int (-1))) _
+  rw [callFunc_run swDs 7 swF _ _ (by simp [swF, iParam]; exact ⟨.int, Or.inl rfl, rfl⟩) .int (Or.inl rfl) rfl rfl (.ok (.int (-1))) _
     (by rw [runIn_res]; erw [h7]) (by simp)]
 
 /-- **What `calls_correct` then says**: GoCore's run of the loop, at every depth from
@@ -329,7 +329,7 @@ theorem sw_gocore_ok (N : Nat) (hN : N ≥ 88) :
   have h := loop_calls_instance 40 8 (by decide) N hN
   rw [sw_spec_ok] at h
   obtain ⟨w, g', hg, hv, -⟩ := h
-  exact ⟨w, g', hg, hv⟩
+  exact ⟨w, g', hg, hv.1⟩
 
 /-! ## The order result on the loop
 

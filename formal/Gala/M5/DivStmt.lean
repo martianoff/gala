@@ -41,9 +41,9 @@ theorem decl_sf (d : Nat) (ihE : ExprSim ds cx P K sg d) (ih : ExprSF ds cx P K 
       | ret => exact hE.elim
       | _ => trivial
     | ok v =>
-      obtain ⟨w, g', hg, hvw, -, -, -, -, -⟩ := hE
+      obtain ⟨w, g', hg, hvw, -, -, -, -⟩ := hE
       rw [hg] at hS
-      rw [execStmt_decl_ok cx n env x le g g' w hg (results_of_vrel hvw)]
+      rw [execStmt_decl_ok cx n env x le g g' w hg (kv_results hvw)]
       have : (declSt m x v t).steps = t.steps := by cases m <;> rfl
       simp only [Stut, declG] at hS ⊢
       rw [this]
@@ -263,13 +263,14 @@ theorem ifSF_succ (d : Nat) (ihE : ExprSim ds cx P K sg d) (ihEF : ExprSF ds cx 
       | ret => exact hE.elim
       | _ => trivial
     | ok v =>
-    obtain ⟨w, g', hg, hvw, hkv, -, hsf, hgf, hsp⟩ := hE
+    obtain ⟨w, g', hg, hKV_hvw, -, hsf, hgf, hsp⟩ := hE
+    obtain ⟨hvw, hkv⟩ := kv_vrel (by first | rfl | exact (binaryKind_base hb).1 | exact (binaryKind_base hb).2 | exact unaryKind_base hku | assumption) hKV_hvw
     obtain ⟨b, ty, rfl, rfl, -⟩ := vrel_bool hvw hkv
     rw [hg] at hSC
     simp only [Stut] at hSC
     have hb1 : s.steps + Q * g'.steps ≤ t.steps + Q * g.steps + (esz c + 1) := by omega
     have hit : Inv3 cx P sg κ' t.toCore g' env.push := inv3_frame hip hsf hgf
-    have hstg : t.steps ≤ g'.steps := spent_le hsp (by show k ≤ g.steps; omega)
+    have hstg : t.steps ≤ g'.steps := spent_le hsp.weak (by show k ≤ g.steps; omega)
     cases els with
     | none =>
       simp only [lowerElse3, Option.some.injEq] at hle
@@ -327,12 +328,13 @@ theorem ifSF_succ (d : Nat) (ihE : ExprSim ds cx P K sg d) (ihEF : ExprSF ds cx 
       subst h
       rw [execStmt_if_err cx n env lc la le g g' _ hg]
     | ok v =>
-    rcases expr_down ds cx P K sg Q ihE ihEF (s := { s with steps := k }) hlc hip hN' hr with hgf | ⟨w, g', hg, hvw, hkv, -, hsf, hgf, hbd, hmono⟩
+    rcases expr_down ds cx P K sg Q ihE ihEF (s := { s with steps := k }) hlc hip hN' hr with hgf | ⟨w, g', hg, hKV, -, hsf, hgf, hbd, hmono⟩
     · rcases hg : (evalExpr cx (n + 1) env.push lc).run.run g with ⟨rg, g'⟩
       rw [hg] at hgf
       simp only at hgf
       subst hgf
       rw [execStmt_if_err cx n env lc la le g g' _ hg]
+    obtain ⟨hvw, hkv⟩ := kv_vrel rfl hKV
     obtain ⟨b, ty, rfl, rfl, -⟩ := vrel_bool hvw hkv
     have hit : Inv3 cx P sg κ' t.toCore g' env.push := inv3_frame hip hsf hgf
     rw [hk] at hbd hmono
@@ -523,13 +525,14 @@ theorem ifTSF_of (d : Nat) (ihE : ExprSim ds cx P K sg d) (ihEF : ExprSF ds cx P
       | ret => exact hE.elim
       | _ => trivial
     | ok v =>
-    obtain ⟨w, g', hg, hvw, hkv, -, hsf, hgf, hsp⟩ := hE
+    obtain ⟨w, g', hg, hKV_hvw, -, hsf, hgf, hsp⟩ := hE
+    obtain ⟨hvw, hkv⟩ := kv_vrel (by first | rfl | exact (binaryKind_base hb).1 | exact (binaryKind_base hb).2 | exact unaryKind_base hku | assumption) hKV_hvw
     obtain ⟨bv, ty, rfl, rfl, -⟩ := vrel_bool hvw hkv
     rw [hg] at hSC
     simp only [Stut] at hSC
     rw [eval_ifE_ok ds d kk c a b e he bv s t hs hr]
     have hit : Inv3 cx P sg κ t.toCore g' env.push.push := inv3_push cx P sg (inv3_frame hip hsf hgf)
-    have hstg : t.steps ≤ g'.steps := spent_le hsp hsg
+    have hstg : t.steps ≤ g'.steps := spent_le hsp.weak hsg
     cases bv with
     | true =>
       rw [ifT, execStmt_if_true cx (n + 2) env lc ta _ g g' ty hg, execBlock_run]
@@ -557,12 +560,13 @@ theorem ifTSF_of (d : Nat) (ihE : ExprSim ds cx P K sg d) (ihEF : ExprSF ds cx P
       rw [ifT, execStmt_if_err cx (n + 2) env lc ta _ g g' _ hg]
     | ok v =>
     rcases expr_down ds cx P K sg Q ihE ihEF (s := { s with steps := kk }) hlc hip (by omega : K * d ≤ n + 3) hr with
-      hgf | ⟨w, g', hg, hvw, hkv, -, hsf, hgf, hbd, hmono⟩
+      hgf | ⟨w, g', hg, hKV, -, hsf, hgf, hbd, hmono⟩
     · rcases hg : (evalExpr cx (n + 3) env.push lc).run.run g with ⟨rg, g'⟩
       rw [hg] at hgf
       simp only at hgf
       subst hgf
       rw [ifT, execStmt_if_err cx (n + 2) env lc ta _ g g' _ hg]
+    obtain ⟨hvw, hkv⟩ := kv_vrel rfl hKV
     obtain ⟨bv, ty, rfl, rfl, -⟩ := vrel_bool hvw hkv
     rw [eval_ifE_ok ds d kk c a b e he bv s t hs hr] at hf
     have hit : Inv3 cx P sg κ t.toCore g' env.push.push := inv3_push cx P sg (inv3_frame hip hsf hgf)

@@ -26,6 +26,10 @@ import Gala.M5.Bits
 import Gala.M5.Expr
 import Gala.M5.Stmt
 import Gala.M5.StmtOrder
+import Gala.M5.CallBase
+import Gala.M5.StdExcerpt
+import Gala.M5.StdExcerptCheck
+import Gala.M5.StructGo
 import Gala.M5.Call
 import Gala.M5.Loop
 import Gala.M5.CallOrder
@@ -34,6 +38,7 @@ import Gala.M5.CallInst
 import Gala.M5.IifeInst
 import Gala.M5.LoopInst
 import Gala.M5.ProgInst
+import Gala.M5.StructInst
 import Gala.M5.GoFuel
 import Gala.M5.GoFuelInst
 import Gala.M5.DivBase
