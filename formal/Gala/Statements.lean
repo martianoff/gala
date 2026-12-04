@@ -604,7 +604,7 @@ theorem calls_correct : ∀ (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) 
 open Gala Gala.M5 GoCore.Full in
 theorem body_correct : ∀ (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs),
     FunRel K sg ds cx P → 11 ≤ K → ∀ (F : Spec.Func) (xks : List (String × Kind)) (ρ : Kind) (lb : List Stmt),
-    sigOf sg.st F = some (xks, ρ) → lowerBody K sg F = some lb → ∀ (s : Spec.St) (g : St) (env : Env),
+    sigOf sg.st sg.se F = some (xks, ρ) → lowerBody K sg F = some lb → ∀ (s : Spec.St) (g : St) (env : Env),
     Inv3 cx P sg (paramKinds xks) s.toCore g env → sg.S * s.steps ≤ g.steps → ∀ (d : Nat),
     ∀ N ≥ K * d + 3, ResB sg.S ρ s g ((Spec.eval ds d F.body).run.run s) ((execStmts cx N env lb).run.run g) :=
   Gala.M5.body_correct
@@ -678,7 +678,7 @@ theorem kv_vrel : ∀ {k : Kind} {v : Spec.Val} {w : Val}, k.base = true → KV 
 open Gala Gala.M5 GoCore.Full in
 theorem body_strict : ∀ (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs),
     FunRel K sg ds cx P → 11 ≤ K → ∀ (F : Spec.Func) (xks : List (String × Kind)) (ρ : Kind) (lb : List Stmt),
-    sigOf sg.st F = some (xks, ρ) → lowerBody K sg F = some lb → ∀ (s : Spec.St) (g : St) (env : Env),
+    sigOf sg.st sg.se F = some (xks, ρ) → lowerBody K sg F = some lb → ∀ (s : Spec.St) (g : St) (env : Env),
     Inv3 cx P sg (paramKinds xks) s.toCore g env → sg.S * s.steps ≤ g.steps → ∀ (d : Nat) {v : Spec.Val} {s' : Spec.St},
     ((Spec.eval ds d F.body).run.run s = (.ok v, s') ∨ (Spec.eval ds d F.body).run.run s = (.error (.ret v), s')) →
     ∀ N ≥ K * d + 3, ∃ w g', (execStmts cx N env lb).run.run g = (.error (.ret [w]), g') ∧ KV ρ v w ∧
@@ -708,7 +708,7 @@ theorem calls_correct_one : ∀ (ds : Spec.Decls) (cx : Ctx) (P : String) (K : N
 open Gala Gala.M5 GoCore.Full in
 theorem body_strict_one : ∀ (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs),
     FunRel K sg ds cx P → 11 ≤ K → sg.S = 1 → ∀ (F : Spec.Func) (xks : List (String × Kind)) (ρ : Kind) (lb : List Stmt),
-    sigOf sg.st F = some (xks, ρ) → lowerBody K sg F = some lb → ∀ (s : Spec.St) (g : St) (env : Env),
+    sigOf sg.st sg.se F = some (xks, ρ) → lowerBody K sg F = some lb → ∀ (s : Spec.St) (g : St) (env : Env),
     Inv3 cx P sg (paramKinds xks) s.toCore g env → s.steps ≤ g.steps → ∀ (d : Nat) {v : Spec.Val} {s' : Spec.St},
     ((Spec.eval ds d F.body).run.run s = (.ok v, s') ∨ (Spec.eval ds d F.body).run.run s = (.error (.ret v), s')) →
     ∀ N ≥ K * d + 3, ∃ w g', (execStmts cx N env lb).run.run g = (.error (.ret [w]), g') ∧ KV ρ v w ∧

@@ -126,14 +126,14 @@ theorem spin_progSigs : progSigs spinDs = spinSg := by
 
 open Hoist in
 theorem spin_lowerOne : lowerOne 11 spinSg "spin" spinF = some ("spin", lowerSigOf [("n", .int)] .int, spinGo) := by
-  have h1 : sigOf noSt spinF = some ([("n", .int)], .int) := rfl
+  have h1 : sigOf noSt noSe spinF = some ([("n", .int)], .int) := rfl
   have h3 : body3Ss spinGo = true := by
     simp [body3Ss, body3S, body3OS, ccB, ccBs, canon, canonArgs, canonOps, triggers,
       isIdentE, spinGo]
   simp [lowerOne, show spinSg.st = noSt from rfl, h1, spin_lowerFun, h3]
 
 theorem spin_lowerFuns : lowerFuns 11 spinDs = some spinFs := by
-  have h1 : (sigOf (structTable spinDs) spinF).isSome = true := rfl
+  have h1 : (sigOf (structTable spinDs) (sealedTable spinDs) spinF).isSome = true := rfl
   have hf : spinDs.funcs = [("spin", spinF)] := rfl
   unfold lowerFuns
   rw [spin_progSigs, hf]

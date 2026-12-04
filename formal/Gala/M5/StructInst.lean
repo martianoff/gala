@@ -63,8 +63,8 @@ theorem mk_body3 : body3Ss mkBody = true := by
 
 open Hoist in
 theorem pt_lowerFuns : lowerFuns 11 ptDs = some ptFs := by
-  have h1 : sigOf (structTable ptDs) mkF = some ([("a", .int), ("b", .int)], .struct_ "Point" ptFields) := rfl
-  have h2 : sigOf (structTable ptDs) pxF = some ([("p", .struct_ "Point" ptFields)], .int) := rfl
+  have h1 : sigOf (structTable ptDs) (sealedTable ptDs) mkF = some ([("a", .int), ("b", .int)], .struct_ "Point" ptFields) := rfl
+  have h2 : sigOf (structTable ptDs) (sealedTable ptDs) pxF = some ([("p", .struct_ "Point" ptFields)], .int) := rfl
   have hb2 : body3Ss pxBody = true := by
     simp [body3Ss, body3S, ccB, ccBs, canon, canonArgs, triggers, selT, pxBody]
   have hf : ptDs.funcs = [("mk", mkF), ("px", pxF)] := rfl
@@ -113,8 +113,8 @@ theorem tw_progStructs : progStructs twDs = twSts := rfl
 
 open Hoist in
 theorem tw_lowerFuns : lowerFuns 11 twDs = some twFs := by
-  have h1 : sigOf (structTable twDs) mkF = some ([("a", .int), ("b", .int)], .struct_ "Point" ptFields) := rfl
-  have h2 : sigOf (structTable twDs) tnF = some ([("t", .struct_ "Tally" tallyFields)], .int) := rfl
+  have h1 : sigOf (structTable twDs) (sealedTable twDs) mkF = some ([("a", .int), ("b", .int)], .struct_ "Point" ptFields) := rfl
+  have h2 : sigOf (structTable twDs) (sealedTable twDs) tnF = some ([("t", .struct_ "Tally" tallyFields)], .int) := rfl
   have hl1 : lowerFun 11 (progSigs twDs) "mk" mkF = some mkBody := rfl
   have hl2 : lowerFun 11 (progSigs twDs) "tn" tnF = some tnBody := rfl
   have hb2 : body3Ss tnBody = true := by

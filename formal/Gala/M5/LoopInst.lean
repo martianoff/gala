@@ -139,14 +139,14 @@ theorem sw_progSigs : progSigs swDs = swSg := by
 
 open Hoist in
 theorem sw_lowerOne : lowerOne 11 swSg "sw" swF = some ("sw", lowerSigOf [("a", .int), ("b", .int), ("n", .int)] .int, swGo) := by
-  have h1 : sigOf noSt swF = some ([("a", .int), ("b", .int), ("n", .int)], .int) := rfl
+  have h1 : sigOf noSt noSe swF = some ([("a", .int), ("b", .int), ("n", .int)], .int) := rfl
   have h3 : body3Ss swGo = true := by
     simp [body3Ss, body3S, body3OS, ccB, ccBs, canon, canonArgs, canonOps, triggers,
       isNonzeroLit, isLit, isIdentE, swGo]
   simp [lowerOne, show swSg.st = noSt from rfl, h1, sw_lowerFun, h3]
 
 theorem sw_lowerFuns : lowerFuns 11 swDs = some swFs := by
-  have h1 : (sigOf (structTable swDs) swF).isSome = true := rfl
+  have h1 : (sigOf (structTable swDs) (sealedTable swDs) swF).isSome = true := rfl
   have hf : swDs.funcs = [("sw", swF)] := rfl
   unfold lowerFuns
   rw [sw_progSigs, hf]

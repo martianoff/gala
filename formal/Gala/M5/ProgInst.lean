@@ -65,8 +65,8 @@ theorem evenOdd_get_odd (a b : Obj) :
 attribute [local simp high] evenOdd_get_even evenOdd_get_odd in
 open Hoist in
 theorem evenOdd_lowerProg : lowerProg 11 evenOddDs = some (progOf [] evenOddFs) := by
-  have hE : sigOf noSt isEvenF = some ([("n", .int)], .bool) := rfl
-  have hO : sigOf noSt isOddF = some ([("n", .int)], .bool) := rfl
+  have hE : sigOf noSt noSe isEvenF = some ([("n", .int)], .bool) := rfl
+  have hO : sigOf noSt noSe isOddF = some ([("n", .int)], .bool) := rfl
   have hb : ∀ c b, body3Ss (boolParamG c b) = true := by
     intro c b
     cases b <;> simp [boolParamG, ifT, body3Ss, body3S, body3OS, ccB, ccBs, canon, canonArgs,

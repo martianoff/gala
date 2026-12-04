@@ -243,21 +243,25 @@ end
 /-- No struct: the table of a program lowered without its structs. -/
 def noSt : String → Option Fields := fun _ => none
 
+/-- No sealed type: the sealed table of a program lowered without them. -/
+def noSe : String → Option Cases := fun _ => none
+
 /-- The signature step 3 read: `int`, `bool` and `string` only. -/
 def sigOfBase (F : Spec.Func) : Option (List (String × Kind) × Kind) := do
   let xks ← F.params.mapM fun p => do pure (p.name, ← tyKindS (← p.type))
   let ρ ← tyKindS (← F.result)
   pure (xks, ρ)
 
-/-- **With no struct in the table, `sigOf` is step 3's signature**: the `sigOf sg.st F`
-    wording of the pinned statements says what it said before for a program of no structs. -/
-theorem sigOf_noSt (F : Spec.Func) : sigOf noSt F = sigOfBase F := by
-  have h : tyKindT noSt = tyKindS := by
+/-- **With no struct and no sealed type in the tables, `sigOf` is step 3's signature**: the
+    `sigOf sg.st sg.se F` wording of the pinned statements says what it said before for a
+    program of neither. -/
+theorem sigOf_noSt (F : Spec.Func) : sigOf noSt noSe F = sigOfBase F := by
+  have h : tyKindT noSt noSe = tyKindS := by
     funext t
     unfold tyKindT
     split
     · rename_i k hk; exact hk.symm
-    · rename_i hk; split <;> simp_all [noSt]
+    · rename_i hk; split <;> simp_all [noSt, noSe]
   simp only [sigOf, sigOfBase, h]
 
 /-! ## The program's structs and signatures -/
@@ -271,7 +275,7 @@ def progStructs (ds : Spec.Decls) : List (String × Fields) :=
     kinds (`sigOf`, its structs those of the table), and its structs (`structTable`). -/
 def progSigs (ds : Spec.Decls) : Sigs :=
   { fn := fun f => (ds.funcs.lookup f).bind fun F =>
-      (sigOf (structTable ds) F).map fun (xks, ρ) => (xks.map (·.2), ρ)
+      (sigOf (structTable ds) (sealedTable ds) F).map fun (xks, ρ) => (xks.map (·.2), ρ)
     st := structTable ds
     S := 1 }
 
@@ -286,7 +290,7 @@ def reservedNames : List String := ["true", "false", "int", "bool", "string", "i
 
 /-- One function lowered: its name, Go signature and body, if the body is `Body3`. -/
 def lowerOne (K : Nat) (sg : Sigs) (f : String) (F : Spec.Func) : Option (String × Sig × List Stmt) := do
-  let (xks, ρ) ← sigOf sg.st F
+  let (xks, ρ) ← sigOf sg.st sg.se F
   let lb ← lowerFun K sg f F
   if body3Ss lb then some (f, lowerSigOf xks ρ, lb) else none
 
@@ -316,7 +320,7 @@ def progOf (sts : List (String × Fields)) (fs : List (String × Sig × List Stm
 
 /-- The names of the functions of the lowered kinds: those `lowerProg` declares. -/
 def kindNames (ds : Spec.Decls) : List String :=
-  (ds.funcs.filter fun x => (sigOf (structTable ds) x.2).isSome).map (·.1)
+  (ds.funcs.filter fun x => (sigOf (structTable ds) (sealedTable ds) x.2).isSome).map (·.1)
 
 /-- The checks on the names (see the module docstring): the functions' and the declared
     structs' names all distinct; the declared ones neither reserved nor (a function's)
@@ -331,7 +335,7 @@ def namesOK (ds : Spec.Decls) : Bool :=
 
 /-- The functions of the lowered kinds, each lowered. -/
 def lowerFuns (K : Nat) (ds : Spec.Decls) : Option (List (String × Sig × List Stmt)) :=
-  (ds.funcs.filter fun x => (sigOf (structTable ds) x.2).isSome).mapM fun x => lowerOne K (progSigs ds) x.1 x.2
+  (ds.funcs.filter fun x => (sigOf (structTable ds) (sealedTable ds) x.2).isSome).mapM fun x => lowerOne K (progSigs ds) x.1 x.2
 
 /-- Every lowered body fits the scope gc's rewrite gives it in the program. -/
 def fitsAll (sts : List (String × Fields)) (fs : List (String × Sig × List Stmt)) : Bool :=
@@ -544,7 +548,7 @@ theorem lowerOne_fst {K : Nat} {sg : Sigs} {f : String} {F : Spec.Func} {y : Str
   · cases h
 
 theorem lowerOne_some {K : Nat} {sg : Sigs} {f : String} {F : Spec.Func} {y : String × Sig × List Stmt}
-    (h : lowerOne K sg f F = some y) : ∃ xks ρ, sigOf sg.st F = some (xks, ρ) ∧ y.2.1 = lowerSigOf xks ρ ∧
+    (h : lowerOne K sg f F = some y) : ∃ xks ρ, sigOf sg.st sg.se F = some (xks, ρ) ∧ y.2.1 = lowerSigOf xks ρ ∧
       lowerFun K sg f F = some y.2.2 ∧ body3Ss y.2.2 = true := by
   unfold lowerOne at h
   simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
@@ -792,8 +796,8 @@ theorem lowerProg_funRel {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerPro
     unfold progSigs at hf
     rcases hF : ds.funcs.lookup f with _ | F
     · simp [hF] at hf
-    have hs : (sigOf (structTable ds) F).isSome = true := by
-      cases hsF : sigOf (structTable ds) F with
+    have hs : (sigOf (structTable ds) (sealedTable ds) F).isSome = true := by
+      cases hsF : sigOf (structTable ds) (sealedTable ds) F with
       | none => simp [hF, hsF] at hf
       | some _ => rfl
     have hm : f ∈ kindNames ds :=
@@ -806,7 +810,7 @@ theorem lowerProg_funRel {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerPro
   · intro f sig hsig
     simp only [progSigs, Option.bind_eq_some_iff, Option.map_eq_some_iff] at hsig
     obtain ⟨F, hF, ⟨xks, ρ⟩, hs, rfl⟩ := hsig
-    have hmem : (f, F) ∈ ds.funcs.filter fun x => (sigOf (structTable ds) x.2).isSome :=
+    have hmem : (f, F) ∈ ds.funcs.filter fun x => (sigOf (structTable ds) (sealedTable ds) x.2).isSome :=
       List.mem_filter.mpr ⟨lookup_mem hF, by simp [hs]⟩
     obtain ⟨y, hy, hly⟩ := mapM_some_mem hfs hmem
     obtain ⟨xks', ρ', hs', hsig', hl, -⟩ := lowerOne_some hly

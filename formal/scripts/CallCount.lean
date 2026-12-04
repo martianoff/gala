@@ -132,7 +132,7 @@ partial def fixSigs (ds : Decls) (sg0 : Sigs) (names : List String) : Sigs :=
 def reason (ds : Decls) (globals : List String) (sg0 sg : Sigs) (fs : List (String × GoCore.Full.Sig × List GoCore.Full.Stmt))
     (f : String) (F : Func) : String :=
   if F.result.isNone then "unit-result"
-  else match sigOf (structTable ds) F with
+  else match sigOf (structTable ds) (sealedTable ds) F with
   | none => if nestedRefused ds F then "nested-struct-field" else "signature"
   | some (xks, ρ) =>
     let names := xks.map (·.1)
@@ -192,11 +192,11 @@ def main (args : List String) : IO UInt32 := do
       let sg := fixSigs ds sg0 (ds.funcs.filterMap fun (f, _) => (sg0 f).map fun _ => f)
       let fs := ds.funcs.filterMap fun (f, F) => do
         let _ ← sg f
-        let (xks, ρ) ← sigOf (structTable ds) F
+        let (xks, ρ) ← sigOf (structTable ds) (sealedTable ds) F
         let lb ← lowerFun K sg f F
         pure (f, lowerSigOf xks ρ, lb)
       -- Whole programs: `lowerProg` lowers every function of the lowered kinds, or none.
-      if (ds.funcs.any fun (_, F) => (sigOf (structTable ds) F).isSome) then
+      if (ds.funcs.any fun (_, F) => (sigOf (structTable ds) (sealedTable ds) F).isSome) then
         let k := if !namesOK ds then "program-refused-names"
           else match lowerFuns K ds with
           | none => "program-refused-lowering"
@@ -207,7 +207,7 @@ def main (args : List String) : IO UInt32 := do
         counts := counts.insert r (counts.getD r 0 + 1)
         -- Step 4a's share: a lowered function with a struct in its signature or body.
         if r.startsWith "lowered" then
-          let sk := match sigOf (structTable ds) F with
+          let sk := match sigOf (structTable ds) (sealedTable ds) F with
             | some (xks, ρ) => (ρ :: xks.map (·.2)).any (!·.base)
             | none => false
           let sb := match lowerFun K sg f F with

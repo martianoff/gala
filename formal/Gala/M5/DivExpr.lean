@@ -576,7 +576,7 @@ variable (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs) (Q : Na
 
 /-- The fuel claim and the bound for the bodies a call runs (`BodySim`'s). -/
 def BodySF (d : Nat) : Prop :=
-  ∀ f F xks ρ lb, ds.funcs.lookup f = some F → sigOf sg.st F = some (xks, ρ) → lowerFun K sg f F = some lb →
+  ∀ f F xks ρ lb, ds.funcs.lookup f = some F → sigOf sg.st sg.se F = some (xks, ρ) → lowerFun K sg f F = some lb →
     ∀ (s : Spec.St) (g : St) (env : Env) (n : Nat), Inv3 cx P sg (paramKinds xks) s.toCore g env →
       ParamCells n xks env g → ∀ N, K * d + 3 ≤ N →
         (sg.S * s.steps ≤ g.steps → Stut Q (esz F.body) s g ((Spec.eval ds d F.body).run.run s)
@@ -588,7 +588,7 @@ def BodySF (d : Nat) : Prop :=
 theorem callee_setup {f : String} {F : Spec.Func} {xks : List (String × Kind)} {ρ : Kind} (hF : FunRel K sg ds cx P)
     {lb : List Stmt} {fi : Nat} {p : PkgCtx} (hpk : cx.pkgs.get? P = some p) (hobj : ∃ tps sig b, p.objs.get? f = some (.func fi tps sig b))
     (hobjs : ∀ x ∈ ["true", "false", "int", "bool", "string"], p.objs.get? x = none)
-    (hsig : sigOf sg.st F = some (xks, ρ)) (hlb : lowerFun K sg f F = some lb)
+    (hsig : sigOf sg.st sg.se F = some (xks, ρ)) (hlb : lowerFun K sg f F = some lb)
     {κ : String → Option Kind} {sa : Spec.St} {ga : St} {env : Env} {vs : List Spec.Val} {ws : List Val}
     (hkr : KRel (xks.map (·.2)) vs ws) (hia : Inv3 cx P sg κ sa.toCore ga env) (k2 : Nat) (hk2 : k2 ≤ ga.steps) :
     Inv3 cx P sg (paramKinds xks) { sa with locals := specFrame F.params vs }.toCore

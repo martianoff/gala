@@ -297,11 +297,14 @@ mutual
 def zeroOf : Kind → Val
   | .int => .int intTy 0 | .bool => .bool .bool false | .str => .str .string ""
   | .struct_ s fs => .struct_ (.named "main" s []) (zerosOf fs)
+  | .sealed_ T cs => .struct_ (.named "main" T []) (sealedWs cs [] [] 0)
 /-- The zero values of a struct's fields: a `val` field's is `Immutable[T]{value: zero}`. -/
 def zerosOf : Fields → List Val
   | .nil => []
   | .cons _ m k r => (if m then zeroOf k else .struct_ (immTy (kindTy k)) [zeroOf k]) :: zerosOf r
 end
+
+theorem zeroOf_bkind (b : BKind) : zeroOf b.kind = b.zero := by cases b <;> rfl
 
 theorem zero_base (cx : Ctx) (n : Nat) (k : Kind) (hb : k.base = true) (g : St) :
     (zero cx (n + 2) (kindTy k)).run.run g = (.ok (zeroOf k), g) := by
@@ -575,11 +578,28 @@ def Fields.base : Fields → Bool
 /-- The environment of `main`'s file `fi`, where its type declarations are evaluated. -/
 def mainEnv (fi : Nat) : Env := { pkg := "main", file := fi }
 
-/-- A kind whose type name `main` (`pm`) resolves: a base kind, or a struct `main` declares
-    as the lowering writes it (its fields' own types are the struct's `StructOK`'s). -/
+/-- A sealed type's slots as fields: each a `val` field of its kind. -/
+def slotFields : List (String × BKind) → Fields
+  | [] => .nil
+  | (x, b) :: l => .cons x false b.kind (slotFields l)
+
+/-- The field list of `type T struct {..}` for a sealed type of cases `cs`, as the
+    transformer writes it: each slot `F std.Immutable[K]`, then `_variant uint8`. -/
+def sealedSpecs (cs : Cases) : List Field :=
+  (slotFields (slotsOf cs)).specs ++ [.mk ["_variant"] (.ident "uint8")]
+
+/-- The Go struct's fields' names and types, of a sealed type of cases `cs`. -/
+def sealedTys (cs : Cases) : List (String × Ty) :=
+  (slotFields (slotsOf cs)).tys ++ [("_variant", .int .uint8)]
+
+/-- A kind whose type name `main` (`pm`) resolves: a base kind, or a struct or sealed type
+    `main` declares as the lowering writes it (a struct's fields' own types are the
+    struct's `StructOK`'s). -/
 def KindDecl (pm : PkgCtx) : Kind → Prop
   | .struct_ P fs => isLocalTypeName P = false ∧
       ∃ fi, pm.objs.get? P = some (.type fi (.mk P [] false (.structType fs.specs)))
+  | .sealed_ T cs => isLocalTypeName T = false ∧
+      ∃ fi, pm.objs.get? T = some (.type fi (.mk T [] false (.structType (sealedSpecs cs))))
   | _ => True
 
 /-- `KindDecl` of each field's kind. -/
@@ -587,24 +607,36 @@ def Fields.decl (pm : PkgCtx) : Fields → Prop
   | .nil => True
   | .cons _ _ k r => KindDecl pm k ∧ r.decl pm
 
-/-- **`main` declares struct `S` with fields `fs`**, as the lowering writes it: in file
-    `fi` of package `main` (`pm`), which imports `std`, no generic parameters, each field's
-    kind one `main` resolves, and `main` declares none of `int`, `bool`, `string`. -/
-structure StructOK (cx : Ctx) (pm : PkgCtx) (fi : Nat) (S : String) (fs : Fields) : Prop where
+/-- **File `fi` of package `main` (`pm`), where the lowering declares its types**: it
+    imports `std`, and `main` declares none of `int`, `bool`, `string`. -/
+structure MainOK (cx : Ctx) (pm : PkgCtx) (fi : Nat) : Prop where
   pkg : cx.pkgs.get? "main" = some pm
-  decl : pm.objs.get? S = some (.type fi (.mk S [] false (.structType fs.specs)))
   imp : importOf cx (mainEnv fi) "std" = some stdPath
   names : ∀ x ∈ ["int", "bool", "string"], pm.objs.contains x = false
+
+/-- **`main` declares struct `S` with fields `fs`**, as the lowering writes it: in file
+    `fi` of package `main` (`pm`, `MainOK`), no generic parameters, each field's kind one
+    `main` resolves. -/
+structure StructOK (cx : Ctx) (pm : PkgCtx) (fi : Nat) (S : String) (fs : Fields) : Prop extends MainOK cx pm fi where
+  decl : pm.objs.get? S = some (.type fi (.mk S [] false (.structType fs.specs)))
   local_ : isLocalTypeName S = false
   fields : fs.decl pm
+
+/-- **`main` declares sealed type `T` of cases `cs`** as the transformer writes it: in file
+    `fi` of `main` (`MainOK`), `type T struct { slots; _variant uint8 }`, no generic
+    parameters, and `main` declares no `uint8`. -/
+structure SealedOK (cx : Ctx) (pm : PkgCtx) (fi : Nat) (T : String) (cs : Cases) : Prop extends MainOK cx pm fi where
+  decl : pm.objs.get? T = some (.type fi (.mk T [] false (.structType (sealedSpecs cs))))
+  local_ : isLocalTypeName T = false
+  u8 : pm.objs.contains "uint8" = false
 
 /-- A base kind's name is one of `int`, `bool`, `string`. -/
 theorem kindName_mem {k : Kind} (hb : k.base = true) : kindName k ∈ ["int", "bool", "string"] := by
   cases k <;> simp_all [Kind.base, kindName]
 
 /-- `main` declares no base kind's name, so `nameOwner` finds none. -/
-theorem nameOwner_main {cx : Ctx} {pm : PkgCtx} {fi : Nat} {S : String} {fs : Fields}
-    (h : StructOK cx pm fi S fs) {k : Kind} (hb : k.base = true) :
+theorem nameOwner_main {cx : Ctx} {pm : PkgCtx} {fi : Nat}
+    (h : MainOK cx pm fi) {k : Kind} (hb : k.base = true) :
     nameOwner cx (mainEnv fi) (kindName k) = none := by
   have hn := h.names _ (kindName_mem hb)
   have hp := h.pkg
@@ -630,19 +662,22 @@ theorem evalType_declMain {cx : Ctx} {pm : PkgCtx} {P : String} {fi : Nat} {te :
   rfl
 
 /-- A kind `main` resolves, named in `main`'s file: its type. -/
-theorem evalType_kindDecl {cx : Ctx} {pm : PkgCtx} {fi : Nat} {S : String} {fs : Fields}
-    (h : StructOK cx pm fi S fs) (n : Nat) (k : Kind) (hk : KindDecl pm k) (g : St) :
+theorem evalType_kindDecl {cx : Ctx} {pm : PkgCtx} {fi : Nat}
+    (h : MainOK cx pm fi) (n : Nat) (k : Kind) (hk : KindDecl pm k) (g : St) :
     (evalType cx (n + 2) (mainEnv fi) (.ident (kindName k))).run.run g = (.ok (kindTy k), g) := by
   have hl : (mainEnv fi).lookup (kindName k) = none := by simp [mainEnv, Env.lookup]
   cases k with
   | struct_ P fs' =>
     obtain ⟨-, fi', hd⟩ := hk
     exact evalType_declMain h.pkg hd n (mainEnv fi) rfl hl rfl g
+  | sealed_ T cs =>
+    obtain ⟨-, fi', hd⟩ := hk
+    exact evalType_declMain h.pkg hd n (mainEnv fi) rfl hl rfl g
   | _ => exact evalType_kind cx n (mainEnv fi) _ g rfl hl rfl (nameOwner_main h rfl)
 
 /-- A field's type expression in `main`'s file: its Go type. -/
-theorem evalType_fieldTyE {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat} {S : String}
-    {fs : Fields} (h : StructOK cx pm fi S fs) (n : Nat) (m : Bool) (k : Kind) (hk : KindDecl pm k)
+theorem evalType_fieldTyE {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat}
+    (h : MainOK cx pm fi) (n : Nat) (m : Bool) (k : Kind) (hk : KindDecl pm k)
     (g : St) :
     (evalType cx (n + 4) (mainEnv fi) (fieldTyE m k)).run.run g = (.ok (fieldTy m k), g) := by
   cases m
@@ -651,8 +686,8 @@ theorem evalType_fieldTyE {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat
   · simpa [fieldTyE, fieldTy] using evalType_kindDecl h (n + 2) k hk g
 
 /-- The field types of `fs`, evaluated in `main`'s file, in order. -/
-theorem evalType_specs {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat} {S : String}
-    {fs0 : Fields} (h : StructOK cx pm fi S fs0) (n : Nat) :
+theorem evalType_specs {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat}
+    (h : MainOK cx pm fi) (n : Nat) :
     ∀ fs : Fields, fs.decl pm → ∀ g : St,
       ((fieldTypes fs.specs).mapM (evalType cx (n + 4) (mainEnv fi))).run.run g =
         (.ok (fs.tys.map (·.2)), g)
@@ -699,7 +734,7 @@ theorem evalType_structMain {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : N
     {fs : Fields} (h : StructOK cx pm fi S fs) (n : Nat) (g : St) :
     (evalType cx (n + 5) (mainEnv fi) (.structType fs.specs)).run.run g = (.ok (.struct_ fs.tys), g) := by
   rw [evalType.eq_2]
-  simp only [grun_bind, evalType_specs hs h n fs h.fields g]
+  simp only [grun_bind, evalType_specs hs h.toMainOK n fs h.fields g]
   rw [forIn_skip]
   · have hz : ∀ l : List (String × Ty), (l.map (·.1)).zip (l.map (·.2)) = l := by
       intro l; induction l <;> simp_all
@@ -719,6 +754,86 @@ theorem underlying_main {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat} 
   rw [underlying.eq_2]
   simp [h.local_, hc, pkgCtx, h1, h2, bindTParams, fieldListNames]
   have he := evalType_structMain hs h (n + 1) g
+  simp only [mainEnv, show n + 1 + 5 = n + 6 from rfl] at he
+  rw [grun_bind, he]
+  simp only []
+  rw [underlying.eq_def]
+  rfl
+
+/-! ### A sealed type `main` declares -/
+
+theorem slotFields_decl (pm : PkgCtx) : ∀ l : List (String × BKind), (slotFields l).decl pm
+  | [] => trivial
+  | (_, b) :: l => ⟨by cases b <;> trivial, slotFields_decl pm l⟩
+
+/-- `uint8` in `main`'s file, which declares no `uint8`: Go's `uint8`. -/
+theorem evalType_uint8 {cx : Ctx} {pm : PkgCtx} {fi : Nat} {T : String} {cs : Cases}
+    (h : SealedOK cx pm fi T cs) (n : Nat) (g : St) :
+    (evalType cx (n + 2) (mainEnv fi) (.ident "uint8")).run.run g = (.ok (.int .uint8), g) := by
+  have hl : (mainEnv fi).lookup "uint8" = none := by simp [mainEnv, Env.lookup]
+  have ho : nameOwner cx (mainEnv fi) "uint8" = none := by
+    have he : exported "uint8" = false := rfl
+    unfold nameOwner
+    simp only [mainEnv, h.pkg, h.u8, he, Bool.false_eq_true, ite_false, Bool.not_false, ite_true]
+  unfold evalType
+  simp only [grun_bind]
+  rw [typeOf?.eq_2]
+  simp only [hl, ho]
+  simp [universeType?, IntKind.ofName?, mainEnv]
+  rfl
+
+/-- A sealed type's field types, evaluated in `main`'s file: its slots', then `uint8`. -/
+theorem evalType_sealedSpecs {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat} {T : String}
+    {cs : Cases} (h : SealedOK cx pm fi T cs) (n : Nat) (g : St) :
+    ((fieldTypes (sealedSpecs cs)).mapM (evalType cx (n + 4) (mainEnv fi))).run.run g =
+      (.ok ((sealedTys cs).map (·.2)), g) := by
+  have h1 := evalType_specs hs h.toMainOK n (slotFields (slotsOf cs)) (slotFields_decl pm _) g
+  simp only [sealedSpecs, sealedTys, fieldTypes, List.flatMap_append, List.mapM_append,
+    List.map_append] at h1 ⊢
+  rw [grun_bind, h1]
+  simp only [List.flatMap_cons, List.flatMap_nil, List.isEmpty_cons, Bool.false_eq_true, ite_false,
+    List.map_cons, List.map_nil, List.append_nil, List.mapM_cons, List.mapM_nil, grun_bind,
+    evalType_uint8 h (n + 2) g]
+  rfl
+
+theorem sealedSpecs_names (cs : Cases) : fieldNames (sealedSpecs cs) = (sealedTys cs).map (·.1) := by
+  simp only [sealedSpecs, sealedTys, fieldNames, List.flatMap_append, List.map_append]
+  rw [← fieldNames, specs_names]; rfl
+
+theorem sealedSpecs_not_embedded (cs : Cases) : ∀ b, b ∈ (sealedSpecs cs).flatMap (fun
+    | Field.mk ns _ => if ns.isEmpty = true then [true] else ns.map fun _ => false) → b = false := by
+  intro b hb
+  simp only [sealedSpecs, List.flatMap_append, List.mem_append] at hb
+  rcases hb with hb | hb
+  · exact specs_not_embedded _ b hb
+  · simpa using hb
+
+/-- **`main`'s `struct {..}` of a sealed type**: its slots, then `_variant uint8`. -/
+theorem evalType_sealedStruct {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat} {T : String}
+    {cs : Cases} (h : SealedOK cx pm fi T cs) (n : Nat) (g : St) :
+    (evalType cx (n + 5) (mainEnv fi) (.structType (sealedSpecs cs))).run.run g =
+      (.ok (.struct_ (sealedTys cs)), g) := by
+  rw [evalType.eq_2]
+  simp only [grun_bind, evalType_sealedSpecs hs h n g]
+  rw [forIn_skip]
+  · have hz : ∀ l : List (String × Ty), (l.map (·.1)).zip (l.map (·.2)) = l := by
+      intro l; induction l <;> simp_all
+    simp [sealedSpecs_names, hz]; rfl
+  · intro x hx
+    have := sealedSpecs_not_embedded cs x.1 (List.of_mem_zip hx).1
+    simp [this]
+
+/-- **The underlying type of a sealed `main.T`**: `struct {..}` of its slots and `_variant`. -/
+theorem underlying_sealed {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat} {T : String}
+    {cs : Cases} (h : SealedOK cx pm fi T cs) (n : Nat) (g : St) :
+    (underlying cx (n + 7) (.named "main" T [])).run.run g = (.ok (.struct_ (sealedTys cs)), g) := by
+  have h1 := h.pkg; have h2 := h.decl
+  simp only [Std.HashMap.get?_eq_getElem?] at h1 h2
+  have hc : cx.pkgs.contains "main" = true := by
+    simp [Std.HashMap.contains_eq_isSome_getElem?, h1]
+  rw [underlying.eq_2]
+  simp [h.local_, hc, pkgCtx, h1, h2, bindTParams, fieldListNames]
+  have he := evalType_sealedStruct hs h (n + 1) g
   simp only [mainEnv, show n + 1 + 5 = n + 6 from rfl] at he
   rw [grun_bind, he]
   simp only []
@@ -822,6 +937,7 @@ mutual
 /-- How deep a kind nests structs: `0` for a base kind. -/
 def Kind.depth : Kind → Nat
   | .struct_ _ fs => fs.depth + 1
+  | .sealed_ .. => 1
   | _ => 0
 /-- The deepest field's `Kind.depth`. -/
 def Fields.depth : Fields → Nat
@@ -835,12 +951,39 @@ mutual
     such kinds. -/
 def KindOK (cx : Ctx) : Kind → Prop
   | .struct_ S fs => (∃ pm fi, StructOK cx pm fi S fs) ∧ (fs.tys.map (·.1)).Nodup ∧ FieldsOK cx fs
+  | .sealed_ T cs => (∃ pm fi, SealedOK cx pm fi T cs) ∧ ((sealedTys cs).map (·.1)).Nodup
   | _ => True
 /-- `KindOK` of each field's kind. -/
 def FieldsOK (cx : Ctx) : Fields → Prop
   | .nil => True
   | .cons _ _ k r => KindOK cx k ∧ FieldsOK cx r
 end
+
+/-- The zero values of a sealed type's slots: `Immutable[K]{value: zero}` each. -/
+theorem zero_slotTys {cx : Ctx} {p : PkgCtx} (hs : StdOK cx p) (n : Nat) :
+    ∀ (l : List (String × BKind)) (g : St), ((slotFields l).tys.mapM fun x => zero cx (n + 6) x.2).run.run g =
+      (.ok (l.map fun xb => slotGo [] [] xb.1 xb.2), g)
+  | [], g => rfl
+  | (x, b) :: l, g => by
+    simp only [slotFields, Fields.tys, List.mapM_cons, grun_bind]
+    rw [zero_fieldTy hs n false b.kind (fun g => zero_base cx (n + 3) _ (by cases b <;> rfl) g)
+      (fun g => zero_base cx (n + 4) _ (by cases b <;> rfl) g) g]
+    simp only [grun_bind]
+    rw [zero_slotTys hs n l g]
+    simp [zeroF, slotGo, zeroOf_bkind]
+    rfl
+
+/-- The zero value of `uint8`. -/
+theorem zero_uint8 (cx : Ctx) (n : Nat) (g : St) :
+    (zero cx (n + 2) (.int .uint8)).run.run g = (.ok (.int (.int .uint8) 0), g) := by
+  rw [zero.eq_2]; simp only [grun_bind]; unfold underlying; rfl
+
+/-- **A sealed type's zero value**: every slot zero, `_variant` `0`. -/
+theorem zero_sealedTys {cx : Ctx} {p : PkgCtx} (hs : StdOK cx p) (n : Nat) (cs : Cases) (g : St) :
+    ((sealedTys cs).mapM fun x => zero cx (n + 6) x.2).run.run g = (.ok (sealedWs cs [] [] 0), g) := by
+  simp only [sealedTys, List.mapM_append, grun_bind, zero_slotTys hs n _ g]
+  simp only [List.mapM_cons, List.mapM_nil, grun_bind, zero_uint8 cx (n + 4) g]
+  rfl
 
 mutual
 /-- **The zero value of a kind's type**, with fuel for its nesting: no step. -/
@@ -853,6 +996,12 @@ theorem zero_kind {cx : Ctx} {p : PkgCtx} (hs : StdOK cx p) : ∀ (k : Kind), Ki
     rw [e, zero.eq_2]
     simp only [kindTy, grun_bind, underlying_main hs h (n + 2 + 8 * fs.depth) g]
     rw [show n + 2 + 8 * fs.depth + 7 = (n + 3) + 6 + 8 * fs.depth by omega, zero_fieldsK hs fs hf (n + 3) g]
+    rfl
+  | .sealed_ T cs, hk, n, g => by
+    obtain ⟨⟨pm, fi, h⟩, -⟩ := hk
+    rw [show n + 2 + 8 * (Kind.sealed_ T cs).depth = (n + 2) + 7 + 1 by simp only [Kind.depth], zero.eq_2]
+    simp only [kindTy, grun_bind, underlying_sealed hs h (n + 2) g]
+    rw [show n + 2 + 7 = (n + 3) + 6 by omega, zero_sealedTys hs (n + 3) cs g]
     rfl
   | .int, _, n, g => by simpa [Kind.depth] using zero_base cx n .int rfl g
   | .bool, _, n, g => by simpa [Kind.depth] using zero_base cx n .bool rfl g
@@ -900,6 +1049,22 @@ theorem callValue_newImm_struct {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Na
     (fun g' => convert_same cx (n + 8) _ g' rfl) rfl rfl (fun _ h => by cases h) (fun g' => ?_)
   have := zero_kind h _ hk (n + 2 - 8 * (Kind.struct_ S fs).depth) g'
   rwa [show n + 2 - 8 * (Kind.struct_ S fs).depth + 2 + 8 * (Kind.struct_ S fs).depth = n + 4 by omega] at this
+
+/-- **`std.NewImmutable(w)` called, `w` a value of a sealed `main.T`**: as for a struct. -/
+theorem callValue_newImm_sealed {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (ft : Ty) {T : String}
+    {cs : Cases} (hk : KindOK cx (.sealed_ T cs)) (hd : 8 * (Kind.sealed_ T cs).depth ≤ n)
+    (ws : List Val) (g : St) (j : Nat) (hj : g.steps = j + 1) :
+    (callValue cx (n + 11) (newImmFn ft) [.struct_ (.named "main" T []) ws] false).run.run g =
+      (.ok [.struct_ (immTy (.named "main" T [])) [.struct_ (.named "main" T []) ws]],
+        { g with
+          steps := j
+          cells := g.cells.push (.struct_ (.named "main" T []) ws)
+          types := g.types.push (.named "main" T []) }) := by
+  rw [callValue_newImm h n ft (.named "main" T []) _ g (inferTArgs_newImm_typed _ _ _ rfl g)]
+  refine callBody_newImm h n _ _ _ (zeroOf (.sealed_ T cs)) g j hj
+    (fun g' => convert_same cx (n + 8) _ g' rfl) rfl rfl (fun _ h => by cases h) (fun g' => ?_)
+  have := zero_kind h _ hk (n + 2 - 8 * (Kind.sealed_ T cs).depth) g'
+  rwa [show n + 2 - 8 * (Kind.sealed_ T cs).depth + 2 + 8 * (Kind.sealed_ T cs).depth = n + 4 by omega] at this
 
 theorem zerosOf_length : ∀ fs : Fields, (zerosOf fs).length = fs.tys.length
   | .nil => rfl
@@ -1011,6 +1176,9 @@ theorem evalType_kindOK {cx : Ctx} (n : Nat) (env : Env) (k : Kind) (hk : KindOK
   | struct_ S fs =>
     obtain ⟨⟨pm, fi, h⟩, _⟩ := hk
     exact evalType_main h n env hp hl ht g
+  | sealed_ T cs =>
+    obtain ⟨⟨pm, fi, h⟩, _⟩ := hk
+    exact evalType_declMain h.pkg h.decl n env hp hl ht g
   | _ =>
     refine evalType_kind cx n env _ g rfl hl ht ?_
     exact nameOwner_base hp hpm rfl
@@ -1317,6 +1485,15 @@ theorem structOK_name {cx : Ctx} {pm : PkgCtx} {fi : Nat} {S : String} {fs : Fie
   simp only [Std.HashMap.get?_eq_getElem?] at hd
   simp [Std.HashMap.contains_eq_isSome_getElem?, hd] at hn
 
+/-- A sealed type `main` declares is named none of `int`, `bool`, `string`. -/
+theorem sealedOK_name {cx : Ctx} {pm : PkgCtx} {fi : Nat} {T : String} {cs : Cases}
+    (h : SealedOK cx pm fi T cs) : T ∉ ["int", "bool", "string"] := by
+  intro hm
+  have hn := h.names T hm
+  have hd := h.decl
+  simp only [Std.HashMap.get?_eq_getElem?] at hd
+  simp [Std.HashMap.contains_eq_isSome_getElem?, hd] at hn
+
 /-- **A kind's type name** in a function of `P` (no local of that name, no generic
     parameter, no declaration of `P` naming a base kind): the kind's type. -/
 theorem evalType_kindP {cx : Ctx} {P : String} (n : Nat) (env : Env) (k : Kind) (hk : KindP cx P k)
@@ -1329,6 +1506,9 @@ theorem evalType_kindP {cx : Ctx} {P : String} (n : Nat) (env : Env) (k : Kind) 
     | struct_ S fs =>
       obtain ⟨⟨pm, fi, h⟩, _⟩ := hk
       exact evalType_main h n env hp hl ht g
+    | sealed_ T cs =>
+      obtain ⟨⟨pm, fi, h⟩, _⟩ := hk
+      exact evalType_declMain h.pkg h.decl n env hp hl ht g
     | _ => exact evalType_kind cx n env _ g rfl hl ht (ho _ rfl)
 
 /-- A value of a kind converted to the kind's type: its default (itself, unless an untyped
@@ -1340,6 +1520,10 @@ theorem convert_kv (cx : Ctx) (n : Nat) {k : Kind} {v : Spec.Val} {w : Val} (hkv
     cases v <;> cases w <;> simp [KV] at hkv
     obtain ⟨_, rfl, _⟩ := hkv
     exact convert_main cx (n + 1) S _ g
+  | sealed_ T cs =>
+    cases v <;> cases w <;> simp [KV] at hkv
+    obtain ⟨_, rfl, _⟩ := hkv
+    exact convert_main cx (n + 1) T _ g
   | _ => exact convert_kind cx n v w _ g hkv.1 hkv.2
 
 /-- A value of a base kind is `VRel`'s, of that kind. -/
@@ -1361,6 +1545,14 @@ theorem kv_struct {S : String} {fs : Fields} {v : Spec.Val} {w : Val} (h : KV (.
   obtain ⟨rfl, rfl, h⟩ := h
   exact ⟨_, _, rfl, rfl, h⟩
 
+/-- A value of a sealed kind is a sealed value and a struct value of `main.T`. -/
+theorem kv_sealed {T : String} {cs : Cases} {v : Spec.Val} {w : Val} (h : KV (.sealed_ T cs) v w) :
+    ∃ c vs ws tag fl, v = .sealed T c vs ∧ w = .struct_ (.named "main" T []) ws ∧
+      cs.lookup c = some (tag, fl) ∧ BVals fl vs ∧ ws = sealedWs cs fl vs tag := by
+  cases v <;> cases w <;> simp [KV] at h
+  obtain ⟨rfl, rfl, tag, fl, h1, h2, h3⟩ := h
+  exact ⟨_, _, _, tag, fl, rfl, rfl, h1, h2, h3⟩
+
 /-- `vrel_default` for values of a kind. -/
 theorem kv_default {k : Kind} {v : Spec.Val} {w : Val} (h : KV k v w) :
     KV k v (defaultVal w) ∧ ¬ UInt (defaultVal w) ∧ (∀ t b, defaultVal w ≠ .bool (.untyped t) b) ∧
@@ -1369,6 +1561,9 @@ theorem kv_default {k : Kind} {v : Spec.Val} {w : Val} (h : KV k v w) :
   | struct_ S fs =>
     obtain ⟨vs, ws, rfl, rfl, _⟩ := kv_struct h
     exact ⟨h, by simp [defaultVal, UInt], by simp [defaultVal], by simp [defaultVal]⟩
+  | sealed_ T cs =>
+    obtain ⟨c, vs, ws, -, -, rfl, rfl, -⟩ := kv_sealed h
+    exact ⟨h, by simp [defaultVal, UInt], by simp [defaultVal], by simp [defaultVal]⟩
   | _ =>
     obtain ⟨hvd, hr⟩ := vrel_default h.1
     exact ⟨⟨hvd, h.2⟩, hr⟩
@@ -1376,16 +1571,19 @@ theorem kv_default {k : Kind} {v : Spec.Val} {w : Val} (h : KV k v w) :
 theorem kv_not_ref {k : Kind} {v : Spec.Val} {w : Val} (h : KV k v w) : ∀ n, v ≠ .ref n := by
   cases k with
   | struct_ S fs => obtain ⟨vs, ws, rfl, rfl, _⟩ := kv_struct h; simp
+  | sealed_ T cs => obtain ⟨c, vs, ws, -, -, rfl, rfl, -⟩ := kv_sealed h; simp
   | _ => exact vrel_not_ref h.1
 
 theorem kv_not_unit {k : Kind} {v : Spec.Val} {w : Val} (h : KV k v w) : v ≠ .unit := by
   rintro rfl
   cases k with
   | struct_ S fs => obtain ⟨vs, ws, h1, _⟩ := kv_struct h; cases h1
+  | sealed_ T cs => obtain ⟨c, vs, ws, -, -, h1, _⟩ := kv_sealed h; cases h1
   | _ => cases h.1
 
 theorem kv_results {k : Kind} {v : Spec.Val} {w : Val} (h : KV k v w) : w.results = [w] := by
   cases k with
   | struct_ S fs => obtain ⟨vs, ws, rfl, rfl, _⟩ := kv_struct h; rfl
+  | sealed_ T cs => obtain ⟨c, vs, ws, -, -, rfl, rfl, -⟩ := kv_sealed h; rfl
   | _ => exact results_of_vrel h.1
 end Gala.M5

@@ -916,7 +916,7 @@ theorem defaultVal_vrel2 {v : Spec.Val} {w : Val} (h : VRel v w) :
 /-- **The state relation at the next iteration**: galaspec's new frame of the parameters,
     GoCore's parameters' cells holding the temporaries' values. -/
 theorem inv3_next {cx : Ctx} {P : String} {sg : Sigs} {xks : List (String × Kind)} {F : Spec.Func} {ρ : Kind}
-    {env0 : Env} {n : Nat} (hsig : sigOf sg.st F = some (xks, ρ)) (hnames : ParamsOK (xks.map (·.1)))
+    {env0 : Env} {n : Nat} (hsig : sigOf sg.st sg.se F = some (xks, ρ)) (hnames : ParamsOK (xks.map (·.1)))
     (hpre : Predeclared cx env0) (hpkg : env0.pkg = P) (htenv : env0.tenv = [])
     (hcl : ∀ x, paramKinds xks x = none → isTmp x = false → env0.lookup x = none)
     {t : Spec.St} {g' : St} {vs : List Spec.Val} {ws : List Val} (hkr : KRel (xks.map (·.2)) vs ws)
@@ -1006,7 +1006,7 @@ variable (f : String) (F : Spec.Func) (xks : List (String × Kind)) (ρ : Kind) 
 /-- **A function the transformer loops**, lowered: `for { st }`. -/
 structure LoopFn : Prop where
   lookup : ds.funcs.lookup f = some F
-  sig : sigOf sg.st F = some (xks, ρ)
+  sig : sigOf sg.st sg.se F = some (xks, ρ)
   sgf : sg f = some (xks.map (·.2), ρ)
   kf : paramKinds xks f = none
   names : ParamsOK (xks.map (·.1))
@@ -1534,7 +1534,7 @@ theorem calls_correct (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (κ : String �
 /-- **A function's body**, called: the value galaspec's body gives or returns is the value
     Go's body `return`s, or the same panic; as `calls_correct`. -/
 theorem body_correct (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (F : Spec.Func) (xks : List (String × Kind))
-    (ρ : Kind) (lb : List Stmt) (hs : sigOf sg.st F = some (xks, ρ)) (hl : lowerBody K sg F = some lb) (s : Spec.St)
+    (ρ : Kind) (lb : List Stmt) (hs : sigOf sg.st sg.se F = some (xks, ρ)) (hl : lowerBody K sg F = some lb) (s : Spec.St)
     (g : St) (env : Env) (hi : Inv3 cx P sg (paramKinds xks) s.toCore g env) (hsg : sg.S * s.steps ≤ g.steps) (d : Nat) :
     ∀ N ≥ K * d + 3, ResB sg.S ρ s g ((Spec.eval ds d F.body).run.run s) ((execStmts cx N env lb).run.run g) :=
   fun N hN => bodySimB_of ds cx P K sg d (sim3_all ds cx P K sg hF hK d).2.2.2.2.2.2.1 F xks ρ lb hs hl s g env hi hsg N hN
@@ -1548,7 +1548,7 @@ theorem body_correct (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (F : Spec.Func) 
     that is step 3's `VRel v w` with `valKind v = some ρ` (`kv_vrel`), for a struct `ρ` field
     by field. -/
 theorem body_strict (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (F : Spec.Func) (xks : List (String × Kind))
-    (ρ : Kind) (lb : List Stmt) (hs : sigOf sg.st F = some (xks, ρ)) (hl : lowerBody K sg F = some lb) (s : Spec.St)
+    (ρ : Kind) (lb : List Stmt) (hs : sigOf sg.st sg.se F = some (xks, ρ)) (hl : lowerBody K sg F = some lb) (s : Spec.St)
     (g : St) (env : Env) (hi : Inv3 cx P sg (paramKinds xks) s.toCore g env) (hsg : sg.S * s.steps ≤ g.steps) (d : Nat)
     {v : Spec.Val} {s' : Spec.St}
     (hr : (Spec.eval ds d F.body).run.run s = (.ok v, s') ∨ (Spec.eval ds d F.body).run.run s = (.error (.ret v), s')) :
@@ -1593,7 +1593,7 @@ theorem calls_correct_one (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (hS : sg.S 
 
 /-- **`body_strict` at `S = 1`**: step 4a's statement word for word. -/
 theorem body_strict_one (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (hS : sg.S = 1) (F : Spec.Func)
-    (xks : List (String × Kind)) (ρ : Kind) (lb : List Stmt) (hs : sigOf sg.st F = some (xks, ρ))
+    (xks : List (String × Kind)) (ρ : Kind) (lb : List Stmt) (hs : sigOf sg.st sg.se F = some (xks, ρ))
     (hl : lowerBody K sg F = some lb) (s : Spec.St) (g : St) (env : Env)
     (hi : Inv3 cx P sg (paramKinds xks) s.toCore g env) (hsg : s.steps ≤ g.steps) (d : Nat)
     {v : Spec.Val} {s' : Spec.St}
@@ -1617,7 +1617,7 @@ theorem body_strict_one (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (hS : sg.S = 
     not end normally is step 3d's (`calls_diverge`). -/
 theorem loop_correct (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (f : String) (F : Spec.Func)
     (xks : List (String × Kind)) (ρ : Kind) (lb : List Stmt) (hFl : ds.funcs.lookup f = some F)
-    (hs : sigOf sg.st F = some (xks, ρ)) (hl : lowerFun K sg f F = some lb) (s : Spec.St) (g : St) (env : Env) (n : Nat)
+    (hs : sigOf sg.st sg.se F = some (xks, ρ)) (hl : lowerFun K sg f F = some lb) (s : Spec.St) (g : St) (env : Env) (n : Nat)
     (hi : Inv3 cx P sg (paramKinds xks) s.toCore g env) (hsg : sg.S * s.steps ≤ g.steps) (hpc : ParamCells n xks env g)
     (d : Nat) :
     ∀ N ≥ K * d + 3, ResBP sg.S n ρ s g ((Spec.eval ds d F.body).run.run s) ((execStmts cx N env lb).run.run g) :=

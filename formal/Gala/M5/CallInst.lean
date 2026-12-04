@@ -49,7 +49,7 @@ theorem inc_lowerFun : lowerFun 11 incSg "inc" incF = some incBody := rfl
 
 open Hoist in
 theorem inc_lowerProg : lowerProg 11 incDs = some (progOf [] incFs) := by
-  have h1 : sigOf noSt incF = some ([("x", .int)], .int) := rfl
+  have h1 : sigOf noSt noSe incF = some ([("x", .int)], .int) := rfl
   have h3 : body3Ss incBody = true := by
     simp [body3Ss, body3S, ccB, canon, triggers, isNonzeroLit, isLit, incBody]
   have hl : lowerFuns 11 incDs = some incFs := by
@@ -190,7 +190,7 @@ theorem one_lowerFun : lowerFun 11 oneSg "one" oneF = some oneBody := rfl
 
 open Hoist in
 theorem one_lowerProg : lowerProg 11 oneDs = some (progOf [] oneFs) := by
-  have h1 : sigOf noSt oneF = some ([], .int) := rfl
+  have h1 : sigOf noSt noSe oneF = some ([], .int) := rfl
   have h3 : body3Ss oneBody = true := by
     simp [body3Ss, body3S, ccB, canon, triggers, oneBody]
   have hl : lowerFuns 11 oneDs = some oneFs := by

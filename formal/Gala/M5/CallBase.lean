@@ -21,6 +21,7 @@ theorem evalType_kind (c : Ctx) (n : Nat) (env : Env) (k : Kind) (g : St) (hb : 
   simp only [grun_bind]
   rw [typeOf?.eq_2]
   cases k; case struct_ => cases hb
+  case sealed_ => cases hb
   all_goals simp only [kindName] at hl ho ⊢ <;>
     simp [kindTy, hl, ht, ho, universeType?, IntKind.ofName?] <;> rfl
 
