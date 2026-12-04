@@ -732,6 +732,35 @@ func TestForeignPointerAliasApply(t *testing.T) {
 			decl: "var b = o.Node(V = 1)\n    val h = lib.Hold(R = &b)",
 			use:  "h.R(3)",
 		},
+		{
+			// The identity alias is the receiver's type argument, a pointer.
+			name: "an identity alias over the struct's type parameter",
+			lib:  "type Id[U any] U\n\nstruct Hold[T any](var R Id[T])\n",
+			decl: "var b = o.Node(V = 1)\n    val h = lib.Hold[*o.Node](R = &b)",
+			use:  "h.R(3)",
+		},
+		{
+			name: "a val of a chain of generic aliases",
+			lib:  box + "\ntype B[T any] *Box[T]\n\ntype A[T any] B[T]\n",
+			decl: "var b = lib.Box[int](V = 1)\n    val h lib.A[int] = &b",
+			use:  "h(3)",
+		},
+		{
+			// The identity alias gives the argument as lib spells it.
+			name: "a chain whose later link is an identity alias",
+			lib: "import other \"example.com/foreignalias/o\"\n\ntype Id[U any] U\n\ntype A[T any] Id[T]\n\n" +
+				"type NodeRef *other.Node\n\nstruct Hold(var R A[NodeRef])\n",
+			decl: "var b = o.Node(V = 1)\n    val h = lib.Hold(R = &b)",
+			use:  "h.R(3)",
+		},
+		{
+			// The type argument this file writes is read where lib's alias
+			// gives it on.
+			name: "a val of a chain whose later link is an identity alias",
+			lib:  "type Id[U any] U\n\ntype A[T any] Id[T]\n",
+			decl: "var b = o.Node(V = 1)\n    val h lib.A[*o.Node] = &b",
+			use:  "h(3)",
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -803,17 +832,22 @@ func TestForeignPointerAliasApply(t *testing.T) {
 	t.Run("an alias that is its type parameter", func(t *testing.T) {
 		files := map[string]string{
 			"lib/lib.gala": "package lib\n\nstruct Node(var V int)\n\ntype Id[U any] U\n\n" +
-				"type T *Node\n\ntype MyRef *Node\n\nstruct Hold[T any](var R Id[T])\n",
+				"type T *Node\n\ntype MyRef *Node\n\ntype Chain[T any] Id[T]\n\nstruct Hold[T any](var R Id[T])\n",
 			"main.gala": "package main\n\nimport \"example.com/foreignalias/lib\"\n\n" +
 				"struct Node(var S string)\n\nfunc (n *Node) Apply(s string) string = n.S + s\n\n" +
 				"type MyRef *Node\n\ntype Again lib.Id[*Node]\n\n" +
-				"func show(r lib.Id[*Node], m lib.Id[MyRef], a Again) = Println(r(\"a\"), m(\"b\"), a(\"c\"))\n\nfunc main() {}\n",
+				"func show(r lib.Id[*Node], m lib.Id[MyRef], a Again, c lib.Chain[MyRef], p lib.Chain[*Node]) = " +
+				"Println(r(\"a\"), m(\"b\"), a(\"c\"), c(\"d\"), p(\"e\"))\n\nfunc main() {}\n",
 		}
 		out, err := transpileInModule(t, inModule(files), "main.gala")
 		require.NoError(t, err)
 		require.Contains(t, out, `r.Apply("a")`)
 		require.Contains(t, out, `m.Apply("b")`)
 		require.Contains(t, out, `a.Apply("c")`)
+		// Through a link of lib's first, the names this file wrote are still
+		// this package's (#1516).
+		require.Contains(t, out, `c.Apply("d")`)
+		require.Contains(t, out, `p.Apply("e")`)
 	})
 
 	// This package's alias target is spelled at package scope, where a
