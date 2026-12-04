@@ -29,6 +29,18 @@ func combine(f func(Shape, int) Shape) Shape = f(Square(2), 5)
 
 struct Factory(Make func(int) Shape)
 
+// An untyped constant alone binds U here: the literal keeps the body's
+// float64, from which Go infers U.
+func fold[U any](zero U, f func(int) U) U = f(2)
+
+func both[U any](a U, b U, f func(int) U) U = f(4)
+
+struct Acc(N int)
+
+func (a Acc) Fold[U any](zero U, f func(int) U) U = f(a.N)
+
+func toFloat(n int) float64 = float64(n) * 1.5
+
 func main() {
     Println(applyShape(Square(_)).Area())
     Println(applyPair(Rect(_, _)).Area())
@@ -37,5 +49,8 @@ func main() {
     Println(applyOpt(Some(Square(_))).Map(_.Area()))
     Println(applyShape(if (_ > 2) Square(4) else Rect(1, 1)).Area())
     Println(combine(Rect(_.Area(), _)).Area())
+    Println(fold(0, toFloat(_)))
+    Println(both(1, 2, toFloat(_)))
+    Println(Acc(6).Fold(0, toFloat(_)))
     Println(applyShape((n) => Square(n)).Area())
 }

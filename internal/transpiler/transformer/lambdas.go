@@ -1676,10 +1676,11 @@ func (p *placeholderTakes) taken(body ast.Node) []int {
 //
 // The literal's result is the expected one when that is known, as for an
 // explicit lambda (lowerLambda): declared by slot s (an `any` in it is that
-// type, `func(int) any`) or free of `any` and unbound type parameters
-// (`func(int) Shape`). Go accepts a function literal only of the exact type,
-// so the body's own type (`func(int) Square`) would not do. Only a result not
-// inferred yet takes the body's type.
+// type, `func(int) any`) or concrete (`func(int) Shape`, see concreteResult).
+// Go accepts a function literal only of the exact type, so the body's own
+// type (`func(int) Square`) would not do. A result not inferred yet takes the
+// body's type, and so does a basic one, which an untyped constant alone may
+// have bound: there the rule is stricter than lowerLambda's.
 func (t *galaASTTransformer) tryRewriteAsPlaceholderLambda(
 	e exprSrc,
 	expectedType transpiler.Type,
@@ -1738,8 +1739,8 @@ func (t *galaASTTransformer) tryRewriteAsPlaceholderLambda(
 	// (GALA-E0143) for a type the generated Go may not name, as the explicit
 	// lambda path does not. A Go callback of several results takes the body's
 	// one value (a Try, a Tuple) spread over them, so it needs that value's type.
-	knownResult := len(ft.Results) == 1 && !transpiler.ContainsUnusable(ft.Results[0]) &&
-		(t.declaresAnyResult(s) || t.concreteResults(ft.Results))
+	knownResult := len(ft.Results) == 1 &&
+		((t.declaresAnyResult(s) && !transpiler.ContainsUnusable(ft.Results[0])) || t.concreteResult(ft.Results[0]))
 	want := placeholderResult{infer: len(ft.Results) > 0 && !knownResult}
 	if knownResult {
 		want.known = ft.Results[0]

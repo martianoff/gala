@@ -6191,16 +6191,20 @@ func (t *galaASTTransformer) declaresAnyResult(s slot) bool {
 	return spellsAny
 }
 
-// concreteResults reports whether every one of results is a known type: none
-// is, or holds, an unusable type, an `any` that stands for a type not
-// inferred yet, or an unbound type parameter.
-func (t *galaASTTransformer) concreteResults(results []transpiler.Type) bool {
-	for _, r := range results {
-		if r == nil || transpiler.FirstType(r, transpiler.IsUnusableOrAny) != nil || t.mentionsUnboundTypeParam(r) {
-			return false
-		}
+// concreteResult reports whether r, a function slot's result, is a type a
+// placeholder lambda filling the slot takes as its own result: neither is nor
+// holds an unusable type, an `any` that stands for a type not inferred yet,
+// or an unbound type parameter, and is no basic Go type (`int`, `float64`,
+// `string`, ...; `error` is an interface). A basic result may be a
+// type parameter only an untyped constant bound (`fold(0, toFloat(_))` binds
+// U to the `0`'s `int` until Go infers float64 from the literal), and for a
+// basic result the body's own type is the only one Go accepts anyway.
+func (t *galaASTTransformer) concreteResult(r transpiler.Type) bool {
+	if r == nil || transpiler.FirstType(r, transpiler.IsUnusableOrAny) != nil || t.mentionsUnboundTypeParam(r) {
+		return false
 	}
-	return true
+	b, isBasic := r.(transpiler.BasicType)
+	return !isBasic || !transpiler.IsPrimitiveType(b.Name) || b.Name == "error"
 }
 
 // goTypeKey returns the Go type info key of a type named as written: a bare

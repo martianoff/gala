@@ -40,6 +40,10 @@ func (r Rect) Area() int = r.W * r.H
 
 func combine(f func(Shape, int) Shape) Shape = f(Square(2), 5)
 
+func fold[U any](zero U, f func(int) U) U = f(2)
+
+func toFloat(n int) float64 = float64(n) * 1.5
+
 func mapTo[T any, U any](x T, f func(T) U) U = f(x)
 
 func describe(n int) string = s"n=$n"
@@ -62,6 +66,7 @@ func main() {
 		{"placeholders of different types", "Println(combine(Rect(_.Area(), _)).Area())", "func(__p0 Shape, __p1 int) Shape"},
 		{"an explicit lambda, for reference", "Println(apply((x) => describe(x)))", "func(x int) any"},
 		{"a type parameter's result is the body's type", "Println(mapTo(3, _ * 2))", "func(__p0 int) int"},
+		{"a result only a constant bound is the body's type", "Println(fold(0, toFloat(_)))", "func(__p0 int) float64"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
