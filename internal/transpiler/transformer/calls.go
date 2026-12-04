@@ -113,6 +113,121 @@ func (t *galaASTTransformer) checkForbiddenGoBuiltinCall(fun ast.Expr, line, col
 	return err
 }
 
+// lowerZeroArgApply lowers `base()`, a call with no arguments of base, a type
+// (typeName, with metadata typeMeta) whose Apply (methodMeta) takes none:
+// `TypeName[T]{}.Apply()`, its type arguments taken from the slot the call
+// fills when it does not write them. sl/sc is where the call is written. When
+// the Apply is generic, the call is left to the generic method call path:
+// call is nil, and next is the Apply selector to call there. When base is not
+// a type, both are nil but next, which is base.
+func (t *galaASTTransformer) lowerZeroArgApply(base ast.Expr, typeName string, typeMeta *transpiler.TypeMetadata, methodMeta *transpiler.MethodMetadata, sl, sc int) (call, next ast.Expr, err error) {
+	baseExpr := base
+	if idx, ok := base.(*ast.IndexExpr); ok {
+		baseExpr = idx.X
+	} else if idxList, ok := base.(*ast.IndexListExpr); ok {
+		baseExpr = idxList.X
+	}
+
+	// The base must be a type, not a variable.
+	if t.isTypeBaseExpr(base) {
+		// Zero-argument Apply method: TypeName[T]{}.Apply()
+		receiverType := base
+		// A generic Apply has no Go method: the generic
+		// method call lowerCallSuffix makes calls it when it knows it
+		// as generic, and takes the slot.
+		routesGeneric := genericApply(typeMeta) && t.callsGenericApply(&ast.CompositeLit{Type: baseExpr})
+		// Downward inference: a sealed-variant zero-arg constructor
+		// (e.g. `NoCmd()`) inside a context that expects the parent
+		// sealed type (`Cmd[int]`) needs explicit type args injected
+		// onto the variant — without them Go cannot pin the
+		// vestigial type parameter from an empty composite literal.
+		// Consume the top expected-type hint set by enclosing val
+		// declarations / argument transforms (B1). It is the type
+		// of the slot the constructor itself fills, its only
+		// source: `None()` passed for `d Option[Drag]` in a
+		// function returning `Option[int]` is `None[Drag]`.
+		if pending := t.expectedArgTypes.peek(); pending != nil && !pending.IsNil() {
+			if rewritten, ok := t.injectSealedVariantTypeArgs(base, pending); ok {
+				receiverType = rewritten
+				// As below, a generic Apply takes the
+				// slot in the method call.
+				if !routesGeneric {
+					t.expectedArgTypes.consume()
+				}
+			} else if baseExpr == base && len(typeMeta.TypeParams) > 0 {
+				// Any other companion takes them from the
+				// slot as one called with arguments does:
+				// `MkTag()` as a `Tagged[int]`.
+				slotArgs := t.resultSlotTypeArgs(methodMeta.ReturnType, typeMeta.TypeParams, pending)
+				if instantiated, missing := t.completeTypeArgs(base, typeMeta.TypeParams, nil, slotArgs); missing == nil {
+					receiverType = instantiated
+					// A generic Apply's own type
+					// parameters take the slot too, in
+					// the method call lowerCallSuffix makes.
+					if !routesGeneric {
+						t.expectedArgTypes.consume()
+					}
+				}
+			}
+		}
+		// B6 fail-loud: if the slot hint did not resolve the
+		// generic parameter, emitting an untyped `Variant{}`
+		// would produce an obscure Go error far from the GALA
+		// source. Surface as GALA-E0018 with a hint pointing at
+		// the signals that resolve it (an annotated binding, the
+		// slot it fills). Limited to sealed variants
+		// of generic parents written without explicit type args
+		// (`baseExpr == base`); explicit `Variant[T]()` shapes
+		// fall through. Another generic companion is reported
+		// the same way, without the E0018 code.
+		if receiverType == base && baseExpr == base && len(typeMeta.TypeParams) > 0 {
+			// The zero-arg call path derives typeName from
+			// getBaseTypeName, which keeps the package selector for
+			// dot-imported / std variants, but metadata is keyed by
+			// the bare case name — so the qualifier is split off and
+			// passed as the lookup scope (findSealedParentForVariant
+			// also resolves import aliases against it). Comparing the
+			// qualified `std.None` directly never matched, so this
+			// guard used to miss `std.None()` and the transpiler
+			// emitted an uninstantiated `std.None{}.Apply()` (invalid
+			// Go) instead. The resolved parent is both the guard and
+			// the hint's source for the annotation example, so it is
+			// looked up once here rather than twice.
+			if variant := t.sealedVariantOf(typeName); variant.parent != nil {
+				return nil, nil, t.uninferredVariantError(variant, "()", nil, nil, sl, sc)
+			}
+			// Any other companion would be emitted as an
+			// uninstantiated `MkTag{}` too.
+			if _, viaAlias := t.lookupTypeAlias(typeName); !viaAlias {
+				return nil, nil, t.uninferredTypeArgError(sl, sc,
+					base, valueYields(methodMeta.ReturnType), typeMeta.TypeParams, nil, typeMeta.TypeParams)
+			}
+		}
+		receiver := &ast.CompositeLit{Type: receiverType}
+		if !routesGeneric {
+			return &ast.CallExpr{
+				Fun: &ast.SelectorExpr{
+					X:   receiver,
+					Sel: ast.NewIdent("Apply"),
+				},
+				Args: nil,
+			}, nil, nil
+		}
+		// A generic Apply has no Go method: it is called
+		// as `T{}.Apply()` written out is, by the
+		// zero-argument generic method call lowerCallSuffix makes, which
+		// binds its type parameters from the slot. Type
+		// arguments written on a type that takes none are
+		// the generic Apply's own (`Missing[int]()`).
+		if _, typeArgs := splitCallFunTypeArgs(base); len(typeArgs) > 0 && len(typeMeta.TypeParams) == 0 {
+			base = applySelector(&ast.CompositeLit{Type: baseExpr}, typeArgs)
+		} else {
+			base = applySelector(receiver, nil)
+		}
+	}
+	return nil, base, nil
+}
+
 // applyCallSuffix lowers the call of base with the arguments of c, presents a
 // call of a Go function with several results as one GALA value
 // (liftGoResults), and puts its receiver, arguments and defaults in GALA's
@@ -179,110 +294,11 @@ func (t *galaASTTransformer) lowerCallSuffix(base ast.Expr, c callSrc) (ast.Expr
 				if methodMeta, hasApply := typeMeta.Methods["Apply"]; hasApply {
 					// Check if Apply takes zero arguments (zero-arg Apply method like None[T]())
 					if len(methodMeta.ParamTypes) == 0 {
-						baseExpr := base
-						if idx, ok := base.(*ast.IndexExpr); ok {
-							baseExpr = idx.X
-						} else if idxList, ok := base.(*ast.IndexListExpr); ok {
-							baseExpr = idxList.X
+						call, next, err := t.lowerZeroArgApply(base, typeName, typeMeta, methodMeta, sl, sc)
+						if call != nil || err != nil {
+							return call, err
 						}
-
-						// The base must be a type, not a variable.
-						if t.isTypeBaseExpr(base) {
-							// Zero-argument Apply method: TypeName[T]{}.Apply()
-							receiverType := base
-							// A generic Apply has no Go method: the generic
-							// method call below calls it when it knows it
-							// as generic, and takes the slot.
-							routesGeneric := genericApply(typeMeta) && t.callsGenericApply(&ast.CompositeLit{Type: baseExpr})
-							// Downward inference: a sealed-variant zero-arg constructor
-							// (e.g. `NoCmd()`) inside a context that expects the parent
-							// sealed type (`Cmd[int]`) needs explicit type args injected
-							// onto the variant — without them Go cannot pin the
-							// vestigial type parameter from an empty composite literal.
-							// Consume the top expected-type hint set by enclosing val
-							// declarations / argument transforms (B1). It is the type
-							// of the slot the constructor itself fills, its only
-							// source: `None()` passed for `d Option[Drag]` in a
-							// function returning `Option[int]` is `None[Drag]`.
-							if pending := t.expectedArgTypes.peek(); pending != nil && !pending.IsNil() {
-								if rewritten, ok := t.injectSealedVariantTypeArgs(base, pending); ok {
-									receiverType = rewritten
-									// As below, a generic Apply takes the
-									// slot in the method call.
-									if !routesGeneric {
-										t.expectedArgTypes.consume()
-									}
-								} else if baseExpr == base && len(typeMeta.TypeParams) > 0 {
-									// Any other companion takes them from the
-									// slot as one called with arguments does:
-									// `MkTag()` as a `Tagged[int]`.
-									slotArgs := t.resultSlotTypeArgs(methodMeta.ReturnType, typeMeta.TypeParams, pending)
-									if instantiated, missing := t.completeTypeArgs(base, typeMeta.TypeParams, nil, slotArgs); missing == nil {
-										receiverType = instantiated
-										// A generic Apply's own type
-										// parameters take the slot too, in
-										// the method call below.
-										if !routesGeneric {
-											t.expectedArgTypes.consume()
-										}
-									}
-								}
-							}
-							// B6 fail-loud: if the slot hint did not resolve the
-							// generic parameter, emitting an untyped `Variant{}`
-							// would produce an obscure Go error far from the GALA
-							// source. Surface as GALA-E0018 with a hint pointing at
-							// the signals that resolve it (an annotated binding, the
-							// slot it fills). Limited to sealed variants
-							// of generic parents written without explicit type args
-							// (`baseExpr == base`); explicit `Variant[T]()` shapes
-							// fall through. Another generic companion is reported
-							// the same way, without the E0018 code.
-							if receiverType == base && baseExpr == base && len(typeMeta.TypeParams) > 0 {
-								// The zero-arg call path derives typeName from
-								// getBaseTypeName, which keeps the package selector for
-								// dot-imported / std variants, but metadata is keyed by
-								// the bare case name — so the qualifier is split off and
-								// passed as the lookup scope (findSealedParentForVariant
-								// also resolves import aliases against it). Comparing the
-								// qualified `std.None` directly never matched, so this
-								// guard used to miss `std.None()` and the transpiler
-								// emitted an uninstantiated `std.None{}.Apply()` (invalid
-								// Go) instead. The resolved parent is both the guard and
-								// the hint's source for the annotation example, so it is
-								// looked up once here rather than twice.
-								if variant := t.sealedVariantOf(typeName); variant.parent != nil {
-									return nil, t.uninferredVariantError(variant, "()", nil, nil, sl, sc)
-								}
-								// Any other companion would be emitted as an
-								// uninstantiated `MkTag{}` too.
-								if _, viaAlias := t.lookupTypeAlias(typeName); !viaAlias {
-									return nil, t.uninferredTypeArgError(sl, sc,
-										base, valueYields(methodMeta.ReturnType), typeMeta.TypeParams, nil, typeMeta.TypeParams)
-								}
-							}
-							receiver := &ast.CompositeLit{Type: receiverType}
-							if !routesGeneric {
-								return &ast.CallExpr{
-									Fun: &ast.SelectorExpr{
-										X:   receiver,
-										Sel: ast.NewIdent("Apply"),
-									},
-									Args: nil,
-								}, nil
-							}
-							// A generic Apply has no Go method: it is called
-							// as `T{}.Apply()` written out is, by the
-							// zero-argument generic method call below, which
-							// binds its type parameters from the slot. Type
-							// arguments written on a type that takes none are
-							// the generic Apply's own (`Missing[int]()`).
-							if _, typeArgs := splitCallFunTypeArgs(base); len(typeArgs) > 0 && len(typeMeta.TypeParams) == 0 {
-								base = applySelector(&ast.CompositeLit{Type: baseExpr}, typeArgs)
-							} else {
-								base = applySelector(receiver, nil)
-							}
-						}
+						base = next
 					} else if len(methodMeta.DefaultExprs) > 0 || t.sealedVariantOf(typeName).parent != nil {
 						// A sealed case with fields, or an Apply with
 						// parameter defaults, called with no arguments goes

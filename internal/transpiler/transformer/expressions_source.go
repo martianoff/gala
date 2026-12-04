@@ -218,9 +218,49 @@ func (t *galaASTTransformer) lowerPostfixNative(p native.PostfixExprNode) (ast.E
 		return nil, semanticErrorAtStart(srcNode{node: p.GalaNodeRef}, "postfixExpr must have primaryExpr")
 	}
 	if p.ChildCount() == 1 {
-		return t.lowerPrimaryExprNative(prim)
+		expr, err := t.lowerPrimaryExprNative(prim)
+		if err != nil {
+			return nil, err
+		}
+		return t.bareVariantValue(expr, srcNode{node: p.GalaNodeRef})
 	}
-	return t.lowerSuffixedNative(p)
+	expr, err := t.lowerSuffixedNative(p)
+	if err != nil {
+		return nil, err
+	}
+	return t.bareVariantValue(expr, srcNode{node: p.GalaNodeRef})
+}
+
+// bareVariantValue is expr, a postfix expression written at at and read as a
+// value, unless it names a zero-field sealed variant, bare or qualified
+// (`Empty`, `shapes.Empty`): that is the variant's value, the call of it with
+// no arguments (`Empty()`), as the parentheses are optional on such a variant
+// in its declaration and in a pattern. Where only a type can stand (a type
+// argument, an extractor) the name is the type.
+func (t *galaASTTransformer) bareVariantValue(expr ast.Expr, at srcNode) (ast.Expr, error) {
+	switch expr.(type) {
+	case *ast.Ident, *ast.SelectorExpr:
+	default:
+		return expr, nil
+	}
+	if t.typeNameDepth > 0 || !t.isTypeBaseExpr(expr) || t.namesOwnFunction(expr) {
+		return expr, nil
+	}
+	typeName := t.getBaseTypeName(expr)
+	typeMeta := t.getTypeMeta(typeName)
+	if typeMeta == nil {
+		return expr, nil
+	}
+	apply := typeMeta.Methods["Apply"]
+	if apply == nil || len(apply.ParamTypes) > 0 || t.sealedVariantOf(typeName).parent == nil {
+		return expr, nil
+	}
+	line, col := at.start()
+	call, _, err := t.lowerZeroArgApply(expr, typeName, typeMeta, apply, line, col)
+	if call == nil && err == nil {
+		return expr, nil
+	}
+	return call, err
 }
 
 // lowerPrimaryExprNative lowers n, a primaryExpr node.

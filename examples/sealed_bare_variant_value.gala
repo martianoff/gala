@@ -1,0 +1,47 @@
+package main
+
+import . "martianoff/gala/collection_immutable"
+
+// A zero-field sealed variant written without parentheses where a value is
+// expected is that variant's value, as `Empty()` is: the parentheses are
+// optional on it in its declaration and in a pattern, and in an expression
+// too.
+sealed type Shape {
+    case Circle(R int)
+    case Empty
+}
+
+sealed type Slot[T any] {
+    case Full(Value T)
+    case Vacant()
+}
+
+func mkEmpty() Shape = Empty
+
+func describe(s Shape) string = s match {
+    case Circle(r) => s"circle $r"
+    case Empty     => "empty"
+}
+
+func fill(v int) Slot[int] = if (v > 0) Full(v) else Vacant
+
+func show(s Slot[int]) string = s match {
+    case Full(v) => s"full $v"
+    case Vacant  => "vacant"
+}
+
+func main() {
+    Println(describe(mkEmpty()))
+    val e = Empty
+    Println(describe(e))
+    Println(describe(Empty))
+    Println(e == Empty())
+    val shapes = ArrayOf(Circle(2), Empty, Circle(3))
+    Println(shapes.Map((s) => describe(s)).MkString(", "))
+    Println(show(fill(4)))
+    Println(show(fill(0)))
+    val v Slot[string] = Vacant
+    Println(v)
+    val o Option[int] = None
+    Println(o.GetOrElse(7))
+}
