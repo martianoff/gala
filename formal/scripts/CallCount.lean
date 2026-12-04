@@ -13,7 +13,8 @@
   `match-expression` (a `match`, step 4), `return-in-iife` (a `return` inside an arm of an
   `if` used as a value: Go's would leave the IIFE, GALA's the function), `tail-loop-refused`
   (the transformer loops it, `loopGate`, and the loop lowering refuses it where the
-  recursive one would not), `body-shape` (anything else). A lowered body (`lowerFun`) is
+  recursive one would not), `var-struct-field-read` (a field read through a `var` field of a
+  struct type, `s.B.Y`), `body-shape` (anything else). A lowered body (`lowerFun`) is
   `order-predicate` when `Body3` fails (`Gala/M5/CallOrder.lean`), `changeable-param` when
   a call may change a parameter (`chSs`: a function literal assigns it), `not-fit` when it
   does not fit the scope gc's rewrite gives it in the program of the file's lowered
@@ -160,6 +161,10 @@ def reason (ds : Decls) (globals : List String) (sg0 sg : Sigs) (fs : List (Stri
       else if es.any (fun | .mtch .. => true | _ => false) then "match-expression"
       else if (iifeArms true F.body).any (fun a => (subs a).any (fun | .ret _ => true | _ => false)) then
         "return-in-iife"
+      -- A field of a struct read through a field: the lowering reads through a `val` field
+      -- (`s.A.Get().Y`), not through a `var` one (`s.B.Y`), so a body it refuses with one
+      -- is the `var` case (step 4b1).
+      else if es.any (fun | .select (.select ..) _ => true | _ => false) then "var-struct-field-read"
       else "body-shape"
 
 def main (args : List String) : IO UInt32 := do
@@ -214,7 +219,8 @@ def main (args : List String) : IO UInt32 := do
   -- Every reason, a zero included.
   for r in ["unit-result", "signature", "nested-struct-field", "param-names", "reads-package-level",
       "named-args-or-defaults",
-      "calls-outside", "match-expression", "return-in-iife", "tail-loop-refused", "body-shape",
+      "calls-outside", "match-expression", "return-in-iife", "tail-loop-refused", "var-struct-field-read",
+      "body-shape",
       "order-predicate", "order-predicate-struct", "not-fit", "changeable-param", "lowered-step3c",
       "lowered-step3b", "lowered", "lowered-with-structs",
       "program-lowered", "program-refused-names", "program-refused-lowering", "program-refused-fit",

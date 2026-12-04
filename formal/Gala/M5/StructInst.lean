@@ -167,5 +167,64 @@ theorem tw_funRel : FunRel 11 (progSigs twDs) twDs (buildCtx (progOf twSts twFs)
 /-- **gc's model leaves the program as written**, the standard library's excerpt included. -/
 theorem tw_gc : Order.gc (progOf twSts twFs) = progOf twSts twFs := lowerProg_gc tw_lowerProg
 
+/-! ## A struct field of a struct type (step 4b1)
+
+```
+struct Point(X int, Y int)
+struct Seg(A Point, var B Point)
+func mkSeg(a Point, b Point) Seg = Seg(a, b)
+func segAX(s Seg) int = s.A.X
+func segBY(s Seg) int = s.B.Y
+```
+
+The gala CLI writes `type Seg struct { A std.Immutable[Point]; B Point }`,
+`return Seg{A: std.NewImmutable(a), B: b}` and `return s.A.Get().X.Get()`; `mkSeg` and
+`segAX` lower to exactly that (`mkSeg_lowerFun`, `segAX_lowerFun`); a constructor with a
+field of depth `n` takes GoCore `8 * n + 9` levels (`Seg`'s is `17`), so `mkSeg` lowers at
+`K = 17`, and at every larger `K` (`lowerFun_mono`). A read through the
+`var` field, `s.B.Y.Get()` in Go, is refused (`segBY_not_lowered`): the lowering reads a
+field of a local, a call or a constructor, not of a field. -/
+
+def ptT : Option Spec.Ty := some (.name "Point")
+
+def mkSegF : Spec.Func :=
+  { name := "mkSeg", params := [⟨"a", ptT⟩, ⟨"b", ptT⟩], defaults := [none, none],
+    result := some (.name "Seg"), body := .call (.name "Seg") [.name "a", .name "b"] }
+
+def segAXF : Spec.Func :=
+  { name := "segAX", params := [⟨"s", some (.name "Seg")⟩], defaults := [none],
+    result := intT, body := .select (.select (.name "s") "A") "X" }
+
+def segBYF : Spec.Func :=
+  { name := "segBY", params := [⟨"s", some (.name "Seg")⟩], defaults := [none],
+    result := intT, body := .select (.select (.name "s") "B") "Y" }
+
+def segDs : Spec.Decls :=
+  { funcs := [("mkSeg", mkSegF), ("segAX", segAXF), ("segBY", segBYF)],
+    structs := [("Point", [{ name := "X", type := intT, mutable := false }, { name := "Y", type := intT, mutable := false }]),
+      ("Seg", [{ name := "A", type := ptT, mutable := false }, { name := "B", type := ptT, mutable := true }])],
+    shorthands := ["Point", "Seg"], sealeds := [], unsupported := [] }
+
+def segFields : Fields := .cons "A" false (.struct_ "Point" ptFields) (.cons "B" true (.struct_ "Point" ptFields) .nil)
+
+/-- The struct table gives `Seg` its nested layout. -/
+theorem seg_table : structTable segDs "Seg" = some segFields := rfl
+
+/-- `return Seg{A: std.NewImmutable(a), B: b}` -/
+def mkSegBody : List Stmt :=
+  [.ret [.composite (some (.ident "Seg"))
+    [.keyValue (.ident "A") (.call newImmSel [.ident "a"] false),
+     .keyValue (.ident "B") (.ident "b")]]]
+
+/-- `return s.A.Get().X.Get()` -/
+def segAXBody : List Stmt :=
+  [.ret [.call (.selector (.selector (.call (.selector (.selector (.ident "s") "A") "Get") [] false) "X") "Get") [] false]]
+
+theorem mkSeg_lowerFun : lowerFun 17 (progSigs segDs) "mkSeg" mkSegF = some mkSegBody := rfl
+
+theorem segAX_lowerFun : lowerFun 11 (progSigs segDs) "segAX" segAXF = some segAXBody := rfl
+
+theorem segBY_not_lowered : lowerFun 11 (progSigs segDs) "segBY" segBYF = none := rfl
+
 end Gala.M5
 

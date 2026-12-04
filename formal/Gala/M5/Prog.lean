@@ -272,7 +272,13 @@ def progStructs (ds : Spec.Decls) : List (String × Fields) :=
 def progSigs (ds : Spec.Decls) : Sigs :=
   { fn := fun f => (ds.funcs.lookup f).bind fun F =>
       (sigOf (structTable ds) F).map fun (xks, ρ) => (xks.map (·.2), ρ)
-    st := structTable ds }
+    st := structTable ds
+    S := 1 }
+
+/-- **The step factor of a lowered program is `1`** (step 4b1): no construct the lowering
+    accepts costs GoCore more than galaspec at its own node, so `lowerProg_funRel`'s
+    programs run at the step-3 and step-4a counts (`calls_correct_one`). -/
+theorem progSigs_S (ds : Spec.Decls) : (progSigs ds).S = 1 := rfl
 
 /-- Names a lowered function or struct must not have: the lowering's names for the
     constants and types it uses, and `init`. -/

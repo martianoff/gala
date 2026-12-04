@@ -166,10 +166,11 @@ pinned that way.
 | `Gala.M5.fitsSs_sound`, `lowerProg_funRel`, `lowerProg_gc`, `sw_lowerProg`, `inc_lowerProg`, `evenOdd_funRel`, `evenOdd_gc`, `dup_not_lowered`, `int_not_lowered`, `changeable_not_fits` | **M5, step 3d: the lowering of a whole program** (`Gala/M5/Prog.lean`, `ProgInst.lean`). `lowerProg K ds`: one package `main`, a `func` per function of the lowered kinds lowered by `lowerFun` with the program's own signatures (`progSigs`); functions of other signatures (`main`, unit results) are skipped (step 5 widens this). It refuses repeated names, declared functions named as the lowering's constants and types (`true`, `false`, `int`, `bool`, `string`), `init` or a temporary, and bodies that are not `Body3`; and `lowerProg` checks that each body fits gc's scope (`fitsSs`, proved sound by `fitsSs_sound`) and refuses bodies that don't. `lowerProg_funRel`: the context GoCore builds from the lowered program (`buildCtx`) meets every side condition of `FunRel`, through `buildPkg`'s tables and `HashMap` lemmas (no hash is computed). `lowerProg_gc`: gc's model leaves the lowered program as written, `Order.gc p = p`. Instances: `sw` and `inc` lower to the programs whose `buildCtx` is the context 3a and 3c built by hand (`sw_buildCtx`, `inc_buildCtx`), and their `FunRel` now follows from `lowerProg_funRel`; `isEven`/`isOdd`, calling each other, lower and meet `FunRel` (`evenOdd_funRel`) and gc's order (`evenOdd_gc`); a repeated name and a function named `int` are refused (`dup_not_lowered`, `int_not_lowered`); and the fit check is not vacuous: a body reading a variable a call may change fails it (`changeable_not_fits`). `Inv3`'s hypothesis that no galaspec global is named after a lowered function stays a hypothesis (step 5). |
 | `Gala.M5.calls_stutter`, `calls_fuel`, `calls_diverge`, `kszOf_ok`, `sw_kszOf`, `spin_kszOf`, `sw_gocore_steps`, `sw_spec_fuel`, `sw_gocore_fuel`, `spin_lowerFun`, `spin_lowerProg`, `spin_funRel`, `spin_spec_diverges`, `spin_gocore_diverges` | **M5, step 3d: divergence** (`Gala/M5/DivBase.lean` to `DivMain.lean`, instances `DivInst.lean`). `calls_stutter`: from related states with at least galaspec's steps for GoCore (as `calls_correct`), where galaspec ends with a value it has spent at most `Q` times GoCore's steps plus the expression's size (`esz`, a node count), for any `Q` larger than every function body's size (`KszOK`; `kszOf ds`, the largest body's size plus one, is one: `kszOf_ok`). `calls_fuel`: where galaspec, its depth no smaller than its steps, runs out of fuel with `Q * (m + 1) + esz e` steps or more, GoCore with `m` steps runs out too, at every depth from `K * d` on. `calls_diverge`: if galaspec runs out of fuel on an expression at every budget `n` (depth `n`), GoCore's run of its lowering ends in `fuel` at every depth and every step budget: it never ends normally (at the depths below `K * n`, by `simAll`: a run ending otherwise there would end the same way at a larger depth). Proved by induction on galaspec's depth beside `sim3_all`; a part galaspec finishes is related at a larger GoCore budget and brought back down with `simAll`. A loop iteration's step pays for the body's nodes, so the loop's bound has no size left over. No result relation of the forward theorems changed. Instances: `kszOf` is 15 for `sw` and 7 for `spin(n) = if (false) 0 else spin(n)` (looped by the lowering's `loopGate`, the transformer's gate; its Go is not checked against `gala transpile`); galaspec diverges on `spin(0)` at every budget (`spin_spec_diverges`, induction on the depth), so GoCore's loop for it never ends normally (`spin_gocore_diverges`); on `sw(1, 2, 2)` galaspec's 31 steps mean GoCore spends at least 2 (`sw_gocore_steps`), and galaspec running out with 20 steps (`sw_spec_fuel`) means GoCore runs out with none (`sw_gocore_fuel`): true by itself, as no call is made without a step; with `Q = 15` it is the only budget `calls_fuel` reaches for `sw`, so it shows only that the hypotheses can be met. The bound is sound but loose, the factor being the largest body's size; `spin` is the instance that matters. No pinned non-tail instance (`f(n) = f(n) + 1`); recursion is covered by the theorem. Whole programs come with step 5. |
 | `Gala.M5.canonS_eq`, `triggers_noSlots`, `kv_vrel`, `mk_lowerFun`, `px_lowerFun`, `tw_lowerProg`, `tw_funRel`, `tw_gc` | **M5, step 4a: structs** (`Gala/M5/StructGo.lean`, `Call.lean`, `CallOrder.lean`, `Prog.lean`, `StructInst.lean`). The lowering takes structs whose fields are `int`, `bool` or `string` (a field of a struct type is step 4b's): a local of a struct kind is Go's identifier; a constructor `S(a, b)` is the transformer's `S{X: std.NewImmutable(a), N: b}` (a `val` field wrapped); a field read `x.F` of a local, a call or a constructor is `x.F` for a `var` field and `x.F.Get()` for a `val` one. Values are related by `KV k`: for a base kind step 3's `VRel` (`kv_vrel`), for a struct field by field, a `val` field as `std.Immutable`'s single field. `calls_correct`, `body_correct`, `stmts3_correct`, `body_strict` and the instances keep their shape and now cover these (signatures read through the program's struct table, `sigOf sg.st`; `Inv3` gains the `std` import and the structs in its condition on package-level names). A field read of a constructor is `S{...}.F` in the AST; printed in an `if` condition, Go needs parentheses there, which the AST does not show. `lowerProg` declares each struct of the table in `main` as the transformer writes it (`type S struct { X std.Immutable[int]; N int }`) and, when there is one, imports `martianoff/gala/std` and adds the standard library's excerpt (`Immutable`, `Get`, `NewImmutable`, `Gala/M5/StdExcerpt.lean`; a Go test keeps it equal to the `std` the CLI embeds, `TestStdExcerpt`, through the `#guard` of `StdExcerptCheck.lean`); `lowerProg_funRel` proves `FunRel`'s struct and `std` conditions for that table. gc's order: `CS` adds field reads, `Get` calls, a package's function call and composite literals to `CC`; Hoist has no types, so it counts a field read as reading state a call may change and as able to panic, and a value that reads one may give a slot (a type-dependent copy) that `canon` leaves out: `canonS_eq` is the bridge up to slots, which no trigger reads (`triggers_noSlots`; a slot acts only through `blocked`, which needs a trigger). `canon_eq` stays exact for step 3's shapes. A field read before a call in the same operand list is refused by that model; none in the corpus is. Instances: `mk` and `px` lower to the CLI's Go (`mk_lowerFun`, `px_lowerFun`); `mk` with a `var` field read `tn` lowers as a whole program meeting `FunRel` with a table of two structs (`tw_funRel`) and gc's order (`tw_gc`). Not pinned: a whole program with a `val` field read, whose fit check reads the method key GoCore's `buildPkg` computes for `Immutable.Get` with `String.splitOn`, which Lean's kernel does not evaluate (an instance gap; the general theorems cover the read). |
+| `Gala.M5.spent_one`, `spentN_one`, `calls_correct_one`, `body_strict_one`, `progSigs_S`, `seg_table`, `mkSeg_lowerFun`, `segAX_lowerFun`, `segBY_not_lowered` | **M5, step 4b1: nested struct fields and the step factor** (`Gala/M5/StructGo.lean`, `Call.lean`, `Prog.lean`, `Loop.lean`, `StructInst.lean`). A struct field may be of a struct type that is not recursive (`tyKindD`, by the program's struct table with the table's size as fuel); its constructor wraps the value as for any `val` field, and a read through a `val` field is `s.A.Get().X.Get()`. `KindOK` is now mutual with `FieldsOK` (each field's kind declared as the lowering writes it), and `StructOK.base` became `fields`. A constructor whose fields are `n` struct levels deep takes `8 * n + 9` GoCore levels, so `lowerC` accepts it only for `K` that large. A read through a `var` field of a struct type (`s.B.Y.Get()` in Go) is refused (`segBY_not_lowered`). **The step factor `S`**: `Sigs` carries a per-program factor (`S ≥ 1`), and the counts compare GoCore's steps with `S` times galaspec's: `Spent S` (`go ≤ S * gal`) for statements and bodies, `SpentN S 1` (`go + 1 ≤ S * gal`) for expressions, and GoCore starts with at least `S * s.steps`. `calls_correct`, `body_correct`, `stmts3_correct`, `body_strict` and `calls_stutter` gain `S` in their precondition and counts; `calls_fuel` and `calls_diverge` keep their text (`Q` bounds galaspec's steps per GoCore step, the other direction). At `S = 1` the statements are step 4a's word for word (`spent_one`, `spentN_one`, `calls_correct_one`, `body_strict_one`), and `lowerProg` sets `S = 1` (`progSigs_S`): no construct lowered so far costs GoCore more than galaspec at its node. Step 4b1b's sealed constructor (`C{}.Apply(args)`) costs one GoCore step more than galaspec's and will set `S = 2`. Instances: `Seg(A Point, var B Point)` lowers to the CLI's `Seg{A: std.NewImmutable(a), B: b}` and `s.A.Get().X.Get()` (`mkSeg_lowerFun`, `segAX_lowerFun`). |
 | `Gala.M5.swProg_gc` | **The order result on the loop** (`Gala/M5/CallOrder.lean`, `LoopInst.lean`). `Body3` and `FitsS` widen to `for {}` with no init, condition or post, `:=` and `=` with names on the left (the right side then the top-level operand list) and `continue`; the scope after `:=` binds its names, as the rewrite's does. `sw`'s loop is `Body3` and fits the scope gc's rewrite gives it, so `gc_runs3` leaves it in place (`#guard` cross-check by evaluation). A parameter the loop assigns is assigned outside every function literal, so no call can change it. |
 
 
-### How much of `examples/` steps 3a to 4a lower
+### How much of `examples/` steps 3a to 4b1 lower
 
 `formal/scripts/CallCount.lean` sorts every function of the examples' Core JSON
 (`galacore`, constant-folded as galaspec runs it) by the first reason the lowering leaves
@@ -179,42 +180,44 @@ it out. The examples export 576 files, with 1,613 functions:
 |---|---|
 | no result (`main`, functions returning nothing) | 688 |
 | a parameter or result not `int`, `bool`, `string` or a struct of those | 679 |
-| a struct with a field of a struct type (step 4b) | 5 |
+| a struct with a field of a struct type the table refuses (a recursive one) | 0 |
 | parameter names Go rejects or that do not bind (`_`, `true`, `false`, repeated) | 0 |
 | the body reads a package-level name (the lowering knows only locals) | 18 |
 | a call names an argument or leaves a defaulted one out | 0 |
-| the body calls something not lowered (another function left out, `Println`, a lambda) | 93 |
-| a `match` (step 4) | 41 |
+| the body calls something not lowered (another function left out, `Println`, a lambda) | 95 |
+| a `match` (step 4) | 42 |
 | a `return` inside an arm of an `if` used as a value (Go's would leave the IIFE, GALA's the function) | 4 |
 | looped by the transformer, refused by the loop lowering where the recursive one would not | 0 |
+| a field read through a `var` field of a struct type (`s.B.Y`; refused, step 4b1) | 0 |
 | another body shape (an assignment, a loop, ...: later steps) | 26 |
 | excluded by the order predicate (`Body3`), no struct in the body | 0 |
-| excluded by the order predicate, with a field read, a `Get` call or a struct literal (a field read before a call: Hoist's model counts it as changeable and able to panic) | 0 |
+| excluded by the order predicate, with a field read, a `Get` call or a struct literal (a field read before a call: Hoist's model counts it as changeable and able to panic) | 1 |
 | refused: does not fit gc's scope (`fitsSs`, step 3d) | 0 |
 | a parameter a call may change (a function literal assigns it) | 0 |
 | lowered, `Body3`, a self-tail-call loop (step 3c) | 7 |
 | lowered, `Body3`, with an `if` used as a value or as the last value (step 3b) | 10 |
-| lowered, `Body3`, otherwise | 42 |
+| lowered, `Body3`, otherwise | 43 |
 
-Of the 241 functions with signatures of the lowered kinds (202 of `int`, `bool` and
-`string` only, 39 with a struct), 59 lower: 42 with no `if` used as a value or as the last
-value, 10 with one (step 3b), and 7 as self-tail-call loops (step 3c). 9 of them take,
-return, build or read a struct (step 4a's share). On the same examples, before step 4a, 50
-of the 202 lowered. None is excluded by the order predicate, with or without a field read:
-GoCore's model of gc counts a field read as reading state a call may change, so a field
-read before a call in one operand list would be refused, and none of the examples has one.
+Of the 246 functions with signatures of the lowered kinds (241 before step 4b1, which
+adds structs with a field of a struct type), 60 lower: 43 with no `if` used as a value or
+as the last value, 10 with one (step 3b), and 7 as self-tail-call loops (step 3c). 10 of
+them take, return, build or read a struct (9 before step 4b1). On the same examples,
+before step 4a, 50 of 202 lowered. One function with a nested struct is excluded by the
+order predicate: GoCore's model of gc counts a field read as reading state a call may
+change, so a field read before a call in one operand list is refused. None is refused only
+for reading through a `var` field of a struct type, which the lowering does not take.
 No lowered body has an IIFE that changes a variable of the function around it (which would
 make the body not fit gc's scope): the only assignment is a loop's, of its parameters,
 outside every function literal, and the measured count of parameters a call may change is
 0. None is refused for not fitting gc's scope: the script checks `fitsSs` in the program of
-each file's lowered functions and structs, as `lowerProg` does. Whole programs: of the 116
+each file's lowered functions and structs, as `lowerProg` does. Whole programs: of the 118
 files with a function of the lowered kinds, `lowerProg` (which lowers every such function or
-none) lowers 27 (22 of 98 before step 4a); the 89 others each have a function that does not
+none) lowers 27 (27 of 116 before step 4b1, 22 of 98 before step 4a); the 91 others each have a function that does not
 lower yet, and none is refused for its names or for a body that does not fit.
 
-For step 4b's choice on struct fields of a struct type: 5 functions are left out only for
-one, and 9 of the examples' 90 sealed types have a case with a field of a struct or sealed
-type.
+Before step 4b1, 5 functions were left out only for a struct field of a struct type; 9 of
+the examples' 90 sealed types have a case with a field of a struct or sealed type (step
+4b1b, sealed values, is next).
 
 ### M3's stated gap: the subject has the static type the transformer inferred
 

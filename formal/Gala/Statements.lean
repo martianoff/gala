@@ -685,6 +685,52 @@ theorem body_strict : ∀ (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (s
       g.steps + sg.S * s'.steps + 1 ≤ g'.steps + sg.S * s.steps :=
   Gala.M5.body_strict
 
+/-! The step factor at `S = 1` (step 4b1): the counts above are step 4a's word for word. -/
+
+open Gala Gala.M5 GoCore.Full in
+theorem spent_one : ∀ {s s' : Spec.St} {g g' : St},
+    Spent 1 s s' g g' ↔ g.steps + s'.steps ≤ g'.steps + s.steps :=
+  Gala.M5.spent_one
+
+open Gala Gala.M5 GoCore.Full in
+theorem spentN_one : ∀ {j : Nat} {s s' : Spec.St} {g g' : St},
+    SpentN 1 j s s' g g' ↔ g.steps + s'.steps + j ≤ g'.steps + s.steps :=
+  Gala.M5.spentN_one
+
+open Gala Gala.M5 GoCore.Full in
+theorem calls_correct_one : ∀ (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs),
+    FunRel K sg ds cx P → 11 ≤ K → sg.S = 1 → ∀ (κ : String → Option Kind) (e : Spec.Expr) (k : Kind) (le : Expr),
+    lowerC K sg κ e = some (k, le) → ∀ (s : Spec.St) (g : St) (env : Env),
+    Inv3 cx P sg κ s.toCore g env → s.steps ≤ g.steps → ∀ (d : Nat),
+    ∀ N ≥ K * d, ERes3 1 k (isLitE e) s g ((Spec.eval ds d e).run.run s) ((evalExpr cx N env le).run.run g) :=
+  Gala.M5.calls_correct_one
+
+open Gala Gala.M5 GoCore.Full in
+theorem body_strict_one : ∀ (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs),
+    FunRel K sg ds cx P → 11 ≤ K → sg.S = 1 → ∀ (F : Spec.Func) (xks : List (String × Kind)) (ρ : Kind) (lb : List Stmt),
+    sigOf sg.st F = some (xks, ρ) → lowerBody K sg F = some lb → ∀ (s : Spec.St) (g : St) (env : Env),
+    Inv3 cx P sg (paramKinds xks) s.toCore g env → s.steps ≤ g.steps → ∀ (d : Nat) {v : Spec.Val} {s' : Spec.St},
+    ((Spec.eval ds d F.body).run.run s = (.ok v, s') ∨ (Spec.eval ds d F.body).run.run s = (.error (.ret v), s')) →
+    ∀ N ≥ K * d + 3, ∃ w g', (execStmts cx N env lb).run.run g = (.error (.ret [w]), g') ∧ KV ρ v w ∧
+      g.steps + s'.steps + 1 ≤ g'.steps + s.steps :=
+  Gala.M5.body_strict_one
+
+open Gala Gala.M5 GoCore.Full in
+theorem progSigs_S : ∀ (ds : Spec.Decls), (progSigs ds).S = 1 :=
+  Gala.M5.progSigs_S
+
+open Gala Gala.M5 GoCore.Full in
+theorem seg_table : structTable segDs "Seg" = some segFields := Gala.M5.seg_table
+
+open Gala Gala.M5 GoCore.Full in
+theorem mkSeg_lowerFun : lowerFun 17 (progSigs segDs) "mkSeg" mkSegF = some mkSegBody := Gala.M5.mkSeg_lowerFun
+
+open Gala Gala.M5 GoCore.Full in
+theorem segAX_lowerFun : lowerFun 11 (progSigs segDs) "segAX" segAXF = some segAXBody := Gala.M5.segAX_lowerFun
+
+open Gala Gala.M5 GoCore.Full in
+theorem segBY_not_lowered : lowerFun 11 (progSigs segDs) "segBY" segBYF = none := Gala.M5.segBY_not_lowered
+
 open Gala Gala.M5 GoCore.Full in
 theorem one_spec_ok : (Spec.eval oneDs 3 oneCall).run.run { incCore with steps := 10 } =
     (.ok (.int 1), { incCore with steps := 8 }) :=

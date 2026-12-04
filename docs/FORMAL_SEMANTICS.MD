@@ -699,8 +699,18 @@ column lists what each milestone's claim rests on beyond them.
   reads the method key GoCore's `buildPkg` computes with `String.splitOn`, which Lean's
   kernel does not evaluate. Of `examples/`, 59 of the 241 functions of the lowered kinds
   lower (50 of 202 before), 9 of them with structs, and 27 of the 116 files with such a
-  function lower whole (22 of 98 before). A struct field of a struct type is left to step
-  4b (5 functions wait on it).
+  function lower whole (22 of 98 before).
+  Step 4b1 (proved) takes struct fields of a struct type that is not recursive: the
+  constructor wraps such a field in `std.NewImmutable` like any `val` field, and a read
+  through it is `s.A.Get().X.Get()`; a read through a `var` field of a struct type
+  (`s.B.Y.Get()`) is refused. It also brings in the program's step factor `S`: GoCore
+  spends at most `S` steps for each of galaspec's (`go + 1 ≤ S * gal` for an expression,
+  `go ≤ S * gal` for statements and bodies), so that a construct costing GoCore more than
+  galaspec at its own node can be lowered. At `S = 1` the statements are step 4a's word for
+  word (`calls_correct_one`, `body_strict_one`), and every program lowered so far has
+  `S = 1` (`progSigs_S`); `calls_fuel` and `calls_diverge` are unchanged. Of `examples/`,
+  60 of the 246 functions of the lowered kinds lower, 10 of them with structs, and 27 of
+  the 118 files with such a function lower whole.
   Of step 1, the uncapped run and the order parameter are in place: GoCore runs in
   gc's order of evaluation, and `runProgramAt` takes the order (see [Evaluation
   order](#evaluation-order)); fuel adequacy is step 3d's, above.
@@ -1368,10 +1378,11 @@ below; this is their order and where they stand.
     `untriggered_orders_agree`) and full hoisting are M6's.
   - Step 4: structs and sealed values on the flat layout; `match` re-proved against
     GoCore for whole programs; M3's fragment retired. 4a, structs with fields of `int`,
-    `bool` or `string`: proved. Of `examples/`, 59 of 241 functions of the lowered kinds
-    lower, and 27 of the 116 files with a function of those kinds lower whole. Next: 4b
-    (sealed values, and struct fields of a struct type), 4c (`match`, 41 of the functions
-    wait on it), 4d (M3's fragment retired).
+    `bool` or `string`: proved. 4b1, struct fields of a struct type and the step factor
+    `S`: proved. Of `examples/`, 60 of 246 functions of the lowered kinds lower, and 27 of
+    the 118 files with a function of those kinds lower whole. Next: 4b (sealed values, with
+    `S = 2` for a program that constructs one; then `Unapply`), 4c (`match`, 42 of the
+    functions wait on it), 4d (M3's fragment retired).
   - Step 5: package-level initialization and printing, then the theorems for whole
     programs. It discharges `Inv3`'s hypotheses on the initial state: no galaspec
     package-level name is a lowered function's or (since 4a) a struct's (`Inv3.globals`),
