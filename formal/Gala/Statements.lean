@@ -720,16 +720,20 @@ theorem progSigs_S : ∀ (ds : Spec.Decls), (progSigs ds).S = 1 :=
   Gala.M5.progSigs_S
 
 open Gala Gala.M5 GoCore.Full in
-theorem seg_table : structTable segDs "Seg" = some segFields := Gala.M5.seg_table
+theorem seg_table : structTable segDs "Seg" = some segFields :=
+  Gala.M5.seg_table
 
 open Gala Gala.M5 GoCore.Full in
-theorem mkSeg_lowerFun : lowerFun 17 (progSigs segDs) "mkSeg" mkSegF = some mkSegBody := Gala.M5.mkSeg_lowerFun
+theorem mkSeg_lowerFun : lowerFun 17 (progSigs segDs) "mkSeg" mkSegF = some mkSegBody :=
+  Gala.M5.mkSeg_lowerFun
 
 open Gala Gala.M5 GoCore.Full in
-theorem segAX_lowerFun : lowerFun 11 (progSigs segDs) "segAX" segAXF = some segAXBody := Gala.M5.segAX_lowerFun
+theorem segAX_lowerFun : lowerFun 11 (progSigs segDs) "segAX" segAXF = some segAXBody :=
+  Gala.M5.segAX_lowerFun
 
 open Gala Gala.M5 GoCore.Full in
-theorem segBY_not_lowered : lowerFun 11 (progSigs segDs) "segBY" segBYF = none := Gala.M5.segBY_not_lowered
+theorem segBY_not_lowered : lowerFun 11 (progSigs segDs) "segBY" segBYF = none :=
+  Gala.M5.segBY_not_lowered
 
 open Gala Gala.M5 GoCore.Full in
 theorem one_spec_ok : (Spec.eval oneDs 3 oneCall).run.run { incCore with steps := 10 } =
