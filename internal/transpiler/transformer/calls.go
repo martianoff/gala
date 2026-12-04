@@ -6196,7 +6196,7 @@ func (t *galaASTTransformer) declaresAnyResult(s slot) bool {
 // inferred yet, or an unbound type parameter.
 func (t *galaASTTransformer) concreteResults(results []transpiler.Type) bool {
 	for _, r := range results {
-		if r == nil || transpiler.FirstType(r, transpiler.IsUnusableOrAny) != nil || typeNameMatches(r, t.isUnboundTypeParam) {
+		if r == nil || transpiler.FirstType(r, transpiler.IsUnusableOrAny) != nil || t.mentionsUnboundTypeParam(r) {
 			return false
 		}
 	}

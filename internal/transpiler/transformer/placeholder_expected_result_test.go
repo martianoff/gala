@@ -32,6 +32,8 @@ func applyTo[T any](x T, f func(T) any) any = f(x)
 
 func applyShape(f func(int) Shape) Shape = f(3)
 
+func applyOpt(f func(int) Option[Shape]) Option[Shape] = f(2)
+
 func mapTo[T any, U any](x T, f func(T) U) U = f(x)
 
 func describe(n int) string = s"n=$n"
@@ -49,6 +51,7 @@ func main() {
 		{"a generic callee's declared any", `Println(applyTo("go", _ + "!"))`, "func(__p0 string) any"},
 		{"a struct field", "Println(Handler(_ + 1).Run(41))", "func(__p0 int) any"},
 		{"an interface result", "Println(applyShape(Square(_)).Area())", "func(__p0 int) Shape"},
+		{"a generic body lowered against the result", "Println(applyOpt(Some(Square(_))).IsDefined())", "func(__p0 int) std.Option[Shape]"},
 		{"an explicit lambda, for reference", "Println(apply((x) => describe(x)))", "func(x int) any"},
 		{"a type parameter's result is the body's type", "Println(mapTo(3, _ * 2))", "func(__p0 int) int"},
 	}

@@ -23,6 +23,8 @@ func applyPair(f func(int, int) Shape) Shape = f(3, 4)
 
 func applyTo[T any](x T, f func(T) Shape) Shape = f(x)
 
+func applyOpt(f func(int) Option[Shape]) Option[Shape] = f(2)
+
 struct Factory(Make func(int) Shape)
 
 func main() {
@@ -30,5 +32,6 @@ func main() {
     Println(applyPair(Rect(_, _)).Area())
     Println(applyTo(5, Square(_)).Area())
     Println(Factory(Square(_)).Make(6).Area())
+    Println(applyOpt(Some(Square(_))).Get().Area())
     Println(applyShape((n) => Square(n)).Area())
 }
