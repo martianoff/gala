@@ -364,7 +364,7 @@ theorem lowerC_simple {K : Nat} {sg : Sigs} {κ : String → Option Kind} :
   | .call (.name f) args, k, le, h => by
     cases hsf : sg f with
     | some _ => obtain ⟨-, _, _, -, -, rfl⟩ := lowerC_call K sg (by rw [hsf]; rfl) h; rfl
-    | none => obtain ⟨-, -, -, -, _, _, -, -, -, -, rfl⟩ := lowerC_ctor K sg hsf h; rfl
+    | none => rcases lowerC_ctor_shape K sg hsf h with ⟨_, _, rfl⟩ | ⟨_, rfl⟩ <;> rfl
   | .ifExpr c a b, k, le, h => by
     simp only [lowerC, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
     obtain ⟨_, -, h⟩ := h
@@ -375,12 +375,13 @@ theorem lowerC_simple {K : Nat} {sg : Sigs} {κ : String → Option Kind} :
     simp only [lowerC] at h
     exact lowerLeaf_simple h
   | .name x, k, le, h => by
-    rcases lowerC_name h with ⟨-, -, -, -, -, rfl⟩ | h
+    rcases lowerC_name h with ⟨-, -, -, rfl⟩ | h
     · rfl
     · exact lowerLeaf_simple h
   | .select x F, k, le, h => by
-    obtain ⟨-, -, -, -, m, -, -, -, -, rfl⟩ := lowerC_select h
-    cases m <;> rfl
+    rcases lowerC_select h with ⟨-, -, -, -, m, -, -, -, -, rfl⟩ | ⟨-, -, -, -, -, -, -, -, -, rfl⟩
+    · cases m <;> rfl
+    · rfl
   | .call (.lit _) _, _, _, h | .call (.unary ..) _, _, _, h | .call (.binary ..) _, _, _, h
   | .call (.call ..) _, _, _, h | .call (.select ..) _, _, _, h | .call (.paren _) _, _, _, h
   | .call (.tuple _) _, _, _, h | .call (.ifExpr ..) _, _, _, h | .call (.mtch ..) _, _, _, h

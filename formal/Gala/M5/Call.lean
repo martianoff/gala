@@ -865,12 +865,20 @@ def lowerC (K : Nat) (sg : Sigs) (κ : String → Option Kind) : Spec.Expr → O
     | some (ks, k) => do
       let las ← lowerArgs K sg κ ks args
       pure (k, .call (.ident f) las false)
-    | none => do
-      let fs ← sg.st f
-      if isTmp f = false ∧ κ "std" = none ∧ 8 * fs.depth + 9 ≤ K then do
-        let las ← lowerArgs K sg κ fs.kinds args
-        pure (.struct_ f fs, .composite (some (.ident f)) (ctorElts fs (wrapArgs fs las)))
-      else none
+    | none =>
+      match sg.st f with
+      | some fs =>
+        if isTmp f = false ∧ κ "std" = none ∧ 8 * fs.depth + 9 ≤ K then do
+          let las ← lowerArgs K sg κ fs.kinds args
+          pure (.struct_ f fs, .composite (some (.ident f)) (ctorElts fs (wrapArgs fs las)))
+        else none
+      | none => do
+        let (T, cs) ← sg.ce f
+        let (_, fl) ← cs.lookup f
+        if isTmp f = false ∧ 2 ≤ sg.S ∧ 24 ≤ K then do
+          let las ← lowerArgs K sg κ (fl.map (·.2.kind)) args
+          pure (.sealed_ T cs, .call (applyCallee f) las false)
+        else none
   | .ifExpr c a b => do
     let (k, st) ← ifOf (lowerC K sg κ c)
       (armOf a (fun _ => lowerT K sg none κ a) (fun _ => lowerC K sg κ a))
@@ -880,6 +888,7 @@ def lowerC (K : Nat) (sg : Sigs) (κ : String → Option Kind) : Spec.Expr → O
   | .name x =>
     match κ x with
     | some (.struct_ S fs) => if x = "_" then none else some (.struct_ S fs, .ident x)
+    | some (.sealed_ T cs) => if x = "_" then none else some (.sealed_ T cs, .ident x)
     | _ => lowerLeaf K κ (.name x)
   | .select e F => do
     let (k, le) ← lowerC K sg κ e
@@ -888,6 +897,10 @@ def lowerC (K : Nat) (sg : Sigs) (κ : String → Option Kind) : Spec.Expr → O
       if sg.st S = some fs ∧ selOK le = true then
         (fs.find F).map fun (_, m, kf) =>
           (kf, if m then .selector le F else .call (.selector (.selector le F) "Get") [] false)
+      else none
+    | .sealed_ T cs =>
+      if sg.se T = some cs ∧ selOK le = true then
+        ((slotsOf cs).lookup F).map fun b => (b.kind, .call (.selector (.selector le F) "Get") [] false)
       else none
     | _ => none
   | _ => none
@@ -1650,14 +1663,18 @@ theorem leaf_sim (ds : Spec.Decls) (cx : Ctx) (P : String) (sg : Sigs) (K : Nat)
 /-- A name, lowered: a local of a struct kind, or step 2a's leaf. -/
 theorem lowerC_name {K : Nat} {sg : Sigs} {κ : String → Option Kind} {x : String} {k : Kind} {le : Expr}
     (h : lowerC K sg κ (.name x) = some (k, le)) :
-    (∃ S fs, κ x = some (.struct_ S fs) ∧ x ≠ "_" ∧ k = .struct_ S fs ∧ le = .ident x) ∨
+    (κ x = some k ∧ x ≠ "_" ∧ k.base = false ∧ le = .ident x) ∨
       lowerLeaf K κ (.name x) = some (k, le) := by
   simp only [lowerC] at h
   split at h
   · rename_i S fs hκ
     split at h
     · cases h
-    · rename_i hx; cases h; exact Or.inl ⟨S, fs, hκ, hx, rfl, rfl⟩
+    · rename_i hx; cases h; exact Or.inl ⟨hκ, hx, rfl, rfl⟩
+  · rename_i T cs hκ
+    split at h
+    · cases h
+    · rename_i hx; cases h; exact Or.inl ⟨hκ, hx, rfl, rfl⟩
   · exact Or.inr h
 
 /-- A field read, lowered: the target's struct kind, from the table, the target lowered to a
@@ -1665,9 +1682,11 @@ theorem lowerC_name {K : Nat} {sg : Sigs} {κ : String → Option Kind} {x : Str
     (`l.F`) or a `val` (`l.F.Get()`). -/
 theorem lowerC_select {K : Nat} {sg : Sigs} {κ : String → Option Kind} {x : Spec.Expr} {F : String}
     {k : Kind} {le : Expr} (h : lowerC K sg κ (.select x F) = some (k, le)) :
-    ∃ S fs l i m, lowerC K sg κ x = some (.struct_ S fs, l) ∧ sg.st S = some fs ∧ selOK l = true ∧
+    (∃ S fs l i m, lowerC K sg κ x = some (.struct_ S fs, l) ∧ sg.st S = some fs ∧ selOK l = true ∧
       fs.find F = some (i, m, k) ∧
-      le = (if m then .selector l F else .call (.selector (.selector l F) "Get") [] false) := by
+      le = (if m then .selector l F else .call (.selector (.selector l F) "Get") [] false)) ∨
+    (∃ T cs l b, lowerC K sg κ x = some (.sealed_ T cs, l) ∧ sg.se T = some cs ∧ selOK l = true ∧
+      (slotsOf cs).lookup F = some b ∧ k = b.kind ∧ le = .call (.selector (.selector l F) "Get") [] false) := by
   simp only [lowerC] at h
   cases hx : lowerC K sg κ x with
   | none => rw [hx] at h; cases h
@@ -1683,7 +1702,17 @@ theorem lowerC_select {K : Nat} {sg : Sigs} {κ : String → Option Kind} {x : S
         obtain ⟨⟨i, m, kf⟩, hf, he⟩ := h
         simp only [Prod.mk.injEq] at he
         obtain ⟨rfl, rfl⟩ := he
-        exact ⟨S, fs, l, i, m, rfl, hc.1, hc.2, hf, rfl⟩
+        exact .inl ⟨S, fs, l, i, m, rfl, hc.1, hc.2, hf, rfl⟩
+      · cases h
+    | sealed_ T cs =>
+      simp only [bind, Option.bind] at h
+      split at h
+      · rename_i hc
+        simp only [Option.map_eq_some_iff] at h
+        obtain ⟨b, hb, he⟩ := h
+        simp only [Prod.mk.injEq] at he
+        obtain ⟨rfl, rfl⟩ := he
+        exact .inr ⟨T, cs, l, b, rfl, hc.1, hc.2, hb, rfl, rfl⟩
       · cases h
     | _ => simp at h
 
@@ -1697,9 +1726,9 @@ theorem kv_ne_poison {k : Kind} {v : Spec.Val} {w : Val} (h : KV k v w) : ∀ wh
 /-- **A local of a struct kind**: galaspec's value and Go's, related; galaspec spends a
     step, GoCore none. -/
 theorem sname_sim (ds : Spec.Decls) (cx : Ctx) (P : String) (sg : Sigs) (κ : String → Option Kind)
-    (x S : String) (fs : Fields) (hκ : κ x = some (.struct_ S fs)) (hx : x ≠ "_") (s : Spec.St) (g : St)
+    (x : String) (k : Kind) (hκ : κ x = some k) (hx : x ≠ "_") (s : Spec.St) (g : St)
     (env : Env) (hi : Inv3 cx P sg κ s.toCore g env) (d N : Nat) :
-    ERes3 sg.S (.struct_ S fs) false s g ((Spec.eval ds d (.name x)).run.run s)
+    ERes3 sg.S k false s g ((Spec.eval ds d (.name x)).run.run s)
       ((evalExpr cx (N + 1) env (.ident x)).run.run g) := by
   obtain ⟨b, cell, v, w, hb, hv, hc, hw, hkv, hu, -⟩ := hi.inv.loc x _ hκ
   rcases d with _ | d
@@ -2735,7 +2764,7 @@ theorem lowerC_call {κ : String → Option Kind} {f : String} {args : List Spec
     and no local, its arguments by position, one per field and of its kind; Go's keyed
     literal `S{F: a, ..}`, a `val` field's argument wrapped in `std.NewImmutable`. -/
 theorem lowerC_ctor {κ : String → Option Kind} {f : String} {args : List Spec.Expr} {k : Kind} {le : Expr}
-    (hsf : sg f = none) (h : lowerC K sg κ (.call (.name f) args) = some (k, le)) :
+    (hsf : sg f = none) (hst : (sg.st f).isSome = true) (h : lowerC K sg κ (.call (.name f) args) = some (k, le)) :
     κ f = none ∧ f ≠ "_" ∧ isTmp f = false ∧ κ "std" = none ∧ ∃ fs las, sg.st f = some fs ∧ 8 * fs.depth + 9 ≤ K ∧
       k = .struct_ f fs ∧ lowerArgs K sg κ fs.kinds args = some las ∧
       le = .composite (some (.ident f)) (ctorElts fs (wrapArgs fs las)) := by
@@ -2747,16 +2776,58 @@ theorem lowerC_ctor {κ : String → Option Kind} {f : String} {args : List Spec
     have hu : f ≠ "_" := fun he => hf (Or.inl he)
     split at h
     · rename_i hsg; rw [hsg] at hsf; cases hsf
-    · simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
-      obtain ⟨fs, hfs, h⟩ := h
+    · split at h
+      · rename_i fs hfs
+        split at h
+        · rename_i hc
+          simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
+          obtain ⟨las, hlas, hp⟩ := h
+          simp only [Prod.mk.injEq] at hp
+          obtain ⟨rfl, rfl⟩ := hp
+          exact ⟨hκ, hu, hc.1, hc.2.1, fs, las, hfs, hc.2.2, rfl, hlas, rfl⟩
+        · cases h
+      · rename_i hn; rw [hn] at hst; cases hst
+
+/-- **A sealed case's constructor, lowered**: `C{}.Apply(las)`, the arguments by position of
+    the case's fields' kinds; the step factor at least `2` (`Apply` and each field's
+    `NewImmutable` cost GoCore a step more than galaspec spends at the node). -/
+theorem lowerC_ctorS {κ : String → Option Kind} {f : String} {args : List Spec.Expr} {k : Kind} {le : Expr}
+    (hsf : sg f = none) (hst : sg.st f = none) (h : lowerC K sg κ (.call (.name f) args) = some (k, le)) :
+    κ f = none ∧ f ≠ "_" ∧ isTmp f = false ∧ 2 ≤ sg.S ∧ 24 ≤ K ∧ ∃ T cs tag fl las, sg.ce f = some (T, cs) ∧
+      cs.lookup f = some (tag, fl) ∧ k = .sealed_ T cs ∧ lowerArgs K sg κ (fl.map (·.2.kind)) args = some las ∧
+      le = .call (applyCallee f) las false := by
+  simp only [lowerC] at h
+  split at h
+  · cases h
+  · rename_i hf
+    have hκ : κ f = none := by cases h' : κ f <;> simp_all
+    have hu : f ≠ "_" := fun he => hf (Or.inl he)
+    split at h
+    · rename_i hsg; rw [hsg] at hsf; cases hsf
+    · rw [hst] at h
+      simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+      obtain ⟨⟨T, cs⟩, hce, ⟨tag, fl⟩, hlk, h⟩ := h
       split at h
       · rename_i hc
         simp only [Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
         obtain ⟨las, hlas, hp⟩ := h
         simp only [Prod.mk.injEq] at hp
         obtain ⟨rfl, rfl⟩ := hp
-        exact ⟨hκ, hu, hc.1, hc.2.1, fs, las, hfs, hc.2.2, rfl, hlas, rfl⟩
+        exact ⟨hκ, hu, hc.1, hc.2.1, hc.2.2, T, cs, tag, fl, las, hce, hlk, rfl, hlas, rfl⟩
       · cases h
+
+/-- A constructor's lowering, either kind: a composite literal or `C{}.Apply(las)`. -/
+theorem lowerC_ctor_shape {κ : String → Option Kind} {f : String} {args : List Spec.Expr} {k : Kind} {le : Expr}
+    (hsf : sg f = none) (h : lowerC K sg κ (.call (.name f) args) = some (k, le)) :
+    (∃ fs las, le = .composite (some (.ident f)) (ctorElts fs (wrapArgs fs las))) ∨
+      ∃ las, le = .call (applyCallee f) las false := by
+  cases hst : sg.st f with
+  | some fs =>
+    obtain ⟨-, -, -, -, fs, las, -, -, -, -, he⟩ := lowerC_ctor K sg hsf (by rw [hst]; rfl) h
+    exact .inl ⟨fs, las, he⟩
+  | none =>
+    obtain ⟨-, -, -, -, -, -, -, -, -, las, -, -, -, -, he⟩ := lowerC_ctorS K sg hsf hst h
+    exact .inr ⟨las, he⟩
 
 theorem lowerBody_names {F : Spec.Func} {xks : List (String × Kind)} {ρ : Kind} {lb : List Stmt}
     (hs : sigOf sg.st sg.se F = some (xks, ρ)) (h : lowerBody K sg F = some lb) :
@@ -4246,7 +4317,7 @@ theorem lowerC_ident {κ : String → Option Kind} {e : Spec.Expr} {k : Kind} {x
   match e, h with
   | .lit _, h => exact Or.inl (leaf _ (by simpa only [lowerC] using h))
   | .name y, h =>
-    rcases lowerC_name h with ⟨S, fs, hκ, hy, rfl, he⟩ | hl
+    rcases lowerC_name h with ⟨hκ, hy, -, he⟩ | hl
     · cases he; exact Or.inr ⟨hκ, hy⟩
     · exact Or.inl (leaf _ hl)
   | .paren y, h =>
@@ -4269,12 +4340,13 @@ theorem lowerC_ident {κ : String → Option Kind} {e : Spec.Expr} {k : Kind} {x
   | .call (.name f) args, h =>
     cases hsf : sg f with
     | some _ => obtain ⟨-, _, _, -, -, he⟩ := lowerC_call K sg (by rw [hsf]; rfl) h; cases he
-    | none => obtain ⟨-, -, -, -, _, _, -, -, -, -, he⟩ := lowerC_ctor K sg hsf h; cases he
+    | none => rcases lowerC_ctor_shape K sg hsf h with ⟨_, _, he⟩ | ⟨_, he⟩ <;> cases he
   | .ifExpr c a b, h =>
     obtain ⟨_, -, -, -, he⟩ := lowerC_ifExpr K sg h; simp [iife] at he
   | .select y F, h =>
-    obtain ⟨_, _, _, _, m, -, -, -, -, he⟩ := lowerC_select h
-    revert he; cases m <;> simp
+    rcases lowerC_select h with ⟨_, _, _, _, m, -, -, -, -, he⟩ | ⟨_, _, _, _, -, -, -, -, -, he⟩
+    · revert he; cases m <;> simp
+    · cases he
   | .call (.lit _) _, h | .call (.unary ..) _, h | .call (.binary ..) _, h
   | .call (.call ..) _, h | .call (.select ..) _, h | .call (.paren _) _, h
   | .call (.tuple _) _, h | .call (.ifExpr ..) _, h | .call (.mtch ..) _, h
@@ -4340,7 +4412,8 @@ theorem select_sim3 (d : Nat) (hF : FunRel K sg ds cx P) (hK : 9 ≤ K) (ih : Ex
     (hi : Inv3 cx P sg κ s.toCore g env) (hsg : sg.S * s.steps ≤ g.steps) (N : Nat) (hN : K * (d + 1) ≤ N) :
     ERes3 sg.S k (isLitE (.select x F)) s g ((Spec.eval ds (d + 1) (.select x F)).run.run s)
       ((evalExpr cx N env le).run.run g) := by
-  obtain ⟨S, fs, l, i, m, hlx, hst, hsel, hf, rfl⟩ := lowerC_select hl
+  rcases lowerC_select hl with ⟨S, fs, l, i, m, hlx, hst, hsel, hf, rfl⟩ | ⟨T, cs, l, b, hlx, hse, hsel, hb, rfl, rfl⟩
+  case inr => sorry
   obtain ⟨-, ⟨⟨pm, fi, hso⟩, -⟩, hstab, -, p, hstd⟩ := hF.structs S fs hst
   unfold structTable at hstab
   obtain ⟨fs', hl', hk'⟩ := Option.bind_eq_some_iff.mp hstab
@@ -4512,7 +4585,7 @@ theorem lowerC_idName {κ : String → Option Kind} {e : Spec.Expr} {k : Kind} {
   · match e, h with
     | .lit _, h => exact leaf _ (by simpa only [lowerC] using h)
     | .name y, h =>
-      rcases lowerC_name h with ⟨S, fs, hκ, -, rfl, he⟩ | hl
+      rcases lowerC_name h with ⟨hκ, -, -, he⟩ | hl
       · cases he; simp [hκ]
       · exact leaf _ hl
     | .paren y, h =>
@@ -4535,12 +4608,13 @@ theorem lowerC_idName {κ : String → Option Kind} {e : Spec.Expr} {k : Kind} {
     | .call (.name f) args, h =>
       cases hsf : sg f with
       | some _ => obtain ⟨-, _, _, -, -, he⟩ := lowerC_call K sg (by rw [hsf]; rfl) h; cases he
-      | none => obtain ⟨-, -, -, -, _, _, -, -, -, -, he⟩ := lowerC_ctor K sg hsf h; cases he
+      | none => rcases lowerC_ctor_shape K sg hsf h with ⟨_, _, he⟩ | ⟨_, he⟩ <;> cases he
     | .ifExpr c a b, h =>
       obtain ⟨_, -, -, -, he⟩ := lowerC_ifExpr K sg h; simp [iife] at he
     | .select y F, h =>
-      obtain ⟨_, _, _, _, m, -, -, -, -, he⟩ := lowerC_select h
-      revert he; cases m <;> simp
+      rcases lowerC_select h with ⟨_, _, _, _, m, -, -, -, -, he⟩ | ⟨_, _, _, _, -, -, -, -, -, he⟩
+      · revert he; cases m <;> simp
+      · cases he
     | .call (.lit _) _, h | .call (.unary ..) _, h | .call (.binary ..) _, h
     | .call (.call ..) _, h | .call (.select ..) _, h | .call (.paren _) _, h
     | .call (.tuple _) _, h | .call (.ifExpr ..) _, h | .call (.mtch ..) _, h
@@ -4565,7 +4639,7 @@ theorem lowerC_selName {κ : String → Option Kind} {e : Spec.Expr} {k : Kind} 
   match e, h with
   | .lit _, h => exact (leaf _ (by simpa only [lowerC] using h)).elim
   | .name y, h =>
-    rcases lowerC_name h with ⟨S, fs, -, -, rfl, he⟩ | hl
+    rcases lowerC_name h with ⟨-, -, -, he⟩ | hl
     · cases he
     · exact (leaf _ hl).elim
   | .paren y, h =>
@@ -4588,19 +4662,20 @@ theorem lowerC_selName {κ : String → Option Kind} {e : Spec.Expr} {k : Kind} 
   | .call (.name f) args, h =>
     cases hsf : sg f with
     | some _ => obtain ⟨-, _, _, -, -, he⟩ := lowerC_call K sg (by rw [hsf]; rfl) h; cases he
-    | none => obtain ⟨-, -, -, -, _, _, -, -, -, -, he⟩ := lowerC_ctor K sg hsf h; cases he
+    | none => rcases lowerC_ctor_shape K sg hsf h with ⟨_, _, he⟩ | ⟨_, he⟩ <;> cases he
   | .ifExpr c a b, h =>
     obtain ⟨_, -, -, -, he⟩ := lowerC_ifExpr K sg h; simp [iife] at he
   | .select y F', h =>
-    obtain ⟨S, fs, l, _, m, hlx, -, -, -, he⟩ := lowerC_select h
-    cases m with
-    | true =>
-      simp only [ite_true, Expr.selector.injEq] at he
-      obtain ⟨rfl, -⟩ := he
-      rcases lowerC_ident K sg hlx with hb | ⟨hκ, -⟩
-      · cases hb
-      · simp [hκ]
-    | false => simp at he
+    rcases lowerC_select h with ⟨S, fs, l, _, m, hlx, -, -, -, he⟩ | ⟨_, _, _, _, -, -, -, -, -, he⟩
+    · cases m with
+      | true =>
+        simp only [ite_true, Expr.selector.injEq] at he
+        obtain ⟨rfl, -⟩ := he
+        rcases lowerC_ident K sg hlx with hb | ⟨hκ, -⟩
+        · cases hb
+        · simp [hκ]
+      | false => simp at he
+    · cases he
   | .call (.lit _) _, h | .call (.unary ..) _, h | .call (.binary ..) _, h
   | .call (.call ..) _, h | .call (.select ..) _, h | .call (.paren _) _, h
   | .call (.tuple _) _, h | .call (.ifExpr ..) _, h | .call (.mtch ..) _, h
@@ -4953,11 +5028,12 @@ theorem conv_sim (d : Nat) (hK : 9 ≤ K) (ih : ExprSim ds cx P K sg d) (κ : St
 
 theorem ctor_sim3 (d : Nat) (hF : FunRel K sg ds cx P) (hK : 9 ≤ K) (ih : ExprSim ds cx P K sg d)
     (κ : String → Option Kind) (f : String) (args : List Spec.Expr) (k : Kind) (le : Expr) (hsf : sg f = none)
+    (hst' : (sg.st f).isSome = true)
     (hl : lowerC K sg κ (.call (.name f) args) = some (k, le)) (s : Spec.St) (g : St) (env : Env)
     (hi : Inv3 cx P sg κ s.toCore g env) (hsg : sg.S * s.steps ≤ g.steps) (N : Nat) (hN : K * (d + 1) ≤ N) :
     ERes3 sg.S k (isLitE (.call (.name f) args)) s g ((Spec.eval ds (d + 1) (.call (.name f) args)).run.run s)
       ((evalExpr cx N env le).run.run g) := by
-  obtain ⟨hκ, -, htmp, hstdκ, fs, las, hst, hdK, rfl, hlas, rfl⟩ := lowerC_ctor K sg hsf hl
+  obtain ⟨hκ, -, htmp, hstdκ, fs, las, hst, hdK, rfl, hlas, rfl⟩ := lowerC_ctor K sg hsf hst' hl
   obtain ⟨hP, ⟨⟨pm, fi, hso⟩, hnd, hfok⟩, hstab, hfn, p, hstd⟩ := hF.structs f fs hst
   unfold structTable at hstab
   obtain ⟨fs', hl', hk'⟩ := Option.bind_eq_some_iff.mp hstab
@@ -5033,9 +5109,9 @@ theorem exprSim_succ (d : Nat) (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (ihE :
   match e, hl with
   | .lit l, hl => exact leaf_sim ds cx P sg K κ _ k le (by simpa [lowerC] using hl) s g env hi _ N hKN
   | .name x, hl =>
-    rcases lowerC_name hl with ⟨S, fs, hκ, hx, rfl, rfl⟩ | hl'
+    rcases lowerC_name hl with ⟨hκ, hx, -, rfl⟩ | hl'
     · obtain ⟨n, rfl⟩ : ∃ n, N = n + 1 := ⟨N - 1, by omega⟩
-      exact sname_sim ds cx P sg κ x S fs hκ hx s g env hi _ n
+      exact sname_sim ds cx P sg κ x k hκ hx s g env hi _ n
     · exact leaf_sim ds cx P sg K κ _ k le hl' s g env hi _ N hKN
   | .paren x, hl =>
     cases hc : hasCall x
@@ -5057,7 +5133,10 @@ theorem exprSim_succ (d : Nat) (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (ihE :
   | .call (.name f) args, hl =>
     cases hsf : sg f with
     | some _ => exact call_sim3 ds cx P K sg d hF (by omega) ihE ihB κ f args k le (by rw [hsf]; rfl) hl s g env hi hsg N hN
-    | none => exact ctor_sim3 ds cx P K sg d hF (by omega) ihE κ f args k le hsf hl s g env hi hsg N hN
+    | none =>
+      cases hst : sg.st f with
+      | some _ => exact ctor_sim3 ds cx P K sg d hF (by omega) ihE κ f args k le hsf (by rw [hst]; rfl) hl s g env hi hsg N hN
+      | none => sorry
   | .ifExpr c a b, hl => exact iife_sim3 ds cx P K sg d hF hK ihI κ c a b k le hl s g env hi hsg N hN
   | .select x F, hl => exact select_sim3 ds cx P K sg d hF (by omega) ihE κ x F k le hl s g env hi hsg N hN
   | .call (.lit _) _, hl | .call (.paren _) _, hl | .call (.unary ..) _, hl | .call (.binary ..) _, hl
@@ -5139,6 +5218,7 @@ theorem lowerC_mono (hKK : K ≤ K') (κ : String → Option Kind) : ∀ (e : Sp
     simp only [lowerC] at h ⊢
     split at h
     · exact h
+    · exact h
     · exact lowerLeaf_mono hKK h
   | .paren x, r, h => by
     simp only [lowerC] at h ⊢
@@ -5184,10 +5264,20 @@ theorem lowerC_mono (hKK : K ≤ K') (κ : String → Option Kind) : ∀ (e : Sp
       | none =>
         simp only [hs] at h ⊢
         cases hst : sg.st f with
-        | none => rw [hst] at h; cases h
+        | none =>
+          simp only [hst] at h ⊢
+          simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h ⊢
+          obtain ⟨⟨T, cs⟩, hce, ⟨tag, fl⟩, hlk, h⟩ := h
+          refine ⟨(T, cs), hce, (tag, fl), hlk, ?_⟩
+          split at h
+          · rename_i hc
+            simp only [show (isTmp f = false ∧ 2 ≤ sg.S ∧ 24 ≤ K') = True from eq_true ⟨hc.1, hc.2.1, by omega⟩, ite_true]
+            cases ha : lowerArgs K sg κ (fl.map (·.2.kind)) args with
+            | none => rw [ha] at h; cases h
+            | some las => rw [ha] at h; rw [lowerArgs_mono hKK κ _ args las ha]; exact h
+          · cases h
         | some fs =>
-          rw [hst] at h
-          simp only [Option.bind_eq_bind, Option.bind_some] at h ⊢
+          simp only [hst] at h ⊢
           split at h
           · rename_i hc
             simp only [show (isTmp f = false ∧ κ "std" = none ∧ 8 * fs.depth + 9 ≤ K') = True from eq_true ⟨hc.1, hc.2.1, by omega⟩, ite_true]
