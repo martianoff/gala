@@ -941,9 +941,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 				// argument would be the whole `func() U`, a nil function
 				// passed as the thunk. Lowered with the rest, against the
 				// result they bind, or reported (checkSlotTypedByNameCalls).
-				// Not when a later parameter is left to its default, which
-				// may read this one.
-				if open && !enclosing && !slices.ContainsFunc(slots[i+1:], func(a argSrc) bool { return !a.ok() }) && t.slotTypedGenericCall(v.expr) {
+				if open && !enclosing && t.slotTypedGenericCall(v.expr) {
 					deferred[i] = true
 					continue
 				}
@@ -1150,8 +1148,88 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 		v argValue
 	}
 	var deferredArgs []deferredArg
+	loweredDeferred := make(map[int]bool)
+	// The arguments the flush found to bind nothing, judged against the type
+	// parameters unbound when they were lowered (see bindsAsTyped).
+	nonBinding := make(map[int]bool)
+	// The type parameters still unbound when each argument was lowered.
+	openWhenLowered := make(map[int][]string)
+	// flushDeferred lowers the by-name arguments the pre-pass set aside
+	// (deferred) against what the arguments lowered so far bind, as Go
+	// infers from them: `zero()` beside an `any` value is `zero[any]()`,
+	// beside a typed lambda `zero[int]()`. A lambda with an untyped
+	// parameter, a placeholder lambda or a partial function binds nothing:
+	// its types are the `any` the open slot gave it. The method's type
+	// parameters are renamed apart, so a receiver type argument spelled
+	// like one (`U` of an enclosing `Cell[U]`) is not taken for it. A type
+	// parameter none binds is GALA-E0067 below (checkSlotTypedByNameCalls).
+	// It runs before the first parameter left to its default, which may
+	// read them, and after the last argument.
+	flushDeferred := func() error {
+		if len(deferredArgs) == 0 {
+			return nil
+		}
+		if typeMeta != nil {
+			rename := make(typeSubstMap, len(methodMeta.TypeParams))
+			fresh := make([]string, len(methodMeta.TypeParams))
+			for k, tp := range methodMeta.TypeParams {
+				fresh[k] = calleeTypeParamPrefix + itoaInt(k)
+				rename[tp] = transpiler.NamedType{Name: fresh[k]}
+			}
+			for j, arg := range mArgs {
+				pj := methodParamIndex(methodMeta, j)
+				if arg == nil || pj < 0 || j >= len(slots) || loweredDeferred[j] || !slots[j].ok() {
+					continue
+				}
+				v, err := t.argContent(slots[j])
+				if err != nil || v.spread {
+					continue
+				}
+				open, seen := openWhenLowered[j]
+				if !seen {
+					open = unboundTypeParams(methodMeta.TypeParams, typeSubst)
+				}
+				if nonBinding[j] || !t.bindsAsTyped(v, methodMeta.ParamTypes[pj], open, arg) {
+					nonBinding[j] = true
+					continue
+				}
+				argType := unwrapValueMarkers(t.probeExprType(arg))
+				if transpiler.ContainsUnusable(argType) {
+					continue
+				}
+				bound := make(map[string]transpiler.Type)
+				param, _ := transpiler.UnwrapSendable(t.substituteConcreteTypes(t.substituteInType(methodMeta.ParamTypes[pj], rename), typeMeta.TypeParams, recvTypeArgTypes))
+				t.unifyGoParam(param, argType, fresh, bound)
+				for k, tp := range methodMeta.TypeParams {
+					typ, ok := bound[fresh[k]]
+					if _, set := typeSubst[tp]; !ok || set || transpiler.ContainsUnusable(typ) {
+						continue
+					}
+					if hasPtrConstrained {
+						if err := t.checkPtrTypeArg(methodOwner, tp, typ, argSource(v.at(), argType), v.at()); err != nil {
+							return err
+						}
+					}
+					typeSubst[tp] = typ
+				}
+			}
+		}
+		for _, d := range deferredArgs {
+			expr, aerr := t.lowerDeferredByName(methodMeta, typeMeta, d.i, d.v, anyView, typeSubst)
+			if aerr != nil {
+				return aerr
+			}
+			mArgs[d.i] = expr
+			loweredDeferred[d.i] = true
+		}
+		deferredArgs = nil
+		return nil
+	}
 	for i, arg := range slots {
 		if !arg.ok() {
+			if err := flushDeferred(); err != nil {
+				return true, nil, err
+			}
 			expr, derr := t.methodDefaultArg(methodMeta, i, mArgs, receiver, recvType, typeSubst, argListLine, argListCol)
 			if derr != nil {
 				return true, nil, derr
@@ -1192,6 +1270,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 			mArgs = append(mArgs, nil)
 			continue
 		}
+		openWhenLowered[i] = unboundTypeParams(methodMeta.TypeParams, typeSubst)
 		lowerIn := func(ctx callContext) (ast.Expr, error) {
 			expectedType := t.expectedArgType(ctx, i, v.spread)
 			return t.lowerArg(v, slot{typ: expectedType, open: len(ctx.typeSubst) > len(typeSubst)}, false)
@@ -1246,48 +1325,8 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 		}
 		mArgs = append(mArgs, expr)
 	}
-	// A deferred by-name argument is lowered against what the others bind
-	// now, as Go infers from them: `zero()` beside an `any` value is
-	// `zero[any]()`. A lambda's binding was harvested above; the `any` its
-	// untyped parameters take while U is open is no binding. A type
-	// parameter none binds is GALA-E0067 below (checkSlotTypedByNameCalls).
-	if len(deferredArgs) > 0 && typeMeta != nil && thunksFixable {
-		for j, arg := range mArgs {
-			pj := methodParamIndex(methodMeta, j)
-			if arg == nil || pj < 0 || j >= len(slots) {
-				continue
-			}
-			if v, err := t.argContent(slots[j]); err == nil && v.spread {
-				continue
-			}
-			argType := t.probeExprType(arg)
-			if _, isLambda := arg.(*ast.FuncLit); isLambda || transpiler.IsUnusable(argType) {
-				continue
-			}
-			bound := make(map[string]transpiler.Type)
-			t.unifyGoParam(t.substituteConcreteTypes(methodMeta.ParamTypes[pj], typeMeta.TypeParams, recvTypeArgTypes), argType, methodMeta.TypeParams, bound)
-			for tp, typ := range bound {
-				if _, set := typeSubst[tp]; !set && !transpiler.IsUnusable(typ) {
-					typeSubst[tp] = typ
-				}
-			}
-		}
-	}
-	for _, d := range deferredArgs {
-		ctx := t.buildMethodCallContext(methodMeta, anyView(), false)
-		if typeMeta != nil {
-			ctx.recvTypeParams = typeMeta.TypeParams
-		}
-		expectedType := t.expectedArgType(ctx, d.i, false)
-		open := false
-		if pi := methodParamIndex(methodMeta, d.i); pi >= 0 {
-			open = typeMentionsTypeParam(methodMeta.ParamTypes[pi], unboundTypeParams(methodMeta.TypeParams, typeSubst))
-		}
-		expr, aerr := t.lowerArg(d.v, slot{typ: expectedType, open: open}, false)
-		if aerr != nil {
-			return true, nil, aerr
-		}
-		mArgs[d.i] = expr
+	if err := flushDeferred(); err != nil {
+		return true, nil, err
 	}
 	// A reference to a generic function takes its type arguments from the
 	// parameter it fills, once the method's own are known.
@@ -1350,7 +1389,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 			return true, nil, err
 		}
 		if typeMeta != nil {
-			if err := t.checkSlotTypedByNameCalls(c, methodMeta, typeMeta, recvTypeArgTypes, slots, typeSubst); err != nil {
+			if err := t.checkSlotTypedByNameCalls(c, methodMeta, typeMeta, recvTypeArgTypes, slots, mArgs, nonBinding, openWhenLowered, typeSubst); err != nil {
 				return true, nil, err
 			}
 		}
@@ -7922,58 +7961,71 @@ func (t *galaASTTransformer) mentionsGalaGoUntypedConst(expr ast.Expr) bool {
 // there is a call only that result could type (`c.Lazy(zero())`): its type
 // argument would be the whole `func() U` and its value a nil function
 // passed as the thunk. typeSubst holds what the arguments and the slot the
-// call fills bound. A type parameter another parameter names, filled or left
+// call fills bound; args are the arguments as lowered, one per slot, and
+// nonBinding those the deferred flush found to bind nothing, each judged
+// against openWhenLowered, the type parameters open when it was lowered. A type
+// parameter another parameter names, filled or left
 // to its default, is Go's to infer from that argument (an `any` value, a
-// lambda): only one nothing else can bind is reported. A variadic by-name
+// typed lambda): only one nothing else can bind is reported. A parameter left
+// to its default, and a lambda, placeholder lambda or partial function whose
+// types the open slot gives it, bind nothing (bindsAsTyped). A variadic by-name
 // parameter (`fs ...func() U`, recorded by element) is one for each argument.
-func (t *galaASTTransformer) checkSlotTypedByNameCalls(c callSrc, methodMeta *transpiler.MethodMetadata, typeMeta *transpiler.TypeMetadata, recvTypeArgTypes []transpiler.Type, slots []argSrc, typeSubst typeSubstMap) error {
+func (t *galaASTTransformer) checkSlotTypedByNameCalls(c callSrc, methodMeta *transpiler.MethodMetadata, typeMeta *transpiler.TypeMetadata, recvTypeArgTypes []transpiler.Type, slots []argSrc, args []ast.Expr, nonBinding map[int]bool, openWhenLowered map[int][]string, typeSubst typeSubstMap) error {
 	unbound := unboundTypeParams(methodMeta.TypeParams, typeSubst)
 	if len(unbound) == 0 {
 		return nil
 	}
-	// The method's type parameters are renamed apart before the receiver's
-	// type arguments go in, so one spelled like them (`U` of an enclosing
-	// `Cell[U]`) is not taken for the method's own.
-	rename := make(typeSubstMap, len(methodMeta.TypeParams))
-	fresh := make(map[string]string, len(unbound))
-	var missing []string
-	for i, tp := range methodMeta.TypeParams {
-		name := calleeTypeParamPrefix + itoaInt(i)
-		rename[tp] = transpiler.NamedType{Name: name}
-		if slices.Contains(unbound, tp) {
-			fresh[name] = tp
-			missing = append(missing, name)
-		}
-	}
+	// Which type parameters a parameter names is read off its declared type,
+	// where the method's own are spelled apart from the receiver's (unlike
+	// once a receiver type argument spelled `U` went in).
+	missing := slices.Clone(unbound)
 	named := map[string]bool{}
 	for i := range slots {
 		pi := methodParamIndex(methodMeta, i)
 		if pi < 0 {
 			continue
 		}
-		param := t.substituteConcreteTypes(t.substituteInType(methodMeta.ParamTypes[pi], rename), typeMeta.TypeParams, recvTypeArgTypes)
-		if result := t.slotTypedByNameResult(param, slots[i]); result != nil {
-			for _, tp := range missing {
-				if typeMentionsTypeParam(result, []string{tp}) {
-					named[tp] = true
+		declared := methodMeta.ParamTypes[pi]
+		param := t.substituteConcreteTypes(declared, typeMeta.TypeParams, recvTypeArgTypes)
+		if t.slotTypedByNameResult(param, slots[i]) != nil {
+			if ft := t.resolveTranspilerTypeAsFuncType(unwrapValueMarkers(declared)); ft != nil && len(ft.Results) == 1 {
+				for _, tp := range missing {
+					if typeMentionsTypeParam(ft.Results[0], []string{tp}) {
+						named[tp] = true
+					}
 				}
 			}
 			continue
 		}
-		missing = slices.DeleteFunc(missing, func(tp string) bool { return typeMentionsTypeParam(param, []string{tp}) })
+		// A parameter left to its default binds nothing here (`None()` in
+		// an `Option[U]` one), nor does an argument whose types its open slot
+		// gives it.
+		if !slots[i].ok() {
+			continue
+		}
+		var lowered ast.Expr
+		if i < len(args) {
+			lowered = args[i]
+		}
+		open, seen := openWhenLowered[i]
+		if !seen {
+			open = unbound
+		}
+		if v, err := t.argContent(slots[i]); err != nil || nonBinding[i] || !t.bindsAsTyped(v, declared, open, lowered) {
+			continue
+		}
+		missing = slices.DeleteFunc(missing, func(tp string) bool { return typeMentionsTypeParam(unwrapValueMarkers(declared), []string{tp}) })
 	}
 	resolved := make(map[string]transpiler.Type)
 	var unresolved []string
 	for _, tp := range methodMeta.TypeParams {
 		if typ, ok := typeSubst[tp]; ok {
 			resolved[tp] = typ
+		} else if named[tp] && slices.Contains(missing, tp) {
+			unresolved = append(unresolved, tp)
 		}
 	}
-	for _, name := range missing {
-		if named[name] {
-			unresolved = append(unresolved, fresh[name])
-		}
-	}
+
 	if len(unresolved) == 0 {
 		return nil
 	}
@@ -8010,16 +8062,15 @@ func (t *galaASTTransformer) slotTypedGenericCall(e exprSrc) bool {
 		e = f.grouped
 	}
 	p := e.solePostfix()
-	if !p.ok() || p.hasCases() || p.primaryIdent() == "" {
+	if !p.ok() || p.hasCases() {
 		return false
 	}
 	var buf [4]suffixSrc
 	suffixes := p.appendSuffixes(buf[:0])
 	var fm *transpiler.FunctionMetadata
 	var ok bool
-	shadowed := t.shadowingScope(p.primaryIdent()) != nil
 	switch {
-	case shadowed:
+	case p.primaryIdent() == "" || t.shadowingScope(p.primaryIdent()) != nil:
 	case len(suffixes) == 1 && suffixes[0].opener() == "(":
 		fm, ok = t.functionByName(p.primaryIdent())
 	case len(suffixes) == 2 && suffixes[1].opener() == "(":
@@ -8066,6 +8117,9 @@ func (t *galaASTTransformer) slotTypedGenericMethodCall(p postfixSrc, suffixes [
 		return false
 	}
 	recvType := t.getExprTypeName(recv)
+	if ptr, isPtr := recvType.(transpiler.PointerType); isPtr {
+		recvType = ptr.Elem
+	}
 	if transpiler.IsUnusableOrAny(recvType) {
 		return false
 	}
@@ -8075,4 +8129,65 @@ func (t *galaASTTransformer) slotTypedGenericMethodCall(p postfixSrc, suffixes [
 	}
 	mm, ok := typeMeta.Methods[method]
 	return ok && len(mm.TypeParams) > 0 && len(mm.ParamTypes) == 0 && mm.ReturnType != nil && slices.Contains(mm.TypeParams, mm.ReturnType.String())
+}
+
+// lowerDeferredByName lowers v, the by-name argument at slot i the generic
+// method pre-pass set aside (a call only its slot's result can type), against
+// what typeSubst binds now: its slot is open only for a method type
+// parameter it names that is still unbound. view is the default-to-any view
+// of typeSubst the method's other arguments are lowered against.
+func (t *galaASTTransformer) lowerDeferredByName(methodMeta *transpiler.MethodMetadata, typeMeta *transpiler.TypeMetadata, i int, v argValue, view func() typeSubstMap, typeSubst typeSubstMap) (ast.Expr, error) {
+	ctx := t.buildMethodCallContext(methodMeta, view(), false)
+	if typeMeta != nil {
+		ctx.recvTypeParams = typeMeta.TypeParams
+	}
+	expectedType := t.expectedArgType(ctx, i, false)
+	open := false
+	if pi := methodParamIndex(methodMeta, i); pi >= 0 {
+		open = typeMentionsTypeParam(methodMeta.ParamTypes[pi], unboundTypeParams(methodMeta.TypeParams, typeSubst))
+	}
+	return t.lowerArg(v, slot{typ: expectedType, open: open}, false)
+}
+
+// bindsAsTyped reports whether v, the argument for a parameter declared as
+// param, has types of its own that may bind the method's type parameters
+// still unbound: not a lambda with an untyped parameter where param's
+// function type names one of unbound (its type is the `any` the open slot
+// gave it), nor a placeholder lambda (`_ + 1`) or a partial function filling
+// such a function-typed parameter. lowered is v as lowered, nil when not yet:
+// one that is no function literal (`adder(_ + 1)`, `xs.Map(_ * 2)`) is a
+// call whose placeholder belongs to it.
+func (t *galaASTTransformer) bindsAsTyped(v argValue, param transpiler.Type, unbound []string, lowered ast.Expr) bool {
+	param = unwrapValueMarkers(param)
+	if v.expr.ok() {
+		for f := t.classifyExpr(v.expr); f.grouped.ok(); f = t.classifyExpr(v.expr) {
+			v.expr = f.grouped
+		}
+	}
+	if lowered != nil {
+		lowered = ast.Unparen(lowered)
+	}
+	ft := t.resolveTranspilerTypeAsFuncType(param)
+	opens := func(k int) bool {
+		return ft == nil || k >= len(ft.Params) || typeMentionsTypeParam(ft.Params[k], unbound)
+	}
+	lambda := v.lambda
+	if !lambda.ok() && v.expr.ok() {
+		lambda = t.lambdaIn(v.expr)
+	}
+	if lambda.ok() {
+		for k, p := range lambda.params() {
+			if !p.typ.ok() && opens(k) {
+				return false
+			}
+		}
+		return true
+	}
+	if !v.expr.ok() || ft == nil {
+		return true
+	}
+	if _, isLit := lowered.(*ast.FuncLit); (lowered == nil || isLit) && (t.barePartial(v.expr).ok() || t.isPlaceholderLambdaArg(v.expr, param)) {
+		return !slices.ContainsFunc(ft.Params, func(p transpiler.Type) bool { return typeMentionsTypeParam(p, unbound) })
+	}
+	return true
 }

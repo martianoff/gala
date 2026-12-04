@@ -170,6 +170,10 @@ func (c Cell[T]) LazyS[U any](f Sendable[func() U]) U = f()
 
 func (c Cell[T]) All[U any](fs ...func() U) U = fs[0]()
 
+func (c Cell[T]) Fold[U any](z func() U, f func(U, int) U) U = f(z(), 1)
+
+func (c Cell[T]) M3[U any, V any](g func(U) V, a U, b func() V) V = b()
+
 func (c Cell[T]) zeroM[V any]() V {
     var z V
     z
@@ -185,6 +189,9 @@ func zero[V any]() V {
 		name string
 		src  string
 	}{
+		{name: "beside an untyped lambda lowered while U was open", src: "func main() {\n    val x any = 5\n    Println(s\"${Cell(1).M3((y) => y, x, zero())}\")\n}"},
+		{name: "beside a parenthesized untyped lambda", src: "func main() {\n    Println(s\"${Cell(1).Fold(zero(), ((a, x) => a))}\")\n}"},
+		{name: "beside an untyped lambda", src: "func main() {\n    Println(s\"${Cell(1).Fold(zero(), (a, x) => a)}\")\n}"},
 		{name: "a generic method call on a parameter", src: "func show(c Cell[int]) string = s\"${Cell(1).Lazy(c.zeroM())}\"\n\nfunc main() {\n    Println(show(Cell(2)))\n}"},
 		{name: "a generic method call", src: "func main() {\n    Println(s\"${Cell(1).Lazy(Cell(2).zeroM())}\")\n}"},
 		{name: "a receiver spelling the method's type parameter", src: "func show[U any](c Cell[U]) string = s\"${c.Lazy(zero())}\"\n\nfunc main() {\n    Println(show(Cell(1)))\n}"},
@@ -227,9 +234,11 @@ func main() {
 }
 
 // TestByNameGenericCallOtherBinder pins that no GALA-E0067 is reported for a
-// by-name slot's type parameter another argument's parameter names: it binds
-// it (a typed lambda, an `any` value), and the call is lowered against that,
-// or Go is left to infer it (an untyped lambda, as on master).
+// by-name slot's type parameter another argument binds, and that the call is
+// lowered against that binding (#1510): a typed lambda, an `any` value, an
+// untyped lambda whose parameters its slot types, a call holding a
+// placeholder of its own, also ahead of a parameter left to its default and
+// beside a receiver spelling the method's type parameter.
 func TestByNameGenericCallOtherBinder(t *testing.T) {
 	const decls = `package main
 
@@ -239,6 +248,16 @@ func (c Cell[T]) Or[U any](a U, b func() U) U = b()
 
 func (c Cell[T]) Fold[U any](z func() U, f func(U, int) U) U = f(z(), 1)
 
+func (c Cell[T]) OrD[U any](a U, b func() U, n int = 0) U = b()
+
+func (c Cell[T]) FoldD[U any](z func() U, f func(U, int) U, n int = 0) U = f(z(), 1)
+
+func (c Cell[T]) Map1[U any](z func() U, f func(int) U) U = f(1)
+
+func (c Cell[T]) Ap[U any](z func() U, f func(U) U) U = f(z())
+
+func adder(f func(int) int) func(int) int = f
+
 func zero[V any]() V {
     var z V
     z
@@ -246,20 +265,39 @@ func zero[V any]() V {
 
 `
 	tests := []struct {
-		name     string
-		main     string
-		contains string
+		name        string
+		decl        string
+		main        string
+		contains    string
+		notContains string
 	}{
 		{name: "an any-typed argument", main: "val x any = 5\n    Println(Cell(1).Or(x, zero()))", contains: "return zero[any]()"},
 		{name: "a typed lambda", main: "Println(Cell(1).Fold(zero(), (a int, x int) => a + x))", contains: "return zero[int]()"},
-		{name: "an untyped lambda", main: "Println(Cell(1).Fold(zero(), (a, x) => a))"},
+		{name: "an any-typed argument before a default", main: "val x any = 5\n    Println(Cell(1).OrD(x, zero()))", contains: "return zero[any]()"},
+		{name: "a typed lambda before a default", main: "Println(Cell(1).FoldD(zero(), (a int, x int) => a + x))", contains: "return zero[int]()"},
+		{name: "an untyped lambda its slot types", main: "Println(Cell(1).Map1(zero(), (x) => x + 1))", contains: "return zero[int]()"},
+		{name: "a call holding its own placeholder", main: "Println(Cell(1).Ap(zero(), adder(_ + 1)))", contains: "return zero[int]()"},
+		{name: "a parenthesized call holding its own placeholder", main: "Println(Cell(1).Ap(zero(), (adder(_ + 1))))", contains: "return zero[int]()"},
+		{name: "a parenthesized untyped lambda its slot types", main: "Println(Cell(1).Map1(zero(), ((x) => x + 1)))", contains: "return zero[int]()"},
+		{
+			name:        "a respelled receiver and an any-typed argument",
+			decl:        "func respelled[U any](c Cell[U], x any) any = c.Or(x, zero())\n\n",
+			main:        "Println(respelled(Cell(3), 5))",
+			contains:    "return zero[any]()",
+			notContains: "zero[func() any]()",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			out, err := newThunkSugarTranspiler().Transpile(decls+"func main() {\n    "+tt.main+"\n}", "")
+			out, err := newThunkSugarTranspiler().Transpile(decls+tt.decl+"func main() {\n    "+tt.main+"\n}", "")
 			require.NoError(t, err)
-			if tt.contains != "" {
+			if tt.decl != "" {
+				assert.Contains(t, out, tt.contains)
+			} else {
 				assert.Contains(t, mainBodyOf(t, out), tt.contains)
+			}
+			if tt.notContains != "" {
+				assert.NotContains(t, out, tt.notContains)
 			}
 		})
 	}
