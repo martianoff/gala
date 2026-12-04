@@ -25,6 +25,8 @@ func applyTo[T any](x T, f func(T) Shape) Shape = f(x)
 
 func applyOpt(f func(int) Option[Shape]) Option[Shape] = f(2)
 
+func combine(f func(Shape, int) Shape) Shape = f(Square(2), 5)
+
 struct Factory(Make func(int) Shape)
 
 func main() {
@@ -33,5 +35,7 @@ func main() {
     Println(applyTo(5, Square(_)).Area())
     Println(Factory(Square(_)).Make(6).Area())
     Println(applyOpt(Some(Square(_))).Map(_.Area()))
+    Println(applyShape(if (_ > 2) Square(4) else Rect(1, 1)).Area())
+    Println(combine(Rect(_.Area(), _)).Area())
     Println(applyShape((n) => Square(n)).Area())
 }

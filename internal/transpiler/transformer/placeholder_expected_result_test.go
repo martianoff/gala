@@ -34,6 +34,12 @@ func applyShape(f func(int) Shape) Shape = f(3)
 
 func applyOpt(f func(int) Option[Shape]) Option[Shape] = f(2)
 
+struct Rect(W int, H int)
+
+func (r Rect) Area() int = r.W * r.H
+
+func combine(f func(Shape, int) Shape) Shape = f(Square(2), 5)
+
 func mapTo[T any, U any](x T, f func(T) U) U = f(x)
 
 func describe(n int) string = s"n=$n"
@@ -52,6 +58,8 @@ func main() {
 		{"a struct field", "Println(Handler(_ + 1).Run(41))", "func(__p0 int) any"},
 		{"an interface result", "Println(applyShape(Square(_)).Area())", "func(__p0 int) Shape"},
 		{"a generic body lowered against the result", "Println(applyOpt(Some(Square(_))).IsDefined())", "func(__p0 int) std.Option[Shape]"},
+		{"an if body whose branches differ", "Println(applyShape(if (_ > 2) Square(4) else Rect(1, 1)).Area())", "func(__p0 int) Shape"},
+		{"placeholders of different types", "Println(combine(Rect(_.Area(), _)).Area())", "func(__p0 Shape, __p1 int) Shape"},
 		{"an explicit lambda, for reference", "Println(apply((x) => describe(x)))", "func(x int) any"},
 		{"a type parameter's result is the body's type", "Println(mapTo(3, _ * 2))", "func(__p0 int) int"},
 	}
