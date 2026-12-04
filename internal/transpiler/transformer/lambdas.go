@@ -1673,9 +1673,19 @@ func (p *placeholderTakes) taken(body ast.Node) []int {
 // produced Go AST and renames each `_` ident to a fresh `__pN`, finally
 // wrapping the result in a `*ast.FuncLit` whose parameter list matches the
 // expected FuncType.
+//
+// The literal's result is the expected one when that is known, as for an
+// explicit lambda (lowerLambda): declared by slot s (an `any` in it is that
+// type, `func(int) any`) or concrete (`func(int) Shape`). Go accepts a
+// function literal only of the exact type, so the body's own type
+// (`func(int) Square`) would not do. A result not inferred yet takes the
+// body's type, and so does one holding a basic type, which an untyped
+// constant alone may have bound: there the rule is stricter than
+// lowerLambda's (see knownPlaceholderResult).
 func (t *galaASTTransformer) tryRewriteAsPlaceholderLambda(
 	e exprSrc,
 	expectedType transpiler.Type,
+	s slot,
 ) (*ast.FuncLit, bool, error) {
 	ft, ok := expectedType.(transpiler.FuncType)
 	if !ok {
@@ -1725,15 +1735,21 @@ func (t *galaASTTransformer) tryRewriteAsPlaceholderLambda(
 	scopeType := placeholderScopeType(typed)
 	var body, bodyResultType ast.Expr
 	var takes *placeholderTakes
-	// A callback with no results never writes the body's type, so it is not
-	// inferred: inferring spells it, which fails (GALA-E0143) for a type the
-	// generated Go may not name, as the explicit lambda path does not.
-	wantResult := len(ft.Results) > 0
+	// A callback with no results, or a known one, never writes the body's
+	// type, so it is not inferred: inferring spells it, which fails
+	// (GALA-E0143) for a type the generated Go may not name, as the explicit
+	// lambda path does not. A Go callback of several results takes the body's
+	// one value (a Try, a Tuple) spread over them, so it needs that value's type.
+	knownResult := len(ft.Results) == 1 && t.knownPlaceholderResult(s, ft.Results[0])
+	want := placeholderResult{infer: len(ft.Results) > 0 && !knownResult}
+	if knownResult {
+		want.known = ft.Results[0]
+	}
 	var err error
 	if scopeType.IsAny() && slices.ContainsFunc(typed, func(p transpiler.Type) bool { return !p.IsAny() }) {
-		body, bodyResultType, takes, err = t.lowerMixedPlaceholderBody(e, scopeType, paramTypes, len(ft.Params), wantResult)
+		body, bodyResultType, takes, err = t.lowerMixedPlaceholderBody(e, scopeType, paramTypes, len(ft.Params), want)
 	} else {
-		body, bodyResultType, takes, err = t.lowerPlaceholderBody(e, scopeType, nil, wantResult)
+		body, bodyResultType, takes, err = t.lowerPlaceholderBody(e, scopeType, nil, want)
 	}
 	if err != nil {
 		return nil, false, err
@@ -1805,15 +1821,18 @@ func (t *galaASTTransformer) tryRewriteAsPlaceholderLambda(
 	// result nor a VoidType inferred from the body may be emitted as a result.
 	expectsVoid := len(ft.Results) == 0 || isVoidTypeIdent(bodyResultType)
 
-	// Build the result type. Prefer the concrete type inferred from the body —
-	// this matches the explicit lambda path and avoids widening a resolvable
-	// result (e.g. `string`) to the callback's unresolved `any`. Fall back to
-	// the expected FuncType's declared result only when the body type could not
-	// be resolved concretely.
+	// Build the result type. A known result is written as expected (see the
+	// doc comment). Otherwise prefer the concrete type inferred from the
+	// body — this matches the explicit lambda path and avoids widening a
+	// resolvable result (e.g. `string`) to the `any` of a type parameter not
+	// inferred yet. Fall back to the expected FuncType's result only when the
+	// body type could not be resolved concretely.
 	var resultField *ast.FieldList
 	switch {
 	case expectsVoid:
 		// No results: the func literal returns nothing.
+	case knownResult:
+		resultField = t.resultFieldList(ft.Results)
 	case !isAnyTypeExpr(bodyResultType):
 		resultField = &ast.FieldList{
 			List: []*ast.Field{{Type: bodyResultType}},
@@ -1864,9 +1883,18 @@ func (t *galaASTTransformer) tryRewriteAsPlaceholderLambda(
 // make a scope lookup take it for a qualified name.
 const placeholderNamePrefix = "_#"
 
+// placeholderResult is what a placeholder lambda's body is lowered for: a
+// known result it is lowered against (`Some(Square(_))` for a
+// `func(int) Option[Shape]`, as an explicit lambda's body is), or else
+// whether its own result type is inferred.
+type placeholderResult struct {
+	known transpiler.Type
+	infer bool
+}
+
 // lowerPlaceholderBody lowers e, a placeholder lambda's argument, in a scope
 // binding the `_` it takes, and returns the body, the body's result type
-// (resolved while the `_` are still bound; nil unless wantResult) and what
+// (resolved while the `_` are still bound; nil unless want.infer) and what
 // it took. With byPosition
 // nil every taken `_` reads the one `_` binding, of type shared; otherwise
 // each reads a binding of its own, of byPosition[i] for the i-th `_` written.
@@ -1874,7 +1902,7 @@ func (t *galaASTTransformer) lowerPlaceholderBody(
 	e exprSrc,
 	shared transpiler.Type,
 	byPosition []transpiler.Type,
-	wantResult bool,
+	want placeholderResult,
 ) (ast.Expr, ast.Expr, *placeholderTakes, error) {
 	takes := newPlaceholderTakes(e)
 	t.pushScope()
@@ -1900,7 +1928,13 @@ func (t *galaASTTransformer) lowerPlaceholderBody(
 			t.currentScope.valTypes[takes.names[i]] = typ
 		}
 	}
-	body, err := t.lowerExpr(e)
+	var body ast.Expr
+	var err error
+	if want.known != nil {
+		body, err = t.lowerAgainst(e, typedSlot(want.known), false)
+	} else {
+		body, err = t.lowerExpr(e)
+	}
 	if err != nil {
 		return nil, nil, takes, err
 	}
@@ -1911,7 +1945,7 @@ func (t *galaASTTransformer) lowerPlaceholderBody(
 	// `func(T) U` where `U` is a free type param). Doing it here keeps
 	// `_.Name` producing a `string` result, exactly like `(p) => p.Name`,
 	// instead of a widened `any`.
-	if !wantResult {
+	if !want.infer {
 		return body, nil, takes, nil
 	}
 	return body, t.getExprType(body), takes, nil
@@ -1950,7 +1984,7 @@ func (t *galaASTTransformer) lowerMixedPlaceholderBody(
 	shared transpiler.Type,
 	paramTypes []transpiler.Type,
 	params int,
-	wantResult bool,
+	want placeholderResult,
 ) (ast.Expr, ast.Expr, *placeholderTakes, error) {
 	// A parameter type not yet resolved throughout (a type parameter
 	// nothing has bound) types its `_` as `any`, as it would one shared
@@ -1965,7 +1999,7 @@ func (t *galaASTTransformer) lowerMixedPlaceholderBody(
 	lowerTaking := func(taken []int) (ast.Expr, ast.Expr, *placeholderTakes, error) {
 		undo()
 		restoreScoped := t.captureScopedState()
-		body, result, takes, err := t.lowerPlaceholderBody(e, shared, typesByParameter(paramTypes, taken), wantResult)
+		body, result, takes, err := t.lowerPlaceholderBody(e, shared, typesByParameter(paramTypes, taken), want)
 		if err != nil {
 			restoreScoped()
 		}
@@ -1998,7 +2032,7 @@ func (t *galaASTTransformer) lowerMixedPlaceholderBody(
 	}
 	undo()
 	restoreScoped := t.captureScopedState()
-	body, result, takes, err := t.lowerPlaceholderBody(e, shared, nil, wantResult)
+	body, result, takes, err := t.lowerPlaceholderBody(e, shared, nil, want)
 	if err != nil {
 		restoreScoped()
 		if firstErr != nil {

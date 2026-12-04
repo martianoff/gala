@@ -39,6 +39,8 @@ func Size(o *opts.Options) int { return o.N }
 
 func Run(f func(int)) { f(1) }
 
+func Apply(f func(int) any) any { return f(1) }
+
 type Options = opts.Options
 
 func NewAliased(n int) *Options { return &opts.Options{N: n} }
@@ -56,6 +58,7 @@ func NewAliased(n int) *Options { return &opts.Options{N: n} }
 		{"a block lambda's local passed between Go calls", "val f = (n int) int => {\n        val o = lib.New(n)\n        lib.Size(o)\n    }\n    Println(f(4))", false},
 		{"a void block lambda's local passed between Go calls", "val g = (n int) => {\n        val o = lib.New(n)\n        Println(lib.Size(o))\n    }\n    g(4)", false},
 		{"a placeholder lambda passed to a void callback", "lib.Run(lib.New(_))", false},
+		{"a placeholder lambda passed to a callback declaring an any result", "Println(lib.Apply(lib.New(_)) != nil)", false},
 		{"a type argument", "Println(Some(lib.New(5)).IsDefined())", true},
 		{"a lambda's parameter", "Println(lib.Each((x) => lib.Size(x)))", true},
 		// Go could write the alias, lib.Options; GALA writes an alias as its

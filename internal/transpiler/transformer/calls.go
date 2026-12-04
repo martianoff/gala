@@ -6230,6 +6230,30 @@ func (t *galaASTTransformer) declaresAnyResult(s slot) bool {
 	return spellsAny
 }
 
+// knownPlaceholderResult reports whether r, the one result of the function
+// slot s, is a type a placeholder lambda filling s takes as its own result
+// rather than its body's: the result s declares with an `any` in it
+// (declaresAnyResult), or a concrete one (`Shape`, `Option[Shape]`). Neither
+// is one that is, or holds, an unusable type, an unbound type parameter, or a
+// basic Go type (`int`, `string`, ...; `any` and the `error` interface aside):
+// only an untyped constant may have bound that one (`fold(0, toFloat(_))`
+// binds U to the `0`'s `int` until Go infers float64 from the literal, and
+// `foldO(0, Some(toFloat(_)))` binds Option[U] to Option[int]), and the
+// body's own type is what Go infers the call from.
+func (t *galaASTTransformer) knownPlaceholderResult(s slot, r transpiler.Type) bool {
+	if r == nil || transpiler.ContainsUnusable(r) || t.mentionsUnboundTypeParam(r) {
+		return false
+	}
+	basic := transpiler.FirstType(r, func(x transpiler.Type) bool {
+		b, ok := x.(transpiler.BasicType)
+		return ok && transpiler.IsPrimitiveType(b.Name) && b.Name != "any" && b.Name != "error"
+	})
+	if basic != nil {
+		return false
+	}
+	return t.declaresAnyResult(s) || transpiler.FirstType(r, transpiler.IsUnusableOrAny) == nil
+}
+
 // goTypeKey returns the Go type info key of a type named as written: a bare
 // name the package's own .go files declare, or `qualifier.Name` of an import.
 func (t *galaASTTransformer) goTypeKey(name string) string {
@@ -6409,7 +6433,7 @@ func (t *galaASTTransformer) transformArgument(e exprSrc, s slot, strict bool) (
 
 	// L4: Try to rewrite as a placeholder lambda if the expected type is a
 	// function type and the expression contains `_` identifiers.
-	if expr, handled, err := t.tryRewriteAsPlaceholderLambda(e, funcSlot); err != nil {
+	if expr, handled, err := t.tryRewriteAsPlaceholderLambda(e, funcSlot, s); err != nil {
 		return nil, err
 	} else if handled {
 		// The placeholder lambda's body is e, lowered on its own: its one

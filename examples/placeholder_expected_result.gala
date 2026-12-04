@@ -1,0 +1,59 @@
+package main
+
+// A placeholder lambda passed where a function with a known result is
+// expected returns that result, as the explicit lambda it stands for does:
+// Go accepts a function literal only of the exact type, so a
+// `func(int) Square` is no `func(int) Shape`.
+
+type Shape interface {
+    Area() int
+}
+
+struct Square(Side int)
+
+func (s Square) Area() int = s.Side * s.Side
+
+struct Rect(W int, H int)
+
+func (r Rect) Area() int = r.W * r.H
+
+func applyShape(f func(int) Shape) Shape = f(3)
+
+func applyPair(f func(int, int) Shape) Shape = f(3, 4)
+
+func applyTo[T any](x T, f func(T) Shape) Shape = f(x)
+
+func applyOpt(f func(int) Option[Shape]) Option[Shape] = f(2)
+
+func combine(f func(Shape, int) Shape) Shape = f(Square(2), 5)
+
+struct Factory(Make func(int) Shape)
+
+// An untyped constant alone binds U here: the literal keeps the body's
+// float64, from which Go infers U.
+func fold[U any](zero U, f func(int) U) U = f(2)
+
+func foldO[U any](zero U, f func(int) Option[U]) Option[U] = f(2)
+
+func both[U any](a U, b U, f func(int) U) U = f(4)
+
+struct Acc(N int)
+
+func (a Acc) Fold[U any](zero U, f func(int) U) U = f(a.N)
+
+func toFloat(n int) float64 = float64(n) * 1.5
+
+func main() {
+    Println(applyShape(Square(_)).Area())
+    Println(applyPair(Rect(_, _)).Area())
+    Println(applyTo(5, Square(_)).Area())
+    Println(Factory(Square(_)).Make(6).Area())
+    Println(applyOpt(Some(Square(_))).Map(_.Area()))
+    Println(applyShape(if (_ > 2) Square(4) else Rect(1, 1)).Area())
+    Println(combine(Rect(_.Area(), _)).Area())
+    Println(fold(0, toFloat(_)))
+    Println(foldO(0, Some(toFloat(_))))
+    Println(both(1, 2, toFloat(_)))
+    Println(Acc(6).Fold(0, toFloat(_)))
+    Println(applyShape((n) => Square(n)).Area())
+}
