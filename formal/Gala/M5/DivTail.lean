@@ -46,7 +46,7 @@ theorem tailSF_of (d : Nat) (ihE : ExprSF ds cx P K sg Q d) (ihE' : ∀ d', d = 
       have hb := execStmts_block1_snd cx n env st g
       refine ⟨fun hsg => ?_, fun hd hq hf => hb.2 (h.2 (by show kk ≤ d'; omega)
         (by show _ ≤ kk; simp only [esz] at hq; omega) hf)⟩
-      have h1 := stut_congr Q hb.1 (h.1 (by show kk ≤ g.steps; omega))
+      have h1 := stut_congr Q hb.1 (h.1 (by show sg.S * kk ≤ g.steps; spent_omega))
       revert h1
       rcases (Spec.eval ds (d' + 1) (.ifExpr c a b)).run.run s with ⟨e | v, s'⟩ <;>
         rcases (execStmts cx (n + 4) env [.block [st]]).run.run g with ⟨x, g'⟩
@@ -60,7 +60,7 @@ theorem tailSF_of (d : Nat) (ihE : ExprSF ds cx P K sg Q d) (ihE' : ∀ d', d = 
       have hb := execStmts_block1_snd cx n env st g
       refine ⟨fun hsg => ?_, fun hd hq hf => hb.2 (h.2 (by show kk ≤ d'; omega)
         (by show _ ≤ kk; simp only [esz, eszOpt] at hq ⊢; omega) hf)⟩
-      have h1 := stut_congr Q hb.1 (h.1 (by show kk ≤ g.steps; omega))
+      have h1 := stut_congr Q hb.1 (h.1 (by show sg.S * kk ≤ g.steps; spent_omega))
       revert h1
       rcases (Spec.eval ds (d' + 1) (.ifStmt c (.block as) (some b))).run.run s with ⟨e | v, s'⟩ <;>
         rcases (execStmts cx (n + 4) env [.block [st]]).run.run g with ⟨x, g'⟩
@@ -75,7 +75,7 @@ theorem tailSF_of (d : Nat) (ihE : ExprSF ds cx P K sg Q d) (ihE' : ∀ d', d = 
       have hk : ({ s with steps := kk } : Spec.St).steps = kk := rfl
       simp only [esz]
       refine ⟨fun hsg => ?_, fun hd hq hf => ?_⟩
-      · have h1 := h.1 (by show kk ≤ g.steps; omega)
+      · have h1 := h.1 (by show sg.S * kk ≤ g.steps; spent_omega)
         revert h1
         rcases (Spec.evalBlock ds d' ss).run.run { s with steps := kk } with ⟨e | v, s'⟩ <;>
           rcases (execStmts cx (n + 4) env ls).run.run g with ⟨x, g'⟩
@@ -92,7 +92,7 @@ theorem tailSF_of (d : Nat) (ihE : ExprSF ds cx P K sg Q d) (ihE' : ∀ d', d = 
       have hk : ({ s with steps := kk } : Spec.St).steps = kk := rfl
       simp only [esz, eszOpt]
       refine ⟨fun hsg => ?_, fun hd hq hf => ?_⟩
-      · have h1 := h.1 (by show kk ≤ g.steps; omega)
+      · have h1 := h.1 (by show sg.S * kk ≤ g.steps; spent_omega)
         revert h1
         rcases (Spec.eval ds d' x).run.run { s with steps := kk } with ⟨e | v, s'⟩ <;>
           rcases (evalExpr cx (n + 1) env le).run.run g with ⟨x | w, g'⟩

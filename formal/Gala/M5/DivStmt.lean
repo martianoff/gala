@@ -15,7 +15,7 @@ theorem decl_sf (d : Nat) (ihE : ExprSim ds cx P K sg d) (ih : ExprSF ds cx P K 
     (m : Spec.Mut) (x : String) (e : Spec.Expr) (l : Stmt)
     (hl : lowerS3 K sg ρ κ (.decl m [x] false none [e]) = some (κ', l)) (s : Spec.St) (g : St) (env : Env)
     (hi : Inv3 cx P sg κ s.toCore g env) (N : Nat) (hN : K * (d + 1) ≤ N) :
-    SF Q (esz (.decl m [x] false none [e])) (d + 1) s g ((Spec.eval ds (d + 1) (.decl m [x] false none [e])).run.run s)
+    SF sg Q (esz (.decl m [x] false none [e])) (d + 1) s g ((Spec.eval ds (d + 1) (.decl m [x] false none [e])).run.run s)
       ((execStmt cx N env l).run.run g) := by
   simp only [lowerS3] at hl
   split at hl
@@ -31,8 +31,8 @@ theorem decl_sf (d : Nat) (ihE : ExprSim ds cx P K sg d) (ih : ExprSF ds cx P K 
   have hN' : K * d ≤ n + 1 := by rw [Nat.mul_succ] at hN; omega
   have hIE := ih κ e k le hle { s with steps := k' } g env hi (n + 1) hN'
   refine ⟨fun hsg => ?_, fun hd hq hf => ?_⟩
-  · have hE := ihE κ e k le hle { s with steps := k' } g env hi (by show k' ≤ g.steps; omega) (n + 1) hN'
-    have hS := hIE.1 (by show k' ≤ g.steps; omega)
+  · have hE := ihE κ e k le hle { s with steps := k' } g env hi (by show sg.S * k' ≤ g.steps; spent_omega) (n + 1) hN'
+    have hS := hIE.1 (by show sg.S * k' ≤ g.steps; spent_omega)
     rcases hr : (Spec.eval ds d e).run.run { s with steps := k' } with ⟨r, t⟩
     rw [hr] at hE hS
     cases r with
@@ -67,7 +67,7 @@ theorem ret_sf (d : Nat) (ihE : ExprSim ds cx P K sg d) (ih : ExprSF ds cx P K s
     (ρ : Option Kind) (κ κ' : String → Option Kind)
     (x : Spec.Expr) (l : Stmt) (hl : lowerS3 K sg ρ κ (.ret (some x)) = some (κ', l)) (s : Spec.St) (g : St)
     (env : Env) (hi : Inv3 cx P sg κ s.toCore g env) (N : Nat) (hN : K * (d + 1) ≤ N) :
-    SF Q (esz (.ret (some x))) (d + 1) s g ((Spec.eval ds (d + 1) (.ret (some x))).run.run s)
+    SF sg Q (esz (.ret (some x))) (d + 1) s g ((Spec.eval ds (d + 1) (.ret (some x))).run.run s)
       ((execStmt cx N env l).run.run g) := by
   simp only [lowerS3] at hl
   split at hl
@@ -86,8 +86,8 @@ theorem ret_sf (d : Nat) (ihE : ExprSim ds cx P K sg d) (ih : ExprSF ds cx P K s
       have hN' : K * d ≤ n + 1 := by rw [Nat.mul_succ] at hN; omega
       have hIE := ih κ x k le hle { s with steps := k' } g env hi (n + 1) hN'
       refine ⟨fun hsg => ?_, fun hd hq hf => ?_⟩
-      · have hE := ihE κ x k le hle { s with steps := k' } g env hi (by show k' ≤ g.steps; omega) (n + 1) hN'
-        have hS := hIE.1 (by show k' ≤ g.steps; omega)
+      · have hE := ihE κ x k le hle { s with steps := k' } g env hi (by show sg.S * k' ≤ g.steps; spent_omega) (n + 1) hN'
+        have hS := hIE.1 (by show sg.S * k' ≤ g.steps; spent_omega)
         rcases hr : (Spec.eval ds d x).run.run { s with steps := k' } with ⟨r, t⟩
         rw [hr] at hE hS
         cases r with
@@ -149,15 +149,15 @@ theorem stmt_down {d : Nat} (hS : StmtSim ds cx P K sg d) (hF : StmtSF ds cx P K
       Inv3 cx P sg κ' t.toCore g' env' ∧ Pre s.heap t.heap ∧ t.globals = s.globals ∧
       (∃ pre, t.locals = pre ++ s.locals) ∧ GFrame g g' ∧
       s.steps + Q * g'.steps ≤ t.steps + Q * g.steps + esz st ∧ t.steps ≤ s.steps := by
-  have hi' : Inv3 cx P sg κ s.toCore (shift s.steps g) env := (inv3_shift _).2 hi
-  have hsg : s.steps ≤ (shift s.steps g).steps := by simp
+  have hi' : Inv3 cx P sg κ s.toCore (shift (sg.S * s.steps) g) env := (inv3_shift _).2 hi
+  have hsg : sg.S * s.steps ≤ (shift (sg.S * s.steps) g).steps := by simp
   have h1 := hS ρ κ st κ' l hl s _ env hi' hsg N hN
   have h2 := (hF ρ κ st κ' l hl s _ env hi' N hN).1 hsg
   rw [hr] at h1 h2
   obtain ⟨env', g1, hg1, hinv, hh, hgl, hpre, hgf, hsp⟩ := h1
-  have hmono : t.steps ≤ s.steps := by have := hgf.2.2.2.2.1; unfold Spent at hsp; omega
+  have hmono : t.steps ≤ s.steps := mul_le_cancel (sf := sg.S) (by have := hgf.2.2.2.2.1; unfold Spent at hsp; omega) sg.S_pos
   rw [hg1] at h2
-  rcases down ((simAll cx s.steps N N (Nat.le_refl _)).execStmt env l) g hg1 with hf | ⟨g0, hg0, rfl⟩
+  rcases down ((simAll cx (sg.S * s.steps) N N (Nat.le_refl _)).execStmt env l) g hg1 with hf | ⟨g0, hg0, rfl⟩
   · exact .inl hf
   · refine .inr ⟨env', g0, hg0, (inv3_shift _).1 hinv, hh, hgl, hpre, (gframe_shift _).1 hgf, ?_, hmono⟩
     simp only [Stut] at h2
@@ -190,7 +190,7 @@ theorem blockSF_succ (d : Nat) (ihL : ListSF ds cx P K sg Q d) : BlockSF ds cx P
   have h := ihL ρ κ ss κ' ls hl { s with steps := k } g env.push (inv3_push cx P sg hi) n
     (by rw [Nat.mul_succ] at hN; omega)
   refine ⟨fun hsg => ?_, fun hd hq hf => ?_⟩
-  · have hS := h.1 (by show k ≤ g.steps; omega)
+  · have hS := h.1 (by show sg.S * k ≤ g.steps; spent_omega)
     rcases hr : (Spec.evalBlock ds d ss).run.run { s with steps := k } with ⟨r, t⟩
     rw [hr] at hS
     rcases hx : (execStmts cx n env.push ls).run.run g with ⟨rx, g'⟩
@@ -252,8 +252,8 @@ theorem ifSF_succ (d : Nat) (ihE : ExprSim ds cx P K sg d) (ihEF : ExprSF ds cx 
   have hIC := ihEF κ' c .bool lc hlc { s with steps := k } g env.push hip (n + 1) hN'
   have hk : ({ s with steps := k } : Spec.St).steps = k := rfl
   refine ⟨fun hsg => ?_, fun hd hq hf => ?_⟩
-  · have hE := ihE κ' c .bool lc hlc { s with steps := k } g env.push hip (by show k ≤ g.steps; omega) (n + 1) hN'
-    have hSC := hIC.1 (by show k ≤ g.steps; omega)
+  · have hE := ihE κ' c .bool lc hlc { s with steps := k } g env.push hip (by show sg.S * k ≤ g.steps; spent_omega) (n + 1) hN'
+    have hSC := hIC.1 (by show sg.S * k ≤ g.steps; spent_omega)
     rcases hr : (Spec.eval ds d c).run.run { s with steps := k } with ⟨r, t⟩
     rw [hr] at hE hSC
     cases r with
@@ -270,7 +270,7 @@ theorem ifSF_succ (d : Nat) (ihE : ExprSim ds cx P K sg d) (ihEF : ExprSF ds cx 
     simp only [Stut] at hSC
     have hb1 : s.steps + Q * g'.steps ≤ t.steps + Q * g.steps + (esz c + 1) := by omega
     have hit : Inv3 cx P sg κ' t.toCore g' env.push := inv3_frame hip hsf hgf
-    have hstg : t.steps ≤ g'.steps := spent_le hsp.weak (by show k ≤ g.steps; omega)
+    have hstg : sg.S * t.steps ≤ g'.steps := spent_le hsp.weak (by show sg.S * k ≤ g.steps; spent_omega)
     cases els with
     | none =>
       simp only [lowerElse3, Option.some.injEq] at hle
@@ -532,7 +532,7 @@ theorem ifTSF_of (d : Nat) (ihE : ExprSim ds cx P K sg d) (ihEF : ExprSF ds cx P
     simp only [Stut] at hSC
     rw [eval_ifE_ok ds d kk c a b e he bv s t hs hr]
     have hit : Inv3 cx P sg κ t.toCore g' env.push.push := inv3_push cx P sg (inv3_frame hip hsf hgf)
-    have hstg : t.steps ≤ g'.steps := spent_le hsp.weak hsg
+    have hstg : sg.S * t.steps ≤ g'.steps := spent_le hsp.weak hsg
     cases bv with
     | true =>
       rw [ifT, execStmt_if_true cx (n + 2) env lc ta _ g g' ty hg, execBlock_run]

@@ -191,7 +191,7 @@ theorem sw_inv3 (k : Nat) : Inv3 swCtx "main" swSg (fun _ => none) incCore { inc
 
 /-- **`calls_correct` on `sw(1, 2, 2)`**, every hypothesis discharged: the callee is the loop. -/
 theorem loop_calls_instance (steps d : Nat) (hs : steps ≤ 40) :
-    ∀ N ≥ 11 * d, ERes3 .int (isLitE swCall) { incCore with steps } { incSt with steps := 40 }
+    ∀ N ≥ 11 * d, ERes3 sf .int (isLitE swCall) { incCore with steps } { incSt with steps := 40 }
       ((Spec.eval swDs d swCall).run.run { incCore with steps })
       ((evalExpr swCtx N incEnv swCallG).run.run { incSt with steps := 40 }) :=
   calls_correct swDs swCtx "main" 11 swSg sw_funRel (by omega) (fun _ => none) swCall .int swCallG

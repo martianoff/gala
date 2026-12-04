@@ -96,7 +96,7 @@ theorem inc_inv3 : Inv3 incCtx "main" incSg (fun _ => none) incCore incSt incEnv
 
 /-- **`calls_correct` on `inc(5)`**, every hypothesis discharged. -/
 theorem calls_correct_instance (steps d : Nat) (hs : steps ≤ 10) :
-    ∀ N ≥ 11 * d, ERes3 .int (isLitE incCall) { incCore with steps } incSt
+    ∀ N ≥ 11 * d, ERes3 sf .int (isLitE incCall) { incCore with steps } incSt
       ((Spec.eval incDs d incCall).run.run { incCore with steps })
       ((evalExpr incCtx N incEnv incCallG).run.run incSt) :=
   calls_correct incDs incCtx "main" 11 incSg inc_funRel (by omega) (fun _ => none) incCall .int incCallG
