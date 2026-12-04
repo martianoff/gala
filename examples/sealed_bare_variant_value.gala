@@ -37,7 +37,7 @@ func main() {
     Println(describe(Empty))
     Println(e == Empty())
     val shapes = ArrayOf(Circle(2), Empty, Circle(3))
-    Println(shapes.Map((s) => describe(s)).MkString(", "))
+    Println(shapes.Map(describe).MkString(", "))
     Println(show(fill(4)))
     Println(show(fill(0)))
     val v Slot[string] = Vacant

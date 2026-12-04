@@ -217,14 +217,13 @@ func (t *galaASTTransformer) lowerPostfixNative(p native.PostfixExprNode) (ast.E
 	if !ok || prim.Kind() != native.GalaKIND_primaryExpr {
 		return nil, semanticErrorAtStart(srcNode{node: p.GalaNodeRef}, "postfixExpr must have primaryExpr")
 	}
+	var expr ast.Expr
+	var err error
 	if p.ChildCount() == 1 {
-		expr, err := t.lowerPrimaryExprNative(prim)
-		if err != nil {
-			return nil, err
-		}
-		return t.bareVariantValue(expr, srcNode{node: p.GalaNodeRef})
+		expr, err = t.lowerPrimaryExprNative(prim)
+	} else {
+		expr, err = t.lowerSuffixedNative(p)
 	}
-	expr, err := t.lowerSuffixedNative(p)
 	if err != nil {
 		return nil, err
 	}
@@ -236,14 +235,18 @@ func (t *galaASTTransformer) lowerPostfixNative(p native.PostfixExprNode) (ast.E
 // (`Empty`, `shapes.Empty`): that is the variant's value, the call of it with
 // no arguments (`Empty()`), as the parentheses are optional on such a variant
 // in its declaration and in a pattern. Where only a type can stand (a type
-// argument, an extractor) the name is the type.
+// argument, an extractor) the name is the type. A call's callee never comes
+// here: lowerSuffixedNative lowers it as part of the call.
 func (t *galaASTTransformer) bareVariantValue(expr ast.Expr, at srcNode) (ast.Expr, error) {
-	switch expr.(type) {
-	case *ast.Ident, *ast.SelectorExpr:
-	default:
-		return expr, nil
+	// Nearly every name is no variant's: one map lookup settles it.
+	var name string
+	switch e := expr.(type) {
+	case *ast.Ident:
+		name = e.Name
+	case *ast.SelectorExpr:
+		name = e.Sel.Name
 	}
-	if t.typeNameDepth > 0 || !t.isTypeBaseExpr(expr) || t.namesOwnFunction(expr) {
+	if !t.variantNames[name] || t.typeNameDepth > 0 || !t.isTypeBaseExpr(expr) || t.namesOwnFunction(expr) {
 		return expr, nil
 	}
 	typeName := t.getBaseTypeName(expr)
@@ -256,6 +259,8 @@ func (t *galaASTTransformer) bareVariantValue(expr ast.Expr, at srcNode) (ast.Ex
 		return expr, nil
 	}
 	line, col := at.start()
+	// A sealed case's Apply has no type parameters of its own, so it is not
+	// left to the generic method call path (call nil).
 	call, _, err := t.lowerZeroArgApply(expr, typeName, typeMeta, apply, line, col)
 	if call == nil && err == nil {
 		return expr, nil
