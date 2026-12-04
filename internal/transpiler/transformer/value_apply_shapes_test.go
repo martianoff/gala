@@ -869,25 +869,27 @@ func TestForeignPointerAliasApply(t *testing.T) {
 	// another package's name; two imports of packages named alike keep the
 	// qualifier this file wrote (#1516).
 	t.Run("import aliases through a chain", func(t *testing.T) {
+		// Only the Node each call means has an Apply: one read through the
+		// other package would leave its call as written.
 		const node = "struct Node(var V int)\n\n"
+		const apply = "func (n *Node) Apply(x int) int = n.V + x\n"
 		files := map[string]string{
-			"lib/lib.gala":   "package lib\n\ntype Id[U any] U\n",
-			"other/o.gala":   "package other\n\n" + node + "func (n *Node) Apply(s string) string = s\n",
-			"o/o.gala":       "package o\n\n" + node + "func (n *Node) Apply(x int) int = n.V + x\n",
-			"a/util/u.gala":  "package util\n\n" + node + "func (n *Node) Apply(x int) int = n.V + x\n",
-			"b/util/u.gala":  "package util\n\n" + node + "func (n *Node) Apply(s string) string = s\n",
+			"lib/lib.gala":  "package lib\n\ntype Id[U any] U\n",
+			"other/o.gala":  "package other\n\n" + node,
+			"o/o.gala":      "package o\n\n" + node + apply,
+			"a/util/u.gala": "package util\n\n" + node,
+			"b/util/u.gala": "package util\n\n" + node + apply,
 			"main.gala": "package main\n\nimport \"example.com/foreignalias/lib\"\n" +
 				"import o \"example.com/foreignalias/other\"\nimport oo \"example.com/foreignalias/o\"\n" +
 				"import u1 \"example.com/foreignalias/a/util\"\nimport u2 \"example.com/foreignalias/b/util\"\n\n" +
 				"type Ref[T any] lib.Id[T]\n\n" +
-				"func show(r lib.Id[Ref[*oo.Node]], a lib.Id[*u1.Node], b lib.Id[*u2.Node], s *o.Node) = " +
-				"Println(r(1), a(2), b(\"x\"), s.Apply(\"y\"))\n\nfunc main() {}\n",
+				"func show(r lib.Id[Ref[*oo.Node]], b lib.Id[*u2.Node], s o.Node, u u1.Node) = " +
+				"Println(r(1), b(2), s.V, u.V)\n\nfunc main() {}\n",
 		}
 		out, err := transpileInModule(t, inModule(files), "main.gala")
 		require.NoError(t, err)
 		require.Contains(t, out, "r.Apply(1)")
-		require.Contains(t, out, "a.Apply(2)")
-		require.Contains(t, out, `b.Apply("x")`)
+		require.Contains(t, out, "b.Apply(2)")
 	})
 
 	// This package's alias target is spelled at package scope, where a

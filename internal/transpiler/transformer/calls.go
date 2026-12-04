@@ -3868,7 +3868,8 @@ func (t *galaASTTransformer) qualifiedAlias(key, pkg string, typ transpiler.Type
 
 // ownNamesBare is typ with this package's qualifier, which qualifyIn gives
 // the names this file writes, dropped again, through pointers, slices, maps,
-// chans, funcs and type arguments: this file names its own types bare.
+// chans, funcs, struct and interface members and type arguments: this file
+// names its own types bare.
 func (t *galaASTTransformer) ownNamesBare(typ transpiler.Type) transpiler.Type {
 	all := func(types []transpiler.Type) []transpiler.Type {
 		out := make([]transpiler.Type, len(types))
@@ -3899,6 +3900,8 @@ func (t *galaASTTransformer) ownNamesBare(typ transpiler.Type) transpiler.Type {
 		return v
 	case transpiler.GenericType:
 		return transpiler.GenericType{Base: t.ownNamesBare(v.Base), Params: all(v.Params)}
+	case transpiler.StructType, transpiler.InterfaceType:
+		return transpiler.MapMembers(v, t.ownNamesBare)
 	}
 	return typ
 }
@@ -3906,21 +3909,17 @@ func (t *galaASTTransformer) ownNamesBare(typ transpiler.Type) transpiler.Type {
 // recordedPackage reports whether qual, the qualifier of typ as another
 // package's metadata records it, names a GALA package this file knows by
 // that name alone: not this package's name, and no name two packages share.
-// A type that keeps its import path names the package this file imports
-// from that path, when its name is qual (#1516).
+// A type that keeps its import path is followed only when that path is the
+// GALA package so named, never a Go one (#1516).
 func (t *galaASTTransformer) recordedPackage(typ transpiler.Type, qual string) bool {
-	if qual == t.packageName {
+	if qual == t.packageName || t.richAST == nil {
 		return false
 	}
 	named, _ := typ.(transpiler.NamedType)
 	if gen, ok := typ.(transpiler.GenericType); ok {
 		named, _ = gen.Base.(transpiler.NamedType)
 	}
-	if named.ImportPath != "" {
-		entry, isImport := t.importManager.GetByPath(named.ImportPath)
-		return isImport && entry.PkgName == qual
-	}
-	if t.richAST == nil {
+	if named.ImportPath != "" && t.richAST.Packages[named.ImportPath] != qual {
 		return false
 	}
 	n := 0
@@ -4053,7 +4052,13 @@ func (t *galaASTTransformer) qualifyWritten(typ transpiler.Type) (transpiler.Typ
 		if transpiler.IsPrimitiveType(bare) {
 			return typ, true
 		}
-		return t.qualifyNameIn(bare, t.packageName), true
+		// std's type only when the name, read here, is std's: a type of
+		// this package, its functions' own included, shadows it.
+		std := registry.StdPackageName + "." + bare
+		if meta := t.getTypeMeta(bare); meta != nil && meta == t.getTypeMeta(std) {
+			return transpiler.NamedType{Package: registry.StdPackageName, Name: bare}, true
+		}
+		return transpiler.NamedType{Package: t.packageName, Name: bare}, true
 	}
 	pkg, ok := t.writtenPackage(qual)
 	switch {
