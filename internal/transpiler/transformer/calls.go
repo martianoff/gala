@@ -3736,10 +3736,10 @@ func (t *galaASTTransformer) pointerOf(typ transpiler.Type) (transpiler.PointerT
 // alias is keyed by its bare name, another's by `pkg.Name`. While cur is
 // spelled as this file writes it, a qualifier may be one of its import
 // aliases and a bare name is this package's; this package's alias target
-// keeps the names its file wrote. Another package's alias is followed with
-// its type arguments and its target both spelled with package names
-// (qualifyIn, foreignAlias), where a bare name is a type parameter, never an
-// alias, and a qualifier is followed only as recordedPackage accepts
+// keeps the names its file wrote. Once another package's alias is followed,
+// every alias's type arguments and target are spelled with package names
+// (qualifyIn, qualifiedAlias), where a bare name is a type parameter, never
+// an alias, and a qualifier is followed only as recordedPackage accepts
 // (#1469, #1516).
 func (t *galaASTTransformer) aliasEndIn(pkg string, typ transpiler.Type) transpiler.Type {
 	cur := typ
@@ -3749,9 +3749,6 @@ func (t *galaASTTransformer) aliasEndIn(pkg string, typ transpiler.Type) transpi
 	// bare name may be one of its type parameters. This package's alias
 	// target is spelled at package scope, where they do not reach.
 	atUse := written
-	// Whether another package's alias was followed, which spells this
-	// package's names qualified.
-	crossed := false
 	for range len(t.typeAliases) + 1 { // an alias cycle in malformed input cannot loop
 		qual, bare := splitPackageQualifier(cur.BaseName())
 		if qual == "" {
@@ -3760,6 +3757,9 @@ func (t *galaASTTransformer) aliasEndIn(pkg string, typ transpiler.Type) transpi
 		switch {
 		case qual == "" && !written:
 			// A type parameter, never an alias: the chain ends there.
+			if transpiler.IsPrimitiveType(bare) {
+				return nil
+			}
 			return cur
 		case qual == "" || qual == pkg:
 		case written:
@@ -3768,28 +3768,23 @@ func (t *galaASTTransformer) aliasEndIn(pkg string, typ transpiler.Type) transpi
 				return nil
 			}
 			pkg = actual
-		case qual == t.packageName:
-			// This package's name, which a type argument this file wrote
-			// is qualified with (qualifyIn).
-			pkg = ""
+		case qual != t.packageName && !t.recordedPackage(cur, qual):
+			return nil
 		default:
-			if !t.recordedPackage(cur, qual) {
-				return nil
-			}
 			pkg = qual
 		}
 		if pkg == t.packageName {
 			pkg = ""
 		}
 		var target transpiler.Type
-		if pkg == "" {
+		if pkg == "" && written {
 			// A generic alias's target with its type arguments substituted, or
 			// none when they are not given.
 			next, isAlias := t.aliasTargetByKey(bare, cur)
 			if !isAlias {
 				return nil
 			}
-			target, written, atUse = next, true, false
+			target, atUse = next, false
 		} else {
 			if written {
 				// The type arguments this file wrote, spelled with package
@@ -3804,18 +3799,22 @@ func (t *galaASTTransformer) aliasEndIn(pkg string, typ transpiler.Type) transpi
 				}
 				cur = q
 			}
-			next, isAlias := t.foreignAlias(pkg+"."+bare, pkg, cur)
+			key := bare
+			if pkg != "" {
+				key = pkg + "." + bare
+			}
+			next, isAlias := t.qualifiedAlias(key, pkg, cur)
 			if !isAlias {
 				return nil
 			}
-			target, written, crossed = next, false, true
+			target, written = next, false
 		}
 		cur = unwrapValueMarkers(target)
 		if ptr, isPtr := cur.(transpiler.PointerType); isPtr {
 			if ptr.Elem == nil {
 				return nil
 			}
-			if crossed {
+			if !written {
 				// Spelled with package names, this package's too.
 				ptr.Elem = t.ownNamesBare(ptr.Elem)
 			}
@@ -3828,12 +3827,12 @@ func (t *galaASTTransformer) aliasEndIn(pkg string, typ transpiler.Type) transpi
 	return nil
 }
 
-// foreignAlias is the target of another package's alias keyed key, spelled
-// with package names: what its package declares qualified with them
-// (qualifyIn), and then typ's type arguments substituted, which are spelled
-// with them too. An alias that is one of its type parameters is that type
-// argument alone.
-func (t *galaASTTransformer) foreignAlias(key, pkg string, typ transpiler.Type) (transpiler.Type, bool) {
+// qualifiedAlias is the target of the alias keyed key, of package pkg (""
+// for this package), spelled with package names: what its package declares
+// qualified with them (qualifyIn), and then typ's type arguments
+// substituted, which are spelled with them too. An alias that is one of its
+// type parameters is that type argument alone.
+func (t *galaASTTransformer) qualifiedAlias(key, pkg string, typ transpiler.Type) (transpiler.Type, bool) {
 	next, isAlias := t.typeAliases[key]
 	if !isAlias || next.IsNil() {
 		return nil, false
@@ -3868,9 +3867,16 @@ func (t *galaASTTransformer) foreignAlias(key, pkg string, typ transpiler.Type) 
 }
 
 // ownNamesBare is typ with this package's qualifier, which qualifyIn gives
-// the names this file writes, dropped again, through pointers, slices, maps
-// and type arguments: this file names its own types bare.
+// the names this file writes, dropped again, through pointers, slices, maps,
+// chans, funcs and type arguments: this file names its own types bare.
 func (t *galaASTTransformer) ownNamesBare(typ transpiler.Type) transpiler.Type {
+	all := func(types []transpiler.Type) []transpiler.Type {
+		out := make([]transpiler.Type, len(types))
+		for i, a := range types {
+			out[i] = t.ownNamesBare(a)
+		}
+		return out
+	}
 	switch v := typ.(type) {
 	case transpiler.NamedType:
 		if v.ImportPath == "" && v.Package == t.packageName {
@@ -3882,33 +3888,39 @@ func (t *galaASTTransformer) ownNamesBare(typ transpiler.Type) transpiler.Type {
 	case transpiler.ArrayType:
 		v.Elem = t.ownNamesBare(v.Elem)
 		return v
+	case transpiler.ChanType:
+		v.Elem = t.ownNamesBare(v.Elem)
+		return v
 	case transpiler.MapType:
 		v.Key, v.Elem = t.ownNamesBare(v.Key), t.ownNamesBare(v.Elem)
 		return v
+	case transpiler.FuncType:
+		v.Params, v.Results = all(v.Params), all(v.Results)
+		return v
 	case transpiler.GenericType:
-		args := make([]transpiler.Type, len(v.Params))
-		for i, a := range v.Params {
-			args[i] = t.ownNamesBare(a)
-		}
-		return transpiler.GenericType{Base: t.ownNamesBare(v.Base), Params: args}
+		return transpiler.GenericType{Base: t.ownNamesBare(v.Base), Params: all(v.Params)}
 	}
 	return typ
 }
 
 // recordedPackage reports whether qual, the qualifier of typ as another
 // package's metadata records it, names a GALA package this file knows by
-// that name alone: not a Go import's (whose type keeps its import path), not
-// this package's name, and no name two packages share.
+// that name alone: not this package's name, and no name two packages share.
+// A type that keeps its import path names the package this file imports
+// from that path, when its name is qual (#1516).
 func (t *galaASTTransformer) recordedPackage(typ transpiler.Type, qual string) bool {
-	if named, ok := typ.(transpiler.NamedType); ok && named.ImportPath != "" {
+	if qual == t.packageName {
 		return false
 	}
+	named, _ := typ.(transpiler.NamedType)
 	if gen, ok := typ.(transpiler.GenericType); ok {
-		if named, ok := gen.Base.(transpiler.NamedType); ok && named.ImportPath != "" {
-			return false
-		}
+		named, _ = gen.Base.(transpiler.NamedType)
 	}
-	if qual == t.packageName || t.richAST == nil {
+	if named.ImportPath != "" {
+		entry, isImport := t.importManager.GetByPath(named.ImportPath)
+		return isImport && entry.PkgName == qual
+	}
+	if t.richAST == nil {
 		return false
 	}
 	n := 0
@@ -3922,8 +3934,9 @@ func (t *galaASTTransformer) recordedPackage(typ transpiler.Type, qual string) b
 
 // qualifyIn is typ, a type package pkg spells, read from this file: a bare
 // name of one of pkg's own types qualified with pkg (or with std, which
-// every package names bare), through pointers, slices, maps, funcs and type
-// arguments; a predeclared name, a bare one keep reports (the type parameters typ is written over), a Go type
+// every package names bare), through pointers, slices, maps, chans, funcs,
+// struct and interface members and type arguments; a predeclared name, a
+// bare one keep reports (the type parameters typ is written over), a Go type
 // (named by its import path) and one qualified with pkg or a package
 // recordedPackage accepts kept. False for any other qualifier, and any other
 // shape, whose names are not re-spelled here. pkg "" is a type this file
@@ -3954,6 +3967,21 @@ func (t *galaASTTransformer) qualifyIn(typ transpiler.Type, pkg string, keep fun
 		}
 		v.Elem = elem
 		return v, true
+	case transpiler.ChanType:
+		elem, ok := t.qualifyIn(v.Elem, pkg, keep)
+		if !ok {
+			return nil, false
+		}
+		v.Elem = elem
+		return v, true
+	case transpiler.StructType, transpiler.InterfaceType:
+		ok := true
+		members := transpiler.MapMembers(v, func(m transpiler.Type) transpiler.Type {
+			q, qok := t.qualifyIn(m, pkg, keep)
+			ok = ok && qok
+			return q
+		})
+		return members, ok
 	case transpiler.MapType:
 		key, ok := t.qualifyIn(v.Key, pkg, keep)
 		if !ok {
@@ -4014,8 +4042,8 @@ func (t *galaASTTransformer) qualifyIn(typ transpiler.Type, pkg string, keep fun
 
 // qualifyWritten is typ, a name this file writes, spelled with package
 // names: an import alias as the package's name (writtenPackage), and a bare
-// name of this package's (or std's) qualified with it. A predeclared name
-// is kept.
+// name of this package's (or std's) qualified with it. A predeclared name,
+// and an import alias whose package name another import shares, are kept.
 func (t *galaASTTransformer) qualifyWritten(typ transpiler.Type) (transpiler.Type, bool) {
 	qual, bare := splitPackageQualifier(typ.BaseName())
 	if qual == "" {
@@ -4028,10 +4056,27 @@ func (t *galaASTTransformer) qualifyWritten(typ transpiler.Type) (transpiler.Typ
 		return t.qualifyNameIn(bare, t.packageName), true
 	}
 	pkg, ok := t.writtenPackage(qual)
-	if !ok {
+	switch {
+	case !ok:
 		return nil, false
+	case pkg != qual && t.importsShareName(pkg):
+		// Its package name would not say which import it is; the
+		// qualifier this file wrote does.
+		return typ, true
 	}
 	return transpiler.NamedType{Package: pkg, Name: bare}, true
+}
+
+// importsShareName reports whether more than one import of this file is of
+// a package named name.
+func (t *galaASTTransformer) importsShareName(name string) bool {
+	n := 0
+	t.importManager.ForEachImport(func(_, actual string) {
+		if actual == name {
+			n++
+		}
+	})
+	return n > 1
 }
 
 // writtenPackage is the package qual, a qualifier this file writes, names:

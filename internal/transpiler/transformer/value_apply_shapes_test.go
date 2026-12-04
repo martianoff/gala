@@ -864,6 +864,32 @@ func TestForeignPointerAliasApply(t *testing.T) {
 		require.Contains(t, out, "r.Apply(3)")
 	})
 
+	// Through lib's alias and then this package's, a type argument keeps
+	// naming the package it did, though an import alias here is spelled like
+	// another package's name; two imports of packages named alike keep the
+	// qualifier this file wrote (#1516).
+	t.Run("import aliases through a chain", func(t *testing.T) {
+		const node = "struct Node(var V int)\n\n"
+		files := map[string]string{
+			"lib/lib.gala":   "package lib\n\ntype Id[U any] U\n",
+			"other/o.gala":   "package other\n\n" + node + "func (n *Node) Apply(s string) string = s\n",
+			"o/o.gala":       "package o\n\n" + node + "func (n *Node) Apply(x int) int = n.V + x\n",
+			"a/util/u.gala":  "package util\n\n" + node + "func (n *Node) Apply(x int) int = n.V + x\n",
+			"b/util/u.gala":  "package util\n\n" + node + "func (n *Node) Apply(s string) string = s\n",
+			"main.gala": "package main\n\nimport \"example.com/foreignalias/lib\"\n" +
+				"import o \"example.com/foreignalias/other\"\nimport oo \"example.com/foreignalias/o\"\n" +
+				"import u1 \"example.com/foreignalias/a/util\"\nimport u2 \"example.com/foreignalias/b/util\"\n\n" +
+				"type Ref[T any] lib.Id[T]\n\n" +
+				"func show(r lib.Id[Ref[*oo.Node]], a lib.Id[*u1.Node], b lib.Id[*u2.Node], s *o.Node) = " +
+				"Println(r(1), a(2), b(\"x\"), s.Apply(\"y\"))\n\nfunc main() {}\n",
+		}
+		out, err := transpileInModule(t, inModule(files), "main.gala")
+		require.NoError(t, err)
+		require.Contains(t, out, "r.Apply(1)")
+		require.Contains(t, out, "a.Apply(2)")
+		require.Contains(t, out, `b.Apply("x")`)
+	})
+
 	// This package's alias target is spelled at package scope, where a
 	// generic function's type parameter of the same name does not reach.
 	t.Run("an alias chain through a name a type parameter shares", func(t *testing.T) {
