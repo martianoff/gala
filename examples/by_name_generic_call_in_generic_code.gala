@@ -20,6 +20,15 @@ func (b Box[T]) cellOf() Cell[T] = b.cell
 
 func (c Cell[T]) Fold[U any](z func() U, f func(U, int) U) U = f(z(), 1)
 
+func (c Cell[T]) FoldS[U any](z func() U, f Sendable[func(U, int) U]) U = f(z(), 1)
+
+func (c Cell[T]) OrD[U any](a U, b func() U, n int = 0) U = b()
+
+func (c Cell[T]) zeroM[V any]() V {
+    var z V
+    z
+}
+
 func zero[V any]() V {
     var z V
     z
@@ -59,6 +68,15 @@ func keep[U any](c Cell[U]) U = c.Or(c.V, zero())
 // U from a lambda.
 func folded() int = Cell(1).Fold(zero(), (a int, x int) => a + x)
 
+// A typed lambda crossing a Sendable boundary; the result fixes U.
+func foldedS() int = Cell(1).FoldS(zero(), (a int, x int) => a + x)
+
+// A later parameter left to its default.
+func dflt[T any](x T) T = Cell(x).OrD(x, zero())
+
+// A generic method call on a parenthesized receiver, typed by the result.
+func viaParen(c Cell[int]) int = c.Lazy((c).zeroM())
+
 func main() {
     Println(Cell(7).OrZero())
     Println(Cell("x").OrZero() == "")
@@ -71,4 +89,7 @@ func main() {
     Println(Box(Cell(7)).Y(1))
     Println(keep(Cell(4)))
     Println(folded())
+    Println(foldedS())
+    Println(dflt(7))
+    Println(viaParen(Cell(2)))
 }
