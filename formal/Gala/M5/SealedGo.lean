@@ -231,14 +231,13 @@ theorem forIn_apply {cx : Ctx} {p : PkgCtx} (hs : StdOK cx p) (q : Nat) (env : E
     (hpar : ∀ i y b, fl[i]? = some (y, b) → y ≠ "_" ∧ BVal b (vs.getD i .unit)) :
     ∀ (L P : List (String × BKind)) (g : St) (j s0 : Nat), fl = P ++ L → g.steps = s0 + L.length →
       (∀ i y b, fl[i]? = some (y, b) → ∃ c, env.lookup y = some c ∧ g.cells[c]? = some (baseGo (vs.getD i .unit))) →
-      (forIn (L.map kvNewImm) (sealedVals cs P vs, j) body).run.run g =
-        (.ok (sealedVals cs fl vs, j + L.length), { applySt vs P.length L g with steps := s0 })
-  | [], P, g, j, s0, hf, hst, _ => by
+      ∀ R : List Expr, (forIn (L.map kvNewImm ++ R) (sealedVals cs P vs, j) body).run.run g =
+        (forIn R (sealedVals cs fl vs, j + L.length) body).run.run { applySt vs P.length L g with steps := s0 }
+  | [], P, g, j, s0, hf, hst, _, R => by
     simp only [List.append_nil] at hf; subst hf
     have : { g with steps := s0 } = g := by cases g; simp_all
     simp [applySt, this]
-    rfl
-  | (x, b) :: L, P, g, j, s0, hf, hst, hc => by
+  | (x, b) :: L, P, g, j, s0, hf, hst, hc, R => by
     have hiP : fl[P.length]? = some (x, b) := by simp [hf]
     obtain ⟨hx_, hbv⟩ := hpar _ _ _ hiP
     obtain ⟨c, hlc, hcc⟩ := hc _ _ _ hiP
@@ -255,7 +254,7 @@ theorem forIn_apply {cx : Ctx} {p : PkgCtx} (hs : StdOK cx p) (q : Nat) (env : E
       rfl
     have hfi := findIdx_nodup _ hnd k x _ htk
     have hk! : (sealedTys cs)[k]!.2 = immTy (kindTy b.kind) := by simp [getElem!_def, htk]
-    simp only [List.map_cons, List.forIn_cons]
+    simp only [List.map_cons, List.cons_append, List.forIn_cons]
     rw [kvNewImm, hb x _ _ j k hfi, hk!]
     dsimp only
     rw [grun_bind, grun_bind, newImm_local hs q env x c b _ hbv g (s0 + L.length) (by rw [hst]; simp; omega) hq himp hlc hcc hx_]
@@ -292,9 +291,215 @@ theorem forIn_apply {cx : Ctx} {p : PkgCtx} (hs : StdOK cx p) (q : Nat) (env : E
         have hlt : c' < g.cells.size := (Array.getElem?_eq_some_iff.mp h2).1
         show (g.cells.push u0)[c']? = _
         rw [Array.getElem?_push, if_neg (Nat.ne_of_lt hlt)]; exact h2)
-    rw [ih, applySt_steps]
+    rw [ih R, applySt_steps]
     simp only [List.length_append, List.length_singleton, List.length_cons, applySt]
     rw [show j + 1 + L.length = j + (L.length + 1) by omega]
     rfl
+
+theorem slotTys_length : ∀ l : List (String × BKind), (slotFields l).tys.length = l.length
+  | [] => rfl
+  | (_, _) :: l => by simp [slotFields, Fields.tys, slotTys_length l]
+
+theorem sealedTys_variant (cs : Cases) :
+    (sealedTys cs)[(slotsOf cs).length]? = some ("_variant", .int .uint8) := by
+  unfold sealedTys
+  rw [List.getElem?_append_right (by simp [slotTys_length]), slotTys_length]
+  simp
+
+theorem sealedVals_nil (cs : Cases) (vs : List Spec.Val) : sealedVals cs [] vs = sealedWs cs [] [] 0 := by
+  simp only [sealedVals, sealedWs]
+  congr 1
+
+theorem sealedVals_tag (cs : Cases) (fl : List (String × BKind)) (vs : List Spec.Val) (tag : Nat) :
+    (sealedVals cs fl vs).set (slotsOf cs).length (.int (.int .uint8) tag) = sealedWs cs fl vs tag := by
+  simp only [sealedVals, sealedWs]
+  rw [List.set_append_right _ _ (by simp)]
+  simp
+
+/-- **`Apply`'s literal** `T{F: std.NewImmutable(F), .., _variant: _T_C}`, each `F` a local
+    holding its field's value: `sealedWs` of the case, one step and one cell per field. -/
+theorem evalExpr_applyLit {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat} {T : String} {cs : Cases}
+    (h : SealedOK cx pm fi T cs) (hnd : ((sealedTys cs).map (·.1)).Nodup) (C : String) (tag fiK i : Nat)
+    (hc : pm.objs.get? (tagName T C) = some (.const fiK (some (.ident "uint8")) (some (.intLit tag)) i))
+    (ht : tag < 256) (htn : tagName T C ≠ "_") (fl : List (String × BKind)) (vs : List Spec.Val) (hfn : (fl.map (·.1)).Nodup)
+    (hag : ∀ y b, (y, b) ∈ fl → (slotsOf cs).lookup y = some b)
+    (hpar : ∀ i y b, fl[i]? = some (y, b) → y ≠ "_" ∧ BVal b (vs.getD i .unit))
+    (q : Nat) (env : Env) (hp : env.pkg = "main") (hlT : env.lookup T = none) (htenv : env.tenv = [])
+    (hlK : env.lookup (tagName T C) = none) (hq : env.lookup "std" = none)
+    (himp : importOf cx env "std" = some stdPath) (g : St) (s0 : Nat) (hst : g.steps = s0 + fl.length)
+    (hcell : ∀ i y b, fl[i]? = some (y, b) → ∃ c, env.lookup y = some c ∧ g.cells[c]? = some (baseGo (vs.getD i .unit))) :
+    (evalExpr cx (q + 15) env (.composite (some (.ident T)) (applyElts T C fl))).run.run g =
+      (.ok (.struct_ (.named "main" T []) (sealedWs cs fl vs tag)), { applySt vs 0 fl g with steps := s0 }) := by
+  rw [evalExpr.eq_def]
+  simp only
+  rw [grun_bind, show q + 14 = (q + 12) + 2 from rfl, evalType_declMain h.pkg h.decl (q + 12) env hp hlT htenv g]
+  simp only
+  rw [show q + 12 + 2 = (q + 13) + 1 from rfl, composite.eq_def]
+  simp only [grun_bind, show q + 13 = (q + 6) + 7 from rfl, underlying_sealed hs h (q + 6) g]
+  simp only [show q + 6 + 7 = (q + 7) + 6 from rfl, zero_sealedTys hs (q + 7) cs g]
+  rw [applyElts_eq, ← sealedVals_nil cs vs]
+  rw [show q + 7 + 6 = q + 13 from rfl]
+  rw [forIn_apply hs q env cs fl vs _ ?hb hnd hfn hag hq himp hpar fl [] g 0 s0 rfl (by rw [hst]) hcell]
+  case hb =>
+    intro x e vals j k hk
+    simp only [hk]
+  have hvk := findIdx_nodup _ hnd _ _ _ (sealedTys_variant cs)
+  have hk! : (sealedTys cs)[(slotsOf cs).length]!.2 = .int .uint8 := by
+    simp [getElem!_def, sealedTys_variant]
+  simp only [List.forIn_cons, List.forIn_nil, hvk, grun_bind]
+  rw [show q + 13 = (q + 7) + 6 from rfl, evalExpr_tag h (q + 7) env _ tag fiK i hc ht hp hlK htn]
+  simp only [grun_bind, hk!]
+  have hcv := convert_same cx (q + 12) (.int (.int .uint8) tag) { applySt vs ([] : List (String × BKind)).length fl g with steps := s0 } rfl
+  simp only [Val.ty] at hcv
+  rw [show q + 7 + 6 = (q + 12) + 1 from rfl, hcv]
+  simp only [run_pureM, grun_bind, sealedVals_tag]
+  rfl
+
+/-! ### `C{}.Apply(args)` -/
+
+/-- **`main` declares case `C` of sealed type `T` as the transformer writes it**, with tag
+    `tag` and fields `fl`: `type C struct {}`, the method `Apply` (in file `fiA` of `main`),
+    the tag constant `const _T_C uint8 = tag`; `Apply`'s parameters (the field names)
+    distinct and none `_`, `std`, `T` or `_T_C`, which its body reads; each field at its
+    slot's kind. -/
+structure CaseOK (cx : Ctx) (pm : PkgCtx) (T C : String) (cs : Cases) (tag : Nat)
+    (fl : List (String × BKind)) : Prop where
+  look : cs.lookup C = some (tag, fl)
+  ty : ∃ fiC, StructOK cx pm fiC C .nil
+  method : ∃ fiA, MainOK cx pm fiA ∧ methodOf cx "main" C "Apply" = some (applyMethod fiA T C cs fl)
+  const : ∃ fiK i, pm.objs.get? (tagName T C) = some (.const fiK (some (.ident "uint8")) (some (.intLit tag)) i)
+  tag256 : tag < 256
+  tagNm : tagName T C ≠ "_"
+  pnodup : (fl.map (·.1)).Nodup
+  pnames : ∀ y ∈ fl.map (·.1), y ≠ "_" ∧ y ≠ "std" ∧ y ≠ T ∧ y ≠ tagName T C
+  agree : ∀ y b, (y, b) ∈ fl → (slotsOf cs).lookup y = some b
+
+/-- **`C{}`**, `C` a struct of no fields `main` declares: its value, no step. -/
+theorem evalExpr_caseLit {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fiC : Nat} {C : String}
+    (h : StructOK cx pm fiC C .nil) (n : Nat) (env : Env) (hp : env.pkg = "main") (hl : env.lookup C = none)
+    (ht : env.tenv = []) (g : St) :
+    (evalExpr cx (n + 9) env (.composite (some (.ident C)) [])).run.run g =
+      (.ok (.struct_ (.named "main" C []) []), g) := by
+  have := evalExpr_ctor hs h (by simp [Fields.tys]) trivial n (by simp [Fields.depth]) env hp hl ht [] rfl g
+  simp only [ctorElts, Fields.tys, List.zip_nil_left, List.map_nil] at this
+  rw [this]
+  rfl
+
+/-- A struct of no fields has no field `Apply`. -/
+theorem field_case {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fiC : Nat} {C : String}
+    (h : StructOK cx pm fiC C .nil) (n : Nat) (g : St) :
+    (field? cx (n + 8) (.struct_ (.named "main" C []) []) "Apply").run.run g = (.ok none, g) := by
+  rw [field?.eq_2]
+  simp only [grun_bind, underlying_main hs h n g]
+  rfl
+
+/-- `Apply`'s Go type, read where it is declared: `func(K1, ..) T`. -/
+theorem evalType_applySig {cx : Ctx} {pm : PkgCtx} {fiA fi : Nat} {T C : String} {cs : Cases}
+    (hm : MainOK cx pm fiA) (hT : SealedOK cx pm fi T cs) (fl : List (String × BKind)) (n : Nat) (g : St) :
+    (evalType cx (n + 3) (mainEnv fiA) (.funcType (applyMethod fiA T C cs fl).sig)).run.run g =
+      (.ok (.func_ (fl.map fun xb => kindTy xb.2.kind) [.named "main" T []] false), g) := by
+  have hb : ∀ (l : List (String × BKind)) g, ((fieldTypes ((flKinds l).map fun xk => Field.mk [xk.1] (.ident (kindName xk.2)))).mapM
+      (evalType cx (n + 2) (mainEnv fiA))).run.run g = (.ok (l.map fun xb => kindTy xb.2.kind), g) := by
+    intro l
+    induction l with
+    | nil => intro g; rfl
+    | cons xb l ih =>
+      intro g
+      simp only [flKinds, List.map_cons, fieldTypes, List.flatMap_cons, List.isEmpty_cons, Bool.false_eq_true,
+        ite_false, List.map_nil, List.cons_append, List.nil_append, List.mapM_cons, grun_bind] at ih ⊢
+      rw [evalType_kindDecl hm n xb.2.kind (by cases xb.2 <;> trivial) g]
+      simp only []
+      rw [ih g]
+      rfl
+  unfold evalType
+  simp only [applyMethod, fieldTypes, List.flatMap_cons, List.flatMap_nil, List.isEmpty_nil, ite_true,
+    List.append_nil, List.mapM_cons, List.mapM_nil, grun_bind]
+  simp only [fieldTypes] at hb
+  rw [hb fl g]
+  simp only [kindName]
+  rw [evalType_declMain hT.pkg hT.decl n (mainEnv fiA) rfl (by simp [mainEnv, Env.lookup]) rfl g]
+  rfl
+
+/-- The method value `C{}.Apply`, its receiver in cell `cell`. -/
+def applyFn (fl : List (String × BKind)) (T C : String) (cell : Nat) : Val :=
+  .func_ (.func_ (fl.map fun xb => kindTy xb.2.kind) [.named "main" T []] false) (some (.method "main" C "Apply" [] cell))
+
+/-- **`C{}.Apply`, the method value**: the receiver `C{}` saved in a new cell. -/
+theorem selectOn_apply {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {T C : String} {cs : Cases} {tag : Nat}
+    {fl : List (String × BKind)} (hc : CaseOK cx pm T C cs tag fl) {fi : Nat} (hT : SealedOK cx pm fi T cs)
+    (n : Nat) (g : St) :
+    (selectOn cx (n + 16) (.struct_ (.named "main" C []) []) none "Apply").run.run g =
+      (.ok (applyFn fl T C g.cells.size),
+        { g with cells := g.cells.push (.struct_ (.named "main" C []) []), types := g.types.push (.named "main" C []) }) := by
+  obtain ⟨fiC, hC⟩ := hc.ty
+  obtain ⟨fiA, hmA, hme⟩ := hc.method
+  have hms : methodSet cx (.named "main" C []) "Apply" = some ("main", C, [], applyMethod fiA T C cs fl) := by
+    simp [methodSet, hme, applyMethod]
+  rw [show n + 16 = (n + 15) + 1 from rfl, selectOn.eq_def]
+  simp only [grun_bind]
+  rw [show n + 15 = (n + 7) + 8 from rfl, field_case hs hC (n + 7) g]
+  simp only [Val.ty, hms, applyMethod]
+  simp only [pure_bind]
+  rw [show n + 7 + 8 = (n + 14) + 1 from rfl, boundMethod.eq_def]
+  simp only [grun_bind, alloc, allocAs_run, hme, applyMethod, bindTParams, fieldListNames, List.map_nil,
+    List.flatMap_nil, List.length_nil, bne_self_eq_false, Bool.false_eq_true, ite_false, run_pureM, List.zip_nil_left]
+  have he := evalType_applySig (C := C) hmA hT fl (n + 11)
+    { g with cells := g.cells.push (.struct_ (.named "main" C []) []), types := g.types.push (.named "main" C []) }
+  simp only [applyMethod, mainEnv] at he
+  simp only [Val.ty] at *
+  rw [show n + 14 = n + 11 + 3 from rfl, he]
+  rfl
+
+/-- The callee of a sealed constructor, `C{}.Apply`. -/
+def applyCallee (C : String) : Expr := .selector (.composite (some (.ident C)) []) "Apply"
+
+/-- **`C{}.Apply(las)`**: the receiver saved in a new cell, then the arguments, then the
+    method value called on them. -/
+theorem evalExpr_applyCall {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {T C : String} {cs : Cases} {tag : Nat}
+    {fl : List (String × BKind)} (hc : CaseOK cx pm T C cs tag fl) {fi : Nat} (hT : SealedOK cx pm fi T cs)
+    (n : Nat) (env : Env) (hp : env.pkg = "main") (hl : env.lookup C = none) (ht : env.tenv = [])
+    (las : List Expr) (g : St) :
+    (evalExpr cx (n + 20) env (.call (applyCallee C) las false)).run.run g =
+      (do let vs ← evalArgs cx (n + 18) env las
+          Val.single (← callValue cx (n + 18) (applyFn fl T C g.cells.size) vs false)).run.run
+        { g with cells := g.cells.push (.struct_ (.named "main" C []) []), types := g.types.push (.named "main" C []) } := by
+  obtain ⟨fiC, hC⟩ := hc.ty
+  have hty : (typeOf? cx (n + 18) env (applyCallee C)).run.run g = (.ok none, g) := by
+    unfold typeOf?; rfl
+  have hdf : (declaredFunc? cx (n + 18) env (applyCallee C)).run.run g = (.ok none, g) := by
+    unfold declaredFunc?; rfl
+  rw [show n + 20 = (n + 19) + 1 from rfl, evalExpr.eq_def]
+  simp only
+  rw [grun_bind, evalCall.eq_2]
+  simp only [grun_bind, hty]
+  simp only [applyCallee]
+  simp only [applyCallee] at hdf
+  rw [grun_bind, hdf]
+  simp only [grun_bind]
+  rw [show n + 18 = (n + 17) + 1 from rfl, evalExpr.eq_def]
+  simp only
+  rw [show n + 17 = (n + 16) + 1 from rfl, selector.eq_def]
+  simp only [grun_bind]
+  rw [operand_value cx (n + 15) env _ (.inr ⟨_, _, rfl⟩) g, grun_bind,
+    show n + 15 = (n + 6) + 9 from rfl, evalExpr_caseLit hs hC (n + 6) env hp hl ht g]
+  simp only [run_pureM]
+  rw [selectOn_apply hs hc hT n g]
+  simp only []
+  generalize StateT.run (ExceptT.run (evalArgs cx (n + 16 + 1 + 1) env las)) _ = r1
+  rcases r1 with ⟨_ | vs, g'⟩ <;> rfl
+
+/-- **The method value `C{}.Apply` called**, its receiver `C{}` in its cell: `Apply` runs. -/
+theorem callValue_apply {cx : Ctx} {pm : PkgCtx} {T C : String} {cs : Cases} {tag : Nat}
+    {fl : List (String × BKind)} (hc : CaseOK cx pm T C cs tag fl) (n : Nat) (cell : Nat) (vs : List Val) (g : St)
+    (hcell : g.cells[cell]? = some (.struct_ (.named "main" C []) [])) :
+    ∃ fiA, MainOK cx pm fiA ∧ (callValue cx (n + 2) (applyFn fl T C cell) vs false).run.run g =
+      (callBody cx n { pkg := "main", file := fiA, tenv := [], targs := [] } (applyMethod fiA T C cs fl).sig
+        (some (applyBody T C fl)) (some ("_", .struct_ (.named "main" C []) [])) vs false).run.run g := by
+  obtain ⟨fiA, hmA, hme⟩ := hc.method
+  refine ⟨fiA, hmA, ?_⟩
+  rw [callValue.eq_def]
+  simp only [applyFn, hme, grun_bind, loadCell, gget_run, hcell, run_pureM]
+  rw [callMethod.eq_def]
+  simp [applyMethod]
 
 end Gala.M5
