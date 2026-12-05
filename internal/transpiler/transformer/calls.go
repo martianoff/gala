@@ -7975,9 +7975,22 @@ func (t *galaASTTransformer) byNameBindings(typeParams []string, constraints map
 	// A type parameter a value thunk binds itself is that value's (see
 	// below), whatever its position.
 	valueBound := map[string]bool{}
-	for _, th := range values {
-		weakSlot := transpiler.FuncType{Results: []transpiler.Type{t.substituteTranspilerTypeParams(th.result, typeSubstMap(out))}}
-		if !free(th.result) || !t.hasOwnLoweredByNameType(th.src, th.expr, weakSlot) {
+	// The step runs only where it can bind: a constraint names another type
+	// parameter, and constants alone bound one. Each value's own-type trial
+	// (a lowering of it) is made once.
+	coreStep := len(constraintOwners(typeParams, constraints)) > 0 && slices.ContainsFunc(slices.Collect(maps.Keys(out)), func(tp string) bool {
+		_, isStrong := strong[tp]
+		return !isStrong
+	})
+	ownTyped := make([]bool, len(values))
+	if coreStep {
+		for i, th := range values {
+			weakSlot := transpiler.FuncType{Results: []transpiler.Type{t.substituteTranspilerTypeParams(th.result, typeSubstMap(out))}}
+			ownTyped[i] = free(th.result) && t.hasOwnLoweredByNameType(th.src, th.expr, weakSlot)
+		}
+	}
+	for i, th := range values {
+		if !ownTyped[i] {
 			continue
 		}
 		own := make(map[string]transpiler.Type)
@@ -7986,20 +7999,16 @@ func (t *galaASTTransformer) byNameBindings(typeParams []string, constraints map
 			valueBound[tp] = true
 		}
 	}
-	for _, th := range values {
-		if !free(th.result) {
+	for i, th := range values {
+		// Only a value of a type of its own (not one its constants give
+		// it), binding nothing else the others left unbound.
+		if !ownTyped[i] {
 			continue
 		}
 		own := make(map[string]transpiler.Type)
 		t.unifyGoParam(th.result, t.getExprTypeNameManual(th.expr), typeParams, own)
-		// Only a value of a type of its own (not one its constants give
-		// it), binding nothing else the others left unbound.
 		unbound := slices.DeleteFunc(slices.Sorted(maps.Keys(own)), func(tp string) bool { _, bound := out[tp]; return bound })
 		if len(unbound) != 1 {
-			continue
-		}
-		weakSlot := transpiler.FuncType{Results: []transpiler.Type{t.substituteTranspilerTypeParams(th.result, typeSubstMap(out))}}
-		if !t.hasOwnLoweredByNameType(th.src, th.expr, weakSlot) {
 			continue
 		}
 		for _, tp := range unbound {
