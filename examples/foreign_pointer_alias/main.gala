@@ -19,7 +19,7 @@ func main() {
     val ref lib.BoxRef[int] = &box
     Println(ref(7))
 
-    val w = lib.Wrap[*o.Node](R = &node)
+    val w = lib.Wrap(R = &node)
     val l = lib.Linked(R = &node)
     val c lib.Chain[*o.Node] = &node
     val n lib.Chain[lib.NodeRef] = &node

@@ -3775,9 +3775,11 @@ func (t *galaASTTransformer) aliasEndIn(pkg string, typ transpiler.Type) transpi
 			pkg = qual
 		default:
 			// A qualifier this file wrote, kept as it wrote it
-			// (qualifyWritten): one of its import aliases, no package's name.
+			// (qualifyWritten): one of its import aliases, no package's name,
+			// and never a type its import path names (a Go one).
 			actual, isImport := t.importManager.ResolveAlias(qual)
-			if !isImport || actual == t.packageName || t.packagesNamed(qual) > 0 {
+			if !isImport || actual == t.packageName || t.packagesNamed(qual) > 0 ||
+				namedBase(cur).ImportPath != "" {
 				return nil
 			}
 			pkg = actual
