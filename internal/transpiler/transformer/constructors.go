@@ -754,7 +754,7 @@ func (t *galaASTTransformer) compositeStructOf(typeExpr ast.Expr, resolvedTypeNa
 	// A Go struct, or an alias of a generic struct instance (`IntBox =
 	// Box[int]`), whose record carries the instance's fields with its type
 	// arguments in place.
-	if td, _ := t.goTypeDataThroughAliases(t.astTypeToTranspilerType(typeExpr)); td != nil && (td.Kind == "struct" || td.Kind == "alias" && len(td.FieldOrder) > 0) {
+	if td := t.goStructShape(t.astTypeToTranspilerType(typeExpr)); td != nil {
 		s.goStruct, s.isStruct, s.order = td, true, td.FieldOrder
 	}
 	return s

@@ -2202,6 +2202,9 @@ func (t *galaASTTransformer) tryTransformCompanionApplyOrStructCtor(
 	origTypeName := typeName
 	typeMeta, resolvedTypeMeta := t.getTypeMetaResolved(typeName)
 	if typeMeta == nil {
+		if lit, ok, err := t.goAliasStructLiteral(fun, args, spread, line, col); ok || err != nil {
+			return ok, lit, err
+		}
 		return false, nil, nil
 	}
 	// Update typeName to resolved name for subsequent lookups.
@@ -5910,6 +5913,76 @@ func goStructTypeArgsError(fun ast.Expr, td *transpiler.GoTypeData, line, col in
 	return galaerr.NewSemanticErrorAt(line, col, fmt.Sprintf(
 		"%s is a generic Go struct: write its type arguments, e.g. `%s[%s](...)`",
 		qualifiedName, qualifiedName, strings.Join(td.TypeParams, ", ")))
+}
+
+// goAliasStructLiteral is `fun{F1: a1, …}` when fun names a Go alias of a
+// struct (`IntBox = Box[int]`) and args fill every field it shows, in order:
+// a positional construction, as of the struct it names (#1456). Go reads
+// `IntBox(4)` as a conversion, which no struct takes. False for any other
+// callee, a spread, or a count that does not match.
+func (t *galaASTTransformer) goAliasStructLiteral(fun ast.Expr, args []ast.Expr, spread bool, line, col int) (ast.Expr, bool, error) {
+	if spread || len(args) == 0 || t.goTypeInfo == nil || !t.spellsTypeName(fun) {
+		return nil, false, nil
+	}
+	base, _ := splitCallFunTypeArgs(fun)
+	typ := t.astTypeToTranspilerType(base)
+	if _, named := t.goTypeDataFor(typ); named == nil || named.Kind != "alias" {
+		return nil, false, nil
+	}
+	if target, _ := t.goAliasTarget(typ); target == nil {
+		return nil, false, nil
+	} else if _, isPtr := target.(transpiler.PointerType); isPtr {
+		// An alias of a pointer (`PP = *Plain`) is converted to, never built.
+		return nil, false, nil
+	}
+	td := t.goStructShape(typ)
+	if td == nil || len(td.FieldOrder) != len(args) {
+		return nil, false, nil
+	}
+	if len(args) == 1 {
+		// One argument is a Go conversion, as Go reads the call, unless it
+		// is of a type no struct converts from: a predeclared one, a
+		// pointer, a slice, map, channel or function. A named type may be
+		// a struct of the same layout.
+		if !t.noStructConvertsFrom(t.getExprTypeName(args[0])) {
+			return nil, false, nil
+		}
+	}
+	// A generic alias is constructed with its type arguments written
+	// (`GBox[int](4)`): Go infers none for a literal.
+	if err := goStructTypeArgsError(fun, td, line, col); err != nil {
+		return nil, false, err
+	}
+	elts := make([]ast.Expr, len(args))
+	for i, arg := range args {
+		elts[i] = &ast.KeyValueExpr{Key: ast.NewIdent(td.FieldOrder[i]), Value: arg}
+	}
+	return &ast.CompositeLit{Type: fun, Elts: elts}, true, nil
+}
+
+// noStructConvertsFrom reports whether no struct type converts from a value
+// of typ, through this package's aliases: a predeclared type other than
+// any, a pointer, a slice, a map, a channel or a function. False for a named
+// type, which may be a struct, and for a type not known.
+func (t *galaASTTransformer) noStructConvertsFrom(typ transpiler.Type) bool {
+	switch v := unwrapValueMarkers(t.followAliasChain(unwrapValueMarkers(typ))).(type) {
+	case transpiler.BasicType:
+		return transpiler.IsPrimitiveType(v.Name) && !v.IsAny()
+	case transpiler.PointerType, transpiler.ArrayType, transpiler.MapType, transpiler.ChanType, transpiler.FuncType:
+		return true
+	}
+	return false
+}
+
+// goStructShape is the Go type info of typ when it is a Go struct, through
+// aliases, or an alias of a struct instance whose record carries the
+// instance's fields (`IntBox = Box[int]`); nil otherwise.
+func (t *galaASTTransformer) goStructShape(typ transpiler.Type) *transpiler.GoTypeData {
+	td, _ := t.goTypeDataThroughAliases(typ)
+	if td != nil && (td.Kind == "struct" || td.Kind == "alias" && len(td.FieldOrder) > 0) {
+		return td
+	}
+	return nil
 }
 
 // spellsTypeName reports whether a callee, its type arguments aside, has the

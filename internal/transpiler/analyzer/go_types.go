@@ -2308,13 +2308,15 @@ func declaresMethod(named *types.Named, fn *types.Func) bool {
 // lambda for a `func(*Box[int]) error` is a `func(*Box[int]) error`, a
 // `Some` of a `*Box[int]` an `Option[*Box[int]]`). A type GALA cannot spell
 // exactly (an unexported name, an alias naming a package GALA code cannot
-// import), or that holds an anonymous struct or a non-empty interface
-// literal (which GALA does not write; the lossy spelling keeps them as
-// before), keeps the lossy spelling, which still reads its elements and
-// results. It records the types values
-// are written with: package variables, struct fields, and function
-// parameters and results. A defined type's underlying type keeps type
-// literals too (definedUnderlying).
+// import), or that holds a non-empty interface literal (which the lossy
+// spelling keeps as `any`), keeps the lossy spelling, which still reads its
+// elements and results. It records the types values are written with:
+// package variables, struct fields, and function parameters and results. A
+// defined type's underlying type keeps type literals too (definedUnderlying).
+//
+// An anonymous struct is spelled exactly, so a lambda that would have to
+// write one (`func(*Box[struct{}]) int`) is GALA-E0090, which GALA cannot
+// write, rather than Go with the instance's type arguments dropped (#1456).
 func spelledGoType(t types.Type) transpiler.Type { return spelledGoTypeIn(t, nil) }
 
 // ownPackage is pkg when it is the package being compiled (own), whose Go
@@ -2329,7 +2331,7 @@ func ownPackage(pkg *types.Package, own bool) *types.Package {
 // spelledGoTypeIn is spelledGoType for Go written in package home (see
 // spellsExactlyIn): the package's own unexported types spell exactly there.
 func spelledGoTypeIn(t types.Type, home *types.Package) transpiler.Type {
-	if spellsExactlyIn(t, home) && !holdsTypeLiteral(t) {
+	if spellsExactlyIn(t, home) && !holdsTypeLiteral(t, false) {
 		return convertGoType(t, true)
 	}
 	return goTypeToTranspilerType(t)
@@ -2361,38 +2363,39 @@ func withArrayLengths(t types.Type, lossy transpiler.Type) transpiler.Type {
 	return a
 }
 
-// holdsTypeLiteral reports whether t holds an anonymous struct or a
-// non-empty interface literal, anywhere inside it.
-func holdsTypeLiteral(t types.Type) bool {
+// holdsTypeLiteral reports whether t holds a non-empty interface literal,
+// or with structs an anonymous struct. An anonymous struct ends the search
+// either way: without structs it is spelled exactly whatever its fields
+// hold, since GALA never writes it (GALA-E0090).
+func holdsTypeLiteral(t types.Type, structs bool) bool {
 	switch t := t.(type) {
-	case *types.Struct:
-		return true
 	case *types.Interface:
 		return !t.Empty()
+	case *types.Struct:
+		return structs
 	case *types.Named:
 		for i := 0; i < t.TypeArgs().Len(); i++ {
-			if holdsTypeLiteral(t.TypeArgs().At(i)) {
+			if holdsTypeLiteral(t.TypeArgs().At(i), structs) {
 				return true
 			}
 		}
-		return false
 	case *types.Alias:
-		return holdsTypeLiteral(types.Unalias(t))
+		return holdsTypeLiteral(types.Unalias(t), structs)
 	case *types.Pointer:
-		return holdsTypeLiteral(t.Elem())
+		return holdsTypeLiteral(t.Elem(), structs)
 	case *types.Slice:
-		return holdsTypeLiteral(t.Elem())
+		return holdsTypeLiteral(t.Elem(), structs)
 	case *types.Array:
-		return holdsTypeLiteral(t.Elem())
+		return holdsTypeLiteral(t.Elem(), structs)
 	case *types.Chan:
-		return holdsTypeLiteral(t.Elem())
+		return holdsTypeLiteral(t.Elem(), structs)
 	case *types.Map:
-		return holdsTypeLiteral(t.Key()) || holdsTypeLiteral(t.Elem())
+		return holdsTypeLiteral(t.Key(), structs) || holdsTypeLiteral(t.Elem(), structs)
 	case *types.Signature:
-		return holdsTypeLiteral(t.Params()) || holdsTypeLiteral(t.Results())
+		return holdsTypeLiteral(t.Params(), structs) || holdsTypeLiteral(t.Results(), structs)
 	case *types.Tuple:
 		for i := 0; i < t.Len(); i++ {
-			if holdsTypeLiteral(t.At(i).Type()) {
+			if holdsTypeLiteral(t.At(i).Type(), structs) {
 				return true
 			}
 		}
@@ -2540,12 +2543,13 @@ func mentionsTypeParam(t types.Type) bool {
 }
 
 // lossyTuple reports whether a parameter or result of t, a signature of a
-// function of package home, is recorded in a spelling that may lose part of
-// it: one spelledGoTypeIn leaves lossy that the lossy conversion does not
-// keep whole (inexactGoType).
+// function of package home, is one GALA cannot spell exactly: recorded
+// lossily, or holding an anonymous struct, which GALA does not write
+// (GALA-E0090), in a part the lossy conversion would not keep whole
+// (inexactGoType).
 func lossyTuple(t *types.Tuple, home *types.Package) bool {
 	for i := 0; i < t.Len(); i++ {
-		if pt := t.At(i).Type(); (!spellsExactlyIn(pt, home) || holdsTypeLiteral(pt)) && inexactGoType(pt) {
+		if pt := t.At(i).Type(); (!spellsExactlyIn(pt, home) || holdsTypeLiteral(pt, true)) && inexactGoType(pt) {
 			return true
 		}
 	}

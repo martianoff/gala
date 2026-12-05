@@ -20,4 +20,10 @@ func main() {
     val lr = go_alias_exact_bridge.IntLr{Left: 3}
     Println(lr.Left)
     Println(go_alias_exact_bridge.Apply(go_alias_exact_bridge.IntFnBox{F: (x) => x + 2}, 5))
+
+    // Built positionally through an alias, as the struct it names is.
+    val ib = go_alias_exact_bridge.IntBox(4)
+    val gb = go_alias_exact_bridge.GBox[string]("g")
+    val pa = go_alias_exact_bridge.PlainAlias(6)
+    Println(ib.V, gb.V, pa.N)
 }
