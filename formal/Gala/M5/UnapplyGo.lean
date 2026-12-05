@@ -940,9 +940,27 @@ structure UEnv (env : Env) (fi cell : Nat) : Prop where
   v : env.lookup "v" = some cell
   other : ∀ x, x ≠ "v" → env.lookup x = none
 
+/-- **An environment of `main`'s file `fi`** with no generic parameter and no local but
+    possibly `v`: where `Unapply`'s types are read. -/
+structure MEnv (env : Env) (fi : Nat) : Prop where
+  pkg : env.pkg = "main"
+  file : env.file = fi
+  tenv : env.tenv = []
+  other : ∀ x, x ≠ "v" → env.lookup x = none
+
+theorem UEnv.menv {env : Env} {fi cell : Nat} (h : UEnv env fi cell) : MEnv env fi := ⟨h.pkg, h.file, h.tenv, h.other⟩
+
 theorem uenv_push {env : Env} {fi cell : Nat} (h : UEnv env fi cell) : UEnv env.push fi cell :=
   ⟨h.pkg, h.file, h.tenv, h.iota, by rw [Env.lookup_push]; exact h.v,
     fun x hx => by rw [Env.lookup_push]; exact h.other x hx⟩
+
+theorem menv_importOf {cx : Ctx} {env : Env} {fi : Nat} (h : MEnv env fi) (x : String) :
+    importOf cx env x = importOf cx (mainEnv fi) x := by
+  simp [importOf, h.pkg, h.file, mainEnv]
+
+theorem menv_nameOwner {cx : Ctx} {env : Env} {fi : Nat} (h : MEnv env fi) (x : String) :
+    nameOwner cx env x = nameOwner cx (mainEnv fi) x := by
+  unfold nameOwner; simp [h.pkg, h.file, mainEnv]
 
 theorem uenv_importOf {cx : Ctx} {env : Env} {fi cell : Nat} (h : UEnv env fi cell) (x : String) :
     importOf cx env x = importOf cx (mainEnv fi) x := by
@@ -953,16 +971,16 @@ theorem uenv_nameOwner {cx : Ctx} {env : Env} {fi cell : Nat} (h : UEnv env fi c
   unfold nameOwner; simp [h.pkg, h.file, mainEnv]
 
 /-- A base kind's type named in `Unapply`'s body. -/
-theorem evalType_bk {cx : Ctx} {pm : PkgCtx} {fi cell : Nat} (hm : MainOK cx pm fi) {env : Env}
-    (hu : UEnv env fi cell) (n : Nat) (b : BKind) (g : St) :
+theorem evalType_bk {cx : Ctx} {pm : PkgCtx} {fi : Nat} (hm : MainOK cx pm fi) {env : Env}
+    (hu : MEnv env fi) (n : Nat) (b : BKind) (g : St) :
     (evalType cx (n + 2) env (bkE b)).run.run g = (.ok (bTy b), g) := by
   have hb : b.kind.base = true := by cases b <;> rfl
   exact evalType_kind cx n env b.kind g hb (hu.other _ (by cases b <;> decide)) hu.tenv
-    (by rw [uenv_nameOwner hu]; exact nameOwner_main hm hb)
+    (by rw [menv_nameOwner hu]; exact nameOwner_main hm hb)
 
 /-- **The payload's type** named in `Unapply`'s body: `K`, or `std.Tuple[K1, K2]`. -/
-theorem evalType_payload {cx : Ctx} {p pm : PkgCtx} (h : StdOptOK cx p) {fi cell : Nat} (hm : MainOK cx pm fi)
-    {env : Env} (hu : UEnv env fi cell) (n : Nat) (fl : List (String × BKind)) (hfl : PayloadOK fl) (g : St) :
+theorem evalType_payload {cx : Ctx} {p pm : PkgCtx} (h : StdOptOK cx p) {fi : Nat} (hm : MainOK cx pm fi)
+    {env : Env} (hu : MEnv env fi) (n : Nat) (fl : List (String × BKind)) (hfl : PayloadOK fl) (g : St) :
     (evalType cx (n + 4) env (payloadE fl)).run.run g = (.ok (payloadTy fl), g) := by
   rcases hfl with hfl | hfl
   · obtain ⟨⟨F, b⟩, rfl⟩ : ∃ x, fl = [x] := List.length_eq_one_iff.mp hfl
@@ -971,7 +989,7 @@ theorem evalType_payload {cx : Ctx} {p pm : PkgCtx} (h : StdOptOK cx p) {fi cell
       match fl, hfl with
       | [x, y], _ => exact ⟨x, y, rfl⟩
     exact evalType_std2 h.toStdOK "Tuple" 2 _ _ (by simp [tupleSpec]) h.tup n env _ _ _ _ g
-      (hu.other _ (by decide)) (by rw [uenv_importOf hu]; exact hm.imp) (evalType_bk hm hu n b1 g) (evalType_bk hm hu n b2 g)
+      (hu.other _ (by decide)) (by rw [menv_importOf hu]; exact hm.imp) (evalType_bk hm hu n b1 g) (evalType_bk hm hu n b2 g)
 
 
 /-- A field value of a `BKind` is plain. -/
@@ -1083,7 +1101,7 @@ theorem tupleLit_go {cx : Ctx} {p pm : PkgCtx} (h : StdOptOK cx p) {fi : Nat} {T
   have hfnd : ([(F1, b1), (F2, b2)].map (·.1)).Nodup := by simp [hfn]
   have hb1 := bvals_get hbv 0 F1 b1 rfl
   have hb2 := bvals_get hbv 1 F2 b2 rfl
-  have he := evalType_payload h hm hu (n + 25) [(F1, b1), (F2, b2)] (Or.inr rfl) g
+  have he := evalType_payload h hm hu.menv (n + 25) [(F1, b1), (F2, b2)] (Or.inr rfl) g
   simp only [payload, payloadE, List.map_cons, List.map_nil, List.zipIdx_cons, List.zipIdx_nil] at he ⊢
   rw [evalExpr.eq_def]
   simp only
@@ -1224,7 +1242,7 @@ theorem unapplyBody_miss {cx : Ctx} {p pm : PkgCtx} (h : StdOptOK cx p) {fi : Na
   rw [show n + 39 + 1 = (n + 36) + 4 from rfl, execStmts_ret1 cx (n + 36) env _ g]
   obtain ⟨g', hg, hf, hs⟩ := noneCall_go h (n + 7) env (payloadE fl) (payloadTy fl) (payloadZ fl) (zeroAt_payload h hfl) g k hk
     (hu.other _ (by decide)) (by rw [uenv_importOf hu]; exact hm.imp)
-    (by rw [show n + 7 + 22 = (n + 25) + 4 from rfl]; exact evalType_payload h hm hu (n + 25) fl hfl g)
+    (by rw [show n + 7 + 22 = (n + 25) + 4 from rfl]; exact evalType_payload h hm hu.menv (n + 25) fl hfl g)
   refine ⟨g', ?_, hf, hs⟩
   simp only [optCallee]
   rw [show n + 36 + 1 = n + 7 + 30 from rfl, hg]
@@ -1273,11 +1291,168 @@ theorem unapplyBody_hit {cx : Ctx} {p pm : PkgCtx} (h : StdOptOK cx p) {fi : Nat
   obtain ⟨g', hg', hf', hs'⟩ := someCall_go h (n + 4) env.push.push (payloadE fl) (payloadTy fl) (payloadV fl vs)
     (payloadZ fl) hpl (zeroAt_payload h hfl) (payload fl) g g1 k (hu2.other _ (by decide))
     (by rw [uenv_importOf hu2]; exact hm.imp)
-    (by rw [show n + 4 + 22 = (n + 22) + 4 from rfl]; exact evalType_payload h hm hu2 (n + 22) fl hfl g)
+    (by rw [show n + 4 + 22 = (n + 22) + 4 from rfl]; exact evalType_payload h hm hu2.menv (n + 22) fl hfl g)
     ha hf1 hcell (by omega)
   refine ⟨g', ?_, hf', hs'⟩
   simp only [optCallee]
   rw [show n + 33 + 1 = n + 4 + 30 from rfl, hg']
   rfl
+
+
+/-! ## `Unapply` called -/
+
+/-- The environment `Unapply`'s signature is read in: `main`'s file `fi`. -/
+def uSigEnv (fi : Nat) : Env := { pkg := "main", file := fi, tenv := [], targs := [] }
+
+/-- The state `Unapply`'s body starts in: its step taken, the receiver's and the parameter's cells. -/
+def uBodySt (g : St) (k : Nat) (r w : Val) (T : String) : St :=
+  let cs := (g.cells.push r).push w
+  let ts := (g.types.push r.ty).push (.named "main" T [])
+  { g with steps := k, cells := cs, types := ts, defers := [] :: g.defers }
+
+/-- **`Unapply`'s call, around its body**: one step, the receiver and the parameter `v`
+    (the sealed value `w`) in new cells; the body's returned value converted to the
+    result's type. -/
+theorem callBody_unapply {cx : Ctx} {pm : PkgCtx} {fi : Nat} {T : String} {cs : Cases}
+    (hT : SealedOK cx pm fi T cs) (n : Nat) (fiU : Nat) (fl : List (String × BKind)) (body : List Stmt)
+    (r : Val) (ws : List Val) (g : St) (k : Nat) (hk : g.steps = k + 1) (rt : Ty) (rr rv : Val) (g2 : St)
+    (hr : ∀ g', (evalType cx (n + 9) (uSigEnv fiU) (unapplyResE fl)).run.run g' = (.ok rt, g'))
+    (hb : (execStmts cx (n + 9) ((uSigEnv fiU).push.bind "v" (g.cells.size + 1)) body).run.run
+      (uBodySt g k r (.struct_ (.named "main" T []) ws) T) = (.error (.ret [rr]), g2))
+    (hd : g2.defers = [] :: g.defers)
+    (hcv : ∀ g', (convert cx (n + 9) rt rr).run.run g' = (.ok rv, g')) :
+    (callBody cx (n + 10) (uSigEnv fiU) (unapplySig T fl) (some body) (some ("_", r))
+        [.struct_ (.named "main" T []) ws] false).run.run g =
+      (.ok [rv], { g2 with defers := g.defers }) := by
+  have hTy : ∀ g', (evalType cx (n + 9) (uSigEnv fiU) (.ident T)).run.run g' = (.ok (.named "main" T []), g') :=
+    fun g' => evalType_declMain hT.pkg hT.decl (n + 7) (uSigEnv fiU) rfl (by simp [uSigEnv, Env.lookup]) rfl g'
+  have hcw : ∀ g', (convert cx (n + 9) (.named "main" T []) (.struct_ (.named "main" T []) ws)).run.run g' =
+      (.ok (.struct_ (.named "main" T []) ws), g') := fun g' => convert_same cx (n + 8) _ g' rfl
+  rw [show n + 10 = (n + 9).succ from rfl, unapplySig, callBody.eq_2]
+  simp only [grun_bind, gtick_succ g k hk, Bool.not_false, ite_true, Bool.false_and,
+    Bool.false_eq_true, ite_false, run_pureM]
+  simp only [alloc, allocAs_run]
+  have hbind : ∀ (e : Env) (cl : Nat), e.bind "_" cl = e := fun e cl => by simp [Env.bind]
+  simp only [hbind]
+  simp only [List.flatMap_cons, List.isEmpty_cons, List.isEmpty_nil, Bool.false_eq_true, ite_false, ite_true,
+    List.map_cons, List.map_nil, List.flatMap_nil, List.append_nil, List.length_cons, List.length_nil,
+    bne_self_eq_false, List.zip_cons_cons, List.zip_nil_right, List.forIn_cons, List.forIn_nil,
+    grun_bind, hTy, hr, hcw, allocAs_run, List.mapM_cons, List.mapM_nil, run_pureM, emptyStr_isEmpty,
+    Bool.not_true, gtryCatch, gget_run, gmodify_run]
+  simp only [uBodySt] at hb
+  simp only [Array.size_push]
+  rw [hb]
+  simp [hcv, gget_run, gmodify_run, grun_bind, id_pure, hd]
+  rfl
+
+
+/-- `Unapply`'s result type: `bool`, or `std.Option[P]`. -/
+def unapplyResTy (fl : List (String × BKind)) : Ty := if fl.isEmpty then .bool else optTy (payloadTy fl)
+
+theorem menv_uSig (fi : Nat) : MEnv (uSigEnv fi) fi := ⟨rfl, rfl, rfl, fun _ _ => by simp [uSigEnv, Env.lookup]⟩
+
+/-- **`Unapply`'s result type**, read where it is declared. -/
+theorem evalType_unapplyRes {cx : Ctx} {p pm : PkgCtx} (h : StdOptOK cx p) {fi : Nat} (hm : MainOK cx pm fi)
+    {env : Env} (hu : MEnv env fi) (n : Nat) (fl : List (String × BKind)) (hfl : fl = [] ∨ PayloadOK fl) (g : St) :
+    (evalType cx (n + 8) env (unapplyResE fl)).run.run g = (.ok (unapplyResTy fl), g) := by
+  rcases hfl with rfl | hfl
+  · simpa [unapplyResE, unapplyResTy, bkE, bTy, BKind.kind, kindName, kindTy] using evalType_bk hm hu (n + 6) .bool g
+  · have hne : fl.isEmpty = false := by rcases hfl with h | h <;> cases fl <;> simp_all
+    simp only [unapplyResE, unapplyResTy, hne, Bool.false_eq_true, ite_false]
+    exact evalType_std1 h.toStdOK "Option" 1 _ h.opt (n + 4) env _ _ g (hu.other _ (by decide))
+      (by rw [menv_importOf hu]; exact hm.imp) (evalType_payload h hm hu (n + 2) fl hfl g)
+
+/-- The method value `C{}.Unapply`, its receiver in cell `cell`. -/
+def unapplyFn (T C : String) (rt : Ty) (cell : Nat) : Val :=
+  .func_ (.func_ [.named "main" T []] [rt] false) (some (.method "main" C "Unapply" [] cell))
+
+/-- **`main` declares case `C`'s `Unapply`** (in file `fiU`), and the case's type. -/
+structure UnapplyDeclOK (cx : Ctx) (pm : PkgCtx) (T C : String) (fl : List (String × BKind)) : Prop where
+  ty : ∃ fiC, StructOK cx pm fiC C .nil
+  method : ∃ fiU, MainOK cx pm fiU ∧ methodOf cx "main" C "Unapply" = some (unapplyMethod fiU T C fl)
+  shape : fl = [] ∨ PayloadOK fl
+
+/-- **`C{}.Unapply`, the method value**: the receiver `C{}` saved in a new cell. -/
+theorem selectOn_unapply {cx : Ctx} {p pm : PkgCtx} (h : StdOptOK cx p) {T C : String} {fl : List (String × BKind)}
+    (hd : UnapplyDeclOK cx pm T C fl) {fi : Nat} {cs : Cases} (hT : SealedOK cx pm fi T cs) (n : Nat) (g : St) :
+    (selectOn cx (n + 16) (.struct_ (.named "main" C []) []) none "Unapply").run.run g =
+      (.ok (unapplyFn T C (unapplyResTy fl) g.cells.size),
+        { g with cells := g.cells.push (.struct_ (.named "main" C []) []), types := g.types.push (.named "main" C []) }) := by
+  obtain ⟨fiC, hC⟩ := hd.ty
+  obtain ⟨fiU, hmU, hme⟩ := hd.method
+  have hms : methodSet cx (.named "main" C []) "Unapply" = some ("main", C, [], unapplyMethod fiU T C fl) := by
+    simp [methodSet, hme, unapplyMethod]
+  have hf : (field? cx (n + 15) (.struct_ (.named "main" C []) []) "Unapply").run.run g = (.ok none, g) := by
+    rw [field?.eq_2]
+    simp only [grun_bind, show n + 14 = (n + 7) + 7 from rfl, underlying_main h.toStdOK hC (n + 7) g]
+    rfl
+  rw [show n + 16 = (n + 15) + 1 from rfl, selectOn.eq_def]
+  simp only [grun_bind]
+  rw [hf]
+  simp only [Val.ty, hms]
+  simp only [pure_bind]
+  rw [show n + 15 = (n + 14) + 1 from rfl, boundMethod.eq_def]
+  simp only [grun_bind, alloc, allocAs_run, hme, unapplyMethod, bindTParams, fieldListNames, List.map_nil,
+    List.flatMap_nil, List.length_nil, bne_self_eq_false, Bool.false_eq_true, ite_false, run_pureM, List.zip_nil_left]
+  have hTy := evalType_declMain hT.pkg hT.decl (n + 11) { pkg := "main", file := fiU, tenv := [] } rfl
+    (by simp [Env.lookup]) rfl
+  have hR := evalType_unapplyRes h hmU (env := { pkg := "main", file := fiU, tenv := [] })
+    ⟨rfl, rfl, rfl, fun _ _ => by simp [Env.lookup]⟩ (n + 5) fl hd.shape
+  rw [show n + 14 = (n + 13) + 1 from rfl]
+  unfold evalType
+  simp only [unapplySig, fieldTypes, List.flatMap_cons, List.flatMap_nil, List.isEmpty_nil, List.isEmpty_cons,
+    ite_true, ite_false, Bool.false_eq_true, List.map_cons, List.map_nil, List.append_nil, List.mapM_cons,
+    List.mapM_nil, grun_bind, run_pureM, hTy, hR]
+  rfl
+
+
+/-- **`C{}.Unapply(las)`** in `main`: the receiver saved in a new cell, then the arguments,
+    then the method value called on them. -/
+theorem evalExpr_unapplyCall {cx : Ctx} {p pm : PkgCtx} (h : StdOptOK cx p) {T C : String} {fl : List (String × BKind)}
+    (hd : UnapplyDeclOK cx pm T C fl) {fi : Nat} {cs : Cases} (hT : SealedOK cx pm fi T cs)
+    (n : Nat) (env : Env) (hp : env.pkg = "main") (hl : env.lookup C = none) (ht : env.tenv = [])
+    (las : List Expr) (g : St) :
+    (evalExpr cx (n + 20) env (.call (unapplyCallee C) las false)).run.run g =
+      (do let vs ← evalArgs cx (n + 18) env las
+          Val.single (← callValue cx (n + 18) (unapplyFn T C (unapplyResTy fl) g.cells.size) vs false)).run.run
+        { g with cells := g.cells.push (.struct_ (.named "main" C []) []), types := g.types.push (.named "main" C []) } := by
+  obtain ⟨fiC, hC⟩ := hd.ty
+  have hty : (typeOf? cx (n + 18) env (unapplyCallee C)).run.run g = (.ok none, g) := by
+    unfold typeOf?; rfl
+  have hdf : (declaredFunc? cx (n + 18) env (unapplyCallee C)).run.run g = (.ok none, g) := by
+    unfold declaredFunc?; rfl
+  rw [show n + 20 = (n + 19) + 1 from rfl, evalExpr.eq_def]
+  simp only
+  rw [grun_bind, evalCall.eq_2]
+  simp only [grun_bind, hty]
+  simp only [unapplyCallee]
+  simp only [unapplyCallee] at hdf
+  rw [grun_bind, hdf]
+  simp only [grun_bind]
+  rw [show n + 18 = (n + 17) + 1 from rfl, evalExpr.eq_def]
+  simp only
+  rw [show n + 17 = (n + 16) + 1 from rfl, selector.eq_def]
+  simp only [grun_bind]
+  rw [operand_value cx (n + 15) env _ (.inr ⟨_, _, rfl⟩) g, grun_bind,
+    show n + 15 = (n + 6) + 9 from rfl, evalExpr_caseLit h.toStdOK hC (n + 6) env hp hl ht g]
+  simp only [run_pureM]
+  rw [selectOn_unapply h hd hT n g]
+  simp only []
+  generalize StateT.run (ExceptT.run (evalArgs cx (n + 16 + 1 + 1) env las)) _ = r1
+  rcases r1 with ⟨_ | vs, g'⟩ <;> rfl
+
+/-- **The method value `C{}.Unapply` called**, its receiver `C{}` in its cell: `Unapply` runs. -/
+theorem callValue_unapply {cx : Ctx} {pm : PkgCtx} {T C : String} {fl : List (String × BKind)}
+    (hd : UnapplyDeclOK cx pm T C fl) (n : Nat) (rt : Ty) (cell : Nat) (vs : List Val) (g : St)
+    (hcell : g.cells[cell]? = some (.struct_ (.named "main" C []) [])) :
+    ∃ fiU, MainOK cx pm fiU ∧ (callValue cx (n + 2) (unapplyFn T C rt cell) vs false).run.run g =
+      (callBody cx n (uSigEnv fiU) (unapplySig T fl) (some (unapplyBody T C fl))
+        (some ("_", .struct_ (.named "main" C []) [])) vs false).run.run g := by
+  obtain ⟨fiU, hmU, hme⟩ := hd.method
+  refine ⟨fiU, hmU, ?_⟩
+  rw [callValue.eq_def]
+  simp only [unapplyFn, hme, grun_bind, loadCell, gget_run, hcell, run_pureM]
+  rw [callMethod.eq_def]
+  simp [unapplyMethod, uSigEnv]
 
 end Gala.M5
