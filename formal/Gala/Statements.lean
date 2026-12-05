@@ -1375,7 +1375,7 @@ theorem lits_sim : ∀ (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg :
     ∀ (r : Option Kind) (κ : String → Option Kind) (kb : Kind) (cov : Bool), kb.base = true →
     ∀ (s0 : Spec.St) (g0 : St), sg.S * s0.steps ≤ g0.steps →
     ∀ (sv : Spec.Val) (w : Val), KV kb sv w → ¬ UInt w →
-    ∀ (arms : List (Spec.Pat × Option Spec.Expr × Spec.Expr)) (k : Kind) (ch : List Stmt),
+    ∀ (arms : List (Spec.Pat × Option Spec.Expr × Spec.Expr)) (k : Kind) (ch : LitChain),
     lowerLits K sg r κ kb cov arms = some (k, ch) → LCov sv arms →
     ∀ (t : Spec.St) (g : St) (env : Env), Inv3 cx P sg κ t.toCore g env →
       (∀ y, binderOK y = true → (env.scopes.headD []).lookup y = none) →
@@ -1383,7 +1383,7 @@ theorem lits_sim : ∀ (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg :
       t.locals = s0.locals → SFrame s0.toCore t.toCore → GFrame g0 g →
       g0.steps + sg.S * t.steps ≤ g.steps + sg.S * s0.steps →
       ∀ N, K * d + 4 * arms.length + 80 ≤ N →
-      ResT sg.S (· = ·) r k s0 g0 ((Spec.evalCases ds d sv arms).run.run t) ((execStmts cx N env ch).run.run g) :=
+      ResT sg.S (· = ·) r k s0 g0 ((Spec.evalCases ds d sv arms).run.run t) ((execStmts cx N env ch.stmts).run.run g) :=
   Gala.M5.lits_sim
 
 open Gala Gala.M5 GoCore.Full in
@@ -1391,18 +1391,18 @@ theorem lits_sf : ∀ (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : 
     ExprSim ds cx P K sg d → ExprSF ds cx P K sg Q d → TailSF ds cx P K sg Q d →
     ∀ (r : Option Kind) (κ : String → Option Kind) (kb : Kind) (cov : Bool), kb.base = true →
     ∀ (sv : Spec.Val) (w : Val), KV kb sv w → ¬ UInt w →
-    ∀ (arms : List (Spec.Pat × Option Spec.Expr × Spec.Expr)) (k : Kind) (ch : List Stmt),
+    ∀ (arms : List (Spec.Pat × Option Spec.Expr × Spec.Expr)) (k : Kind) (ch : LitChain),
     lowerLits K sg r κ kb cov arms = some (k, ch) →
     ∀ (t : Spec.St) (g : St) (env : Env), Inv3 cx P sg κ t.toCore g env →
       (∀ y, binderOK y = true → (env.scopes.headD []).lookup y = none) →
       (litUses arms = true → SubjAt env g w) →
       ∀ N, K * d + 4 * arms.length + 80 ≤ N →
-      SF sg Q (eszArms arms) d t g ((Spec.evalCases ds d sv arms).run.run t) ((execStmts cx N env ch).run.run g) :=
+      SF sg Q (eszArms arms) d t g ((Spec.evalCases ds d sv arms).run.run t) ((execStmts cx N env ch.stmts).run.run g) :=
   Gala.M5.lits_sf
 
 open Gala Gala.M5 GoCore.Full in
 theorem lcov_of_lowerLits : ∀ {K : Nat} {sg : Sigs} {r : Option Kind} {κ : String → Option Kind} {kb : Kind}
-    {arms : List (Spec.Pat × Option Spec.Expr × Spec.Expr)} {k : Kind} {ch : List Stmt},
+    {arms : List (Spec.Pat × Option Spec.Expr × Spec.Expr)} {k : Kind} {ch : LitChain},
     lowerLits K sg r κ kb (litCov arms) arms = some (k, ch) → kb.base = true → ∀ {sv : Spec.Val},
     valKind sv = some kb → LCov sv arms :=
   Gala.M5.lcov_of_lowerLits

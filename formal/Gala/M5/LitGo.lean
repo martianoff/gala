@@ -156,28 +156,24 @@ theorem condIf_err (M : Nat) (env : Env) (c : Expr) (body : List Stmt) (els : Op
   rw [show M + 73 = (M + 71) + 2 from rfl]
   exact execStmt_if_err cx (M + 71) env c body els g g2 e hc
 
-/-- The `else` hung as a block: its statements' stop. -/
-theorem elseOf_blk (M : Nat) (env : Env) (X : List Stmt) (hX : ∀ i c b e, X ≠ [.if_ i c b e]) (g : St) :
+/-- The default hung as `else { .. }`: its statements' stop. -/
+theorem els_dflt (M : Nat) (env : Env) (X : List Stmt) (g : St) :
     ∀ e g'', (execStmts cx (M + 70) env.push.push X).run.run g = (.error e, g'') →
-      (execStmt cx (M + 72) env.push (elseOf X)).run.run g = (.error e, g'') := by
+      (execStmt cx (M + 72) env.push (LitChain.dflt X).els).run.run g = (.error e, g'') := by
   intro e g'' h
-  have hE : elseOf X = .block X := by
-    unfold elseOf; split
-    · rename_i i c b e' ; exact absurd rfl (hX i c b e')
-    · rfl
-  rw [hE, show M + 72 = (M + 71) + 1 from rfl, execStmt_block, show M + 71 = (M + 70) + 1 from rfl,
+  rw [LitChain.els, show M + 72 = (M + 71) + 1 from rfl, execStmt_block, show M + 71 = (M + 70) + 1 from rfl,
     execBlock_run, h]
   rfl
 
-/-- The `else` hung as the next clause, `else if`: that clause's stop. -/
-theorem elseOf_if (M : Nat) (env : Env) (i : Option Stmt) (c : Expr) (b : List Stmt) (e' : Option Stmt) (g : St) :
-    ∀ e g'', (execStmts cx (M + 73) env.push [.if_ i c b e']).run.run g = (.error e, g'') →
-      (execStmt cx (M + 72) env.push (elseOf [.if_ i c b e'])).run.run g = (.error e, g'') := by
+/-- The next clause hung as `else if ..`: that clause's stop. -/
+theorem els_clause (M : Nat) (env : Env) (s : Stmt) (g : St) :
+    ∀ e g'', (execStmts cx (M + 73) env.push (LitChain.clause s).stmts).run.run g = (.error e, g'') →
+      (execStmt cx (M + 72) env.push (LitChain.clause s).els).run.run g = (.error e, g'') := by
   intro e g'' h
-  rw [show M + 73 = (M + 72) + 1 from rfl, execStmts_cons] at h
-  show (execStmt cx (M + 72) env.push (.if_ i c b e')).run.run g = _
+  rw [LitChain.stmts, show M + 73 = (M + 72) + 1 from rfl, execStmts_cons] at h
+  rw [LitChain.els]
   revert h
-  rcases (execStmt cx (M + 72) env.push (.if_ i c b e')).run.run g with ⟨_ | env', g1⟩
+  rcases (execStmt cx (M + 72) env.push s).run.run g with ⟨_ | env', g1⟩
   · exact id
   · simp only []
     rw [execStmts_nil]
@@ -210,12 +206,13 @@ variable {K : Nat} {sg : Sigs}
 
 theorem lowerLits_cons {r : Option Kind} {κ : String → Option Kind} {kb : Kind} {cov : Bool}
     {p : Spec.Pat} {g : Option Spec.Expr} {b : Spec.Expr} {rest : List (Spec.Pat × Option Spec.Expr × Spec.Expr)}
-    {k : Kind} {ch : List Stmt} (h : lowerLits K sg r κ kb cov ((p, g, b) :: rest) = some (k, ch)) :
+    {k : Kind} {ch : LitChain} (h : lowerLits K sg r κ kb cov ((p, g, b) :: rest) = some (k, ch)) :
     ∃ lp tl, litPat p = some lp ∧ tailOf K sg r (bindKinds κ (lp.binds kb)) b = some (k, tl) ∧
       ((∃ c, litCond kb lp g (lowerG K sg κ g) = some c ∧
-        ((rest = [] ∧ cov = true ∧ ch = [.if_ none c tl (some (.block [panicS "unreachable"]))]) ∨
-         (∃ chR, lowerLits K sg r κ kb cov rest = some (k, chR) ∧ ch = [.if_ none c tl (some (elseOf chR))]))) ∨
-       (litCond kb lp g (lowerG K sg κ g) = none ∧ g = none ∧ rest = [] ∧ lp.isCatch = true ∧ ch = lp.decls ++ tl)) := by
+        ((rest = [] ∧ cov = true ∧ ch = .clause (.if_ none c tl (some (.block [panicS "unreachable"])))) ∨
+         (∃ chR, lowerLits K sg r κ kb cov rest = some (k, chR) ∧ ch = .clause (.if_ none c tl (some chR.els))))) ∨
+       (litCond kb lp g (lowerG K sg κ g) = none ∧ g = none ∧ rest = [] ∧ lp.isCatch = true ∧
+        ch = .dflt (lp.decls ++ tl))) := by
   unfold lowerLits at h
   cases hlp : litPat p with
   | none => simp [hlp] at h
@@ -385,7 +382,7 @@ theorem lits_sim (d : Nat) (ihE : ExprSim ds cx P K sg d) (ihT : TailSim ds cx P
     (r : Option Kind) (κ : String → Option Kind) (kb : Kind) (cov : Bool) (hkb : kb.base = true)
     (s0 : Spec.St) (g0 : St) (hs0 : sg.S * s0.steps ≤ g0.steps)
     (sv : Spec.Val) (w : Val) (hkv : KV kb sv w) (hnu : ¬ UInt w) :
-    ∀ (arms : List (Spec.Pat × Option Spec.Expr × Spec.Expr)) (k : Kind) (ch : List Stmt),
+    ∀ (arms : List (Spec.Pat × Option Spec.Expr × Spec.Expr)) (k : Kind) (ch : LitChain),
     lowerLits K sg r κ kb cov arms = some (k, ch) → LCov sv arms →
     ∀ (t : Spec.St) (g : St) (env : Env), Inv3 cx P sg κ t.toCore g env →
       (∀ y, binderOK y = true → (env.scopes.headD []).lookup y = none) →
@@ -393,7 +390,7 @@ theorem lits_sim (d : Nat) (ihE : ExprSim ds cx P K sg d) (ihT : TailSim ds cx P
       t.locals = s0.locals → SFrame s0.toCore t.toCore → GFrame g0 g →
       g0.steps + sg.S * t.steps ≤ g.steps + sg.S * s0.steps →
       ∀ N, K * d + 4 * arms.length + 80 ≤ N →
-      ResT sg.S (· = ·) r k s0 g0 ((Spec.evalCases ds d sv arms).run.run t) ((execStmts cx N env ch).run.run g) := by
+      ResT sg.S (· = ·) r k s0 g0 ((Spec.evalCases ds d sv arms).run.run t) ((execStmts cx N env ch.stmts).run.run g) := by
   have hvk := ((kv_base hkb).mp hkv).2
   intro arms
   induction arms with
@@ -406,7 +403,7 @@ theorem lits_sim (d : Nat) (ihE : ExprSim ds cx P K sg d) (ihT : TailSim ds cx P
   obtain ⟨M, rfl⟩ : ∃ M, N = M + 74 := ⟨N - 74, by omega⟩
   obtain ⟨lp, tl, hlp, htl, ⟨c, hc, hch⟩ | ⟨hc, rfl, rfl, hcat, rfl⟩⟩ := lowerLits_cons hl
   · -- a clause: its `else`
-    obtain ⟨E, rfl, hE⟩ : ∃ E, ch = [.if_ none c tl (some E)] ∧
+    obtain ⟨E, rfl, hE⟩ : ∃ E, ch = .clause (.if_ none c tl (some E)) ∧
         ∀ (t2 : Spec.St) (g2 : St), Inv3 cx P sg κ t2.toCore g2 env → t2.locals = s0.locals →
           SFrame s0.toCore t2.toCore → GFrame g0 g2 → GFrame g g2 →
           g0.steps + sg.S * t2.steps ≤ g2.steps + sg.S * s0.steps → LCov sv rest →
@@ -417,16 +414,17 @@ theorem lits_sim (d : Nat) (ihE : ExprSim ds cx P K sg d) (ihT : TailSim ds cx P
       · refine ⟨_, rfl, fun t2 g2 hi2 hl2 hsf2 hg02 hgg2 hinv2 hcov2 => ?_⟩
         have hsubR : litUses rest = true → SubjAt env g2 w :=
           fun hu => subjAt_frame (hsub (litUses_tail hu)) hgg2
-        by_cases hX : ∃ i c' b' e', chR = [.if_ i c' b' e']
-        · obtain ⟨i, c', b', e', rfl⟩ := hX
+        cases chR with
+        | clause s =>
           have hR := ih k _ hchR hcov2 t2 g2 env.push (inv3_push cx P sg hi2) (fun y _ => by simp [Env.push])
             (fun hu => subjAt_push (hsubR hu)) hl2 hsf2 hg02 hinv2 (M + 73) (by omega)
-          exact resT_err (fun e g'' h => elseOf_if cx M env i c' b' e' g2 e g'' h) hR
-        · have hX' : ∀ i c' b' e', chR ≠ [.if_ i c' b' e'] := fun i c' b' e' h => hX ⟨i, c', b', e', h⟩
+          exact resT_err (fun e g'' h => els_clause cx M env s g2 e g'' h) hR
+        | dflt X =>
           have hR := ih k _ hchR hcov2 t2 g2 env.push.push (inv3_push cx P sg (inv3_push cx P sg hi2))
             (fun y _ => by simp [Env.push]) (fun hu => subjAt_push (subjAt_push (hsubR hu))) hl2 hsf2 hg02 hinv2
             (M + 70) (by omega)
-          exact resT_err (fun e g'' h => elseOf_blk cx M env chR hX' g2 e g'' h) hR
+          exact resT_err (fun e g'' h => els_dflt cx M env X g2 e g'' h) hR
+    simp only [LitChain.stmts]
     have hpre := (inv3_push cx P sg hi).inv.pre
     rcases litCond_some hc with ⟨l, rfl, rfl, hok, rfl⟩ | ⟨l, ge, lg, rfl, rfl, hlg, hok, rfl⟩ |
       ⟨ge, lg, rfl, rfl, hlg, rfl⟩
@@ -482,6 +480,7 @@ theorem lits_sim (d : Nat) (ihE : ExprSim ds cx P K sg d) (ihT : TailSim ds cx P
         hloc hsf hg0 hinv M (by omega) (matchPat_wild sv t.toCore) _ htrue
         (fun t2 g2 hi2 hl2 hsf2 hg02 hgg2 hinv2 => hE t2 g2 hi2 hl2 hsf2 hg02 hgg2 hinv2 hcov')
   · -- the last arm, a catch-all with no guard
+    simp only [LitChain.stmts]
     cases lp with
     | lit l => simp [LitPat.isCatch] at hcat
     | wild =>
@@ -560,7 +559,7 @@ variable {K : Nat} {sg : Sigs}
 
 /-- Each unguarded literal arm the lowering takes is of the subject's kind. -/
 theorem lowerLits_litOK {r : Option Kind} {κ : String → Option Kind} {kb : Kind} {cov : Bool} :
-    ∀ {arms : List (Spec.Pat × Option Spec.Expr × Spec.Expr)} {k : Kind} {ch : List Stmt},
+    ∀ {arms : List (Spec.Pat × Option Spec.Expr × Spec.Expr)} {k : Kind} {ch : LitChain},
     lowerLits K sg r κ kb cov arms = some (k, ch) →
     ∀ a ∈ arms, a.2.1 = none → ∀ l, a.1 = .lit l → litOK kb l = true
   | [], _, _, h => by simp [lowerLits] at h
@@ -584,7 +583,7 @@ theorem lowerLits_litOK {r : Option Kind} {κ : String → Option Kind} {kb : Ki
 
 /-- A chain ends with a catch-all, or `cov`. -/
 theorem lowerLits_end {r : Option Kind} {κ : String → Option Kind} {kb : Kind} {cov : Bool} :
-    ∀ {arms : List (Spec.Pat × Option Spec.Expr × Spec.Expr)} {k : Kind} {ch : List Stmt},
+    ∀ {arms : List (Spec.Pat × Option Spec.Expr × Spec.Expr)} {k : Kind} {ch : LitChain},
     lowerLits K sg r κ kb cov arms = some (k, ch) →
     cov = true ∨ ∃ a ∈ arms, a.2.1 = none ∧ ∃ lp, litPat a.1 = some lp ∧ lp.isCatch = true
   | [], _, _, h => by simp [lowerLits] at h
@@ -598,7 +597,7 @@ theorem lowerLits_end {r : Option Kind} {κ : String → Option Kind} {kb : Kind
     · exact .inr ⟨_, List.mem_cons_self .., rfl, lp, hlp, hcat⟩
 
 theorem lcov_of_lowerLits {r : Option Kind} {κ : String → Option Kind} {kb : Kind}
-    {arms : List (Spec.Pat × Option Spec.Expr × Spec.Expr)} {k : Kind} {ch : List Stmt}
+    {arms : List (Spec.Pat × Option Spec.Expr × Spec.Expr)} {k : Kind} {ch : LitChain}
     (h : lowerLits K sg r κ kb (litCov arms) arms = some (k, ch)) (hkb : kb.base = true) {sv : Spec.Val}
     (hk : valKind sv = some kb) : LCov sv arms := by
   rcases lowerLits_end h with hc | ⟨a, ha, hg, lp, hlp, hcat⟩
@@ -683,8 +682,8 @@ theorem litsTSim_of (d : Nat) (ihE : ExprSim ds cx P K sg d)
   have hE := ihE κ x kb lx hlx { s with steps := kk } g env.push (inv3_push cx P sg hi)
     (by show sg.S * kk ≤ g.steps; rw [hs, Nat.mul_succ] at hsg; omega) (M + 70) (by rw [Nat.mul_succ] at hN; omega)
   -- the outer block passes a stop on
-  have hpass : ∀ e g'', (execStmts cx (M + 74) env.push (bindSubj (litUses arms) lx :: ch)).run.run g = (.error e, g'') →
-      (execStmts cx (M + 77) env [.block (bindSubj (litUses arms) lx :: ch)]).run.run g = (.error e, g'') := by
+  have hpass : ∀ e g'', (execStmts cx (M + 74) env.push (bindSubj (litUses arms) lx :: ch.stmts)).run.run g = (.error e, g'') →
+      (execStmts cx (M + 77) env [.block (bindSubj (litUses arms) lx :: ch.stmts)]).run.run g = (.error e, g'') := by
     intro e g'' h
     rw [show M + 77 = (M + 76) + 1 from rfl]
     apply execStmts_one_err
@@ -696,7 +695,7 @@ theorem litsTSim_of (d : Nat) (ihE : ExprSim ds cx P K sg d)
     cases er with
     | panic pc m =>
       obtain ⟨pv, g', hg, hp, ho, hgf⟩ := hE
-      exact ⟨pv, g', hpass _ _ (bindSubj_err cx M env.push _ lx ch g g' _ hta hix hg), hp, ho, hgf⟩
+      exact ⟨pv, g', hpass _ _ (bindSubj_err cx M env.push _ lx ch.stmts g g' _ hta hix hg), hp, ho, hgf⟩
     | ret => exact hE.elim
     | _ => trivial
   · rw [hr] at hE
@@ -710,7 +709,7 @@ theorem litsTSim_of (d : Nat) (ihE : ExprSim ds cx P K sg d)
     have hst : g.steps + sg.S * t.steps + 1 ≤ gx.steps + sg.S * s.steps := by
       rw [hs, Nat.mul_succ]; omega
     have hN' : K * d + 4 * arms.length + 80 ≤ M + 74 := by rw [Nat.mul_succ] at hN; omega
-    obtain ⟨env1, g1, hg1, hgf1, hrun, hi1, hfresh, hsub⟩ := bindSubj_ok cx P sg M env (litUses arms) lx ch g gx w hta hix hg
+    obtain ⟨env1, g1, hg1, hgf1, hrun, hi1, hfresh, hsub⟩ := bindSubj_ok cx P sg M env (litUses arms) lx ch.stmts g gx w hta hix hg
       hres hκS (inv3_frame (inv3_push cx P sg hi) hsf hgf)
     have hA := lits_sim ds cx P K sg d ihE ihT r κ kb _ hkb s g hsg v (defaultVal w) hkv' hnu' arms k ch hch hcov
       t g1 env1 hi1 hfresh hsub hl0 hsf (gframe_trans hgf hgf1)

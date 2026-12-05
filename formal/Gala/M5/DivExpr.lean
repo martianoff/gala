@@ -938,7 +938,7 @@ def LitsTSF (d : Nat) : Prop :=
     matchK arms.length ≤ K → lowerLits K sg r κ kb (litCov arms) arms = some (k, ch) →
     ∀ (s : Spec.St) (g : St) (env : Env), Inv3 cx P sg κ s.toCore g env → ∀ N, K * (d + 1) + 3 ≤ N →
       SF sg Q (esz (.mtch x arms)) (d + 1) s g ((Spec.eval ds (d + 1) (.mtch x arms)).run.run s)
-        ((execStmts cx N env [.block (bindSubj (litUses arms) lx :: ch)]).run.run g)
+        ((execStmts cx N env [.block (bindSubj (litUses arms) lx :: ch.stmts)]).run.run g)
 
 end Preds
 

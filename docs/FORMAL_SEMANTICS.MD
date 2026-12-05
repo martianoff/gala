@@ -869,7 +869,11 @@ column lists what each milestone's claim rests on beyond them.
   last catch-all is a clause, a literal's `if _subj == lit { body }` (with a guard joined
   by `&&`, a literal binding nothing) or a guarded `_`'s `if true && g { body }`; the next
   clause hangs as `else if`, a last unguarded `_` or binder as the final `else { x :=
-  _subj; body }`, and a `match` of only a catch-all is its body inline. When no arm reads
+  _subj; body }`, and a `match` of only a catch-all is its body inline. Which `else` an
+  arm gets follows the next arm's role (clause or default, `LitChain`), not the shape of
+  the lowered statements, as the transformer keeps its clauses apart from its default
+  body. (No default body the lowering takes is a single `if`, so the role and the shape
+  agree on every lowered program; the role is what the transformer decides by.) When no arm reads
   the subject the transformer discards it, `_ = x`, still evaluating it, as galaspec
   does. A `bool` subject whose arms include unguarded `true` and `false` needs no
   catch-all; the CLI closes the chain with `panic("unreachable")`, which no run reaches
