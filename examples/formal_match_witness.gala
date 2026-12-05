@@ -1,8 +1,7 @@
 package main
 
 // A match on an int with a literal, a wildcard under a guard, and a binder whose
-// body reads it. M3's match model was proved on this program; that model is
-// retired, and the example stays as a runtime check of these arm forms.
+// body reads it: a runtime check of these arm forms.
 func main() {
     Println(3 match {
         case 1 => 10
