@@ -8391,7 +8391,7 @@ func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotI
 // alike exactly when Go finds them identical. ok is false for any other
 // function type.
 func basicSignature(ft transpiler.FuncType) (sig string, ok bool) {
-	if ft.Variadic || slices.Contains(ft.Inout, true) {
+	if ft.Variadic || ft.HasInout() {
 		// An inout parameter is a pointer in Go, whatever it is spelled as.
 		return "", false
 	}
