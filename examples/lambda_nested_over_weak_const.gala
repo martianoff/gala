@@ -10,6 +10,10 @@ func foldO[U any](zero U, f func(int) Option[U]) Option[U] = f(2)
 
 func fold2[U any](zero U, f func(U, int) U) U = f(zero, 3)
 
+struct Box[T any](V T)
+
+func foldB[U any](zero U, f func(int) Box[U]) Box[U] = f(2)
+
 struct Acc(N int)
 
 func (a Acc) FoldO[U any](zero U, f func(int) Option[U]) Option[U] = f(a.N)
@@ -21,6 +25,7 @@ func toFloat(n int) float64 = float64(n) * 1.5
 func main() {
     Println(foldO(0, (n) => Some(toFloat(n))))
     Println(fold2(0, (acc, n) => acc + toFloat(n)))
+    Println(foldB(0, (n) => Box(toFloat(n))).V)
     Println(Acc(4).FoldO(0, (n) => Some(toFloat(n))))
     Println(Acc(4).Fold2(0, (acc, n) => acc + toFloat(n)))
     // A body the constant types, or one of its own type, keeps the binding.

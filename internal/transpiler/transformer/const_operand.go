@@ -138,19 +138,41 @@ func (t *galaASTTransformer) countNumberMismatch(a, b transpiler.Type) {
 }
 
 // countSlotArgMismatch counts, inside a probe lowering (see
-// countNumberMismatch), an argument of type argType filling a parameter of
-// type param of a generic construction whose type parameters (typeParams)
-// bound holds, the slot's first: `Some(toFloat(n))` filling an `Option[int]`
-// binds T to int, and its float64 argument does not fit, which Go rejects.
-func (t *galaASTTransformer) countSlotArgMismatch(param, argType transpiler.Type, typeParams []string, bound map[string]transpiler.Type) {
-	if t.mismatchProbes == 0 {
+// countNumberMismatch), arg, a lowered argument filling a parameter of type
+// param of a generic construction whose type arguments (for typeParams) bound
+// holds: `Some(toFloat(n))` filling an `Option[int]` is a `Some[int]`, and
+// its float64 argument does not fit, which Go rejects. An untyped constant
+// takes the type it fills.
+func (t *galaASTTransformer) countSlotArgMismatch(param transpiler.Type, arg ast.Expr, typeParams []string, bound map[string]transpiler.Type) {
+	if t.mismatchProbes == 0 || t.isUntypedConstArg(arg) {
 		return
 	}
 	own := make(map[string]transpiler.Type)
-	t.unifyGoParam(param, argType, typeParams, own)
+	t.unifyGoParam(param, t.probeExprType(arg), typeParams, own)
 	for _, tp := range slices.Sorted(maps.Keys(own)) {
 		if was, ok := bound[tp]; ok {
 			t.countNumberMismatch(own[tp], was)
+		}
+	}
+}
+
+// countFieldArgMismatches is countSlotArgMismatch for args, the positional
+// arguments of a construction of the generic struct resolvedTypeName (type
+// parameters typeParams) as typedFun, with its type arguments, filling fields
+// in order: `Box(toFloat(n))` built as a `Box[int]`.
+func (t *galaASTTransformer) countFieldArgMismatches(typedFun ast.Expr, typeParams []string, resolvedTypeName string, fields []string, args []ast.Expr) {
+	if t.mismatchProbes == 0 {
+		return
+	}
+	_, typeArgs := splitCallFunTypeArgs(typedFun)
+	if len(typeParams) == 0 || len(typeArgs) != len(typeParams) {
+		return
+	}
+	bound := t.writtenTypeArgs(typeParams, typeArgs)
+	fieldTypes := t.structFieldTypes[resolvedTypeName]
+	for i, arg := range args {
+		if i < len(fields) && fieldTypes[fields[i]] != nil {
+			t.countSlotArgMismatch(fieldTypes[fields[i]], arg, typeParams, bound)
 		}
 	}
 }
@@ -185,11 +207,12 @@ func (t *galaASTTransformer) lowerLambdaOverWeakConst(param transpiler.Type, wea
 		return lower()
 	}
 	t.mismatchProbes++
+	// The types the mixes of the lowering kept meet stay candidates of an
+	// enclosing probe, as its mismatch count keeps them.
 	outerTypes := t.mismatchTypes
-	t.mismatchTypes = nil
 	defer func() {
 		t.mismatchProbes--
-		t.mismatchTypes = outerTypes
+		t.mismatchTypes = append(outerTypes, t.mismatchTypes...)
 	}()
 	// Each lowering starts from the same state: what a discarded one
 	// recorded (the mismatches it counted, its editor hints, the call
@@ -206,6 +229,7 @@ func (t *galaASTTransformer) lowerLambdaOverWeakConst(param transpiler.Type, wea
 		if frame != nil {
 			frame.args = frame.args[:recorded]
 		}
+		t.mismatchTypes = nil
 		expr, err := lower()
 		if isConstMisfit(err) {
 			return nil, false, err

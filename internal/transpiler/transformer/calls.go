@@ -2227,6 +2227,7 @@ func (t *galaASTTransformer) tryTransformCompanionApplyOrStructCtor(
 		if err != nil {
 			return true, nil, t.preferMissingFieldError(err, typeName, resolvedTypeName, fields, func(i int, _ string) bool { return i < len(args) }, line, col)
 		}
+		t.countFieldArgMismatches(typedFun, typeMeta.TypeParams, resolvedTypeName, fields, args)
 		lit, err := t.buildStructLiteral(typedFun, typeName, resolvedTypeName, fields, args, false, line, col)
 		return true, lit, err
 	}
@@ -2254,6 +2255,7 @@ func (t *galaASTTransformer) tryTransformCompanionApplyOrStructCtor(
 			if err != nil {
 				return true, nil, t.preferMissingFieldError(err, typeName, resolvedTypeName, fields, func(i int, _ string) bool { return i < len(args) }, line, col)
 			}
+			t.countFieldArgMismatches(typedFun, typeMeta.TypeParams, resolvedTypeName, fields, args)
 			lit, err := t.buildStructLiteral(typedFun, typeName, resolvedTypeName, fields, args, true, line, col)
 			return true, lit, err
 		}
@@ -2375,8 +2377,8 @@ func (t *galaASTTransformer) tryTransformCompanionApplyOrStructCtor(
 		bound := t.writtenTypeArgs(typeMeta.TypeParams, typeArgs)
 		params := t.writtenApplyParams(methodMeta)
 		for i, arg := range args {
-			if pi := methodParamIndex(params, i); pi >= 0 && !t.isUntypedConstArg(arg) {
-				t.countSlotArgMismatch(params.ParamTypes[pi], t.probeExprType(arg), typeMeta.TypeParams, bound)
+			if pi := methodParamIndex(params, i); pi >= 0 {
+				t.countSlotArgMismatch(params.ParamTypes[pi], arg, typeMeta.TypeParams, bound)
 			}
 		}
 	}
