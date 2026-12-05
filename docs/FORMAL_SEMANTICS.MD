@@ -901,6 +901,24 @@ column lists what each milestone's claim rests on beyond them.
   inside an expression 5, a guarded catch-all of a sealed parameter 1, a guarded binder
   of another subject 1,
   a guarded extractor with an unread binder 0, other patterns 14.
+  Step 4c2c (proved) takes `return x match {..}`: the transformer writes it as the tail
+  `match` itself, `{ _subj := x; .. }` with a `return` in each arm, and `lowerT` does the
+  same where the `match`'s kind is the function's result. galaspec's `return` takes one
+  step and returns the `match`'s value; a `return` or a panic inside an arm passes
+  through it (`retMatch_sim`, and `retMatch_sf` for the bound and the fuel claim, from
+  the tail `match`'s simulation one level down). Pinned: `describeEnv(key) { return key
+  match { case "HOME" => "home directory"; case _ => "unknown" } }` lowers to the CLI's
+  text (`env_lowerFun`), and `describeEnv("HOME")` gives `"home directory"` on both
+  sides (`env_spec_home`, `env_gocore_home`). Of `examples/`, 81 of the 277 functions
+  lower (20 with a `match`), 34 of the 132 files lower whole; the row of a `match`
+  inside an expression or as a statement is 4. Deferred, each counted: a `match` used as
+  a value (the transformer's IIFE `func() T { _subj := x; .. }()`, 1 function on the
+  corpus; to be measured again once step 5 lifts printing and calls outside the
+  lowering, which stop most such functions first), a `match` as a statement whose arms
+  assign a `var` (a `func() { .. }()` of no result, 2), and a `val` with a declared type
+  (`var s string = ..`, which `lowerS3` does not take: 2 functions past the signature
+  check, one of which also uses a `match` as a value, the other calling outside the
+  lowering).
   Of step 1, the uncapped run and the order parameter are in place: GoCore runs in
   gc's order of evaluation, and `runProgramAt` takes the order (see [Evaluation
   order](#evaluation-order)); fuel adequacy is step 3d's, above.
@@ -1574,11 +1592,13 @@ below; this is their order and where they stand.
     4c1, a guard-free tail `match` on a sealed value with extractor, catch-all and binder
     arms (`pats_correct`): proved. 4c2a, a guard on an extractor arm, with #996's witness
     program through the theorems: proved. 4c2b, a tail `match` on an `int`, `bool` or
-    `string` with literal patterns and guarded `_`s: proved. Of `examples/`, 80 of 277
-    functions of the lowered kinds lower, and 34 of the 132 files with a function of
-    those kinds lower whole. Next: 4c2c (a `match` inside an expression), 4d (M3's
-    fragment retired); deferred: guarded binders on base subjects, literal sub-patterns,
-    guarded catch-alls of sealed subjects.
+    `string` with literal patterns and guarded `_`s: proved. 4c2c, `return x match {..}`:
+    proved. Of `examples/`, 81 of 277 functions of the lowered kinds lower, and 34 of
+    the 132 files with a function of those kinds lower whole. Next: 4d (M3's fragment
+    retired); deferred: a `match` used as a value (IIFE; measure again after step 5
+    lifts printing and calls), a `match` as a statement, a `val` with a declared type,
+    guarded binders on base subjects, literal sub-patterns, guarded catch-alls of
+    sealed subjects.
   - Step 5: package-level initialization and printing, then the theorems for whole
     programs. It discharges `Inv3`'s hypotheses on the initial state: no galaspec
     package-level name is a lowered function's or (since 4a) a struct's (`Inv3.globals`),

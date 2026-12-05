@@ -34,6 +34,7 @@ import Gala.M5.SealedInst
 import Gala.M5.MatchInst
 import Gala.M5.GuardInst
 import Gala.M5.LitInst
+import Gala.M5.RetMatchInst
 
 namespace Gala.Statements
 
@@ -1465,5 +1466,43 @@ theorem litTest_str : ∀ (cx : Ctx) (n : Nat) (env : Env) (g : St), Predeclared
     (g.cells[scell]? = some (.str .string "e") →
       ∃ t, (evalExpr cx (n + 4) env (litTest (.str "é"))).run.run g = (.ok (.bool t false), g)) :=
   Gala.M5.litTest_str
+
+open Gala Gala.M5 GoCore.Full in
+theorem retMatch_sim : ∀ (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs) (d : Nat),
+    TailSim ds cx P K sg d →
+    ∀ (κ : String → Option Kind) (x : Spec.Expr) (arms : List (Spec.Pat × Option Spec.Expr × Spec.Expr))
+      (k : Kind) (ls : List Stmt), lowerT K sg (some k) κ (.mtch x arms) = some (k, ls) →
+    ∀ (s : Spec.St) (g : St) (env : Env), Inv3 cx P sg κ s.toCore g env → sg.S * s.steps ≤ g.steps →
+    ∀ (N : Nat), K * (d + 1) + 3 ≤ N →
+    ResT sg.S (· = ·) (some k) k s g ((Spec.eval ds (d + 1) (.ret (some (.mtch x arms)))).run.run s)
+      ((execStmts cx N env ls).run.run g) :=
+  Gala.M5.retMatch_sim
+
+open Gala Gala.M5 GoCore.Full in
+theorem retMatch_sf : ∀ (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs) (Q : Nat) (d : Nat),
+    TailSF ds cx P K sg Q d →
+    ∀ (κ : String → Option Kind) (x : Spec.Expr) (arms : List (Spec.Pat × Option Spec.Expr × Spec.Expr))
+      (k : Kind) (ls : List Stmt), lowerT K sg (some k) κ (.mtch x arms) = some (k, ls) →
+    ∀ (s : Spec.St) (g : St) (env : Env), Inv3 cx P sg κ s.toCore g env →
+    ∀ (N : Nat), K * (d + 1) + 3 ≤ N →
+    SF sg Q (esz (.ret (some (.mtch x arms)))) (d + 1) s g
+      ((Spec.eval ds (d + 1) (.ret (some (.mtch x arms)))).run.run s) ((execStmts cx N env ls).run.run g) :=
+  Gala.M5.retMatch_sf
+
+open Gala Gala.M5 GoCore.Full in
+theorem env_lowerFun : lowerFun 200 (progSigs envDs) "describeEnv" envF = some envBody :=
+  Gala.M5.env_lowerFun
+
+open Gala Gala.M5 GoCore.Full in
+theorem env_spec_home : ∃ s', (Spec.eval envDs 9 (envCall "HOME")).run.run { pick996Core with steps := 30 } =
+    (.ok (.str "home directory"), s') :=
+  Gala.M5.env_spec_home
+
+open Gala Gala.M5 GoCore.Full in
+theorem env_gocore_home : ∀ {q : Program}, lowerProg 200 envDs = some q →
+    ∀ (g : St), g.cells = #[] → g.types = #[] → g.out = "" → (progSigs envDs).S * 30 ≤ g.steps →
+    ∀ (N : Nat), N ≥ 200 * 9 →
+    ∃ ty g', (evalExpr (buildCtx q) N pick996Env (envCallG "HOME")).run.run g = (.ok (.str ty "home directory"), g') :=
+  Gala.M5.env_gocore_home
 
 end Gala.Statements

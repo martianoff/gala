@@ -1,5 +1,5 @@
 /-
-  # How much of a corpus steps 3a to 4c2a cover
+  # How much of a corpus steps 3a to 4c2c cover
 
       lake env lean --run scripts/CallCount.lean <file.json or directory>...
 
@@ -14,11 +14,12 @@
   then, for a body with a `match` (step 4c1 lowers a `match` on a sealed value at a tail,
   its arms' patterns a case's extractor with binders or `_`, a catch-all `_` or a binder;
   step 4c2 adds a guard on an extractor, and a `match` on an `int`, `bool` or `string`
-  with literal patterns, guarded `_`s and a last `_` or binder), the first of:
+  with literal patterns, guarded `_`s and a last `_` or binder; step 4c2c takes `return x
+  match {..}` as the tail `match` it is), the first of:
   `match-literal-sub` (a literal sub-pattern: `case Rect(w, 3)`),
   `match-struct` (a struct's extractor), `match-nested` (an extractor inside an extractor),
   `match-interp` (the body interpolates a string, `s"..."`), `match-non-tail` (a `match`
-  used as a value inside an expression), `match-guard-catchall` (a guard on a catch-all
+  used as a value inside an expression, or as a statement), `match-guard-catchall` (a guard on a catch-all
   `_` or binder of a sealed parameter), `match-guard-binder` (a guard on a binder of a
   subject that is not a sealed parameter: `case n if n < 0`), `match-guard-unread` (a guarded extractor, on a parameter of a sealed type, with a
   binder its guard or its body does not read: the transformer binds, in each block, only the binders the block
@@ -64,7 +65,8 @@ partial def subs (e : Expr) : List Expr :=
   | .decl _ _ _ _ vs => vs.flatMap subs
   | _ => []
 
-/-- The `match`es at tails of `e`: `e`'s own, a block's last value's, an arm's. -/
+/-- The `match`es at tails of `e`: `e`'s own, a block's last value's, an arm's, a
+    `return`ed one's (step 4c2c). -/
 partial def tailMatches (e : Expr) : Nat :=
   match e with
   | .mtch _ cs => 1 + (cs.map fun (_, _, b) => tailMatches b).sum
@@ -72,6 +74,7 @@ partial def tailMatches (e : Expr) : Nat :=
   | .block es => (es.getLast?.map tailMatches).getD 0
   | .ifExpr _ a b => tailMatches a + tailMatches b
   | .ifStmt _ a b => tailMatches a + (b.map tailMatches).getD 0
+  | .ret (some x@(.mtch ..)) => tailMatches x
   | _ => 0
 
 /-- Every pattern, sub-patterns included. -/

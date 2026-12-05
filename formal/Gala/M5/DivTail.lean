@@ -24,10 +24,38 @@ theorem execStmts_block1_snd (n : Nat) (env : Env) (st : Stmt) (g : St) :
   · simp [withEnv]
   · simp [withEnv, execStmts_nil]
 
+/-- **`return x match {..}`** (step 4c2c), the bound and the fuel claim: the tail `match`'s,
+    galaspec's `return` a step more. -/
+theorem retMatch_sf (d : Nat) (ihT : TailSF ds cx P K sg Q d) (κ : String → Option Kind) (x : Spec.Expr)
+    (arms : List (Spec.Pat × Option Spec.Expr × Spec.Expr)) (k : Kind) (ls : List Stmt)
+    (hm : lowerT K sg (some k) κ (.mtch x arms) = some (k, ls)) (s : Spec.St) (g : St) (env : Env)
+    (hi : Inv3 cx P sg κ s.toCore g env) (N : Nat) (hN : K * (d + 1) + 3 ≤ N) :
+    SF sg Q (esz (.ret (some (.mtch x arms)))) (d + 1) s g
+      ((Spec.eval ds (d + 1) (.ret (some (.mtch x arms)))).run.run s) ((execStmts cx N env ls).run.run g) := by
+  cases hs : s.steps with
+  | zero => rw [eval_fuel _ _ _ _ hs]; exact ⟨fun _ => trivial, fun _ h _ => by simp [esz] at h; omega⟩
+  | succ kk =>
+  rw [eval_ret_run ds d kk _ s hs]
+  have h := ihT (some k) κ (.mtch x arms) k ls (by simp only [tailOf, armOf, isCompound, ite_true]; exact hm)
+    { s with steps := kk } g env hi N (by rw [Nat.mul_succ] at hN; omega)
+  simp only [esz, eszOpt]
+  refine ⟨fun hsg => ?_, fun hd hq hf => ?_⟩
+  · have h1 := h.1 (by show sg.S * kk ≤ g.steps; spent_omega)
+    revert h1
+    rcases (Spec.eval ds d (.mtch x arms)).run.run { s with steps := kk } with ⟨e | v, s'⟩ <;>
+      rcases (execStmts cx N env ls).run.run g with ⟨y, g'⟩
+    all_goals first
+      | (cases e <;> stut_close)
+      | stut_close
+  · have h2 := h.2 (by show kk ≤ d; omega) (by show _ ≤ kk; simp only [esz] at hq ⊢; omega)
+    revert hf h2
+    rcases (Spec.eval ds d (.mtch x arms)).run.run { s with steps := kk } with ⟨_ | _, _⟩ <;> simp <;>
+      intro h1 h2 <;> exact h2 h1
+
 /-- **A tail**, from its parts one level down. -/
 theorem tailSF_of (d : Nat) (ihE : ExprSF ds cx P K sg Q d) (ihE' : ∀ d', d = d' + 1 → ExprSF ds cx P K sg Q d')
     (ihTs : ∀ d', d = d' + 1 → TsSF ds cx P K sg Q d') (ihI : ∀ d', d = d' + 1 → IfTSF ds cx P K sg Q d')
-    (ihM : ∀ d', d = d' + 1 → MatchTSF ds cx P K sg Q d')
+    (ihM : ∀ d', d = d' + 1 → MatchTSF ds cx P K sg Q d') (ihT : ∀ d', d = d' + 1 → TailSF ds cx P K sg Q d')
     (hK : 7 ≤ K) : TailSF ds cx P K sg Q d := by
   intro r κ e k ls hl s g env hi N hN
   cases d with
@@ -38,7 +66,7 @@ theorem tailSF_of (d : Nat) (ihE : ExprSF ds cx P K sg Q d) (ihE' : ∀ d', d = 
   split at hl
   · -- a compound tail
     rcases lowerT_cases K sg hl with ⟨c, a, b, st, rfl, hst, rfl⟩ | ⟨c, as, b, st, rfl, hst, rfl⟩ |
-      ⟨ss, rfl, hss⟩ | ⟨x, le, rfl, hle, rfl, rfl⟩ | ⟨x, arms, rfl, hm⟩
+      ⟨ss, rfl, hss⟩ | ⟨x, le, rfl, hle, rfl, rfl⟩ | ⟨x, arms, rfl, hm⟩ | ⟨x, arms, rfl, hm, rfl⟩
     · cases hs : s.steps with
       | zero => rw [eval_fuel _ _ _ _ hs]; exact ⟨fun _ => trivial, fun _ h _ => by simp [esz] at h; omega⟩
       | succ kk =>
@@ -105,6 +133,7 @@ theorem tailSF_of (d : Nat) (ihE : ExprSF ds cx P K sg Q d) (ihE' : ∀ d', d = 
         rcases (Spec.eval ds d' x).run.run { s with steps := kk } with ⟨_ | _, _⟩ <;>
           rcases (evalExpr cx (n + 1) env le).run.run g with ⟨_ | _, _⟩ <;> simp <;> intro h1 h2 <;> exact h2 h1
     · exact ihM d' rfl r κ x arms k ls hm s g env hi (n + 4) hN
+    · exact retMatch_sf ds cx P K sg Q d' (ihT d' rfl) κ x arms k ls hm s g env hi (n + 4) hN
   · -- an expression, returned
     simp only [Option.map_eq_some_iff] at hl
     obtain ⟨⟨k', le⟩, hle, hkl⟩ := hl
