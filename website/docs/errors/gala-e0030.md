@@ -4,7 +4,7 @@ title: "GALA-E0030 — Struct Field Redeclared"
 description: "\"field \"X\" already declared in struct \"Point\"\" — GALA-E0030 fires when a struct declares two fields with the same name. Covers both the shorthand and block forms, with the real compiler output for each."
 keywords: "gala-e0030, field already declared in struct, gala duplicate struct field, gala struct shorthand, gala field name collision, gala declarations error"
 permalink: /docs/errors/gala-e0030/
-last_modified_at: 2026-07-27
+last_modified_at: 2026-12-05
 ---
 
 <p class="breadcrumb"><a href="/">Home</a> / <a href="/docs/">Docs</a> / <a href="/docs/errors/">Error Codes</a> / GALA-E0030</p>
@@ -87,7 +87,7 @@ struct Path(Points Array[int])
 
 ## Why the rule exists
 
-The duplicate was doubly damaging. The field-type map kept only the later type, so the earlier field's type was lost; and the ordered field-name list contained the name *twice*, which the generator emitted verbatim — producing Go with a duplicated struct field that could not compile. Because the resulting failure surfaced in generated code, it pointed at a line the author never wrote. Rejecting in the analyzer keeps the error on the declaration.
+The duplicate was doubly damaging. The field-type map kept only the later type, so the earlier field's type was lost; and the ordered field-name list contained the name *twice*, which the generator emitted verbatim — producing Go with a duplicated struct field that could not compile. Because the resulting failure surfaced in generated code, it pointed at a line the author never wrote. Rejecting in the analyzer keeps the error on the declaration. A sealed case fared the same: its generated constructor took two parameters of one name.
 
 **Scope.** Fields within one struct declaration or one sealed case; two cases of a sealed type may each declare a field of one name. A field may share its name with a *type* of the same package — that is not a redeclaration. Duplicate sealed-variant case names are [GALA-E0031](/docs/errors/gala-e0031/).
 

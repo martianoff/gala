@@ -74,7 +74,8 @@ the later type, so the earlier field's type was lost; and the ordered
 verbatim — producing Go with a duplicated struct field that could not compile.
 Because the resulting failure surfaced in generated code, it pointed at a line
 the author never wrote. Rejecting in the analyzer keeps the error on the
-declaration.
+declaration. A sealed case fared the same: its generated constructor took two
+parameters of one name.
 
 **Scope.** Fields within one struct declaration or one sealed case; two cases
 of a sealed type may each declare a field of one name. A field may share its name with

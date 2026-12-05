@@ -6,6 +6,7 @@ import (
 	"martianoff/gala/internal/transpiler/analyzer"
 	"martianoff/gala/internal/transpiler/generator"
 	"martianoff/gala/internal/transpiler/transformer"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -2889,4 +2890,54 @@ func TestT10TypeVarSubstitutionDepthCap(t *testing.T) {
 
 	_, err := trans.Transpile(b.String(), "")
 	assert.NoError(t, err, "deep substitution should not blow the stack or hang")
+}
+
+// TestSealedCaseFieldRedeclared: a sealed case declaring two fields of one
+// name is GALA-E0030 at the second, in the file declaring the type, also when
+// the file transpiled is a sibling. Two cases may each declare a field of one
+// name; a case repeating the blank `_` is accepted too, which
+// examples/sealed_generated_field_names covers (#1551).
+func TestSealedCaseFieldRedeclared(t *testing.T) {
+	const decl = `package lib
+
+sealed type S {
+    case P(a int, a string)
+    case E
+}
+`
+	for _, tc := range []struct {
+		name, transpiled string
+		files            map[string]string
+	}{
+		{name: "in the file transpiled", transpiled: "lib/s.gala",
+			files: map[string]string{"lib/s.gala": decl}},
+		{name: "in a sibling", transpiled: "lib/use.gala",
+			files: map[string]string{"lib/s.gala": decl, "lib/use.gala": "package lib\n\nfunc Make() S = E()\n"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.files["gala.mod"] = "module example.com/dup\n"
+			_, err := transpileInModule(t, tc.files, tc.transpiled)
+			var se *galaerr.SemanticError
+			require.ErrorAs(t, err, &se)
+			require.Equal(t, galaerr.CodeStructFieldRedeclared, se.Code)
+			assert.Contains(t, se.Error(), `field "a" already declared in sealed case "P"`)
+			assert.Equal(t, "s.gala", filepath.Base(se.FilePath))
+			assert.Equal(t, 4, se.Line)
+			assert.Equal(t, 18, se.Column) // 0-based: the second `a`
+		})
+	}
+
+	t.Run("a field of another case", func(t *testing.T) {
+		_, err := transpileInModule(t, map[string]string{
+			"gala.mod": "module example.com/dup\n",
+			"lib/s.gala": `package lib
+
+sealed type S {
+    case P(a int, b string)
+    case Q(a int)
+}
+`,
+		}, "lib/s.gala")
+		require.NoError(t, err)
+	})
 }
