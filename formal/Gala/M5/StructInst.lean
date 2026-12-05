@@ -59,7 +59,7 @@ theorem px_lowerFun : lowerFun 11 (progSigs ptDs) "px" pxF = some pxBody := rfl
 
 open Hoist in
 theorem mk_body3 : body3Ss mkBody = true := by
-  simp [body3Ss, body3S, ccB, ccBs, canon, canonArgs, triggers, mkNode, innerEffect, innerPanics, mkBody, newImmSel]
+  simp [body3Ss, body3S, ccB, ccBs, canon, canonArgs, methodRecv, triggers, mkNode, innerEffect, innerPanics, mkBody, newImmSel]
 
 open Hoist in
 theorem pt_lowerFuns : lowerFuns 11 ptDs = some ptFs := by

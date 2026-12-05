@@ -17,7 +17,7 @@
   theorem) is step 3d's (`calls_diverge`, `Gala/M5/DivMain.lean`).
 -/
 import Std.Data.String.ToNat
-import Gala.M5.Call
+import Gala.M5.MatchGo
 namespace Gala.M5
 open Gala.GoCore.Full
 
@@ -104,46 +104,6 @@ theorem execStmts_for (n : Nat) (env : Env) (body : List Stmt) (g : St) :
   cases r with
   | error => rfl
   | ok => simp only [withEnv]; rw [execStmts_nil]
-
-theorem rhsValues_one (n : Nat) (env : Env) (le : Expr) (hta : ∀ x te, le ≠ .typeAssert x te)
-    (hix : ∀ x i, le ≠ .index x [i]) (g : St) :
-    (rhsValues cx (n + 1) env 1 [le]).run.run g = match (evalExpr cx n env le).run.run g with
-      | (.ok w, g') => if w.results.length != 1 then (.error (.stuck "assignment count mismatch"), g')
-          else (.ok w.results, g')
-      | (.error e, g') => (.error e, g') := by
-  rw [rhsValues]
-  · simp only [grun_bind]
-    rcases (evalExpr cx n env le).run.run g with ⟨r, g'⟩
-    cases r with
-    | error => rfl
-    | ok w =>
-      simp only
-      split <;> rfl
-  · exact fun x te h => hta x te h
-  · exact fun x i h => hix x i h
-
-/-- `y := le`, `y` new in the innermost scope: a new cell holding `le`'s value. -/
-theorem execStmt_define (n : Nat) (env : Env) (y : String) (le : Expr) (g g' : St) (w : Val)
-    (hy : y ≠ "_") (hcur : (env.scopes.headD []).lookup y = none) (hta : ∀ x te, le ≠ .typeAssert x te)
-    (hix : ∀ x i, le ≠ .index x [i]) (hr : (evalExpr cx (n + 1) env le).run.run g = (.ok w, g'))
-    (hw : w.results = [w]) :
-    (execStmt cx (n + 4) env (.assign ":=" [.ident y] [le])).run.run g = (.ok (env.bind y g'.cells.size), declG w g') := by
-  rw [execStmt]
-  show (assign cx (n + 3) env ":=" [.ident y] [le]).run.run g = _
-  rw [assign]
-  simp only [beq_self_eq_true, ite_true, grun_bind, List.length_singleton, rhsValues_one cx (n + 1) env le hta hix, hr, hw]
-  have hcur' : List.lookup y (env.scopes.head?.getD []) = none := by simpa [List.headD_eq_head?_getD] using hcur
-  simp [hcur', alloc, allocAs_run, declG]
-  rfl
-
-theorem execStmt_define_err (n : Nat) (env : Env) (y : String) (le : Expr) (g g' : St) (e : Stop)
-    (hta : ∀ x te, le ≠ .typeAssert x te) (hix : ∀ x i, le ≠ .index x [i])
-    (hr : (evalExpr cx (n + 1) env le).run.run g = (.error e, g')) :
-    (execStmt cx (n + 4) env (.assign ":=" [.ident y] [le])).run.run g = (.error e, g') := by
-  rw [execStmt]
-  show (assign cx (n + 3) env ":=" [.ident y] [le]).run.run g = _
-  rw [assign]
-  simp only [beq_self_eq_true, ite_true, grun_bind, List.length_singleton, rhsValues_one cx (n + 1) env le hta hix, hr]
 
 theorem execStmt_continue (n : Nat) (env : Env) (g : St) :
     (execStmt cx (n + 1) env (.branch "continue")).run.run g = (.error .cont, g) := by
@@ -282,162 +242,8 @@ theorem execStmt_assign_params (n : Nat) (env : Env) (g : St) (A : List Asg)
 
 end LoopRuns
 
-section Shapes
-open Gala.GoCore.Full
-
-/-- An expression `rhsValues` takes as one value: no type assertion and no index. -/
-def rhsSimple : Expr → Bool
-  | .typeAssert .. => false
-  | .index .. => false
-  | _ => true
-
-theorem rhsSimple_ta {le : Expr} (h : rhsSimple le = true) : ∀ x te, le ≠ .typeAssert x te := by
-  intro x te he; subst he; cases h
-
-theorem rhsSimple_ix {le : Expr} (h : rhsSimple le = true) : ∀ x i, le ≠ .index x [i] := by
-  intro x i he; subst he; cases h
-
-theorem lowerE_simple (κ : String → Option Kind) : ∀ (e : Spec.Expr) (k : Kind) (le : Expr),
-    lowerE κ e = some (k, le) → rhsSimple le = true
-  | .lit l, k, le, h => by
-    simp only [lowerE, Option.some.injEq] at h
-    cases l <;> simp only [lowerLit] at h <;> (try split at h) <;> (obtain ⟨-, rfl⟩ := Prod.mk.inj h; rfl)
-  | .name x, k, le, h => by
-    simp only [lowerE] at h
-    split at h
-    · cases h
-    · obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.mp h
-      split at h <;> cases h; rfl
-  | .paren x, k, le, h => by
-    simp only [lowerE, Option.map_eq_some_iff] at h
-    obtain ⟨_, -, h⟩ := h
-    cases h; rfl
-  | .unary op x, k, le, h => by
-    simp only [lowerE, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
-    obtain ⟨_, -, _, -, h⟩ := h
-    cases h; rfl
-  | .binary op l r, k, le, h => by
-    simp only [lowerE, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
-    obtain ⟨_, -, _, -, _, -, h⟩ := h
-    split at h
-    · cases h
-    · simp only [Option.pure_def, Option.some.injEq] at h; cases h; rfl
-  | .call .., _, _, h | .select .., _, _, h | .tuple _, _, _, h | .ifExpr .., _, _, h | .mtch .., _, _, h
-  | .block _, _, _, h | .ifStmt .., _, _, h | .ret _, _, _, h | .assign .., _, _, h | .incdec .., _, _, h
-  | .decl .., _, _, h | .interp _, _, _, h | .lambda .., _, _, h | .named .., _, _, h
-  | .unsupported _, _, _, h => by simp [lowerE] at h
-
-theorem lowerLeaf_simple {K : Nat} {κ : String → Option Kind} {e : Spec.Expr} {k : Kind} {le : Expr}
-    (h : lowerLeaf K κ e = some (k, le)) : rhsSimple le = true := by
-  simp only [lowerLeaf, lowerX] at h
-  split at h
-  · split at h
-    · exact lowerE_simple κ e k le h
-    · cases h
-  · cases h
-
-theorem lowerC_simple {K : Nat} {sg : Sigs} {κ : String → Option Kind} :
-    ∀ (e : Spec.Expr) (k : Kind) (le : Expr), lowerC K sg κ e = some (k, le) → rhsSimple le = true
-  | .paren x, k, le, h => by
-    simp only [lowerC] at h
-    split at h
-    · simp only [Option.map_eq_some_iff] at h
-      obtain ⟨_, -, h⟩ := h
-      cases h; rfl
-    · exact lowerLeaf_simple h
-  | .unary op x, k, le, h => by
-    simp only [lowerC] at h
-    split at h
-    · simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
-      obtain ⟨_, -, _, -, h⟩ := h
-      cases h; rfl
-    · exact lowerLeaf_simple h
-  | .binary op l r, k, le, h => by
-    simp only [lowerC] at h
-    split at h
-    · simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
-      obtain ⟨_, -, _, -, _, -, h⟩ := h
-      split at h
-      · cases h
-      · simp only [Option.pure_def, Option.some.injEq] at h; cases h; rfl
-    · exact lowerLeaf_simple h
-  | .call (.name f) args, k, le, h => by
-    cases hsf : sg f with
-    | some _ => obtain ⟨-, _, _, -, -, rfl⟩ := lowerC_call K sg (by rw [hsf]; rfl) h; rfl
-    | none => rcases lowerC_ctor_shape K sg hsf h with ⟨_, _, rfl⟩ | ⟨_, rfl⟩ <;> rfl
-  | .ifExpr c a b, k, le, h => by
-    simp only [lowerC, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
-    obtain ⟨_, -, h⟩ := h
-    split at h
-    · cases h
-    · simp only [Option.pure_def, Option.some.injEq] at h; cases h; rfl
-  | .lit l, k, le, h => by
-    simp only [lowerC] at h
-    exact lowerLeaf_simple h
-  | .name x, k, le, h => by
-    rcases lowerC_name h with ⟨-, -, -, rfl⟩ | h
-    · rfl
-    · exact lowerLeaf_simple h
-  | .select x F, k, le, h => by
-    rcases lowerC_select h with ⟨-, -, -, -, m, -, -, -, -, rfl⟩ | ⟨-, -, -, -, -, -, -, -, -, rfl⟩
-    · cases m <;> rfl
-    · rfl
-  | .call (.lit _) _, _, _, h | .call (.unary ..) _, _, _, h | .call (.binary ..) _, _, _, h
-  | .call (.call ..) _, _, _, h | .call (.select ..) _, _, _, h | .call (.paren _) _, _, _, h
-  | .call (.tuple _) _, _, _, h | .call (.ifExpr ..) _, _, _, h | .call (.mtch ..) _, _, _, h
-  | .call (.block _) _, _, _, h | .call (.ifStmt ..) _, _, _, h | .call (.ret _) _, _, _, h
-  | .call (.assign ..) _, _, _, h | .call (.incdec ..) _, _, _, h | .call (.decl ..) _, _, _, h
-  | .call (.interp _) _, _, _, h | .call (.lambda ..) _, _, _, h | .call (.named ..) _, _, _, h
-  | .call (.unsupported _) _, _, _, h
-  | .tuple _, _, _, h | .mtch .., _, _, h
-  | .block _, _, _, h | .ifStmt .., _, _, h | .ret _, _, _, h | .assign .., _, _, h | .incdec .., _, _, h
-  | .decl .., _, _, h | .interp _, _, _, h | .lambda .., _, _, h | .named .., _, _, h
-  | .unsupported _, _, _, h => by simp [lowerC] at h
-
-end Shapes
 section Tmps
 open Gala.GoCore.Full
-
-theorem isTmp_tmpName (i : Nat) : isTmp (tmpName i) = true := by
-  simp [isTmp, tmpName, String.toList_append]
-
-theorem tmpName_inj {i j : Nat} (h : tmpName i = tmpName j) : i = j := by
-  unfold tmpName at h
-  have h2 := congrArg String.toList h
-  simp only [String.toList_append, List.append_cancel_left_eq] at h2
-  have h3 : toString (i + 1) = toString (j + 1) := String.toList_inj.mp h2
-  have := Nat.repr_injective h3
-  omega
-
-theorem tmpName_ne_us (i : Nat) : tmpName i ≠ "_" := by
-  intro h; have := isTmp_tmpName i; rw [h] at this; cases this
-
-theorem tmpName_ne_true (i : Nat) : tmpName i ≠ "true" := by
-  intro h; have := isTmp_tmpName i; rw [h] at this; cases this
-
-theorem tmpName_ne_false (i : Nat) : tmpName i ≠ "false" := by
-  intro h; have := isTmp_tmpName i; rw [h] at this; cases this
-
-/-- After `_tmp_ := e` with `e`'s value `w`: the state relation, the temporary a GoCore local
-    galaspec does not have. -/
-theorem inv3_tmp {cx : Ctx} {P : String} {sg : Sigs} {κ : String → Option Kind} {c : Spec.Core} {g : St}
-    {env : Env} (hi : Inv3 cx P sg κ c g env) (hnt : ∀ x, (κ x).isSome → isTmp x = false) (i : Nat) (w : Val) :
-    Inv3 cx P sg κ c (declG w g) (env.bind (tmpName i) g.cells.size) := by
-  have hy := tmpName_ne_us i
-  refine ⟨⟨?_, hi.inv.out, predeclared_bind hi.inv.pre _ _ hy (tmpName_ne_true i) (tmpName_ne_false i)⟩,
-    (env_bind_parts env _ _).1.trans hi.pkg, (env_bind_parts env _ _).2.trans hi.tenv, ?_, hi.globals,
-    by simp [declG, hi.sync], fun S fs hs => (importOf_bind cx env _ _ "std").trans (hi.std S fs hs)⟩
-  · intro x k hk
-    have hxt : x ≠ tmpName i := by
-      intro he; have := hnt x (by rw [hk]; rfl); rw [he, isTmp_tmpName] at this; cases this
-    obtain ⟨b, cell, v, w', hb, hv, hcell, hw', rest⟩ := hi.inv.loc x k hk
-    exact ⟨b, cell, v, w', hb, hv, by rw [Env.lookup_bind _ _ _ _ hy]; simp only [hxt, ite_false]; exact hcell,
-      pre_get (pre_push _ _) hw', rest⟩
-  · intro x hx
-    obtain ⟨h1, h2⟩ := hi.closed x hx
-    refine ⟨h1, fun ht => ?_⟩
-    have hxt : x ≠ tmpName i := by intro he; rw [he, isTmp_tmpName] at ht; cases ht
-    rw [Env.lookup_bind _ _ _ _ hy]; simp only [hxt, ite_false]; exact h2 ht
 
 /-- The innermost scope has no temporary from `_tmp_{i+1}` on. -/
 def TmpsFree (env : Env) (i : Nat) : Prop := ∀ m, (env.scopes.headD []).lookup (tmpName (i + m)) = none
@@ -1470,7 +1276,7 @@ theorem sim3_all (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) : ∀ d,
       rw [show d' = 0 by omega]; exact hE
     have hS := stmtSim_zero ds cx P K sg
     have hT := tailSim_of ds cx P K sg 0 hE (fun _ h => by cases h) (fun _ h => by cases h)
-      (fun _ h => by cases h) (by omega)
+      (fun _ h => by cases h) (fun _ h => by cases h) (by omega)
     exact ⟨hE', bodySim_of ds cx P K sg 0 hF hK hE' hT, hS, listSim_of ds cx P K sg 0 hS, blockSim_zero ds cx P K sg,
       ifSim_zero ds cx P K sg, hT, tsSim_of ds cx P K sg 0 hS hT, ifTSim_of ds cx P K sg 0 hE hT⟩
   | d + 1 => by
@@ -1485,7 +1291,8 @@ theorem sim3_all (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) : ∀ d,
     have hI1 := ifSim_succ ds cx P K sg d hE hBl hI (by omega)
     have hS1 := stmtSim_succ ds cx P K sg d hE hBl1 hI1 (by omega)
     have hT1 := tailSim_of ds cx P K sg (d + 1) hE1 (fun d' h => by cases h; exact hE)
-      (fun d' h => by cases h; exact hTs) (fun d' h => by cases h; exact hIT) (by omega)
+      (fun d' h => by cases h; exact hTs) (fun d' h => by cases h; exact hIT)
+      (fun d' h => by cases h; exact matchTSim_of ds cx P K sg d hF hE hT) (by omega)
     exact ⟨hEs1, bodySim_of ds cx P K sg (d + 1) hF hK hEs1 hT1, hS1, listSim_of ds cx P K sg (d + 1) hS1, hBl1, hI1,
       hT1, tsSim_of ds cx P K sg (d + 1) hS1 hT1, ifTSim_of ds cx P K sg (d + 1) hE1 hT1⟩
 

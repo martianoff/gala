@@ -31,7 +31,7 @@ var excerptFiles = []excerptFile{
 		types: []string{"Immutable"}, funcs: []string{"Immutable.Get", "NewImmutable"}, decls: 3},
 	{name: "option.gen.go", env: "STD_OPTION_GO",
 		types: []string{"Option", "Some", "None"}, consts: []string{"_Option_Some"},
-		funcs: []string{"Some.Apply", "None.Apply"}, decls: 6},
+		funcs: []string{"Some.Apply", "None.Apply", "Option.isSome", "Option.IsDefined"}, decls: 8},
 	{name: "tuple.gen.go", env: "STD_TUPLE_GO", types: []string{"Tuple"}, decls: 1},
 }
 

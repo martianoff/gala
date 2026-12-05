@@ -765,9 +765,68 @@ column lists what each milestone's claim rests on beyond them.
   charge elsewhere). Refused: a case of three fields or more (its `Unapply` builds
   `std.Tuple3` and on, which the excerpt does not copy; one sealed type of `examples/`)
   and two cases of one tag. `fitsAll` also checks each `Unapply` body and `std`'s
-  `Some.Apply` and `None.Apply` against gc's scope. Of `examples/`, 61 of the 277
+  `Some.Apply` and `None.Apply` against gc's scope.
+  Of `examples/`, 61 of the 277
   functions of the lowered kinds lower, and 27 of the 132 files with such a function
   lower whole.
+  Step 4c1 (proved) lowers a `match` at a tail (a function's last value, or an arm's)
+  whose subject is a sealed value, with no guard, each arm's pattern a case's extractor
+  `C(x, _, ..)` with binders or `_`, a bare nullary case, a catch-all `_` or a binder.
+  The lowering writes the CLI's Go: `{ _subj := x; { arms } }`, and for an extractor arm
+  `_tmp_a := C{}.Unapply(_subj)`, `_tmp_b := _tmp_a.IsDefined()`, `_tmp_c :=
+  _tmp_a.Value.Get()`, `_ = _tmp_c`, a read of each binder's field into `_tmp_x` (the
+  value itself for one field, `_tmp_c.Vj.Get()` for a pair), then `if _tmp_b { x :=
+  _tmp_x; body } else { next arm }`; the catch-all is the last `else`, and with none the
+  CLI's `panic(..)` (`area_lowerFun` checks the whole text on a three-arm `match`). The
+  binders are bound only inside the arm's `if`, so a binder of an arm that misses never
+  hides a name of a later arm: the scoping #996 got wrong. `pats_correct`: for an
+  extractor arm, galaspec's `matchPat` gives the case's fields as bindings when the
+  subject is of case `C` and no match otherwise, and GoCore's run of the arm's prefix
+  leaves the test temporary holding exactly whether it matched and each binder's
+  temporary the Go value of its field, in exactly `armCost` steps, at most 12
+  (`armCost_le`: `Unapply` 1, 2, 4 or 7, and for a case with fields `IsDefined` 2,
+  `Value.Get` 1 and a pair's two `Get`s), a miss included, whose field reads read
+  `Option`'s zero. galaspec's `match`
+  takes one step and `matchPat` none, so every arm tried before the one that matches is
+  paid by the step factor: a program with a sealed type has `S = max 2 (12m + 1)`, `m`
+  the most arms of any of its `match`es (`progS`), one factor for the whole program, so
+  a large `match` loosens every function's bound (sound, loose). `calls_correct`,
+  `body_correct` and the divergence theorems (`calls_stutter`, `calls_fuel`,
+  `calls_diverge`) are re-proved with the `match` case, their statements unchanged;
+  `FunRel` gains the facts on each case's `Unapply` (`StdOptOK`, `SealedOK`,
+  `UnapplyOK`), which `lowerProg_funRel` proves from the lowering. The final `panic` is
+  never run: the lowering requires the arms to cover every case (a catch-all, or an arm
+  per case; GALA rejects a `match` that does not), and galaspec's run then always picks
+  an arm, so GoCore always takes one too. The CLI's panic text says it fires on a zero
+  value of a sealed type without a default case; lowered code never holds one, since a
+  Go value related to a galaspec sealed value carries a real case's tag (`KV`). Methods
+  cannot change what the lowered code does: galaspec does not run methods, a lowered
+  function calls none of the program's, and the lowering emits calls only of `Apply`,
+  `Unapply`, `IsDefined` and `Get`, whose declarations `lowerProg` writes (`std`'s
+  excerpt gains `Option`'s `IsDefined` and the `isSome` its body calls, kept equal to the
+  CLI's `std` by `TestStdExcerpt`); a program declaring methods stays refused, since a
+  method renames a field of its name. The `std.Option` methods are read in gc's order like a local's
+  field (`methodRecv`), and the `panic("..")` statement is accepted where `panic` is
+  Go's builtin. A binder the arm's body never reads is not checked: GALA rejects such a
+  program (an unused variable), so none reaches the lowering. Each `match` needs a depth
+  `K` of at least `16m + 100` for its `m` arms (`matchK`). Pinned: `area` (a `Circle`, a `Rect` and a catch-all arm) lowers to the
+  CLI's text with `S = 37`, and `pick(Circle(3), 7)` gives `10` in galaspec
+  (`pick_spec_10`) and in GoCore (`pick_gocore_10`), where `pick` is a guard-free form of
+  #996's program: a `Rect(r, _)` arm that misses, then `Circle(side) => side + r` reading
+  the parameter `r = 7`. A leaky lowering binding `r` before the test would read the
+  zero pair's `0` and give `3`. That `lowerProg` succeeds on these programs is checked
+  by evaluation (step 4a's instance gap). The CLI numbers the temporaries across the
+  program; the lowering numbers each `match`'s
+  from `_tmp_1`, a renaming M6 owes. Of `examples/`, 67 of the 277 functions of the
+  lowered kinds lower (6 with a `match`), and 30 of the 132 files lower whole. Left for
+  4c2, each counted in its own row: guards (16 functions), literal patterns (11, and 2
+  with a literal sub-pattern, the same `if`-chain shape as guards), struct extractors
+  (4), nested extractors (1), a `match` in a body that interpolates a string (11), a
+  `match` inside an expression (2) and other patterns (12). Lifting the refusal of
+  programs that declare methods was measured: 1 more function would lower but 1 fewer
+  whole program, since the newly admitted sealed types sit in programs whose other
+  functions do not lower yet, and galaspec's declarations would have to record methods,
+  so it waits.
   Of step 1, the uncapped run and the order parameter are in place: GoCore runs in
   gc's order of evaluation, and `runProgramAt` takes the order (see [Evaluation
   order](#evaluation-order)); fuel adequacy is step 3d's, above.
@@ -1438,9 +1497,11 @@ below; this is their order and where they stand.
     `bool` or `string`: proved. 4b1, struct fields of a struct type and the step factor
     `S`: proved. 4b1b, sealed values with base case fields and `S = 2`: proved. 4b2, each
     case's `Unapply` with `std`'s `Option` and `Tuple`, and its exact step count: proved.
-    Of `examples/`, 61 of 277 functions of the lowered kinds lower, and 27 of the 132
-    files with a function of those kinds lower whole. Next: 4c (`match`, 66 of the
-    functions wait on it), 4d (M3's fragment retired).
+    4c1, a guard-free tail `match` on a sealed value with extractor, catch-all and binder
+    arms (`pats_correct`): proved. Of `examples/`, 67 of 277 functions of the lowered
+    kinds lower, and 30 of the 132 files with a function of those kinds lower whole.
+    Next: 4c2 (guards and literal patterns, 29 of the functions; struct and nested
+    extractors, a `match` inside an expression), 4d (M3's fragment retired).
   - Step 5: package-level initialization and printing, then the theorems for whole
     programs. It discharges `Inv3`'s hypotheses on the initial state: no galaspec
     package-level name is a lowered function's or (since 4a) a struct's (`Inv3.globals`),

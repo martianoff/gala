@@ -324,7 +324,8 @@ def NoTrigS (s : Scope) : Stmt → Prop
       triggers (scanEs s lhs ++ scanOperands s true rhs) = false
   | .branch _ => True
   | .for_ init c p b => init = none ∧ c = none ∧ p = none ∧ NoTrigSs s b
-  | .expr _ | .incDec .. | .switch .. | .typeSwitch .. | .range ..
+  | .expr e => CS e ∧ LitsQuiet s e ∧ triggers (scanE s true e) = false
+  | .incDec .. | .switch .. | .typeSwitch .. | .range ..
   | .defer_ _ | .empty | .unsupported _ | .localType _ => False
 def NoTrigSs (s : Scope) : List Stmt → Prop
   | [] => True
@@ -390,7 +391,13 @@ theorem hS_noTrig (s : Scope) : ∀ (st : Stmt), NoTrigS s st → ∀ h, (hS s s
     simp only [hS, hOS, hOE, StateT.run_bind, StateT.run_pure, pure_bind, idb, hSs_noTrig s b hb h]
     simp [scanOE, triggers, afterS]
     rfl
-  | .expr _, h', _ | .incDec .., h', _ | .switch .., h', _
+  | .expr e, hst, h => by
+    simp only [NoTrigS] at hst
+    obtain ⟨hc, hq, ht⟩ := hst
+    simp only [hS, blocked_off ht, ht, StateT.run_bind]
+    rw [isolated_run _ e (hE_cs s true e hc hq) h]
+    rfl
+  | .incDec .., h', _ | .switch .., h', _
   | .typeSwitch .., h', _ | .range .., h', _ | .defer_ _, h', _
   | .empty, h', _ | .unsupported _, h', _ | .localType _, h', _ => by simp only [NoTrigS] at h'
 theorem hSs_noTrig (s : Scope) : ∀ (ss : List Stmt), NoTrigSs s ss → ∀ h, (hSs s ss).run h = (ss, h)
@@ -406,6 +413,17 @@ end
 
 
 /-! ## The events, read without a scope -/
+
+/-- `panic` names Go's builtin there. -/
+def isBuiltinPanic : CallKind → Bool
+  | .builtin b => b == "panic"
+  | _ => false
+
+/-- The events of reading the callee `q.m` of a call: none for a function of the standard
+    library (`std.NewImmutable`, the only package lowered code names), and for a method of a
+    local `q` (step 4c's `_tmp_1.IsDefined()`, `std`'s `o.isSome()`) the local's read and the
+    selection's, which may read state and panic as a field read does (`scanE`'s). -/
+def methodRecv (q : String) : List Ev := if q = "std" then [] else [.read false none, .read true (some .nil)]
 
 mutual
 /-- **The events of a lowered expression in a scope it fits** (`canon_eq`): reads change
@@ -430,8 +448,9 @@ def canon (top : Bool) : Expr → List Ev
     else [mkNode true [.text] ([.read false none] ++ canonArgs args)]
   | .call (.funcLit _ _) args _ =>
     if top then canonArgs args else [mkNode true [.text] (canonArgs args)]
-  | .call (.selector (.ident _) _) args _ =>
-    if top then canonArgs args else [mkNode true [.text] (canonArgs args)]
+  | .call (.selector (.ident q) _) args _ =>
+    let ef := methodRecv q
+    if top then ef ++ canonArgs args else [mkNode true [.text] (ef ++ canonArgs args)]
   | .call (.selector (.composite _ elts) _) args _ =>
     if top then canonArgs elts ++ canonArgs args else [mkNode true [.text] (canonArgs elts ++ canonArgs args)]
   | .call (.selector y _) args _ =>
@@ -460,7 +479,8 @@ def FitsE (s : Scope) : Expr → Prop
   | .call (.funcLit sig b) args _ => resultCount sig = 1 ∧ FitsSs (litScope s sig) b ∧ FitsEs s args
   | .call (.selector (.ident q) m) args _ => callKind s (.selector (.ident q) m) = .call ∧
       singleResult s (.selector (.ident q) m) = true ∧ isFmtFunc s (.selector (.ident q) m) = false ∧
-      isPkgFunc s (.selector (.ident q) m) = true ∧ FitsEs s args
+      (if q = "std" then isPkgFunc s (.selector (.ident q) m) = true
+        else s.import? q = none ∧ changeableName s q = false) ∧ FitsEs s args
   | .call (.selector (.composite t elts) m) args _ => callKind s (.selector (.composite t elts) m) = .call ∧
       singleResult s (.selector (.composite t elts) m) = true ∧ isMethodSel s (.selector (.composite t elts) m) = true ∧
       FitsEs s elts ∧ FitsEs s args
@@ -483,6 +503,7 @@ def FitsS (s : Scope) : Stmt → Prop
   | .if_ _ c b els => FitsE s c ∧ FitsSs s b ∧ FitsOS s els
   | .assign _ lhs rhs => FitsEs s lhs ∧ FitsEs s rhs
   | .for_ _ _ _ b => FitsSs s b
+  | .expr _ => isBuiltinPanic (callKind s (.ident "panic")) = true
   | _ => True
 def FitsSs (s : Scope) : List Stmt → Prop
   | [] => True
@@ -676,9 +697,18 @@ theorem canonS_eq (s : Scope) (top : Bool) : ∀ (e : Expr), CS e → FitsE s e 
     simp only [FitsE] at hf
     obtain ⟨hk, -, hfmt, hpk, hfs⟩ := hf
     have ha := scanArgsS_eq s (argConv s (.selector (.ident q) m) args.length) args hc hfs
-    simp only [scanE, hk, hpk, ite_true, soleUnknown_fitsS s args hc hfs, hfmt, Bool.false_eq_true, ite_false,
-      List.nil_append]
-    cases top <;> simp [canon, noSlots_mkNode, ha, noSlots]
+    by_cases hq : q = "std"
+    · simp only [hq, ite_true] at hpk
+      subst hq
+      simp only [scanE, hk, hpk, ite_true, soleUnknown_fitsS s args hc hfs, hfmt, Bool.false_eq_true, ite_false,
+        List.nil_append]
+      cases top <;> simp [canon, methodRecv, noSlots_mkNode, ha, noSlots]
+    · simp only [hq, ite_false] at hpk
+      obtain ⟨himp, hch⟩ := hpk
+      have hnp : isPkgFunc s (.selector (.ident q) m) = false := by simp [isPkgFunc, himp]
+      simp only [scanE, hk, hnp, Bool.false_eq_true, ite_false, isMethodSel, soleUnknown_fitsS s args hc hfs, hfmt, himp,
+        hch]
+      cases top <;> simp [canon, methodRecv, hq, noSlots_mkNode, ha, noSlots]
   | .call (.selector (.composite t elts) m) args false, ⟨hy, hca⟩, hf => by
     simp only [FitsE] at hf
     obtain ⟨hk, -, hms, hfy, hfs⟩ := hf
@@ -779,6 +809,7 @@ def body3S : Stmt → Bool
       !triggers (canonArgs lhs ++ canonOps true rhs)
   | .branch b => b == "continue"
   | .for_ init c p b => init.isNone && c.isNone && p.isNone && body3Ss b
+  | .expr (.call (.ident "panic") [.strLit _] false) => true
   | _ => false
 def body3Ss : List Stmt → Bool
   | [] => true
@@ -858,7 +889,7 @@ theorem body3S_decl_shape {d : Decl} (h : body3S (.decl d) = true) :
   · rename_i x e heq
     cases heq
     exact ⟨x, e, rfl, h⟩
-  all_goals first | cases h | (rename_i heq; cases heq)
+  all_goals first | (rename_i heq; cases heq; done) | cases h
 
 theorem body3S_ret_shape {es : List Expr} (h : body3S (.ret es) = true) :
     ∃ e, es = [e] ∧ (ccB e && !triggers (canon true e)) = true := by
@@ -965,7 +996,24 @@ theorem noTrigS_of (s : Scope) : ∀ (st : Stmt), body3S st = true → FitsS s s
     simp only [body3S, Bool.and_eq_true, Option.isNone_iff_eq_none] at hb
     obtain ⟨⟨⟨hi, hc⟩, hp⟩, hbb⟩ := hb
     exact ⟨hi, hc, hp, noTrigSs_of s b hbb hf⟩
-  | .expr _, hb, _ | .incDec .., hb, _ | .switch .., hb, _
+  | .expr e, hb, hf => by
+    obtain ⟨m, rfl⟩ : ∃ m, e = .call (.ident "panic") [.strLit m] false := by
+      rw [body3S.eq_def] at hb
+      split at hb
+      all_goals first
+        | (rename_i m heq; injection heq with heq; exact ⟨m, heq⟩)
+        | (rename_i heq; cases heq; done)
+        | cases hb
+    simp only [FitsS, isBuiltinPanic] at hf
+    refine ⟨by simp [CS, CSs], by simp [LitsQuiet, LitsQuietArgs], ?_⟩
+    cases hk : callKind s (.ident "panic") with
+    | builtin b =>
+      rw [hk] at hf
+      simp only [beq_iff_eq] at hf
+      subst hf
+      simp [scanE, hk, scanSlots, slotEv, readsChangeable, triggers]
+    | _ => rw [hk] at hf; cases hf
+  | .incDec .., hb, _ | .switch .., hb, _
   | .typeSwitch .., hb, _ | .range .., hb, _ | .defer_ _, hb, _
   | .empty, hb, _ | .unsupported _, hb, _ | .localType _, hb, _ => by simp [body3S] at hb
 theorem noTrigSs_of (s : Scope) : ∀ (ss : List Stmt), body3Ss ss = true → FitsSs s ss → NoTrigSs s ss

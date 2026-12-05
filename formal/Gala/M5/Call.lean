@@ -35,7 +35,7 @@
     `Gala/M5/CallOrder.lean` says when GoCore's model of gc's order runs a body as
     written.
 -/
-import Gala.M5.SealedGo
+import Gala.M5.UnapplyDecl
 
 namespace Gala.M5
 open Gala.GoCore.Full
@@ -790,9 +790,9 @@ def sigOf (st : String → Option Fields) (se : String → Option Cases) (F : Sp
   let ρ ← tyKindT st se (← F.result)
   pure (xks, ρ)
 
-/-- A name the transformer gives its temporaries (`_tmp_1`, ...): no GALA name the lowering
-    takes is one (`FunRel`, `lowerFun`). -/
-def isTmp (x : String) : Bool := x.toList.take 5 == ['_', 't', 'm', 'p', '_']
+/-- A name the transformer gives its temporaries (`_tmp_1`, ..., and a `match`'s subject
+    `_subj`): no GALA name the lowering takes is one (`FunRel`, `lowerFun`). -/
+def isTmp (x : String) : Bool := x.toList.take 5 == ['_', 't', 'm', 'p', '_'] || x == "_subj"
 
 /-- The kinds of a struct's fields, in order. -/
 def Fields.kinds : Fields → List Kind
@@ -825,9 +825,9 @@ def retTail : Kind × Expr → Kind × List Stmt
   | (k, le) => (k, [.ret [le]])
 
 /-- A tail the lowering builds from statements (`lowerT`) rather than from one expression:
-    an `if` with an `else`, a block, a `return`. -/
+    an `if` with an `else`, a block, a `return`, a `match` (step 4c). -/
 def isCompound : Spec.Expr → Bool
-  | .ifExpr .. | .ifStmt _ (.block _) (some _) | .block _ | .ret (some _) => true
+  | .ifExpr .. | .ifStmt _ (.block _) (some _) | .block _ | .ret (some _) | .mtch .. => true
   | _ => false
 
 /-- A block. -/
@@ -852,6 +852,164 @@ def ifOf (rc : Option (Kind × Expr)) (ra rb : Option (Kind × List Stmt)) : Opt
 
 /-- Go's function literal of no parameters and result kind `k`, called at once (an IIFE). -/
 def iife (k : Kind) (st : Stmt) : Expr := .call (.funcLit (lowerSigOf [] k) [st]) [] false
+
+/-! ### A `match` (step 4c) -/
+
+/-- The `i`-th temporary of a loop step or a `match`, `_tmp_{i+1}`. The transformer numbers its
+    temporaries across the program; the reference numbers them per step (per `match`) from 1, and the
+    renaming between the two is M6's normalization. -/
+def tmpName (i : Nat) : String := "_tmp_" ++ toString (i + 1)
+
+/-- The transformer's name for a `match`'s subject. -/
+def subjName : String := "_subj"
+
+/-- `x := e` -/
+def defineS (x : String) (e : Expr) : Stmt := .assign ":=" [.ident x] [e]
+
+/-- The temporary the transformer reads a binder `x`'s field into: `_tmp_x`. -/
+def binderTmp (x : String) : String := "_tmp_" ++ x
+
+/-- A pattern binder the lowering takes: a name starting with a lower-case letter (so
+    galaspec binds it, never reading it as a stable identifier, and no temporary is named
+    like it), neither `true` nor `false`. -/
+def binderOK (x : String) : Bool :=
+  (match x.toList with | c :: _ => c.isLower | [] => false) && x != "true" && x != "false"
+
+/-- An extractor's sub-pattern the lowering takes: `_` (`none`) or a binder. -/
+def subPat : Spec.Pat → Option (Option String)
+  | .wild => some none
+  | .name x => if binderOK x then some (some x) else none
+  | _ => none
+
+/-- **An arm's pattern**, on a subject of a sealed type: the extractor of case `C` (fields
+    `fl`), each field `_` or a binder (a case of no field, `C()` or bare `C`, included); or a
+    catch-all, `_` or a binder. -/
+inductive ArmPat
+  | ext (C : String) (fl : List (String × BKind)) (bs : List (Option String))
+  | wild
+  | bind (x : String)
+
+/-- An arm's pattern on a subject of a sealed type with cases `cs`, when the lowering takes it. -/
+def armPat (cs : Cases) : Spec.Pat → Option ArmPat
+  | .extract C ps => do
+    let (_, fl) ← cs.lookup C
+    let bs ← ps.mapM subPat
+    if bs.length = fl.length then some (.ext C fl bs) else none
+  | .name x =>
+    match cs.lookup x with
+    | some (_, []) => some (.ext x [] [])
+    | some _ => none
+    | none => if binderOK x then some (.bind x) else none
+  | .wild => some .wild
+  | _ => none
+
+/-- The binders an arm's pattern makes, each with its kind. -/
+def ArmPat.binds (T : String) (cs : Cases) : ArmPat → List (String × Kind)
+  | .ext _ fl bs => (fl.zip bs).filterMap fun (f, o) => o.map fun x => (x, f.2.kind)
+  | .wild => []
+  | .bind x => [(x, .sealed_ T cs)]
+
+/-- The kinds after binding `l`'s names, in order. -/
+def bindKinds (κ : String → Option Kind) (l : List (String × Kind)) : String → Option Kind :=
+  l.foldl (fun κ xk => upd κ xk.1 xk.2) κ
+
+/-- `C{}.Unapply(_subj)` -/
+def unapplyE (C : String) : Expr := .call (unapplyCallee C) [.ident subjName] false
+
+/-- `v.Vj.Get()`, the `j`-th field (from `0`) of a pair `v`. -/
+def pairGetE (v : String) (j : Nat) : Expr :=
+  .call (.selector (.selector (.ident v) ("V" ++ toString (j + 1))) "Get") [] false
+
+/-- `_tmp_x := ..` for each binder `x` of an extractor's fields, read from `v`: `v` itself for
+    a case of one field, its pair's `Vj.Get()` for two. -/
+def fieldReads (v : String) (one : Bool) : List (Option String) → Nat → List Stmt
+  | [], _ => []
+  | none :: bs, j => fieldReads v one bs (j + 1)
+  | some x :: bs, j => defineS (binderTmp x) (if one then .ident v else pairGetE v j) :: fieldReads v one bs (j + 1)
+
+/-- The temporaries' names a binder list reads into. -/
+def bindTmps : List (Option String) → List String
+  | [] => []
+  | none :: bs => bindTmps bs
+  | some x :: bs => binderTmp x :: bindTmps bs
+
+/-- **An extractor's prefix**, as the transformer writes it, its temporaries from
+    `_tmp_{i+1}` on: `_tmp_a := C{}.Unapply(_subj)`; for a case with fields then
+    `_tmp_b := _tmp_a.IsDefined()`, `_tmp_c := _tmp_a.Value.Get()`, `_ = _tmp_c` and a read
+    of each binder's field. -/
+def armPre (i : Nat) (C : String) (fl : List (String × BKind)) (bs : List (Option String)) : List Stmt :=
+  if fl.isEmpty then [defineS (tmpName i) (unapplyE C)]
+  else [defineS (tmpName i) (unapplyE C),
+    defineS (tmpName (i + 1)) (.call (.selector (.ident (tmpName i)) "IsDefined") [] false),
+    defineS (tmpName (i + 2)) (.call (.selector (.selector (.ident (tmpName i)) "Value") "Get") [] false),
+    .assign "=" [.ident "_"] [.ident (tmpName (i + 2))]] ++ fieldReads (tmpName (i + 2)) (fl.length == 1) bs 0
+
+/-- An extractor's test: `_tmp_a` (`Unapply`'s `bool`) for a case of no field, else `_tmp_b`
+    (`IsDefined`'s). -/
+def armTest (i : Nat) (fl : List (String × BKind)) : Expr := .ident (tmpName (if fl.isEmpty then i else i + 1))
+
+/-- The temporaries an extractor's prefix declares. -/
+def armTmps (i : Nat) (fl : List (String × BKind)) (bs : List (Option String)) : List String :=
+  if fl.isEmpty then [tmpName i] else [tmpName i, tmpName (i + 1), tmpName (i + 2)] ++ bindTmps bs
+
+/-- The next arm's first temporary. -/
+def armNext (i : Nat) (fl : List (String × BKind)) : Nat := if fl.isEmpty then i + 1 else i + 3
+
+/-- The binders' declarations at an arm's body: `x := _tmp_x` for an extractor's, `x := _subj`
+    for a catch-all's. -/
+def ArmPat.decls : ArmPat → List Stmt
+  | .ext _ _ bs => bs.filterMap fun o => o.map fun x => defineS x (.ident (binderTmp x))
+  | .wild => []
+  | .bind x => [defineS x (.ident subjName)]
+
+/-- What an arm checks of the names around it: its temporaries, its case's type and `_subj`
+    no local's, its binders distinct and not its case's type. -/
+def ArmPat.namesOK (κ : String → Option Kind) (i : Nat) : ArmPat → Bool
+  | .ext C fl bs => (armTmps i fl bs).all (fun t => κ t == none) && κ C == none && !isTmp C && κ subjName == none &&
+      decide ((bs.filterMap id).Nodup) && !(bs.filterMap id).contains C
+  | .wild => true
+  | .bind _ => κ subjName == none
+
+/-- Whether an arm's pattern is a catch-all. -/
+def ArmPat.isCatch : ArmPat → Bool
+  | .ext .. => false
+  | _ => true
+
+/-- The case an extractor names. -/
+def ArmPat.case? : ArmPat → Option String
+  | .ext C _ _ => some C
+  | _ => none
+
+/-- The text of the transformer's `panic` closing a `match` with no catch-all: unreachable
+    from a lowered program (the arms cover every case, `armsOK`). -/
+def panicMsg (T : String) (cs : Cases) : String :=
+  if cs.any (·.2.1 == 0) then "unreachable"
+  else "gala: a " ++ T ++ " matched none of its cases: it is a zero value, which a sealed type without a default case does not have"
+
+/-- `panic(msg)` -/
+def panicS (m : String) : Stmt := .expr (.call (.ident "panic") [.strLit m] false)
+
+/-- The arms of a `match` on a sealed subject the lowering takes: the first an extractor;
+    with no catch-all last, every case of `cs` has an arm. -/
+def armsOK (cs : Cases) (arms : List (Spec.Pat × Option Spec.Expr × Spec.Expr)) : Bool :=
+  match arms with
+  | [] => false
+  | a :: _ =>
+    (match armPat cs a.1 with | some (.ext ..) => true | _ => false) &&
+    match arms.getLast? with
+    | some l =>
+      (match armPat cs l.1 with | some ap => ap.isCatch | none => false) ||
+        cs.all fun c => arms.any fun a => (armPat cs a.1).bind ArmPat.case? == some c.1
+    | none => false
+
+/-- The step factor a `match` of `m` arms needs (step 4c): each arm's prefix costs GoCore at
+    most `12` steps (`Unapply` `7`, `IsDefined` `2`, `Value.Get` `1`, a pair's two `Vj.Get`),
+    tried in order before the arm that matches, against galaspec's one step at the `match`. -/
+def matchCost (m : Nat) : Nat := 12 * m + 1
+
+/-- The GoCore depth a `match` of `m` arms needs beyond its arms' bodies' (its blocks, `if`s
+    and each arm's prefix calls). -/
+def matchK (m : Nat) : Nat := 16 * m + 100
 
 mutual
 /-- **The lowering of an expression with calls**: a call-free part is step 2a's (at most `K`
@@ -952,7 +1110,43 @@ def lowerT (K : Nat) (sg : Sigs) (r : Option Kind) (κ : String → Option Kind)
     match lowerC K sg κ x with
     | some (k, le) => if some k = r then some (k, [.ret [le]]) else none
     | none => none
+  | .mtch x arms =>
+    match lowerC K sg κ x with
+    | some (.sealed_ T cs, lx) =>
+      if sg.se T = some cs ∧ armsOK cs arms = true ∧ matchCost arms.length ≤ sg.S ∧ matchK arms.length ≤ K then
+        (lowerArms K sg r κ T cs 0 arms).map fun (k, ch) => (k, [.block [defineS subjName lx, .block ch]])
+      else none
+    | _ => none
   | _ => none
+/-- **A `match`'s arms** on a subject of sealed type `T` (cases `cs`), their temporaries from
+    `_tmp_{i+1}` on: an extractor's prefix and `if test { binders; tail } else { next arms }`;
+    a catch-all its binder and tail; after the last extractor, `panic` (`armsOK`: no case
+    lacks an arm). Each arm's tail is of one kind. -/
+def lowerArms (K : Nat) (sg : Sigs) (r : Option Kind) (κ : String → Option Kind) (T : String) (cs : Cases)
+    (i : Nat) : List (Spec.Pat × Option Spec.Expr × Spec.Expr) → Option (Kind × List Stmt)
+  | [] => none
+  | (p, g, b) :: rest =>
+    match g, armPat cs p with
+    | none, some ap =>
+      if ap.namesOK κ i then
+        match armOf b (fun _ => lowerT K sg r (bindKinds κ (ap.binds T cs)) b)
+            (fun _ => lowerC K sg (bindKinds κ (ap.binds T cs)) b) with
+        | some (k, tl) =>
+          match ap with
+          | .ext C fl bs =>
+            match rest with
+            | [] => some (k, armPre i C fl bs ++
+                [.if_ none (armTest i fl) (ap.decls ++ tl) (some (.block [panicS (panicMsg T cs)]))])
+            | _ :: _ =>
+              match lowerArms K sg r κ T cs (armNext i fl) rest with
+              | some (k', ch) =>
+                if k' = k then some (k, armPre i C fl bs ++ [.if_ none (armTest i fl) (ap.decls ++ tl) (some (.block ch))])
+                else none
+              | none => none
+          | _ => if rest.isEmpty then some (k, ap.decls ++ tl) else none
+        | none => none
+      else none
+    | _, _ => none
 /-- A block's elements as a tail: its statements, then its last element's tail. The last
     element is no block: its statements would join the enclosing Go block, where a name it
     declares again would be redeclared (Go keeps the block; that shape is not lowered). -/
@@ -1033,6 +1227,7 @@ def scopeOK (declared : List String) : List Stmt → Bool
   | .assign "=" _ es :: ss => exprsOK es && scopeOK declared ss
   | .branch "continue" :: ss => scopeOK declared ss
   | .for_ none none none b :: ss => scopeOK [] b && scopeOK declared ss
+  | .expr e :: ss => exprOK e && scopeOK declared ss
   | _ :: _ => false
 def elseOK : Option Stmt → Bool
   | none => true
@@ -1107,10 +1302,6 @@ def parenHides : Spec.Expr → Bool
   | _ => false
 
 
-/-- The `i`-th temporary of a loop step, `_tmp_{i+1}`. The transformer numbers its
-    temporaries across the program; the reference numbers them per step from 1, and the
-    renaming between the two is M6's normalization. -/
-def tmpName (i : Nat) : String := "_tmp_" ++ toString (i + 1)
 
 /-- `_tmp_{i+1} := le` for each argument, in order. -/
 def tmpDecls : Nat → List Expr → List Stmt
@@ -1330,7 +1521,7 @@ def ParamCells (n : Nat) (xks : List (String × Kind)) (env : Env) (g : St) : Pr
     table `sg.st` is one `P` (package `main`) declares as the lowering writes it (`KindOK`),
     with the fields galaspec's program declares (`structTable`), no function of its name, and
     the context holds the standard library's `Immutable` (`StdOK`). -/
-structure FunRel (K : Nat) (sg : Sigs) (ds : Spec.Decls) (cx : Ctx) (P : String) : Prop where
+structure FunRel0 (K : Nat) (sg : Sigs) (ds : Spec.Decls) (cx : Ctx) (P : String) : Prop where
   notStd : P ≠ stdPath
   noTmp : ∀ f, (sg f).isSome → isTmp f = false
   pkg : ∃ p, cx.pkgs.get? P = some p ∧ (∀ x ∈ ["true", "false", "int", "bool", "string"], p.objs.get? x = none) ∧
@@ -1352,6 +1543,15 @@ structure FunRel (K : Nat) (sg : Sigs) (ds : Spec.Decls) (cx : Ctx) (P : String)
       the standard library. -/
   std : ∀ S fs, sg.st S = some fs → ∀ p f fi tps sig b, cx.pkgs.get? P = some p →
     p.objs.get? f = some (.func fi tps sig b) → importOf cx (calleeEnv P fi) "std" = some stdPath
+
+/-- **`FunRel0`, and each case's `Unapply`** (step 4c: a `match` arm calls it): for each case
+    of each sealed type of the table, `main` declares its `Unapply` as the transformer writes
+    it, and the standard library holds `Option` with `IsDefined` and `isSome`. -/
+structure FunRel (K : Nat) (sg : Sigs) (ds : Spec.Decls) (cx : Ctx) (P : String) : Prop
+    extends FunRel0 K sg ds cx P where
+  unapply : ∀ T cs C tag fl, sg.se T = some cs → cs.lookup C = some (tag, fl) →
+    ∃ pstd pm fi, StdOptOK cx pstd ∧ SealedOK cx pm fi T cs ∧ ((sealedTys cs).map (·.1)).Nodup ∧
+      UnapplyOK cx pm T C cs tag fl
 
 /-! ## galaspec's steps never grow -/
 
@@ -3718,6 +3918,17 @@ def IfTSim (d : Nat) : Prop :=
         ResT sg.S (· = ·) r k { s with steps := kk } g ((Spec.eval ds (d + 1) e).run.run s)
           ((execStmt cx N env st).run.run g)
 
+/-- **A tail `match`** (`lowerT`'s: `{ _subj := x; { arms } }`), at galaspec depth `d + 1`
+    and GoCore depth from `K * (d + 1) + 3` on, galaspec's step for the `match` not yet taken. -/
+def MatchTSim (d : Nat) : Prop :=
+  ∀ r κ x arms T cs lx ch k, lowerC K sg κ x = some (.sealed_ T cs, lx) → sg.se T = some cs →
+    armsOK cs arms = true → matchCost arms.length ≤ sg.S → matchK arms.length ≤ K →
+    lowerArms K sg r κ T cs 0 arms = some (k, ch) →
+    ∀ (s : Spec.St) (g : St) (env : Env), Inv3 cx P sg κ s.toCore g env → sg.S * s.steps ≤ g.steps →
+      ∀ N, K * (d + 1) + 3 ≤ N →
+        ResT sg.S (· = ·) r k s g ((Spec.eval ds (d + 1) (.mtch x arms)).run.run s)
+          ((execStmts cx N env [.block [defineS subjName lx, .block ch]]).run.run g)
+
 theorem ifOf_some {rc : Option (Kind × Expr)} {ra rb : Option (Kind × List Stmt)} {k : Kind} {st : Stmt}
     (h : ifOf rc ra rb = some (k, st)) :
     ∃ lc ta tb, rc = some (.bool, lc) ∧ ra = some (k, ta) ∧ rb = some (k, tb) ∧ st = ifT lc ta tb := by
@@ -3818,7 +4029,10 @@ theorem lowerT_cases {r : Option Kind} {κ : String → Option Kind} {e : Spec.E
     (∃ c as b st, e = .ifStmt c (.block as) (some b) ∧
       ifOf (lowerC K sg κ c) (tailOf K sg r κ (.block as)) (tailOf K sg r κ b) = some (k, st) ∧ ls = [.block [st]]) ∨
     (∃ ss, e = .block ss ∧ lowerTs K sg r κ ss = some (k, ls)) ∨
-    (∃ x le, e = .ret (some x) ∧ lowerC K sg κ x = some (k, le) ∧ r = some k ∧ ls = [.ret [le]]) := by
+    (∃ x le, e = .ret (some x) ∧ lowerC K sg κ x = some (k, le) ∧ r = some k ∧ ls = [.ret [le]]) ∨
+    (∃ x arms T cs lx ch, e = .mtch x arms ∧ lowerC K sg κ x = some (.sealed_ T cs, lx) ∧ sg.se T = some cs ∧
+      armsOK cs arms = true ∧ matchCost arms.length ≤ sg.S ∧ matchK arms.length ≤ K ∧
+      lowerArms K sg r κ T cs 0 arms = some (k, ch) ∧ ls = [.block [defineS subjName lx, .block ch]]) := by
   match e, h with
   | .ifExpr c a b, h =>
     simp only [lowerT, Option.map_eq_some_iff, Prod.mk.injEq] at h
@@ -3837,12 +4051,23 @@ theorem lowerT_cases {r : Option Kind} {κ : String → Option Kind} {e : Spec.E
       · rename_i hk
         simp only [Option.some.injEq, Prod.mk.injEq] at h
         obtain ⟨rfl, rfl⟩ := h
-        exact Or.inr (Or.inr (Or.inr ⟨x, le, rfl, hle, hk.symm, rfl⟩))
+        exact Or.inr (Or.inr (Or.inr (Or.inl ⟨x, le, rfl, hle, hk.symm, rfl⟩)))
+      · cases h
+    · cases h
+  | .mtch x arms, h =>
+    simp only [lowerT] at h
+    split at h
+    · rename_i T cs lx hlx
+      split at h
+      · rename_i hc
+        simp only [Option.map_eq_some_iff, Prod.mk.injEq] at h
+        obtain ⟨⟨k', ch⟩, hch, rfl, rfl⟩ := h
+        exact Or.inr (Or.inr (Or.inr (Or.inr ⟨x, arms, T, cs, lx, ch, rfl, hlx, hc.1, hc.2.1, hc.2.2.1, hc.2.2.2, hch, rfl⟩)))
       · cases h
     · cases h
   | .ifStmt _ (.block _) none, h | .ret none, h => simp [lowerT] at h
   | .lit _, h | .name _, h | .unary .., h | .binary .., h | .call .., h | .select .., h
-  | .paren _, h | .tuple _, h | .mtch .., h | .assign .., h | .incdec .., h | .decl .., h
+  | .paren _, h | .tuple _, h | .assign .., h | .incdec .., h | .decl .., h
   | .interp _, h | .lambda .., h | .named .., h | .unsupported _, h => simp [lowerT] at h
   | .ifStmt _ (.lit _) _, h | .ifStmt _ (.name _) _, h | .ifStmt _ (.unary ..) _, h
   | .ifStmt _ (.binary ..) _, h | .ifStmt _ (.call ..) _, h | .ifStmt _ (.select ..) _, h
@@ -3855,6 +4080,7 @@ theorem lowerT_cases {r : Option Kind} {κ : String → Option Kind} {e : Spec.E
 /-- **A tail**, from its parts one level down. -/
 theorem tailSim_of (d : Nat) (ihE : ExprSim ds cx P K sg d) (ihE' : ∀ d', d = d' + 1 → ExprSim ds cx P K sg d')
     (ihTs : ∀ d', d = d' + 1 → TsSim ds cx P K sg d') (ihI : ∀ d', d = d' + 1 → IfTSim ds cx P K sg d')
+    (ihM : ∀ d', d = d' + 1 → MatchTSim ds cx P K sg d')
     (hK : 7 ≤ K) : TailSim ds cx P K sg d := by
   intro r κ e k ls hl s g env hi hsg N hN
   cases d with
@@ -3865,7 +4091,7 @@ theorem tailSim_of (d : Nat) (ihE : ExprSim ds cx P K sg d) (ihE' : ∀ d', d = 
   split at hl
   · -- a compound tail
     rcases lowerT_cases K sg hl with ⟨c, a, b, st, rfl, hst, rfl⟩ | ⟨c, as, b, st, rfl, hst, rfl⟩ |
-      ⟨ss, rfl, hss⟩ | ⟨x, le, rfl, hle, rfl, rfl⟩
+      ⟨ss, rfl, hss⟩ | ⟨x, le, rfl, hle, rfl, rfl⟩ | ⟨x, arms, T, cs, lx, ch, rfl, hlx, hse, hok, hcost, hKm, hch, rfl⟩
     · cases hs : s.steps with
       | zero => rw [eval_fuel _ _ _ _ hs]; trivial
       | succ kk =>
@@ -3923,6 +4149,7 @@ theorem tailSim_of (d : Nat) (ihE : ExprSim ds cx P K sg d) (ihE' : ∀ d', d = 
         rw [hg]; simp only; rw [kv_results hKV_hvw]
         obtain ⟨-, hg1, ho1⟩ := sframe_parts hsf
         exact retOK_tick ht ⟨w, g', rfl, ⟨_, by first | rfl | assumption | exact Eq.symm ‹_›, hKV_hvw⟩, hsf.1, hg1, ho1, hgf, hsp⟩
+    · exact ihM d' rfl r κ x arms T cs lx ch k hlx hse hok hcost hKm hch s g env hi hsg (n + 4) hN
   · -- an expression, returned
     simp only [Option.map_eq_some_iff] at hl
     obtain ⟨⟨k', le⟩, hle, hkl⟩ := hl
@@ -5827,9 +6054,27 @@ theorem lowerT_monoKS (hKK : K ≤ K') (hS : SigsLe sg sg') (r : Option Kind) (�
     cases hx : lowerC K sg κ x with
     | none => rw [hx] at h; cases h
     | some q => rw [hx] at h; rw [lowerC_monoKS hKK hS κ x q hx]; exact h
+  | .mtch x arms, p, h => by
+    simp only [lowerT] at h ⊢
+    cases hx : lowerC K sg κ x with
+    | none => rw [hx] at h; cases h
+    | some q =>
+      rw [hx] at h; rw [lowerC_monoKS hKK hS κ x q hx]
+      obtain ⟨k, lx⟩ := q
+      cases k with
+      | sealed_ T cs =>
+        simp only at h ⊢
+        split at h
+        · rename_i hc
+          rw [ite_eq_left ⟨by rw [hS.se]; exact hc.1, hc.2.1, Nat.le_trans hc.2.2.1 hS.S, Nat.le_trans hc.2.2.2 hKK⟩]
+          cases ha : lowerArms K sg r κ T cs 0 arms with
+          | none => rw [ha] at h; cases h
+          | some a => rw [ha] at h; rw [lowerArms_monoKS hKK hS r κ T cs 0 arms a ha]; exact h
+        · cases h
+      | _ => simp at h
   | .ifStmt _ (.block _) none, _, h | .ret none, _, h => by simp [lowerT] at h
   | .lit _, _, h | .name _, _, h | .unary .., _, h | .binary .., _, h | .call .., _, h | .select .., _, h
-  | .paren _, _, h | .tuple _, _, h | .mtch .., _, h | .assign .., _, h | .incdec .., _, h | .decl .., _, h
+  | .paren _, _, h | .tuple _, _, h | .assign .., _, h | .incdec .., _, h | .decl .., _, h
   | .interp _, _, h | .lambda .., _, h | .named .., _, h | .unsupported _, _, h => by simp [lowerT] at h
   | .ifStmt _ (.lit _) _, _, h | .ifStmt _ (.name _) _, _, h | .ifStmt _ (.unary ..) _, _, h
   | .ifStmt _ (.binary ..) _, _, h | .ifStmt _ (.call ..) _, _, h | .ifStmt _ (.select ..) _, _, h
@@ -5838,6 +6083,41 @@ theorem lowerT_monoKS (hKK : K ≤ K') (hS : SigsLe sg sg') (r : Option Kind) (�
   | .ifStmt _ (.assign ..) _, _, h | .ifStmt _ (.incdec ..) _, _, h | .ifStmt _ (.decl ..) _, _, h
   | .ifStmt _ (.interp _) _, _, h | .ifStmt _ (.lambda ..) _, _, h | .ifStmt _ (.named ..) _, _, h
   | .ifStmt _ (.unsupported _) _, _, h => by simp [lowerT] at h
+theorem lowerArms_monoKS (hKK : K ≤ K') (hS : SigsLe sg sg') (r : Option Kind) (κ : String → Option Kind)
+    (T : String) (cs : Cases) : ∀ (i : Nat) (arms : List (Spec.Pat × Option Spec.Expr × Spec.Expr))
+    (p : Kind × List GoCore.Full.Stmt), lowerArms K sg r κ T cs i arms = some p → lowerArms K' sg' r κ T cs i arms = some p
+  | _, [], _, h => by simp [lowerArms] at h
+  | i, (pt, g, b) :: rest, p, h => by
+    simp only [lowerArms] at h ⊢
+    cases g with
+    | some _ => simp at h
+    | none =>
+    cases hap : armPat cs pt with
+    | none => simp [hap] at h
+    | some ap =>
+    simp only [hap] at h ⊢
+    by_cases hn : ap.namesOK κ i = true
+    · simp only [hn, ite_true] at h ⊢
+      cases ht : armOf b (fun _ => lowerT K sg r (bindKinds κ (ap.binds T cs)) b)
+          (fun _ => lowerC K sg (bindKinds κ (ap.binds T cs)) b) with
+      | none => rw [ht] at h; cases h
+      | some q =>
+        rw [ht] at h
+        rw [armOf_mono (lowerT_monoKS hKK hS r _ b) (lowerC_monoKS hKK hS _ b) q ht]
+        obtain ⟨k, tl⟩ := q
+        simp only at h ⊢
+        cases ap with
+        | ext C fl bs =>
+          cases rest with
+          | nil => exact h
+          | cons a rest' =>
+            simp only at h ⊢
+            cases hr : lowerArms K sg r κ T cs (armNext i fl) (a :: rest') with
+            | none => rw [hr] at h; cases h
+            | some q' => rw [hr] at h; rw [lowerArms_monoKS hKK hS r κ T cs _ _ q' hr]; exact h
+        | wild => exact h
+        | bind x => exact h
+    · simp [hn] at h
 theorem lowerTs_monoKS (hKK : K ≤ K') (hS : SigsLe sg sg') (r : Option Kind) (κ : String → Option Kind) : ∀ (ss : List Spec.Expr)
     (p : Kind × List GoCore.Full.Stmt), lowerTs K sg r κ ss = some p → lowerTs K' sg' r κ ss = some p
   | [], _, h => by simp [lowerTs] at h

@@ -925,6 +925,15 @@ def IfTSF (d : Nat) : Prop :=
         SF sg Q (esz c + esz a + esz b) d { s with steps := kk } g ((Spec.eval ds (d + 1) e).run.run s)
           ((execStmt cx N env st).run.run g)
 
+/-- A tail `match` (`MatchTSim`'s), galaspec's step for the `match` not yet taken. -/
+def MatchTSF (d : Nat) : Prop :=
+  ∀ r κ x arms T cs lx ch k, lowerC K sg κ x = some (.sealed_ T cs, lx) → sg.se T = some cs →
+    armsOK cs arms = true → matchCost arms.length ≤ sg.S → matchK arms.length ≤ K →
+    lowerArms K sg r κ T cs 0 arms = some (k, ch) →
+    ∀ (s : Spec.St) (g : St) (env : Env), Inv3 cx P sg κ s.toCore g env → ∀ N, K * (d + 1) + 3 ≤ N →
+      SF sg Q (esz (.mtch x arms)) (d + 1) s g ((Spec.eval ds (d + 1) (.mtch x arms)).run.run s)
+        ((execStmts cx N env [.block [defineS subjName lx, .block ch]]).run.run g)
+
 end Preds
 
 section IifeSF
