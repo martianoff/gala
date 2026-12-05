@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"runtime/debug"
+	"slices"
 	"strings"
 
 	"martianoff/gala/galaerr"
@@ -1189,20 +1190,52 @@ func (t *galaASTTransformer) aliasTargetByKey(key string, typ transpiler.Type) (
 		return nil, false
 	}
 	meta := t.getTypeMeta(key)
+	var params []string
+	if meta != nil {
+		params = meta.TypeParams
+	}
+	if !strings.Contains(key, ".") {
+		next = t.ownNamesPastTypeParams(next, params)
+	}
 	gen, isGeneric := typ.(transpiler.GenericType)
 	if !isGeneric {
-		if meta != nil && len(meta.TypeParams) > 0 {
+		if len(params) > 0 {
 			// Its target would hand the parameter names on as types.
 			return nil, false
 		}
 		return next, true
 	}
-	if meta == nil || len(meta.TypeParams) != len(gen.Params) {
+	if meta == nil || len(params) != len(gen.Params) {
 		// The target cannot be instantiated: returning it as declared would
 		// hand its parameter names (`T`) on as if they were types.
 		return nil, false
 	}
-	return t.substituteConcreteTypes(next, meta.TypeParams, gen.Params), true
+	return t.substituteConcreteTypes(next, params, gen.Params), true
+}
+
+// ownNamesPastTypeParams is target, this package's alias target spelled at
+// package scope, with each of this package's types that a type parameter of
+// the code here shares the name of (not one of the alias's own params) named
+// with the package's name: read bare here it would be that type parameter
+// (#1533). resolveTypeMetaName reads the qualified name as the type.
+func (t *galaASTTransformer) ownNamesPastTypeParams(target transpiler.Type, params []string) transpiler.Type {
+	var shadowed map[string]transpiler.Type
+	for name, active := range t.activeTypeParams {
+		if !active || slices.Contains(params, name) {
+			continue
+		}
+		if _, isOwn := t.typeMetas[name]; !isOwn {
+			continue
+		}
+		if shadowed == nil {
+			shadowed = map[string]transpiler.Type{}
+		}
+		shadowed[name] = transpiler.NamedType{Package: t.packageName, Name: name}
+	}
+	if shadowed == nil {
+		return target
+	}
+	return t.substituteGoTypeParams(target, shadowed)
 }
 
 // resolveStructTypeName resolves a type name to the key used in structFields/structImmutFields maps.
@@ -1433,6 +1466,13 @@ func (t *galaASTTransformer) resolveTypeMetaName(typeName string) string {
 	// type, whatever else shares its name (see resolveTypeName).
 	if t.activeTypeParams[typeName] {
 		return ""
+	}
+	// This package's own type a type parameter shadows bare, named with the
+	// package's name (ownNamesPastTypeParams).
+	if qual, bare := splitPackageQualifier(typeName); qual == t.packageName && t.activeTypeParams[bare] {
+		if _, isOwn := t.typeMetas[bare]; isOwn {
+			return bare
+		}
 	}
 	// A bare name the package's own hand-written .go files declare is that
 	// type, whatever an import also exports under the name: Go resolves it in

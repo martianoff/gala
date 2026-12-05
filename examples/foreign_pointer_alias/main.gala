@@ -24,6 +24,18 @@ struct Held(R Mine[o.Node])
 
 func cellOf(c lib.Id[lib.Cell]) int = c(5)
 
+// K is called through its Apply; kCall's type parameter shares its name,
+// which KRef and KId, spelled at package scope, do not mean.
+struct K(V int)
+
+func (k K) Apply(x int) int = k.V + x
+
+type KRef *K
+
+type KId lib.Id[K]
+
+func kCall[K any](r KRef, i KId, x K) int = r(1) + i(2)
+
 func main() {
     var box = lib.Box(V = 1, Scale = 10)
     var node = o.Node(V = 5)
@@ -44,4 +56,7 @@ func main() {
     val boxed = lib.Boxed(R = lib.Cell(V = 3))
     val held = Held(R = o.Node(V = 1))
     Println(own.R(1), ownLib.R(2), boxed.R(4), cellOf(boxed.R), held.R(2))
+
+    var k = K(V = 10)
+    Println(kCall(&k, k, "a"))
 }

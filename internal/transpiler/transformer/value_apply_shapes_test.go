@@ -926,6 +926,23 @@ func TestForeignPointerAliasApply(t *testing.T) {
 		require.Contains(t, out, "c.Apply(3)")
 	})
 
+	// An alias chain ends at this package's type, named like a type
+	// parameter of the function the call is in: the alias is spelled at
+	// package scope, where the parameter does not reach (#1533).
+	t.Run("a chain ending at a type named like a type parameter", func(t *testing.T) {
+		files := map[string]string{
+			"lib/lib.gala": "package lib\n\ntype Id[U any] U\n",
+			"main.gala": "package main\n\nimport \"example.com/foreignalias/lib\"\n\n" +
+				"struct T(V int)\n\nfunc (n *T) Apply(x int) int = n.V + x\n\n" +
+				"type Ref lib.Id[*T]\n\ntype Own *T\n\n" +
+				"func call[T any](r Ref, o Own, x T) int = r(3) + o(4)\n\nfunc main() {}\n",
+		}
+		out, err := transpileInModule(t, inModule(files), "main.gala")
+		require.NoError(t, err)
+		require.Contains(t, out, "r.Apply(3)")
+		require.Contains(t, out, "o.Apply(4)")
+	})
+
 	// This package's alias target is spelled at package scope, where a
 	// generic function's type parameter of the same name does not reach.
 	t.Run("an alias chain through a name a type parameter shares", func(t *testing.T) {
