@@ -1,11 +1,12 @@
 /-
   # M5 step 4c2: a guarded `match`, through the theorems
 
-  #996's witness program, with its guard (the program `Gala/MatchLower.lean`'s
-  `leaky_not_correct` is about), through the step-4 theorems: its lowering is the gala CLI's
-  Go (`w996_lowerFun`), galaspec's run of `area(Circle(3), 7)` gives `10`
+  #996's witness program, with its guard, through the step-4 theorems: its lowering is the
+  gala CLI's Go (`w996_lowerFun`), galaspec's run of `area(Circle(3), 7)` gives `10`
   (`w996_spec_10`), and so does GoCore's in any context `lowerProg` builds
-  (`w996_gocore_10`).
+  (`w996_gocore_10`). The leaky shape #996 reported (binders bound before the arm's `if`)
+  gives `6` under `go run`: the GoCore fixture `tests/gocore/src/match_leaky.go`, which runs
+  it beside the scoped shape.
 
   ```
   sealed type Shape { case Circle(R int) }
@@ -96,34 +97,34 @@ theorem w996_body (k : Nat) :
     ∃ t, (Spec.eval w996Ds 8 w996F.body).run.run { pick996Core with steps := k + 12, locals := w996L } =
       (.ok (.int 10), t) := by
   simp only [w996F]
-  rw [M3.eval_mtch_run, M3.tick_succ _ (k + 11) rfl]
+  rw [SpecRun.eval_mtch_run, tick_succ _ (k + 11) rfl]
   simp only
-  rw [M3.eval_name_run w996Ds 6 "s" _ ⟨sv3, false⟩ rfl, M3.tick_succ _ (k + 10) rfl]
+  rw [SpecRun.eval_name_run w996Ds 6 "s" _ ⟨sv3, false⟩ rfl, tick_succ _ (k + 10) rfl]
   simp only [Spec.run_liftM]
   rw [show (Spec.deref sv3).run.run _ = (.ok sv3, _) from rfl]
   simp only
-  rw [M3.evalCases_guard w996Ds 7 _ _ _ _ _ _ [("r", .int 3)] rfl]
-  rw [M3.eval_binary_run w996Ds 6 ">" _ _ _ (by decide) (by decide), M3.tick_succ _ (k + 9) rfl]
+  rw [SpecRun.evalCases_guard w996Ds 7 _ _ _ _ _ _ [("r", .int 3)] rfl]
+  rw [SpecRun.eval_binary_run w996Ds 6 ">" _ _ _ (by decide) (by decide), tick_succ _ (k + 9) rfl]
   simp only [Spec.run_bind_eq]
-  rw [M3.eval_name_run w996Ds 5 "r" _ ⟨.int 3, false⟩ rfl, M3.tick_succ _ (k + 8) rfl]
+  rw [SpecRun.eval_name_run w996Ds 5 "r" _ ⟨.int 3, false⟩ rfl, tick_succ _ (k + 8) rfl]
   simp only [Spec.run_liftM]
   rw [show ∀ c : Spec.Core, (Spec.deref (.int 3)).run.run c = (.ok (.int 3), c) from fun _ => rfl]
   simp only
-  rw [M3.eval_lit_run, M3.tick_succ _ (k + 7) rfl]
+  rw [SpecRun.eval_lit_run, tick_succ _ (k + 7) rfl]
   simp only [Spec.run_liftM]
   rw [show ∀ c : Spec.Core, (Spec.intLit 100).run.run c = (.ok (.int 100), c) from fun _ => rfl]
   simp only
   rw [show ∀ c : Spec.Core, (Spec.binop ">" (.int 3) (.int 100)).run.run c = (.ok (.bool false), c)
     from fun _ => rfl]
   simp only
-  rw [M3.evalCases_noguard w996Ds 7 _ _ _ _ _ [("side", .int 3)] rfl]
-  rw [M3.eval_binary_run w996Ds 6 "+" _ _ _ (by decide) (by decide), M3.tick_succ _ (k + 6) rfl]
+  rw [SpecRun.evalCases_noguard w996Ds 7 _ _ _ _ _ [("side", .int 3)] rfl]
+  rw [SpecRun.eval_binary_run w996Ds 6 "+" _ _ _ (by decide) (by decide), tick_succ _ (k + 6) rfl]
   simp only [Spec.run_bind_eq]
-  rw [M3.eval_name_run w996Ds 5 "side" _ ⟨.int 3, false⟩ rfl, M3.tick_succ _ (k + 5) rfl]
+  rw [SpecRun.eval_name_run w996Ds 5 "side" _ ⟨.int 3, false⟩ rfl, tick_succ _ (k + 5) rfl]
   simp only [Spec.run_liftM]
   rw [show ∀ c : Spec.Core, (Spec.deref (.int 3)).run.run c = (.ok (.int 3), c) from fun _ => rfl]
   simp only
-  rw [M3.eval_name_run w996Ds 5 "r" _ ⟨.int 7, false⟩ rfl, M3.tick_succ _ (k + 4) rfl]
+  rw [SpecRun.eval_name_run w996Ds 5 "r" _ ⟨.int 7, false⟩ rfl, tick_succ _ (k + 4) rfl]
   simp only [Spec.run_liftM]
   rw [show ∀ c : Spec.Core, (Spec.deref (.int 7)).run.run c = (.ok (.int 7), c) from fun _ => rfl]
   simp only
@@ -169,8 +170,8 @@ theorem w996_spec_10 : ∃ s', (Spec.eval w996Ds 9 w996Call).run.run { pick996Co
 
 /-- **`area(Circle(3), 7)` gives `10` in GoCore**, as in galaspec (`w996_spec_10`):
     `calls_correct`, in any context `lowerProg` builds for the program, from any state with
-    no cells and the step budget the factor asks for. The leaky lowering #996 reported gives
-    `6` on this program (`Gala.M3.Counterexample.leaky_go_says_6`). -/
+    no cells and the step budget the factor asks for. The leaky shape #996 reported gives
+    `6` on this program under `go run` (the GoCore fixture `match_leaky`). -/
 theorem w996_gocore_10 {q : Program} (hq : lowerProg 200 w996Ds = some q) (g : St) (hc : g.cells = #[])
     (ht : g.types = #[]) (ho : g.out = "") (hg : (progSigs w996Ds).S * 32 ≤ g.steps) (N : Nat) (hN : N ≥ 200 * 9) :
     ∃ g', (evalExpr (buildCtx q) N pick996Env w996CallG).run.run g = (.ok (.int intTy 10), g') := by
@@ -239,14 +240,14 @@ theorem gz_body (k : Nat) :
     ∃ t, (Spec.eval gzDs 8 gzF.body).run.run
         { pick996Core with steps := k + 4, locals := specFrame gzF.params [sv3, .int 0] } = (.ok (.int 2), t) := by
   simp only [gzF]
-  rw [M3.eval_mtch_run, M3.tick_succ _ (k + 3) rfl]
+  rw [SpecRun.eval_mtch_run, tick_succ _ (k + 3) rfl]
   simp only
-  rw [M3.eval_name_run gzDs 6 "s" _ ⟨sv3, false⟩ rfl, M3.tick_succ _ (k + 2) rfl]
+  rw [SpecRun.eval_name_run gzDs 6 "s" _ ⟨sv3, false⟩ rfl, tick_succ _ (k + 2) rfl]
   simp only [Spec.run_liftM]
   rw [show (Spec.deref sv3).run.run _ = (.ok sv3, _) from rfl]
   simp only
   rw [Spec.evalCases_nomatch _ _ _ _ _ _ _ _ rfl]
-  rw [M3.evalCases_noguard _ _ _ _ _ _ _ [] rfl]
+  rw [SpecRun.evalCases_noguard _ _ _ _ _ _ _ [] rfl]
   rw [lit_run gzDs 6 (k + 1) 2 (by decide) _ rfl]
   exact ⟨_, rfl⟩
 

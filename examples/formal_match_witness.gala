@@ -1,8 +1,8 @@
 package main
 
-// The program formal/Gala/MatchLower.lean's lowerMatch_instance is about: a
-// literal, a wildcard under a guard, and a binder whose body reads it. This
-// example keeps it a program the compiler accepts.
+// A match on an int with a literal, a wildcard under a guard, and a binder whose
+// body reads it. M3's match model was proved on this program; that model is
+// retired, and the example stays as a runtime check of these arm forms.
 func main() {
     Println(3 match {
         case 1 => 10

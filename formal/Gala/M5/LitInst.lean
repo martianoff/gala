@@ -137,20 +137,20 @@ theorem pz_body5 (k : Nat) :
     ∃ t, (Spec.eval litDs 8 pzF.body).run.run
         { pick996Core with steps := k + 8, locals := specFrame pzF.params [.int 5, .bool true] } = (.ok (.int 1), t) := by
   simp only [pzF]
-  rw [M3.eval_mtch_run, M3.tick_succ _ (k + 7) rfl]
+  rw [SpecRun.eval_mtch_run, tick_succ _ (k + 7) rfl]
   simp only
   rw [eval_paren_run litDs 6 (k + 6) _ _ rfl, eval_binary_run litDs 5 (k + 5) "/" _ _ _ rfl (by decide) (by decide)]
   simp only [Spec.run_bind_eq]
   rw [lit_run litDs 4 (k + 4) 1 (by decide) _ rfl]
   simp only
-  rw [M3.eval_name_run litDs 4 "z" _ ⟨.int 5, false⟩ rfl, M3.tick_succ _ (k + 3) rfl]
+  rw [SpecRun.eval_name_run litDs 4 "z" _ ⟨.int 5, false⟩ rfl, tick_succ _ (k + 3) rfl]
   simp only [Spec.run_liftM]
   rw [show ∀ c : Spec.Core, (Spec.deref (.int 5)).run.run c = (.ok (.int 5), c) from fun _ => rfl]
   simp only
   rw [show ∀ c : Spec.Core, (Spec.binop "/" (.int 1) (.int 5)).run.run c = (.ok (.int 0), c) from fun _ => rfl]
   simp only
-  rw [M3.evalCases_guard litDs 7 _ _ _ _ _ _ [] rfl]
-  rw [M3.eval_name_run litDs 6 "flag" _ ⟨.bool true, false⟩ rfl, M3.tick_succ _ (k + 2) rfl]
+  rw [SpecRun.evalCases_guard litDs 7 _ _ _ _ _ _ [] rfl]
+  rw [SpecRun.eval_name_run litDs 6 "flag" _ ⟨.bool true, false⟩ rfl, tick_succ _ (k + 2) rfl]
   simp only [Spec.run_liftM]
   rw [show ∀ c : Spec.Core, (Spec.deref (.bool true)).run.run c = (.ok (.bool true), c) from fun _ => rfl]
   simp only
@@ -163,13 +163,13 @@ theorem pz_body0 (k : Nat) :
         { pick996Core with steps := k + 8, locals := specFrame pzF.params [.int 0, .bool true] } =
       (.error (.panic .divide "runtime error: integer divide by zero"), t) := by
   simp only [pzF]
-  rw [M3.eval_mtch_run, M3.tick_succ _ (k + 7) rfl]
+  rw [SpecRun.eval_mtch_run, tick_succ _ (k + 7) rfl]
   simp only
   rw [eval_paren_run litDs 6 (k + 6) _ _ rfl, eval_binary_run litDs 5 (k + 5) "/" _ _ _ rfl (by decide) (by decide)]
   simp only [Spec.run_bind_eq]
   rw [lit_run litDs 4 (k + 4) 1 (by decide) _ rfl]
   simp only
-  rw [M3.eval_name_run litDs 4 "z" _ ⟨.int 0, false⟩ rfl, M3.tick_succ _ (k + 3) rfl]
+  rw [SpecRun.eval_name_run litDs 4 "z" _ ⟨.int 0, false⟩ rfl, tick_succ _ (k + 3) rfl]
   simp only [Spec.run_liftM]
   rw [show ∀ c : Spec.Core, (Spec.deref (.int 0)).run.run c = (.ok (.int 0), c) from fun _ => rfl]
   simp only
@@ -188,7 +188,7 @@ theorem pz_args (z : Int) (hz : -9223372036854775808 ≤ z ∧ z ≤ 92233720368
     (by intro j hj; simp [pzF] at hj; rcases (by omega : j = 0 ∨ j = 1) with rfl | rfl <;> exact ⟨_, rfl⟩)]
   rw [evalList_cons_run, lit_run litDs 7 28 z hz _ rfl]
   simp only
-  rw [evalList_cons_run, M3.eval_lit_bool_run, M3.tick_succ _ 27 rfl]
+  rw [evalList_cons_run, SpecRun.eval_lit_bool_run, tick_succ _ 27 rfl]
   simp only
   rw [evalList_nil_run]
 

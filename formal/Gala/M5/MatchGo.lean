@@ -27,7 +27,7 @@
   `panic(..)`, which no lowered run reaches (`armsOK`: every case has an arm).
 -/
 import Std.Data.String.ToNat
-import Gala.MatchLower
+import Gala.M5.SpecRun
 import Gala.Alpha
 import Gala.M5.UnapplyGo
 
@@ -350,7 +350,7 @@ theorem matchPats_subs (ds : Spec.Decls) (L G : Spec.Env) : ∀ (ps : List Spec.
     simp only [List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
     obtain ⟨o, ho, os, hos, rfl⟩ := h
     have ih := matchPats_subs ds L G ps os fs hos (by simpa using hl) (fun v hv => hns v (List.mem_cons_of_mem _ hv)) c
-    rw [Gala.M3.matchPats_cons_run, ih]
+    rw [SpecRun.matchPats_cons_run, ih]
     have hp : ((Spec.matchPat ds L G p f).run.run c).1 = .ok (some ((o.map fun x => [(x, f)]).getD [])) := by
       cases p with
       | wild => simp [subPat] at ho; subst ho; rw [Spec.matchPat.eq_def]; rfl
