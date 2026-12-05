@@ -2296,22 +2296,6 @@ func (t *galaASTTransformer) tryTransformCompanionApplyOrStructCtor(
 	// A generic alias's written arguments are its own, not the leading ones of
 	// the type it names, so they are left as written.
 	_, viaAlias := t.lookupTypeAlias(origTypeName)
-	// Type arguments the call writes, or its slot injected (`Some[int]` for
-	// `Some(x)` filling an `Option[int]`), are checked against the arguments
-	// inside a probe lowering (countSlotArgMismatch), as inferred ones are
-	// below.
-	if t.mismatchProbes > 0 && !spread && len(typeArgs) == len(typeMeta.TypeParams) {
-		bound := make(map[string]transpiler.Type, len(typeArgs))
-		for i, tp := range typeMeta.TypeParams {
-			bound[tp] = t.astTypeToTranspilerType(typeArgs[i])
-		}
-		params := t.writtenApplyParams(methodMeta)
-		for i, arg := range args {
-			if pi := methodParamIndex(params, i); pi >= 0 && !t.isUntypedConstArg(arg) {
-				t.countSlotArgMismatch(params.ParamTypes[pi], t.getExprTypeName(arg), typeMeta.TypeParams, bound)
-			}
-		}
-	}
 	var uninferred error
 	if len(typeArgs) < len(typeMeta.TypeParams) && !(viaAlias && len(typeArgs) > 0) {
 		inferredMap := t.writtenTypeArgs(typeMeta.TypeParams, typeArgs)
@@ -2349,9 +2333,6 @@ func (t *galaASTTransformer) tryTransformCompanionApplyOrStructCtor(
 						paramType = spreadArgType(paramType)
 						argType = t.followAliasChain(unwrapValueMarkers(argType))
 					}
-					if n < firstConst {
-						t.countSlotArgMismatch(paramType, argType, typeMeta.TypeParams, inferredMap)
-					}
 					t.unifyGoParam(paramType, argType, typeMeta.TypeParams, inferredMap)
 					if n >= firstConst {
 						t.widenConstBinding(arg, paramType, typeMeta.TypeParams, typed, inferredMap)
@@ -2384,6 +2365,19 @@ func (t *galaASTTransformer) tryTransformCompanionApplyOrStructCtor(
 			// codec call with no type argument (GALA-E0050) is the more
 			// specific one.
 			uninferred = t.uninferredCallTypeArgError(line, col, baseExpr, methodMeta.ReturnType, typeMeta.TypeParams, inferredMap, missing, args)
+		}
+	}
+	// Inside a probe lowering, each typed argument is checked against the
+	// type arguments the call has, written, injected from its slot (`Some[int]`
+	// for `Some(x)` filling an `Option[int]`) or inferred
+	// (countSlotArgMismatch). A generic alias's are its own, not the type's.
+	if t.mismatchProbes > 0 && !spread && !viaAlias && len(typeArgs) == len(typeMeta.TypeParams) {
+		bound := t.writtenTypeArgs(typeMeta.TypeParams, typeArgs)
+		params := t.writtenApplyParams(methodMeta)
+		for i, arg := range args {
+			if pi := methodParamIndex(params, i); pi >= 0 && !t.isUntypedConstArg(arg) {
+				t.countSlotArgMismatch(params.ParamTypes[pi], t.probeExprType(arg), typeMeta.TypeParams, bound)
+			}
 		}
 	}
 
