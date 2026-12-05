@@ -1,0 +1,28 @@
+package main
+
+// A placeholder lambda whose `_` is a whole argument of a function with no
+// type parameters takes that parameter's type when nothing else types it:
+// `compose(double(_), twice)` is `compose(func(__p0 int) int { … }, twice)`.
+// A `_` a nested call taking a function absorbs stays that call's.
+
+func compose[A any, B any](f func(A) B, k func(B) B) func(A) B = (a) => k(f(a))
+
+func run[A any, R any](r R, f func(A) string) R = r
+
+func apply1(f func(int) int) func(int) string = (n) => s"${f(n)}"
+
+func twice(n int) int = n * 2
+
+func double(n int) int = n * 2
+
+struct Ops(N int)
+
+func (o Ops) Compose[A any, B any](f func(A) B, k func(B) B) func(A) B = (a) => k(f(a))
+
+func main() {
+    val g = compose(double(_), twice)
+    Println(g(3))
+    val h = Ops(1).Compose(double(_), twice)
+    Println(h(4))
+    Println(run("ok", apply1(_ + 1)))
+}

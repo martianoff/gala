@@ -219,6 +219,14 @@ gala_exec_test(
     expected = "apply_param_from_slot.out",
 )
 
+# A placeholder whose `_` is a whole argument of a non-generic function takes
+# that parameter's type (#1566).
+gala_exec_test(
+    name = "placeholder_param_from_use",
+    src = "placeholder_param_from_use.gala",
+    expected = "placeholder_param_from_use.out",
+)
+
 # The same for a generic struct or sealed case built with the lambda, and for
 # a construction by name in the lambda's body.
 gala_exec_test(
