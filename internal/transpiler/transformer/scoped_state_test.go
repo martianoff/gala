@@ -84,6 +84,7 @@ var setScopedFieldNonZero = map[string]func(*galaASTTransformer){
 	"equalOwner":            func(t *galaASTTransformer) { t.equalOwner = &transpiler.TypeMetadata{Name: "Cell"} },
 	"typeNameDepth":         func(t *galaASTTransformer) { t.typeNameDepth = 1 },
 	"mismatchProbes":        func(t *galaASTTransformer) { t.mismatchProbes = 1 },
+	"mismatchTypes":         func(t *galaASTTransformer) { t.mismatchTypes = []transpiler.Type{transpiler.BasicType{Name: "int"}} },
 }
 
 // TestScopedStateResidueCoversEveryScopedField asserts the hand-written
