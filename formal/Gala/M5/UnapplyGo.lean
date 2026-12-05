@@ -876,4 +876,55 @@ theorem evalType_noneSig {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) (n : Nat) (
     List.isEmpty_cons, ite_true, ite_false, Bool.false_eq_true, List.map_cons, List.map_nil, List.append_nil,
     List.mapM_cons, List.mapM_nil, grun_bind, run_pureM, h2]
 
+
+/-- **`std.None[te]{}.Apply()` in `main`**, `te` of type `t`: one step, `None`. -/
+theorem noneCall_go {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) (m : Nat) (env : Env) (te : Expr) (t : Ty) (z : Val)
+    (hz : ZeroAt cx t z) (g : St) (j : Nat) (hj : g.steps = j + 1)
+    (hq : env.lookup "std" = none) (himp : importOf cx env "std" = some stdPath)
+    (hk : (evalType cx (m + 22) env te).run.run g = (.ok t, g)) :
+    ∃ g', (evalExpr cx (m + 30) env (.call (.selector (.composite (some (.index (stdSel "None") [te])) []) "Apply") [] false)).run.run g =
+      (.ok (optV t z 0), g') ∧ GFrame g g' ∧ g'.steps = j := by
+  have hc := evalExpr_optCall h (optCase_none h) (m + 10) env te t (.func_ [] [optTy t] false) [] g hq himp hk
+    (fun g' => evalType_noneSig h (m + 19) t g')
+  rw [hc, grun_bind, show m + 10 + 18 = (m + 27) + 1 from rfl, evalArgs_nil]
+  simp only []
+  let r : Val := .struct_ (stdTy "None" [t]) []
+  let gp : St := { g with cells := g.cells.push r, types := g.types.push (stdTy "None" [t]) }
+  have hcv := callValue_optApply h (optCase_none h) (m + 26) t (.func_ [] [optTy t] false) g.cells.size [] gp
+    (by simp [gp, r])
+  have hcb := callBody_noneApply h m t r z hz gp j (by simp [gp, hj])
+  simp only [noneApplyMethod] at hcv
+  rw [show m + 26 + 2 = m + 27 + 1 from rfl, hcb] at hcv
+  refine ⟨_, bind_single_ok _ _ _ _ hcv, ?_, rfl⟩
+  exact gframe_trans (gframe_push g r _) (gframe_trans (gframe_push gp r r.ty) (gframe_refl' _ j (by simp [gp, hj])))
+
+/-- **`std.Some[te]{}.Apply(arg)` in `main`**, `te` of type `t`, `arg` (run after the
+    receiver is saved) giving a plain `w` of type `t` and leaving `j + 2` steps: `Some(w)`,
+    `j` steps left. -/
+theorem someCall_go {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) (m : Nat) (env : Env) (te : Expr) (t : Ty) (w z : Val)
+    (hw : Plain w t) (hz : ZeroAt cx t z) (arg : Expr) (g g1 : St) (j : Nat)
+    (hq : env.lookup "std" = none) (himp : importOf cx env "std" = some stdPath)
+    (hk : (evalType cx (m + 22) env te).run.run g = (.ok t, g))
+    (ha : (evalArgs cx (m + 28) env [arg]).run.run
+      { g with cells := g.cells.push (.struct_ (stdTy "Some" [t]) []), types := g.types.push (stdTy "Some" [t]) } =
+        (.ok [w], g1))
+    (hf : GFrame { g with cells := g.cells.push (.struct_ (stdTy "Some" [t]) []), types := g.types.push (stdTy "Some" [t]) } g1)
+    (hcell : g1.cells[g.cells.size]? = some (.struct_ (stdTy "Some" [t]) []))
+    (hj : g1.steps = j + 2) :
+    ∃ g', (evalExpr cx (m + 30) env (.call (.selector (.composite (some (.index (stdSel "Some") [te])) []) "Apply") [arg] false)).run.run g =
+      (.ok (optV t w 1), g') ∧ GFrame g g' ∧ g'.steps = j := by
+  have hc := evalExpr_optCall h (optCase_some h) (m + 10) env te t (.func_ [t] [optTy t] false) [arg] g hq himp hk
+    (fun g' => evalType_someSig h (m + 19) t g')
+  rw [hc, grun_bind, show m + 10 + 18 = m + 28 from rfl, ha]
+  simp only []
+  let r : Val := .struct_ (stdTy "Some" [t]) []
+  have hcv := callValue_optApply h (optCase_some h) (m + 26) t (.func_ [t] [optTy t] false) g.cells.size [w] g1 hcell
+  have hcb := callBody_someApply h m t r w z hw hz g1 j hj
+  simp only [someApplyMethod] at hcv
+  rw [hcb] at hcv
+  refine ⟨_, bind_single_ok _ _ _ _ hcv, ?_, rfl⟩
+  refine gframe_trans (gframe_push g r _) (gframe_trans hf ?_)
+  refine gframe_trans (gframe_push g1 r r.ty) (gframe_trans (gframe_push _ w t) (gframe_trans (gframe_push _ w t) ?_))
+  exact gframe_refl' _ j (by simp [hj])
+
 end Gala.M5
