@@ -1460,6 +1460,8 @@ val desc = s match {
 }
 ```
 
+And in expressions: a zero-field variant written without parentheses where a value is expected is that variant's value, so `val p = Point` is `val p = Point()`. A generic one takes its type arguments from the slot it fills, as with the parentheses (`val s Option[int] = None`).
+
 Variants with one or more fields always require parentheses (`case Rectangle(w, h)`, not `case Rectangle`). Writing the bare form for a field-bearing variant is rejected with [GALA-E0039](errors/GALA-E0039.md): a bare identifier is otherwise a variable binding, and a binding matches *every* value, so the arm would silently become a catch-all.
 
 A zero-field variant of another package is written the same way, qualified (`case shapes.Point`, or through an import alias) or bare under a dot import.

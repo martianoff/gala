@@ -2562,6 +2562,15 @@ gala_exec_test(
     expected = "sealed_bare_variants.out",
 )
 
+# A zero-field sealed variant written without parentheses as a value is the
+# variant's value, as `Empty()` is.
+gala_exec_test(
+    name = "sealed_bare_variant_value",
+    src = "sealed_bare_variant_value.gala",
+    expected = "sealed_bare_variant_value.out",
+    deps = ["//collection_immutable"],
+)
+
 # Lowercase sealed variants: exhaustiveness and bare zero-field patterns
 # (top-level and nested) decide variant-vs-binding by name resolution, not by
 # capitalization.

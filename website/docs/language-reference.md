@@ -875,6 +875,8 @@ val desc = c match {
 }
 ```
 
+A zero-field variant needs no parentheses in its declaration, a pattern or an expression: `case Point` in the declaration, `case Point =>` in a match and `val p = Point` mean the same as with `()`. A generic one takes its type arguments from the slot it fills (`val s Option[int] = None`).
+
 A variant is a constructor and a pattern, not a type: `Circle(3.14)` is a `Shape`. Naming a variant where a type is expected — `func radius(c Circle)`, `Array[Some[int]]`, `case c: Circle` — is [GALA-E0061](/docs/errors/gala-e0061/); take the sealed type and match on the variant.
 
 A variant has at most 10 fields, the widest std tuple its extractor returns them in ([GALA-E0072](/docs/errors/gala-e0072/)); group related fields into a struct.

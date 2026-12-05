@@ -1041,7 +1041,8 @@ func typeHasMaskedPart(typ transpiler.Type) bool {
 // that generic type (isConstructionOf), a call of a generic function whose
 // result mentions its type parameters (isResultGenericCall),
 // or a call of a method whose own type parameters its result mentions
-// (isResultGenericMethodCall).
+// (isResultGenericMethodCall). A zero-field sealed variant written without
+// parentheses (`Vacant`, see bareVariantValue) is its construction.
 //
 // This is the one place a slot type reaches a value's type arguments, and it
 // reaches only the call or literal that is the value: never a receiver it is
@@ -1050,6 +1051,15 @@ func typeHasMaskedPart(typ transpiler.Type) bool {
 func (t *galaASTTransformer) consumesSlotType(e exprSrc, hint transpiler.Type) bool {
 	if t.isTupleLiteralFor(e, hint) {
 		return true
+	}
+	if name := bareValueName(e); name != "" && t.isConstructionOf(name, hint) {
+		var ref ast.Expr = ast.NewIdent(name)
+		if pkg, member, qualified := strings.Cut(name, "."); qualified {
+			ref = &ast.SelectorExpr{X: ast.NewIdent(pkg), Sel: ast.NewIdent(member)}
+		}
+		if _, meta, _ := t.zeroFieldVariantNamed(ref); meta != nil {
+			return true
+		}
 	}
 	name, typeArgs, noArgs := calleeOfCall(e)
 	if name != "" && (t.isConstructionOf(name, hint) || !typeArgs && (t.isResultGenericCall(name, noArgs) || t.isResultGenericValueApply(name))) {
@@ -1295,6 +1305,22 @@ func calleeOfCall(e exprSrc) (name string, typeArgs, noArgs bool) {
 		return c.head.primaryText() + "." + c.ctor, c.hasTypeArgList(), len(c.args.list) == 0
 	}
 	return "", false, false
+}
+
+// bareValueName is the name e is, bare or package-qualified (`Vacant`,
+// `geo.Vacant`), with no call, index or operator around it; "" for anything
+// else.
+func bareValueName(e exprSrc) string {
+	if p := e.solePostfix(); !p.ok() || p.hasCases() {
+		return ""
+	}
+	if name := e.bareIdent(); name != "" {
+		return name
+	}
+	if pkg, name, ok := (patExpr{exprSrc: e}).qualifiedMember(); ok {
+		return pkg + "." + name
+	}
+	return ""
 }
 
 // isResultGenericCall reports whether name (see calleeOfCall, called without
