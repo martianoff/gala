@@ -48,7 +48,7 @@ func TestGoTypeInfoImportPathKeys(t *testing.T) {
 
 // TestGoTypeInfoReached pins #1472/#1494: a Go package an imported GALA
 // package's API reaches answers a type or alias lookup by the key made for it
-// (ReachedKey), loaded once and only when such a key is looked up. It answers
+// (ReachedKey), asked for only when such a key is looked up. It answers
 // no key a bare name qualifies, which the file may bind to another package
 // (its own Go `log`, a GALA package `io`), not even for a one-element path,
 // and declares no name: DeclaresType and HasQualified, which the qualifier
@@ -94,8 +94,7 @@ func TestGoTypeInfoReached(t *testing.T) {
 				delete(loads, k)
 			}
 			assert.Same(t, c.want, fresh.GetTypeData(c.key))
-			fresh.GetTypeData(c.key)
-			assert.Equal(t, c.loads, loads, "loaded once, and only what the key names")
+			assert.Equal(t, c.loads, loads, "only what the key names is asked for")
 		})
 	}
 

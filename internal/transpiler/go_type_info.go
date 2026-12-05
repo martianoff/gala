@@ -1,9 +1,6 @@
 package transpiler
 
-import (
-	"strings"
-	"sync"
-)
+import "strings"
 
 // GoTypeInfo holds type information extracted from Go source files and packages.
 // It bridges the gap between Go's type system and GALA's transpiler type system,
@@ -56,17 +53,16 @@ func ReachedKey(importPath, name string) string {
 }
 
 // reachedGoPackage is a Go package an imported GALA package's API reaches,
-// whose type info is loaded on first use.
+// whose type info load gives when a lookup needs it. load memoizes it (the
+// analyzer's), dropping what a newer build or other source directories
+// replace, so a RichAST kept past those (the LSP's) reads the current info.
 type reachedGoPackage struct {
 	path string
 	load func() *GoTypeInfo
-	once sync.Once
-	info *GoTypeInfo
 }
 
 func (r *reachedGoPackage) loaded() *GoTypeInfo {
-	r.once.Do(func() { r.info = r.load() })
-	return r.info
+	return r.load()
 }
 
 // GoFuncSignature describes a Go function's type signature.

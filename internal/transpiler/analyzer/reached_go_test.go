@@ -130,9 +130,18 @@ func TestReachedGoInfos_Reloads(t *testing.T) {
 // module being compiled is reachable, whatever its path's prefix.
 func TestReachableGo(t *testing.T) {
 	a := &galaAnalyzer{analyzedPkgs: map[string]*transpiler.RichAST{
-		"martianoff/gala/std": {PackageName: "std"},
+		"martianoff/gala/std": {PackageName: "std", Functions: map[string]*transpiler.FunctionMetadata{"std.Some": {}}},
+		// A Go-only package a GALA package's import loaded: Go types only.
+		"martianoff/gala/x/goonly": {PackageName: "goonly", GoTypeInfo: transpiler.NewGoTypeInfo()},
+		"example.com/m/lib":        {PackageName: "lib"},
+		"example.com/m/dep":        {PackageName: "dep"},
+		"martianoff/gala/x/half":   nil, // still loading
 	}}
-	assert.False(t, a.reachableGo("martianoff/gala/std"))
-	assert.True(t, a.reachableGo("martianoff/gala/examples/go_alias_target_bridge"))
-	assert.True(t, a.reachableGo("time"))
+	a.analyzedPkgImports = map[string][]string{"example.com/m/lib": {"example.com/m/dep"}}
+	assert.False(t, a.reachableGo("example.com/m/lib", "martianoff/gala/std"), "a GALA package")
+	assert.False(t, a.reachableGo("example.com/m/lib", "example.com/m/dep"), "a package of the closure")
+	assert.True(t, a.reachableGo("example.com/m/lib", "martianoff/gala/x/goonly"), "a Go-only package loaded as an import")
+	assert.True(t, a.reachableGo("example.com/m/lib", "martianoff/gala/x/half"))
+	assert.True(t, a.reachableGo("example.com/m/lib", "martianoff/gala/examples/go_alias_target_bridge"))
+	assert.True(t, a.reachableGo("example.com/m/lib", "time"))
 }

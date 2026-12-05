@@ -2,6 +2,7 @@ package analyzer
 
 import (
 	"go/token"
+	"slices"
 	"strings"
 	"sync"
 
@@ -69,7 +70,7 @@ func (a *galaAnalyzer) addReachedGo(target *transpiler.RichAST, path string, pkg
 	}
 	infos := a.reachedInfos
 	for _, importPath := range a.reachedGoPackages(path, pkg) {
-		if !a.reachableGo(importPath) {
+		if !a.reachableGo(path, importPath) {
 			continue
 		}
 		if target.GoTypeInfo == nil {
@@ -81,14 +82,25 @@ func (a *galaAnalyzer) addReachedGo(target *transpiler.RichAST, path string, pkg
 	}
 }
 
-// reachableGo reports whether importPath may be a reached Go package: not a
-// GALA package this analyzer loaded, whose types come with the closure
-// (mergeClosure). A GALA package an imported package's API names is one it
-// imports, so it is loaded by the time its closure is merged. A path's
-// module or prefix does not tell: a module holds Go-only packages too.
-func (a *galaAnalyzer) reachableGo(importPath string) bool {
-	_, gala := a.analyzedPkgs[importPath]
-	return !gala
+// reachableGo reports whether importPath, which the API of the GALA package
+// at path names, may be a reached Go package: not a package of path's
+// closure, whose types come with it (mergeClosure), nor a GALA package this
+// analyzer loaded (std). A path's module or prefix does not tell: a module
+// holds Go-only packages too, which a GALA package's hand-written Go imports
+// without making them its closure's.
+func (a *galaAnalyzer) reachableGo(path, importPath string) bool {
+	if slices.Contains(a.closureOf(path), importPath) {
+		return false
+	}
+	pkg := a.analyzedPkgs[importPath]
+	return pkg == nil || !declaresGala(pkg)
+}
+
+// declaresGala reports whether pkg, an analyzedPkgs entry, declares anything
+// in GALA: a Go-only package loaded as an import has its Go types only.
+func declaresGala(pkg *transpiler.RichAST) bool {
+	return len(pkg.Types) > 0 || len(pkg.Functions) > 0 || len(pkg.TypeAliases) > 0 ||
+		len(pkg.CompanionObjects) > 0 || len(pkg.PackageVals) > 0
 }
 
 // reachedGoPackages is the import paths of the packages, other than pkg's own
