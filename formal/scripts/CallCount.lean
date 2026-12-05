@@ -244,6 +244,7 @@ def main (args : List String) : IO UInt32 := do
           else if ds.unsupported.contains "method" then "sealed-program-methods"
           else if vs.any (fun v => v.fields.any fun fd =>
               (sealedMethodNames (vs.map fun w => (w.name, 0, []))).contains fd.name) then "sealed-field-method-name"
+          else if (casesOf 1 vs).any (fun cs => !slotsAgree cs) then "sealed-slot-clash"
           else if (casesOf 1 vs).any (fun cs => !arityOK cs) then "sealed-case-arity"
           else if (casesOf 1 vs).any (fun cs => !tagsOK cs) then "sealed-tag-clash"
           else if (casesOf 1 vs).isSome then "sealed-slot-clash"

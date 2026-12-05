@@ -36,17 +36,25 @@ var excerptFiles = []excerptFile{
 }
 
 // funcKey is a function declaration's name, `Recv.Name` for a method of a
-// type `Recv` or `Recv[T, ..]`.
+// type `Recv`, `Recv[T, ..]` or a pointer to one; "" for a receiver of
+// another shape, which the excerpt keeps none of.
 func funcKey(d obj) string {
-	name := d["name"].(string)
-	if d["recv"] == nil {
+	name, _ := d["name"].(string)
+	recv, ok := d["recv"].(obj)
+	if !ok {
 		return name
 	}
-	ty := d["recv"].(obj)["type"].(obj)
-	if ty["kind"] == "index" {
-		ty = ty["x"].(obj)
+	ty, _ := recv["type"].(obj)
+	for _, wrap := range []string{"star", "index"} {
+		if ty["kind"] == wrap {
+			ty, _ = ty["x"].(obj)
+		}
 	}
-	return ty["name"].(string) + "." + name
+	base, ok := ty["name"].(string)
+	if !ok {
+		return ""
+	}
+	return base + "." + name
 }
 
 // keepDecl reports whether a declaration of the file is one the excerpt

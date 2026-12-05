@@ -724,8 +724,8 @@ column lists what each milestone's claim rests on beyond them.
   (`progS_one`). A slot read `s.F` is `s.F.Get()`, the slot's zero value where the case
   lacks the field, as galaspec's `getField` reads it (`getField_sealed`). `lowerProg`
   declares each sealed type's struct, tag constants, case types and `Apply` methods as the
-  transformer writes them (`shape_decls`); the transformer's `Unapply` and other generated
-  methods are left out, since no lowered function reaches them. No whole-program instance
+  transformer writes them (`shape_decls`); `Unapply` comes with step 4b2, and the other
+  generated methods are left out, since no lowered function reaches them. No whole-program instance
   with a sealed type is pinned, for step 4a's reason (`Apply` is a method, and its key is
   computed with `String.splitOn`); `lowerProg_funRel` and `lowerProg_gc` cover such
   programs in general. Refused: `match` (step
@@ -758,7 +758,8 @@ column lists what each milestone's claim rests on beyond them.
   gives `Some(5)` in 4 steps, `Rect(2, 3)` `Some(Tuple(2, 3))` in 7, `Empty()` `true`
   in 1, `Circle{}.Unapply` of `Rect(2, 3)` `None` in 2 and `Empty{}.Unapply` of
   `Circle(5)` `false` in 1. The instances take the context as a hypothesis, for step 4a's
-  reason (no whole-program context with methods is built in the kernel). galaspec's
+  reason (no whole-program context with methods is built in the kernel); `lowerProg_unapply`
+  gives the context's per-case parts for a lowered program. galaspec's
   `matchPat` takes no step, so step 4c must account for these steps (the step factor or a
   charge elsewhere). Refused: a case of three fields or more (its `Unapply` builds
   `std.Tuple3` and on, which the excerpt does not copy; one sealed type of `examples/`)

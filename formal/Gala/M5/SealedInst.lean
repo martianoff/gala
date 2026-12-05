@@ -68,6 +68,9 @@ def shapeApply (C : String) (ps : List Field) (els : List Expr) : Decl :=
   .func "Apply" (some (.mk ["_"] (.ident C))) [] (.mk ps [.mk [] (.ident "Shape")] false)
     (some [.ret [.composite (some (.ident "Shape")) els]])
 
+/-! The expected text below is written out independently of `UnapplyGo.lean`'s helpers
+(`stdSel`, `vGet`, `isCaseE`), so `shape_decls` checks them against the CLI's output. -/
+
 /-- `std.N`, written in `main`. -/
 def stdN (N : String) : Expr := .selector (.ident "std") N
 
@@ -125,7 +128,8 @@ def shapeTy : Ty := .named "main" "Shape" []
 theorem shape_nodup : ((sealedTys shapeCases).map (·.1)).Nodup := by decide
 
 /-- The hypotheses the instances share: `cx` holds `Shape` as `lowerProg` declares it
-    (`lowerProg_unapply` gives them for a lowered program), `s` a local of `main` in cell
+    (an undischarged hypothesis of the instances: `lowerProg_unapply` gives its `StdOptOK`, `SealedOK`
+    and `UnapplyOK` parts case by case for a lowered program, not the environment facts), `s` a local of `main` in cell
     `cell`. -/
 structure ShapeCtx (cx : Ctx) (p pm : PkgCtx) (fi : Nat) (env : Env) (s : String) (cell : Nat) : Prop where
   std : StdOptOK cx p

@@ -1665,7 +1665,6 @@ theorem lowerProg_unapply {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerPr
     rw [Std.HashMap.get?_eq_getElem?, hmeths, meths_eq]
     exact insAll_mem (meths_nodup hndC') (List.mem_flatMap.mpr ⟨(T, cs), hm, List.mem_flatMap.mpr ⟨(C, tag, fl), hc,
       by simp [caseMeths, unapplyKey]⟩⟩) ∅
-  -- at most two fields
   -- at most two fields, and no two cases of one tag (`sealedTable`)
   have hcok : (∀ c ∈ cs, c.2.2.length ≤ 2) ∧ (cs.map (·.2.1)).Nodup := by
     have hT' := hT
@@ -1854,7 +1853,8 @@ theorem gc_progOf (sts : List (String × Fields)) (ses : List (String × Cases))
           rfl
 
 /-- **gc's model leaves every lowered program as written.** The program `lowerProg` gives
-    has `Body3` bodies (checked by `lowerOne`, and for `Apply` by `fitsAll`) that fit gc's
+    has `Body3` bodies (checked by `lowerOne`, and for each `Apply` and `Unapply` and `std`'s
+    `Some.Apply` and `None.Apply` by `fitsAll`) that fit gc's
     scope (checked by `fitsAll`, sound by `fitsSs_sound`), so `Order.gc` returns it
     unchanged (`gc_runs3`'s argument, for the whole program). -/
 theorem lowerProg_gc {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerProg K ds = some p) :
