@@ -12,7 +12,6 @@ import (
 	galaparser "martianoff/gala/internal/parser"
 	"martianoff/gala/internal/parser/native"
 	"martianoff/gala/internal/transpiler"
-	"martianoff/gala/internal/transpiler/registry"
 )
 
 // Expressions on galop's native tree. The walk below covers the operator
@@ -336,42 +335,6 @@ func (t *galaASTTransformer) bareConstructorError(expr ast.Expr, at srcNode, mem
 		fmt.Sprintf("call it with its arguments (`%s(%s)`), or pass a lambda that calls it (`(%s) => %s(%s)`)", name, list, list, name, list))
 }
 
-// namesConstructorType reports whether e is spelled as the name of a type
-// whose Apply takes arguments (see bareConstructorError), bare or
-// package-qualified, with type arguments or not (`Circle`, `shapes.Circle`,
-// `Try[int]`), and names no binding: as an index it can only be a type
-// argument. A zero-field case is a value there too (`m[Empty]`).
-func (t *galaASTTransformer) namesConstructorType(e exprSrc) bool {
-	p := e.solePostfix()
-	if !p.ok() || p.hasCases() {
-		return false
-	}
-	name := p.primaryIdent()
-	suffixes := p.suffixes()
-	if n := len(suffixes); n > 0 && suffixes[n-1].opener() == "[" {
-		suffixes = suffixes[:n-1]
-	}
-	if name == "" || len(suffixes) > 1 || t.bindingScope(name) != nil {
-		return false
-	}
-	typeName := name
-	if len(suffixes) == 1 {
-		if suffixes[0].opener() != "." || !t.importManager.IsPackage(name) && name != registry.StdPackageName {
-			return false
-		}
-		if resolved, ok := t.importManager.ResolveAlias(name); ok {
-			typeName = resolved
-		}
-		name = suffixes[0].ident()
-		typeName += "." + name
-	}
-	if !t.constructorNames[name] {
-		return false
-	}
-	typeMeta := t.getTypeMeta(typeName)
-	return typeMeta != nil && t.constructorApply(typeName, typeMeta) != nil
-}
-
 // constructorApply is the Apply of typeMeta, the metadata of the type
 // typeName, when it takes arguments and builds a value of the type or of its
 // sealed parent (a case with fields, `Some`, `Try`), not when it looks one up
@@ -396,7 +359,7 @@ func (t *galaASTTransformer) constructorApply(typeName string, typeMeta *transpi
 // or GALA keyword, so the hint's lambda parses.
 func exampleArgNames(paramNames []string, n int) []string {
 	usable := func(p string, taken []string) bool {
-		return p != "" && p != "_" && !token.IsKeyword(p) && !galaKeywords[p] && types.Universe.Lookup(p) == nil && !slices.Contains(taken, p)
+		return p != "" && p != "_" && !token.IsKeyword(p) && !isGalaOnlyKeyword(p) && types.Universe.Lookup(p) == nil && !slices.Contains(taken, p)
 	}
 	names := make([]string, 0, n)
 	for i := range n {
@@ -418,12 +381,15 @@ func exampleArgNames(paramNames []string, n int) []string {
 	return names
 }
 
-// galaKeywords are the GALA keywords Go does not have, which no example
-// argument may be named.
-var galaKeywords = map[string]bool{
-	"val": true, "match": true, "case": true, "sealed": true, "inout": true,
-	"bind": true, "also": true, "use": true, "opaque": true, "struct": true,
-	"embed": true, "primary": true, "true": true, "false": true, "nil": true,
+// isGalaOnlyKeyword reports whether p is a GALA keyword or literal Go does
+// not reserve, which no example argument may be named.
+func isGalaOnlyKeyword(p string) bool {
+	switch p {
+	case "val", "match", "case", "sealed", "inout", "bind", "also", "use", "opaque",
+		"struct", "embed", "primary", "true", "false", "nil":
+		return true
+	}
+	return false
 }
 
 // lowerPrimaryExprNative lowers n, a primaryExpr node.

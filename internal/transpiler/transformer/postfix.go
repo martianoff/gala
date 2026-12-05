@@ -409,20 +409,17 @@ func (t *galaASTTransformer) resolveIndexAccess(base ast.Expr, ix indexSrc) (ast
 		t.typeNameDepth++
 		defer func() { t.typeNameDepth-- }()
 	}
+	// With no Go type information, a member of an imported Go package is not
+	// known to be a generic function, and its indices may be its type
+	// arguments (`pkg.F[Circle](x)`): a type name there is no value to
+	// construct or report (bareVariantValue).
+	if sel, ok := base.(*ast.SelectorExpr); ok && t.goTypeInfo == nil && t.isImportIdent(sel.X) && !instantiates {
+		t.typeNameDepth++
+		defer func() { t.typeNameDepth-- }()
+	}
 	indices := make([]ast.Expr, 0, ix.count())
 	for e := range ix.exprs() {
-		// An index spelled as a constructor's type (`F[Circle]`, `F[Some[int]]`)
-		// is a type argument, also where the indexed name is not known to
-		// take one (a Go function with no Go type information): it is no
-		// value to construct (bareVariantValue).
-		typeArg := t.namesConstructorType(e)
-		if typeArg {
-			t.typeNameDepth++
-		}
 		index, err := t.lowerExpr(e)
-		if typeArg {
-			t.typeNameDepth--
-		}
 		if err != nil {
 			return nil, err
 		}
