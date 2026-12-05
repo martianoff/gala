@@ -1126,4 +1126,158 @@ theorem tupleLit_go {cx : Ctx} {p pm : PkgCtx} (h : StdOptOK cx p) {fi : Nat} {T
   rw [hg1, show n + 6 + 22 = (n + 27) + 1 from rfl, hc2]
   refine ⟨g2, rfl, gframe_trans hf1' (gframe_newGetSt g1 k (by simp [g1, newGetSt, getSt]) _ _), rfl⟩
 
+
+/-- The steps the payload's evaluation takes: one `Get`, or two `Get`s and two `NewImmutable`s. -/
+def payloadSteps (fl : List (String × BKind)) : Nat := if fl.length = 1 then 1 else 4
+
+/-- The facts about a case `Unapply` reads of its value: its fields distinct, each at its
+    slot's kind, each value of its kind. -/
+structure CaseVals (cs : Cases) (fl : List (String × BKind)) (vs : List Spec.Val) : Prop where
+  nodup : (fl.map (·.1)).Nodup
+  agree : ∀ y b, (y, b) ∈ fl → (slotsOf cs).lookup y = some b
+  vals : BVals fl vs
+
+/-- **The payload `Unapply` puts in its `Some`**, of a value of its case: `payloadV`. -/
+theorem payload_go {cx : Ctx} {p pm : PkgCtx} (h : StdOptOK cx p) {fi : Nat} {T : String} {cs : Cases}
+    (hT : SealedOK cx pm fi T cs) (hnd : ((sealedTys cs).map (·.1)).Nodup) {fiU cell : Nat} (hm : MainOK cx pm fiU)
+    {env : Env} (hu : UEnv env fiU cell) (n : Nat) (fl : List (String × BKind)) (hfl : PayloadOK fl)
+    (vs : List Spec.Val) (tag : Nat) (hcv : CaseVals cs fl vs)
+    (g : St) (hc : g.cells[cell]? = some (.struct_ (.named "main" T []) (sealedWs cs fl vs tag)))
+    (k : Nat) (hk : g.steps = k + payloadSteps fl) :
+    ∃ g', (evalExpr cx (n + 30) env (payload fl)).run.run g = (.ok (payloadV fl vs), g') ∧ GFrame g g' ∧ g'.steps = k := by
+  rcases hfl with hfl | hfl
+  · obtain ⟨⟨F, b⟩, rfl⟩ : ∃ x, fl = [x] := List.length_eq_one_iff.mp hfl
+    have := vGet_go h.toStdOK hT hnd (n + 13) env cell hu.v [(F, b)] vs tag hcv.nodup hcv.agree 0 F b rfl
+      (bvals_get hcv.vals 0 F b rfl) g hc k (by simpa [payloadSteps] using hk)
+    refine ⟨_, this, gframe_trans (gframe_push _ _ _) (gframe_trans (gframe_push _ _ _) (gframe_refl' _ k ?_)), rfl⟩
+    simp [hk, payloadSteps]
+  · obtain ⟨⟨F1, b1⟩, ⟨F2, b2⟩, rfl⟩ : ∃ x y, fl = [x, y] := by
+      match fl, hfl with
+      | [x, y], _ => exact ⟨x, y, rfl⟩
+    have hne : F1 ≠ F2 := by have := hcv.nodup; simp at this; exact this
+    exact tupleLit_go h hT hnd hm hu n F1 F2 b1 b2 vs tag hne hcv.agree hcv.vals g hc k (by simpa [payloadSteps] using hk)
+
+/-- The payload is plain, of its type. -/
+theorem plain_payload {fl : List (String × BKind)} (hfl : PayloadOK fl) {vs : List Spec.Val} (hb : BVals fl vs) :
+    Plain (payloadV fl vs) (payloadTy fl) := by
+  rcases hfl with hfl | hfl
+  · obtain ⟨⟨F, b⟩, rfl⟩ : ∃ x, fl = [x] := List.length_eq_one_iff.mp hfl
+    exact plain_baseGo (bvals_get hb 0 F b rfl)
+  · obtain ⟨⟨F1, b1⟩, ⟨F2, b2⟩, rfl⟩ : ∃ x y, fl = [x, y] := by
+      match fl, hfl with
+      | [x, y], _ => exact ⟨x, y, rfl⟩
+    exact ⟨rfl, rfl, rfl, (fun _ h => by cases h), rfl⟩
+
+/-- The zero value of the payload's type, at every fuel from `8` on. -/
+theorem zeroAt_payload {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) {fl : List (String × BKind)} (hfl : PayloadOK fl) :
+    ZeroAt cx (payloadTy fl) (payloadZ fl) := fun m g => zero_payload h m fl hfl g
+
+
+/-- The facts about the tag constant `_T_C` `Unapply`'s test reads. -/
+structure TagOK (pm : PkgCtx) (T C : String) (tag : Nat) : Prop where
+  const : ∃ fiK i, pm.objs.get? (tagName T C) = some (.const fiK (some (.ident "uint8")) (some (.intLit tag)) i)
+  tag256 : tag < 256
+  tagNm : tagName T C ≠ "_"
+  tagV : tagName T C ≠ "v"
+
+/-- **`v._variant == _T_C` in `Unapply`'s body.** -/
+theorem isCase_u {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat} {T : String} {cs : Cases}
+    (h : SealedOK cx pm fi T cs) (hnd : ((sealedTys cs).map (·.1)).Nodup) {C : String} {tag : Nat}
+    (ht : TagOK pm T C tag) {fiU cell : Nat} {env : Env} (hu : UEnv env fiU cell) (n : Nat)
+    (fl : List (String × BKind)) (vs : List Spec.Val) (t' : Nat) (g : St)
+    (hc : g.cells[cell]? = some (.struct_ (.named "main" T []) (sealedWs cs fl vs t'))) :
+    (evalExpr cx (n + 14) env (isCaseE T C)).run.run g = (.ok (.bool (.untyped .bool) ((t' : Int) == tag)), g) := by
+  obtain ⟨fiK, i, hK⟩ := ht.const
+  exact evalExpr_isCase hs h hnd n env C tag fiK i hK ht.tag256 ht.tagNm hu.pkg (hu.other _ ht.tagV) hu.iota
+    cell fl vs t' hu.v g hc
+
+/-- **`Unapply`'s body for a case of no field**: it returns whether the tags are equal. -/
+theorem unapplyBody_nullary {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat} {T : String} {cs : Cases}
+    (h : SealedOK cx pm fi T cs) (hnd : ((sealedTys cs).map (·.1)).Nodup) {C : String} {tag : Nat}
+    (ht : TagOK pm T C tag) {fiU cell : Nat} {env : Env} (hu : UEnv env fiU cell) (n : Nat)
+    (fl : List (String × BKind)) (vs : List Spec.Val) (t' : Nat) (g : St)
+    (hc : g.cells[cell]? = some (.struct_ (.named "main" T []) (sealedWs cs fl vs t'))) :
+    (execStmts cx (n + 17) env (unapplyBody T C [])).run.run g =
+      (.error (.ret [.bool (.untyped .bool) ((t' : Int) == tag)]), g) := by
+  simp only [unapplyBody, List.isEmpty_nil, ite_true]
+  rw [show n + 17 = (n + 13) + 4 from rfl, execStmts_ret1 cx (n + 13) env _ g,
+    isCase_u hs h hnd ht hu n fl vs t' g hc]
+  rfl
+
+/-- **`Unapply`'s body on a value of another case** (one field or two): `None`, one step. -/
+theorem unapplyBody_miss {cx : Ctx} {p pm : PkgCtx} (h : StdOptOK cx p) {fi : Nat} {T : String} {cs : Cases}
+    (hT : SealedOK cx pm fi T cs) (hnd : ((sealedTys cs).map (·.1)).Nodup) {C : String} {tag : Nat}
+    (ht : TagOK pm T C tag) {fiU cell : Nat} (hm : MainOK cx pm fiU) {env : Env} (hu : UEnv env fiU cell) (n : Nat)
+    (fl : List (String × BKind)) (hfl : PayloadOK fl)
+    (fl' : List (String × BKind)) (vs : List Spec.Val) (t' : Nat) (hne : (t' : Int) ≠ tag) (g : St)
+    (hc : g.cells[cell]? = some (.struct_ (.named "main" T []) (sealedWs cs fl' vs t'))) (k : Nat) (hk : g.steps = k + 1) :
+    ∃ g', (execStmts cx (n + 40) env (unapplyBody T C fl)).run.run g =
+      (.error (.ret [optV (payloadTy fl) (payloadZ fl) 0]), g') ∧ GFrame g g' ∧ g'.steps = k := by
+  have hne' : fl.isEmpty = false := by rcases hfl with h | h <;> cases fl <;> simp_all
+  simp only [unapplyBody, hne', Bool.false_eq_true, ite_false]
+  rw [show n + 40 = (n + 39) + 1 from rfl, execStmts_cons,
+    show n + 39 = (n + 37) + 2 from rfl,
+    execStmt_if_false cx (n + 37) env _ _ none g g (.untyped .bool)
+      (by rw [show n + 37 + 1 = (n + 24) + 14 from rfl,
+        isCase_u h.toStdOK hT hnd ht (uenv_push hu) (n + 24) fl' vs t' g hc]; rw [beq_eq_false_iff_ne.mpr hne])]
+  simp only []
+  rw [show n + 39 + 1 = (n + 36) + 4 from rfl, execStmts_ret1 cx (n + 36) env _ g]
+  obtain ⟨g', hg, hf, hs⟩ := noneCall_go h (n + 7) env (payloadE fl) (payloadTy fl) (payloadZ fl) (zeroAt_payload h hfl) g k hk
+    (hu.other _ (by decide)) (by rw [uenv_importOf hu]; exact hm.imp)
+    (by rw [show n + 7 + 22 = (n + 25) + 4 from rfl]; exact evalType_payload h hm hu (n + 25) fl hfl g)
+  refine ⟨g', ?_, hf, hs⟩
+  simp only [optCallee]
+  rw [show n + 36 + 1 = n + 7 + 30 from rfl, hg]
+  rfl
+
+
+/-- One argument whose value is a single value. Generic in the argument on purpose: the
+    kernel then never unfolds its evaluation (see `bind_single_ok`). -/
+theorem evalArgs_one (cx : Ctx) (n : Nat) (env : Env) (a : Expr) (g g' : St) (w : Val)
+    (h : (evalExpr cx n env a).run.run g = (.ok w, g')) (hr : w.results = [w]) :
+    (evalArgs cx (n + 1) env [a]).run.run g = (.ok [w], g') := by
+  rw [evalArgs.eq_2]
+  simp only [grun_bind, h, hr]
+  rfl
+
+/-- **`Unapply`'s body on a value of its own case** (one field or two): `Some` of the
+    payload, `payloadSteps fl + 2` steps. -/
+theorem unapplyBody_hit {cx : Ctx} {p pm : PkgCtx} (h : StdOptOK cx p) {fi : Nat} {T : String} {cs : Cases}
+    (hT : SealedOK cx pm fi T cs) (hnd : ((sealedTys cs).map (·.1)).Nodup) {C : String} {tag : Nat}
+    (ht : TagOK pm T C tag) {fiU cell : Nat} (hm : MainOK cx pm fiU) {env : Env} (hu : UEnv env fiU cell) (n : Nat)
+    (fl : List (String × BKind)) (hfl : PayloadOK fl) (vs : List Spec.Val) (hcv : CaseVals cs fl vs) (g : St)
+    (hc : g.cells[cell]? = some (.struct_ (.named "main" T []) (sealedWs cs fl vs tag))) (k : Nat)
+    (hk : g.steps = k + payloadSteps fl + 2) :
+    ∃ g', (execStmts cx (n + 40) env (unapplyBody T C fl)).run.run g =
+      (.error (.ret [optV (payloadTy fl) (payloadV fl vs) 1]), g') ∧ GFrame g g' ∧ g'.steps = k := by
+  have hne' : fl.isEmpty = false := by rcases hfl with h | h <;> cases fl <;> simp_all
+  simp only [unapplyBody, hne', Bool.false_eq_true, ite_false]
+  rw [show n + 40 = (n + 39) + 1 from rfl, execStmts_cons,
+    show n + 39 = (n + 37) + 2 from rfl,
+    execStmt_if_true cx (n + 37) env _ _ none g g (.untyped .bool)
+      (by rw [show n + 37 + 1 = (n + 24) + 14 from rfl,
+        isCase_u h.toStdOK hT hnd ht (uenv_push hu) (n + 24) fl vs tag g hc]; simp)]
+  rw [show n + 37 + 1 = (n + 37) + 1 from rfl, execBlock_run,
+    show n + 37 = (n + 33) + 4 from rfl, execStmts_ret1 cx (n + 33) env.push.push _ g]
+  have hu2 := uenv_push (uenv_push hu)
+  let r : Val := .struct_ (stdTy "Some" [payloadTy fl]) []
+  let gp : St := { g with cells := g.cells.push r, types := g.types.push (stdTy "Some" [payloadTy fl]) }
+  have hfp : GFrame g gp := gframe_push g r _
+  obtain ⟨g1, hg1, hf1, hs1⟩ := payload_go h hT hnd hm hu2 (n + 1) fl hfl vs tag hcv gp (pre_get hfp.1 hc) (k + 2)
+    (by simp [gp, hk]; omega)
+  have hpl := plain_payload hfl hcv.vals
+  have ha : (evalArgs cx (n + 4 + 28) env.push.push [payload fl]).run.run gp = (.ok [payloadV fl vs], g1) := by
+    rw [show n + 4 + 28 = (n + 1 + 30) + 1 from rfl]
+    exact evalArgs_one cx _ env.push.push (payload fl) gp g1 _ hg1 hpl.res
+  have hcell : g1.cells[g.cells.size]? = some r := pre_get hf1.1 (by simp [gp])
+  obtain ⟨g', hg', hf', hs'⟩ := someCall_go h (n + 4) env.push.push (payloadE fl) (payloadTy fl) (payloadV fl vs)
+    (payloadZ fl) hpl (zeroAt_payload h hfl) (payload fl) g g1 k (hu2.other _ (by decide))
+    (by rw [uenv_importOf hu2]; exact hm.imp)
+    (by rw [show n + 4 + 22 = (n + 22) + 4 from rfl]; exact evalType_payload h hm hu2 (n + 22) fl hfl g)
+    ha hf1 hcell (by omega)
+  refine ⟨g', ?_, hf', hs'⟩
+  simp only [optCallee]
+  rw [show n + 33 + 1 = n + 4 + 30 from rfl, hg']
+  rfl
+
 end Gala.M5
