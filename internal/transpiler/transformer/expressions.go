@@ -702,6 +702,12 @@ type slot struct {
 	// the branches' own type (see branchingResultType); user-written `any` is
 	// not a placeholder and does not make a slot open.
 	open bool
+	// settledResult: typ is a function whose result no untyped constant
+	// alone binds — the callee declares it, or the call binds its type
+	// parameters otherwise (see settledFuncResult) — so a placeholder lambda
+	// filling the slot takes it even where it holds a basic type
+	// (knownPlaceholderResult).
+	settledResult bool
 	// enclosingTypeParams: every type parameter an open typ names is the
 	// enclosing declaration's, none a placeholder or the callee's own, so a
 	// call passed by name can be lowered against its result (byNameCallValue).

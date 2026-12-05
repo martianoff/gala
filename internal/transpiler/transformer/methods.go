@@ -269,6 +269,11 @@ func (t *galaASTTransformer) transformCopyCall(receiver ast.Expr, args argsSrc) 
 	// Another package's struct may keep fields this package cannot name — a
 	// private field, or a sealed type's variant tag.
 	meta := t.getTypeMeta(typeName)
+	// A non-generic struct's override field type is as declared, so its
+	// function result, if any, is settled (see slot.settledResult). A generic
+	// one's type arguments are the copied value's, which may rest on an
+	// untyped constant's binding the transformer types otherwise than Go.
+	settledFields := meta != nil && len(meta.TypeParams) == 0
 
 	// 2. Parse overrides
 	overrides := make(map[string]ast.Expr)
@@ -314,7 +319,7 @@ func (t *galaASTTransformer) transformCopyCall(receiver ast.Expr, args argsSrc) 
 			}
 		}
 		var val ast.Expr
-		val, err = t.lowerArg(v, typedSlot(expected), false)
+		val, err = t.lowerArg(v, slot{typ: expected, settledResult: settledFields}, false)
 		if err != nil {
 			return nil, err
 		}
