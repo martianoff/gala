@@ -1,6 +1,7 @@
 package transformer
 
 import (
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/token"
@@ -328,11 +329,28 @@ func (t *galaASTTransformer) bareConstructorError(expr ast.Expr, at srcNode, mem
 	if apply == nil {
 		return nil
 	}
-	list := strings.Join(exampleArgNames(apply.ParamNames, len(apply.ParamTypes)), ", ")
+	params := exampleArgNames(apply.ParamNames, len(apply.ParamTypes))
+	list := strings.Join(params, ", ")
+	args := list
+	if apply.Variadic {
+		args += "..." // the lambda's last parameter is the variadic one's slice
+	}
 	r := at.rng()
 	return spanErrorAt(galaerr.CodeBareConstructorValue, r, r,
 		fmt.Sprintf("`%s` constructs a value only when it is called; read as a value it names a type", name),
-		fmt.Sprintf("call it with its arguments (`%s(%s)`), or pass a lambda that calls it (`(%s) => %s(%s)`)", name, list, list, name, list))
+		fmt.Sprintf("call it with its arguments (`%s(%s)`), or pass a lambda that calls it (`(%s) => %s(%s)`)", name, list, list, name, args))
+}
+
+// constructorTypeIndex reports whether err, from lowering e, an index, is the
+// GALA-E0144 of e itself, a constructor's type written as the index
+// (`F[Circle]`), not of a value nested in it (`m[f(Circle)]`).
+func (t *galaASTTransformer) constructorTypeIndex(e exprSrc, err error) bool {
+	var se *galaerr.SemanticError
+	if !errors.As(err, &se) || se.Code != galaerr.CodeBareConstructorValue {
+		return false
+	}
+	line, col := e.at().start()
+	return se.Line == line && se.Column == col
 }
 
 // constructorApply is the Apply of typeMeta, the metadata of the type

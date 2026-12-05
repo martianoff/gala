@@ -70,4 +70,12 @@ func pick[T any](n int) int = n
 			assert.Contains(t, got, tt.contains)
 		})
 	}
+
+	// A function of a Go package nothing resolves is not known to be generic:
+	// a constructor's type as its index is a type argument, as written.
+	t.Run("type argument of an unresolved Go function", func(t *testing.T) {
+		got, err := trans.Transpile("package main\n\nimport \"example.com/nowhere/gen\"\n\nfunc main() {\n    Println(gen.F[Try[int]](1))\n}\n", "")
+		require.NoError(t, err)
+		assert.Contains(t, got, "gen.F[std.Try[int]](1)")
+	})
 }
