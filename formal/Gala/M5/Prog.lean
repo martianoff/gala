@@ -449,7 +449,9 @@ def declKeys (ds : Spec.Decls) : List String :=
     type, the case's tag constant (which `Apply`'s body reads). It also refuses a sealed type
     or case name holding `_` (the transformer's tag constant then carries the type name's
     length, `_8_My_Shape_C`, which `tagName` does not model) and a case field named like a
-    Go predeclared identifier (`goPredeclared`: the transformer renames the parameter).
+    Go predeclared identifier (`goPredeclared`: the transformer renames the parameter), and
+    a sealed type with two cases of one tag (two default cases), which `Unapply`'s test
+    would not tell apart (step 4b2).
     `tagName T C ≠ "_"` always holds; the proof reads it from the check. -/
 def sealedOK (ds : Spec.Decls) : Bool :=
   decide (declKeys ds).Nodup &&
@@ -814,7 +816,7 @@ theorem stdOptOK_buildPkg (cx : Ctx) (names : Std.HashMap String String)
           stdOptTagsDecl, optApplyDecl]
       tup := by
         simp [buildPkg, stdExcerptS, stdExcerpt, stdOptFiles, stdOptionDecls, stdImmFile, stdImmutableDecl, stdGetDecl,
-          stdNewImmutableDecl, immSpec, recvBase, immE, Std.HashMap.getElem_insert, optSpec, optCaseSpec, tupleSpec,
+          stdNewImmutableDecl, immSpec, recvBase, immE, optSpec, optCaseSpec, tupleSpec,
           stdOptTagsDecl, optApplyDecl]
       kSome := by
         simp [buildPkg, stdExcerptS, stdExcerpt, stdOptFiles, stdOptionDecls, stdImmFile, stdImmutableDecl, stdGetDecl,
@@ -830,7 +832,7 @@ theorem stdOptOK_buildPkg (cx : Ctx) (names : Std.HashMap String String)
           stdOptTagsDecl, optApplyDecl, someApplyMethod, hG, hS, hN]
       noneA := by
         simp [buildPkg, stdExcerptS, stdExcerpt, stdOptFiles, stdOptionDecls, stdImmFile, stdImmutableDecl, stdGetDecl,
-          stdNewImmutableDecl, immSpec, recvBase, immE, Std.HashMap.getElem_insert, optSpec, optCaseSpec, tupleSpec,
+          stdNewImmutableDecl, immSpec, recvBase, immE, optSpec, optCaseSpec, tupleSpec,
           stdOptTagsDecl, optApplyDecl, noneApplyMethod, hG, hS, hN]
       u8 := by
         simp [buildPkg, stdExcerptS, stdExcerpt, stdOptFiles, stdOptionDecls, stdImmFile, stdImmutableDecl, stdGetDecl,
@@ -1207,12 +1209,12 @@ theorem meths_nodup {ses : List (String × Cases)} (h : (ses.flatMap fun x => x.
     refine ⟨?_, ?_, ih h.2⟩
     · rintro (he | ⟨D, hD, hD'⟩)
       · exact applyKey_ne C C he
-      · simp only [List.mem_cons, List.not_mem_nil, or_false] at hD'
+      · simp only [List.not_mem_nil, or_false] at hD'
         rcases hD' with he | he
         · exact h.1 (applyKey_inj he ▸ hD)
         · exact applyKey_ne C D he
     · rintro ⟨D, hD, hD'⟩
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hD'
+      simp only [List.not_mem_nil, or_false] at hD'
       rcases hD' with he | he
       · exact applyKey_ne D C he.symm
       · exact h.1 (unapplyKey_inj he ▸ hD)

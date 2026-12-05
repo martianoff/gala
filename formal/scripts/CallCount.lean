@@ -1,5 +1,5 @@
 /-
-  # How much of a corpus steps 3a to 4b1 cover
+  # How much of a corpus steps 3a to 4b2 cover
 
       lake env lean --run scripts/CallCount.lean <file.json or directory>...
 
@@ -244,9 +244,13 @@ def main (args : List String) : IO UInt32 := do
           else if ds.unsupported.contains "method" then "sealed-program-methods"
           else if vs.any (fun v => v.fields.any fun fd =>
               (sealedMethodNames (vs.map fun w => (w.name, 0, []))).contains fd.name) then "sealed-field-method-name"
+          else if (casesOf 1 vs).any (fun cs => !arityOK cs) then "sealed-case-arity"
           else if (casesOf 1 vs).isSome then "sealed-slot-clash"
           else "sealed-field-type"
         counts := counts.insert r (counts.getD r 0 + 1)
+        -- Two cases of one tag (two default cases; `sealedOK`): `Unapply`'s test would not tell them apart.
+        if (sealedTable ds t).any (fun cs => !decide (cs.map (·.2.1)).Nodup) then
+          counts := counts.insert "sealed-tag-clash" (counts.getD "sealed-tag-clash" 0 + 1)
         -- Case fields named so that `Apply`'s parameter shadows what its body reads (`sealedOK`).
         if inTable && vs.any (fun v => v.fields.any fun fd =>
             fd.name == "_" || fd.name == "std" || fd.name == t || fd.name == tagName t v.name || fd.name == "_variant") then
@@ -267,6 +271,6 @@ def main (args : List String) : IO UInt32 := do
       "program-lowered", "program-refused-names", "program-refused-lowering", "program-refused-fit",
       "bare-nullary-case", "sealed-eq", "program-refused-sealed-names",
       "sealed-types", "sealed-in-table", "sealed-recursive", "sealed-with-struct-field", "sealed-var-field",
-      "sealed-program-methods", "sealed-field-method-name", "sealed-slot-clash", "sealed-field-type", "sealed-apply-param-name", "sealed-renamed-name"] do
+      "sealed-program-methods", "sealed-field-method-name", "sealed-slot-clash", "sealed-field-type", "sealed-apply-param-name", "sealed-renamed-name", "sealed-case-arity", "sealed-tag-clash"] do
     IO.println s!"{r} {counts.getD r 0}"
   return 0

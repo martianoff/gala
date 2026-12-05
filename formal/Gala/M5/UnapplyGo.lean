@@ -698,9 +698,9 @@ theorem callBody_noneApply {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) (n : Nat)
   have hbind : ∀ (e : Env) (cl : Nat), e.bind "_" cl = e := fun e cl => by simp [Env.bind]
   simp only [hbind]
   simp only [List.flatMap_cons, List.isEmpty_cons, List.isEmpty_nil, Bool.false_eq_true, ite_false, ite_true,
-    List.map_cons, List.map_nil, List.flatMap_nil, List.append_nil, List.length_cons, List.length_nil,
+    List.map_nil, List.flatMap_nil, List.append_nil, List.length_cons, List.length_nil,
     bne_self_eq_false, List.zip_cons_cons, List.zip_nil_right, List.zip_nil_left, List.forIn_cons, List.forIn_nil,
-    grun_bind, hO, allocAs_run, List.mapM_cons, List.mapM_nil, run_pureM, emptyStr_isEmpty,
+    grun_bind, hO, List.mapM_cons, List.mapM_nil, run_pureM, emptyStr_isEmpty,
     Bool.not_true, gtryCatch, gget_run, gmodify_run]
   let E : Env := (optEnv t).push
   have hlk : ∀ y, E.lookup y = none := fun y => by
@@ -789,7 +789,7 @@ theorem selectOn_optApply {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) {N : Strin
   have hmo : methodOf cx stdPath N "Apply" = some me := by simp [methodOf, h1, hk, hm]
   simp only [hmo, hr1, hN.file, bindTParams, fieldListNames, List.map_cons, List.map_nil, List.flatMap_cons,
     List.flatMap_nil, List.append_nil, List.length_cons, List.length_nil, bne_self_eq_false, Bool.false_eq_true,
-    ite_false, run_pureM, List.zip_cons_cons, List.zip_nil_right]
+    ite_false, List.zip_cons_cons, List.zip_nil_right]
   simp only [pure_bind, grun_bind, hsig]
   rfl
 
@@ -873,7 +873,7 @@ theorem evalType_noneSig {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) (n : Nat) (
   rw [show n + 5 = (n + 4) + 1 from rfl]
   unfold evalType
   simp only [noneApplyMethod, noneApplySig, fieldTypes, List.flatMap_cons, List.flatMap_nil, List.isEmpty_nil,
-    List.isEmpty_cons, ite_true, ite_false, Bool.false_eq_true, List.map_cons, List.map_nil, List.append_nil,
+    ite_true, ite_false, Bool.false_eq_true, List.map_nil, List.append_nil,
     List.mapM_cons, List.mapM_nil, grun_bind, run_pureM, h2]
 
 
@@ -988,7 +988,7 @@ theorem evalType_payload {cx : Ctx} {p pm : PkgCtx} (h : StdOptOK cx p) {fi : Na
   · obtain ⟨⟨F1, b1⟩, ⟨F2, b2⟩, rfl⟩ : ∃ x y, fl = [x, y] := by
       match fl, hfl with
       | [x, y], _ => exact ⟨x, y, rfl⟩
-    exact evalType_std2 h.toStdOK "Tuple" 2 _ _ (by simp [tupleSpec]) h.tup n env _ _ _ _ g
+    exact evalType_std2 h.toStdOK "Tuple" 2 _ _ (by simp) h.tup n env _ _ _ _ g
       (hu.other _ (by decide)) (by rw [menv_importOf hu]; exact hm.imp) (evalType_bk hm hu n b1 g) (evalType_bk hm hu n b2 g)
 
 
