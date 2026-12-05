@@ -1657,9 +1657,9 @@ theorem sctor_sf (d : Nat) (hF : FunRel K sg ds cx P) (hK : 3 ≤ K) (ihE : Expr
       simp only [List.length_map] at hsp
       have e1 : sg.S * (k' + 1) = sg.S * k' + sg.S := Nat.mul_succ _ _
       have hsteps : g2.steps = (g2.steps - 1 - fl.length) + 1 + fl.length := by omega
-      obtain ⟨g3, hcv3, -, hst3⟩ := applyCall_go hstd hcOK hSOK hnd n ws vs hkr' g2 _ hsteps g.cells.size hcell
-      rw [grun_bind, show n + 21 + 1 = n + 22 from rfl, hcv3]
-      simp only [Val.single, Stut, esz] at hS1 ⊢
+      obtain ⟨g3, hcv3, -, hst3⟩ := applyCall_go' hstd hcOK hSOK hnd (n + 21 + 1) (by omega) ws vs hkr' g2 _ hsteps g.cells.size hcell
+      rw [bind_single_ok _ g2 g3 _ hcv3]
+      simp only [Stut, esz] at hS1 ⊢
       have : Q * g3.steps ≤ Q * g2.steps := Nat.mul_le_mul_left Q (by omega)
       omega
   · -- out of fuel: in the arguments

@@ -4273,6 +4273,22 @@ theorem applyCall_go {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {T C : String}
     exact gframe_trans h1 (gframe_refl' _ j (by rw [hY.2, hgs]; simp [g0]))
   · rfl
 
+/-- A call's single result, as an expression's value. -/
+theorem bind_single_ok (x : GM (List Val)) (g g' : St) (w : Val) (h : x.run.run g = (.ok [w], g')) :
+    (do let v ← x; Val.single v).run.run g = (.ok w, g') := by
+  rw [grun_bind, h]; rfl
+
+/-- `applyCall_go` at any fuel from `22` on. -/
+theorem applyCall_go' {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {T C : String} {cs : Cases} {tag : Nat}
+    {fl : List (String × BKind)} (hc : CaseOK cx pm T C cs tag fl) {fi : Nat} (hT : SealedOK cx pm fi T cs)
+    (hnd : ((sealedTys cs).map (·.1)).Nodup) (m : Nat) (hm : 22 ≤ m) (ws : List Val) (vs : List Spec.Val)
+    (hkr : KRel (fl.map (·.2.kind)) vs ws) (g : St) (j : Nat) (hj : g.steps = j + 1 + fl.length) (cell : Nat)
+    (hcell : g.cells[cell]? = some (.struct_ (.named "main" C []) [])) :
+    ∃ g', (callValue cx m (applyFn fl T C cell) ws false).run.run g =
+      (.ok [.struct_ (.named "main" T []) (sealedWs cs fl vs tag)], g') ∧ GFrame g g' ∧ g'.steps = j := by
+  obtain ⟨n, rfl⟩ : ∃ n, m = n + 22 := ⟨m - 22, by omega⟩
+  exact applyCall_go hs hc hT hnd n ws vs hkr g j hj cell hcell
+
 end SealedApply
 
 /-! ## Field reads -/
@@ -5424,7 +5440,87 @@ theorem sctor_sim3 (d : Nat) (hF : FunRel K sg ds cx P) (hK : 3 ≤ K) (ih : Exp
     (hi : Inv3 cx P sg κ s.toCore g env) (hsg : sg.S * s.steps ≤ g.steps) (N : Nat) (hN : K * (d + 1) ≤ N) :
     ERes3 sg.S k (isLitE (.call (.name f) args)) s g ((Spec.eval ds (d + 1) (.call (.name f) args)).run.run s)
       ((evalExpr cx N env le).run.run g) := by
-  sorry
+  obtain ⟨hκ, -, htmp, h2S, h24, T, cs, tag, fl, las, hce, hlk, rfl, hlas, rfl⟩ := lowerC_ctorS K sg hsf hst hl
+  obtain ⟨hse, pm, tag', fl', v, hpm, hcOK, hfn, hstr, hvar, hvn, hvf⟩ := hF.cases f T cs hce
+  have hlk' := hcOK.look
+  rw [hlk] at hlk'
+  cases hlk'
+  obtain ⟨hP, ⟨⟨pm', fi, hSOK⟩, hnd⟩, -, p, hstd⟩ := hF.sealeds T cs hse
+  have hpm' : pm' = pm := by
+    have := hSOK.pkg; rw [hpm] at this; exact (Option.some.inj this).symm
+  subst hpm'
+  obtain ⟨hna, hlen⟩ := lowerArgs_facts K sg κ _ args las hlas
+  obtain ⟨hlen', htyp⟩ := caseFieldsOf_facts v.fields fl hvf
+  have hle : env.lookup f = none := (hi.closed f hκ).2 htmp
+  have hres : Spec.resolve ds s.locals s.globals f = .variant T v := by
+    have h1 := (hi.closed f hκ).1
+    have h2 := hi.globals f (Or.inr (Or.inr (by rw [hce]; rfl)))
+    simp [Spec.resolve, Spec.lookupVar, h1, h2, hfn, hstr, hvar]
+  have hpk : env.pkg = "main" := hi.pkg.trans hP
+  cases hs : s.steps with
+  | zero => rw [eval_fuel _ _ _ _ hs]; trivial
+  | succ k' =>
+  have hsg' : sg.S * (k' + 1) ≤ g.steps := hs ▸ hsg
+  rw [eval_variant_run ds d k' f T v args s hs hres]
+  have hK1 : K ≤ K * (d + 1) := Nat.le_mul_of_pos_right K (Nat.succ_pos d)
+  obtain ⟨n, rfl⟩ : ∃ n, N = n + 24 := ⟨N - 24, by omega⟩
+  rw [show n + 24 = (n + 4) + 20 from rfl, evalExpr_applyCall hstd hcOK hSOK (n + 4) env hpk hle hi.tenv las g]
+  let r : Val := .struct_ (.named "main" f []) []
+  let g1 : St := { g with cells := g.cells.push r, types := g.types.push (.named "main" f []) }
+  have hg1 : GFrame g g1 := gframe_push g r _
+  have hi1 : Inv3 cx P sg κ ({ s with steps := k' } : Spec.St).toCore g1 env := inv3_frame hi (sframe_refl _) hg1
+  have hA := args_sim ds cx P K sg d ih κ _ args las hlas { s with steps := k' } g1 env hi1
+    (by show sg.S * k' ≤ g.steps; spent_omega) (n + 21) (by have h2 : K * (d + 1) = K * d + K := Nat.mul_succ K d; omega)
+  have htys : ∀ j < (v.fields.map (·.name)).length, ∃ t, (v.fields.map (·.type)).getD j none = some (.name t) := by
+    intro j hj
+    simp only [List.length_map] at hj
+    obtain ⟨b, hb⟩ := htyp v.fields[j] (List.getElem_mem hj)
+    exact ⟨kindName b.kind, by simp [List.getD_eq_getElem?_getD, hj, hb]⟩
+  rw [Spec.run_bind_eq, show (Spec.fieldArgs ds d v.fields args).run.run { s with steps := k' } =
+      (Spec.evalList ds d args).run.run { s with steps := k' } from by
+    rw [Spec.fieldArgs.eq_def]
+    exact bindArgs_posF ds d _ _ _ true args hna (by simp [hlen, hlen']) htys _]
+  rw [grun_bind]
+  rcases hr : (Spec.evalList ds d args).run.run { s with steps := k' } with ⟨rr, s'⟩
+  rw [hr] at hA
+  cases rr with
+  | error e =>
+    cases e with
+    | panic pc mm =>
+      obtain ⟨pv, g', hg, hp, ho, hgf⟩ := hA
+      rw [show n + 4 + 18 = n + 21 + 1 from rfl, hg]
+      exact ⟨pv, g', rfl, hp, by rw [ho], gframe_trans hg1 hgf⟩
+    | ret => exact hA.elim
+    | _ => trivial
+  | ok vs =>
+    obtain ⟨ws, g2, hg, hkr, hsf, hgf, hsp⟩ := hA
+    rw [show n + 4 + 18 = n + 21 + 1 from rfl, hg]
+    simp only
+    have hvl : vs.length = v.fields.length := by
+      rw [evalList_length ds d args _ vs s' hr, hlen, hlen']; simp
+    rw [Spec.run_bind_eq, Spec.run_liftM, construct_okS ds v.name hvf vs hvl]
+    simp only [run_pureM]
+    have hcell : g2.cells[g.cells.size]? = some r := pre_get hgf.1 (by simp [g1, r])
+    have hkr' : KRel (fl.map (·.2.kind)) vs ws := by simpa using hkr
+    have hkl := krel_length hkr
+    simp only [List.length_map] at hkl
+    have hg1s : g1.steps = g.steps := rfl
+    have hks : ({ s with steps := k' } : Spec.St).steps = k' := rfl
+    unfold SpentN at hsp
+    rw [hks] at hsp
+    simp only [List.length_map] at hsp
+    have e1 : sg.S * (k' + 1) = sg.S * k' + sg.S := Nat.mul_succ _ _
+    have hsteps : g2.steps = (g2.steps - 1 - fl.length) + 1 + fl.length := by omega
+    obtain ⟨g3, hcv, hgf3, hst3⟩ := applyCall_go' hstd hcOK hSOK hnd (n + 4 + 18) (by omega) ws vs hkr' g2 _ hsteps g.cells.size hcell
+    have hbv := (krel_bvals hkr').1
+    refine ⟨.struct_ (.named "main" T []) (sealedWs cs fl vs tag), g3, ?_, ⟨rfl, rfl, tag, fl, by rw [hvn]; exact hlk, hbv, rfl⟩, fun _ => by simp [UInt], hsf,
+      gframe_trans hg1 (gframe_trans hgf hgf3), ?_⟩
+    · exact bind_single_ok _ g2 g3 _ hcv
+    unfold SpentN
+    rw [hs, hst3]
+    dsimp only
+    rw [e1]
+    omega
 
 end Select
 

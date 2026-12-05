@@ -1031,8 +1031,11 @@ theorem buildPkg_main_methods (names : Std.HashMap String String) (sts : List (S
   have hm := (buildPkg_main names sts [] fs h).2.1
   have h0 : (mainDecls sts [] fs).flatMap dMeths = [] := by rw [meths_eq]; rfl
   rw [h0] at hm
-  simp only [buildPkg, mainPkg] at hm ⊢
-  simp [hm, insAll, Std.HashMap.fold_eq_foldl_toList, Std.HashMap.toList_empty]
+  have hdef : (buildPkg names (mainPkg sts [] fs)).methodsByName =
+      (buildPkg names (mainPkg sts [] fs)).methods.fold (fun m k me =>
+        m.insert ((k.splitOn ".").getLast!) (me :: m.getD ((k.splitOn ".").getLast!) [])) {} := rfl
+  rw [hdef, hm]
+  simp [insAll, Std.HashMap.fold_eq_foldl_toList, Std.HashMap.toList_empty]
 
 /-- **The methods of a lowered program with structs and no sealed type**, by name: `std`'s
     `Get` only. -/
