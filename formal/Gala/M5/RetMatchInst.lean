@@ -73,9 +73,9 @@ theorem env_body_home (k : Nat) :
   rw [eval_block_run, tick_succ _ (k + 7) rfl]
   simp only
   rw [evalBlock_one, eval_ret_run envDs 6 (k + 6) _ _ rfl]
-  rw [M3.eval_mtch_run, M3.tick_succ _ (k + 5) rfl]
+  rw [SpecRun.eval_mtch_run, tick_succ _ (k + 5) rfl]
   simp only
-  rw [M3.eval_name_run envDs 4 "key" _ ⟨.str "HOME", false⟩ rfl, M3.tick_succ _ (k + 4) rfl]
+  rw [SpecRun.eval_name_run envDs 4 "key" _ ⟨.str "HOME", false⟩ rfl, tick_succ _ (k + 4) rfl]
   simp only [Spec.run_liftM]
   rw [show ∀ c : Spec.Core, (Spec.deref (.str "HOME")).run.run c = (.ok (.str "HOME"), c) from fun _ => rfl]
   simp only

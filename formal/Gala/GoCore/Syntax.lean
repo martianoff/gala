@@ -6,11 +6,10 @@
   resolved, types are expressions, and a construct outside GoCore is an `unsupported`
   node of the category it stands in, which a run reports only if it reaches it.
 
-  `Gala/GoCore.lean` is the fragment M3's `match` lowering targets, with abstract sealed
-  values and pattern primitives. This is the full language M4 runs on the transformer's
-  actual output (docs/FORMAL_SEMANTICS.MD, "M4: GoCore and the Go AST exporter"). Until M5
-  retires the fragment, these are two GoCore semantics; M5's reference lowering targets
-  this one.
+  This is the language M4 runs on the transformer's actual output (docs/FORMAL_SEMANTICS.MD,
+  "M4: GoCore and the Go AST exporter"), and the one M5's reference lowering targets. It is
+  the only GoCore semantics: M3's first fragment, with abstract sealed values and pattern
+  primitives, was retired at M5 step 4d.
 -/
 namespace Gala.GoCore.Full
 

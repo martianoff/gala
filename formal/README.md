@@ -28,17 +28,13 @@ GALA release.
       E --> O[stdout + outcome]
   ```
 
-- **GoCore**, `Gala/GoCore.lean`: a semantics of the subset of Go the transpiler emits,
-  so far the fragment its `match` lowering needs (`:=`, blocks, `if`, assignment,
-  `return`, `panic`, a function literal called at once, `==`, `&&`, int `+` and `>`, and
-  the `Unapply` / `IsDefined` / `Value.Get()` / field-read primitives). It does not
-  import galaspec. The file lists its modelling choices.
-
-- **The `match` lowering against galaspec (M3)**, `Gala/MatchLower.lean`: the scoped
-  lowering of `match` into GoCore, in the transformer's shape, proved correct with respect
-  to galaspec given correctly lowered subject, guards and bodies (`lowerMatch_correct`),
-  and the #996 lowering shown wrong against it (`leaky_not_correct`).
-  [COVERAGE.md](COVERAGE.md#what-is-proved) states both and the assumption they rest on.
+- **The reference lowering (M5)**, `Gala/M5/`: a lowering of galaspec's syntax into GoCore
+  for whole programs (`Gala/GoCore/`, below), in the gala CLI's shapes, proved to preserve
+  meaning for every program it lowers (`calls_correct`). It covers call-free expressions,
+  `val`/`var`, `if`, blocks, calls and recursion, structs and sealed values, and a tail
+  `match` (extractor, literal and catch-all arms, guards). M3's earlier `match` model, on a
+  fragment of Go with an abstract sealed layout, was retired at M5 step 4d.
+  [COVERAGE.md](COVERAGE.md#what-is-proved) states each theorem and what it rests on.
 
 - **gala2lean's prelude and proofs**, `Gala/Gala2Lean/`: the runtime model that the Lean
   `internal/formal/gala2lean` writes for a GALA program imports, and theorems about one
@@ -48,11 +44,10 @@ GALA release.
 
 ```mermaid
 flowchart LR
-    S[galaspec<br/>eval of a match] -->|lowerMatch| T[GoCore<br/>scoped lowering]
-    P[subject, guards, bodies<br/>lowered correctly: Part] --> T
-    T --> OK[forward simulation for every match<br/>lowerMatch_correct]
-    S -->|lowerMatchLeaky| L[GoCore<br/>leaky lowering, #996]
-    L --> C[no simulation: fails on one program<br/>leaky_not_correct]
+    S[galaspec<br/>a lowered program] -->|lowerProg| T[GoCore for whole programs<br/>the CLI's shapes]
+    T --> OK[same result, bound and divergence<br/>calls_correct, calls_diverge]
+    W[#996's witness program] --> V[galaspec 10, GoCore 10<br/>w996_spec_10, w996_gocore_10]
+    L[leaky shape, hand-written Go] --> G[go run prints 6<br/>fixture match_leaky]
 ```
 
 Each definition's doc comment says what it models, and each file's header names the
@@ -69,7 +64,7 @@ Each definition's doc comment says what it models, and each file's header names 
 | `BUILD.bazel` | The Bazel build of the same modules, with rules_lean. Hand-written; gazelle skips `formal/`. |
 | `lean.bzl` | Wrappers of the rules_lean rules that put every Lean target behind `--config=formal`. Load Lean rules from here, not from `@rules_lean`. |
 | `Gala.lean` | Root module, for `import Gala`. It imports every module, so it comes last in `GALA_SRCS` in `BUILD.bazel`. Lake and the Lake proof check find modules by directory, not through it. |
-| `Gala/*.lean` | The models and proofs. `Syntax`, `Json`, `Exact` (exact arithmetic on constants), `Const` (compile-time evaluation of constant expressions), `Scope`, `Eval`, `Print`, `AlphaCheck` (the renaming checker) and `Cli` are galaspec, `Main` its executable, `Theorems`, `Fuel` (T1), `Defaults` (T4), `Order` (T3) and `Alpha`, `AlphaStep`, `AlphaEval`, `AlphaConst` and `AlphaProg` (T2) the theorems about it, `M5/SpecPure`, `M5/Bits` and `M5/Expr` M5's reference lowering of call-free expressions and its proof, `M5/Stmt` and `M5/StmtOrder` that of `val`/`var`, `if` statements and blocks, and the orders of evaluation it holds for, `M5/Call`, `M5/CallOrder` and `M5/CallInst` that of direct calls, `return` and `if` used as a value (Go's IIFE), its orders and its instances, `M5/IifeInst` the IIFE's instances on the transpiler's shapes, `M5/Loop` and `M5/LoopInst` the self-tail-call loop and its instances, `M5/GoFuel` and `M5/GoFuelInst` GoCore's fuel adequacy and its instances, `M5/Prog` and `M5/ProgInst` the lowering of a whole program and its instances, `M5/DivBase`, `M5/DivExpr`, `M5/DivStmt`, `M5/DivTail`, `M5/DivLoop` and `M5/DivMain` the lower bound on GoCore's steps and the divergence theorem, `M5/DivInst` their instances, `M5/UnapplyDecl`, `M5/MatchGo` and `M5/MatchDiv` the lowering of a tail `match` (the generated declarations it calls, its simulation and its step bound), `M5/MatchInst` its instances, `M5/GuardInst` a guarded `match`'s instances (#996's witness program), `M5/LitGo`, `M5/LitDiv` and `M5/LitInst` a `match` on an `int`, `bool` or `string` (its simulation, its step bound and its instances), `M5/RetMatchInst` the instances of `return x match {..}`, `Statements` the pinned statements of the required theorems. |
+| `Gala/*.lean` | The models and proofs. `Syntax`, `Json`, `Exact` (exact arithmetic on constants), `Const` (compile-time evaluation of constant expressions), `Scope`, `Eval`, `Print`, `AlphaCheck` (the renaming checker) and `Cli` are galaspec, `Main` its executable, `Theorems`, `Fuel` (T1), `Defaults` (T4), `Order` (T3) and `Alpha`, `AlphaStep`, `AlphaEval`, `AlphaConst` and `AlphaProg` (T2) the theorems about it, `M5/SpecPure`, `M5/Bits` and `M5/Expr` M5's reference lowering of call-free expressions and its proof, `M5/Stmt` and `M5/StmtOrder` that of `val`/`var`, `if` statements and blocks, and the orders of evaluation it holds for, `M5/SpecRun` equations that run galaspec's evaluator one step at a time, for the instances, `M5/Call`, `M5/CallOrder` and `M5/CallInst` that of direct calls, `return` and `if` used as a value (Go's IIFE), its orders and its instances, `M5/IifeInst` the IIFE's instances on the transpiler's shapes, `M5/Loop` and `M5/LoopInst` the self-tail-call loop and its instances, `M5/GoFuel` and `M5/GoFuelInst` GoCore's fuel adequacy and its instances, `M5/Prog` and `M5/ProgInst` the lowering of a whole program and its instances, `M5/DivBase`, `M5/DivExpr`, `M5/DivStmt`, `M5/DivTail`, `M5/DivLoop` and `M5/DivMain` the lower bound on GoCore's steps and the divergence theorem, `M5/DivInst` their instances, `M5/UnapplyDecl`, `M5/MatchGo` and `M5/MatchDiv` the lowering of a tail `match` (the generated declarations it calls, its simulation and its step bound), `M5/MatchInst` its instances, `M5/GuardInst` a guarded `match`'s instances (#996's witness program), `M5/LitGo`, `M5/LitDiv` and `M5/LitInst` a `match` on an `int`, `bool` or `string` (its simulation, its step bound and its instances), `M5/RetMatchInst` the instances of `return x match {..}`, `Statements` the pinned statements of the required theorems. |
 | `Gala/Gala2Lean/` | gala2lean's prelude (`Prelude`), a translation it wrote (`Examples/`) and theorems about it (`Theorems`); see [gala2lean](#gala2lean-a-third-oracle). |
 | `tests/` | galaspec's tests: `GalaTests.lean`, Core JSON fixtures with their expected `.out` and `.outcome`, the GALA sources in `tests/src/`, and `export.sh`, which re-exports the fixtures. |
 | `galaspec_tests.sh` | Runs the galaspec fixture tests under Bazel, from `formal/` in the runfiles. |
