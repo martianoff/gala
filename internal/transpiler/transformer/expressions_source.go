@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
+	"go/types"
 	"slices"
 	"strings"
 
@@ -11,6 +12,7 @@ import (
 	galaparser "martianoff/gala/internal/parser"
 	"martianoff/gala/internal/parser/native"
 	"martianoff/gala/internal/transpiler"
+	"martianoff/gala/internal/transpiler/registry"
 )
 
 // Expressions on galop's native tree. The walk below covers the operator
@@ -319,12 +321,12 @@ func (t *galaASTTransformer) typeReadAsValue(expr ast.Expr, names map[string]boo
 // the type itself declares, in GALA or in a hand-written .go file of its
 // package (`Circle.Unapply`, `Circle.Area`), is read from the type.
 func (t *galaASTTransformer) bareConstructorError(expr ast.Expr, at srcNode, member string) error {
-	_, typeMeta, name := t.typeReadAsValue(expr, t.constructorNames)
+	typeName, typeMeta, name := t.typeReadAsValue(expr, t.constructorNames)
 	if typeMeta == nil || typeMeta.Methods[member] != nil || t.goMethodsOnGalaType(typeMeta)[member] != nil {
 		return nil
 	}
-	apply := typeMeta.Methods["Apply"]
-	if apply == nil || len(apply.ParamTypes) == 0 {
+	apply := t.constructorApply(typeName, typeMeta)
+	if apply == nil {
 		return nil
 	}
 	list := strings.Join(exampleArgNames(apply.ParamNames, len(apply.ParamTypes)), ", ")
@@ -349,21 +351,44 @@ func (t *galaASTTransformer) namesConstructorType(e exprSrc) bool {
 	if n := len(suffixes); n > 0 && suffixes[n-1].opener() == "[" {
 		suffixes = suffixes[:n-1]
 	}
-	switch {
-	case name == "" || len(suffixes) > 1:
-		return false
-	case len(suffixes) == 1:
-		if suffixes[0].opener() != "." || !t.importManager.IsPackage(name) {
-			return false
-		}
-		if t.bindingScope(name) != nil {
-			return false
-		}
-		name = suffixes[0].ident()
-	case t.bindingScope(name) != nil:
+	if name == "" || len(suffixes) > 1 || t.bindingScope(name) != nil {
 		return false
 	}
-	return t.constructorNames[name]
+	typeName := name
+	if len(suffixes) == 1 {
+		if suffixes[0].opener() != "." || !t.importManager.IsPackage(name) && name != registry.StdPackageName {
+			return false
+		}
+		if resolved, ok := t.importManager.ResolveAlias(name); ok {
+			typeName = resolved
+		}
+		name = suffixes[0].ident()
+		typeName += "." + name
+	}
+	if !t.constructorNames[name] {
+		return false
+	}
+	typeMeta := t.getTypeMeta(typeName)
+	return typeMeta != nil && t.constructorApply(typeName, typeMeta) != nil
+}
+
+// constructorApply is the Apply of typeMeta, the metadata of the type
+// typeName, when it takes arguments and builds a value of the type or of its
+// sealed parent (a case with fields, `Some`, `Try`), not when it looks one up
+// (`HashMap`'s); nil otherwise.
+func (t *galaASTTransformer) constructorApply(typeName string, typeMeta *transpiler.TypeMetadata) *transpiler.MethodMetadata {
+	apply := typeMeta.Methods["Apply"]
+	if apply == nil || len(apply.ParamTypes) == 0 || apply.ReturnType == nil {
+		return nil
+	}
+	ret := stripPackagePrefix(apply.ReturnType.BaseName())
+	if ret == stripPackagePrefix(typeName) {
+		return apply
+	}
+	if parent := t.sealedVariantOf(typeName).parent; parent != nil && stripPackagePrefix(parent.Name) == ret {
+		return apply
+	}
+	return nil
 }
 
 // exampleArgNames names n example arguments after paramNames, initial
@@ -371,7 +396,7 @@ func (t *galaASTTransformer) namesConstructorType(e exprSrc) bool {
 // or GALA keyword, so the hint's lambda parses.
 func exampleArgNames(paramNames []string, n int) []string {
 	usable := func(p string, taken []string) bool {
-		return p != "" && p != "_" && !token.IsKeyword(p) && !galaKeywords[p] && !slices.Contains(taken, p)
+		return p != "" && p != "_" && !token.IsKeyword(p) && !galaKeywords[p] && types.Universe.Lookup(p) == nil && !slices.Contains(taken, p)
 	}
 	names := make([]string, 0, n)
 	for i := range n {
