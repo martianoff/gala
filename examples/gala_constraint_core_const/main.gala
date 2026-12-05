@@ -29,6 +29,18 @@ func run[S go_tilde_constraint_bridge.SliceOf[E], E any](j Job[S, E]) E = j matc
     case Reduce(_, z, f) => f(z, z)
 }
 
+struct Pair[S go_tilde_constraint_bridge.SliceOf[E], E any](s S, z E)
+
+sealed type Choice[S go_tilde_constraint_bridge.SliceOf[E], E any] {
+    case Pick(s S, z E)
+}
+
+func picked[S go_tilde_constraint_bridge.SliceOf[E], E any](c Choice[S, E]) E = c match {
+    case Pick(_, z) => z
+}
+
+func mk[S go_tilde_constraint_bridge.SliceOf[E], E any](z E, f func(E, E) E) E = f(z, z)
+
 func main() {
     val floats = go_interop.SliceOf(1.5, 2.5)
     Println(fold(floats, 1, (a, b) => a / 2 + b / 4))
@@ -37,4 +49,8 @@ func main() {
     val acc = Acc(floats, 1, (a, b) => a / 4 + b / 4)
     Println(acc.f(acc.z, acc.z))
     Println(run(Reduce(floats, 1, (a, b) => a / 8 + b / 8)))
+    // Without a lambda, and with S written as a type argument.
+    Println(Pair(floats, 1).z / 8)
+    Println(picked(Pick(floats, 1)) / 16)
+    Println(mk[go_tilde_constraint_bridge.Floats](1, (a, b) => a / 32 + b / 32))
 }

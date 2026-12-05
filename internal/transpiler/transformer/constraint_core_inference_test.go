@@ -21,6 +21,8 @@ func TestConstraintCoreTypeBeforeConstants(t *testing.T) {
 type SliceOf[E any] interface {
 	~[]E
 }
+
+type Floats []float64
 `
 	cases := []struct {
 		name, call, want string
@@ -30,6 +32,9 @@ type SliceOf[E any] interface {
 		{"a constant before the typed argument", "flip(0, floats, (a, b) => a + b)", "func(a float64, b float64) float64"},
 		{"a generic struct", "Acc(floats, 0, (a, b) => a + b).z", "func(a float64, b float64) float64"},
 		{"a generic sealed variant", "Reduce(floats, 0, (a, b) => a + b)", "func(a float64, b float64) float64"},
+		{"a written type argument", "mk[Floats](0, (a, b) => a + b), floats", "func(a float64, b float64) float64"},
+		{"a generic struct without a lambda", "Pair(floats, 0).z", "Pair[[]float64, float64]"},
+		{"a generic sealed variant without a lambda", "Pick(floats, 0)", "[[]float64, float64]"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -53,6 +58,14 @@ sealed type Job[S SliceOf[E], E any] {
     case Reduce(s S, z E, f func(E, E) E)
 }
 
+func mk[S SliceOf[E], E any](z E, f func(E, E) E) E = f(z, z)
+
+struct Pair[S SliceOf[E], E any](s S, z E)
+
+sealed type Choice[S SliceOf[E], E any] {
+    case Pick(s S, z E)
+}
+
 func main() {
     val floats = go_interop.SliceOf(1.5, 2.5)
     Println(` + c.call + `)
@@ -64,6 +77,7 @@ func main() {
 			require.NoError(t, err)
 			assert.Contains(t, out, c.want)
 			assert.NotContains(t, out, "func(a int, b int) int")
+			assert.NotContains(t, out, "float64, int]")
 		})
 	}
 }

@@ -2,6 +2,7 @@ package transformer
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -51,6 +52,28 @@ func (t *galaASTTransformer) inferFromConstraints(typeParams []string, constrain
 					grew = true
 				}
 			}
+		}
+	}
+}
+
+// inferFromConstraintsSeeded is inferFromConstraints over bound together
+// with seed, the type arguments written at the call (or given by its slot),
+// which the caller keeps apart from bound: only what the constraints newly
+// bind is added to bound. `mk[Floats](0, f)` with `S SliceOf[E]` binds E to
+// float64 from the written Floats before the constant can bind it.
+func (t *galaASTTransformer) inferFromConstraintsSeeded(typeParams []string, constraints, seed, bound map[string]transpiler.Type) {
+	if len(seed) == 0 {
+		t.inferFromConstraints(typeParams, constraints, bound)
+		return
+	}
+	view := maps.Clone(seed)
+	maps.Copy(view, bound)
+	t.inferFromConstraints(typeParams, constraints, view)
+	for tp, typ := range view {
+		_, inBound := bound[tp]
+		_, inSeed := seed[tp]
+		if !inBound && !inSeed {
+			bound[tp] = typ
 		}
 	}
 }
