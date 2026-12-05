@@ -386,7 +386,8 @@ func TestSlotTypeArgsLambdaParameter(t *testing.T) {
 		"struct Ops(N int)\n\nfunc (o Ops) Compose[A any, B any](f func(A) B, k func(B) B) func(A) B = (a) => k(f(a))\n\n" +
 		"struct Box[T any](V T)\n\nfunc (b Box[T]) Each[U any](f func(T) string) Option[U] = None[U]()\n\n" +
 		"type Mk[B any, A any] struct {}\n\nfunc (m Mk[B, A]) Apply(f func(A) B, k func(B) B) func(A) B = (a) => k(f(a))\n\n" +
-		"func id2[A any](f func(A) int) func(A) int = f\n\n"
+		"func id2[A any](f func(A) int) func(A) int = f\n\n" +
+		"func double(n int) int = n * 2\n\nfunc show(x any) string = s\"<$x>\"\n\n"
 	tests := []struct {
 		name, input, want string
 	}{
@@ -410,6 +411,12 @@ func TestSlotTypeArgsLambdaParameter(t *testing.T) {
 		// Another argument's result, or a nested call taking the `_`, types it.
 		{"a lambda's result", "func f() int = pipe(3, (x) => x + 1, (a int) => a * 2)", "func(x int) int"},
 		{"a nested call's placeholder", "func f() string = run(\"\", apply1(_ + 1))", "func(__p0 int) int"},
+		// A `_` that is a whole argument of a non-generic function takes its
+		// parameter's type (#1566).
+		{"a placeholder passed to a function", "func f() int {\n    val g = compose(double(_), twice)\n    g(1)\n}", "func(__p0 int) int"},
+		{"a placeholder passed to a function, in a method", "func f() int {\n    val g = Ops(1).Compose(double(_), twice)\n    g(1)\n}", "func(__p0 int) int"},
+		// One taking `any` gives it nothing: it lowers as before.
+		{"a placeholder passed to a function taking any", "func f() string = run(\"\", show(_))", "func(__p0 any) string"},
 		// A slot that writes `any` for it types it `any`.
 		{"slot writing any", "func f() func(any) string = mapK(\"\", (x) => s\"$x\")", "func(x any) string"},
 	}
