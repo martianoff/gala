@@ -1,0 +1,38 @@
+package main
+
+// A lambda passed where an untyped constant alone binds a type parameter of a
+// generic struct or sealed case takes the type its body brings, as it does
+// for a generic function (lambda_nested_over_weak_const): the constant binds
+// last and takes that type. Passing the arguments by name changes nothing,
+// and neither does a construction by name in the lambda's body
+// (`Box(V = toFloat(n))` for `func(int) Box[U]`).
+
+struct Holder[U any](zero U, f func(int) U)
+
+sealed type Step[U any] {
+    case Map(zero U, f func(int) U)
+    case Stop()
+}
+
+struct Box[T any](V T)
+
+func foldB[U any](zero U, f func(int) Box[U]) Box[U] = f(2)
+
+func toFloat(n int) float64 = float64(n) * 1.5
+
+func run[U any](s Step[U]) string = s match {
+    case Map(zero, f) => s"$zero ${f(2)}"
+    case Stop() => "stop"
+}
+
+func main() {
+    val h = Holder(0, (n) => toFloat(n))
+    Println(h.zero, h.f(2))
+    val named = Holder(zero = 0, f = (n) => toFloat(n))
+    Println(named.zero, named.f(4))
+    Println(run(Map(0, (n) => toFloat(n))))
+    Println(foldB(0, (n) => Box(V = toFloat(n))).V)
+    // A body the constant types, or one of its own type, keeps the binding.
+    Println(Holder(0, (n) => n * 2).f(3), Holder(0.5, (n) => 1).f(3))
+    Println(run(Map(0, (n) => n + 1)), foldB(0, (n) => Box(V = n)).V)
+}

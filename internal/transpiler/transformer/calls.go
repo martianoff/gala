@@ -2812,6 +2812,15 @@ func (t *galaASTTransformer) lowerFunctionArg(
 			})
 		}
 	}
+	if v.lambda.ok() && len(callCtx.structWeakTypeParams) > 0 {
+		// A generic struct's or sealed case's field, likewise.
+		if param, subst := t.ctorDeclaredSlot(callCtx, at); param != nil && t.substituteTranspilerTypeParams(param, subst).String() == expected.String() {
+			return t.lowerLambdaOverWeakConst(param, callCtx.structWeakTypeParams, subst, func() (ast.Expr, error) {
+				s.typ = t.substituteTranspilerTypeParams(param, subst)
+				return lower()
+			})
+		}
+	}
 	if !t.isGenericMethodValue(v.expr) {
 		return lower()
 	}
@@ -3132,6 +3141,9 @@ type functionCallContext struct {
 	// type arguments known before its lambdas are lowered (structCtorTypeSubst).
 	structTypeParams []string
 	structTypeSubst  typeSubstMap
+	// structWeakTypeParams holds those of structTypeParams only bare untyped
+	// constant arguments bind, as weakTypeParams does a function's.
+	structWeakTypeParams map[string]transpiler.Type
 	// structLiteral: the call's positional arguments build a struct literal
 	// (see positionalCallBuildsStructLiteral), so each fills a field.
 	structLiteral bool
@@ -3246,7 +3258,7 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 					if structMeta := t.getTypeMeta(resolved); structMeta != nil && len(structMeta.TypeParams) > 0 {
 						typeParams, ctorFun, fromSlot := t.structCtorSlotArgs(fun, funcName, resolved, typeMeta.TypeParams, slotType)
 						ctx.structTypeParams = typeParams
-						ctx.structTypeSubst = t.structCtorTypeSubst(ctorFun, typeParams, fields, ctx.structFieldExpectedTypes, args, fromSlot)
+						ctx.structTypeSubst, ctx.structWeakTypeParams = t.structCtorTypeSubst(ctorFun, typeParams, fields, ctx.structFieldExpectedTypes, args, fromSlot)
 						t.inferFromConstraints(typeParams, structMeta.TypeParamConstraints, ctx.structTypeSubst)
 						for i, ft := range ctx.structFieldExpectedTypes {
 							// A generic Go function-type field is typed from
@@ -3334,7 +3346,7 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 	}
 	if sv, parent := ctx.variant, ctx.variantParent; sv != nil && parent != nil && len(parent.TypeParams) > 0 {
 		ctx.structTypeParams = parent.TypeParams
-		ctx.structTypeSubst = t.structCtorTypeSubst(fun, parent.TypeParams, sv.FieldNames, sv.FieldTypes, args, nil)
+		ctx.structTypeSubst, ctx.structWeakTypeParams = t.structCtorTypeSubst(fun, parent.TypeParams, sv.FieldNames, sv.FieldTypes, args, nil)
 		if len(ctx.applyTypeSubst) == 0 {
 			ctx.applyTypeSubst = ctx.structTypeSubst
 		}
@@ -5120,6 +5132,18 @@ func (t *galaASTTransformer) buildStructLiteralWithNamedArgs(
 		return nil, t.preferMissingFieldError(err, typeName, resolvedTypeName, fields, provided, line, col)
 	}
 	typeArgSubst := t.structTypeArgSubst(typeExpr, resolvedTypeName)
+	if typeMeta := t.getTypeMeta(resolvedTypeName); typeMeta != nil && len(typeMeta.TypeParams) > 0 {
+		// As a positional construction's are: `Box(V = toFloat(n))` built
+		// as a `Box[int]`.
+		var given []string
+		var vals []ast.Expr
+		for _, fieldName := range fields {
+			if val, ok := namedArgs[fieldName]; ok {
+				given, vals = append(given, fieldName), append(vals, val)
+			}
+		}
+		t.countFieldArgMismatches(typeExpr, typeMeta.TypeParams, resolvedTypeName, given, vals, argsSrc{})
+	}
 
 	var elts []ast.Expr
 	for i, fieldName := range fields {
@@ -6609,6 +6633,30 @@ func (t *galaASTTransformer) declaresAnyResult(s slot) bool {
 	return spellsAny
 }
 
+// ctorDeclaredSlot is the field at fills of the generic struct or sealed case
+// callCtx constructs, as declared (Sendable unwrapped), with the bindings its
+// argument slots are typed with; nil when the call is no such construction.
+func (t *galaASTTransformer) ctorDeclaredSlot(callCtx functionCallContext, at argPlace) (transpiler.Type, typeSubstMap) {
+	var declared transpiler.Type
+	var subst typeSubstMap
+	switch {
+	case callCtx.structLiteral && callCtx.structFieldDeclared != nil && callCtx.applyMethodMeta == nil:
+		if i := at.index(callCtx.structFieldNames, func(slot int) int { return slot }); i >= 0 && i < len(callCtx.structFieldDeclared) {
+			declared, subst = callCtx.structFieldDeclared[i], callCtx.structTypeSubst
+		}
+	case callCtx.applyMethodMeta != nil && callCtx.variant != nil:
+		mm := callCtx.applyMethodMeta
+		if i := at.index(mm.ParamNames, func(slot int) int { return methodParamIndex(mm, slot) }); i >= 0 && i < len(mm.ParamTypes) {
+			declared, subst = mm.ParamTypes[i], callCtx.applyTypeSubst
+		}
+	}
+	if declared == nil || subst == nil {
+		return nil, nil
+	}
+	param, _ := transpiler.UnwrapSendable(declared)
+	return param, subst
+}
+
 // settledFuncResult reports whether the parameter or field the argument at
 // fills (paramIdx of a GALA callee's parameters) is a function whose one
 // result is as declared or written: it names none of the callee's type
@@ -7935,21 +7983,23 @@ func (t *galaASTTransformer) byNameBindings(typeParams []string, thunks []byName
 // explicit ones, then those fromSlot (the expected type's, see slotTypeArgs)
 // gives, then those the non-lambda arguments determine — the order
 // structLiteralType binds them in. An undetermined type parameter is left out,
-// not defaulted to `any`; see genericCtorLambdaExpectation.
+// not defaulted to `any`; see genericCtorLambdaExpectation. weak holds those
+// only bare untyped constant arguments bind, for a lambda argument to rebind
+// (`Holder(0, (n) => toFloat(n))`, see weakConstTypeParams).
 func (t *galaASTTransformer) structCtorTypeSubst(
 	fun ast.Expr,
 	typeParams, fields []string,
 	fieldTypes []transpiler.Type,
 	list argsSrc,
 	fromSlot map[string]transpiler.Type,
-) typeSubstMap {
+) (subst typeSubstMap, weak map[string]transpiler.Type) {
 	explicit := maps.Clone(fromSlot)
 	if explicit == nil {
 		explicit = typeSubstMap{}
 	}
 	maps.Copy(explicit, explicitTypeArgSubst(typeParams, t.extractFuncCallTypeArgs(fun)))
 	if len(explicit) == len(typeParams) || !list.at.ok() {
-		return explicit
+		return explicit, nil
 	}
 	// The pre-pass lowers the non-lambda arguments an extra time: run it only
 	// when some argument's lowering depends on a generic function-typed slot.
@@ -7962,16 +8012,20 @@ func (t *galaASTTransformer) structCtorTypeSubst(
 		return ((a.lambda.ok() || t.needsExpectedType(a.expr)) && t.resolveTranspilerTypeAsFuncType(slotType) != nil) ||
 			t.isPlaceholderLambdaArg(a.expr, slotType)
 	}) {
-		return explicit
+		return explicit, nil
 	}
 	// A partial explicit list binds its leading type parameters; the
 	// arguments determine the rest.
-	inferred := t.inferTypeArgsFromNonLambdaArgs(typeParams, fieldTypes, false, args, nil)
+	typed := make(map[string]transpiler.Type)
+	inferred := t.inferTypeArgsFromNonLambdaArgs(typeParams, fieldTypes, false, args, typed)
 	if inferred == nil {
-		return explicit
+		return explicit, nil
+	}
+	if slices.ContainsFunc(args, func(a callArg) bool { return a.lambda.ok() }) {
+		weak = weakConstTypeParams(&transpiler.FunctionMetadata{TypeParams: typeParams, ParamTypes: fieldTypes}, args, inferred, typed, explicit, nil)
 	}
 	maps.Copy(inferred, explicit)
-	return inferred
+	return inferred, weak
 }
 
 // unboundStructTypeParams returns the constructed struct's (or sealed
