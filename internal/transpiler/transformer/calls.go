@@ -3924,24 +3924,30 @@ func namedBase(typ transpiler.Type) transpiler.NamedType {
 }
 
 // recordedPackage reports whether qual, the qualifier of typ as another
-// package's metadata records it, names a GALA package this file knows by
-// that name alone: not this package's name, and no name two packages share.
-// A type that keeps its import path is followed only when that path is the
-// GALA package so named, never a Go one (#1516).
+// package's metadata records it, names a GALA package this file knows: one
+// typ's import path names so (never a Go package's), or else the one package
+// so named. Never this package's name.
 func (t *galaASTTransformer) recordedPackage(typ transpiler.Type, qual string) bool {
 	if qual == t.packageName || t.richAST == nil {
 		return false
 	}
-	if path := namedBase(typ).ImportPath; path != "" && t.richAST.Packages[path] != qual {
-		return false
+	if path := namedBase(typ).ImportPath; path != "" {
+		return t.richAST.Packages[path] == qual
 	}
+	return t.packagesNamed(qual) == 1
+}
+
+// packagesNamed is the number of GALA packages this build knows named name.
+func (t *galaASTTransformer) packagesNamed(name string) int {
 	n := 0
-	for _, name := range t.richAST.Packages {
-		if name == qual {
-			n++
+	if t.richAST != nil {
+		for _, pkgName := range t.richAST.Packages {
+			if pkgName == name {
+				n++
+			}
 		}
 	}
-	return n == 1
+	return n
 }
 
 // qualifyIn is typ, a type package pkg spells, read from this file: a bare
@@ -3951,8 +3957,8 @@ func (t *galaASTTransformer) recordedPackage(typ transpiler.Type, qual string) b
 // bare one keep reports (the type parameters typ is written over), a Go type
 // (named by its import path) and one qualified with pkg or a package
 // recordedPackage accepts kept. False for any other qualifier, and any other
-// shape, whose names are not re-spelled here. pkg "" is a type this file
-// writes, its names spelled as qualifyWritten does.
+// shape of another package's, whose names are not re-spelled here. pkg "" is
+// a type this file writes, its names spelled as qualifyWritten does.
 func (t *galaASTTransformer) qualifyIn(typ transpiler.Type, pkg string, keep func(string) bool) (transpiler.Type, bool) {
 	switch v := typ.(type) {
 	case transpiler.PointerType:
@@ -4026,7 +4032,7 @@ func (t *galaASTTransformer) qualifyIn(typ transpiler.Type, pkg string, keep fun
 		return t.qualifyNameIn(v.Name, pkg), true
 	case transpiler.NamedType:
 		if v.ImportPath != "" {
-			// A Go type, named by its import path wherever it is read.
+			// Named by its import path wherever it is read.
 			return v, true
 		}
 		qual, bare := splitPackageQualifier(v.Name)
@@ -4049,13 +4055,14 @@ func (t *galaASTTransformer) qualifyIn(typ transpiler.Type, pkg string, keep fun
 		}
 		return t.qualifyNameIn(v.Name, pkg), true
 	}
-	return nil, false
+	// A shape that names no type to re-spell, as this file writes it.
+	return typ, pkg == ""
 }
 
 // qualifyWritten is typ, a name this file writes, spelled with package
 // names: an import alias as the package's name (writtenPackage), and a bare
 // name of this package's (or std's) qualified with it. A predeclared name,
-// and an import alias whose package name another import shares, are kept.
+// and an import alias whose package name another package shares, are kept.
 func (t *galaASTTransformer) qualifyWritten(typ transpiler.Type) (transpiler.Type, bool) {
 	qual, bare := splitPackageQualifier(typ.BaseName())
 	if qual == "" {
@@ -4077,24 +4084,12 @@ func (t *galaASTTransformer) qualifyWritten(typ transpiler.Type) (transpiler.Typ
 	switch {
 	case !ok:
 		return nil, false
-	case pkg != qual && t.importsShareName(pkg):
-		// Its package name would not say which import it is; the
+	case pkg != qual && t.packagesNamed(pkg) > 1:
+		// Its package name would not say which package it is; the
 		// qualifier this file wrote does.
 		return typ, true
 	}
 	return transpiler.NamedType{Package: pkg, Name: bare}, true
-}
-
-// importsShareName reports whether more than one import of this file is of
-// a package named name.
-func (t *galaASTTransformer) importsShareName(name string) bool {
-	n := 0
-	t.importManager.ForEachImport(func(_, actual string) {
-		if actual == name {
-			n++
-		}
-	})
-	return n > 1
 }
 
 // writtenPackage is the package qual, a qualifier this file writes, names:
