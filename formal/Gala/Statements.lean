@@ -32,6 +32,7 @@ import Gala.M5.DivInst
 import Gala.M5.StructInst
 import Gala.M5.SealedInst
 import Gala.M5.MatchInst
+import Gala.M5.GuardInst
 
 namespace Gala.Statements
 
@@ -1287,5 +1288,77 @@ theorem pick_gocore_10 : ∀ {q : Program}, lowerProg 200 pick996Ds = some q →
     ∀ (N : Nat), N ≥ 200 * 9 →
     ∃ g', (evalExpr (buildCtx q) N pick996Env pick996CallG).run.run g = (.ok (.int intTy 10), g') :=
   Gala.M5.pick_gocore_10
+
+open Gala Gala.M5 GoCore.Full in
+theorem guardArm_sim : ∀ (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs) (d : Nat),
+    FunRel K sg ds cx P → ExprSim ds cx P K sg d → TailSim ds cx P K sg d →
+    ∀ (r : Option Kind) (κ : String → Option Kind) (T : String) (cs : Cases), sg.se T = some cs →
+    ∀ (s0 : Spec.St) (g0 : St), sg.S * s0.steps ≤ g0.steps →
+    ∀ (sv : Spec.Val) (w : Val), KV (.sealed_ T cs) sv w →
+    ∀ (rest : List (Spec.Pat × Option Spec.Expr × Spec.Expr)) (i : Nat) (k : Kind),
+    (∀ (i : Nat) (k : Kind) (ch : List Stmt), lowerArms K sg r κ T cs i rest = some (k, ch) → Covers cs sv rest →
+      ∀ (t : Spec.St) (g : St) (env : Env) (scell : Nat), Inv3 cx P sg κ t.toCore g env →
+        env.scopes.headD [] = [] → env.lookup subjName = some scell → g.cells[scell]? = some w →
+        t.locals = s0.locals → SFrame s0.toCore t.toCore → GFrame g0 g →
+        g0.steps + sg.S * t.steps + 12 * rest.length + 1 ≤ g.steps + sg.S * s0.steps →
+        ∀ N, K * d + 4 * rest.length + 80 ≤ N →
+        ResT sg.S (· = ·) r k s0 g0 ((Spec.evalCases ds d sv rest).run.run t) ((execStmts cx N env ch).run.run g)) →
+    ∀ (p : Spec.Pat) (ge b : Spec.Expr) (C : String) (fl : List (String × BKind)) (bs : List (Option String))
+      (lg : Expr) (tl X : List Stmt),
+    armPat cs p = some (.ext C fl bs) → (ArmPat.ext C fl bs).namesOK κ i = true →
+    tailOf K sg r (bindKinds κ ((ArmPat.ext C fl bs).binds T cs)) b = some (k, tl) →
+    lowerC K sg (bindKinds κ ((ArmPat.ext C fl bs).binds T cs)) ge = some (.bool, lg) →
+    guardOK κ i fl bs lg tl = true →
+    ((rest = [] ∧ X = [panicS (panicMsg T cs)]) ∨
+      ∃ chR, lowerArms K sg r κ T cs (guardNext i fl bs) rest = some (k, chR) ∧ X = chR) →
+    Covers cs sv ((p, some ge, b) :: rest) →
+    ∀ (t : Spec.St) (g : St) (env : Env) (scell : Nat), Inv3 cx P sg κ t.toCore g env →
+    env.scopes.headD [] = [] → env.lookup subjName = some scell → g.cells[scell]? = some w →
+    t.locals = s0.locals → SFrame s0.toCore t.toCore → GFrame g0 g →
+    g0.steps + sg.S * t.steps + 12 * (rest.length + 1) + 1 ≤ g.steps + sg.S * s0.steps →
+    ∀ (N : Nat), K * d + 4 * (rest.length + 1) + 80 ≤ N →
+    ResT sg.S (· = ·) r k s0 g0 ((Spec.evalCases ds d sv ((p, some ge, b) :: rest)).run.run t)
+      ((execStmts cx N env (guardArm i C fl bs lg tl X)).run.run g) :=
+  Gala.M5.guardArm_sim
+
+open Gala Gala.M5 GoCore.Full in
+theorem w996_S : (progSigs w996Ds).S = 25 :=
+  Gala.M5.w996_S
+
+open Gala Gala.M5 GoCore.Full in
+theorem w996_lowerFun : lowerFun 200 (progSigs w996Ds) "area" w996F = some w996Body :=
+  Gala.M5.w996_lowerFun
+
+open Gala Gala.M5 GoCore.Full in
+theorem w996_lowerC : lowerC 200 (progSigs w996Ds) (fun _ => none) w996Call = some (.int, w996CallG) :=
+  Gala.M5.w996_lowerC
+
+open Gala Gala.M5 GoCore.Full in
+theorem w996_spec_10 : ∃ s', (Spec.eval w996Ds 9 w996Call).run.run { pick996Core with steps := 32 } =
+    (.ok (.int 10), s') :=
+  Gala.M5.w996_spec_10
+
+open Gala Gala.M5 GoCore.Full in
+theorem w996_gocore_10 : ∀ {q : Program}, lowerProg 200 w996Ds = some q →
+    ∀ (g : St), g.cells = #[] → g.types = #[] → g.out = "" → (progSigs w996Ds).S * 32 ≤ g.steps →
+    ∀ (N : Nat), N ≥ 200 * 9 →
+    ∃ g', (evalExpr (buildCtx q) N pick996Env w996CallG).run.run g = (.ok (.int intTy 10), g') :=
+  Gala.M5.w996_gocore_10
+
+open Gala Gala.M5 GoCore.Full in
+theorem gz_lowerFun : lowerFun 200 (progSigs gzDs) "gz" gzF = some gzBody :=
+  Gala.M5.gz_lowerFun
+
+open Gala Gala.M5 GoCore.Full in
+theorem gz_spec_2 : ∃ s', (Spec.eval gzDs 9 gzCall).run.run { pick996Core with steps := 30 } =
+    (.ok (.int 2), s') :=
+  Gala.M5.gz_spec_2
+
+open Gala Gala.M5 GoCore.Full in
+theorem gz_gocore_2 : ∀ {q : Program}, lowerProg 200 gzDs = some q →
+    ∀ (g : St), g.cells = #[] → g.types = #[] → g.out = "" → (progSigs gzDs).S * 30 ≤ g.steps →
+    ∀ (N : Nat), N ≥ 200 * 9 →
+    ∃ g', (evalExpr (buildCtx q) N pick996Env gzCallG).run.run g = (.ok (.int intTy 2), g') :=
+  Gala.M5.gz_gocore_2
 
 end Gala.Statements

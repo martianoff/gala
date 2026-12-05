@@ -88,6 +88,7 @@ def fitsEs (s : Scope) : List Expr → Bool
 /-- `FitsS`, decided. -/
 def fitsS (s : Scope) : Stmt → Bool
   | .decl (.value false [.mk [_] none [e]]) => fitsE s e
+  | .decl (.value false [.mk [_] (some t) []]) => !isIfaceType s t
   | .ret es => fitsEs s es
   | .block ss => fitsSs s ss
   | .if_ _ c b els => fitsE s c && fitsSs s b && fitsOS s els
@@ -218,6 +219,8 @@ theorem fitsEs_sound (s : Scope) : ∀ es, fitsEs s es = true → FitsEs s es
 theorem fitsS_sound (s : Scope) : ∀ st, fitsS s st = true → FitsS s st
   | .decl (.value false [.mk [_] none [e]]), h => by
     simp only [fitsS, FitsS] at h ⊢; exact fitsE_sound s e h
+  | .decl (.value false [.mk [_] (some t) []]), h => by simpa [fitsS, FitsS] using h
+  | .decl (.value false [.mk [_] (some _) (_ :: _)]), _ => by simp [FitsS]
   | .ret es, h => by simp only [fitsS, FitsS] at h ⊢; exact fitsEs_sound s es h
   | .block ss, h => by simp only [fitsS, FitsS] at h ⊢; exact fitsSs_sound s ss h
   | .if_ _ c b els, h => by
@@ -245,9 +248,9 @@ theorem fitsS_sound (s : Scope) : ∀ st, fitsS s st = true → FitsS s st
   | .decl (.value false (_ :: _ :: _)), _
   | .decl (.value false [.mk [] _ _]), _
   | .decl (.value false [.mk (_ :: _ :: _) _ _]), _
-  | .decl (.value false [.mk [_] (some _) _]), _
   | .decl (.value false [.mk [_] none []]), _
-  | .decl (.value false [.mk [_] none (_ :: _ :: _)]), _ => by unfold FitsS; first | trivial | (split <;> first | trivial | simp_all)
+  | .decl (.value false [.mk [_] none (_ :: _ :: _)]), _ => by
+    unfold FitsS; first | trivial | (split <;> first | trivial | simp_all | simp_all [fitsS])
 theorem fitsSs_sound (s : Scope) : ∀ ss, fitsSs s ss = true → FitsSs s ss
   | [], _ => trivial
   | st :: ss, h => by

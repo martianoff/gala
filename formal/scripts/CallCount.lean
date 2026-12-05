@@ -1,5 +1,5 @@
 /-
-  # How much of a corpus steps 3a to 4c1 cover
+  # How much of a corpus steps 3a to 4c2 cover
 
       lake env lean --run scripts/CallCount.lean <file.json or directory>...
 
@@ -11,13 +11,16 @@
   (it names a package-level variable), `named-args-or-defaults` (a call of a program
   function names an argument or leaves one out), `calls-outside` (it calls something not
   lowered: another function left out, `Println`, a constructor, a lambda, ...),
-  then, for a body with a `match` (step 4c1 lowers a guard-free `match` on a sealed value
-  at a tail, its arms' patterns a case's extractor with binders or `_`, a catch-all `_` or a
-  binder), the first of: `match-guard` (an arm has a guard), `match-literal` (a literal
+  then, for a body with a `match` (step 4c1 lowers a `match` on a sealed value at a tail,
+  its arms' patterns a case's extractor with binders or `_`, a catch-all `_` or a binder;
+  step 4c2 adds a guard on an extractor), the first of: `match-literal` (a literal
   pattern: `case 0`), `match-literal-sub` (a literal sub-pattern: `case Rect(w, 3)`),
   `match-struct` (a struct's extractor), `match-nested` (an extractor inside an extractor),
   `match-interp` (the body interpolates a string, `s"..."`), `match-non-tail` (a `match`
-  used as a value inside an expression), `match-expression` (any other); `return-in-iife` (a `return` inside an arm of an
+  used as a value inside an expression), `match-guard-catchall` (a guard on a catch-all
+  `_` or binder), `match-guard-unread` (a guarded extractor with a binder its guard or its
+  body does not read: the transformer binds, in each block, only the binders the block
+  refers to), `match-expression` (any other); `return-in-iife` (a `return` inside an arm of an
   `if` used as a value: Go's would leave the IIFE, GALA's the function), `tail-loop-refused`
   (the transformer loops it, `loopGate`, and the loop lowering refuses it where the
   recursive one would not), `var-struct-field-read` (a field read through a `var` field of a
@@ -82,13 +85,23 @@ def matchReason (ds : Decls) (body : Expr) (es : List Expr) : String :=
   let tops := arms.map (·.1)
   let inner := tops.flatMap fun p => (subPats p).drop 1
   let isLit := fun (p : Pat) => match p with | .lit _ => true | _ => false
-  if arms.any (·.2.1.isSome) then "match-guard"
-  else if tops.any isLit then "match-literal"
+  if tops.any isLit then "match-literal"
   else if inner.any isLit then "match-literal-sub"
   else if (tops ++ inner).any (fun | .extract c _ => (ds.structs.lookup c).isSome | _ => false) then "match-struct"
   else if inner.any (fun | .extract .. => true | _ => false) then "match-nested"
   else if es.any (fun | .interp _ => true | _ => false) then "match-interp"
   else if (es.filter fun | .mtch .. => true | _ => false).length > tailMatches body then "match-non-tail"
+  else if arms.any (fun a => a.2.1.isSome && match a.1 with
+      | .wild => true
+      | .name x => (ds.variant? x).isNone
+      | _ => false) then "match-guard-catchall"
+  else if arms.any (fun a => match a.1, a.2.1 with
+      | .extract _ ps, some g =>
+        let reads := fun (e : Expr) => (subs e).filterMap fun | .name y => some y | _ => none
+        let rg := reads g
+        let rb := reads a.2.2
+        ps.any fun | .name x => !rg.contains x || !rb.contains x | _ => false
+      | _, _ => false) then "match-guard-unread"
   else "match-expression"
 
 /-- The arms of the `if`s used as values (IIFEs) in `e`; with `tail`, `e` is a tail (a
@@ -304,8 +317,8 @@ def main (args : List String) : IO UInt32 := do
   -- Every reason, a zero included.
   for r in ["unit-result", "signature", "nested-struct-field", "param-names", "reads-package-level",
       "named-args-or-defaults",
-      "calls-outside", "match-guard", "match-literal", "match-literal-sub", "match-struct", "match-nested",
-      "match-interp", "match-non-tail", "match-expression", "return-in-iife", "tail-loop-refused", "var-struct-field-read",
+      "calls-outside", "match-literal", "match-literal-sub", "match-struct", "match-nested",
+      "match-interp", "match-non-tail", "match-guard-catchall", "match-guard-unread", "match-expression", "return-in-iife", "tail-loop-refused", "var-struct-field-read",
       "body-shape",
       "order-predicate", "order-predicate-struct", "not-fit", "changeable-param", "lowered-step3c",
       "lowered-step3b", "lowered", "lowered-with-structs", "lowered-with-sealed", "lowered-with-match",

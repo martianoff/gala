@@ -124,13 +124,6 @@ def storeAll (g : St) : List Asg → St
   | [] => g
   | a :: as => storeAll { g with cells := g.cells.modify a.cell (·.setAt [] a.v) } as
 
-theorem evalPlace_ident (n : Nat) (env : Env) (x : String) (cell : Nat) (t : Ty) (g : St)
-    (hl : env.lookup x = some cell) (ht : g.types[cell]? = some t) :
-    (evalPlace cx (n + 2) env (.ident x)).run.run g = (.ok (.loc ⟨cell, []⟩ t), g) := by
-  rw [evalPlace]
-  · simp only [evalAddr, hl, grun_bind, cellType, gget_run, ht]; rfl
-  all_goals intros; simp_all
-
 theorem match_ident (x : String) (hx : x ≠ "_") (A : GM (Option Place)) (B : Expr → GM (Option Place)) :
     (match Expr.ident x with
       | .ident "_" => A
@@ -188,17 +181,6 @@ theorem mapM_A {β : Type} (F : Expr → GM β) (proj : Asg → Expr) (r : Asg �
     simp only [List.map_cons, List.mapM_cons, grun_bind, h a (by simp)]
     rw [mapM_A F proj r g A (fun b hb => h b (by simp [hb]))]
     rfl
-
-theorem store_run (cell : Nat) (w : Val) (g : St) (hc : cell < g.cells.size) :
-    (store ⟨cell, []⟩ w).run.run g = (.ok (), { g with cells := g.cells.modify cell (·.setAt [] w) }) := by
-  unfold store
-  simp only [grun_bind, gget_run]
-  rw [Array.getElem?_eq_getElem hc]
-  simp only [Val.at]
-  split
-  · rename_i h; cases h
-  · simp only [List.isEmpty_nil, Bool.not_true, Bool.false_eq_true, ite_false, gmodify_run]
-  · simp only [gmodify_run]
 
 theorem forIn_stores (F : Option Place × Val → PUnit → GM (ForInStep PUnit)) : ∀ (A : List Asg) (g : St),
     (∀ a ∈ A, ∀ g', a.cell < g'.cells.size → (F (some (.loc ⟨a.cell, []⟩ a.ty), a.u) PUnit.unit).run.run g' =
