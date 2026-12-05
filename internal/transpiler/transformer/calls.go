@@ -3763,26 +3763,23 @@ func (t *galaASTTransformer) aliasEndIn(pkg string, typ transpiler.Type) transpi
 			return cur
 		case qual == "" || qual == pkg:
 		case written:
-			actual, ok := t.writtenPackage(qual)
-			if !ok {
-				return nil
+			// A qualifier this file wrote may be one of its import aliases.
+			pkg = qual
+			if actual, isImport := t.importManager.ResolveAlias(qual); isImport {
+				if actual == t.packageName {
+					// An import sharing this package's name is not this
+					// package; aliases are keyed by package name (#1469).
+					return nil
+				}
+				pkg = actual
 			}
-			pkg = actual
 		case qual == t.packageName && namedBase(cur).ImportPath == "":
 			// This package's, as a name this file wrote reads (qualifyIn).
 			pkg = ""
-		case t.recordedPackage(cur, qual):
-			pkg = qual
+		case !t.recordedPackage(cur, qual):
+			return nil
 		default:
-			// A qualifier this file wrote, kept as it wrote it
-			// (qualifyWritten): one of its import aliases, no package's name,
-			// and never a type its import path names (a Go one).
-			actual, isImport := t.importManager.ResolveAlias(qual)
-			if !isImport || actual == t.packageName || t.packagesNamed(qual) > 0 ||
-				namedBase(cur).ImportPath != "" {
-				return nil
-			}
-			pkg = actual
+			pkg = qual
 		}
 		if pkg == t.packageName {
 			pkg = ""
@@ -3939,20 +3936,13 @@ func (t *galaASTTransformer) recordedPackage(typ transpiler.Type, qual string) b
 	if path := namedBase(typ).ImportPath; path != "" {
 		return t.richAST.Packages[path] == qual
 	}
-	return t.packagesNamed(qual) == 1
-}
-
-// packagesNamed is the number of GALA packages this build knows named name.
-func (t *galaASTTransformer) packagesNamed(name string) int {
 	n := 0
-	if t.richAST != nil {
-		for _, pkgName := range t.richAST.Packages {
-			if pkgName == name {
-				n++
-			}
+	for _, name := range t.richAST.Packages {
+		if name == qual {
+			n++
 		}
 	}
-	return n
+	return n == 1
 }
 
 // qualifyIn is typ, a type package pkg spells, read from this file: a bare
@@ -4065,10 +4055,10 @@ func (t *galaASTTransformer) qualifyIn(typ transpiler.Type, pkg string, keep fun
 }
 
 // qualifyWritten is typ, a name this file writes, spelled with package
-// names: an import alias as the package's name (writtenPackage), and a bare
-// name of this package's (or std's) qualified with it. A predeclared name is
-// kept, and so is an import alias whose package's name does not say which
-// package it is: one another package shares, or this package's own.
+// names: one qualified with an import alias as the package it imports,
+// named by that import's path too (as a type the analyzer resolves is), and
+// a bare name of this package's (or std's) qualified with it. A predeclared
+// name, and a qualifier that names no import, are kept.
 func (t *galaASTTransformer) qualifyWritten(typ transpiler.Type) transpiler.Type {
 	qual, bare := splitPackageQualifier(typ.BaseName())
 	if qual == "" {
@@ -4086,23 +4076,11 @@ func (t *galaASTTransformer) qualifyWritten(typ transpiler.Type) transpiler.Type
 		}
 		return transpiler.NamedType{Package: t.packageName, Name: bare}
 	}
-	pkg, ok := t.writtenPackage(qual)
-	if !ok || pkg != qual && t.packagesNamed(pkg) > 1 {
+	entry, isImport := t.importManager.GetByAlias(qual)
+	if !isImport {
 		return typ
 	}
-	return transpiler.NamedType{Package: pkg, Name: bare}
-}
-
-// writtenPackage is the package qual, a qualifier this file writes, names:
-// the package one of its import aliases imports, else qual itself. False for
-// an import sharing this package's name, which is not this package; aliases
-// are keyed by package name (#1469).
-func (t *galaASTTransformer) writtenPackage(qual string) (string, bool) {
-	actual, isImport := t.importManager.ResolveAlias(qual)
-	if !isImport {
-		return qual, true
-	}
-	return actual, actual != t.packageName
+	return transpiler.NamedType{Package: entry.PkgName, Name: bare, ImportPath: entry.Path}
 }
 
 // qualifyAllIn is qualifyIn over each of types.
