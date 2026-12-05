@@ -1578,7 +1578,7 @@ theorem ctor_sf (d : Nat) (hF : FunRel K sg ds cx P) (hK : 9 ≤ K) (ihE : ExprS
 
 /-- **A sealed case's constructor, steps and fuel**: its arguments' (`mapM_sf`); `Apply`'s
     steps only lower GoCore's count. -/
-theorem sctor_sf (d : Nat) (hF : FunRel K sg ds cx P) (hK : 3 ≤ K) (ihE : ExprSim ds cx P K sg d)
+theorem sctor_sf (d : Nat) (hF : FunRel K sg ds cx P) (_hK : 3 ≤ K) (ihE : ExprSim ds cx P K sg d)
     (ih : ExprSF ds cx P K sg Q d) (κ : String → Option Kind) (f : String) (args : List Spec.Expr) (k : Kind)
     (le : Expr) (hsf : sg f = none) (hst : sg.st f = none) (hl : lowerC K sg κ (.call (.name f) args) = some (k, le))
     (s : Spec.St) (g : St) (env : Env) (hi : Inv3 cx P sg κ s.toCore g env) (N : Nat) (hN : K * (d + 1) ≤ N) :

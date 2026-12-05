@@ -561,7 +561,7 @@ theorem mem_mainDecls {sts : List (String × Fields)} {ses : List (String × Cas
   · exact .inr (.inl ⟨x, rfl⟩)
   · exact .inr (.inr (.inl ⟨x, rfl⟩))
   · obtain ⟨c, hc, h⟩ := h
-    try simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at h
+    try simp only [List.not_mem_nil, or_false] at h
     rcases h with rfl | rfl
     · exact .inr (.inr (.inr (.inl ⟨c.1, rfl⟩)))
     · exact .inr (.inr (.inr (.inr (.inl ⟨x, hx, c, hc, rfl⟩))))
@@ -1392,7 +1392,7 @@ theorem lowerProg_funRel {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerPro
     have hCmem : C ∈ ds.sealeds.flatMap (fun x => x.2.map (·.name)) :=
       List.mem_flatMap.mpr ⟨(T, vs), lookup_mem hvs, List.mem_map.mpr ⟨v, List.mem_of_find?_eq_some hv, hvn⟩⟩
     have hCf := hCfs C hCmem
-    simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at hCf
+    simp only [Option.isNone_iff_eq_none] at hCf
     have hdm : ∀ d ∈ sealedDecls (T, cs'), d ∈ mainDecls sts ses fs := fun d hd => by
       simp only [mainDecls, List.mem_append, List.mem_flatMap]; exact .inl (.inr ⟨(T, cs'), hm, hd⟩)
     have hCdecl : caseTypeDecl C ∈ mainDecls sts ses fs :=

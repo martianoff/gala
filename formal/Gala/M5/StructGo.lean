@@ -968,7 +968,7 @@ theorem zero_slotTys {cx : Ctx} {p : PkgCtx} (hs : StdOK cx p) (n : Nat) :
     simp only [slotFields, Fields.tys, List.mapM_cons, grun_bind]
     rw [zero_fieldTy hs n false b.kind (fun g => zero_base cx (n + 3) _ (by cases b <;> rfl) g)
       (fun g => zero_base cx (n + 4) _ (by cases b <;> rfl) g) g]
-    simp only [grun_bind]
+    simp only []
     rw [zero_slotTys hs n l g]
     simp [zeroF, slotGo, zeroOf_bkind]
     rfl

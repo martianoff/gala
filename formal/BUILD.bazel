@@ -265,6 +265,7 @@ GALA_SRCS = [
     "Gala/M5/LoopInst.lean",
     "Gala/M5/ProgInst.lean",
     "Gala/M5/StructInst.lean",
+    "Gala/M5/SealedInst.lean",
     "Gala/M5/GoFuel.lean",
     "Gala/M5/GoFuelInst.lean",
     "Gala/M5/DivBase.lean",

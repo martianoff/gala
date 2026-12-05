@@ -270,7 +270,7 @@ theorem callBody_retR (c : Ctx) (n : Nat) (P : String) (fi : Nat) (xks : List (S
   rw [show n + 3 = (n + 2).succ from rfl, lowerSigOf, callBody.eq_2]
   simp only [grun_bind, gtick_succ g k hk, Bool.not_false, ite_true, Bool.false_and,
     Bool.false_eq_true, ite_false, run_pureM]
-  simp only [alloc, allocAs_run, grun_bind, run_pureM]
+  simp only [alloc, allocAs_run]
   have hbind : ∀ (e : Env) (cl : Nat), e.bind "_" cl = e := fun e cl => by simp [Env.bind]
   simp only [hbind]
   simp only [List.flatMap_map, List.isEmpty_cons, Bool.false_eq_true, ite_false, List.map_cons,
@@ -4281,7 +4281,13 @@ theorem applyCall_go {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {T C : String}
     exact gframe_trans h1 (gframe_refl' _ j (by rw [hY.2, hgs]; simp [g0]))
   · rfl
 
-/-- A call's single result, as an expression's value. -/
+/-- A call's single result, as an expression's value.
+
+    Kept generic in `x` on purpose: rewriting with a `callValue` equation inside a large
+    goal (`rw [grun_bind, hcv]; rfl`) makes the kernel unfold `callValue` while checking
+    the `rfl` (tens of GB, then a deterministic timeout). Proofs about the sealed
+    constructor apply this lemma to the equation instead, and `applyCall_go'` takes the
+    fuel generically so its term matches syntactically. Do not reintroduce the `rw`. -/
 theorem bind_single_ok (x : GM (List Val)) (g g' : St) (w : Val) (h : x.run.run g = (.ok [w], g')) :
     (do let v ← x; Val.single v).run.run g = (.ok w, g') := by
   rw [grun_bind, h]; rfl
@@ -5441,7 +5447,7 @@ theorem eval_variant_run (d k : Nat) (f T : String) (v : Spec.Variant) (args : L
     arguments', GoCore the arguments' and `1 + |fields|` (`Apply`'s and each
     `NewImmutable`'s): within `Spent` at a step factor of `2` (`lowerC`'s guard). A panic of
     an argument is the constructor's. -/
-theorem sctor_sim3 (d : Nat) (hF : FunRel K sg ds cx P) (hK : 3 ≤ K) (ih : ExprSim ds cx P K sg d)
+theorem sctor_sim3 (d : Nat) (hF : FunRel K sg ds cx P) (_hK : 3 ≤ K) (ih : ExprSim ds cx P K sg d)
     (κ : String → Option Kind) (f : String) (args : List Spec.Expr) (k : Kind) (le : Expr) (hsf : sg f = none)
     (hst : sg.st f = none)
     (hl : lowerC K sg κ (.call (.name f) args) = some (k, le)) (s : Spec.St) (g : St) (env : Env)
@@ -5711,7 +5717,7 @@ theorem lowerC_monoKS (hKK : K ≤ K') (hS : SigsLe sg sg') (κ : String → Opt
       simp only [hc]; exact lowerLeaf_mono hKK h
   | .call (.name f) args, r, h => by
     simp only [lowerC] at h ⊢
-    try simp only [hS.fn, hS.st, hS.se, hS.ce]
+    try simp only [hS.fn, hS.st, hS.ce]
     split at h
     · cases h
     · rename_i hc
@@ -5754,7 +5760,7 @@ theorem lowerC_monoKS (hKK : K ≤ K') (hS : SigsLe sg sg') (κ : String → Opt
       (armOf_mono (lowerT_monoKS hKK hS none κ b) (lowerC_monoKS hKK hS κ b)) hp, h⟩
   | .select x F, r, h => by
     simp only [lowerC] at h ⊢
-    try simp only [hS.fn, hS.st, hS.se, hS.ce]
+    try simp only [hS.st, hS.se]
     cases hx : lowerC K sg κ x with
     | none => rw [hx] at h; cases h
     | some p => rw [hx] at h; rw [lowerC_monoKS hKK hS κ x p hx]; exact h
@@ -5918,7 +5924,7 @@ theorem tailOf_monoKS (hKK : K ≤ K') (hS : SigsLe sg sg') (r : Option Kind) (�
 theorem lowerBody_monoKS (hKK : K ≤ K') (hS : SigsLe sg sg') (F : Spec.Func) (lb : List GoCore.Full.Stmt)
     (h : lowerBody K sg F = some lb) : lowerBody K' sg' F = some lb := by
   unfold lowerBody at h ⊢
-  try simp only [hS.st, hS.se, hS.fn]
+  try simp only [hS.st, hS.se]
   split at h
   · cases h
   · rename_i xks ρ hs

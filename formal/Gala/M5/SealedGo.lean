@@ -264,7 +264,7 @@ theorem forIn_apply {cx : Ctx} {p : PkgCtx} (hs : StdOK cx p) (q : Nat) (env : E
                types := g.types.push (kindTy b.kind) } rfl
     simp only [Val.ty] at hcv
     rw [show q + 13 = (q + 12) + 1 from rfl, hcv]
-    simp only [run_pureM, grun_bind]
+    simp only [run_pureM]
     have hset : (sealedVals cs P vs).set k (.struct_ (immTy (kindTy b.kind)) [baseGo (vs.getD P.length .unit)]) =
         sealedVals cs (P ++ [(x, b)]) vs := by
       unfold sealedVals
@@ -290,9 +290,9 @@ theorem forIn_apply {cx : Ctx} {p : PkgCtx} (hs : StdOK cx p) (q : Nat) (env : E
         refine ⟨c', h1, ?_⟩
         have hlt : c' < g.cells.size := (Array.getElem?_eq_some_iff.mp h2).1
         show (g.cells.push u0)[c']? = _
-        rw [Array.getElem?_push, if_neg (Nat.ne_of_lt hlt)]; exact h2)
+        rw [Array.getElem?_push, ite_eq_right (Nat.ne_of_lt hlt)]; exact h2)
     rw [ih R, applySt_steps]
-    simp only [List.length_append, List.length_singleton, List.length_cons, applySt]
+    simp only [List.length_append, List.length_cons, applySt]
     rw [show j + 1 + L.length = j + (L.length + 1) by omega]
     rfl
 
@@ -348,11 +348,11 @@ theorem evalExpr_applyLit {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat
     simp [getElem!_def, sealedTys_variant]
   simp only [List.forIn_cons, List.forIn_nil, hvk, grun_bind]
   rw [show q + 13 = (q + 7) + 6 from rfl, evalExpr_tag h (q + 7) env _ tag fiK i hc ht hp hlK htn]
-  simp only [grun_bind, hk!]
+  simp only [hk!]
   have hcv := convert_same cx (q + 12) (.int (.int .uint8) tag) { applySt vs ([] : List (String × BKind)).length fl g with steps := s0 } rfl
   simp only [Val.ty] at hcv
   rw [show q + 7 + 6 = (q + 12) + 1 from rfl, hcv]
-  simp only [run_pureM, grun_bind, sealedVals_tag]
+  simp only [run_pureM, sealedVals_tag]
   rfl
 
 /-! ### `C{}.Apply(args)` -/
