@@ -7852,15 +7852,19 @@ func (t *galaASTTransformer) inferTypeArgsFromNonLambdaArgs(typeParams []string,
 	// Untyped constants bind last, as in Go (constantsLast), after the
 	// constraints of the type parameters the typed arguments bound: `fold(
 	// floats, 0, f)` with `S SliceOf[E]` takes E from floats, not from 0.
-	order, firstConst := constantsLast(lowered, t.isUntypedConstArg)
+	// bound holds what binds before the constants do.
 	var bound map[string]transpiler.Type
+	beforeConsts := func() {
+		t.inferFromConstraintsSeeded(typeParams, constraints, preset, inferredMap)
+		if typed != nil {
+			t.inferFromConstraintsSeeded(typeParams, constraints, preset, typed)
+		}
+		bound = maps.Clone(inferredMap)
+	}
+	order, firstConst := constantsLast(lowered, t.isUntypedConstArg)
 	for n, i := range order {
 		if n == firstConst {
-			t.inferFromConstraintsSeeded(typeParams, constraints, preset, inferredMap)
-			if typed != nil {
-				t.inferFromConstraintsSeeded(typeParams, constraints, preset, typed)
-			}
-			bound = maps.Clone(inferredMap)
+			beforeConsts()
 		}
 		expr, paramType := lowered[i], slotTypes[i]
 		argType := t.getExprTypeNameManual(expr)
@@ -7874,6 +7878,11 @@ func (t *galaASTTransformer) inferTypeArgsFromNonLambdaArgs(typeParams []string,
 		if typed != nil {
 			t.unifyGoParam(paramType, t.typedPartType(expr, argType), typeParams, typed)
 		}
+	}
+	// A constant passed by name binds after the constraints too
+	// (`foldBy(floats, 0, f)` with `dflt func() E`).
+	if bound == nil && len(thunks) > 0 {
+		beforeConsts()
 	}
 	if bound == nil {
 		bound = maps.Clone(inferredMap)

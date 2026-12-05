@@ -33,7 +33,8 @@ type Floats []float64
 		{"a generic struct", "Acc(floats, 0, (a, b) => a + b).z", "func(a float64, b float64) float64"},
 		{"a generic sealed variant", "Reduce(floats, 0, (a, b) => a + b)", "func(a float64, b float64) float64"},
 		{"a written type argument", "mk[Floats](0, (a, b) => a + b), floats", "func(a float64, b float64) float64"},
-		{"a generic struct without a lambda", "Pair(floats, 0).z", "Pair[[]float64, float64]"},
+		{"a constant passed by name", "foldBy(floats, 0, (a, b) => a + b)", "func(a float64, b float64) float64"},
+		{"a generic struct without a lambda","Pair(floats, 0).z", "Pair[[]float64, float64]"},
 		{"a generic sealed variant without a lambda", "Pick(floats, 0)", "[[]float64, float64]"},
 	}
 	for _, c := range cases {
@@ -59,6 +60,8 @@ sealed type Job[S SliceOf[E], E any] {
 }
 
 func mk[S SliceOf[E], E any](z E, f func(E, E) E) E = f(z, z)
+
+func foldBy[S SliceOf[E], E any](s S, dflt func() E, f func(E, E) E) E = f(dflt(), dflt())
 
 struct Pair[S SliceOf[E], E any](s S, z E)
 

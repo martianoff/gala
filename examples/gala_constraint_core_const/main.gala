@@ -41,6 +41,8 @@ func picked[S go_tilde_constraint_bridge.SliceOf[E], E any](c Choice[S, E]) E = 
 
 func mk[S go_tilde_constraint_bridge.SliceOf[E], E any](z E, f func(E, E) E) E = f(z, z)
 
+func foldBy[S go_tilde_constraint_bridge.SliceOf[E], E any](s S, dflt func() E, f func(E, E) E) E = f(dflt(), dflt())
+
 func main() {
     val floats = go_interop.SliceOf(1.5, 2.5)
     Println(fold(floats, 1, (a, b) => a / 2 + b / 4))
@@ -53,4 +55,6 @@ func main() {
     Println(Pair(floats, 1).z / 8)
     Println(picked(Pick(floats, 1)) / 16)
     Println(mk[go_tilde_constraint_bridge.Floats](1, (a, b) => a / 32 + b / 32))
+    // A constant passed by name binds after the constraint too.
+    Println(foldBy(floats, 1, (a, b) => a / 64 + b / 64))
 }
