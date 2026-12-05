@@ -6953,14 +6953,14 @@ func (t *galaASTTransformer) settledFuncResult(callCtx functionCallContext, para
 	case callCtx.applyMethodMeta != nil && !callCtx.applyViaAlias && len(callCtx.structFieldDeclared) > 0 && !callCtx.structLiteral && at.name == "" &&
 		len(callCtx.applyTypeParams) == 0 && len(callCtx.applyMethodMeta.TypeParams) == 0:
 		// A positional argument of a call going through the non-generic
-		// Apply of a non-generic struct, whose slot is Apply's parameter, as
-		// Apply declares it. Only a struct's, named as itself: an Apply on
+		// Apply of a non-generic struct with fields, named as itself, whose
+		// slot is Apply's parameter, as Apply declares it. Every call naming
+		// the type through an alias is left out, a valid one too: an Apply on
 		// another type, or reached through an alias, may be one GALA rejects
-		// (GALA-E0048), whose report must come first. A
-		// generic one's slot may be a field's instead, where Apply's
-		// parameter names a type parameter (resolveExpectedArgType), and a
-		// named argument's is a field's first
-		// (resolveNamedArgExpectedFuncType).
+		// (GALA-E0048), whose report must come first. A generic one's slot
+		// may be a field's instead, where Apply's parameter names a type
+		// parameter (resolveExpectedArgType), and a named argument's is a
+		// field's first (resolveNamedArgExpectedFuncType).
 		mm := callCtx.applyMethodMeta
 		i := at.index(mm.ParamNames, func(slot int) int { return methodParamIndex(mm, slot) })
 		if i < 0 || i >= len(mm.ParamTypes) {
