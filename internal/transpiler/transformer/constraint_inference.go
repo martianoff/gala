@@ -78,8 +78,8 @@ func (t *galaASTTransformer) inferFromConstraintsSeeded(typeParams []string, con
 	if len(constraintOwners(typeParams, constraints)) == 0 {
 		return
 	}
-	view := maps.Clone(seed)
-	maps.Copy(view, bound)
+	view := maps.Clone(bound)
+	maps.Copy(view, seed) // the written type arguments win, as in the call
 	t.inferFromConstraints(typeParams, constraints, view)
 	for tp, typ := range view {
 		_, inBound := bound[tp]
