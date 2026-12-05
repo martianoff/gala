@@ -165,6 +165,7 @@ def requiredTheorems : List Name := [
   `Gala.M5.shape_unapply_empty,
   `Gala.M5.shape_unapply_mismatch,
   `Gala.M5.shape_unapply_empty_miss,
+  `Gala.M5.shapeCtx_of_lowerProg,
   `Gala.M5.kv_vrel,
   `Gala.M5.one_spec_ok,
   `Gala.M5.one_gocore_strict,

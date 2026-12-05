@@ -757,9 +757,10 @@ column lists what each milestone's claim rests on beyond them.
   (`shape_unapply_circle`, `_rect`, `_empty`, `_mismatch`, `_empty_miss`): `Circle(5)`
   gives `Some(5)` in 4 steps, `Rect(2, 3)` `Some(Tuple(2, 3))` in 7, `Empty()` `true`
   in 1, `Circle{}.Unapply` of `Rect(2, 3)` `None` in 2 and `Empty{}.Unapply` of
-  `Circle(5)` `false` in 1. The instances take the context as a hypothesis, for step 4a's
-  reason (no whole-program context with methods is built in the kernel); `lowerProg_unapply`
-  gives the context's per-case parts for a lowered program. galaspec's
+  `Circle(5)` `false` in 1. The instances hold for any context `lowerProg` builds for the
+  `Shape` program (`shapeCtx_of_lowerProg`); that `lowerProg` succeeds on it is checked by
+  evaluation, not proved, for step 4a's reason (its fit check reads method keys computed
+  with `String.splitOn`, which Lean's kernel does not evaluate). galaspec's
   `matchPat` takes no step, so step 4c must account for these steps (the step factor or a
   charge elsewhere). Refused: a case of three fields or more (its `Unapply` builds
   `std.Tuple3` and on, which the excerpt does not copy; one sealed type of `examples/`)

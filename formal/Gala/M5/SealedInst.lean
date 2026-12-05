@@ -128,8 +128,7 @@ def shapeTy : Ty := .named "main" "Shape" []
 theorem shape_nodup : ((sealedTys shapeCases).map (·.1)).Nodup := by decide
 
 /-- The hypotheses the instances share: `cx` holds `Shape` as `lowerProg` declares it
-    (an undischarged hypothesis of the instances: `lowerProg_unapply` gives its `StdOptOK`, `SealedOK`
-    and `UnapplyOK` parts case by case for a lowered program, not the environment facts), `s` a local of `main` in cell
+    (it holds of any context `lowerProg` builds for `shapeDs`: `shapeCtx_of_lowerProg`), `s` a local of `main` in cell
     `cell`. -/
 structure ShapeCtx (cx : Ctx) (p pm : PkgCtx) (fi : Nat) (env : Env) (s : String) (cell : Nat) : Prop where
   std : StdOptOK cx p
@@ -216,5 +215,39 @@ theorem circW_zero (c : Spec.Core) :
          .struct_ (immTy intTy) [.int intTy 0], .int (.int .uint8) 1] ∧
       KV .int (.int 0) (.int intTy 0) := by
   refine ⟨rfl, rfl, ⟨.int 0 (by decide), rfl⟩⟩
+
+
+/-! ### The hypothesis `ShapeCtx` follows from lowering
+
+The instances above hold for any context `lowerProg` builds for `shapeDs`. That `lowerProg`
+succeeds on `shapeDs` is checked by evaluation (`#guard` below), not proved: its fit check
+reads method keys GoCore's `buildPkg` computes with `String.splitOn`, and the program's
+tables are hash maps keyed by strings, which Lean's kernel does not evaluate. -/
+
+/-- The environment of the instances: `main`'s file `0`, the local `s` in cell `cell`. -/
+def shapeEnv (cell : Nat) : Env := ({ pkg := "main", file := 0 } : Env).bind "s" cell
+
+/-- **`ShapeCtx` holds of any context `lowerProg` builds for `shapeDs`**, with `s` a local
+    in any cell: the instances' hypothesis follows from the lowering. -/
+theorem shapeCtx_of_lowerProg {K : Nat} {q : Program} (h : lowerProg K shapeDs = some q) (cell : Nat) :
+    ∃ p pm fi, ShapeCtx (buildCtx q) p pm fi (shapeEnv cell) "s" cell := by
+  obtain ⟨p, pm, fi, hstd, hT, -, hC⟩ := lowerProg_unapply h shape_table (C := "Circle") rfl
+  obtain ⟨p2, pm2, fi2, -, hT2, -, hR⟩ := lowerProg_unapply h shape_table (C := "Rect") rfl
+  obtain ⟨p3, pm3, fi3, -, hT3, -, hE⟩ := lowerProg_unapply h shape_table (C := "Empty") rfl
+  have h2 : pm2 = pm := by
+    have a := hT.pkg; have b := hT2.pkg; rw [a] at b; exact (Option.some.inj b).symm
+  have h3 : pm3 = pm := by
+    have a := hT.pkg; have b := hT3.pkg; rw [a] at b; exact (Option.some.inj b).symm
+  rw [h2] at hR
+  rw [h3] at hE
+  have hs : ("s" : String) ≠ "_" := by decide
+  refine ⟨p, pm, fi, ⟨hstd, hT, hC, hR, hE, rfl, rfl, ?_, ?_, hs⟩⟩
+  · intro C hC'
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hC'
+    rcases hC' with rfl | rfl | rfl <;> (rw [shapeEnv, Env.lookup_bind _ _ _ _ hs]; simp [Env.lookup])
+  · simp [shapeEnv, Env.lookup_bind _ _ _ _ hs]
+
+-- Evaluation, not proof: `lowerProg` succeeds on `shapeDs` (see the section's note).
+#guard (lowerProg 24 shapeDs).isSome
 
 end Gala.M5

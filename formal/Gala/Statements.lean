@@ -900,6 +900,11 @@ theorem shape_unapply_empty_miss : ∀ {cx : Ctx} {p pm : PkgCtx} {fi : Nat} {en
   Gala.M5.shape_unapply_empty_miss
 
 open Gala Gala.M5 GoCore.Full in
+theorem shapeCtx_of_lowerProg : ∀ {K : Nat} {q : Program}, lowerProg K shapeDs = some q → ∀ (cell : Nat),
+    ∃ p pm fi, ShapeCtx (buildCtx q) p pm fi (shapeEnv cell) "s" cell :=
+  Gala.M5.shapeCtx_of_lowerProg
+
+open Gala Gala.M5 GoCore.Full in
 theorem one_spec_ok : (Spec.eval oneDs 3 oneCall).run.run { incCore with steps := 10 } =
     (.ok (.int 1), { incCore with steps := 8 }) :=
   Gala.M5.one_spec_ok
