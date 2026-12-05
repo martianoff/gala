@@ -122,11 +122,11 @@ func typeArgs(b Box[int], cell std.Immutable[int]) {
 //line $DIR/main.gala:37
 	var raw = cell.value
 //line $DIR/main.gala:38
-	var np = std.None[*P]
+	var np = std.None[*P]{}.Apply()
 //line $DIR/main.gala:39
-	var nt = std.None[std.Tuple3[int, string, bool]]
+	var nt = std.None[std.Tuple3[int, string, bool]]{}.Apply()
 //line $DIR/main.gala:40
-	fmt.Println(e(), get(), raw, np.Apply(), nt.Apply())
+	fmt.Println(e(), get(), raw, np, nt)
 }
 
 //line $DIR/main.gala:43

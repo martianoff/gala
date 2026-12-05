@@ -57,7 +57,7 @@ func typeArgs(b Box[int], cell Immutable[int]) {
 	val raw = cell.value // native: selector, name
 	val np = None[Ptr[P]] // native: index, name
 	val nt = None[Tuple[int, string, bool]] // native: index, name
-	Println(e(), get(), raw, np(), nt()) // native: name
+	Println(e(), get(), raw, np, nt) // native: name
 }
 
 func (p P) Sum(k int = 1) int = (p.x + p.y) * k
