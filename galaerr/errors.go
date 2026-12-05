@@ -1220,6 +1220,15 @@ const (
 	// check and fail `go build` with "use of internal package ... not
 	// allowed".
 	CodeInternalPackageType ErrorCode = "GALA-E0143"
+
+	// E0144: a name that constructs a value only when it is called, a sealed
+	// case with fields (`Circle`), `Some`, a companion whose Apply takes
+	// arguments, is read as a value without the call (`val f = Circle`,
+	// `xs.Map(Some)`). It names a type there, which Go rejects ("Circle (type)
+	// is not an expression"); such code used to pass every GALA check and fail
+	// `go build`. A zero-field case read bare is its value (`Empty` is
+	// `Empty()`).
+	CodeBareConstructorValue ErrorCode = "GALA-E0144"
 )
 
 // InternalTransformerPanicHint is the hint attached to every GALA-E0017.

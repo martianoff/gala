@@ -2505,6 +2505,24 @@ func main() {
 			code: galaerr.CodeInternalPackageType, // GALA-E0143
 			render: renderInternalPackageTypeRepro,
 		},
+		{
+			name: "a sealed case with fields read as a value",
+			code: galaerr.CodeBareConstructorValue, // GALA-E0144
+			render: func(t *testing.T) string {
+				return renderRepro(t, "main.gala", `package main
+
+sealed type Shape {
+    case Circle(R int)
+    case Empty
+}
+
+func main() {
+    val f = Circle
+    Println(f)
+}
+`)
+			},
+		},
 		// The GALA-E0038 page also documents the rune-literal shape in prose
 		// (`'\d'`), but quotes no output for it, so there is nothing to pin.
 		// Its numeric forms (`'\x41'`) are not guardable here at all: GALA's

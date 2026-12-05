@@ -155,6 +155,7 @@ rather than inventing an example — trust the notice at the top of the page.
 | `GALA-E0141` | A case after a case that matches every value | [GALA-E0141.md](GALA-E0141.md) |
 | `GALA-E0142` | `range` over a type parameter whose constraint has no core type | [GALA-E0142.md](GALA-E0142.md) |
 | `GALA-E0143` | A Go type of an internal package that the generated Go would have to write | [GALA-E0143.md](GALA-E0143.md) |
+| `GALA-E0144` | A constructor (a case with fields, `Some`, a companion) read as a value without being called | [GALA-E0144.md](GALA-E0144.md) |
 
 ### Retired codes
 

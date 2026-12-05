@@ -91,6 +91,7 @@ var accumulatedStateFields = []string{
 	"reentry",
 	"operandMismatches",
 	"variantNames",
+	"constructorNames",
 	"immutFields",
 	"structImmutFields",
 	"needsStdImport",

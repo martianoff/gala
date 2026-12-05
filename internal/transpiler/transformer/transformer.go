@@ -97,6 +97,7 @@ type galaASTTransformer struct {
 	typeNameDepth          int
 	typeMetas              map[string]*transpiler.TypeMetadata
 	variantNames           map[string]bool                                // bare name of every sealed variant in typeMetas (GALA-E0061 pre-filter)
+	constructorNames       map[string]bool                                // bare name of every type in typeMetas whose Apply takes arguments (GALA-E0144 pre-filter)
 	companionObjects       map[string]*transpiler.CompanionObjectMetadata // companion name -> metadata
 	importManager          *ImportManager                                 // unified import tracking (includes transitive imports and dot-import usage)
 	dependency             bool                                           // the file is a dependency module's (see ForDependency)
@@ -615,6 +616,7 @@ func (t *galaASTTransformer) transform(richAST *transpiler.RichAST, collectLSPMe
 	t.cacheTypeResolver()
 
 	t.variantNames = collectVariantNames(t.typeMetas)
+	t.constructorNames = collectConstructorNames(t.typeMetas)
 	if err := t.checkVariantTypeNamesNative(src.root.GalaNodeRef); err != nil {
 		return nil, nil, err
 	}

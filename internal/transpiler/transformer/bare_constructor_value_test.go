@@ -1,0 +1,66 @@
+package transformer_test
+
+import (
+	"testing"
+
+	"martianoff/gala/internal/transpiler"
+	"martianoff/gala/internal/transpiler/analyzer"
+	"martianoff/gala/internal/transpiler/generator"
+	"martianoff/gala/internal/transpiler/transformer"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// TestBareConstructorValue: a name that constructs a value only when it is
+// called (a sealed case with fields, `Some`), read as a value without the
+// call, is GALA-E0144. It used to be emitted as the bare Go type name, which go
+// build rejects ("is not an expression"). A zero-field case read bare is its
+// value, a member the type declares is read from the type, and a binding named
+// like the constructor is the binding.
+func TestBareConstructorValue(t *testing.T) {
+	p := transpiler.NewAntlrGalaParser()
+	a := analyzer.NewGalaAnalyzer(p, getStdSearchPath())
+	trans := newCheckedTranspiler(p, a, transformer.NewGalaASTTransformer(), generator.NewGoCodeGenerator())
+
+	const decls = `
+sealed type Shape {
+    case Circle(R int)
+    case Rect(W int, H int)
+    case Empty
+}
+`
+	rejected := []struct {
+		name, body, hint string
+	}{
+		{"val of a case with fields", "val f = Circle\n    Println(f)", "`(r) => Circle(r)`"},
+		{"two fields", "Println(Rect)", "`(w, h) => Rect(w, h)`"},
+		{"Some as a function value", "Println(Some(1).Map(Some))", "`(value) => Some(value)`"},
+		{"with type arguments", "val o = Some[int]\n    Println(o)", "`Some(value)`"},
+		{"receiver of a member", "Println(Circle.String())", "`Circle(r)`"},
+		{"match subject", "Println(Circle match {\n        case _ => 1\n    })", "`Circle(r)`"},
+	}
+	for _, tt := range rejected {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := trans.Transpile("package main\n"+decls+"\nfunc main() {\n    "+tt.body+"\n}\n", "")
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "GALA-E0144")
+			assert.Contains(t, err.Error(), tt.hint)
+		})
+	}
+
+	accepted := []struct {
+		name, body, contains string
+	}{
+		{"zero-field case", "val e = Empty\n    Println(e)", "Empty{}.Apply()"},
+		{"called", "Println(Circle(2))", "Circle{}.Apply(2)"},
+		{"binding named like the constructor", "val Circle = 3\n    Println(Circle)", "fmt.Println(Circle)"},
+	}
+	for _, tt := range accepted {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := trans.Transpile("package main\n"+decls+"\nfunc main() {\n    "+tt.body+"\n}\n", "")
+			require.NoError(t, err)
+			assert.Contains(t, got, tt.contains)
+		})
+	}
+}

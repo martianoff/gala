@@ -3,10 +3,15 @@ package transformer
 import (
 	"fmt"
 	"go/ast"
+	"go/token"
+	"slices"
+	"strings"
 
+	"martianoff/gala/galaerr"
 	galaparser "martianoff/gala/internal/parser"
 	"martianoff/gala/internal/parser/native"
 	"martianoff/gala/internal/transpiler"
+	"martianoff/gala/internal/transpiler/registry"
 )
 
 // Expressions on galop's native tree. The walk below covers the operator
@@ -244,7 +249,10 @@ func (t *galaASTTransformer) lowerPostfixNative(p native.PostfixExprNode) (ast.E
 // from the slot it fills; a receiver or a match subject fills none.
 func (t *galaASTTransformer) bareVariantValue(expr ast.Expr, at srcNode, member string, slotted bool) (ast.Expr, error) {
 	typeName, typeMeta, apply := t.zeroFieldVariantNamed(expr)
-	if typeMeta == nil || typeMeta.Methods[member] != nil {
+	if typeMeta == nil {
+		return expr, t.bareConstructorError(expr, at, member)
+	}
+	if typeMeta.Methods[member] != nil {
 		return expr, nil
 	}
 	if !slotted {
@@ -266,24 +274,7 @@ func (t *galaASTTransformer) bareVariantValue(expr ast.Expr, at srcNode, member 
 // sealed variant expr names, bare, package-qualified or with type arguments,
 // where a value can stand; nil metadata when it names none.
 func (t *galaASTTransformer) zeroFieldVariantNamed(expr ast.Expr) (string, *transpiler.TypeMetadata, *transpiler.MethodMetadata) {
-	base, _ := splitCallFunTypeArgs(expr)
-	// Nearly every name is no variant's: one map lookup settles it.
-	var name string
-	switch e := base.(type) {
-	case *ast.Ident:
-		name = e.Name
-	case *ast.SelectorExpr:
-		// A binding named like an import is the binding.
-		if pkg, ok := e.X.(*ast.Ident); !ok || t.shadowingScope(pkg.Name) != nil {
-			return "", nil, nil
-		}
-		name = e.Sel.Name
-	}
-	if !t.variantNames[name] || t.typeNameDepth > 0 || !t.isTypeBaseExpr(expr) || t.namesOwnFunction(base) {
-		return "", nil, nil
-	}
-	typeName := t.getBaseTypeName(base)
-	typeMeta := t.getTypeMeta(typeName)
+	typeName, typeMeta := t.typeReadAsValue(expr, t.variantNames)
 	if typeMeta == nil {
 		return "", nil, nil
 	}
@@ -292,6 +283,69 @@ func (t *galaASTTransformer) zeroFieldVariantNamed(expr ast.Expr) (string, *tran
 		return "", nil, nil
 	}
 	return typeName, typeMeta, apply
+}
+
+// typeReadAsValue is the name and metadata of the GALA type expr names, bare,
+// package-qualified or with type arguments, where a value can stand, when its
+// bare name is one of names (a pre-filter); nil metadata otherwise.
+func (t *galaASTTransformer) typeReadAsValue(expr ast.Expr, names map[string]bool) (string, *transpiler.TypeMetadata) {
+	base, _ := splitCallFunTypeArgs(expr)
+	// Nearly every name is no type's: one map lookup settles it.
+	var name string
+	switch e := base.(type) {
+	case *ast.Ident:
+		name = e.Name
+	case *ast.SelectorExpr:
+		// A binding named like an import is the binding.
+		if pkg, ok := e.X.(*ast.Ident); !ok || t.shadowingScope(pkg.Name) != nil {
+			return "", nil
+		}
+		name = e.Sel.Name
+	}
+	if !names[name] || t.typeNameDepth > 0 || !t.isTypeBaseExpr(expr) || t.namesOwnFunction(base) {
+		return "", nil
+	}
+	typeName := t.getBaseTypeName(base)
+	return typeName, t.getTypeMeta(typeName)
+}
+
+// bareConstructorError is GALA-E0144 when expr, a postfix expression written
+// at at and read as a value (member, as for bareVariantValue, is a member read
+// from it), names a type whose Apply takes arguments, bare, qualified or with
+// type arguments: a sealed case with fields (`Circle`), `Some`, a companion
+// such as `Try`. Such a name only constructs a value when it is called; read
+// as a value it is a type, which Go rejects ("is not an expression"). A member
+// the type itself declares (`Circle.Unapply`) is read from the type.
+func (t *galaASTTransformer) bareConstructorError(expr ast.Expr, at srcNode, member string) error {
+	_, typeMeta := t.typeReadAsValue(expr, t.constructorNames)
+	if typeMeta == nil || typeMeta.Methods[member] != nil {
+		return nil
+	}
+	apply := typeMeta.Methods["Apply"]
+	if apply == nil || len(apply.ParamTypes) == 0 {
+		return nil
+	}
+	base, _ := splitCallFunTypeArgs(expr)
+	name := t.getBaseTypeName(base)
+	if sel, ok := base.(*ast.SelectorExpr); ok && sel.X.(*ast.Ident).Name == registry.StdPackageName {
+		name = sel.Sel.Name // std's names are written bare
+	}
+	// The arguments are named after the parameters, lowercased (`Circle(r)`
+	// for `case Circle(R int)`), else a, b, ...
+	params := make([]string, len(apply.ParamTypes))
+	for i := range params {
+		params[i] = string(rune('a' + i%26))
+		if i < len(apply.ParamNames) && apply.ParamNames[i] != "" && apply.ParamNames[i] != "_" {
+			if p := strings.ToLower(apply.ParamNames[i][:1]) + apply.ParamNames[i][1:]; !slices.Contains(params[:i], p) && !token.IsKeyword(p) {
+				params[i] = p
+			}
+		}
+	}
+	list := strings.Join(params, ", ")
+	r := at.rng()
+	return spanErrorAt(galaerr.CodeBareConstructorValue, r, r,
+		fmt.Sprintf("`%s` constructs a value only when it is called; read as a value it names a type", name),
+		fmt.Sprintf("call it with its arguments (`%s(%s)`), or pass a lambda that calls it (`(%s) => %s(%s)`)", name, list, list, name, list))
 }
 
 // lowerPrimaryExprNative lowers n, a primaryExpr node.

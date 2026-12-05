@@ -51,6 +51,20 @@ func collectVariantNames(typeMetas map[string]*transpiler.TypeMetadata) map[stri
 	return names
 }
 
+// collectConstructorNames returns the bare name of every type in typeMetas
+// whose Apply takes arguments (a sealed case with fields, `Some`, a companion
+// such as `Try`): the pre-filter of GALA-E0144, a name read as a value that
+// only constructs one (see bareConstructorError).
+func collectConstructorNames(typeMetas map[string]*transpiler.TypeMetadata) map[string]bool {
+	names := make(map[string]bool)
+	for key, meta := range typeMetas {
+		if apply := meta.Methods["Apply"]; apply != nil && len(apply.ParamTypes) > 0 {
+			names[stripPackagePrefix(key)] = true
+		}
+	}
+	return names
+}
+
 // variantTypeRef is a type written in the source whose name is spelled like a
 // sealed variant: name (bare or `qualifier.Name`), its type arguments as
 // written, and where it is written.
