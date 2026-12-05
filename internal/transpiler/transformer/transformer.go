@@ -127,6 +127,7 @@ type galaASTTransformer struct {
 	exprTypeCache          map[ast.Expr]transpiler.Type                  // cache for getExprTypeNameManual results
 	operandMismatches      int                                           // binary operations lowered inside a probe whose typed numeric operands differ in type (see countOperandMismatch)
 	mismatchProbes         int                                           // depth of the probe lowerings that count operandMismatches (see lowerLambdaOverWeakConst)
+	mismatchTypes          []transpiler.Type                             // the number types those mismatches met, candidates for the binding a probe tries (see lowerLambdaOverWeakConst)
 	goResults              map[*ast.CallExpr]*goResult                   // Go calls converted to one GALA value, keyed by the wrapping helper call (see go_results.go)
 	goResultsByRaw         map[*ast.CallExpr]*goResult                   // the same conversions keyed by the raw call each wraps, the Go call or the literal sequencing it (see goCallResults)
 	constThunks            map[*ast.FuncLit]bool                         // by-name thunks of an untyped constant whose result type the call's type arguments fix (see constThunkArg)

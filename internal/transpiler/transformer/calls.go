@@ -2243,6 +2243,7 @@ func (t *galaASTTransformer) tryTransformCompanionApplyOrStructCtor(
 		if err != nil {
 			return true, nil, t.preferMissingFieldError(err, typeName, resolvedTypeName, fields, func(i int, _ string) bool { return i < len(args) }, line, col)
 		}
+		t.countFieldArgMismatches(typedFun, typeMeta.TypeParams, resolvedTypeName, fields, args, list)
 		lit, err := t.buildStructLiteral(typedFun, typeName, resolvedTypeName, fields, args, false, line, col)
 		return true, lit, err
 	}
@@ -2270,6 +2271,7 @@ func (t *galaASTTransformer) tryTransformCompanionApplyOrStructCtor(
 			if err != nil {
 				return true, nil, t.preferMissingFieldError(err, typeName, resolvedTypeName, fields, func(i int, _ string) bool { return i < len(args) }, line, col)
 			}
+			t.countFieldArgMismatches(typedFun, typeMeta.TypeParams, resolvedTypeName, fields, args, list)
 			lit, err := t.buildStructLiteral(typedFun, typeName, resolvedTypeName, fields, args, true, line, col)
 			return true, lit, err
 		}
@@ -2381,6 +2383,21 @@ func (t *galaASTTransformer) tryTransformCompanionApplyOrStructCtor(
 			// codec call with no type argument (GALA-E0050) is the more
 			// specific one.
 			uninferred = t.uninferredCallTypeArgError(line, col, baseExpr, methodMeta.ReturnType, typeMeta.TypeParams, inferredMap, missing, args)
+		}
+	}
+	// Inside a probe lowering, each typed argument is checked against the
+	// type arguments the call has, written, injected from its slot (`Some[int]`
+	// for `Some(x)` filling an `Option[int]`) or inferred
+	// (countSlotArgMismatch). A generic alias's are its own, not the type's, an
+	// Apply's own type parameters are not the type's, and arguments passed
+	// by name need not be in parameter order.
+	if t.mismatchProbes > 0 && !spread && !viaAlias && len(methodMeta.TypeParams) == 0 && !slices.ContainsFunc(list.list, argSrc.named) && len(typeArgs) == len(typeMeta.TypeParams) {
+		bound := t.writtenTypeArgs(typeMeta.TypeParams, typeArgs)
+		params := t.writtenApplyParams(methodMeta)
+		for i, arg := range args {
+			if pi := methodParamIndex(params, i); pi >= 0 {
+				t.countSlotArgMismatch(params.ParamTypes[pi], arg, typeMeta.TypeParams, bound)
+			}
 		}
 	}
 

@@ -1,0 +1,35 @@
+package main
+
+// A lambda passed where an untyped constant alone binds a type parameter takes
+// the type its body brings, as Go infers it, also when that type sits inside
+// the result (`Some(toFloat(n))` for `func(int) Option[U]`) or meets a
+// parameter of the type parameter's type in an operation (`acc + toFloat(n)`
+// for `func(U, int) U`). The constant binds last and takes that type.
+
+func foldO[U any](zero U, f func(int) Option[U]) Option[U] = f(2)
+
+func fold2[U any](zero U, f func(U, int) U) U = f(zero, 3)
+
+struct Box[T any](V T)
+
+func foldB[U any](zero U, f func(int) Box[U]) Box[U] = f(2)
+
+struct Acc(N int)
+
+func (a Acc) FoldO[U any](zero U, f func(int) Option[U]) Option[U] = f(a.N)
+
+func (a Acc) Fold2[U any](zero U, f func(U, int) U) U = f(zero, a.N)
+
+func toFloat(n int) float64 = float64(n) * 1.5
+
+func main() {
+    Println(foldO(0, (n) => Some(toFloat(n))))
+    Println(fold2(0, (acc, n) => acc + toFloat(n)))
+    Println(foldB(0, (n) => Box(toFloat(n))).V)
+    Println(Acc(4).FoldO(0, (n) => Some(toFloat(n))))
+    Println(Acc(4).Fold2(0, (acc, n) => acc + toFloat(n)))
+    // A body the constant types, or one of its own type, keeps the binding.
+    Println(foldO(0.5, (n) => Some(1)))
+    Println(foldO(0, (n) => Some(n * 2)))
+    Println(fold2(0, (acc, n) => acc + n))
+}

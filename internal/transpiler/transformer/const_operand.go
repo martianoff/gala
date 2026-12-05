@@ -113,17 +113,69 @@ func (t *galaASTTransformer) countOperandMismatch(e *ast.BinaryExpr) {
 	if t.mismatchProbes == 0 || t.isUntypedConstArg(e.X) || t.isUntypedConstArg(e.Y) {
 		return
 	}
-	numeric := func(x ast.Expr) (string, bool) {
-		end, kind, via := t.resolveScalar(t.probeExprType(x))
+	t.countNumberMismatch(t.probeExprType(e.X), t.probeExprType(e.Y))
+}
+
+// countNumberMismatch counts, in operandMismatches, a and b when they are
+// numbers of different types that Go puts where one type is needed: the
+// operands of a binary operation, or an argument and the type its parameter
+// is bound to (see countSlotArgMismatch). Both are recorded in mismatchTypes,
+// as types the binding a probe tries may take (see lowerLambdaOverWeakConst).
+func (t *galaASTTransformer) countNumberMismatch(a, b transpiler.Type) {
+	numeric := func(typ transpiler.Type) (transpiler.Type, bool) {
+		end, kind, via := t.resolveScalar(typ)
 		if via != nil || (kind != scalarInt && kind != scalarUint && kind != scalarFloat) {
-			return "", false
+			return nil, false
 		}
-		return end.String(), true
+		return end, true
 	}
-	x, okX := numeric(e.X)
-	y, okY := numeric(e.Y)
-	if okX && okY && x != y {
+	x, okX := numeric(a)
+	y, okY := numeric(b)
+	if okX && okY && canonicalScalar(x.String()) != canonicalScalar(y.String()) {
 		t.operandMismatches++
+		t.mismatchTypes = append(t.mismatchTypes, x, y)
+	}
+}
+
+// countSlotArgMismatch counts, inside a probe lowering (see
+// countNumberMismatch), arg, a lowered argument filling a parameter of type
+// param of a generic construction whose type arguments (for typeParams) bound
+// holds: `Some(toFloat(n))` filling an `Option[int]` is a `Some[int]`, and
+// its float64 argument does not fit, which Go rejects. An untyped constant
+// takes the type it fills.
+func (t *galaASTTransformer) countSlotArgMismatch(param transpiler.Type, arg ast.Expr, typeParams []string, bound map[string]transpiler.Type) {
+	if t.mismatchProbes == 0 || t.isUntypedConstArg(arg) {
+		return
+	}
+	own := make(map[string]transpiler.Type)
+	t.unifyGoParam(param, t.probeExprType(arg), typeParams, own)
+	for _, tp := range slices.Sorted(maps.Keys(own)) {
+		if was, ok := bound[tp]; ok {
+			t.countNumberMismatch(own[tp], was)
+		}
+	}
+}
+
+// countFieldArgMismatches is countSlotArgMismatch for args, the positional
+// arguments of a construction of the generic struct resolvedTypeName (type
+// parameters typeParams) as typedFun, with its type arguments, filling fields
+// in order: `Box(toFloat(n))` built as a `Box[int]`. A call with an argument
+// passed by name (list) is not checked: its arguments need not be in field
+// order.
+func (t *galaASTTransformer) countFieldArgMismatches(typedFun ast.Expr, typeParams []string, resolvedTypeName string, fields []string, args []ast.Expr, list argsSrc) {
+	if t.mismatchProbes == 0 || slices.ContainsFunc(list.list, argSrc.named) {
+		return
+	}
+	_, typeArgs := splitCallFunTypeArgs(typedFun)
+	if len(typeParams) == 0 || len(typeArgs) != len(typeParams) {
+		return
+	}
+	bound := t.writtenTypeArgs(typeParams, typeArgs)
+	fieldTypes := t.structFieldTypes[resolvedTypeName]
+	for i, arg := range args {
+		if i < len(fields) && fieldTypes[fields[i]] != nil {
+			t.countSlotArgMismatch(fieldTypes[fields[i]], arg, typeParams, bound)
+		}
 	}
 }
 
@@ -157,7 +209,16 @@ func (t *galaASTTransformer) lowerLambdaOverWeakConst(param transpiler.Type, wea
 		return lower()
 	}
 	t.mismatchProbes++
-	defer func() { t.mismatchProbes-- }()
+	// The types the mixes of the lowering kept meet stay candidates of an
+	// enclosing probe, as its mismatch count keeps them.
+	outerTypes := t.mismatchTypes
+	defer func() {
+		t.mismatchProbes--
+		t.mismatchTypes = slices.Concat(outerTypes, t.mismatchTypes)
+		if t.mismatchProbes == 0 {
+			t.mismatchTypes = nil
+		}
+	}()
 	// Each lowering starts from the same state: what a discarded one
 	// recorded (the mismatches it counted, its editor hints, the call
 	// arguments it recorded, see snapshotTrialLowering) is dropped.
@@ -173,6 +234,7 @@ func (t *galaASTTransformer) lowerLambdaOverWeakConst(param transpiler.Type, wea
 		if frame != nil {
 			frame.args = frame.args[:recorded]
 		}
+		t.mismatchTypes = nil
 		expr, err := lower()
 		if isConstMisfit(err) {
 			return nil, false, err
@@ -203,9 +265,12 @@ func (t *galaASTTransformer) lowerLambdaOverWeakConst(param transpiler.Type, wea
 	if err != nil && !isConstMisfit(err) {
 		return expr, err
 	}
+	// The number types the mixes met are candidates too: the lambda's body
+	// may bring one (`acc + toFloat(n)`, `Some(toFloat(n))`).
+	met := t.mismatchTypes
 	for _, tp := range tps {
 		def := weak[tp]
-		for _, candidate := range t.weakConstCandidates(*ft, tps, def) {
+		for _, candidate := range t.weakConstCandidates(*ft, tps, def, met) {
 			typeSubst[tp] = candidate
 			if probe, ok, _ := try(); ok {
 				delete(weak, tp)
@@ -269,13 +334,15 @@ func isConstMisfit(err error) bool {
 }
 
 // weakConstCandidates lists the number types among the parameters of ft that
-// name none of tps, in order, that a constant of default type def converts
-// to: any number type for an integer constant, a float type for a float one.
-func (t *galaASTTransformer) weakConstCandidates(ft transpiler.FuncType, tps []string, def transpiler.Type) []transpiler.Type {
+// name none of tps, then those of met (the types a probe's mixes met), in
+// order, that a constant of default type def converts to: any number type
+// for an integer constant, a float type for a float one.
+func (t *galaASTTransformer) weakConstCandidates(ft transpiler.FuncType, tps []string, def transpiler.Type, met []transpiler.Type) []transpiler.Type {
 	_, defKind, _ := t.resolveScalar(def)
 	var out []transpiler.Type
-	for _, p := range ft.Params {
-		if typeMentionsTypeParam(p, tps) || p.String() == def.String() || slices.ContainsFunc(out, func(o transpiler.Type) bool { return o.String() == p.String() }) {
+	for _, p := range slices.Concat(ft.Params, met) {
+		same := func(o transpiler.Type) bool { return canonicalScalar(o.String()) == canonicalScalar(p.String()) }
+		if typeMentionsTypeParam(p, tps) || same(def) || slices.ContainsFunc(out, same) {
 			continue
 		}
 		_, kind, via := t.resolveScalar(p)

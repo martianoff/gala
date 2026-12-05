@@ -2098,7 +2098,7 @@ func nextChoice(choice []int, n int) bool {
 // ones (PruneUnused), and the helpers it declared are kept with theirs.
 func (t *galaASTTransformer) snapshotTrialLowering() func() {
 	unresolved, warnings, hints := len(t.unresolvedTypes), len(t.inferenceWarnings), len(t.lspLambdaParamHints)
-	mismatches := t.operandMismatches
+	mismatches, mismatchTypes := t.operandMismatches, len(t.mismatchTypes)
 	usedDot, mutable := maps.Clone(t.importManager.usedDotImports), maps.Clone(t.mutableVars)
 	return func() {
 		// A copy each time: the lowering after a restore writes to the map.
@@ -2106,6 +2106,9 @@ func (t *galaASTTransformer) snapshotTrialLowering() func() {
 		t.inferenceWarnings = t.inferenceWarnings[:warnings]
 		t.lspLambdaParamHints = t.lspLambdaParamHints[:hints]
 		t.operandMismatches = mismatches
+		if len(t.mismatchTypes) > mismatchTypes {
+			t.mismatchTypes = t.mismatchTypes[:mismatchTypes]
+		}
 		t.importManager.usedDotImports, t.mutableVars = maps.Clone(usedDot), maps.Clone(mutable)
 	}
 }
