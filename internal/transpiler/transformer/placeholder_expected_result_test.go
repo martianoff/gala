@@ -271,3 +271,16 @@ func TestRetypedLiteralFieldIsNoTryThunk(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "GALA-E0049")
 }
+
+// TestApplyOnFuncAliasReportsE0048 pins that a call through an Apply declared
+// on a function-type alias settles nothing (#1549): the Apply is GALA-E0048,
+// reported first, not a constant error from a result settled by it.
+func TestApplyOnFuncAliasReportsE0048(t *testing.T) {
+	const src = "package main\n\ntype Handler func(int) float64\n\n" +
+		"func (h Handler) Apply(f func(int) int) int = f(1)\n\n" +
+		"func main() {\n    val h = Handler(if (_ > 0) 1.5 else 0.5)\n    Println(h)\n}\n"
+	_, err := transpileForVoidPlaceholder(t, src)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "GALA-E0048")
+	assert.NotContains(t, err.Error(), "GALA-E0091")
+}

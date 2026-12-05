@@ -6921,7 +6921,7 @@ func (c functionCallContext) ctorField(at argPlace) (declared transpiler.Type, t
 // parameters but those the call writes type arguments for
 // (settledTypeParams); a struct literal's field, a sealed variant
 // constructor's Apply parameter, or the parameter of the non-generic Apply
-// of a non-generic type the call goes through, names none of the type's or
+// of a non-generic struct the call goes through, names none of the type's or
 // Apply's type parameters; or the callee is a Go function with none of its
 // own. A call through a generic type's or a generic Apply, and a generic Go
 // function, are not known to settle it.
@@ -6946,14 +6946,15 @@ func (t *galaASTTransformer) settledFuncResult(callCtx functionCallContext, para
 			return false
 		}
 		return t.declaredOwnResult(callCtx.structFieldDeclared[i], callCtx.structTypeParams)
-	case callCtx.applyMethodMeta != nil && callCtx.structFieldDeclared != nil && !callCtx.structLiteral && at.name == "" &&
+	case callCtx.applyMethodMeta != nil && len(callCtx.structFieldDeclared) > 0 && !callCtx.structLiteral && at.name == "" &&
 		len(callCtx.applyTypeParams) == 0 && len(callCtx.applyMethodMeta.TypeParams) == 0:
 		// A positional argument of a call going through the non-generic
 		// Apply of a non-generic struct, whose slot is Apply's parameter, as
 		// Apply declares it. Only a struct's: an Apply on another type may be
-		// one GALA rejects (GALA-E0048), whose report must come first. A generic one's slot may be a field's instead,
-		// where Apply's parameter names a type parameter
-		// (resolveExpectedArgType), and a named argument's is a field's first
+		// one GALA rejects (GALA-E0048), whose report must come first. A
+		// generic one's slot may be a field's instead, where Apply's
+		// parameter names a type parameter (resolveExpectedArgType), and a
+		// named argument's is a field's first
 		// (resolveNamedArgExpectedFuncType).
 		mm := callCtx.applyMethodMeta
 		i := at.index(mm.ParamNames, func(slot int) int { return methodParamIndex(mm, slot) })
