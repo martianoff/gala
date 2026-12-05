@@ -2352,21 +2352,15 @@ func withArrayLengths(t types.Type, lossy transpiler.Type) transpiler.Type {
 }
 
 // holdsTypeLiteral reports whether t holds a non-empty interface literal,
-// or with structs an anonymous struct, anywhere inside it (an anonymous
-// struct's fields included).
+// or with structs an anonymous struct, anywhere inside it outside an
+// anonymous struct: one is spelled exactly whatever its fields hold, which
+// GALA never writes (GALA-E0090).
 func holdsTypeLiteral(t types.Type, structs bool) bool {
 	switch t := t.(type) {
 	case *types.Interface:
 		return !t.Empty()
 	case *types.Struct:
-		if structs {
-			return true
-		}
-		for i := 0; i < t.NumFields(); i++ {
-			if holdsTypeLiteral(t.Field(i).Type(), structs) {
-				return true
-			}
-		}
+		return structs
 	case *types.Named:
 		for i := 0; i < t.TypeArgs().Len(); i++ {
 			if holdsTypeLiteral(t.TypeArgs().At(i), structs) {

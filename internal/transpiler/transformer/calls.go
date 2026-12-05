@@ -5907,11 +5907,12 @@ func (t *galaASTTransformer) goAliasStructLiteral(fun ast.Expr, args []ast.Expr,
 	}
 	base, _ := splitCallFunTypeArgs(fun)
 	typ := t.astTypeToTranspilerType(base)
-	target, isAlias := t.goAliasTarget(typ)
-	if !isAlias || target == nil {
+	if _, named := t.goTypeDataFor(typ); named == nil || named.Kind != "alias" {
 		return nil, false, nil
 	}
-	if _, isPtr := target.(transpiler.PointerType); isPtr {
+	if target, _ := t.goAliasTarget(typ); target == nil {
+		return nil, false, nil
+	} else if _, isPtr := target.(transpiler.PointerType); isPtr {
 		// An alias of a pointer (`PP = *Plain`) is converted to, never built.
 		return nil, false, nil
 	}
@@ -5920,9 +5921,11 @@ func (t *galaASTTransformer) goAliasStructLiteral(fun ast.Expr, args []ast.Expr,
 		return nil, false, nil
 	}
 	if len(args) == 1 {
-		// A value of the struct itself is converted, as Go reads the call.
-		got := stripPackagePrefix(t.getExprTypeName(args[0]).BaseName())
-		if got != "" && (got == stripPackagePrefix(typ.BaseName()) || got == stripPackagePrefix(target.BaseName())) {
+		// One argument is a Go conversion when it may be one: a value of
+		// unknown type, or of a struct, which Go converts between structs
+		// of one layout.
+		got := unwrapValueMarkers(t.getExprTypeName(args[0]))
+		if transpiler.IsUnusable(got) || t.goStructShape(got) != nil || t.isStructMeta(t.getTypeMeta(got.BaseName())) {
 			return nil, false, nil
 		}
 	}
