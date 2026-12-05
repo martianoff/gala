@@ -5921,13 +5921,11 @@ func (t *galaASTTransformer) goAliasStructLiteral(fun ast.Expr, args []ast.Expr,
 		return nil, false, nil
 	}
 	if len(args) == 1 {
-		// One argument is a Go conversion when it may be one: a value of
-		// unknown type, or of a struct (named, anonymous, or through an
-		// alias), which Go converts between structs of one layout.
-		got := unwrapValueMarkers(t.followAliasChain(unwrapValueMarkers(t.getExprTypeName(args[0]))))
-		_, isAnonymous := got.(transpiler.StructType)
-		_, isPtr := got.(transpiler.PointerType) // never converted to a struct
-		if transpiler.IsUnusable(got) || !isPtr && (isAnonymous || t.goStructShape(got) != nil || t.isStructMeta(t.getTypeMeta(got.BaseName()))) {
+		// One argument is a Go conversion, as Go reads the call, unless it
+		// is of a type no struct converts from: a predeclared one, a
+		// pointer, a slice, map, channel or function. A named type may be
+		// a struct of the same layout.
+		if !t.noStructConvertsFrom(t.getExprTypeName(args[0])) {
 			return nil, false, nil
 		}
 	}
@@ -5941,6 +5939,20 @@ func (t *galaASTTransformer) goAliasStructLiteral(fun ast.Expr, args []ast.Expr,
 		elts[i] = &ast.KeyValueExpr{Key: ast.NewIdent(td.FieldOrder[i]), Value: arg}
 	}
 	return &ast.CompositeLit{Type: fun, Elts: elts}, true, nil
+}
+
+// noStructConvertsFrom reports whether no struct type converts from a value
+// of typ, through this package's aliases: a predeclared type other than
+// any, a pointer, a slice, a map, a channel or a function. False for a named
+// type, which may be a struct, and for a type not known.
+func (t *galaASTTransformer) noStructConvertsFrom(typ transpiler.Type) bool {
+	switch v := unwrapValueMarkers(t.followAliasChain(unwrapValueMarkers(typ))).(type) {
+	case transpiler.BasicType:
+		return transpiler.IsPrimitiveType(v.Name) && !v.IsAny()
+	case transpiler.PointerType, transpiler.ArrayType, transpiler.MapType, transpiler.ChanType, transpiler.FuncType:
+		return true
+	}
+	return false
 }
 
 // goStructShape is the Go type info of typ when it is a Go struct, through
