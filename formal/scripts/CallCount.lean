@@ -1,5 +1,5 @@
 /-
-  # How much of a corpus steps 3a to 4c2 cover
+  # How much of a corpus steps 3a to 4c2a cover
 
       lake env lean --run scripts/CallCount.lean <file.json or directory>...
 
@@ -18,8 +18,8 @@
   `match-struct` (a struct's extractor), `match-nested` (an extractor inside an extractor),
   `match-interp` (the body interpolates a string, `s"..."`), `match-non-tail` (a `match`
   used as a value inside an expression), `match-guard-catchall` (a guard on a catch-all
-  `_` or binder), `match-guard-unread` (a guarded extractor with a binder its guard or its
-  body does not read: the transformer binds, in each block, only the binders the block
+  `_` or binder), `match-guard-unread` (a guarded extractor, on a parameter of a sealed type, with a
+  binder its guard or its body does not read: the transformer binds, in each block, only the binders the block
   refers to), `match-expression` (any other); `return-in-iife` (a `return` inside an arm of an
   `if` used as a value: Go's would leave the IIFE, GALA's the function), `tail-loop-refused`
   (the transformer loops it, `loopGate`, and the loop lowering refuses it where the
@@ -80,8 +80,9 @@ partial def subPats (p : Pat) : List Pat :=
 
 /-- Why a body holding a `match` is not lowered (step 4c1), the first reason in the
     docstring's order. -/
-def matchReason (ds : Decls) (body : Expr) (es : List Expr) : String :=
+def matchReason (ds : Decls) (sealedName : String → Bool) (body : Expr) (es : List Expr) : String :=
   let arms := es.flatMap fun | .mtch _ cs => cs | _ => []
+  let sealedArms := es.flatMap fun | .mtch (.name x) cs => if sealedName x then cs else [] | _ => []
   let tops := arms.map (·.1)
   let inner := tops.flatMap fun p => (subPats p).drop 1
   let isLit := fun (p : Pat) => match p with | .lit _ => true | _ => false
@@ -95,7 +96,7 @@ def matchReason (ds : Decls) (body : Expr) (es : List Expr) : String :=
       | .wild => true
       | .name x => (ds.variant? x).isNone
       | _ => false) then "match-guard-catchall"
-  else if arms.any (fun a => match a.1, a.2.1 with
+  else if sealedArms.any (fun a => match a.1, a.2.1 with
       | .extract _ ps, some g =>
         let reads := fun (e : Expr) => (subs e).filterMap fun | .name y => some y | _ => none
         let rg := reads g
@@ -214,7 +215,10 @@ def reason (ds : Decls) (globals : List String) (sg0 sg : Sigs) (fs : List (Stri
           | .call (.name g) _ => (sg g).isNone && (ds.structs.lookup g).isNone && (ds.variant? g).isNone
           | .call _ _ => true
           | _ => false) then "calls-outside"
-      else if es.any (fun | .mtch .. => true | _ => false) then matchReason ds F.body es
+      else if es.any (fun | .mtch .. => true | _ => false) then
+        matchReason ds (fun x => F.params.any fun p => p.name == x && match p.type with
+          | some (.name n) => (ds.sealeds.lookup n).isSome
+          | _ => false) F.body es
       else if (iifeArms true F.body).any (fun a => (subs a).any (fun | .ret _ => true | _ => false)) then
         "return-in-iife"
       -- A field read through a `var` field of some struct of the program (`s.B.Y`): the

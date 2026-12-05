@@ -828,13 +828,15 @@ column lists what each milestone's claim rests on beyond them.
   functions do not lower yet, and galaspec's declarations would have to record methods,
   so it waits.
   Step 4c2a (proved) adds a guard on an extractor arm. The transformer writes it two
-  ways (`scopeArmBindings`): with no binder, the guard joins the pattern's test, `if
-  _tmp_b && g { body } else { next }`; with binders, the guard runs in a block of its
-  own, `var _tmp_g bool`, `if _tmp_b { x := _tmp_x; _tmp_g = g }`, then `if _tmp_g { x
-  := _tmp_x; body } else { next }`. Each block binds only the binders its statements
-  refer to, so the lowering takes a guarded arm whose guard and body each read every
-  binder (checked on the lowered Go), where both blocks bind them all; an arm whose
-  guard alone reads a binder (`Some(n) if n == 0 => "zero"`) is refused in its own row.
+  ways (`scopeArmBindings`): when the guard reads none of the arm's binders, it joins the
+  pattern's test, `if _tmp_b && g { body } else { next }`; when it reads one, the guard
+  runs in a block of its own, `var _tmp_g bool`, `if _tmp_b { x := _tmp_x; _tmp_g = g }`,
+  then `if _tmp_g { x := _tmp_x; body } else { next }`. Each block binds only the binders
+  its statements refer to. The lowering takes the joined form for an arm with no binder,
+  and the block form for an arm whose guard and body each read every binder (checked on
+  the lowered Go, a selected field `p.r` being no read), where both blocks bind them all;
+  other guarded arms are refused, those on a sealed parameter whose guard or body leaves a
+  binder unread in their own row.
   The guard is a lowered `bool` expression run at the arm's depth: galaspec charges its
   steps and GoCore pays at most `S` per step, as for any lowered expression; the `var`,
   the `if`s, the assignment and the bindings are statements and cost GoCore no step, so
@@ -857,10 +859,11 @@ column lists what each milestone's claim rests on beyond them.
   effect pinned is the division's panic. Of `examples/`, the counts are unchanged (67 of
   277 functions, 30 of 132 files): the corpus's guards sit on catch-alls of base
   subjects (4c2b), in bodies that interpolate, or on the one guarded extractor whose body
-  does not read its binder. The `match` rows are re-sorted with guards last: literal
-  patterns 16, literal sub-patterns 6, struct extractors 5, nested extractors 1,
-  interpolation 13, a `match` inside an expression 2, a guarded catch-all 2, a guarded
-  extractor with a binder its guard or body does not read 1, other patterns 13.
+  does not read its binder, whose subject is not a sealed value. The `match` rows are
+  re-sorted with guards last: literal patterns 16, literal sub-patterns 6, struct
+  extractors 5, nested extractors 1, interpolation 13, a `match` inside an expression 2,
+  a guarded catch-all 2, a guarded extractor on a sealed parameter with a binder its guard
+  or body does not read 0, other patterns 14.
   Of step 1, the uncapped run and the order parameter are in place: GoCore runs in
   gc's order of evaluation, and `runProgramAt` takes the order (see [Evaluation
   order](#evaluation-order)); fuel adequacy is step 3d's, above.

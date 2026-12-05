@@ -36,7 +36,6 @@
     written.
 -/
 import Gala.M5.UnapplyDecl
-import Gala.GoCore.Run
 
 namespace Gala.M5
 open Gala.GoCore.Full
@@ -1030,14 +1029,45 @@ def guardArm (i : Nat) (C : String) (fl : List (String × BKind)) (bs : List (Op
       .if_ none (armTest i fl) ((ArmPat.ext C fl bs).decls ++ [setS (guardTmp i fl) lg]) none,
       .if_ none (.ident (guardTmp i fl)) ((ArmPat.ext C fl bs).decls ++ tl) (some (.block X))]
 
+mutual
+/-- The names an expression reads as identifiers, in any scope: a selected field or method
+    name is no read (`p.r` reads `p`), as for the transformer's `readsName`. -/
+def readsE : Expr → List String
+  | .ident x => [x]
+  | .paren x | .unary _ x | .star x | .selector x _ => readsE x
+  | .binary _ x y => readsE x ++ readsE y
+  | .call f as _ => readsE f ++ readsEs as
+  | .composite _ es => readsEs es
+  | .keyValue _ v => readsE v
+  | .funcLit _ b => readsSs b
+  | _ => []
+def readsEs : List Expr → List String
+  | [] => []
+  | e :: es => readsE e ++ readsEs es
+def readsSs : List Stmt → List String
+  | [] => []
+  | s :: ss => readsS s ++ readsSs ss
+def readsS : Stmt → List String
+  | .block ss => readsSs ss
+  | .decl (.value _ [.mk _ _ vs]) => readsEs vs
+  | .expr x => readsE x
+  | .assign _ _ r => readsEs r
+  | .ret es => readsEs es
+  | .if_ _ c b (some e) => readsE c ++ readsSs b ++ readsS e
+  | .if_ _ c b none => readsE c ++ readsSs b
+  | .for_ _ _ _ b => readsSs b
+  | _ => []
+end
+
 /-- What a guarded extractor's arm checks: with binders, its guard's temporary and `bool`
-    no local's, and each binder read by the guard and by the tail (the transformer binds,
-    in each block, only the binders the block refers to). -/
+    no local's, and each binder read by the guard and by the tail. The transformer binds, in
+    each block, only the binders the block refers to, and marks one it names without
+    reading (`_ = x`); the lowering takes the arm where both blocks read every binder. -/
 def guardOK (κ : String → Option Kind) (i : Nat) (fl : List (String × BKind)) (bs : List (Option String))
     (lg : Expr) (tl : List Stmt) : Bool :=
   let xs := bs.filterMap id
-  let rg := refsE [] lg
-  let rt := (refsSs [] tl).1
+  let rg := readsE lg
+  let rt := readsSs tl
   xs.isEmpty || (κ (guardTmp i fl) == none && κ "bool" == none && xs.all rg.contains && xs.all rt.contains)
 
 /-- A guarded arm the lowering takes: an extractor, its guard lowered to a `bool`, `guardOK`. -/
