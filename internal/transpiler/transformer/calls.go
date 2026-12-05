@@ -2770,7 +2770,7 @@ func (t *galaASTTransformer) transformFunctionArgs(
 			if argName != "" {
 				slot = -1
 			}
-			declared, _, _, _ = callCtx.ctorField(argPlace{slot, argName})
+			declared, _, _, _ = callCtx.ctorField(argPlace{slot: slot, name: argName})
 		}
 		if declared == nil {
 			return false
