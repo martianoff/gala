@@ -3441,6 +3441,9 @@ type functionCallContext struct {
 	// argument pass can mask unresolved Apply parameter result types (see
 	// resolveExpectedArgType's companion-Apply branch).
 	applyTypeParams []string
+	// applyViaAlias: the call names the type with that Apply through a GALA
+	// alias (settledFuncResult).
+	applyViaAlias bool
 }
 
 // collectFunctionCallContext handles Section 5 of the call dispatcher:
@@ -3572,6 +3575,7 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 			if typeMeta != nil {
 				if applyMeta, hasApply := typeMeta.Methods["Apply"]; hasApply {
 					ctx.applyMethodMeta = t.writtenApplyParams(applyMeta)
+					_, ctx.applyViaAlias = t.lookupTypeAlias(funcName)
 					ctx.applyTypeParams = typeMeta.TypeParams
 					ctx.applyTypeSubst = explicitTypeArgSubst(typeMeta.TypeParams, t.extractFuncCallTypeArgs(fun))
 					// A partial list (`Mk[int](2, (x) => …)`) is completed
@@ -6946,12 +6950,13 @@ func (t *galaASTTransformer) settledFuncResult(callCtx functionCallContext, para
 			return false
 		}
 		return t.declaredOwnResult(callCtx.structFieldDeclared[i], callCtx.structTypeParams)
-	case callCtx.applyMethodMeta != nil && len(callCtx.structFieldDeclared) > 0 && !callCtx.structLiteral && at.name == "" &&
+	case callCtx.applyMethodMeta != nil && !callCtx.applyViaAlias && len(callCtx.structFieldDeclared) > 0 && !callCtx.structLiteral && at.name == "" &&
 		len(callCtx.applyTypeParams) == 0 && len(callCtx.applyMethodMeta.TypeParams) == 0:
 		// A positional argument of a call going through the non-generic
 		// Apply of a non-generic struct, whose slot is Apply's parameter, as
-		// Apply declares it. Only a struct's: an Apply on another type may be
-		// one GALA rejects (GALA-E0048), whose report must come first. A
+		// Apply declares it. Only a struct's, named as itself: an Apply on
+		// another type, or reached through an alias, may be one GALA rejects
+		// (GALA-E0048), whose report must come first. A
 		// generic one's slot may be a field's instead, where Apply's
 		// parameter names a type parameter (resolveExpectedArgType), and a
 		// named argument's is a field's first

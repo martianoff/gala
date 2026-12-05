@@ -272,15 +272,24 @@ func TestRetypedLiteralFieldIsNoTryThunk(t *testing.T) {
 	assert.Contains(t, err.Error(), "GALA-E0049")
 }
 
-// TestApplyOnFuncAliasReportsE0048 pins that a call through an Apply declared
-// on a function-type alias settles nothing (#1549): the Apply is GALA-E0048,
-// reported first, not a constant error from a result settled by it.
-func TestApplyOnFuncAliasReportsE0048(t *testing.T) {
-	const src = "package main\n\ntype Handler func(int) float64\n\n" +
-		"func (h Handler) Apply(f func(int) int) int = f(1)\n\n" +
-		"func main() {\n    val h = Handler(if (_ > 0) 1.5 else 0.5)\n    Println(h)\n}\n"
-	_, err := transpileForVoidPlaceholder(t, src)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "GALA-E0048")
-	assert.NotContains(t, err.Error(), "GALA-E0091")
+// TestApplyOnAliasReportsE0048 pins that a call through an Apply declared on
+// a type GALA rejects a method on (an alias of a function or basic type)
+// settles nothing (#1549): the Apply is GALA-E0048, reported first, not a
+// constant error from a result settled by it.
+func TestApplyOnAliasReportsE0048(t *testing.T) {
+	tests := []struct{ name, decl, call string }{
+		{"a function-type alias", "type Handler func(int) float64", "Handler"},
+		{"a basic-type alias", "type Millis int64", "Millis"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			src := "package main\n\n" + tt.decl + "\n\n" +
+				"func (h " + tt.call + ") Apply(f func(int) int) int = f(1)\n\n" +
+				"func main() {\n    val h = " + tt.call + "(if (_ > 0) 1.5 else 0.5)\n    Println(h)\n}\n"
+			_, err := transpileForVoidPlaceholder(t, src)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "GALA-E0048")
+			assert.NotContains(t, err.Error(), "GALA-E0091")
+		})
+	}
 }
