@@ -77,10 +77,18 @@ whose package does not type-check because one of its imports cannot be found:
 ```
 
 Fix the callee's package so it type-checks, or annotate the parameter. A
-parameter whose slot is typed `any` is still lowered to `any`: as the callee
-declares it, or because the slot names a type parameter no argument determines
-while the call's arguments determine others. When they determine none, the
-parameter has no type and this error fires.
+parameter whose slot the callee declares as `any` is lowered to `any`. One
+typed by a type parameter of a generic function call that only unannotated
+lambda parameters take — no other argument, written type argument, lambda
+result or expected type determines it — has no type, and this error fires too
+(a call written in a placeholder lambda's body, which may take that lambda's
+`_`, is left to Go):
+
+<!-- doc-check: fragment -->
+```gala
+val g = compose(_ + 1, twice)                    // A of compose[A, B] is unknown
+val h func(int) int = compose(_ + 1, twice)      // A is int: the expected type
+```
 
 ---
 

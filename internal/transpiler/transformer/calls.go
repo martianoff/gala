@@ -3036,6 +3036,11 @@ func (t *galaASTTransformer) lowerFunctionArg(
 		(v.lambda.ok() || t.needsExpectedType(v.expr) || t.isPlaceholderLambdaArg(v.expr, expected)) {
 		expected, strict = t.genericCtorLambdaExpectation(expected, callCtx)
 	}
+	if v.lambda.ok() || t.isPlaceholderLambdaArg(v.expr, expected) && !placeholderInCallArg(v.expr) {
+		if masked, ok := t.unboundParamLambdaExpectation(expected, callCtx, paramIdx); ok {
+			expected, strict = masked, true
+		}
+	}
 	s := slot{typ: expected, open: callCtx.typeArgPlaceholders, tryThunk: tryThunk}
 	// Read only by a placeholder lambda filling the slot (knownPlaceholderResult).
 	if !v.lambda.ok() && t.isPlaceholderLambdaArg(v.expr, expected) {
@@ -3381,6 +3386,9 @@ type functionCallContext struct {
 	// placeholder: `any`, or the slot's concrete type where an untyped lambda
 	// parameter needs one.
 	placeholderTypeParams map[string]bool
+	// untypedLambdaTypeParams names the placeholders nothing types but
+	// unannotated lambda parameters (see untypedLambdaTypeParams).
+	untypedLambdaTypeParams []string
 	// weakTypeParams holds the type parameters only bare untyped constant
 	// arguments bind, to the constants' default type (see
 	// weakConstTypeParams): a lambda argument may give one another type (see
@@ -3548,6 +3556,7 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 			// lowered against a bare type-parameter name.
 			fromSlot := t.resultSlotTypeArgs(ctx.funcMeta.ReturnType, ctx.funcMeta.TypeParams, slotType)
 			ctx.inferredTypeSubst, ctx.placeholderTypeParams, ctx.weakTypeParams = t.inferFuncTypeSubstFromArgs(ctx.funcMeta, args, explicit, fromSlot)
+			ctx.untypedLambdaTypeParams = t.untypedLambdaTypeParams(ctx.funcMeta, t.callArgs(args, ctx.funcMeta.ParamNames), ctx.inferredTypeSubst, ctx.placeholderTypeParams, fromSlot)
 			ctx.typeArgPlaceholders = len(ctx.placeholderTypeParams) > 0
 		}
 	}
@@ -7952,9 +7961,9 @@ func (t *galaASTTransformer) inferFuncTypeSubstFromArgs(funcMeta *transpiler.Fun
 	return subst, placeholders, weak
 }
 
-// lambdaParamsMention reports whether a lambda with no parameter type
-// written, or a placeholder lambda, among args fills a parameter of funcMeta
-// whose function type takes a parameter typed by the type parameter tp.
+// lambdaParamsMention reports whether a lambda parameter with no type
+// written, or a placeholder lambda's, among args fills a parameter of
+// funcMeta's function type typed by the type parameter tp.
 func (t *galaASTTransformer) lambdaParamsMention(funcMeta *transpiler.FunctionMetadata, args []callArg, tp string) bool {
 	return slices.ContainsFunc(args, func(a callArg) bool {
 		pi := paramIndex(a.slot, funcMeta.ParamTypes, funcMeta.Variadic)
@@ -7962,16 +7971,29 @@ func (t *galaASTTransformer) lambdaParamsMention(funcMeta *transpiler.FunctionMe
 			return false
 		}
 		param, _ := transpiler.UnwrapSendable(funcMeta.ParamTypes[pi])
+		ft := t.resolveTranspilerTypeAsFuncType(param)
 		switch {
+		case ft == nil:
+			return false
 		case a.lambda.ok():
-			if slices.ContainsFunc(a.lambda.params(), func(p paramDecl) bool { return p.typ.ok() }) {
-				return false
+			// The parameters it writes no type for, unless it writes one
+			// for another the type parameter types, which then does.
+			ps := a.lambda.params()
+			mentions := false
+			for i, p := range ft.Params {
+				if !typeMentionsTypeParam(p, []string{tp}) {
+					continue
+				}
+				if i < len(ps) && ps[i].typ.ok() {
+					return false
+				}
+				mentions = mentions || i < len(ps)
 			}
+			return mentions
 		case !t.isPlaceholderLambdaArg(a.expr, param):
 			return false
 		}
-		ft := t.resolveTranspilerTypeAsFuncType(param)
-		return ft != nil && funcTypeParamsMentionTypeParams(ft.Params, []string{tp})
+		return funcTypeParamsMentionTypeParams(ft.Params, []string{tp})
 	})
 }
 
@@ -8314,6 +8336,109 @@ func (c functionCallContext) unboundStructTypeParams() []string {
 		}
 	}
 	return unbound
+}
+
+// untypedLambdaTypeParams is those of placeholders, the type parameters of
+// funcMeta inference filled with `any` (subst), that nothing types: the slot
+// the call fills gives no binding for it, and every argument whose parameter
+// mentions it is a lambda or placeholder lambda that takes it only as the type
+// of a parameter it writes no type for. A parameter left to its default, a
+// spread, another argument, a written lambda parameter type or a function
+// result mentioning it determines it, or may (`pipe(xs, (x) => x + 1, (a) =>
+// a * 2)`: the first lambda's result), so it is left out.
+func (t *galaASTTransformer) untypedLambdaTypeParams(funcMeta *transpiler.FunctionMetadata, args []callArg, subst typeSubstMap, placeholders map[string]bool, fromSlot typeSubstMap) []string {
+	var out []string
+	for _, tp := range funcMeta.TypeParams {
+		if !placeholders[tp] || subst[tp] == nil || subst[tp].String() != anyTypeArg.String() {
+			continue
+		}
+		if _, slotted := fromSlot[tp]; slotted {
+			continue
+		}
+		untyped, typed := false, false
+		for pi, declared := range funcMeta.ParamTypes {
+			if !typeMentionsTypeParam(declared, []string{tp}) {
+				continue
+			}
+			filled := false
+			for _, a := range args {
+				if paramIndex(a.slot, funcMeta.ParamTypes, funcMeta.Variadic) != pi {
+					continue
+				}
+				filled = true
+				param, _ := transpiler.UnwrapSendable(declared)
+				ft := t.resolveTranspilerTypeAsFuncType(param)
+				switch {
+				case a.spread || ft == nil || slices.ContainsFunc(ft.Results, func(r transpiler.Type) bool { return typeMentionsTypeParam(r, []string{tp}) }):
+					typed = true
+				case a.lambda.ok():
+					ps := a.lambda.params()
+					for i, p := range ft.Params {
+						if typeMentionsTypeParam(p, []string{tp}) {
+							if i < len(ps) && !ps[i].typ.ok() {
+								untyped = true
+							} else {
+								typed = true
+							}
+						}
+					}
+				case t.isPlaceholderLambdaArg(a.expr, param) && !placeholderInCallArg(a.expr):
+					untyped = true
+				default:
+					// A `_` in a nested call's argument may be that call's,
+					// whose result then types it (`run("", apply1(_ + 1))`).
+					typed = true
+				}
+			}
+			if !filled {
+				typed = true
+			}
+		}
+		if untyped && !typed {
+			out = append(out, tp)
+		}
+	}
+	return out
+}
+
+// unboundParamLambdaExpectation masks out of expected, the type of the
+// generic function parameter paramIdx a lambda fills, the parameters typed by
+// a type parameter nothing but unannotated lambda parameters types
+// (callCtx.untypedLambdaTypeParams). An unannotated
+// lambda parameter there has no type, which is GALA-E0033, not an `any` the
+// lambda's body or the call's value could not be (`val f = compose(_ + 1,
+// twice)`, #1561). Its results stay as they are: the body types them. ok is
+// false when no parameter is masked.
+func (t *galaASTTransformer) unboundParamLambdaExpectation(expected transpiler.Type, callCtx functionCallContext, paramIdx int) (transpiler.Type, bool) {
+	fm := callCtx.funcMeta
+	open := callCtx.untypedLambdaTypeParams
+	if fm == nil || paramIdx < 0 || paramIdx >= len(fm.ParamTypes) || len(open) == 0 {
+		return expected, false
+	}
+	// Inside a placeholder lambda's body, the call may be the one that takes
+	// a `_` written in an enclosing argument, which is lowered here before it
+	// is known whose it is (tryRewriteAsPlaceholderLambda); that lowering
+	// keeps the `any` it had.
+	for sc := t.currentScope; sc != nil; sc = sc.parent {
+		if sc.placeholder != nil {
+			return expected, false
+		}
+	}
+	declared, _ := transpiler.UnwrapSendable(fm.ParamTypes[paramIdx])
+	decl := t.resolveTranspilerTypeAsFuncType(declared)
+	// A Sendable slot's lambda is lowered against the function it wraps.
+	inner, _ := transpiler.UnwrapSendable(expected)
+	ft := t.resolveTranspilerTypeAsFuncType(inner)
+	if decl == nil || ft == nil || len(decl.Params) != len(ft.Params) || !funcTypeParamsMentionTypeParams(decl.Params, open) {
+		return expected, false
+	}
+	params := slices.Clone(ft.Params)
+	for i, p := range decl.Params {
+		if typeMentionsTypeParam(p, open) {
+			params[i] = transpiler.NilType{}
+		}
+	}
+	return transpiler.FuncType{Params: params, Results: ft.Results, Inout: ft.Inout, Variadic: ft.Variadic}, true
 }
 
 // genericCtorLambdaExpectation masks the type parameters structCtorTypeSubst

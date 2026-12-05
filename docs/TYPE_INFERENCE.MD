@@ -388,10 +388,11 @@ transpiler rejects it with [`GALA-E0033`](errors/GALA-E0033.md) rather than
 defaulting the parameter to `any`. Annotate the parameter (`(x int) => …`) or
 place the lambda in one of the typed contexts above. A call-argument lambda gets
 the same error when the callee's signature is unknown, so its slot has no type
-at all. A parameter whose slot is typed `any` is still lowered to `any`: as the
-callee declares it, or because the slot names a type parameter no argument
-determines while the call's arguments determine others (when they determine
-none, the parameter has no type: GALA-E0033). A lambda with more parameters than
+at all. A parameter whose slot the callee declares as `any` is lowered to
+`any`. One typed by a type parameter of a generic function call that only
+unannotated lambda parameters take — no other argument, written type argument,
+lambda result or expected type determines it — has no type either
+(`val g = compose(_ + 1, twice)`): GALA-E0033. A lambda with more parameters than
 the function type it stands for is GALA-E0033 naming the mismatch.
 
 ### By-Name Argument Lifting (Thunk Sugar)

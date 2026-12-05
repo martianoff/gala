@@ -268,6 +268,35 @@ func visitPlaceholdersNative(n native.GalaNodeRef, visit func(native.GalaNodeRef
 	}
 }
 
+// placeholderInCallArg reports whether a `_` placeholder written in e (one
+// countPlaceholders counts) sits in an argument of a call written in e, which
+// may be that call's own rather than a placeholder lambda's e is.
+func placeholderInCallArg(e exprSrc) bool {
+	found := false
+	var walk func(n native.GalaNodeRef, inArg bool)
+	walk = func(n native.GalaNodeRef, inArg bool) {
+		switch n.Kind() {
+		case native.GalaKIND_lambdaExpression, native.GalaKIND_caseClause:
+			return
+		case native.GalaKIND_argument:
+			inArg = true
+		}
+		for i := range n.ChildCount() {
+			c := n.Child(i)
+			switch {
+			case !c.IsToken():
+				walk(c.Node(), inArg)
+			case c.Terminal().GetText() == "_" && inArg:
+				found = true
+			}
+		}
+	}
+	if e.node.Ok() {
+		walk(e.node, false)
+	}
+	return found
+}
+
 // escapesNative is escapes of the native node n.
 func escapesNative(n native.GalaNodeRef, inLoop bool) bool {
 	switch n.Kind() {
