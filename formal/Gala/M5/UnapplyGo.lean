@@ -1,0 +1,724 @@
+/-
+  # M5, step 4b2: GoCore's runs of a sealed case's `Unapply`
+
+  The transformer declares, beside each case's `Apply` (`SealedGo.lean`), its `Unapply`:
+
+  ```
+  func (_ C) Unapply(v T) bool { return v._variant == _T_C }                     // no field
+  func (_ C) Unapply(v T) std.Option[K] {                                        // one field F
+      if v._variant == _T_C { return std.Some[K]{}.Apply(v.F.Get()) }
+      return std.None[K]{}.Apply()
+  }
+  func (_ C) Unapply(v T) std.Option[std.Tuple[K1, K2]] {                        // two fields
+      if v._variant == _T_C {
+          return std.Some[std.Tuple[K1, K2]]{}.Apply(std.Tuple[K1, K2]{V1: std.NewImmutable(v.F1.Get()), V2: std.NewImmutable(v.F2.Get())})
+      }
+      return std.None[std.Tuple[K1, K2]]{}.Apply()
+  }
+  ```
+
+  A `match` arm `case C(p1, ..)` calls `C{}.Unapply(subject)` (step 4c). This file runs that
+  call in GoCore (`unapply_correct`): on a value of case `C'`, the result is `C' == C` for a
+  case of no field, else `Some` of the case's field (or of the pair of its two fields) when
+  `C' = C` and `None` otherwise, exactly what galaspec's `matchPat` branches on for the
+  extractor `C(..)` (`c' != c`, then the fields), and it takes exactly `unapplyU` steps:
+  `1` for a case of no field, `4` (`2` on a miss) for one field, `7` (`2` on a miss) for two.
+  A case of three fields or more needs `std.Tuple3` and on, which the excerpt does not copy;
+  the sealed table refuses it.
+-/
+import Gala.M5.Call
+
+namespace Gala.M5
+open Gala.GoCore.Full
+
+/-! ## The syntax the transformer writes -/
+
+/-- `std.N`, a name of the standard library as `main` writes it. -/
+def stdSel (N : String) : Expr := .selector (.ident "std") N
+
+/-- A base kind's type, as written: `int`, `bool` or `string`. -/
+def bkE (b : BKind) : Expr := .ident (kindName b.kind)
+
+/-- What `Unapply` puts in its `Some`: the field's type for one field, the pair
+    `std.Tuple[K1, K2]` for more. -/
+def payloadE (fl : List (String × BKind)) : Expr :=
+  match fl with
+  | [(_, b)] => bkE b
+  | _ => .index (stdSel "Tuple") (fl.map fun xb => bkE xb.2)
+
+/-- `v.F.Get()`, the field `F` of `Unapply`'s parameter. -/
+def vGet (F : String) : Expr := .call (.selector (.selector (.ident "v") F) "Get") [] false
+
+/-- What `Unapply` puts in its `Some`: `v.F.Get()`, or the pair
+    `std.Tuple[K1, K2]{V1: std.NewImmutable(v.F1.Get()), V2: std.NewImmutable(v.F2.Get())}`. -/
+def payload (fl : List (String × BKind)) : Expr :=
+  match fl with
+  | [(F, _)] => vGet F
+  | _ => .composite (some (payloadE fl))
+      (fl.zipIdx.map fun (xb, i) => .keyValue (.ident ("V" ++ toString (i + 1))) (.call newImmSel [vGet xb.1] false))
+
+/-- `v._variant == _T_C` -/
+def isCaseE (T C : String) : Expr := .binary "==" (.selector (.ident "v") "_variant") (.ident (tagName T C))
+
+/-- `std.Some[P]{}.Apply` and `std.None[P]{}.Apply`. -/
+def optCallee (N : String) (fl : List (String × BKind)) : Expr :=
+  .selector (.composite (some (.index (stdSel N) [payloadE fl])) []) "Apply"
+
+/-- `Unapply`'s result type: `bool`, or `std.Option[P]`. -/
+def unapplyResE (fl : List (String × BKind)) : Expr :=
+  if fl.isEmpty then .ident "bool" else .index (stdSel "Option") [payloadE fl]
+
+/-- `Unapply`'s body. -/
+def unapplyBody (T C : String) (fl : List (String × BKind)) : List Stmt :=
+  if fl.isEmpty then [.ret [isCaseE T C]]
+  else [.if_ none (isCaseE T C) [.ret [.call (optCallee "Some" fl) [payload fl] false]] none,
+        .ret [.call (optCallee "None" fl) [] false]]
+
+/-- `Unapply`'s signature: `(v T) R`. -/
+def unapplySig (T : String) (fl : List (String × BKind)) : Sig :=
+  .mk [.mk ["v"] (.ident T)] [.mk [] (unapplyResE fl)] false
+
+/-- `Unapply`, as GoCore's method table holds it (declared in file `fi`, receiver `_ C`). -/
+def unapplyMethod (fi : Nat) (T C : String) (fl : List (String × BKind)) : Method :=
+  { file := fi, recvName := "_", ptr := false, recvTParams := [], sig := unapplySig T fl,
+    body := some (unapplyBody T C fl) }
+
+/-- The callee of a case's `Unapply`, `C{}.Unapply`. -/
+def unapplyCallee (C : String) : Expr := .selector (.composite (some (.ident C)) []) "Unapply"
+
+/-! ## The standard library's `Option` and `Tuple` -/
+
+/-- `Some.Apply` and `None.Apply`, as GoCore's method table holds them. -/
+def someApplyMethod : Method :=
+  { file := 1, recvName := "_", ptr := false, recvTParams := ["T"], sig := someApplySig, body := some someApplyBody }
+def noneApplyMethod : Method :=
+  { file := 1, recvName := "_", ptr := false, recvTParams := ["T"], sig := noneApplySig, body := some noneApplyBody }
+
+/-- **The standard library of `cx` holds `stdExcerptS`'s `Option` and `Tuple`** as declared
+    there: `Option`, its tag constants, `Some` and `None` with their `Apply` (file `1`), and
+    `Tuple` (file `2`). -/
+structure StdOptOK (cx : Ctx) (p : PkgCtx) : Prop extends StdOK cx p where
+  opt : p.objs.get? "Option" = some (.type 1 optSpec)
+  some_ : p.objs.get? "Some" = some (.type 1 (optCaseSpec "Some"))
+  none_ : p.objs.get? "None" = some (.type 1 (optCaseSpec "None"))
+  tup : p.objs.get? "Tuple" = some (.type 2 tupleSpec)
+  kSome : p.objs.get? "_Option_Some" = some (.const 1 (some (.ident "uint8")) (some (.intLit 1)) 0)
+  kNone : p.objs.get? "_Option_None" = some (.const 1 (some (.ident "uint8")) (some (.intLit 0)) 1)
+  someA : p.methods.get? "Some.Apply" = some someApplyMethod
+  noneA : p.methods.get? "None.Apply" = some noneApplyMethod
+  u8 : p.objs.contains "uint8" = false
+
+/-- `std.N[args]`, a type of the standard library. -/
+def stdTy (N : String) (args : List Ty) : Ty := .named stdPath N args
+
+/-- `std.Option[t]` -/
+def optTy (t : Ty) : Ty := stdTy "Option" [t]
+
+/-- A base kind's Go type. -/
+def bTy (b : BKind) : Ty := kindTy b.kind
+
+/-- The Go type of what `Unapply` puts in its `Some`. -/
+def payloadTy (fl : List (String × BKind)) : Ty :=
+  match fl with
+  | [(_, b)] => bTy b
+  | _ => stdTy "Tuple" (fl.map fun xb => bTy xb.2)
+
+/-- `std.Option[t]`'s value: `Value` and the tag (`1` for `Some`, `0` for `None`). -/
+def optV (t : Ty) (w : Val) (tag : Nat) : Val := .struct_ (optTy t) [.struct_ (immTy t) [w], .int (.int .uint8) tag]
+
+/-- What `Unapply` puts in its `Some`, of galaspec's field values `vs`: the field's Go
+    value, or the pair of them. -/
+def payloadV (fl : List (String × BKind)) (vs : List Spec.Val) : Val :=
+  match fl with
+  | [_] => baseGo (vs.getD 0 .unit)
+  | _ => .struct_ (payloadTy fl) ((fl.zipIdx.map fun (xb, i) => .struct_ (immTy (bTy xb.2)) [baseGo (vs.getD i .unit)]))
+
+/-- The zero value of the payload's type. -/
+def payloadZ (fl : List (String × BKind)) : Val :=
+  match fl with
+  | [(_, b)] => b.zero
+  | _ => .struct_ (payloadTy fl) (fl.map fun xb => .struct_ (immTy (bTy xb.2)) [xb.2.zero])
+
+/-- **What `C{}.Unapply` returns**, of `r`, galaspec's case test and fields (`some vs` when
+    the value is of case `C`, with fields `vs`; `none` when not): `true` or `false` for a
+    case of no field, else `Some` of the payload or `None` (`Option`'s zero, tag `0`). -/
+def unapplyVal (fl : List (String × BKind)) (r : Option (List Spec.Val)) : Val :=
+  if fl.isEmpty then .bool .bool r.isSome
+  else match r with
+    | some vs => optV (payloadTy fl) (payloadV fl vs) 1
+    | none => optV (payloadTy fl) (payloadZ fl) 0
+
+/-- **The steps `C{}.Unapply` takes**: its own; then on a hit `v.F.Get()` per field, the
+    pair's `std.NewImmutable` per field when there are two, `Some.Apply` and its
+    `NewImmutable`; on a miss `None.Apply`. -/
+def unapplyU (fl : List (String × BKind)) (hit : Bool) : Nat :=
+  if fl.isEmpty then 1
+  else if hit then (if fl.length = 1 then 4 else 7) else 2
+
+/-! ## `v._variant == _T_C` -/
+
+/-- **`v._variant`**, `v` a local holding a value of a sealed `main.T` of tag `t'`: the tag,
+    no step. -/
+theorem evalExpr_variant {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat} {T : String} {cs : Cases}
+    (h : SealedOK cx pm fi T cs) (hnd : ((sealedTys cs).map (·.1)).Nodup) (n : Nat) (env : Env)
+    (cell : Nat) (fl : List (String × BKind)) (vs : List Spec.Val) (t' : Nat)
+    (hl : env.lookup "v" = some cell) (g : St)
+    (hc : g.cells[cell]? = some (.struct_ (.named "main" T []) (sealedWs cs fl vs t'))) :
+    (evalExpr cx (n + 13) env (.selector (.ident "v") "_variant")).run.run g =
+      (.ok (.int (.int .uint8) t'), g) := by
+  have hi := findIdx_nodup _ hnd _ _ _ (sealedTys_variant cs)
+  have hf := field_sealed hs h (n + 2) (sealedWs cs fl vs t') "_variant" _ hi g
+  have hw : (sealedWs cs fl vs t')[(slotsOf cs).length]? = some (.int (.int .uint8) t') := by
+    simp [sealedWs]
+  rw [hw] at hf
+  rw [show n + 13 = (n + 12) + 1 from rfl, evalExpr.eq_def]
+  simp only
+  rw [show n + 12 = (n + 11) + 1 from rfl, selector.eq_def]
+  simp only [hl, Option.isNone_some, Bool.false_eq_true, ite_false, grun_bind]
+  rw [show n + 11 = (n + 10) + 1 from rfl,
+    operand_local cx (n + 10) env "v" cell _ g hl hc (fun _ h => by cases h)]
+  simp only []
+  rw [show n + 10 = (n + 9) + 1 from rfl, selectOn.eq_def]
+  simp only [grun_bind]
+  rw [show n + 10 = n + 2 + 8 from rfl, hf]
+  rfl
+
+/-- `==` on two `uint8`s. -/
+theorem binary_u8_eq (cx : Ctx) (n : Nat) (x y : Int) (g : St) :
+    (binary cx (n + 3) "==" (.int (.int .uint8) x) (.int (.int .uint8) y)).run.run g =
+      (.ok (.bool (.untyped .bool) (x == y)), g) := by
+  simp [binary, Val.ty, Val.materializeTyped, equal, Val.dyn, Val.materialize, Ty.isUntyped]
+  rfl
+
+/-- **`v._variant == _T_C`**, `v` a local holding a value of tag `t'`, `_T_C` the constant
+    `uint8(tag)`: whether the tags are equal, no step. -/
+theorem evalExpr_isCase {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat} {T : String} {cs : Cases}
+    (h : SealedOK cx pm fi T cs) (hnd : ((sealedTys cs).map (·.1)).Nodup) (n : Nat) (env : Env)
+    (C : String) (tag fiK i : Nat)
+    (hK : pm.objs.get? (tagName T C) = some (.const fiK (some (.ident "uint8")) (some (.intLit tag)) i))
+    (ht : tag < 256) (htn : tagName T C ≠ "_") (hp : env.pkg = "main") (hlK : env.lookup (tagName T C) = none)
+    (hio : env.iota = none)
+    (cell : Nat) (fl : List (String × BKind)) (vs : List Spec.Val) (t' : Nat)
+    (hl : env.lookup "v" = some cell) (g : St)
+    (hc : g.cells[cell]? = some (.struct_ (.named "main" T []) (sealedWs cs fl vs t'))) :
+    (evalExpr cx (n + 14) env (isCaseE T C)).run.run g =
+      (.ok (.bool (.untyped .bool) ((t' : Int) == tag)), g) := by
+  unfold isCaseE
+  rw [evalExpr_binary cx (n + 13) env "==" _ _ (by decide) (by decide) hio, grun_bind,
+    evalExpr_variant hs h hnd n env cell fl vs t' hl g hc]
+  simp only []
+  rw [grun_bind, show n + 13 = (n + 7) + 6 from rfl, evalExpr_tag h (n + 7) env _ tag fiK i hK ht hp hlK htn]
+  simp only []
+  rw [show n + 7 + 6 = (n + 10) + 3 from rfl, binary_u8_eq]
+
+/-! ## Types of the standard library, named in `main` -/
+
+/-- **`std.N[te]`**, `N` a generic type of one parameter the standard library declares,
+    `te` of type `t` where it is written: `std.N[t]`. -/
+theorem evalType_std1 {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (N : String) (fiN : Nat) (te0 : Expr)
+    (hN : p.objs.get? N = some (.type fiN (.mk N immTps false te0)))
+    (n : Nat) (env : Env) (te : Expr) (t : Ty)
+    (g : St) (hq : env.lookup "std" = none) (himp : importOf cx env "std" = some stdPath)
+    (hk : (evalType cx (n + 2) env te).run.run g = (.ok t, g)) :
+    (evalType cx (n + 4) env (.index (stdSel N) [te])).run.run g = (.ok (stdTy N [t]), g) := by
+  have h1 := h.pkg
+  simp only [Std.HashMap.get?_eq_getElem?] at h1 hN
+  unfold evalType
+  rw [show n + 3 = (n + 2) + 1 from rfl, typeOf?.eq_def]
+  simp only [stdSel]
+  simp [hq, himp, h1, hN, immTps, hk, stdTy]
+  rfl
+
+/-- **`std.N[te1, te2]`**, `N` a generic type of two parameters. -/
+theorem evalType_std2 {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (N : String) (fiN : Nat) (tps : List Field)
+    (te0 : Expr) (htps : tps ≠ [])
+    (hN : p.objs.get? N = some (.type fiN (.mk N tps false te0)))
+    (n : Nat) (env : Env) (te1 te2 : Expr) (t1 t2 : Ty)
+    (g : St) (hq : env.lookup "std" = none) (himp : importOf cx env "std" = some stdPath)
+    (hk1 : (evalType cx (n + 2) env te1).run.run g = (.ok t1, g))
+    (hk2 : (evalType cx (n + 2) env te2).run.run g = (.ok t2, g)) :
+    (evalType cx (n + 4) env (.index (stdSel N) [te1, te2])).run.run g = (.ok (stdTy N [t1, t2]), g) := by
+  have h1 := h.pkg
+  simp only [Std.HashMap.get?_eq_getElem?] at h1 hN
+  obtain ⟨tp, tps', rfl⟩ : ∃ tp tps', tps = tp :: tps' := by
+    cases tps with
+    | nil => exact absurd rfl htps
+    | cons a l => exact ⟨a, l, rfl⟩
+  unfold evalType
+  rw [show n + 3 = (n + 2) + 1 from rfl, typeOf?.eq_def]
+  simp only [stdSel]
+  simp [hq, himp, h1, hN, hk1, hk2, stdTy, List.mapM_cons, grun_bind]
+  rfl
+
+/-! ## Underlying types of `Option`, its cases and `Tuple` -/
+
+theorem isLocal_false (N : String) (h : N.contains '·' = false) : isLocalTypeName N = false := by
+  unfold isLocalTypeName localTypeSep; exact h
+
+/-- A type parameter `x` bound to `t` in an environment of `std` with no locals. -/
+theorem evalType_tp (cx : Ctx) (n : Nat) (env : Env) (x : String) (t : Ty) (g : St)
+    (hl : env.lookup x = none) (ht : env.tenv.lookup x = some t) :
+    (evalType cx (n + 2) env (.ident x)).run.run g = (.ok t, g) := by
+  unfold evalType
+  simp only [grun_bind]
+  rw [typeOf?.eq_2]
+  simp [hl, ht]
+  rfl
+
+/-- `Immutable[x]` in `std`, `x` a type parameter bound to `t`. -/
+theorem evalType_immX {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (env : Env) (x : String) (t : Ty) (g : St)
+    (hpk : env.pkg = stdPath) (hl : env.lookup x = none) (hli : env.lookup "Immutable" = none)
+    (ht : env.tenv.lookup x = some t) :
+    (evalType cx (n + 4) env (immE (.ident x))).run.run g = (.ok (immTy t), g) := by
+  have h1 := h.pkg; have h2 := h.imm
+  simp only [Std.HashMap.get?_eq_getElem?] at h1 h2
+  have hown : nameOwner cx env "Immutable" = some stdPath := by
+    unfold nameOwner
+    rw [hpk]
+    simp [h1, Std.HashMap.contains_eq_isSome_getElem?, h2]
+  simp only [immE]
+  unfold evalType
+  simp only [grun_bind]
+  rw [show n + 3 = (n + 2) + 1 from rfl, typeOf?.eq_def]
+  simp only
+  simp [hli, hown, h1, h2, immSpec, immTps, evalType_tp cx n env x t _ hl ht]
+  rfl
+
+/-- `uint8`, named in `std`, which declares no `uint8`. -/
+theorem evalType_u8std {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) (n : Nat) (env : Env) (g : St)
+    (hpk : env.pkg = stdPath) (hl : env.lookup "uint8" = none) (ht : env.tenv.lookup "uint8" = none) :
+    (evalType cx (n + 2) env (.ident "uint8")).run.run g = (.ok (.int .uint8), g) := by
+  have h1 := h.pkg; have hu := h.u8
+  simp only [Std.HashMap.get?_eq_getElem?] at h1
+  have hex : exported "uint8" = false := by decide
+  have ho : nameOwner cx env "uint8" = none := by
+    unfold nameOwner; rw [hpk]
+    simp [h1, hu, hex]
+  unfold evalType
+  simp only [grun_bind]
+  rw [typeOf?.eq_2]
+  simp [hl, ht, ho, universeType?, IntKind.ofName?]
+  rfl
+
+/-- `std`'s environment in file `fi` with type parameters `tenv`. -/
+def stdEnv (fi : Nat) (tenv : List (String × Ty)) : Env := { pkg := stdPath, file := fi, tenv }
+
+/-- **`std.Some[t]` and `std.None[t]`'s underlying type**: the struct of no field. -/
+theorem underlying_optCase {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (N : String) (hloc : isLocalTypeName N = false)
+    (hN : p.objs.get? N = some (.type 1 (optCaseSpec N))) (n : Nat) (t : Ty) (g : St) :
+    (underlying cx (n + 3) (stdTy N [t])).run.run g = (.ok (.struct_ []), g) := by
+  have h1 := h.pkg
+  simp only [Std.HashMap.get?_eq_getElem?] at h1 hN
+  have hc : cx.pkgs.contains stdPath = true := by
+    simp [Std.HashMap.contains_eq_isSome_getElem?, h1]
+  simp only [stdTy]
+  rw [underlying.eq_2]
+  simp [hloc, hc, pkgCtx, h1, hN, optCaseSpec, bindTParams, immTps, fieldListNames]
+  rw [show n + 2 = (n + 1) + 1 from rfl, evalType.eq_2]
+  simp [fieldTypes, fieldNames]
+  rw [underlying.eq_def]
+  rfl
+
+/-- `Option`'s fields' types. -/
+def optFieldTys (t : Ty) : List (String × Ty) := [("Value", immTy t), ("_variant", .int .uint8)]
+
+/-- **`std.Option[t]`'s underlying type**: `struct { Value Immutable[t]; _variant uint8 }`. -/
+theorem underlying_opt {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) (n : Nat) (t : Ty) (g : St) :
+    (underlying cx (n + 7) (optTy t)).run.run g = (.ok (.struct_ (optFieldTys t)), g) := by
+  have h1 := h.pkg; have hN := h.opt
+  simp only [Std.HashMap.get?_eq_getElem?] at h1 hN
+  have hc : cx.pkgs.contains stdPath = true := by
+    simp [Std.HashMap.contains_eq_isSome_getElem?, h1]
+  have hloc : isLocalTypeName "Option" = false := isLocal_false _ (by simp [String.contains])
+  simp only [optTy, stdTy]
+  rw [underlying.eq_2]
+  simp [hloc, hc, pkgCtx, h1, hN, optSpec, bindTParams, immTps, fieldListNames]
+  rw [show n + 6 = (n + 5) + 1 from rfl, evalType.eq_2]
+  have hI := evalType_immX h.toStdOK (n + 1) (stdEnv 1 [("T", t)]) "T" t g rfl (by simp [stdEnv, Env.lookup])
+    (by simp [stdEnv, Env.lookup]) (by simp [stdEnv])
+  have hU := evalType_u8std h (n + 3) (stdEnv 1 [("T", t)]) g rfl (by simp [stdEnv, Env.lookup]) (by simp [stdEnv])
+  simp only [stdEnv] at hI hU
+  simp [fieldTypes, fieldNames, grun_bind, List.mapM_cons, hI, hU]
+  rw [underlying.eq_def]
+  rfl
+
+/-- `Tuple`'s fields' types. -/
+def tupFieldTys (a b : Ty) : List (String × Ty) := [("V1", immTy a), ("V2", immTy b)]
+
+/-- **`std.Tuple[a, b]`'s underlying type**: `struct { V1 Immutable[a]; V2 Immutable[b] }`. -/
+theorem underlying_tuple {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) (n : Nat) (a b : Ty) (g : St) :
+    (underlying cx (n + 7) (stdTy "Tuple" [a, b])).run.run g = (.ok (.struct_ (tupFieldTys a b)), g) := by
+  have h1 := h.pkg; have hN := h.tup
+  simp only [Std.HashMap.get?_eq_getElem?] at h1 hN
+  have hc : cx.pkgs.contains stdPath = true := by
+    simp [Std.HashMap.contains_eq_isSome_getElem?, h1]
+  have hloc : isLocalTypeName "Tuple" = false := isLocal_false _ (by simp [String.contains])
+  simp only [stdTy]
+  rw [underlying.eq_2]
+  simp [hloc, hc, pkgCtx, h1, hN, tupleSpec, bindTParams, fieldListNames]
+  rw [show n + 6 = (n + 5) + 1 from rfl, evalType.eq_2]
+  have hA := evalType_immX h.toStdOK (n + 1) (stdEnv 2 [("A", a), ("B", b)]) "A" a g rfl
+    (by simp [stdEnv, Env.lookup]) (by simp [stdEnv, Env.lookup]) (by simp [stdEnv])
+  have hB := evalType_immX h.toStdOK (n + 1) (stdEnv 2 [("A", a), ("B", b)]) "B" b g rfl
+    (by simp [stdEnv, Env.lookup]) (by simp [stdEnv, Env.lookup]) (by simp [stdEnv, List.lookup])
+  simp only [stdEnv] at hA hB
+  simp [fieldTypes, fieldNames, grun_bind, List.mapM_cons, hA, hB]
+  rw [underlying.eq_def]
+  rfl
+
+/-! ## Zero values -/
+
+/-- `Immutable[K]{value: zero}`, `K` a base kind's type. -/
+theorem zero_immB {cx : Ctx} {p : PkgCtx} (hs : StdOK cx p) (n : Nat) (b : BKind) (g : St) :
+    (zero cx (n + 6) (immTy (bTy b))).run.run g = (.ok (.struct_ (immTy (bTy b)) [b.zero]), g) := by
+  have := zero_fieldTy hs n false b.kind (fun g => zero_base cx (n + 3) _ (by cases b <;> rfl) g)
+    (fun g => zero_base cx (n + 4) _ (by cases b <;> rfl) g) g
+  simpa [fieldTy, zeroF, zeroOf_bkind, bTy] using this
+
+/-- The payload of one or two fields. -/
+def PayloadOK (fl : List (String × BKind)) : Prop := fl.length = 1 ∨ fl.length = 2
+
+/-- **The zero value of the payload's type.** -/
+theorem zero_payload {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) (n : Nat) (fl : List (String × BKind))
+    (hfl : PayloadOK fl) (g : St) :
+    (zero cx (n + 8) (payloadTy fl)).run.run g = (.ok (payloadZ fl), g) := by
+  rcases hfl with hfl | hfl
+  · obtain ⟨⟨F, b⟩, rfl⟩ : ∃ x, fl = [x] := List.length_eq_one_iff.mp hfl
+    have := zero_base cx (n + 6) b.kind (by cases b <;> rfl) g
+    simpa [payloadTy, payloadZ, zeroOf_bkind, bTy] using this
+  · obtain ⟨⟨F1, b1⟩, ⟨F2, b2⟩, rfl⟩ : ∃ x y, fl = [x, y] := by
+      match fl, hfl with
+      | [x, y], _ => exact ⟨x, y, rfl⟩
+    simp only [payloadTy, payloadZ, List.map_cons, List.map_nil]
+    rw [zero.eq_2]
+    simp only [grun_bind, underlying_tuple h n (bTy b1) (bTy b2) g]
+    simp only [tupFieldTys, List.mapM_cons, List.mapM_nil, grun_bind]
+    rw [show n + 7 = (n + 1) + 6 from rfl, zero_immB h.toStdOK (n + 1) b1 g]
+    simp only []
+    rw [zero_immB h.toStdOK (n + 1) b2 g]
+    rfl
+
+/-- **`std.Option[t]`'s zero value**: `None`, its `Value` zero. -/
+theorem zero_opt {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) (n : Nat) (t : Ty) (z : Val)
+    (hz : ∀ g, (zero cx (n + 7) t).run.run g = (.ok z, g)) (g : St) :
+    (zero cx (n + 9) (optTy t)).run.run g = (.ok (optV t z 0), g) := by
+  rw [zero.eq_2]
+  simp only [grun_bind, show n + 8 = (n + 1) + 7 from rfl, underlying_opt h (n + 1) t g]
+  simp only [optFieldTys, List.mapM_cons, List.mapM_nil, grun_bind]
+  rw [zero.eq_2]
+  simp only [grun_bind, show n + 7 = n + 3 + 4 from rfl, underlying_imm h.toStdOK (n + 3) t g]
+  simp only [List.mapM_cons, List.mapM_nil, grun_bind]
+  rw [show n + 3 + 4 = n + 7 from rfl, hz]
+  simp only []
+  simp only [show n + 1 + 7 = (n + 6) + 2 from rfl, zero_uint8 cx (n + 6)]
+  rfl
+
+/-! ## `NewImmutable(x)` inside `std` -/
+
+/-- A typed value of type `t` that `NewImmutable` stores as it is. -/
+structure Plain (w : Val) (t : Ty) : Prop where
+  ty : w.ty = t
+  typed : w.ty.isUntyped = false
+  mat : w.materializeTyped = w
+  np : ∀ what, w ≠ .poison what
+  res : w.results = [w]
+
+/-- **`NewImmutable(w)` called, `w` a plain value of type `t`**: one step, a new cell, the
+    result `Immutable[t]{value: w}`. -/
+theorem callValue_newImm_plain {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (ft t : Ty) (w z : Val)
+    (hw : Plain w t) (hz : ∀ g', (zero cx (n + 4) t).run.run g' = (.ok z, g')) (g : St) (j : Nat)
+    (hj : g.steps = j + 1) :
+    (callValue cx (n + 11) (newImmFn ft) [w] false).run.run g =
+      (.ok [.struct_ (immTy t) [w]], { g with steps := j, cells := g.cells.push w, types := g.types.push t }) := by
+  have hinf := inferTArgs_newImm_typed (typeDefs cx stdDEnv) (noCoreType cx stdDEnv) w hw.typed g
+  rw [hw.ty] at hinf
+  rw [callValue_newImm h n ft t w g hinf]
+  refine callBody_newImm h n t w w z g j hj (fun g' => ?_) hw.ty hw.mat hw.np hz
+  have := convert_same cx (n + 8) w g' hw.mat
+  rw [hw.ty] at this
+  exact this
+
+/-- **`NewImmutable(x)` in `std`'s code**, `x` a local holding a plain `w` of type `t`. -/
+theorem evalExpr_newImmStd {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (env : Env) (x : String)
+    (hpk : env.pkg = stdPath) (hl : env.lookup "NewImmutable" = none) (ht : env.tenv.lookup "NewImmutable" = none)
+    (cell : Nat) (w z : Val) (t : Ty) (hw : Plain w t) (hz : ∀ g', (zero cx (n + 5) t).run.run g' = (.ok z, g'))
+    (hx : env.lookup x = some cell) (hxn : x ≠ "_") (g : St) (hc : g.cells[cell]? = some w) (j : Nat)
+    (hj : g.steps = j + 1) :
+    (evalExpr cx (n + 14) env (.call (.ident "NewImmutable") [.ident x] false)).run.run g =
+      (.ok (.struct_ (immTy t) [w]), { g with steps := j, cells := g.cells.push w, types := g.types.push t }) := by
+  have h1 := h.pkg; have h2 := h.newImm
+  simp only [Std.HashMap.get?_eq_getElem?] at h1 h2
+  have hown : nameOwner cx env "NewImmutable" = some stdPath := by
+    unfold nameOwner; rw [hpk]
+    simp [h1, Std.HashMap.contains_eq_isSome_getElem?, h2]
+  have hty : (typeOf? cx (n + 12) env (.ident "NewImmutable")).run.run g = (.ok none, g) := by
+    rw [typeOf?.eq_2]
+    simp [hl, ht, hown, h1, h2]
+    rfl
+  have hdf : (declaredFunc? cx (n + 12) env (.ident "NewImmutable")).run.run g =
+      (.ok (some (newImmFn (.func_ [] [] false))), g) := by
+    unfold declaredFunc?
+    simp [hl, hown, h1, h2, newImmFn]
+    rfl
+  have hgen : genericArgsNeeded cx env (newImmFn (.func_ [] [] false)) [.ident x] false = false := by
+    simp [genericArgsNeeded, newImmFn, h1, h2, genericRef?, hx]
+  have hargs : (evalArgs cx (n + 12) env [.ident x]).run.run g = (.ok [w], g) := by
+    rw [evalArgs.eq_2]
+    simp only [grun_bind, evalExpr_local cx (n + 10) env x cell w g hx hc hw.np hxn, hw.res]
+    rfl
+  rw [show n + 14 = (n + 13) + 1 from rfl, evalExpr.eq_def]
+  simp only
+  rw [grun_bind, evalCall.eq_2]
+  simp only [grun_bind, hty]
+  have hb : ((env.lookup "NewImmutable").isNone && (nameOwner cx env "NewImmutable").isNone) = false := by
+    simp [hown]
+  simp only [hb, Bool.false_eq_true, ite_false]
+  rw [grun_bind, hdf]
+  simp only [hgen, Bool.false_eq_true, ite_false]
+  rw [grun_bind, hargs]
+  simp only []
+  have hcv := callValue_newImm_plain h (n + 1) (.func_ [] [] false) t w z hw hz g j hj
+  rw [show n + 1 + 11 = n + 12 from rfl] at hcv
+  rw [hcv]
+  rfl
+
+/-! ## `Some.Apply` and `None.Apply` -/
+
+/-- **`_Option_Some` or `_Option_None` read in `std`'s code** (no local of its name): the
+    `uint8` constant `1` or `0`, no step. -/
+theorem evalExpr_optTag {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) (n : Nat) (env : Env) (x : String) (tag i : Nat)
+    (hc : p.objs.get? x = some (.const 1 (some (.ident "uint8")) (some (.intLit tag)) i)) (ht : tag < 256)
+    (hpk : env.pkg = stdPath) (hl : env.lookup x = none) (hx : x ≠ "_") (g : St) :
+    (evalExpr cx (n + 6) env (.ident x)).run.run g = (.ok (.int (.int .uint8) tag), g) := by
+  have hpm := h.pkg
+  simp only [Std.HashMap.get?_eq_getElem?] at hpm hc
+  have ho : nameOwner cx env x = some stdPath := by
+    unfold nameOwner; rw [hpk]
+    simp [hpm, Std.HashMap.contains_eq_isSome_getElem?, hc]
+  have hu := evalType_u8std h (n + 2) { pkg := stdPath, file := 1 } g rfl (by simp [Env.lookup]) (by simp)
+  simp [evalExpr, hl, ho]
+  rw [show n + 5 = (n + 4) + 1 from rfl, evalName.eq_def]
+  simp [pkgCtx, hpm, hc, grun_bind, evalExpr_intLit]
+  rw [hu]
+  simp only []
+  rw [show n + 4 = (n + 3) + 1 from rfl, conversion.eq_def]
+  simp only [grun_bind]
+  have hun : (underlying cx (n + 3) (.int .uint8)).run.run g = (.ok (.int .uint8), g) := by
+    unfold underlying; rfl
+  rw [hun]
+  simp [uint8_represents tag ht]
+  rfl
+
+/-- **`Option[T]`** in `std`'s code, `T` bound to `t`: `std.Option[t]`. -/
+theorem evalType_optE {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) (n : Nat) (env : Env) (t : Ty) (g : St)
+    (hpk : env.pkg = stdPath) (hlT : env.lookup "T" = none) (hlO : env.lookup "Option" = none)
+    (ht : env.tenv.lookup "T" = some t) :
+    (evalType cx (n + 4) env (optE (.ident "T"))).run.run g = (.ok (optTy t), g) := by
+  have h1 := h.pkg; have h2 := h.opt
+  simp only [Std.HashMap.get?_eq_getElem?] at h1 h2
+  have hown : nameOwner cx env "Option" = some stdPath := by
+    unfold nameOwner; rw [hpk]
+    simp [h1, Std.HashMap.contains_eq_isSome_getElem?, h2]
+  simp only [optE]
+  unfold evalType
+  simp only [grun_bind]
+  rw [show n + 3 = (n + 2) + 1 from rfl, typeOf?.eq_def]
+  simp only
+  simp [hlO, hown, h1, h2, optSpec, immTps, evalType_tp cx n env "T" t _ hlT ht, optTy, stdTy]
+  rfl
+
+/-- The zero value of `t` is `z`, at every fuel from `8` on. -/
+def ZeroAt (cx : Ctx) (t : Ty) (z : Val) : Prop := ∀ m g, (zero cx (m + 8) t).run.run g = (.ok z, g)
+
+/-- `Immutable[t]`'s zero value. -/
+theorem zero_immAt {cx : Ctx} {p : PkgCtx} (hs : StdOK cx p) {t : Ty} {z : Val} (hz : ZeroAt cx t z) (m : Nat) (g : St) :
+    (zero cx (m + 10) (immTy t)).run.run g = (.ok (.struct_ (immTy t) [z]), g) := by
+  rw [zero.eq_2]
+  simp only [grun_bind, show m + 9 = (m + 5) + 4 from rfl, underlying_imm hs (m + 5) t g]
+  simp only [List.mapM_cons, List.mapM_nil, grun_bind]
+  rw [show m + 5 + 4 = (m + 1) + 8 from rfl, hz (m + 1) g]
+  rfl
+
+/-- **`Some.Apply`'s literal** `Option[T]{Value: NewImmutable(Value), _variant: _Option_Some}`,
+    `Value` a local holding a plain `w` of type `t`: `Some(w)`, `NewImmutable`'s step and cell. -/
+theorem evalExpr_someLit {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) (n : Nat) (env : Env) (t : Ty)
+    (hpk : env.pkg = stdPath) (hlT : env.lookup "T" = none) (hlO : env.lookup "Option" = none)
+    (hlN : env.lookup "NewImmutable" = none) (hlK : env.lookup "_Option_Some" = none)
+    (htenv : env.tenv = [("T", t)])
+    (cell : Nat) (w z : Val) (hw : Plain w t) (hz : ZeroAt cx t z)
+    (hx : env.lookup "Value" = some cell) (g : St) (hc : g.cells[cell]? = some w) (j : Nat)
+    (hj : g.steps = j + 1) :
+    (evalExpr cx (n + 20) env (.composite (some (optE (.ident "T")))
+        [.keyValue (.ident "Value") (.call (.ident "NewImmutable") [.ident "Value"] false),
+         .keyValue (.ident "_variant") (.ident "_Option_Some")])).run.run g =
+      (.ok (optV t w 1), { g with steps := j, cells := g.cells.push w, types := g.types.push t }) := by
+  have he := evalType_optE h (n + 15) env t g hpk hlT hlO (by rw [htenv]; rfl)
+  simp only [optE] at he ⊢
+  rw [evalExpr.eq_def]
+  simp only
+  rw [grun_bind, show n + 19 = (n + 15) + 4 from rfl, he]
+  simp only []
+  rw [show n + 15 + 4 = (n + 18) + 1 from rfl, composite.eq_def]
+  simp only [grun_bind, show n + 18 = (n + 11) + 7 from rfl, underlying_opt h (n + 11) t g]
+  simp only [optFieldTys, List.mapM_cons, List.mapM_nil, grun_bind]
+  rw [show n + 11 + 7 = (n + 8) + 10 from rfl, zero_immAt h.toStdOK hz (n + 8) g]
+  simp only []
+  rw [show n + 8 + 10 = (n + 16) + 2 from rfl, zero_uint8 cx (n + 16) g]
+  simp only [List.forIn_cons, List.forIn_nil]
+  have hf1 : List.findIdx? (fun x => x.fst == "Value") [("Value", immTy t), ("_variant", Ty.int IntKind.uint8)] = some 0 := by
+    simp [List.findIdx?, List.findIdx?.go]
+  have hf2 : List.findIdx? (fun x => x.fst == "_variant") [("Value", immTy t), ("_variant", Ty.int IntKind.uint8)] = some 1 := by
+    simp [List.findIdx?, List.findIdx?.go]
+  have hN := evalExpr_newImmStd h.toStdOK (n + 4) env "Value" hpk hlN (by rw [htenv]; rfl) cell w z t hw
+    (fun g' => by rw [show n + 4 + 5 = (n + 1) + 8 from rfl]; exact hz (n + 1) g') hx (by decide) g hc j hj
+  have hK := evalExpr_optTag h (n + 12) env "_Option_Some" 1 0 h.kSome (by decide) hpk hlK (by decide)
+    { g with steps := j, cells := g.cells.push w, types := g.types.push t }
+  simp only [hf1, hf2, grun_bind, run_pureM]
+  rw [show n + 16 + 2 = n + 4 + 14 from rfl, hN]
+  simp only []
+  have hc1 := convert_same cx (n + 17) (.struct_ (immTy t) [w]) { g with steps := j, cells := g.cells.push w, types := g.types.push t } rfl
+  simp only [Val.ty] at hc1
+  have hg0 : ([("Value", immTy t), ("_variant", Ty.int IntKind.uint8)][0]!).snd = immTy t := rfl
+  have hg1 : ([("Value", immTy t), ("_variant", Ty.int IntKind.uint8)][1]!).snd = .int .uint8 := rfl
+  rw [hg0, show n + 4 + 14 = (n + 17) + 1 from rfl, hc1]
+  simp only [run_pureM, grun_bind]
+  rw [show n + 17 + 1 = n + 12 + 6 from rfl, hK]
+  simp only []
+  rw [hg1]
+  have hc2 := convert_same cx (n + 17) (.int (.int .uint8) ((1 : Nat) : Int)) { g with steps := j, cells := g.cells.push w, types := g.types.push t } rfl
+  simp only [Val.ty] at hc2
+  rw [show n + 12 + 6 = (n + 17) + 1 from rfl]
+  rw [hc2]
+  rfl
+
+
+/-- **`None.Apply`'s literal** `Option[T]{_variant: _Option_None}`: `None`, no step. -/
+theorem evalExpr_noneLit {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) (n : Nat) (env : Env) (t : Ty)
+    (hpk : env.pkg = stdPath) (hlT : env.lookup "T" = none) (hlO : env.lookup "Option" = none)
+    (hlK : env.lookup "_Option_None" = none) (htenv : env.tenv = [("T", t)])
+    (z : Val) (hz : ZeroAt cx t z) (g : St) :
+    (evalExpr cx (n + 20) env (.composite (some (optE (.ident "T")))
+        [.keyValue (.ident "_variant") (.ident "_Option_None")])).run.run g = (.ok (optV t z 0), g) := by
+  have he := evalType_optE h (n + 15) env t g hpk hlT hlO (by rw [htenv]; rfl)
+  simp only [optE] at he ⊢
+  rw [evalExpr.eq_def]
+  simp only
+  rw [grun_bind, show n + 19 = (n + 15) + 4 from rfl, he]
+  simp only []
+  rw [show n + 15 + 4 = (n + 18) + 1 from rfl, composite.eq_def]
+  simp only [grun_bind, show n + 18 = (n + 11) + 7 from rfl, underlying_opt h (n + 11) t g]
+  simp only [optFieldTys, List.mapM_cons, List.mapM_nil, grun_bind]
+  rw [show n + 11 + 7 = (n + 8) + 10 from rfl, zero_immAt h.toStdOK hz (n + 8) g]
+  simp only []
+  rw [show n + 8 + 10 = (n + 16) + 2 from rfl, zero_uint8 cx (n + 16) g]
+  simp only [List.forIn_cons, List.forIn_nil]
+  have hf2 : List.findIdx? (fun x => x.fst == "_variant") [("Value", immTy t), ("_variant", Ty.int IntKind.uint8)] = some 1 := by
+    simp [List.findIdx?, List.findIdx?.go]
+  have hK := evalExpr_optTag h (n + 12) env "_Option_None" 0 1 h.kNone (by decide) hpk hlK (by decide) g
+  simp only [hf2, grun_bind, run_pureM]
+  rw [show n + 16 + 2 = n + 12 + 6 from rfl, hK]
+  simp only []
+  have hg1 : ([("Value", immTy t), ("_variant", Ty.int IntKind.uint8)][1]!).snd = .int .uint8 := rfl
+  rw [hg1]
+  have hc2 := convert_same cx (n + 17) (.int (.int .uint8) ((0 : Nat) : Int)) g rfl
+  simp only [Val.ty] at hc2
+  rw [show n + 12 + 6 = (n + 17) + 1 from rfl, hc2]
+  rfl
+
+
+/-- The environment `Some.Apply` and `None.Apply` run in, `T` bound to `t`. -/
+def optEnv (t : Ty) : Env := { pkg := stdPath, file := 1, tenv := [("T", t)], targs := [t] }
+
+/-- **`Some.Apply(w)` called** on receiver `r`, `w` plain of type `t`: two steps (its own
+    and `NewImmutable`'s), three cells (the receiver, the parameter, `NewImmutable`'s),
+    `Some(w)`. -/
+theorem callBody_someApply {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) (n : Nat) (t : Ty) (r w z : Val)
+    (hw : Plain w t) (hz : ZeroAt cx t z) (g : St) (j : Nat) (hj : g.steps = j + 2) :
+    (callBody cx (n + 26) (optEnv t) someApplySig (some someApplyBody) (some ("_", r)) [w] false).run.run g =
+      (.ok [optV t w 1],
+        { g with steps := j, cells := ((g.cells.push r).push w).push w, types := ((g.types.push r.ty).push t).push t }) := by
+  have hT : ∀ g', (evalType cx (n + 25) (optEnv t) (.ident "T")).run.run g' = (.ok t, g') :=
+    fun g' => evalType_tp cx (n + 23) (optEnv t) "T" t g' (by simp [optEnv, Env.lookup]) (by simp [optEnv])
+  have hO : ∀ g', (evalType cx (n + 25) (optEnv t) (optE (.ident "T"))).run.run g' = (.ok (optTy t), g') :=
+    fun g' => evalType_optE h (n + 21) (optEnv t) t g' rfl (by simp [optEnv, Env.lookup])
+      (by simp [optEnv, Env.lookup]) (by simp [optEnv])
+  have hcv : ∀ g', (convert cx (n + 25) t w).run.run g' = (.ok w, g') := fun g' => by
+    have := convert_same cx (n + 24) w g' hw.mat
+    rw [hw.ty] at this
+    exact this
+  rw [show n + 26 = (n + 25).succ from rfl, someApplySig, callBody.eq_2]
+  simp only [grun_bind, gtick_succ g (j + 1) hj, Bool.not_false, ite_true, Bool.false_and,
+    Bool.false_eq_true, ite_false, run_pureM]
+  simp only [alloc, allocAs_run]
+  have hbind : ∀ (e : Env) (cl : Nat), e.bind "_" cl = e := fun e cl => by simp [Env.bind]
+  simp only [hbind]
+  simp only [List.flatMap_cons, List.isEmpty_cons, List.isEmpty_nil, Bool.false_eq_true, ite_false, ite_true,
+    List.map_cons, List.map_nil, List.flatMap_nil, List.append_nil, List.length_cons, List.length_nil,
+    bne_self_eq_false, List.zip_cons_cons, List.zip_nil_right, List.forIn_cons, List.forIn_nil,
+    grun_bind, hT, hO, hcv, allocAs_run, List.mapM_cons, List.mapM_nil, run_pureM, emptyStr_isEmpty,
+    Bool.not_true, gtryCatch, gget_run, gmodify_run]
+  have hv : ("Value" : String) ≠ "_" := by decide
+  let E : Env := (optEnv t).push.bind "Value" (g.cells.push r).size
+  have hlk : ∀ y, y ≠ "Value" → E.lookup y = none := fun y hy => by
+    simp only [E]
+    rw [Env.lookup_bind _ _ _ _ hv, Env.lookup_push]
+    simp [hy, optEnv, Env.lookup]
+  have hpkE : E.pkg = stdPath := (env_bind_parts _ _ _).1
+  have htE : E.tenv = [("T", t)] := (env_bind_parts _ _ _).2
+  let G1 : St := { g with cells := (g.cells.push r).push w, types := (g.types.push r.ty).push t, steps := j + 1, defers := [] :: g.defers }
+  let G2 : St := { g with cells := ((g.cells.push r).push w).push w, types := ((g.types.push r.ty).push t).push t, steps := j, defers := [] :: g.defers }
+  have hb : (execStmts cx (n + 25) E someApplyBody).run.run G1 = (.error (.ret [optV t w 1]), G2) := by
+    unfold someApplyBody
+    rw [show n + 25 = (n + 21) + 4 from rfl, execStmts_ret1 cx (n + 21) E _ _]
+    rw [show n + 21 + 1 = (n + 2) + 20 from rfl,
+      evalExpr_someLit h (n + 2) E t hpkE (hlk _ (by decide)) (hlk _ (by decide)) (hlk _ (by decide))
+        (hlk _ (by decide)) htE (g.cells.push r).size w z hw hz (by simp [E, Env.lookup_bind _ _ _ _ hv])
+        _ (by simp [G1, Array.getElem_push]) j rfl]
+    rfl
+  simp only [E] at hb
+  rw [hb]
+  have hcs : ∀ g', (convert cx (n + 25) (optTy t) (optV t w 1)).run.run g' = (.ok (optV t w 1), g') :=
+    fun g' => convert_same cx (n + 24) (optV t w 1) g' rfl
+  simp [hcs, gget_run, grun_bind, id_pure]
+  rfl
+
+
+/-- **`None.Apply()` called** on receiver `r`: one step, the receiver's cell, `None`. -/
+theorem callBody_noneApply {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) (n : Nat) (t : Ty) (r z : Val)
+    (hz : ZeroAt cx t z) (g : St) (j : Nat) (hj : g.steps = j + 1) :
+    (callBody cx (n + 26) (optEnv t) noneApplySig (some noneApplyBody) (some ("_", r)) [] false).run.run g =
+      (.ok [optV t z 0], { g with steps := j, cells := g.cells.push r, types := g.types.push r.ty }) := by
+  have hO : ∀ g', (evalType cx (n + 25) (optEnv t) (optE (.ident "T"))).run.run g' = (.ok (optTy t), g') :=
+    fun g' => evalType_optE h (n + 21) (optEnv t) t g' rfl (by simp [optEnv, Env.lookup])
+      (by simp [optEnv, Env.lookup]) (by simp [optEnv])
+  rw [show n + 26 = (n + 25).succ from rfl, noneApplySig, callBody.eq_2]
+  simp only [grun_bind, gtick_succ g j hj, Bool.not_false, ite_true, Bool.false_and,
+    Bool.false_eq_true, ite_false, run_pureM]
+  simp only [alloc, allocAs_run]
+  have hbind : ∀ (e : Env) (cl : Nat), e.bind "_" cl = e := fun e cl => by simp [Env.bind]
+  simp only [hbind]
+  simp only [List.flatMap_cons, List.isEmpty_cons, List.isEmpty_nil, Bool.false_eq_true, ite_false, ite_true,
+    List.map_cons, List.map_nil, List.flatMap_nil, List.append_nil, List.length_cons, List.length_nil,
+    bne_self_eq_false, List.zip_cons_cons, List.zip_nil_right, List.zip_nil_left, List.forIn_cons, List.forIn_nil,
+    grun_bind, hO, allocAs_run, List.mapM_cons, List.mapM_nil, run_pureM, emptyStr_isEmpty,
+    Bool.not_true, gtryCatch, gget_run, gmodify_run]
+  let E : Env := (optEnv t).push
+  have hlk : ∀ y, E.lookup y = none := fun y => by
+    simp only [E]
+    rw [Env.lookup_push]
+    simp [optEnv, Env.lookup]
+  let G1 : St := { g with cells := g.cells.push r, types := g.types.push r.ty, steps := j, defers := [] :: g.defers }
+  have hb : (execStmts cx (n + 25) E noneApplyBody).run.run G1 = (.error (.ret [optV t z 0]), G1) := by
+    unfold noneApplyBody
+    rw [show n + 25 = (n + 21) + 4 from rfl, execStmts_ret1 cx (n + 21) E _ _]
+    rw [show n + 21 + 1 = (n + 2) + 20 from rfl,
+      evalExpr_noneLit h (n + 2) E t rfl (hlk _) (hlk _) (hlk _) rfl z hz G1]
+    rfl
+  simp only [E] at hb
+  rw [hb]
+  have hcs : ∀ g', (convert cx (n + 25) (optTy t) (optV t z 0)).run.run g' = (.ok (optV t z 0), g') :=
+    fun g' => convert_same cx (n + 24) (optV t z 0) g' rfl
+  simp [hcs, gget_run, grun_bind, id_pure]
+  rfl
+
+end Gala.M5
