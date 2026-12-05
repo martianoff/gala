@@ -692,12 +692,20 @@ def casesOf : Nat → List Spec.Variant → Option Cases
 def slotsAgree (cs : Cases) : Bool :=
   cs.all fun c => decide (c.2.2.map (·.1)).Nodup && c.2.2.all fun f => (slotsOf cs).lookup f.1 == some f.2
 
+/-- The methods the transformer declares on a sealed type: a case field of one of these
+    names would be stored under another (`layoutSealedFields`). -/
+def sealedMethodNames (cs : Cases) : List String :=
+  ["Copy", "Equal", "String", "Apply", "Unapply"] ++ cs.flatMap fun c => ["is" ++ c.1, "Is" ++ c.1]
+
 /-- **The program's sealed types the lowering holds values of**: each one's cases, where
-    every case field is a `val` of a base type, the slots agree (`slotsAgree`), and the
-    program declares nothing outside the subset (a method there could rename a slot). -/
+    every case field is a `val` of a base type, the slots agree (`slotsAgree`), no field is
+    named like a method of the type, and the program declares no method (a method of the
+    type renames a field of its name, `layoutSealedFields`). -/
 def sealedTable (ds : Spec.Decls) (T : String) : Option Cases :=
   (ds.sealeds.lookup T).bind fun vs => (casesOf 1 vs).bind fun cs =>
-    if ds.unsupported.isEmpty && slotsAgree cs then some cs else none
+    if (!ds.unsupported.contains "method" &&
+        cs.all (fun c => c.2.2.all fun f => !(sealedMethodNames cs).contains f.1)) && slotsAgree cs then some cs
+    else none
 
 /-- The kind of a field's type: `int`, `bool`, `string`, a struct of the program whose
     fields have kinds, at most `d` deep, or a sealed type of the table. A recursive struct

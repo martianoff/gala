@@ -141,7 +141,7 @@ def reason (ds : Decls) (globals : List String) (sg0 sg : Sigs) (fs : List (Stri
     | some lb =>
       if !body3Ss lb then (if lb.any hasStructS then "order-predicate-struct" else "order-predicate")
       else if (GoCore.Full.Hoist.chSs (fun _ _ => false) false lb).any names.contains then "changeable-param"
-      else if !fitsSs (gcScope (progOf (progStructs ds) fs) "main" 0 none [] (lowerSigOf xks ρ) lb) lb then "not-fit"
+      else if !fitsSs (gcScope (progOf (progStructs ds) (progSealeds ds) fs) "main" 0 none [] (lowerSigOf xks ρ) lb) lb then "not-fit"
       else if loopGate f names.length F.body then "lowered-step3c"
       else if usesIf F.body then "lowered-step3b" else "lowered"
     | none =>
@@ -170,6 +170,17 @@ def reason (ds : Decls) (globals : List String) (sg0 sg : Sigs) (fs : List (Stri
       else if es.any (fun
           | .select (.select _ b) _ => ds.structs.any fun (_, fs) => fs.any fun fd => fd.name == b && fd.mutable
           | _ => false) then "var-struct-field-read"
+      -- A nullary case written bare, `Empty` (issue #1519: the CLI emits Go that does not build).
+      else if es.any (fun
+          | .name x => !locals.contains x && (ds.variant? x).isSome
+          | _ => false) then "bare-nullary-case"
+      -- `==` or `!=` of sealed values: not lowered (Go compares the struct, GALA the case).
+      else if es.any (fun
+          | .binary op l r => (op == "==" || op == "!=") && ((subs l ++ subs r).any fun
+              | .call (.name c) _ => (ds.variant? c).isSome
+              | .name x => xks.any (fun xk => xk.1 == x && (match xk.2 with | .sealed_ .. => true | _ => false))
+              | _ => false)
+          | _ => false) then "sealed-eq"
       else "body-shape"
 
 def main (args : List String) : IO UInt32 := do
@@ -198,9 +209,10 @@ def main (args : List String) : IO UInt32 := do
       -- Whole programs: `lowerProg` lowers every function of the lowered kinds, or none.
       if (ds.funcs.any fun (_, F) => (sigOf (structTable ds) (sealedTable ds) F).isSome) then
         let k := if !namesOK ds then "program-refused-names"
+          else if !sealedOK ds then "program-refused-sealed-names"
           else match lowerFuns K ds with
           | none => "program-refused-lowering"
-          | some lfs => if fitsAll (progStructs ds) lfs then "program-lowered" else "program-refused-fit"
+          | some lfs => if fitsAll (progStructs ds) (progSealeds ds) lfs then "program-lowered" else "program-refused-fit"
         counts := counts.insert k (counts.getD k 0 + 1)
       for (f, F) in ds.funcs do
         let r := reason ds globals sg0 sg fs f F
@@ -214,21 +226,40 @@ def main (args : List String) : IO UInt32 := do
             | some lb => lb.any hasStructS
             | none => false
           if sk || sb then counts := counts.insert "lowered-with-structs" (counts.getD "lowered-with-structs" 0 + 1)
-      -- For step 4b: sealed types with a field of a struct or sealed type.
-      for (_, vs) in ds.sealeds do
+          let ss : Bool := match sigOf (structTable ds) (sealedTable ds) F with
+            | some (xks, ρ) => (ρ :: xks.map (·.2)).any (fun k => match k with | .sealed_ .. => true | _ => false)
+            | none => false
+          if ss then counts := counts.insert "lowered-with-sealed" (counts.getD "lowered-with-sealed" 0 + 1)
+      -- Step 4b: each sealed type in the table, or the first reason it is not.
+      for (t, vs) in ds.sealeds do
         counts := counts.insert "sealed-types" (counts.getD "sealed-types" 0 + 1)
-        if vs.any (fun v => v.fields.any fun fd => match fd.type with
-            | some (.name m) => (ds.structs.lookup m).isSome || (ds.sealeds.lookup m).isSome
-            | _ => false) then
-          counts := counts.insert "sealed-with-struct-field" (counts.getD "sealed-with-struct-field" 0 + 1)
+        let ftys := vs.flatMap fun v => v.fields.map (·.type)
+        let r := if (sealedTable ds t).isSome then "sealed-in-table"
+          else if ftys.any (fun ty => match ty with | some (.name m) => m == t | _ => false) then "sealed-recursive"
+          else if ftys.any (fun t => match t with
+              | some (.name m) => (ds.structs.lookup m).isSome || (ds.sealeds.lookup m).isSome
+              | _ => false) then "sealed-with-struct-field"
+          else if vs.any (fun v => v.fields.any (·.mutable)) then "sealed-var-field"
+          else if ds.unsupported.contains "method" then "sealed-program-methods"
+          else if vs.any (fun v => v.fields.any fun fd => ["Copy", "Equal", "String", "Apply", "Unapply"].contains fd.name ||
+              vs.any fun w => fd.name == "is" ++ w.name || fd.name == "Is" ++ w.name) then "sealed-field-method-name"
+          else if (casesOf 1 vs).isSome then "sealed-slot-clash"
+          else "sealed-field-type"
+        counts := counts.insert r (counts.getD r 0 + 1)
+        -- Case fields named so that `Apply`'s parameter shadows what its body reads (`sealedOK`).
+        if (sealedTable ds t).isSome && vs.any (fun v => v.fields.any fun fd =>
+            fd.name == "_" || fd.name == "std" || fd.name == t || fd.name == tagName t v.name || fd.name == "_variant") then
+          counts := counts.insert "sealed-apply-param-name" (counts.getD "sealed-apply-param-name" 0 + 1)
   -- Every reason, a zero included.
   for r in ["unit-result", "signature", "nested-struct-field", "param-names", "reads-package-level",
       "named-args-or-defaults",
       "calls-outside", "match-expression", "return-in-iife", "tail-loop-refused", "var-struct-field-read",
-      "body-shape",
+      "body-shape", "lowered-with-sealed",
       "order-predicate", "order-predicate-struct", "not-fit", "changeable-param", "lowered-step3c",
       "lowered-step3b", "lowered", "lowered-with-structs",
       "program-lowered", "program-refused-names", "program-refused-lowering", "program-refused-fit",
-      "sealed-types", "sealed-with-struct-field"] do
+      "bare-nullary-case", "sealed-eq", "program-refused-sealed-names",
+      "sealed-types", "sealed-in-table", "sealed-recursive", "sealed-with-struct-field", "sealed-var-field",
+      "sealed-program-methods", "sealed-field-method-name", "sealed-slot-clash", "sealed-field-type", "sealed-apply-param-name"] do
     IO.println s!"{r} {counts.getD r 0}"
   return 0
