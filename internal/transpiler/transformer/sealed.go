@@ -396,8 +396,9 @@ func (t *galaASTTransformer) generateSealedApply(parentName string, vi sealedVar
 	// A parameter is named like its field, except where that name would
 	// capture a name the method refers to (localGoName), hide the sealed
 	// type the body builds or the case's tag constant, redeclare one of the
-	// type's parameters, or be the blank `_`, which no value reads (#1535,
-	// #1542).
+	// type's parameters, or be the blank `_`, which no value reads and of
+	// which a case may have several: that one is named after its field's Go
+	// name (`_gala_Pair_`), which is the case's own (#1535, #1542).
 	var typeParams []string
 	if tParams != nil {
 		for _, p := range tParams.List {
@@ -406,11 +407,15 @@ func (t *galaASTTransformer) generateSealedApply(parentName string, vi sealedVar
 			}
 		}
 	}
-	paramName := func(name string) string {
-		if name == "_" || name == parentName || name == vi.tagConst || slices.Contains(typeParams, name) {
+	paramName := func(f sealedFieldInfo) string {
+		switch name := f.name; {
+		case name == "_":
+			return localNamePrefix + f.structFieldName
+		case name == parentName || name == vi.tagConst || slices.Contains(typeParams, name):
 			return localNamePrefix + name
+		default:
+			return localGoName(name)
 		}
-		return localGoName(name)
 	}
 
 	// Parameters: the variant's fields
@@ -421,13 +426,13 @@ func (t *galaASTTransformer) generateSealedApply(parentName string, vi sealedVar
 			return nil, err
 		}
 		params.List = append(params.List, &ast.Field{
-			Names: []*ast.Ident{ast.NewIdent(paramName(f.name))},
+			Names: []*ast.Ident{ast.NewIdent(paramName(f))},
 			Type:  typ,
 		})
 	}
 
 	// Body: construct parent struct
-	// Note: struct keys use structFieldName (may be prefixed), but parameter names use the original name
+	// Note: struct keys use structFieldName (may be prefixed); parameter names are paramName's
 	var elts []ast.Expr
 	for _, f := range vi.fields {
 		var valueExpr ast.Expr
@@ -435,13 +440,13 @@ func (t *galaASTTransformer) generateSealedApply(parentName string, vi sealedVar
 			// Recursive field: store as pointer &value
 			valueExpr = &ast.UnaryExpr{
 				Op: token.AND,
-				X:  ast.NewIdent(paramName(f.name)), // the parameter
+				X:  ast.NewIdent(paramName(f)), // the parameter
 			}
 		} else {
 			// Normal field: wrap in NewImmutable
 			valueExpr = &ast.CallExpr{
 				Fun:  t.stdIdent("NewImmutable"),
-				Args: []ast.Expr{ast.NewIdent(paramName(f.name))}, // the parameter
+				Args: []ast.Expr{ast.NewIdent(paramName(f))}, // the parameter
 			}
 		}
 		elts = append(elts, &ast.KeyValueExpr{

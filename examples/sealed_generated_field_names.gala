@@ -9,6 +9,7 @@ sealed type Shape {
     case Tagged(_Shape_Tagged int)
     case Slot(_variant int)
     case Pair(B int, _ int)
+    case Two(_ int, _ string)
     case Empty
 }
 
@@ -22,6 +23,7 @@ func describe(s Shape) string = s match {
     case Tagged(n) => s"tagged $n"
     case Slot(v) => s"slot $v"
     case Pair(b, _) => s"pair $b"
+    case Two(_, _) => "two"
     case Empty => "empty"
 }
 
@@ -29,5 +31,6 @@ func main() {
     Println(Circle(3), Tagged(4), Slot(5), Pair(1, 2), Empty)
     Println(describe(Circle(3)), describe(Tagged(4)), describe(Slot(5)), describe(Pair(1, 2)))
     Println(Pair(1, 2) == Pair(1, 2), Pair(1, 2) == Pair(1, 3), Slot(5).Copy() == Slot(5))
+    Println(Two(1, "a"), describe(Two(1, "a")), Two(1, "a") == Two(1, "a"))
     Println(Full(7), Blank[int]())
 }

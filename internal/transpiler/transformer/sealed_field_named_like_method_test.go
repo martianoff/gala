@@ -250,7 +250,9 @@ func TestSealedFieldNamedLikeGeneratedName(t *testing.T) {
 		{name: "the tag slot", src: shape("case Circle(_variant int)", "Circle(3)"),
 			contains: []string{"Circle_variant std.Immutable[int]", "Circle_variant: std.NewImmutable(_variant), _variant: _Shape_Circle"}},
 		{name: "the blank name", src: shape("case Pair(B int, _ int)", "Pair(1, 2)"),
-			contains: []string{"Pair_: std.NewImmutable(_gala__)", "Apply(B int, _gala__ int) Shape"}},
+			contains: []string{"Pair_: std.NewImmutable(_gala_Pair_)", "Apply(B int, _gala_Pair_ int) Shape"}},
+		{name: "two blank names", src: shape("case Pair(_ int, _ string)", "Pair(1, \"a\")"),
+			contains: []string{"Apply(_gala_Pair_ int, _gala_Pair__ string) Shape"}},
 		{name: "a type parameter",
 			src: "package main\n\nsealed type Box[T any] {\n    case Full(T T)\n    case Blank()\n}\n\n" +
 				"func main() {\n    Println(Full(3))\n}\n",
