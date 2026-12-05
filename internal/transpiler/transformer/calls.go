@@ -1404,13 +1404,14 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 				switch {
 				case v.lambda.ok():
 					expectedType, strict = t.maskUntypedLambdaParams(methodParams[pi], expectedType, unbound(untypedTPs))
+				case t.isPlaceholderLambdaArg(v.expr, expectedType) && !placeholderInCallArg(v.expr):
+					expectedType, strict = t.maskUntypedLambdaParams(methodParams[pi], expectedType, unbound(untypedTPs))
 				case t.isPlaceholderLambdaArg(v.expr, expectedType):
-					var masked bool
 					open := unbound(untypedPlaceholderTPs)
-					expectedType, masked = t.maskUntypedLambdaParams(methodParams[pi], expectedType, open)
-					strict = masked && !placeholderInCallArg(v.expr)
-					if masked {
-						expectedType = t.typePlaceholderFromUse(v.expr, methodParams[pi], expectedType, open)
+					if masked, ok := t.maskUntypedLambdaParams(methodParams[pi], expectedType, open); ok {
+						if typed, ok := t.typePlaceholderFromUse(v.expr, methodParams[pi], masked, open); ok {
+							expectedType = typed
+						}
 					}
 				}
 			}
@@ -3107,13 +3108,17 @@ func (t *galaASTTransformer) lowerFunctionArg(
 		if masked, ok := t.unboundParamLambdaExpectation(expected, callCtx, paramIdx, callCtx.untypedLambdaTypeParams); ok {
 			expected, strict = masked, true
 		}
+	case t.isPlaceholderLambdaArg(v.expr, expected) && !placeholderInCallArg(v.expr):
+		if masked, ok := t.unboundParamLambdaExpectation(expected, callCtx, paramIdx, callCtx.untypedLambdaTypeParams); ok {
+			expected, strict = masked, true
+		}
 	case t.isPlaceholderLambdaArg(v.expr, expected):
-		// The rewrite rejects a `_` it takes whose parameter has no type
-		// (tryRewriteAsPlaceholderLambda); one a nested call takes is lowered
-		// as before.
+		// A `_` in a nested call's argument: typed from the parameter it
+		// fills when that says (`double(_)`, #1566), else left as it was.
 		if masked, ok := t.unboundParamLambdaExpectation(expected, callCtx, paramIdx, callCtx.untypedPlaceholderTypeParams); ok {
-			expected, strict = masked, strict || !placeholderInCallArg(v.expr)
-			expected = t.typePlaceholderFromUse(v.expr, callCtx.funcMeta.ParamTypes[paramIdx], expected, callCtx.untypedPlaceholderTypeParams)
+			if typed, ok := t.typePlaceholderFromUse(v.expr, callCtx.funcMeta.ParamTypes[paramIdx], masked, callCtx.untypedPlaceholderTypeParams); ok {
+				expected = typed
+			}
 		}
 	}
 	s := slot{typ: expected, open: callCtx.typeArgPlaceholders, tryThunk: tryThunk}
@@ -8553,9 +8558,9 @@ func (c functionCallContext) unboundStructTypeParams() []string {
 // a * 2)`: the first lambda's result), so it is left out. A placeholder
 // lambda whose `_` sits in a nested call's argument may be that call's
 // (`run("", apply1(_ + 1))`), whose result then types it; nested counts it as
-// untyped, for that placeholder only: the placeholder rewrite rejects a `_`
-// it takes whose parameter has no type, and leaves one the nested call takes
-// alone (`compose(double(_), twice)`, #1566).
+// untyped, for that placeholder only, which then takes the type of the
+// parameter its `_` fills when that says (typePlaceholderFromUse,
+// `compose(double(_), twice)`, #1566).
 func (t *galaASTTransformer) untypedLambdaTypeParams(funcMeta *transpiler.FunctionMetadata, args []callArg, subst typeSubstMap, placeholders map[string]bool, fromSlot typeSubstMap, nested bool) []string {
 	var out []string
 	for _, tp := range funcMeta.TypeParams {
@@ -8632,16 +8637,16 @@ func (t *galaASTTransformer) unboundParamLambdaExpectation(expected transpiler.T
 // is a bare type parameter of open the type of the parameter e's sole `_`
 // fills as a whole argument of a call of a non-generic GALA function:
 // `double(_)` takes an `int` (#1566). Go then infers the type parameter from
-// the lambda. masked is returned as it is when there is no such use.
-func (t *galaASTTransformer) typePlaceholderFromUse(e exprSrc, declared, masked transpiler.Type, open []string) transpiler.Type {
+// the lambda. ok is false when there is no such use.
+func (t *galaASTTransformer) typePlaceholderFromUse(e exprSrc, declared, masked transpiler.Type, open []string) (transpiler.Type, bool) {
 	known := t.placeholderArgParamType(e)
 	ft := t.resolveTranspilerTypeAsFuncType(masked)
 	declared, _ = transpiler.UnwrapSendable(declared)
 	decl := t.resolveTranspilerTypeAsFuncType(declared)
 	if known == nil || ft == nil || decl == nil || len(ft.Params) != 1 || len(decl.Params) != 1 || !slices.Contains(open, decl.Params[0].String()) {
-		return masked
+		return masked, false
 	}
-	return transpiler.FuncType{Params: []transpiler.Type{known}, Results: ft.Results, Inout: ft.Inout, Variadic: ft.Variadic}
+	return transpiler.FuncType{Params: []transpiler.Type{known}, Results: ft.Results, Inout: ft.Inout, Variadic: ft.Variadic}, true
 }
 
 // placeholderArgParamType is the type of the parameter the sole `_` of e
@@ -8656,8 +8661,9 @@ func (t *galaASTTransformer) placeholderArgParamType(e exprSrc) transpiler.Type 
 		return nil
 	}
 	name := c.head.primaryText()
+	qualifier, _, _ := strings.Cut(name, ".")
 	meta := t.getFunction(name)
-	if meta == nil || len(meta.TypeParams) > 0 || t.shadowingScope(name) != nil {
+	if meta == nil || len(meta.TypeParams) > 0 || t.shadowingScope(qualifier) != nil {
 		return nil
 	}
 	for j, a := range c.args.list {
@@ -8672,7 +8678,8 @@ func (t *galaASTTransformer) placeholderArgParamType(e exprSrc) transpiler.Type 
 		if pi < 0 || meta.Variadic && pi == len(meta.ParamTypes)-1 {
 			return nil
 		}
-		if p := meta.ParamTypes[pi]; p != nil && !transpiler.ContainsUnusable(p) && !p.IsAny() {
+		// A function-typed parameter may take the `_` itself, not its value.
+		if p := meta.ParamTypes[pi]; p != nil && !transpiler.ContainsUnusable(p) && !t.isInterfaceType(p) && t.resolveTranspilerTypeAsFuncType(p) == nil {
 			return p
 		}
 		return nil

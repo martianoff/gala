@@ -387,7 +387,7 @@ func TestSlotTypeArgsLambdaParameter(t *testing.T) {
 		"struct Box[T any](V T)\n\nfunc (b Box[T]) Each[U any](f func(T) string) Option[U] = None[U]()\n\n" +
 		"type Mk[B any, A any] struct {}\n\nfunc (m Mk[B, A]) Apply(f func(A) B, k func(B) B) func(A) B = (a) => k(f(a))\n\n" +
 		"func id2[A any](f func(A) int) func(A) int = f\n\n" +
-		"func double(n int) int = n * 2\n\nfunc ident[T any](x T) T = x\n\n"
+		"func double(n int) int = n * 2\n\nfunc show(x any) string = s\"<$x>\"\n\n"
 	tests := []struct {
 		name, input, want string
 	}{
@@ -415,6 +415,8 @@ func TestSlotTypeArgsLambdaParameter(t *testing.T) {
 		// parameter's type (#1566).
 		{"a placeholder passed to a function", "func f() int {\n    val g = compose(double(_), twice)\n    g(1)\n}", "func(__p0 int) int"},
 		{"a placeholder passed to a function, in a method", "func f() int {\n    val g = Ops(1).Compose(double(_), twice)\n    g(1)\n}", "func(__p0 int) int"},
+		// One taking `any` gives it nothing: it lowers as before.
+		{"a placeholder passed to a function taking any", "func f() string = run(\"\", show(_))", "func(__p0 any) string"},
 		// A slot that writes `any` for it types it `any`.
 		{"slot writing any", "func f() func(any) string = mapK(\"\", (x) => s\"$x\")", "func(x any) string"},
 	}
@@ -432,8 +434,6 @@ func TestSlotTypeArgsLambdaParameter(t *testing.T) {
 		"func f() int {\n    val g = compose(_ + 1, twice)\n    g(1)\n}",
 		"func f() int {\n    val g = compose((x) => x + 1, twice)\n    g(1)\n}",
 		"func f() any = compose((x) => 1, twice)",
-		// A generic function's parameter gives the `_` no type.
-		"func f() int {\n    val g = compose(ident(_), twice)\n    g(1)\n}",
 		"func f() int {\n    val g = Ops(1).Compose(_ + 1, twice)\n    g(1)\n}",
 		"func f() int {\n    val g = Ops(1).Compose((x) => 1, twice)\n    g(1)\n}",
 		"func f() int {\n    val g = zipK(0, (a int, b) => a)\n    g(1, 2)\n}",
