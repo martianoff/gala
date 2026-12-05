@@ -75,9 +75,10 @@ func pick[T any](n int) int = n
 	// A function of a Go package nothing resolves is not known to be generic:
 	// a constructor's type as its index is a type argument, as written.
 	t.Run("type argument of an unresolved Go function", func(t *testing.T) {
-		got, err := trans.Transpile("package main\n\nimport \"example.com/nowhere/gen\"\n\nfunc main() {\n    Println(gen.F[Try[int]](1))\n}\n", "")
+		got, err := trans.Transpile("package main\n\nimport \"example.com/nowhere/gen\"\n\nfunc main() {\n    Println(gen.F[Try[int]](1), gen.F[std.Try[int]](2))\n}\n", "")
 		require.NoError(t, err)
 		assert.Contains(t, got, "gen.F[std.Try[int]](1)")
+		assert.Contains(t, got, "gen.F[std.Try[int]](2)")
 	})
 	// A value read from a constructor there is no type argument.
 	t.Run("member read from a constructor as an index", func(t *testing.T) {

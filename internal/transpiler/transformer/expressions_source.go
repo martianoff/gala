@@ -13,6 +13,7 @@ import (
 	galaparser "martianoff/gala/internal/parser"
 	"martianoff/gala/internal/parser/native"
 	"martianoff/gala/internal/transpiler"
+	"martianoff/gala/internal/transpiler/registry"
 )
 
 // Expressions on galop's native tree. The walk below covers the operator
@@ -359,7 +360,8 @@ func (t *galaASTTransformer) constructorTypeIndex(e exprSrc, err error) bool {
 	if n := len(suffixes); n > 0 && suffixes[n-1].opener() == "[" {
 		suffixes = suffixes[:n-1]
 	}
-	if len(suffixes) > 1 || len(suffixes) == 1 && (suffixes[0].opener() != "." || !t.isImportIdent(ast.NewIdent(p.primaryIdent()))) {
+	qualifier := p.primaryIdent()
+	if len(suffixes) > 1 || len(suffixes) == 1 && (suffixes[0].opener() != "." || !t.isImportIdent(ast.NewIdent(qualifier)) && qualifier != registry.StdPackageName) {
 		return false
 	}
 	line, col := e.at().start()
