@@ -389,7 +389,7 @@ defaulting the parameter to `any`. Annotate the parameter (`(x int) => …`) or
 place the lambda in one of the typed contexts above. A call-argument lambda gets
 the same error when the callee's signature is unknown, so its slot has no type
 at all. A parameter whose slot the callee declares as `any` is lowered to
-`any`. One typed by a type parameter of a generic function call that only
+`any`. One typed by a type parameter of a generic function or method call that only
 unannotated lambda parameters take — no other argument, written type argument,
 lambda result or expected type determines it — has no type either
 (`val g = compose(_ + 1, twice)`): GALA-E0033. A lambda with more parameters than
