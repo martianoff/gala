@@ -1144,8 +1144,13 @@ variable (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs) (Q : Na
 /-- **A tail `match`, the bound and the fuel claim**, from its parts one level down: GoCore's
     arms' prefixes only add GoCore steps, and galaspec's `matchPat` takes none. -/
 theorem matchTSF_of' (d : Nat) (hF : FunRel K sg ds cx P) (ihE : ExprSim ds cx P K sg d)
-    (ihEF : ExprSF ds cx P K sg Q d) (ihTF : TailSF ds cx P K sg Q d) : MatchTSF ds cx P K sg Q d := by
-  intro r κ x arms T cs lx ch k hlx hse hok hcost hKm hch s g env hi N hN
+    (ihEF : ExprSF ds cx P K sg Q d) (ihTF : TailSF ds cx P K sg Q d) (hL : LitsTSF ds cx P K sg Q d) :
+    MatchTSF ds cx P K sg Q d := by
+  intro r κ x arms k ls hl s g env hi N hN
+  rcases lowerT_mtch K sg hl with ⟨T, cs, lx, ch, hlx, hse, hok, hcost, hKm, hch, rfl⟩ |
+    ⟨kb, lx, ch, hlx, hkb, hκS, hKm, hch, rfl⟩
+  rotate_left
+  · exact hL r κ x arms kb lx ch k hlx hkb hκS hKm hch s g env hi N hN
   have hS1 := sg.S_pos
   simp only [matchCost, matchK] at hcost hKm
   obtain ⟨M, rfl⟩ : ∃ M, N = M + 77 := ⟨N - 77, by rw [Nat.mul_succ] at hN; omega⟩
@@ -1246,15 +1251,5 @@ theorem matchTSF_of' (d : Nat) (hF : FunRel K sg ds cx P) (ihE : ExprSim ds cx P
         (M + 71) (by rw [Nat.mul_succ] at hN; omega) hf))
 
 end MatchSF
-
-section Main
-variable (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs) (Q : Nat)
-
-/-- **A tail `match`**, the bound and the fuel claim, from its parts one level down. -/
-theorem matchTSF_of (d : Nat) (hF : FunRel K sg ds cx P) (ihE : ExprSim ds cx P K sg d)
-    (ihEF : ExprSF ds cx P K sg Q d) (ihTF : TailSF ds cx P K sg Q d) : MatchTSF ds cx P K sg Q d :=
-  matchTSF_of' ds cx P K sg Q d hF ihE ihEF ihTF
-
-end Main
 
 end Gala.M5

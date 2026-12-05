@@ -7,7 +7,7 @@
   (`expr_down`, `stmt_down`, `args_down`). Then the three theorems: `calls_stutter`,
   `calls_fuel`, `calls_diverge`.
 -/
-import Gala.M5.MatchDiv
+import Gala.M5.LitDiv
 namespace Gala.M5
 open Gala.GoCore.Full
 

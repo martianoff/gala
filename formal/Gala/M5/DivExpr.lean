@@ -927,12 +927,18 @@ def IfTSF (d : Nat) : Prop :=
 
 /-- A tail `match` (`MatchTSim`'s), galaspec's step for the `match` not yet taken. -/
 def MatchTSF (d : Nat) : Prop :=
-  ∀ r κ x arms T cs lx ch k, lowerC K sg κ x = some (.sealed_ T cs, lx) → sg.se T = some cs →
-    armsOK cs arms = true → matchCost arms.length ≤ sg.S → matchK arms.length ≤ K →
-    lowerArms K sg r κ T cs 0 arms = some (k, ch) →
+  ∀ r κ x arms k ls, lowerT K sg r κ (.mtch x arms) = some (k, ls) →
     ∀ (s : Spec.St) (g : St) (env : Env), Inv3 cx P sg κ s.toCore g env → ∀ N, K * (d + 1) + 3 ≤ N →
       SF sg Q (esz (.mtch x arms)) (d + 1) s g ((Spec.eval ds (d + 1) (.mtch x arms)).run.run s)
-        ((execStmts cx N env [.block [defineS subjName lx, .block ch]]).run.run g)
+        ((execStmts cx N env ls).run.run g)
+
+/-- A tail `match` on a subject of a base kind (`LitsTSim`'s). -/
+def LitsTSF (d : Nat) : Prop :=
+  ∀ r κ x arms kb lx ch k, lowerC K sg κ x = some (kb, lx) → kb.base = true → κ subjName = none →
+    matchK arms.length ≤ K → lowerLits K sg r κ kb (litCov arms) arms = some (k, ch) →
+    ∀ (s : Spec.St) (g : St) (env : Env), Inv3 cx P sg κ s.toCore g env → ∀ N, K * (d + 1) + 3 ≤ N →
+      SF sg Q (esz (.mtch x arms)) (d + 1) s g ((Spec.eval ds (d + 1) (.mtch x arms)).run.run s)
+        ((execStmts cx N env [.block (bindSubj (litUses arms) lx :: ch)]).run.run g)
 
 end Preds
 

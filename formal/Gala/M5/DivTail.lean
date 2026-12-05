@@ -38,7 +38,7 @@ theorem tailSF_of (d : Nat) (ihE : ExprSF ds cx P K sg Q d) (ihE' : ∀ d', d = 
   split at hl
   · -- a compound tail
     rcases lowerT_cases K sg hl with ⟨c, a, b, st, rfl, hst, rfl⟩ | ⟨c, as, b, st, rfl, hst, rfl⟩ |
-      ⟨ss, rfl, hss⟩ | ⟨x, le, rfl, hle, rfl, rfl⟩ | ⟨x, arms, T, cs, lx, ch, rfl, hlx, hse, hok, hcost, hKm, hch, rfl⟩
+      ⟨ss, rfl, hss⟩ | ⟨x, le, rfl, hle, rfl, rfl⟩ | ⟨x, arms, rfl, hm⟩
     · cases hs : s.steps with
       | zero => rw [eval_fuel _ _ _ _ hs]; exact ⟨fun _ => trivial, fun _ h _ => by simp [esz] at h; omega⟩
       | succ kk =>
@@ -104,7 +104,7 @@ theorem tailSF_of (d : Nat) (ihE : ExprSF ds cx P K sg Q d) (ihE' : ∀ d', d = 
         revert hf h2
         rcases (Spec.eval ds d' x).run.run { s with steps := kk } with ⟨_ | _, _⟩ <;>
           rcases (evalExpr cx (n + 1) env le).run.run g with ⟨_ | _, _⟩ <;> simp <;> intro h1 h2 <;> exact h2 h1
-    · exact ihM d' rfl r κ x arms T cs lx ch k hlx hse hok hcost hKm hch s g env hi (n + 4) hN
+    · exact ihM d' rfl r κ x arms k ls hm s g env hi (n + 4) hN
   · -- an expression, returned
     simp only [Option.map_eq_some_iff] at hl
     obtain ⟨⟨k', le⟩, hle, hkl⟩ := hl

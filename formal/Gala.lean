@@ -35,6 +35,7 @@ import Gala.M5.UnapplyDecl
 import Gala.M5.Call
 import Gala.M5.UnapplyGo
 import Gala.M5.MatchGo
+import Gala.M5.LitGo
 import Gala.M5.Loop
 import Gala.M5.CallOrder
 import Gala.M5.Prog
@@ -52,10 +53,12 @@ import Gala.M5.DivStmt
 import Gala.M5.DivTail
 import Gala.M5.DivLoop
 import Gala.M5.MatchDiv
+import Gala.M5.LitDiv
 import Gala.M5.DivMain
 import Gala.M5.DivInst
 import Gala.M5.MatchInst
 import Gala.M5.GuardInst
+import Gala.M5.LitInst
 import Gala.Gala2Lean.Prelude
 import Gala.Gala2Lean.Examples.Match
 import Gala.Gala2Lean.Theorems
