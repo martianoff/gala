@@ -29,3 +29,11 @@ type Chain[T any] Id[T]
 struct Wrap[T any](var R Id[T])
 
 struct Linked(R Chain[NodeRef])
+
+// Cell is called through its Apply, which takes the value; Boxed's field is
+// a Cell under Id.
+struct Cell(V int)
+
+func (c Cell) Apply(x int) int = c.V + x
+
+struct Boxed(R Id[Cell])

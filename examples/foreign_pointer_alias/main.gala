@@ -8,7 +8,21 @@ import "martianoff/gala/examples/foreign_pointer_alias/o"
 // alias, an alias of a generic type's instance, and one naming a type of a
 // package lib imports, as fields of lib's struct and as a val's type (#1469).
 // So is one whose alias is its type argument, at the end of a chain or over
-// the struct's type parameter (#1516).
+// the struct's type parameter (#1516); this package's struct over its type
+// parameter, and an alias of a type whose Apply takes the value (#1533).
+
+// Mine is this package's identity alias.
+type Mine[U any] U
+
+// Own and OwnLib are this package's structs over their type parameter.
+struct Own[T any](var R Mine[T])
+
+struct OwnLib[T any](var R lib.Id[T])
+
+// Held's field is a Node, whose Apply takes a pointer, under Mine.
+struct Held(R Mine[o.Node])
+
+func cellOf(c lib.Id[lib.Cell]) int = c(5)
 
 func main() {
     var box = lib.Box(V = 1, Scale = 10)
@@ -24,4 +38,10 @@ func main() {
     val c lib.Chain[*o.Node] = &node
     val n lib.Chain[lib.NodeRef] = &node
     Println(w.R(1), l.R(2), c(3), n(4))
+
+    val own = Own(R = &node)
+    val ownLib = OwnLib(R = &node)
+    val boxed = lib.Boxed(R = lib.Cell(V = 3))
+    val held = Held(R = o.Node(V = 1))
+    Println(own.R(1), ownLib.R(2), boxed.R(4), cellOf(boxed.R), held.R(2))
 }
