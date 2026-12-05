@@ -448,7 +448,8 @@ func nativeSealedDeclOf(n native.SealedTypeDeclarationNode, docs galaparser.Docs
 		}
 		for fcNode := range galaparser.NativeKids(sc.SealedCaseFieldList().GalaNodeRef, native.GalaKIND_sealedCaseField) {
 			fc := native.SealedCaseFieldNode{GalaNodeRef: fcNode}
-			field := sealedCaseField{name: fc.Identifier().GetText(), typeName: galaparser.NativeTypeText(fc.Type_())}
+			fieldID := fc.Identifier()
+			field := sealedCaseField{name: fieldID.GetText(), typeName: galaparser.NativeTypeText(fc.Type_()), pos: nativePos(fieldID.GalaNodeRef)}
 			if pd := fc.ParamDefault(); pd.Ok() {
 				def := nativeDefaultExpr(pd.Expression())
 				field.def = &def

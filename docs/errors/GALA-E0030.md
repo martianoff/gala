@@ -1,10 +1,11 @@
 # GALA-E0030 — Struct field redeclared
 
-**When it fires.** A struct declares two fields with the same name. Both struct
-syntaxes are covered:
+**When it fires.** A struct, or a case of a sealed type, declares two fields
+with the same name. Every form is covered:
 
 - **Shorthand form** — `struct Point(X int, X int)`
 - **Block form** — `type Point struct { val x int; val x int }`
+- **Sealed case** — `case P(a int, a string)`, reported as `field "a" already declared in sealed case "P"`. Blank `_` fields may repeat.
 
 **Minimal repro.**
 
@@ -75,7 +76,8 @@ Because the resulting failure surfaced in generated code, it pointed at a line
 the author never wrote. Rejecting in the analyzer keeps the error on the
 declaration.
 
-**Scope.** Fields within one struct declaration. A field may share its name with
+**Scope.** Fields within one struct declaration or one sealed case; two cases
+of a sealed type may each declare a field of one name. A field may share its name with
 a *type* of the same package — that is not a redeclaration. Duplicate
 sealed-variant case names are [GALA-E0031](GALA-E0031.md).
 
