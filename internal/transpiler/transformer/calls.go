@@ -3641,7 +3641,7 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 						// names, as it does a generic function's
 						// (`apply(Mk[int](_ + 1, twice), 3)`, #1561).
 						var fromSlot map[string]transpiler.Type
-						if t.slotFuncType(slotType) != nil && !t.isInterfaceType(slotType) {
+						if t.concreteFuncSlot(slotType) {
 							fromSlot = t.resultSlotTypeArgs(ctx.applyMethodMeta.ReturnType, typeMeta.TypeParams, slotType)
 						}
 						ctx.applyTypeSubst, placeholders, _ = t.inferFuncTypeSubstFromArgs(&transpiler.FunctionMetadata{
