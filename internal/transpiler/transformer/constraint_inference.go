@@ -188,7 +188,7 @@ func (t *galaASTTransformer) checkConstraintTypeArgs(c callSrc, callCtx function
 
 // boundTypeArgs is the type arguments of callCtx's call that are known: those
 // its lambdas were lowered against (inferFuncTypeSubstFromArgs), placeholders
-// left out.
+// (those Go infers itself, `any` or a slot's type) left out.
 func boundTypeArgs(callCtx functionCallContext) typeSubstMap {
 	bound := make(typeSubstMap, len(callCtx.inferredTypeSubst))
 	for tp, typ := range callCtx.inferredTypeSubst {

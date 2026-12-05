@@ -1,0 +1,19 @@
+package main
+
+// A lambda or placeholder lambda whose parameter is typed by a type parameter
+// no argument binds takes the type the slot the call fills gives it: compose's
+// `A` is `int` where its `func(A) B` result must be a `func(int) int`.
+
+func compose[A any, B any](f func(A) B, k func(B) B) func(A) B = (a) => k(f(a))
+
+func twice(n int) int = n * 2
+
+func apply(h func(int) int, n int) int = h(n)
+
+func inc() func(int) int = compose((x) => x + 1, twice)
+
+func main() {
+    Println(apply(compose(_ + 1, twice), 3))
+    Println(apply(compose((x) => x * 3, twice), 3))
+    Println(inc()(4))
+}

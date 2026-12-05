@@ -3374,11 +3374,12 @@ type functionCallContext struct {
 	structFieldExpectedTypes []transpiler.Type
 	inferredTypeSubst        typeSubstMap
 	// typeArgPlaceholders: inferredTypeSubst fills some type parameter with
-	// an `any` placeholder (see inferFuncTypeSubstFromArgs), so the call's
-	// argument slots are open.
+	// a placeholder Go infers itself (see inferFuncTypeSubstFromArgs), so
+	// the call's argument slots are open.
 	typeArgPlaceholders bool
-	// placeholderTypeParams names the type parameters filled with that
-	// placeholder.
+	// placeholderTypeParams names the type parameters filled with a
+	// placeholder: `any`, or the slot's concrete type where an untyped lambda
+	// parameter needs one.
 	placeholderTypeParams map[string]bool
 	// weakTypeParams holds the type parameters only bare untyped constant
 	// arguments bind, to the constants' default type (see
@@ -7879,7 +7880,9 @@ func (t *galaASTTransformer) lambdaActualFuncType(expr ast.Expr) transpiler.Type
 // inferFuncTypeSubstFromArgs pre-scans non-lambda arguments of a generic function call
 // to infer type parameter substitutions. For example, in Iterate(1, (x) => x * 2),
 // it infers T = int from the first argument (1), enabling the lambda param x to be typed as int.
-// placeholders names the type parameters filled with `any`.
+// placeholders names the type parameters Go infers itself: filled with
+// `any`, or with the slot's concrete type where an untyped lambda parameter
+// is typed by one (`apply(compose(_ + 1, twice), 3)`).
 // preset holds the type arguments the call writes explicitly — a leading
 // part of the list, as in `Using[Res](r, (x) => …)` — which win over inference.
 // fromSlot holds the type arguments the slot the call fills gives (see
@@ -7932,6 +7935,14 @@ func (t *galaASTTransformer) inferFuncTypeSubstFromArgs(funcMeta *transpiler.Fun
 			subst[tp] = v
 		} else {
 			subst[tp] = anyTypeArg
+			// No argument binds it, but an untyped lambda parameter is
+			// typed by it: the concrete type the slot gives it, not an
+			// `any` the call's value could not be (`apply(compose(_ + 1,
+			// twice), 3)`, #1561). It stays a placeholder: Go infers it
+			// from the arguments, and the call's slots stay open.
+			if typ, ok := fromSlot[tp]; ok && !t.isInterfaceType(typ) && !t.mentionsUnboundTypeParam(typ) && t.lambdaParamsMention(funcMeta, callArgs, tp) {
+				subst[tp] = typ
+			}
 			if placeholders == nil {
 				placeholders = make(map[string]bool)
 			}
@@ -7939,6 +7950,29 @@ func (t *galaASTTransformer) inferFuncTypeSubstFromArgs(funcMeta *transpiler.Fun
 		}
 	}
 	return subst, placeholders, weak
+}
+
+// lambdaParamsMention reports whether a lambda with no parameter type
+// written, or a placeholder lambda, among args fills a parameter of funcMeta
+// whose function type takes a parameter typed by the type parameter tp.
+func (t *galaASTTransformer) lambdaParamsMention(funcMeta *transpiler.FunctionMetadata, args []callArg, tp string) bool {
+	return slices.ContainsFunc(args, func(a callArg) bool {
+		pi := paramIndex(a.slot, funcMeta.ParamTypes, funcMeta.Variadic)
+		if a.spread || pi < 0 {
+			return false
+		}
+		param, _ := transpiler.UnwrapSendable(funcMeta.ParamTypes[pi])
+		switch {
+		case a.lambda.ok():
+			if slices.ContainsFunc(a.lambda.params(), func(p paramDecl) bool { return p.typ.ok() }) {
+				return false
+			}
+		case !t.isPlaceholderLambdaArg(a.expr, param):
+			return false
+		}
+		ft := t.resolveTranspilerTypeAsFuncType(param)
+		return ft != nil && funcTypeParamsMentionTypeParams(ft.Params, []string{tp})
+	})
 }
 
 // weakConstTypeParams holds, with its binding, each type parameter of

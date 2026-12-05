@@ -370,3 +370,31 @@ func g() int64 = Cell(1).Fold(math.MaxInt8, (acc, v) => acc)
 	require.NoError(t, err)
 	assert.Contains(t, got, "func(acc int64, v int) int64")
 }
+
+// TestSlotTypeArgsLambdaParameter pins that a lambda or placeholder lambda
+// whose parameter is typed by a type parameter no argument binds takes the
+// type the slot gives it, not `any` (#1561): `apply(compose(_ + 1, twice), 3)`
+// lowers the placeholder as `func(__p0 int) int`.
+func TestSlotTypeArgsLambdaParameter(t *testing.T) {
+	trans := newAliasExpectedTranspiler()
+	const decls = "func compose[A any, B any](f func(A) B, k func(B) B) func(A) B = (a) => k(f(a))\n\n" +
+		"func twice(n int) int = n * 2\n\nfunc apply(h func(int) int, n int) int = h(n)\n\n"
+	tests := []struct {
+		name, input, want string
+	}{
+		{"placeholder lambda", "func f() int = apply(compose(_ + 1, twice), 3)", "func(__p0 int) int"},
+		{"lambda", "func f() int = apply(compose((x) => x + 1, twice), 3)", "func(x int) int"},
+		{"result slot", "func f() func(int) int = compose((x) => x + 1, twice)", "func(x int) int"},
+		// A written parameter type, or an interface slot, leaves the type
+		// parameter to Go, as before.
+		{"written parameter type", "func f() func(int64) int = compose((x int64) => int(x), twice)", "func(x int64) int"},
+		{"interface slot", "func f() any = compose((x) => 1, twice)", "func(x any) int"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := trans.Transpile(slotTypeArgDecls+decls+tt.input+"\n", "")
+			require.NoError(t, err)
+			assert.Contains(t, got, tt.want)
+		})
+	}
+}
