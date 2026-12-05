@@ -8,6 +8,8 @@ package main
 
 func g[U any](zero U, h func(U) U, f func(int) U) U = h(f(2))
 
+func g2[U any, V any](u U, v V, k func(U, V) U, f func(int) U, h func(int) V) U = k(f(2), h(2))
+
 struct Acc(N int)
 
 func (a Acc) G[U any](zero U, h func(U) U, f func(int) U) U = h(f(a.N))
@@ -29,6 +31,8 @@ func describe[U any](s Stage[U]) string = s match {
 func main() {
     Println(g(0, (u) => u * 2, (n) => toFloat(n)))
     Println(Acc(4).G(0, (u) => u / 2, (n) => toFloat(n)))
+    // Each type parameter a later lambda rebinds.
+    Println(g2(0, 0, (a, b) => a + b, (n) => toFloat(n), (n) => toFloat(n)))
     val p = Pipe(0, (n) => toFloat(n), (u) => s"<$u>")
     Println(p.show(p.f(2)))
     Println(describe(Run((u) => s"[$u]", 0, (n) => toFloat(n))))

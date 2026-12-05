@@ -44,6 +44,8 @@ func (a Acc) G[U any](zero U, h func(U) U, f func(int) U) U = h(f(a.N))
 
 func g[U any](zero U, h func(U) U, f func(int) U) U = h(f(2))
 
+func g2[U any, V any](u U, v V, k func(U, V) U, f func(int) U, h func(int) V) U = k(f(2), h(2))
+
 struct Pipe[U any](zero U, f func(int) U, show func(U) string)
 
 struct Holder[U any](zero U, f func(int) U)
@@ -76,6 +78,7 @@ func toFloat(n int) float64 = float64(n) * 1.5
 		{"function, a lambda before the rebinding one", "g(0, (u) => u, (n) => toFloat(n))", "func(u float64) float64"},
 		{"method, a lambda before the rebinding one", "Acc(2).G(0, (u) => u, (n) => toFloat(n))", "func(u float64) float64"},
 		{"generic struct, a lambda after the rebinding one", "Pipe(0, (n) => toFloat(n), (u) => s\"$u\").zero", "func(u float64) string"},
+		{"function, two type parameters rebound", "g2(0, 0, (a, b) => a + b, (n) => toFloat(n), (n) => toFloat(n))", "func(a float64, b float64) float64"},
 		{"function, lambdas keeping the binding", "g(0, (u) => u, (n) => n + 1)", "func(u int) int"},
 		{"generic struct, lambda first", "Back((n) => toFloat(n), 0).zero", "Back[float64]{f: std.NewImmutable(func(n int) float64"},
 		{"generic struct, body of the bound type keeps it", "Holder(0, (n) => n * 2).f(2)", "Holder[int]{zero: std.NewImmutable(0), f: std.NewImmutable(func(n int) int"},
