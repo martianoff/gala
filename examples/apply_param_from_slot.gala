@@ -1,0 +1,22 @@
+package main
+
+// A companion Apply called with some of its type's type arguments written
+// takes the rest from the slot the call fills, as a generic function does
+// (lambda_param_from_slot): `Mk[int](_ + 1, twice)` filling a `func(int) int`
+// is an `Mk[int, int]`, so its placeholder lambda takes an `int`.
+
+type Mk[B any, A any] struct {}
+
+func (m Mk[B, A]) Apply(f func(A) B, k func(B) B) func(A) B = (a) => k(f(a))
+
+func twice(n int) int = n * 2
+
+func apply(h func(int) int, n int) int = h(n)
+
+func inc() func(int) int = Mk[int]((x) => x + 1, twice)
+
+func main() {
+    Println(apply(Mk[int](_ + 1, twice), 3))
+    Println(apply(Mk[int]((x) => x * 3, twice), 3))
+    Println(inc()(4))
+}

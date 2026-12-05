@@ -3637,13 +3637,20 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 					// no argument is lowered against a bare type-parameter name.
 					if n := len(ctx.applyTypeSubst); n > 0 && n < len(typeMeta.TypeParams) && args.at.ok() {
 						var placeholders map[string]bool
+						// The slot the call fills gives what its result
+						// names, as it does a generic function's
+						// (`apply(Mk[int](_ + 1, twice), 3)`, #1561).
+						var fromSlot map[string]transpiler.Type
+						if t.concreteFuncSlot(slotType) {
+							fromSlot = t.resultSlotTypeArgs(ctx.applyMethodMeta.ReturnType, typeMeta.TypeParams, slotType)
+						}
 						ctx.applyTypeSubst, placeholders, _ = t.inferFuncTypeSubstFromArgs(&transpiler.FunctionMetadata{
 							TypeParams:           typeMeta.TypeParams,
 							TypeParamConstraints: typeMeta.TypeParamConstraints,
 							ParamTypes:           ctx.applyMethodMeta.ParamTypes,
 							ParamNames:           ctx.applyMethodMeta.ParamNames,
 							Variadic:             ctx.applyMethodMeta.Variadic,
-						}, args, ctx.applyTypeSubst, nil)
+						}, args, ctx.applyTypeSubst, fromSlot)
 						ctx.typeArgPlaceholders = len(placeholders) > 0
 					}
 				}

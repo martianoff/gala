@@ -384,7 +384,9 @@ func TestSlotTypeArgsLambdaParameter(t *testing.T) {
 		"func pipe[T any, A any, B any](x T, f func(T) A, g func(A) B) B = g(f(x))\n\n" +
 		"func run[A any, R any](r R, f func(A) string) R = r\n\nfunc apply1(f func(int) int) func(int) string = (n) => s\"${f(n)}\"\n\n" +
 		"struct Ops(N int)\n\nfunc (o Ops) Compose[A any, B any](f func(A) B, k func(B) B) func(A) B = (a) => k(f(a))\n\n" +
-		"struct Box[T any](V T)\n\nfunc (b Box[T]) Each[U any](f func(T) string) Option[U] = None[U]()\n\n"
+		"struct Box[T any](V T)\n\nfunc (b Box[T]) Each[U any](f func(T) string) Option[U] = None[U]()\n\n" +
+		"type Mk[B any, A any] struct {}\n\nfunc (m Mk[B, A]) Apply(f func(A) B, k func(B) B) func(A) B = (a) => k(f(a))\n\n" +
+		"func id2[A any](f func(A) int) func(A) int = f\n\n"
 	tests := []struct {
 		name, input, want string
 	}{
@@ -396,6 +398,11 @@ func TestSlotTypeArgsLambdaParameter(t *testing.T) {
 		// A receiver type argument spelled like the method's own type
 		// parameter is the enclosing one.
 		{"generic method, receiver argument spelled like its own", "func g[U any](b Box[U]) Option[int] = b.Each((x) => s\"$x\")", "func(x U) string"},
+		{"companion Apply with a type argument written", "func f() int = apply(Mk[int](_ + 1, twice), 3)", "Mk[int, int]{}.Apply(func(__p0 int) int"},
+		// An interface slot gives it nothing: the written type does.
+		{"companion Apply in an interface slot", "func f() any = Mk[int]((x int64) => int(x), twice)", "func(x int64) int"},
+		// An open slot's `any` is Go's to infer, not a binding.
+		{"companion Apply in an open slot", "func f() func(int64) int = id2(Mk[int]((x int64) => int(x), twice))", "Mk[int, int64]{}.Apply(func(x int64) int"},
 		// A written parameter type leaves the type parameter to Go.
 		{"written parameter type", "func f() func(int64) int = compose((x int64) => int(x), twice)", "func(x int64) int"},
 		// The slot types the parameters the lambda writes no type for.
