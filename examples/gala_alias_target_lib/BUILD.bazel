@@ -1,0 +1,17 @@
+load("@rules_gala//gala:defs.bzl", "gala_library")
+
+gala_library(
+    name = "gala_alias_target_lib",
+    src = "lib.gala",
+    importpath = "martianoff/gala/examples/gala_alias_target_lib",
+    visibility = ["//visibility:public"],
+)
+
+# The package's source for the transformer's example-corpus guards, which
+# transpile examples/go_alias_target_unimported: //examples:all_gala_sources
+# does not reach into this package, since it has a BUILD file of its own.
+filegroup(
+    name = "gala_sources",
+    srcs = glob(["*.gala"]),
+    visibility = ["//internal/transpiler/transformer:__pkg__"],
+)

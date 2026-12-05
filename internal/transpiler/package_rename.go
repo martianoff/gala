@@ -2,6 +2,7 @@ package transpiler
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 )
 
@@ -259,6 +260,7 @@ func (rn packageRenamer) goTypeInfo(g *GoTypeInfo) *GoTypeInfo {
 	c.UntypedConstants = withRenamedKeys(g.UntypedConstants, rn.key)
 	c.TypeAliases = withRenamedKeys(g.TypeAliases, rn.key)
 	c.GalaTypeMethods = withRenamedKeys(g.GalaTypeMethods, rn.key)
+	c.reached = maps.Clone(g.reached) // the copy's own, not g's to share
 	return &c
 }
 

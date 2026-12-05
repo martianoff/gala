@@ -689,7 +689,18 @@ var goPackageCache = struct {
 	mu      sync.Mutex
 	cache   map[string]*transpiler.GoTypeInfo
 	exports map[string][]string
+	// generation counts invalidations (forgetGoPackages), for caches kept
+	// beside this one (reachedGoInfos).
+	generation int
 }{cache: make(map[string]*transpiler.GoTypeInfo), exports: make(map[string][]string)}
+
+// goPackageGeneration is the number of times Go packages' cached type info
+// was invalidated.
+func goPackageGeneration() int {
+	goPackageCache.mu.Lock()
+	defer goPackageCache.mu.Unlock()
+	return goPackageCache.generation
+}
 
 // scopeExports lists, sorted, the exported package-level names pkg declares.
 // Its GoTypeInfo cannot tell them: it also holds the types its API reaches,
@@ -709,6 +720,7 @@ func scopeExports(pkg *types.Package) []string {
 func forgetGoPackages(paths []string, all bool) {
 	goPackageCache.mu.Lock()
 	defer goPackageCache.mu.Unlock()
+	goPackageCache.generation++
 	if all {
 		clear(goPackageCache.cache)
 		clear(goPackageCache.exports)

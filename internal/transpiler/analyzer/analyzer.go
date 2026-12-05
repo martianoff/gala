@@ -171,7 +171,12 @@ type galaAnalyzer struct {
 	// renamedPkgs memoizes renamedPkg per analyzedPkgs entry and renames.
 	renamedPkgs map[string]*transpiler.RichAST
 	// closures memoizes closureOf per analyzedPkgs entry.
-	closures             map[string][]string
+	closures map[string][]string
+	// reachedGo memoizes reachedGoPackages per analyzedPkgs entry.
+	reachedGo map[string]reachedGoMemo
+	// reachedInfos memoizes the type info of the Go packages reachedGo
+	// lists, loaded on first use (addReachedGo).
+	reachedInfos         *reachedGoInfos
 	checkedDirs          map[string]bool
 	resolver             *module.Resolver           // Handles module root discovery and package path resolution
 	currentRichAST       *transpiler.RichAST        // Set during Analyze() for cross-reference in resolveTypeWithParams
@@ -515,7 +520,7 @@ func (b *BatchAnalyzer) SetPackageFiles(files []string) {
 // analyzer (see galaAnalyzer.goSrcDirs). Idempotent and invariant for a build,
 // so callers set it once after construction.
 func (b *BatchAnalyzer) SetGoSrcDirs(dirs map[string]string) {
-	b.inner.goSrcDirs = dirs
+	b.inner.SetGoSrcDirs(dirs)
 }
 
 // SetRequiredModules records the paths of every module the build requires
@@ -536,6 +541,11 @@ func (b *BatchAnalyzer) AnalyzeParsed(parsed *galaparser.Parsed, filePath string
 // (see galaAnalyzer.goSrcDirs). Used by the single-file/LSP analyzers that
 // are not BatchAnalyzers.
 func (a *galaAnalyzer) SetGoSrcDirs(dirs map[string]string) {
+	// A reached Go package may resolve differently through other sources.
+	// A persistent worker wires the same ones request after request.
+	if a.reachedInfos != nil && !maps.Equal(a.goSrcDirs, dirs) {
+		a.reachedInfos.setGoSrcDirs(dirs)
+	}
 	a.goSrcDirs = dirs
 }
 
@@ -573,16 +583,6 @@ func (a *galaAnalyzer) SetParsedFiles(files *ParsedFiles) {
 	a.parsedFileCache, a.parsedFileCacheMu = files.files, &files.mu
 }
 
-// resolveGoSrcDir maps a Go import path to its on-disk .go source directory
-// using the wired goSrcDirs table. It first tries an exact match, then the
-// longest registered import-path prefix (a module path), appending the
-// remaining package subpath. Returns ("", false) when nothing is wired or
-// no prefix matches — in which case the caller leaves Go type resolution to
-// go/importer (correct for stdlib, which is always on GOROOT).
-func (a *galaAnalyzer) resolveGoSrcDir(importPath string) (string, bool) {
-	return ResolveGoSrcDir(a.goSrcDirs, importPath)
-}
-
 // analyzeGoImport returns the type info of the Go package at path.
 // go/importer "source" mode resolves Go stdlib (always on GOROOT/src) but
 // cannot find a versioned third-party module in the module cache or Bazel's
@@ -596,11 +596,16 @@ func (a *galaAnalyzer) resolveGoSrcDir(importPath string) (string, bool) {
 // It also returns the exported names the package declares (scopeExports),
 // which its type info cannot tell (see RichAST.GoDotImportExports).
 func (a *galaAnalyzer) analyzeGoImport(path string) (*transpiler.GoTypeInfo, []string) {
+	return analyzeGoImportIn(a.goSrcDirs, path)
+}
+
+// analyzeGoImportIn is analyzeGoImport with the wired goSrcDirs table.
+func analyzeGoImportIn(goSrcDirs map[string]string, path string) (*transpiler.GoTypeInfo, []string) {
 	goInfo, exports := analyzeGoPackage(path)
 	if !goTypeInfoNonEmpty(goInfo) {
-		if dir, ok := a.resolveGoSrcDir(path); ok {
+		if dir, ok := ResolveGoSrcDir(goSrcDirs, path); ok {
 			// A package of constants only has exports but no info that counts.
-			if src := analyzeGoFilesMemo(dir, path, "", a.goSrcDirs); goTypeInfoNonEmpty(src.info) || len(src.exports) > 0 {
+			if src := analyzeGoFilesMemo(dir, path, "", goSrcDirs); goTypeInfoNonEmpty(src.info) || len(src.exports) > 0 {
 				goInfo, exports = src.info, src.exports
 			}
 		}
@@ -3119,6 +3124,7 @@ func (a *galaAnalyzer) mergeClosure(target *transpiler.RichAST, path string, vis
 	target.Merge(src)
 	target.AddImportedVals(path, src.PackageVals)
 	target.AddImportedEmbedVals(path, src.EmbedExports)
+	a.addReachedGo(target, path, cached)
 	for _, imp := range a.analyzedPkgImports[path] {
 		if imp == "" || imp == path {
 			continue

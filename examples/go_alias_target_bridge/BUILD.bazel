@@ -1,0 +1,17 @@
+load("@rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "go_alias_target_bridge",
+    srcs = ["bridge.go"],
+    importpath = "martianoff/gala/examples/go_alias_target_bridge",
+    visibility = ["//visibility:public"],
+)
+
+# The package's source for the transformer's example-corpus guards, which
+# transpile examples/go_alias_target_unimported: //examples:all_go_bridge_sources
+# does not reach into this package, since it has a BUILD file of its own.
+filegroup(
+    name = "go_sources",
+    srcs = glob(["*.go"]),
+    visibility = ["//internal/transpiler/transformer:__pkg__"],
+)
