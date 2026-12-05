@@ -61,7 +61,8 @@ mutual
 /-- `CC`'s shapes and step 4a's: a field read `x.F` (`x` a `selT` target), a call of a
     package's function `q.f(args)` (`std.NewImmutable(a)`), a call of a method of a field
     read `x.F.m(args)` (`x.F.Get()`), a composite literal `T{F: e, ...}` and its keyed
-    elements. -/
+    elements; and step 4b's call of a method of a composite literal `C{}.m(args)`
+    (`C{}.Apply(args)`, a sealed case's constructor). -/
 def CS : Expr → Prop
   | .ident _ | .intLit _ | .strLit _ => True
   | .paren x => CS x
@@ -70,6 +71,7 @@ def CS : Expr → Prop
   | .call (.ident _) args false => CSs args
   | .call (.funcLit _ _) [] false => True
   | .call (.selector (.ident _) _) args false => CSs args
+  | .call (.selector (.composite _ elts) _) args false => CSs elts ∧ CSs args
   | .call (.selector (.selector x _) _) args false => (CS x ∧ selT x = true) ∧ CSs args
   | .selector x _ => CS x ∧ selT x = true
   | .composite _ elts => CSs elts
@@ -219,6 +221,17 @@ theorem hE_cs (s : Scope) (top : Bool) : ∀ (e : Expr), CS e → LitsQuiet s e 
         simp only [hE]
         show (do let x' ← hE s false false (.selector x F); pure (Expr.selector x' m)).run h = _
         simp only [StateT.run_bind, hE_cs s false (.selector x F) hc hq.1 h]; rfl
+      simp only [idb, StateT.run_pure, id_pure, hid, hArgs_cs s _ args hca hq.2 h]
+  | .call (.selector (.composite t elts) m) args false, ⟨hc, hca⟩, hq, h => by
+    rw [hE]
+    split
+    · simp only [StateT.run_bind, hEs_cs s args hca hq.2 h, idb, Bool.false_and, Bool.false_eq_true, ite_false]
+      rfl
+    · simp only [StateT.run_bind, Bool.false_and, Bool.false_eq_true, ite_false]
+      have hid : (hE s false false (.selector (.composite t elts) m)).run h = (.selector (.composite t elts) m, h) := by
+        simp only [hE]
+        show (do let x' ← hE s false false (.composite t elts); pure (Expr.selector x' m)).run h = _
+        simp only [StateT.run_bind, hE_cs s false (.composite t elts) hc hq.1 h]; rfl
       simp only [idb, StateT.run_pure, id_pure, hid, hArgs_cs s _ args hca hq.2 h]
   | .selector x f, ⟨hc, _⟩, hq, h => by
     simp only [hE]
@@ -419,6 +432,8 @@ def canon (top : Bool) : Expr → List Ev
     if top then canonArgs args else [mkNode true [.text] (canonArgs args)]
   | .call (.selector (.ident _) _) args _ =>
     if top then canonArgs args else [mkNode true [.text] (canonArgs args)]
+  | .call (.selector (.composite _ elts) _) args _ =>
+    if top then canonArgs elts ++ canonArgs args else [mkNode true [.text] (canonArgs elts ++ canonArgs args)]
   | .call (.selector y _) args _ =>
     let ef := canon false y ++ [.read true (some .nil)]
     if top then ef ++ canonArgs args else [mkNode true [.text] (ef ++ canonArgs args)]
@@ -446,6 +461,9 @@ def FitsE (s : Scope) : Expr → Prop
   | .call (.selector (.ident q) m) args _ => callKind s (.selector (.ident q) m) = .call ∧
       singleResult s (.selector (.ident q) m) = true ∧ isFmtFunc s (.selector (.ident q) m) = false ∧
       isPkgFunc s (.selector (.ident q) m) = true ∧ FitsEs s args
+  | .call (.selector (.composite t elts) m) args _ => callKind s (.selector (.composite t elts) m) = .call ∧
+      singleResult s (.selector (.composite t elts) m) = true ∧ isMethodSel s (.selector (.composite t elts) m) = true ∧
+      FitsEs s elts ∧ FitsEs s args
   | .call (.selector y m) args _ => callKind s (.selector y m) = .call ∧ singleResult s (.selector y m) = true ∧
       FitsE s y ∧ FitsEs s args
   | .selector (.ident q) _ => s.import? q = none ∧ changeableName s q = false
@@ -661,6 +679,16 @@ theorem canonS_eq (s : Scope) (top : Bool) : ∀ (e : Expr), CS e → FitsE s e 
     simp only [scanE, hk, hpk, ite_true, soleUnknown_fitsS s args hc hfs, hfmt, Bool.false_eq_true, ite_false,
       List.nil_append]
     cases top <;> simp [canon, noSlots_mkNode, ha, noSlots]
+  | .call (.selector (.composite t elts) m) args false, ⟨hy, hca⟩, hf => by
+    simp only [FitsE] at hf
+    obtain ⟨hk, -, hms, hfy, hfs⟩ := hf
+    have ihy := canonS_eq s false (.composite t elts) hy hfy
+    have ha := scanArgsS_eq s (argConv s (.selector (.composite t elts) m) args.length) args hca hfs
+    simp only [canon, scanE] at ihy
+    simp only [scanE, hk, isPkgFunc, hms, ite_true, Bool.false_eq_true, ite_false,
+      soleUnknown_fitsS s args hca hfs, isFmtFunc]
+    rw [List.dropLast_concat]
+    cases top <;> simp [canon, noSlots_mkNode, noSlots_append, ha, ihy, noSlots]
   | .call (.selector (.selector x F) m) args false, ⟨hy, hca⟩, hf => by
     simp only [FitsE] at hf
     obtain ⟨hk, -, hfy, hfs⟩ := hf
@@ -732,6 +760,7 @@ def ccB : Expr → Bool
   | .call (.ident _) args false => ccBs args
   | .call (.funcLit _ b) [] false => body3Ss b
   | .call (.selector (.ident _) _) args false => ccBs args
+  | .call (.selector (.composite _ elts) _) args false => ccBs elts && ccBs args
   | .call (.selector (.selector x _) _) args false => (ccB x && selT x) && ccBs args
   | .selector x _ => ccB x && selT x
   | .composite _ elts => ccBs elts
@@ -781,6 +810,9 @@ theorem ccB_sound : ∀ (e : Expr), ccB e = true → CS e
         case selector x F =>
           simp only [ccB, Bool.and_eq_true] at h
           exact ⟨⟨ccB_sound x h.1.1, h.1.2⟩, ha h.2⟩
+        case composite t elts =>
+          simp only [ccB, Bool.and_eq_true] at h
+          exact ⟨ccBs_sound elts h.1, ha h.2⟩
         all_goals simp [ccB] at h
       all_goals simp [ccB] at h
     · cases fn
@@ -866,6 +898,10 @@ theorem litsQuiet_of (s : Scope) : ∀ (e : Expr), ccB e = true → FitsE s e �
           cases x
           case ident => trivial
           all_goals first | exact hx hf.2.2.1 | simp [selT] at hb
+        case composite t elts =>
+          simp only [ccB, Bool.and_eq_true] at hb
+          simp only [FitsE] at hf
+          exact ⟨litsQuietArgs_of s elts hb.1 hf.2.2.2.1, ha hb.2 hf.2.2.2.2⟩
         all_goals simp [ccB] at hb
       all_goals simp [ccB] at hb
     · cases fn
