@@ -5907,12 +5907,24 @@ func (t *galaASTTransformer) goAliasStructLiteral(fun ast.Expr, args []ast.Expr,
 	}
 	base, _ := splitCallFunTypeArgs(fun)
 	typ := t.astTypeToTranspilerType(base)
-	if _, named := t.goTypeDataFor(typ); named == nil || named.Kind != "alias" {
+	target, isAlias := t.goAliasTarget(typ)
+	if !isAlias || target == nil {
+		return nil, false, nil
+	}
+	if _, isPtr := target.(transpiler.PointerType); isPtr {
+		// An alias of a pointer (`PP = *Plain`) is converted to, never built.
 		return nil, false, nil
 	}
 	td := t.goStructShape(typ)
 	if td == nil || len(td.FieldOrder) != len(args) {
 		return nil, false, nil
+	}
+	if len(args) == 1 {
+		// A value of the struct itself is converted, as Go reads the call.
+		got := stripPackagePrefix(t.getExprTypeName(args[0]).BaseName())
+		if got != "" && (got == stripPackagePrefix(typ.BaseName()) || got == stripPackagePrefix(target.BaseName())) {
+			return nil, false, nil
+		}
 	}
 	// A generic alias is constructed with its type arguments written
 	// (`GBox[int](4)`): Go infers none for a literal.

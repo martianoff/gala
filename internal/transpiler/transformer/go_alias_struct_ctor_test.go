@@ -43,6 +43,23 @@ func TestGoAliasStructPositionalCtor(t *testing.T) {
 	assert.Contains(t, goCode, "lib.PlainAlias{N: 6}")
 }
 
+// A value of the struct, or a pointer through an alias of a pointer, is
+// converted as Go reads the call, never built field by field.
+func TestGoAliasStructConversionKept(t *testing.T) {
+	goCode, err := transpileInModule(t, map[string]string{
+		"go.mod":     "module example.com/goalias\n\ngo 1.25\n",
+		"gala.mod":   "module example.com/goalias\n",
+		"lib/lib.go": goAliasLib + "\ntype PP = *Plain\n",
+		"main.gala": "package main\n\nimport \"example.com/goalias/lib\"\n\n" +
+			"func main() {\n    val p = lib.Plain{N: 1}\n    val q = lib.PlainAlias(p)\n    var v = lib.Plain{N: 2}\n" +
+			"    val r = lib.PP(&v)\n    Println(q.N, r.N)\n}\n",
+	}, "main.gala")
+	require.NoError(t, err)
+	checkGeneratedGo(t, goCode)
+	assert.Contains(t, goCode, "lib.PlainAlias(p)")
+	assert.Contains(t, goCode, "lib.PP(&v)")
+}
+
 // A lambda whose Go parameter type holds an anonymous struct
 // (`*Box[struct{}]`) is GALA-E0090, which GALA cannot write, rather than Go
 // written with the instance's type arguments dropped (`*lib.Box`, #1456).
