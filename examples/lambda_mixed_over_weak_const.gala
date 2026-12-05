@@ -10,6 +10,12 @@ func g[U any](zero U, h func(U) U, f func(int) U) U = h(f(2))
 
 func g5[U any, V any](u U, v V, h func(V) U, k func(int) V) U = h(k(2))
 
+type Step[U any] func(U) U
+
+func gs[U any](zero U, h Step[U], f func(int) U) U = h(f(2))
+
+struct Holder[U any](zero U, g func(U) U, f func(int) U)
+
 struct Acc(N int)
 
 func (a Acc) G[U any](zero U, h func(U) U, f func(int) U) U = h(f(a.N))
@@ -20,6 +26,10 @@ func main() {
     Println(g(0, _ * 2, (n) => toFloat(n)))
     Println(Acc(4).G(0, _ / 2, (n) => toFloat(n)))
     Println(g5(0, 0, (x) => toFloat(2) + x, (n) => toFloat(n)))
+    // By name, through a named function type, and in a construction.
+    Println(g(zero = 0, h = _ * 2, f = (n) => toFloat(n)), gs(0, _ * 2, (n) => toFloat(n)))
+    val h = Holder(0, _ * 2, (n) => toFloat(n))
+    Println(h.g(h.f(2)))
     // A placeholder the constant types keeps its binding.
     Println(g(0, _ * 2, (n) => n + 1))
 }

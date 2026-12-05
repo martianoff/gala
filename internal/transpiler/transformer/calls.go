@@ -7901,7 +7901,7 @@ func (t *galaASTTransformer) inferFuncTypeSubstFromArgs(funcMeta *transpiler.Fun
 	}
 	inferred := t.inferTypeArgsFromNonLambdaArgs(funcMeta.TypeParams, funcMeta.ParamTypes, funcMeta.Variadic, callArgs, typed)
 	if hasLambda {
-		weak = weakConstTypeParams(funcMeta, callArgs, inferred, typed, preset, fromSlot)
+		weak = t.weakConstTypeParams(funcMeta, callArgs, inferred, typed, preset, fromSlot)
 	}
 	for tp, typ := range fromSlot {
 		_, bound := inferred[tp]
@@ -7983,7 +7983,7 @@ func (t *galaASTTransformer) lambdaParamsMention(funcMeta *transpiler.FunctionMe
 // alone, which Go converts to whatever the call's typed arguments bind
 // (`fold(0, (n) => toFloat(n))` binds U to float64, see
 // lowerLambdaOverWeakConst).
-func weakConstTypeParams(funcMeta *transpiler.FunctionMetadata, args []callArg, inferred, typed map[string]transpiler.Type, preset, fromSlot typeSubstMap) map[string]transpiler.Type {
+func (t *galaASTTransformer) weakConstTypeParams(funcMeta *transpiler.FunctionMetadata, args []callArg, inferred, typed map[string]transpiler.Type, preset, fromSlot typeSubstMap) map[string]transpiler.Type {
 	var weak map[string]transpiler.Type
 	for tp, typ := range inferred {
 		_, byTyped := typed[tp]
@@ -7999,10 +7999,8 @@ func weakConstTypeParams(funcMeta *transpiler.FunctionMetadata, args []callArg, 
 			}
 			// A placeholder lambda (`_ * 2`) takes its slot's types, as a
 			// lambda does.
-			if param, _ := transpiler.UnwrapSendable(funcMeta.ParamTypes[pi]); !a.spread && a.expr.ok() && countPlaceholders(a.expr) > 0 {
-				if _, isFunc := param.(transpiler.FuncType); isFunc {
-					return false
-				}
+			if param, _ := transpiler.UnwrapSendable(funcMeta.ParamTypes[pi]); !a.spread && t.isPlaceholderLambdaArg(a.expr, param) {
+				return false
 			}
 			return a.spread || funcMeta.ParamTypes[pi].String() != tp
 		})
@@ -8300,7 +8298,7 @@ func (t *galaASTTransformer) structCtorTypeSubst(
 		return explicit, nil
 	}
 	if slices.ContainsFunc(args, func(a callArg) bool { return a.lambda.ok() }) {
-		weak = weakConstTypeParams(&transpiler.FunctionMetadata{TypeParams: typeParams, ParamTypes: fieldTypes}, args, inferred, typed, explicit, nil)
+		weak = t.weakConstTypeParams(&transpiler.FunctionMetadata{TypeParams: typeParams, ParamTypes: fieldTypes}, args, inferred, typed, explicit, nil)
 	}
 	maps.Copy(inferred, explicit)
 	return inferred, weak

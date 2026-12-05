@@ -88,6 +88,7 @@ func toFloat(n int) float64 = float64(n) * 1.5
 		{"function, a lambda rebinding one and reading another", "g3(0, 0, (x) => x * 2, (n) => toFloat(n))", "func(x float64) float64"},
 		{"function, two lambdas each rebinding one", "g4(0, 0, (x) => toFloat(4), (n) => toFloat(n))", "func(x float64) float64"},
 		{"function, a placeholder before the rebinding lambda", "g(0, _ * 2, (n) => toFloat(n))", "func(__p0 float64) float64"},
+		{"function, a placeholder passed by name", "g(zero = 0, h = _ * 2, f = (n) => toFloat(n))", "func(__p0 float64) float64"},
 		{"function, a mix the other type parameter resolves", "g5(0, 0, (x) => toFloat(2) + x, (n) => toFloat(n))", "func(x float64) float64"},
 		{"function, lambdas keeping the binding", "g(0, (u) => u, (n) => n + 1)", "func(u int) int"},
 		{"generic struct, lambda first", "Back((n) => toFloat(n), 0).zero", "Back[float64]{f: std.NewImmutable(func(n int) float64"},
