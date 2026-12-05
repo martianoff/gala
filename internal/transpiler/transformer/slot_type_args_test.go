@@ -398,6 +398,8 @@ func TestSlotTypeArgsLambdaParameter(t *testing.T) {
 		// parameter is the enclosing one.
 		{"generic method, receiver argument spelled like its own", "func g[U any](b Box[U]) Option[int] = b.Each((x) => s\"$x\")", "func(x U) string"},
 		{"companion Apply with a type argument written", "func f() int = apply(Mk[int](_ + 1, twice), 3)", "Mk[int, int]{}.Apply(func(__p0 int) int"},
+		// An interface slot gives it nothing: the written type does.
+		{"companion Apply in an interface slot", "func f() any = Mk[int]((x int64) => int(x), twice)", "func(x int64) int"},
 		// A written parameter type leaves the type parameter to Go.
 		{"written parameter type", "func f() func(int64) int = compose((x int64) => int(x), twice)", "func(x int64) int"},
 		// The slot types the parameters the lambda writes no type for.

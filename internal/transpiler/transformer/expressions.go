@@ -1072,26 +1072,38 @@ func (t *galaASTTransformer) consumesSlotType(e exprSrc, hint transpiler.Type) b
 		return true
 	}
 	return t.isResultGenericMethodCall(e) || t.isResultGenericLitApply(e) || t.isGenericMethodValue(e) && t.slotFuncType(hint) != nil ||
-		t.isPartialApplyCall(e)
+		t.isPartialApplyCall(e, hint)
 }
 
 // isPartialApplyCall reports whether e calls a type's companion Apply with
-// fewer type arguments written than the type has, where Apply's result names
-// one left out (`Mk[int](_ + 1, twice)` for `Mk[B, A]` whose Apply returns
-// `func(A) B`): the slot the call fills gives it, as it does a generic
-// function's (#1561).
-func (t *galaASTTransformer) isPartialApplyCall(e exprSrc) bool {
+// fewer type arguments written than the type has, where Apply's result is a
+// function type naming one left out and hint, the slot's type, is a concrete
+// function type (`Mk[int](_ + 1, twice)` for `Mk[B, A]` whose Apply returns
+// `func(A) B`, in a `func(int) int` slot): the slot gives it, as it does a
+// generic function's (#1561). A function type is invariant, so the binding is
+// the one the call's value must have anyway. A name bound here, a function the
+// package declares, an alias (whose written type arguments are its own) and a
+// call building the struct are not such a call.
+func (t *galaASTTransformer) isPartialApplyCall(e exprSrc, hint transpiler.Type) bool {
+	if t.slotFuncType(hint) == nil || t.isInterfaceType(hint) || transpiler.ContainsUnusable(hint) {
+		return false
+	}
 	c, ok := (patExpr{exprSrc: e}).callPattern()
 	if !ok || !c.hasTypeArgList() {
 		return false
 	}
-	typeMeta, _ := t.getTypeMetaResolved(c.head.primaryText())
-	if typeMeta == nil {
+	name := c.head.primaryText()
+	if _, isAlias := t.lookupTypeAlias(name); isAlias || t.shadowingScope(name) != nil || t.namesOwnFunction(ast.NewIdent(name)) {
+		return false
+	}
+	typeMeta, _ := t.getTypeMetaResolved(name)
+	if typeMeta == nil || typeMeta.IsSealed || t.firstCallBuilds(typeMeta, c.args) {
 		return false
 	}
 	apply := typeMeta.Methods["Apply"]
 	n := indexSrc{c.typeArgs}.count()
-	return apply != nil && n < len(typeMeta.TypeParams) && typeMentionsTypeParam(apply.ReturnType, typeMeta.TypeParams[n:])
+	return apply != nil && n < len(typeMeta.TypeParams) && t.resolveTranspilerTypeAsFuncType(apply.ReturnType) != nil &&
+		typeMentionsTypeParam(apply.ReturnType, typeMeta.TypeParams[n:])
 }
 
 // isGenericMethodValue reports whether e is a method value, `recv.m` or
