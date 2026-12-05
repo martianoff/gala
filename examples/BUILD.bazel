@@ -212,6 +212,13 @@ gala_exec_test(
     expected = "lambda_param_from_slot.out",
 )
 
+# The same for a companion Apply called with some type arguments written.
+gala_exec_test(
+    name = "apply_param_from_slot",
+    src = "apply_param_from_slot.gala",
+    expected = "apply_param_from_slot.out",
+)
+
 # The same for a generic struct or sealed case built with the lambda, and for
 # a construction by name in the lambda's body.
 gala_exec_test(

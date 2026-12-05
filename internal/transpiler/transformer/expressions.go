@@ -1071,7 +1071,27 @@ func (t *galaASTTransformer) consumesSlotType(e exprSrc, hint transpiler.Type) b
 	if name != "" && (t.isConstructionOf(name, hint) || !typeArgs && (t.isResultGenericCall(name, noArgs) || t.isResultGenericValueApply(name))) {
 		return true
 	}
-	return t.isResultGenericMethodCall(e) || t.isResultGenericLitApply(e) || t.isGenericMethodValue(e) && t.slotFuncType(hint) != nil
+	return t.isResultGenericMethodCall(e) || t.isResultGenericLitApply(e) || t.isGenericMethodValue(e) && t.slotFuncType(hint) != nil ||
+		t.isPartialApplyCall(e)
+}
+
+// isPartialApplyCall reports whether e calls a type's companion Apply with
+// fewer type arguments written than the type has, where Apply's result names
+// one left out (`Mk[int](_ + 1, twice)` for `Mk[B, A]` whose Apply returns
+// `func(A) B`): the slot the call fills gives it, as it does a generic
+// function's (#1561).
+func (t *galaASTTransformer) isPartialApplyCall(e exprSrc) bool {
+	c, ok := (patExpr{exprSrc: e}).callPattern()
+	if !ok || !c.hasTypeArgList() {
+		return false
+	}
+	typeMeta, _ := t.getTypeMetaResolved(c.head.primaryText())
+	if typeMeta == nil {
+		return false
+	}
+	apply := typeMeta.Methods["Apply"]
+	n := indexSrc{c.typeArgs}.count()
+	return apply != nil && n < len(typeMeta.TypeParams) && typeMentionsTypeParam(apply.ReturnType, typeMeta.TypeParams[n:])
 }
 
 // isGenericMethodValue reports whether e is a method value, `recv.m` or
