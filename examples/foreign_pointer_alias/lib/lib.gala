@@ -18,3 +18,14 @@ type NodeRef *other.Node
 
 // Hold has fields of each, one over its own type parameter.
 struct Hold[T any](Generic BoxRef[T], Instance IntBoxRef, Node NodeRef)
+
+// Id is its type argument itself, and Chain an alias of Id.
+type Id[U any] U
+
+type Chain[T any] Id[T]
+
+// Wrap's field is its type parameter under Id; Linked's is NodeRef through
+// Chain.
+struct Wrap[T any](var R Id[T])
+
+struct Linked(R Chain[NodeRef])

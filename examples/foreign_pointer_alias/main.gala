@@ -7,6 +7,8 @@ import "martianoff/gala/examples/foreign_pointer_alias/o"
 // of the type the alias points to, as `v.Apply(x)` written out is: a generic
 // alias, an alias of a generic type's instance, and one naming a type of a
 // package lib imports, as fields of lib's struct and as a val's type (#1469).
+// So is one whose alias is its type argument, at the end of a chain or over
+// the struct's type parameter (#1516).
 
 func main() {
     var box = lib.Box(V = 1, Scale = 10)
@@ -16,4 +18,10 @@ func main() {
 
     val ref lib.BoxRef[int] = &box
     Println(ref(7))
+
+    val w = lib.Wrap(R = &node)
+    val l = lib.Linked(R = &node)
+    val c lib.Chain[*o.Node] = &node
+    val n lib.Chain[lib.NodeRef] = &node
+    Println(w.R(1), l.R(2), c(3), n(4))
 }
