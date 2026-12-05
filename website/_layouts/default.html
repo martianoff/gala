@@ -12,7 +12,11 @@
     function gtag(){dataLayer.push(arguments);}
     gtag('js', new Date());
 
-    gtag('config', 'G-T1Z3YLCCD9');
+    // The playground reports to the same property; the linker keeps a visitor
+    // who clicks through from gala.fyi in the same session there.
+    gtag('config', 'G-T1Z3YLCCD9', {
+      linker: { domains: ['gala.fyi', 'gala-playground.fly.dev'] }
+    });
   </script>
 
   {%- comment -%}
@@ -477,6 +481,54 @@
       font-size: 0.95rem;
       margin: 0.75rem 0 1.5rem;
     }
+    /* Code-block actions: Copy on every block, Run on complete programs.
+       Always visible (no hover-only affordance) so they work on touch. */
+    .code-wrap { position: relative; }
+    .code-wrap > pre[class*="language-"] { padding-top: 2.6rem; }
+    /* One-liners (install commands) keep their height; the button sits inline. */
+    .code-wrap.one-line > pre[class*="language-"] { padding-top: 1.15rem; padding-right: 5.5rem; }
+    .code-wrap.one-line > .code-actions { top: 50%; transform: translateY(-50%); }
+    /* The hero snippet is a centered, width-capped card: move that box onto
+       the wrapper so the buttons sit on the card's corner, not the page's. */
+    .hero .code-wrap:has(> .hero-code) { max-width: 640px; margin: 2rem auto 0; }
+    .hero .code-wrap > .hero-code { margin: 0 0 1.5rem; max-width: none; }
+    .code-actions {
+      position: absolute;
+      top: 0.45rem;
+      right: 0.45rem;
+      display: flex;
+      gap: 0.35rem;
+      z-index: 1;
+    }
+    .code-actions a, .code-actions button {
+      font: 600 0.75rem/1 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      padding: 0.45rem 0.7rem;
+      min-height: 2rem;
+      border-radius: 5px;
+      border: 1px solid rgba(255,255,255,0.25);
+      background: rgba(255,255,255,0.12);
+      color: #f0f0f0;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .code-actions a:hover, .code-actions button:hover { background: rgba(255,255,255,0.25); }
+    .code-actions a.code-run { background: var(--accent-dark); border-color: var(--accent-dark); }
+    /* End-of-page next step on feature, docs and comparison pages. */
+    .next-step {
+      margin-top: 3rem;
+      padding: 1.5rem;
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--accent);
+      border-radius: 8px;
+      background: #f7fcfe;
+    }
+    .next-step h2 { margin-top: 0; border: 0; padding: 0; font-size: 1.3rem; }
+    .next-step .cta { margin: 0.25rem 0.5rem 0.75rem 0; }
+    .next-step pre { margin-bottom: 0.5rem; }
+    .next-step .next-step-alt { font-size: 0.9rem; color: #555; margin: 0; }
+    .hero-install { max-width: 520px; margin: 1rem auto 0; text-align: left; }
+    .hero-install pre { margin-bottom: 0.25rem; }
+    .hero-install p { text-align: center; font-size: 0.9rem; color: #666; margin: 0; }
   </style>
 </head>
 <body>
@@ -534,11 +586,16 @@
       </div>
     </div>
     <div class="nav-dropdown">
-      <a href="{{ '/vs-go/' | relative_url }}">Compare</a>
+      <a href="{{ '/compare/' | relative_url }}">Compare</a>
       <div class="nav-dropdown-menu">
+        <a class="nav-hub" href="{{ '/compare/' | relative_url }}">All Comparisons</a>
         <a href="{{ '/vs-go/' | relative_url }}">GALA vs Go</a>
-        <a href="{{ '/vs-borgo/' | relative_url }}">GALA vs Borgo</a>
+        <span class="nav-group">Languages</span>
         <a href="{{ '/vs-lisette/' | relative_url }}">GALA vs Lisette</a>
+        <a href="{{ '/vs-borgo/' | relative_url }}">GALA vs Borgo</a>
+        <span class="nav-group">Libraries</span>
+        <a href="{{ '/vs-samber-lo/' | relative_url }}">GALA vs samber/lo</a>
+        <a href="{{ '/vs-fp-go/' | relative_url }}">GALA vs fp-go</a>
         <a href="{{ '/docs/why-gala/' | relative_url }}">Why GALA?</a>
       </div>
     </div>
@@ -549,6 +606,24 @@
   </nav>
   <div class="container">
     {{ content }}
+    {%- comment -%}
+      Next step for readers who arrive from search on a feature, docs or
+      comparison page: these pages hold visitors for minutes but used to end on
+      "Further Reading" only. Error-code pages are reference lookups, so they
+      are skipped; any page can opt out with `no_next_step: true`.
+    {%- endcomment -%}
+    {%- assign u = page.url -%}
+    {%- if u contains '/features/' or u contains '/docs/' or u contains '/vs-' or u == '/compare/' or u == '/performance/' or u == '/for-ai/' -%}
+    {%- unless u contains '/docs/errors/' or page.no_next_step %}
+    <aside class="next-step" aria-label="Try GALA">
+      <h2>Try GALA</h2>
+      <a class="cta" href="https://gala-playground.fly.dev">Run it in the Playground</a>
+      <a class="cta cta-secondary" href="{{ '/getting-started/' | relative_url }}">Install guide</a>
+      <pre><code class="language-none">brew install martianoff/gala/gala</code></pre>
+      <p class="next-step-alt">Windows: <code>scoop install gala/gala</code> after <code>scoop bucket add gala https://github.com/martianoff/gala</code> &middot; Linux/macOS without Homebrew: <a href="{{ '/getting-started/' | relative_url }}#one-line-install">one-line installer</a></p>
+    </aside>
+    {%- endunless -%}
+    {%- endif %}
   </div>
   <footer>
     <nav class="footer-nav" aria-label="Site map">
@@ -603,9 +678,12 @@
           <li><a href="{{ '/playground/' | relative_url }}">Playground</a></li>
           <li><a href="{{ '/docs/why-gala/' | relative_url }}">Why GALA?</a></li>
           <li><a href="{{ '/for-ai/' | relative_url }}">GALA for AI</a></li>
+          <li><a href="{{ '/compare/' | relative_url }}">All comparisons</a></li>
           <li><a href="{{ '/vs-go/' | relative_url }}">GALA vs Go</a></li>
-          <li><a href="{{ '/vs-borgo/' | relative_url }}">GALA vs Borgo</a></li>
           <li><a href="{{ '/vs-lisette/' | relative_url }}">GALA vs Lisette</a></li>
+          <li><a href="{{ '/vs-borgo/' | relative_url }}">GALA vs Borgo</a></li>
+          <li><a href="{{ '/vs-samber-lo/' | relative_url }}">GALA vs samber/lo</a></li>
+          <li><a href="{{ '/vs-fp-go/' | relative_url }}">GALA vs fp-go</a></li>
           <li><a href="{{ '/performance/' | relative_url }}">Performance</a></li>
           <li><a href="https://github.com/martianoff/gala">GitHub</a></li>
         </ul>
@@ -671,6 +749,79 @@
         else if (/\/getting-started\/?([?#]|$)/.test(href)) name = 'getting_started_click';
         if (name) gtag('event', name, { link_url: href, link_text: text });
       }, true);
+    })();
+  </script>
+
+  <!-- Code-block actions. Copy goes on every block and reports install_copy for
+       installer commands (the real install signal: most installs never touch a
+       release download link) or code_copy otherwise. Run goes on complete
+       programs only and deep-links the playground with ?code=<base64url>, the
+       format its Share button produces; the click listener above reports it as
+       playground_open. -->
+  <script>
+    (function () {
+      var PLAYGROUND = 'https://gala-playground.fly.dev/';
+      var INSTALL = /install\.sh|install\.ps1|brew install|scoop (?:install|bucket add)|nix profile install/;
+
+      function track(name, params) {
+        if (typeof gtag === 'function') gtag('event', name, params);
+      }
+
+      function base64Url(str) {
+        var bytes = new TextEncoder().encode(str), bin = '';
+        for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+        return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      }
+
+      function copyText(text) {
+        if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); } finally { document.body.removeChild(ta); }
+        return Promise.resolve();
+      }
+
+      document.querySelectorAll('pre > code').forEach(function (code) {
+        var pre = code.parentElement;
+        var text = code.textContent.replace(/\n$/, '');
+        var wrap = document.createElement('div');
+        wrap.className = text.indexOf('\n') < 0 ? 'code-wrap one-line' : 'code-wrap';
+        pre.parentNode.insertBefore(wrap, pre);
+        wrap.appendChild(pre);
+        var bar = document.createElement('div');
+        bar.className = 'code-actions';
+
+        if (/^\s*package main\b/m.test(text) && /\bfunc main\(\)/.test(text)) {
+          var run = document.createElement('a');
+          run.className = 'code-run';
+          run.href = PLAYGROUND + '?code=' + base64Url(text + '\n');
+          run.textContent = 'Run ▶';
+          run.setAttribute('aria-label', 'Run this program in the GALA Playground');
+          bar.appendChild(run);
+        }
+
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = 'Copy';
+        btn.setAttribute('aria-label', 'Copy code to clipboard');
+        btn.addEventListener('click', function () {
+          var install = INSTALL.test(text);
+          copyText(text).then(function () {
+            btn.textContent = 'Copied';
+            setTimeout(function () { btn.textContent = 'Copy'; }, 1500);
+          });
+          track(install ? 'install_copy' : 'code_copy', {
+            snippet: text.split('\n')[0].slice(0, 100)
+          });
+        });
+        bar.appendChild(btn);
+        wrap.appendChild(bar);
+      });
     })();
   </script>
 </body>

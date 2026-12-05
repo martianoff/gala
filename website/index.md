@@ -14,6 +14,11 @@ last_modified_at: 2026-11-14
   <a href="https://gala-playground.fly.dev" class="cta">Try in Playground</a>
   <a href="https://github.com/martianoff/gala" class="cta cta-secondary">View on GitHub</a>
 
+  <div class="hero-install">
+    <pre><code class="language-none">brew install martianoff/gala/gala</code></pre>
+    <p>or <a href="{{ '/getting-started/' | relative_url }}">install on Windows, Linux or Nix</a></p>
+  </div>
+
   <pre class="hero-code"><code>sealed type Shape {
     case Circle(Radius float64)
     case Rectangle(Width float64, Height float64)
