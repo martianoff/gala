@@ -1073,6 +1073,7 @@ theorem selectS_sf (d : Nat) (hF : FunRel K sg ds cx P) (hK : 9 ≤ K) (ihE : Ex
   have hNd : K * (d + 1) + K ≤ N := by
     have h2 : K * (d + 1 + 1) = K * (d + 1) + K := Nat.mul_succ K (d + 1)
     omega
+  have h3 : K ≤ K * (d + 1) := Nat.le_mul_of_pos_right K (Nat.succ_pos d)
   obtain ⟨i, hfi, hwi⟩ := sealedWs_slot hnd hb
   obtain ⟨n, rfl⟩ : ∃ n, N = n + 17 := ⟨N - 17, by omega⟩
   have hgo := selValS_go hstd hSOK n env l F i hsel g hid hfi
@@ -1249,6 +1250,9 @@ theorem newImm_zero {p : PkgCtx} (hs : StdOK cx p) (q : Nat) (env : Env) (la : E
     cases k with
     | struct_ S fs =>
       obtain ⟨vs, ws, rfl, rfl, -⟩ := kv_struct hkv
+      exact ⟨_, inferTArgs_newImm_typed _ _ _ rfl g'⟩
+    | sealed_ T cs =>
+      obtain ⟨c, vs, ws, -, -, rfl, rfl, -⟩ := kv_sealed hkv
       exact ⟨_, inferTArgs_newImm_typed _ _ _ rfl g'⟩
     | _ =>
       obtain ⟨hv, hk⟩ := kv_vrel rfl hkv
@@ -1660,6 +1664,8 @@ theorem sctor_sf (d : Nat) (hF : FunRel K sg ds cx P) (hK : 3 ≤ K) (ihE : Expr
       obtain ⟨g3, hcv3, -, hst3⟩ := applyCall_go' hstd hcOK hSOK hnd (n + 21 + 1) (by omega) ws vs hkr' g2 _ hsteps g.cells.size hcell
       rw [bind_single_ok _ g2 g3 _ hcv3]
       simp only [Stut, esz] at hS1 ⊢
+      rw [hg1s] at hS1
+      try dsimp only at hS1 ⊢
       have : Q * g3.steps ≤ Q * g2.steps := Nat.mul_le_mul_left Q (by omega)
       omega
   · -- out of fuel: in the arguments
