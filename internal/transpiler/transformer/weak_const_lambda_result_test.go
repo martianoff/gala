@@ -28,6 +28,10 @@ func fold[U any](zero U, f func(int) U) U = f(2)
 
 func fold2[U any](zero U, f func(U, float64) U) U = f(zero, 2.5)
 
+func foldO[U any](zero U, f func(int) Option[U]) Option[U] = f(2)
+
+func foldAcc[U any](zero U, f func(U, int) U) U = f(zero, 3)
+
 struct Acc(N int)
 
 func (a Acc) Fold[U any](zero U, f func(int) U) U = f(a.N)
@@ -44,6 +48,9 @@ func toFloat(n int) float64 = float64(n) * 1.5
 		{"function, named arguments", "fold(zero = 0, f = (n) => toFloat(n))", "func(n int) float64"},
 		{"method, body of its own type", "Acc(6).Fold(0, (n) => toFloat(n))", "func(n int) float64"},
 		{"function, operand of another type", "fold2(0, (acc, x) => acc + x)", "func(acc float64, x float64) float64"},
+		{"function, own type nested in the result", "foldO(0, (n) => Some(toFloat(n)))", "func(n int) std.Option[float64]"},
+		{"function, operand the body brings", "foldAcc(0, (acc, n) => acc + toFloat(n))", "func(acc float64, n int) float64"},
+		{"nested constant keeps the binding", "foldO(0.5, (n) => Some(1))", "func(n int) std.Option[float64]"},
 		{"constant body keeps the binding", "fold(0.5, (n) => 1)", "func(n int) float64"},
 		{"body of the bound type keeps it", "fold(0, (n) => n * 3)", "func(n int) int"},
 	}

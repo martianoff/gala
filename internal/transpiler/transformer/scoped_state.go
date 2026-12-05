@@ -88,6 +88,7 @@ var accumulatedStateFields = []string{
 	"packageName",
 	"reentry",
 	"operandMismatches",
+	"mismatchTypes",
 	"variantNames",
 	"immutFields",
 	"structImmutFields",

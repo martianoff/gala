@@ -196,6 +196,14 @@ gala_exec_test(
     expected = "lambda_result_over_weak_const.out",
 )
 
+# The same where the lambda's own type sits inside its result or meets an
+# operand of the type parameter's type.
+gala_exec_test(
+    name = "lambda_nested_over_weak_const",
+    src = "lambda_nested_over_weak_const.gala",
+    expected = "lambda_nested_over_weak_const.out",
+)
+
 gala_exec_test(
     name = "receiver_type_param_rename",
     src = "receiver_type_param_rename.gala",
