@@ -990,7 +990,8 @@ def panicMsg (T : String) (cs : Cases) : String :=
 def panicS (m : String) : Stmt := .expr (.call (.ident "panic") [.strLit m] false)
 
 /-- The arms of a `match` on a sealed subject the lowering takes: the first an extractor;
-    with no catch-all last, every case of `cs` has an arm. -/
+    with no catch-all last, every case of `cs` has an arm. Only an arm with no guard counts
+    (step 4c2), so the closing `panic` stays unreachable. -/
 def armsOK (cs : Cases) (arms : List (Spec.Pat × Option Spec.Expr × Spec.Expr)) : Bool :=
   match arms with
   | [] => false
@@ -998,9 +999,86 @@ def armsOK (cs : Cases) (arms : List (Spec.Pat × Option Spec.Expr × Spec.Expr)
     (match armPat cs a.1 with | some (.ext ..) => true | _ => false) &&
     match arms.getLast? with
     | some l =>
-      (match armPat cs l.1 with | some ap => ap.isCatch | none => false) ||
-        cs.all fun c => arms.any fun a => (armPat cs a.1).bind ArmPat.case? == some c.1
+      (l.2.1.isNone && match armPat cs l.1 with | some ap => ap.isCatch | none => false) ||
+        cs.all fun c => arms.any fun a => a.2.1.isNone && (armPat cs a.1).bind ArmPat.case? == some c.1
     | none => false
+
+/-- `var x bool` -/
+def varBoolS (x : String) : Stmt := .decl (.value false [.mk [x] (some (.ident "bool")) []])
+
+/-- `x = e` -/
+def setS (x : String) (e : Expr) : Stmt := .assign "=" [.ident x] [e]
+
+/-- The temporary a guard reading the arm's binders is stored in: the arm's next. -/
+def guardTmp (i : Nat) (fl : List (String × BKind)) : String := tmpName (armNext i fl)
+
+/-- The next arm's first temporary, after a guarded extractor. -/
+def guardNext (i : Nat) (fl : List (String × BKind)) (bs : List (Option String)) : Nat :=
+  if (bs.filterMap id).isEmpty then armNext i fl else armNext i fl + 1
+
+/-- **A guarded extractor's arm**, as the transformer writes it (step 4c2), after the prefix.
+    With no binder: `if test && g { tail } else { X }`. With binders, the guard is evaluated
+    in a block of its own binding them: `var t bool; if test { binders; t = g };
+    if t { binders; tail } else { X }`. -/
+def guardArm (i : Nat) (C : String) (fl : List (String × BKind)) (bs : List (Option String)) (lg : Expr)
+    (tl X : List Stmt) : List Stmt :=
+  if (bs.filterMap id).isEmpty then
+    armPre i C fl bs ++ [.if_ none (.binary "&&" (armTest i fl) lg) tl (some (.block X))]
+  else
+    armPre i C fl bs ++ [varBoolS (guardTmp i fl),
+      .if_ none (armTest i fl) ((ArmPat.ext C fl bs).decls ++ [setS (guardTmp i fl) lg]) none,
+      .if_ none (.ident (guardTmp i fl)) ((ArmPat.ext C fl bs).decls ++ tl) (some (.block X))]
+
+mutual
+/-- The names an expression reads as identifiers, in any scope: a selected field or method
+    name is no read (`p.r` reads `p`), as for the transformer's `readsName`. -/
+def readsE : Expr → List String
+  | .ident x => [x]
+  | .paren x | .unary _ x | .star x | .selector x _ => readsE x
+  | .binary _ x y => readsE x ++ readsE y
+  | .call f as _ => readsE f ++ readsEs as
+  | .composite _ es => readsEs es
+  | .keyValue _ v => readsE v
+  | .funcLit _ b => readsSs b
+  | _ => []
+def readsEs : List Expr → List String
+  | [] => []
+  | e :: es => readsE e ++ readsEs es
+def readsSs : List Stmt → List String
+  | [] => []
+  | s :: ss => readsS s ++ readsSs ss
+def readsS : Stmt → List String
+  | .block ss => readsSs ss
+  | .decl (.value _ [.mk _ _ vs]) => readsEs vs
+  | .expr x => readsE x
+  | .assign _ _ r => readsEs r
+  | .ret es => readsEs es
+  | .if_ _ c b (some e) => readsE c ++ readsSs b ++ readsS e
+  | .if_ _ c b none => readsE c ++ readsSs b
+  | .for_ _ _ _ b => readsSs b
+  | _ => []
+end
+
+/-- What a guarded extractor's arm checks: with binders, its guard's temporary and `bool`
+    no local's, and each binder read by the guard and by the tail. The transformer binds, in
+    each block, only the binders the block refers to, and marks one it names without
+    reading (`_ = x`); the lowering takes the arm where both blocks read every binder. -/
+def guardOK (κ : String → Option Kind) (i : Nat) (fl : List (String × BKind)) (bs : List (Option String))
+    (lg : Expr) (tl : List Stmt) : Bool :=
+  let xs := bs.filterMap id
+  let rg := readsE lg
+  let rt := readsSs tl
+  xs.isEmpty || (κ (guardTmp i fl) == none && κ "bool" == none && xs.all rg.contains && xs.all rt.contains)
+
+/-- A guarded arm the lowering takes: an extractor, its guard lowered to a `bool`, `guardOK`. -/
+def guardOf (κ : String → Option Kind) (i : Nat) (ap : ArmPat) (lg? : Option (Kind × Expr)) (tl : List Stmt) :
+    Option (String × List (String × BKind) × List (Option String) × Expr) :=
+  match ap, lg? with
+  | .ext C fl bs, some (.bool, lg) => if guardOK κ i fl bs lg tl then some (C, fl, bs, lg) else none
+  | _, _ => none
+
+theorem guardOf_none (κ : String → Option Kind) (i : Nat) (ap : ArmPat) (tl : List Stmt) :
+    guardOf κ i ap none tl = none := by cases ap <;> rfl
 
 /-- The step factor a `match` of `m` arms needs (step 4c): each arm's prefix costs GoCore at
     most `12` steps (`Unapply` `7`, `IsDefined` `2`, `Value.Get` `1`, a pair's two `Vj.Get`),
@@ -1126,12 +1204,25 @@ def lowerArms (K : Nat) (sg : Sigs) (r : Option Kind) (κ : String → Option Ki
     (i : Nat) : List (Spec.Pat × Option Spec.Expr × Spec.Expr) → Option (Kind × List Stmt)
   | [] => none
   | (p, g, b) :: rest =>
-    match g, armPat cs p with
-    | none, some ap =>
+    match armPat cs p with
+    | some ap =>
       if ap.namesOK κ i then
         match armOf b (fun _ => lowerT K sg r (bindKinds κ (ap.binds T cs)) b)
             (fun _ => lowerC K sg (bindKinds κ (ap.binds T cs)) b) with
         | some (k, tl) =>
+          match g with
+          | some _ =>
+            match rest with
+            | [] => (guardOf κ i ap (lowerG K sg (bindKinds κ (ap.binds T cs)) g) tl).map fun (C, fl, bs, lg) =>
+                (k, guardArm i C fl bs lg tl [panicS (panicMsg T cs)])
+            | _ :: _ =>
+              match guardOf κ i ap (lowerG K sg (bindKinds κ (ap.binds T cs)) g) tl with
+              | some (C, fl, bs, lg) =>
+                match lowerArms K sg r κ T cs (guardNext i fl bs) rest with
+                | some (k', ch) => if k' = k then some (k, guardArm i C fl bs lg tl ch) else none
+                | none => none
+              | none => none
+          | none =>
           match ap with
           | .ext C fl bs =>
             match rest with
@@ -1146,7 +1237,12 @@ def lowerArms (K : Nat) (sg : Sigs) (r : Option Kind) (κ : String → Option Ki
           | _ => if rest.isEmpty then some (k, ap.decls ++ tl) else none
         | none => none
       else none
-    | _, _ => none
+    | none => none
+/-- An arm's guard, lowered as a value: `lowerC` under the `Option`, a member of the block so that
+    `lowerArms`'s equation lemmas generate. -/
+def lowerG (K : Nat) (sg : Sigs) (κ : String → Option Kind) : Option Spec.Expr → Option (Kind × Expr)
+  | some e => lowerC K sg κ e
+  | none => none
 /-- A block's elements as a tail: its statements, then its last element's tail. The last
     element is no block: its statements would join the enclosing Go block, where a name it
     declares again would be redeclared (Go keeps the block; that shape is not lowered). -/
@@ -2809,6 +2905,19 @@ theorem pre_of_get {a b : Array α} (hs : a.size ≤ b.size) (h : ∀ i, i < a.s
     · rw [Array.getElem_append_right (by omega)]
       simp [Array.getElem_extract]
       congr 1; omega
+
+/-- A store into a cell from `g`'s size on keeps `GFrame g`. -/
+theorem gframe_modify {g g2 : St} (h : GFrame g g2) (c : Nat) (hc : g.cells.size ≤ c) (f : Val → Val) :
+    GFrame g { g2 with cells := g2.cells.modify c f } := by
+  obtain ⟨hp, hcl, hty, hgr, hst, he⟩ := h
+  have hs : g.cells.size ≤ g2.cells.size := by obtain ⟨t, ht⟩ := hp; rw [ht]; simp
+  refine ⟨pre_of_get (by simpa using hs) (fun i hi => ?_), hcl, hty, by simpa using hgr, hst, ?_⟩
+  · rw [Array.getElem?_modify]
+    have : ¬ c = i := by omega
+    simp only [this, ite_false]
+    obtain ⟨t, ht⟩ := hp
+    rw [ht, Array.getElem?_append_left hi]
+  · cases g; cases g2; simp only [St.mk.injEq] at he ⊢; simp_all
 
 theorem gframeP_of {n : Nat} {g g' : St} (h : GFrame g g') : GFrameP n g g' := by
   obtain ⟨⟨t, ht⟩, hc, hty, hgr, hst, he⟩ := h
@@ -6089,9 +6198,6 @@ theorem lowerArms_monoKS (hKK : K ≤ K') (hS : SigsLe sg sg') (r : Option Kind)
   | _, [], _, h => by simp [lowerArms] at h
   | i, (pt, g, b) :: rest, p, h => by
     simp only [lowerArms] at h ⊢
-    cases g with
-    | some _ => simp at h
-    | none =>
     cases hap : armPat cs pt with
     | none => simp [hap] at h
     | some ap =>
@@ -6106,6 +6212,28 @@ theorem lowerArms_monoKS (hKK : K ≤ K') (hS : SigsLe sg sg') (r : Option Kind)
         rw [armOf_mono (lowerT_monoKS hKK hS r _ b) (lowerC_monoKS hKK hS _ b) q ht]
         obtain ⟨k, tl⟩ := q
         simp only at h ⊢
+        cases g with
+        | some ge =>
+          cases hgo : lowerG K sg (bindKinds κ (ap.binds T cs)) (some ge) with
+          | none => rw [hgo, guardOf_none] at h; cases rest <;> simp at h
+          | some q =>
+            rw [hgo] at h
+            rw [show lowerG K' sg' (bindKinds κ (ap.binds T cs)) (some ge) = some q from by
+              simp only [lowerG] at hgo ⊢; exact lowerC_monoKS hKK hS _ ge q hgo]
+            cases rest with
+            | nil => exact h
+            | cons a rest' =>
+              simp only at h ⊢
+              cases hgf : guardOf κ i ap (some q) tl with
+              | none => rw [hgf] at h; cases h
+              | some z =>
+                rw [hgf] at h
+                obtain ⟨C, fl, bs, lg⟩ := z
+                simp only at h ⊢
+                cases hr : lowerArms K sg r κ T cs (guardNext i fl bs) (a :: rest') with
+                | none => rw [hr] at h; cases h
+                | some q' => rw [hr] at h; rw [lowerArms_monoKS hKK hS r κ T cs _ _ q' hr]; exact h
+        | none =>
         cases ap with
         | ext C fl bs =>
           cases rest with

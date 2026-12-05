@@ -827,6 +827,43 @@ column lists what each milestone's claim rests on beyond them.
   whole program, since the newly admitted sealed types sit in programs whose other
   functions do not lower yet, and galaspec's declarations would have to record methods,
   so it waits.
+  Step 4c2a (proved) adds a guard on an extractor arm. The transformer writes it two
+  ways (`scopeArmBindings`): when the guard reads none of the arm's binders, it joins the
+  pattern's test, `if _tmp_b && g { body } else { next }`; when it reads one, the guard
+  runs in a block of its own, `var _tmp_g bool`, `if _tmp_b { x := _tmp_x; _tmp_g = g }`,
+  then `if _tmp_g { x := _tmp_x; body } else { next }`. Each block binds only the binders
+  its statements refer to. The lowering takes the joined form for an arm with no binder,
+  and the block form for an arm whose guard and body each read every binder (checked on
+  the lowered Go, a selected field `p.r` being no read), where both blocks bind them all;
+  other guarded arms are refused, those on a sealed parameter whose guard or body leaves a
+  binder unread in their own row.
+  The guard is a lowered `bool` expression run at the arm's depth: galaspec charges its
+  steps and GoCore pays at most `S` per step, as for any lowered expression; the `var`,
+  the `if`s, the assignment and the bindings are statements and cost GoCore no step, so
+  `matchCost` is unchanged. A false guard drops its binders on both sides (galaspec's
+  `popTo`, GoCore leaving the block) and keeps its effects, and the next arm's anchor
+  moves along the guard's frames. Only an arm with no guard counts for coverage
+  (`armsOK`), so the final `panic` stays unreachable and `PanicRel` is unchanged.
+  `guardArm_sim` is the guarded arm's simulation (`guardArm_stut` and `guardArm_fuel`
+  its bound and fuel claim); `calls_correct`, `body_correct` and the divergence theorems
+  are re-proved, their statements unchanged. gc's order model takes a zero-value `var x T`
+  (`T` no interface in scope). Pinned: #996's witness program, the one
+  `leaky_not_correct` is about (`area(s, r) = s match { case Circle(r) if r > 100 => r;
+  case Circle(side) => side + r }`), lowers to the CLI's text (`w996_lowerFun`, `S =
+  25`), and `area(Circle(3), 7)` gives `10` in galaspec (`w996_spec_10`) and in GoCore
+  in any context `lowerProg` builds (`w996_gocore_10`), where the leaky lowering gives
+  `6` (`leaky_go_says_6`). A guard runs only after its pattern matched: on `gz(s, z) = s
+  match { case Empty() if 1 / z == 0 => 1; case _ => 2 }`, `gz(Circle(3), 0)` gives `2`
+  on both sides and neither panics (`gz_spec_2`, `gz_gocore_2`), since Go's `&&` in `if
+  _tmp_1 && 1/z == 0` reads the test first. A lowered function cannot print, so the
+  effect pinned is the division's panic. Of `examples/`, the counts are unchanged (67 of
+  277 functions, 30 of 132 files): the corpus's guards sit on catch-alls of base
+  subjects (4c2b), in bodies that interpolate, or on the one guarded extractor whose body
+  does not read its binder, whose subject is not a sealed value. The `match` rows are
+  re-sorted with guards last: literal patterns 16, literal sub-patterns 6, struct
+  extractors 5, nested extractors 1, interpolation 13, a `match` inside an expression 2,
+  a guarded catch-all 2, a guarded extractor on a sealed parameter with a binder its guard
+  or body does not read 0, other patterns 14.
   Of step 1, the uncapped run and the order parameter are in place: GoCore runs in
   gc's order of evaluation, and `runProgramAt` takes the order (see [Evaluation
   order](#evaluation-order)); fuel adequacy is step 3d's, above.
@@ -1498,10 +1535,11 @@ below; this is their order and where they stand.
     `S`: proved. 4b1b, sealed values with base case fields and `S = 2`: proved. 4b2, each
     case's `Unapply` with `std`'s `Option` and `Tuple`, and its exact step count: proved.
     4c1, a guard-free tail `match` on a sealed value with extractor, catch-all and binder
-    arms (`pats_correct`): proved. Of `examples/`, 67 of 277 functions of the lowered
-    kinds lower, and 30 of the 132 files with a function of those kinds lower whole.
-    Next: 4c2 (guards and literal patterns, 29 of the functions; struct and nested
-    extractors, a `match` inside an expression), 4d (M3's fragment retired).
+    arms (`pats_correct`): proved. 4c2a, a guard on an extractor arm, with #996's witness
+    program through the theorems: proved. Of `examples/`, 67 of 277 functions of the
+    lowered kinds lower, and 30 of the 132 files with a function of those kinds lower
+    whole. Next: 4c2b (literal patterns and sub-patterns, base subjects, guarded
+    catch-alls), 4c2c (a `match` inside an expression), 4d (M3's fragment retired).
   - Step 5: package-level initialization and printing, then the theorems for whole
     programs. It discharges `Inv3`'s hypotheses on the initial state: no galaspec
     package-level name is a lowered function's or (since 4a) a struct's (`Inv3.globals`),

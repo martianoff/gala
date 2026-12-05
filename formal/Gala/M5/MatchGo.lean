@@ -191,6 +191,25 @@ theorem execStmt_define_err (n : Nat) (env : Env) (y : String) (le : Expr) (g g'
   rw [assign]
   simp only [beq_self_eq_true, ite_true, grun_bind, List.length_singleton, rhsValues_one cx (n + 1) env le hta hix, hr]
 
+theorem evalPlace_ident (n : Nat) (env : Env) (x : String) (cell : Nat) (t : Ty) (g : St)
+    (hl : env.lookup x = some cell) (ht : g.types[cell]? = some t) :
+    (evalPlace cx (n + 2) env (.ident x)).run.run g = (.ok (.loc ⟨cell, []⟩ t), g) := by
+  rw [evalPlace]
+  · simp only [evalAddr, hl, grun_bind, cellType, gget_run, ht]; rfl
+  all_goals intros; simp_all
+
+theorem store_run (cell : Nat) (w : Val) (g : St) (hc : cell < g.cells.size) :
+    (store ⟨cell, []⟩ w).run.run g = (.ok (), { g with cells := g.cells.modify cell (·.setAt [] w) }) := by
+  unfold store
+  simp only [grun_bind, gget_run]
+  rw [Array.getElem?_eq_getElem hc]
+  simp only [Val.at]
+  split
+  · rename_i h; cases h
+  · simp only [List.isEmpty_nil, Bool.not_true, Bool.false_eq_true, ite_false, gmodify_run]
+  · simp only [gmodify_run]
+
+
 end Defines
 
 section Tmps
@@ -854,26 +873,32 @@ def pairComp (one : Bool) (pv : Val) (m : Nat) : Val :=
     | _ => pv
   | _ => pv
 
-/-- After a temporary's `:=`: the state relation, a temporary no local is named like. -/
-theorem inv3_tmpN {cx : Ctx} {P : String} {sg : Sigs} {κ : String → Option Kind} {c : Spec.Core} {g : St}
-    {env : Env} (hi : Inv3 cx P sg κ c g env) (t : String) (ht : isTmp t = true) (hκ : κ t = none) (w : Val) :
-    Inv3 cx P sg κ c (declG w g) (env.bind t g.cells.size) := by
+/-- A temporary bound to a cell, no local named like it: the state relation kept. -/
+theorem inv3_tmpBind {cx : Ctx} {P : String} {sg : Sigs} {κ : String → Option Kind} {c : Spec.Core} {g : St}
+    {env : Env} (hi : Inv3 cx P sg κ c g env) (t : String) (ht : isTmp t = true) (hκ : κ t = none) (cl : Nat) :
+    Inv3 cx P sg κ c g (env.bind t cl) := by
   have hy : t ≠ "_" := by intro e; subst e; simp [isTmp] at ht
   have hyt : t ≠ "true" := by intro e; subst e; simp [isTmp] at ht
   have hyf : t ≠ "false" := by intro e; subst e; simp [isTmp] at ht
   refine ⟨⟨?_, hi.inv.out, predeclared_bind hi.inv.pre _ _ hy hyt hyf⟩,
     (env_bind_parts env _ _).1.trans hi.pkg, (env_bind_parts env _ _).2.trans hi.tenv, ?_, hi.globals,
-    by simp [declG, hi.sync], fun S fs hs => (importOf_bind cx env _ _ "std").trans (hi.std S fs hs)⟩
+    hi.sync, fun S fs hs => (importOf_bind cx env _ _ "std").trans (hi.std S fs hs)⟩
   · intro x k hk
     have hxt : x ≠ t := by intro he; subst he; rw [hκ] at hk; cases hk
     obtain ⟨b, cell, v, w', hb, hv, hcell, hw', rest⟩ := hi.inv.loc x k hk
     exact ⟨b, cell, v, w', hb, hv, by rw [Env.lookup_bind _ _ _ _ hy]; simp only [hxt, ite_false]; exact hcell,
-      pre_get (pre_push _ _) hw', rest⟩
+      hw', rest⟩
   · intro x hx
     obtain ⟨h1, h2⟩ := hi.closed x hx
     refine ⟨h1, fun hxt' => ?_⟩
     have hxt : x ≠ t := by intro he; rw [he, ht] at hxt'; cases hxt'
     rw [Env.lookup_bind _ _ _ _ hy]; simp only [hxt, ite_false]; exact h2 hxt'
+
+/-- After a temporary's `:=`: the state relation, a temporary no local is named like. -/
+theorem inv3_tmpN {cx : Ctx} {P : String} {sg : Sigs} {κ : String → Option Kind} {c : Spec.Core} {g : St}
+    {env : Env} (hi : Inv3 cx P sg κ c g env) (t : String) (ht : isTmp t = true) (hκ : κ t = none) (w : Val) :
+    Inv3 cx P sg κ c (declG w g) (env.bind t g.cells.size) :=
+  inv3_tmpBind (inv3_frame hi (sframe_mk (pre_refl _) rfl rfl rfl) (gframe_push _ _ _)) t ht hκ _
 
 theorem env_bind_file (env : Env) (x : String) (c : Nat) : (env.bind x c).file = env.file ∧ (env.bind x c).iota = env.iota := by
   unfold Env.bind; split
@@ -1407,19 +1432,19 @@ theorem decls_go {cx : Ctx} {P : String} {sg : Sigs} (M : Nat) :
     ∃ env' g', (execStmts cx (M + 74) env (declsOf bs ++ rest)).run.run g =
         (execStmts cx (M + 74) env' rest).run.run g' ∧ GFrame g g' ∧ g'.steps = g.steps ∧
       Inv3 cx P sg (bindKinds κ (bindsK fl bs)) { t with locals := pushLocals t.locals (bindsOf bs fs) }.toCore g' env' ∧
-      env'.file = env.file ∧ env'.iota = env.iota
+      env'.file = env.file ∧ env'.iota = env.iota ∧ (∀ y, y ∉ bs.filterMap id → env'.lookup y = env.lookup y)
   | [], fl, fs, κ, t, g, env, rest, _, _, _, _, hi, _, _ => by
-    refine ⟨env, g, rfl, gframe_refl _, rfl, ?_, rfl, rfl⟩
+    refine ⟨env, g, rfl, gframe_refl _, rfl, ?_, rfl, rfl, fun _ _ => rfl⟩
     simpa [bindsK, bindKinds, bindsOf, pushLocals] using hi
   | o :: bs, f :: fl, v :: fs, κ, t, g, env, rest, hb, hl, hnd, hok, hi, hfr, htmp => by
     obtain ⟨hbv, hbs⟩ := hb
     cases o with
     | none =>
-      obtain ⟨env', g', hrun, hf, hs, hi', hfile, hio⟩ :=
+      obtain ⟨env', g', hrun, hf, hs, hi', hfile, hio, hlk⟩ :=
         decls_go M bs fl fs κ t g env rest hbs (by simpa using hl) (by simpa using hnd) (by simpa using hok) hi
           (by simpa using hfr) (fun x m hm => by simpa using htmp x (m + 1) (by simpa using hm))
       exact ⟨env', g', by simpa [declsOf] using hrun, hf, hs,
-        by simpa [bindsK, bindKinds, bindsOf, pushLocals] using hi', hfile, hio⟩
+        by simpa [bindsK, bindKinds, bindsOf, pushLocals] using hi', hfile, hio, fun y hy => hlk y (by simpa using hy)⟩
     | some x =>
       have hxok := hok x (by simp)
       obtain ⟨hx_, hxt, hxf, hxtmp⟩ := binderOK_ne hxok
@@ -1434,7 +1459,7 @@ theorem decls_go {cx : Ctx} {P : String} {sg : Sigs} (M : Nat) :
       have hi1 := inv3_decl cx P sg hi .val x hx_ hxt hxf v (baseGo v) f.2.kind (kv_baseGo hbv)
       have hxne : ∀ y, binderTmp y ≠ x := fun y e => by have := binderTmp_isTmp y; rw [e, hxtmp] at this; cases this
       simp only [List.filterMap_cons, id, List.nodup_cons] at hnd
-      obtain ⟨env', g', hrun, hf, hs, hi', hfile, hio⟩ :=
+      obtain ⟨env', g', hrun, hf, hs, hi', hfile, hio, hlk⟩ :=
         decls_go M bs fl fs (upd κ x f.2.kind) (declSt .val x v t) (declG (baseGo v) g) (env.bind x g.cells.size) rest hbs
           (by simpa using hl) hnd.2 (fun y hy => hok y (by simp [hy])) hi1
           (fun y hy => by
@@ -1447,7 +1472,7 @@ theorem decls_go {cx : Ctx} {P : String} {sg : Sigs} (M : Nat) :
             refine ⟨cl, ?_, pre_get (pre_push _ _) (by simpa using h2)⟩
             rw [Env.lookup_bind _ _ _ _ hx_]; simp [hxne y, h1])
       refine ⟨env', g', ?_, gframe_trans (gframe_push _ _ _) hf, by rw [hs]; rfl, ?_,
-        by rw [hfile]; exact (env_bind_file _ _ _).1, by rw [hio]; exact (env_bind_file _ _ _).2⟩
+        by rw [hfile]; exact (env_bind_file _ _ _).1, by rw [hio]; exact (env_bind_file _ _ _).2, fun y hy => ?_⟩
       · simp only [declsOf, List.filterMap_cons, Option.map_some, List.cons_append] at hdef ⊢
         rw [hdef]; exact hrun
       · have hk : bindKinds κ (bindsK (f :: fl) (some x :: bs)) = bindKinds (upd κ x f.2.kind) (bindsK fl bs) := by
@@ -1457,6 +1482,9 @@ theorem decls_go {cx : Ctx} {P : String} {sg : Sigs} (M : Nat) :
           simp [bindsOf, pushLocals, declSt, List.foldl_cons]
         rw [hk, hl']
         exact hi'
+      · simp only [List.filterMap_cons, id, List.mem_cons, not_or] at hy
+        rw [hlk y hy.2, Env.lookup_bind _ _ _ _ hx_]
+        simp only [hy.1, ite_false]
   | _ :: _, [], _, _, _, _, _, _, _, hl, _, _, _, _, _ => by simp at hl
   | _ :: _, _ :: _, [], _, _, _, _, _, hb, _, _, _, _, _, _ => hb.elim
 
@@ -1490,23 +1518,39 @@ theorem resT_anchor {sf : Nat} {r : Option Kind} {k : Kind} {s0 tb : Spec.St} {g
     show Spec.exitScope t'.locals s0.locals.length = s0.locals
     rw [hl, hp]; simp [Spec.exitScope]
 
-/-- `lowerArms` on an arm and the rest. -/
+theorem guardOf_some {κ : String → Option Kind} {i : Nat} {ap : ArmPat} {q : Option (Kind × Expr)} {tl : List Stmt}
+    {C : String} {fl : List (String × BKind)} {bs : List (Option String)} {lg : Expr}
+    (h : guardOf κ i ap q tl = some (C, fl, bs, lg)) :
+    ap = .ext C fl bs ∧ q = some (.bool, lg) ∧ guardOK κ i fl bs lg tl = true := by
+  unfold guardOf at h
+  split at h
+  · split at h
+    · simp only [Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, rfl, rfl, rfl⟩ := h
+      exact ⟨rfl, rfl, by assumption⟩
+    · cases h
+  · cases h
+
+/-- `lowerArms` on an arm and the rest: an arm with no guard (step 4c1), or a guarded
+    extractor (step 4c2). -/
 theorem lowerArms_cons {K : Nat} {sg : Sigs} {r : Option Kind} {κ : String → Option Kind} {T : String} {cs : Cases}
     {i : Nat} {p : Spec.Pat} {gd : Option Spec.Expr} {b : Spec.Expr} {rest : List (Spec.Pat × Option Spec.Expr × Spec.Expr)}
     {k : Kind} {ch : List Stmt} (h : lowerArms K sg r κ T cs i ((p, gd, b) :: rest) = some (k, ch)) :
-    gd = none ∧ ∃ ap tl, armPat cs p = some ap ∧ ap.namesOK κ i = true ∧
+    ∃ ap tl, armPat cs p = some ap ∧ ap.namesOK κ i = true ∧
       tailOf K sg r (bindKinds κ (ap.binds T cs)) b = some (k, tl) ∧
-      ((∃ C fl bs, ap = .ext C fl bs ∧
+      ((gd = none ∧
+       ((∃ C fl bs, ap = .ext C fl bs ∧
         ((rest = [] ∧ ch = armPre i C fl bs ++
             [.if_ none (armTest i fl) (ap.decls ++ tl) (some (.block [panicS (panicMsg T cs)]))]) ∨
          (∃ chR, lowerArms K sg r κ T cs (armNext i fl) rest = some (k, chR) ∧
             ch = armPre i C fl bs ++ [.if_ none (armTest i fl) (ap.decls ++ tl) (some (.block chR))]))) ∨
-       (ap.isCatch = true ∧ rest = [] ∧ ch = ap.decls ++ tl)) := by
+       (ap.isCatch = true ∧ rest = [] ∧ ch = ap.decls ++ tl))) ∨
+      (∃ ge C fl bs lg, gd = some ge ∧ ap = .ext C fl bs ∧
+        lowerC K sg (bindKinds κ (ap.binds T cs)) ge = some (.bool, lg) ∧ guardOK κ i fl bs lg tl = true ∧
+        ((rest = [] ∧ ch = guardArm i C fl bs lg tl [panicS (panicMsg T cs)]) ∨
+         (∃ chR, lowerArms K sg r κ T cs (guardNext i fl bs) rest = some (k, chR) ∧
+            ch = guardArm i C fl bs lg tl chR)))) := by
   unfold lowerArms at h
-  cases gd with
-  | some _ => simp at h
-  | none =>
-  refine ⟨rfl, ?_⟩
   cases hap : armPat cs p with
   | none => simp [hap] at h
   | some ap =>
@@ -1521,13 +1565,46 @@ theorem lowerArms_cons {K : Nat} {sg : Sigs} {r : Option Kind} {κ : String → 
       obtain ⟨kb, tl⟩ := q
       simp only at h
       refine ⟨ap, tl, rfl, hn, ?_⟩
+      cases gd with
+      | some ge =>
+        cases rest with
+        | nil =>
+          simp only [Option.map_eq_some_iff] at h
+          obtain ⟨⟨C, fl, bs, lg⟩, hg, h⟩ := h
+          simp only [Prod.mk.injEq] at h
+          obtain ⟨rfl, rfl⟩ := h
+          obtain ⟨rfl, hq, hok⟩ := guardOf_some hg
+          exact ⟨htl, .inr ⟨ge, C, fl, bs, lg, rfl, rfl, by simpa [lowerG] using hq, hok, .inl ⟨rfl, rfl⟩⟩⟩
+        | cons a rest' =>
+          simp only at h
+          cases hg : guardOf κ i ap (lowerG K sg (bindKinds κ (ap.binds T cs)) (some ge)) tl with
+          | none => rw [hg] at h; cases h
+          | some z =>
+            rw [hg] at h
+            obtain ⟨C, fl, bs, lg⟩ := z
+            obtain ⟨rfl, hq, hok⟩ := guardOf_some hg
+            simp only at h
+            cases hr : lowerArms K sg r κ T cs (guardNext i fl bs) (a :: rest') with
+            | none => rw [hr] at h; cases h
+            | some q' =>
+              rw [hr] at h
+              obtain ⟨k', chR⟩ := q'
+              simp only at h
+              split at h
+              · rename_i hk
+                simp only [Option.some.injEq, Prod.mk.injEq] at h
+                obtain ⟨rfl, rfl⟩ := h
+                subst hk
+                exact ⟨htl, .inr ⟨ge, C, fl, bs, lg, rfl, rfl, by simpa [lowerG] using hq, hok, .inr ⟨chR, hr, rfl⟩⟩⟩
+              · cases h
+      | none =>
       cases ap with
       | ext C fl bs =>
         cases rest with
         | nil =>
           simp only [Option.some.injEq, Prod.mk.injEq] at h
           obtain ⟨rfl, rfl⟩ := h
-          exact ⟨htl, .inl ⟨C, fl, bs, rfl, .inl ⟨rfl, rfl⟩⟩⟩
+          exact ⟨htl, .inl ⟨rfl, .inl ⟨C, fl, bs, rfl, .inl ⟨rfl, rfl⟩⟩⟩⟩
         | cons a rest' =>
           simp only at h
           cases hr : lowerArms K sg r κ T cs (armNext i fl) (a :: rest') with
@@ -1541,7 +1618,7 @@ theorem lowerArms_cons {K : Nat} {sg : Sigs} {r : Option Kind} {κ : String → 
               simp only [Option.some.injEq, Prod.mk.injEq] at h
               obtain ⟨rfl, rfl⟩ := h
               subst hk
-              exact ⟨htl, .inl ⟨C, fl, bs, rfl, .inr ⟨chR, hr, rfl⟩⟩⟩
+              exact ⟨htl, .inl ⟨rfl, .inl ⟨C, fl, bs, rfl, .inr ⟨chR, hr, rfl⟩⟩⟩⟩
             · cases h
       | wild =>
         simp only at h
@@ -1549,7 +1626,7 @@ theorem lowerArms_cons {K : Nat} {sg : Sigs} {r : Option Kind} {κ : String → 
         · rename_i hre
           simp only [Option.some.injEq, Prod.mk.injEq] at h
           obtain ⟨rfl, rfl⟩ := h
-          exact ⟨htl, .inr ⟨rfl, List.isEmpty_iff.mp hre, rfl⟩⟩
+          exact ⟨htl, .inl ⟨rfl, .inr ⟨rfl, List.isEmpty_iff.mp hre, rfl⟩⟩⟩
         · cases h
       | bind x =>
         simp only at h
@@ -1557,7 +1634,7 @@ theorem lowerArms_cons {K : Nat} {sg : Sigs} {r : Option Kind} {κ : String → 
         · rename_i hre
           simp only [Option.some.injEq, Prod.mk.injEq] at h
           obtain ⟨rfl, rfl⟩ := h
-          exact ⟨htl, .inr ⟨rfl, List.isEmpty_iff.mp hre, rfl⟩⟩
+          exact ⟨htl, .inl ⟨rfl, .inr ⟨rfl, List.isEmpty_iff.mp hre, rfl⟩⟩⟩
         · cases h
   · cases h
 
@@ -1645,7 +1722,7 @@ theorem sealedTable_vs {ds : Spec.Decls} {T : String} {cs : Cases} (h : sealedTa
 
 /-- Some arm of `arms` matches `sv`. -/
 def Covers (cs : Cases) (sv : Spec.Val) (arms : List (Spec.Pat × Option Spec.Expr × Spec.Expr)) : Prop :=
-  ∃ a ∈ arms, ∃ ap, armPat cs a.1 = some ap ∧ (armMatch ap sv).isSome = true
+  ∃ a ∈ arms, a.2.1 = none ∧ ∃ ap, armPat cs a.1 = some ap ∧ (armMatch ap sv).isSome = true
 
 theorem subj_ne_tmpName (k : Nat) : subjName ≠ tmpName k := by
   intro h; have := congrArg (fun s : String => s.toList.take 3) h; simp [subjName, tmpName, String.toList_append] at this
@@ -1699,12 +1776,605 @@ theorem armIf_miss (M : Nat) (env : Env) (x : String) (cl : Nat) (body X : List 
 end IfRuns
 
 theorem covers_tail {cs : Cases} {sv : Spec.Val} {a : Spec.Pat × Option Spec.Expr × Spec.Expr}
-    {rest : List (Spec.Pat × Option Spec.Expr × Spec.Expr)} {ap : ArmPat} (hap : armPat cs a.1 = some ap)
-    (hmiss : armMatch ap sv = none) (h : Covers cs sv (a :: rest)) : Covers cs sv rest := by
-  obtain ⟨a', ha, ap', hap', hs⟩ := h
+    {rest : List (Spec.Pat × Option Spec.Expr × Spec.Expr)}
+    (hmiss : a.2.1 = none → ∀ ap, armPat cs a.1 = some ap → armMatch ap sv = none) (h : Covers cs sv (a :: rest)) :
+    Covers cs sv rest := by
+  obtain ⟨a', ha, hg, ap', hap', hs⟩ := h
   rcases List.mem_cons.mp ha with rfl | ha
-  · rw [hap] at hap'; cases hap'; rw [hmiss] at hs; cases hs
-  · exact ⟨a', ha, ap', hap', hs⟩
+  · rw [hmiss hg ap' hap'] at hs; cases hs
+  · exact ⟨a', ha, hg, ap', hap', hs⟩
+
+/-! ## A guarded arm (step 4c2) -/
+
+section GuardGo
+variable (cx : Ctx)
+
+theorem execStmt_varBool (n : Nat) (env : Env) (x : String) (g : St)
+    (hl : env.lookup "bool" = none) (ht : env.tenv = []) (ho : nameOwner cx env "bool" = none) :
+    (execStmt cx (n + 6) env (varBoolS x)).run.run g =
+      (.ok (env.bind x g.cells.size), declG (.bool .bool false) g) := by
+  have hT := evalType_kind cx (n + 3) env .bool g rfl hl ht ho
+  unfold varBoolS
+  rw [execStmt]
+  have hZ : ∀ m g', (zero cx (m + 2) .bool).run.run g' = (.ok (.bool .bool false), g') := by
+    intro m g'; rw [zero]; simp [underlying]; rfl
+  have hT' : ∀ g', (evalType cx (n + 5) env (.ident "bool")).run.run g' = (.ok .bool, g') :=
+    fun g' => evalType_kind cx (n + 3) env .bool g' rfl hl ht ho
+  have hD : ∀ g', (declValue cx (n + 5) (some .bool) none).run.run g' = (.ok (.bool .bool false), g') := by
+    intro g'; rw [declValue]; exact hZ (n + 2) g'
+  have hM : (some <$> evalType cx (n + 5) env (.ident "bool")).run.run g = (.ok (some .bool), g) := by
+    simp only [← bind_pure_comp, grun_bind, hT', run_pureM]
+  simp only [List.forIn_cons, List.forIn_nil, grun_bind, run_pureM, Option.mapM_some, hM, List.zipIdx_cons,
+    List.zipIdx_nil, List.getElem?_nil, hD, allocAs_run]
+  simp [declG]
+  rfl
+
+theorem mapM_one {β : Type} (F : Expr → GM β) (e : Expr) (r : β) (g : St) (h : (F e).run.run g = (.ok r, g)) :
+    ([e].mapM F).run.run g = (.ok [r], g) := by
+  simp only [List.mapM_cons, List.mapM_nil, grun_bind, h, run_pureM]
+
+/-- `x = le`, `x` a local of type `ty`: `le`'s value, converted, stored in `x`'s cell. -/
+theorem execStmt_set (n : Nat) (env : Env) (x : String) (cell : Nat) (le : Expr) (g g' : St) (ty : Ty) (w v : Val)
+    (hx : x ≠ "_") (hl : env.lookup x = some cell) (hty : g.types[cell]? = some ty)
+    (hta : ∀ y te, le ≠ .typeAssert y te) (hix : ∀ y i, le ≠ .index y [i])
+    (hr : (evalExpr cx (n + 1) env le).run.run g = (.ok w, g')) (hw : w.results = [w])
+    (hcv : (convert cx (n + 1) ty w).run.run g' = (.ok v, g')) (hc : cell < g'.cells.size) :
+    (execStmt cx (n + 4) env (setS x le)).run.run g =
+      (.ok env, { g' with cells := g'.cells.modify cell (·.setAt [] v) }) := by
+  unfold setS
+  rw [execStmt]
+  show (assign cx (n + 3) env "=" [.ident x] [le]).run.run g = _
+  rw [show n + 3 = (n + 2) + 1 from rfl, assign]
+  simp only [show ("=" == ":=") = false from rfl, show ("=" == "=") = true from rfl, Bool.false_eq_true, ite_false,
+    ite_true, grun_bind, List.length_singleton]
+  rw [mapM_one _ (.ident x) (some (.loc ⟨cell, []⟩ ty)) g ?hF]
+  case hF =>
+    split
+    · rename_i h; cases h; exact absurd rfl hx
+    · simp only [grun_bind, evalPlace_ident cx n env x cell ty g hl hty, run_pureM]
+  simp only []
+  rw [show n + 2 = (n + 1) + 1 from rfl, rhsValues_one cx (n + 1) env le hta hix, hr]
+  simp only [hw, List.length_singleton, bne_self_eq_false, Bool.false_eq_true, ite_false, List.zip_cons_cons,
+    List.zip_nil_right, List.forIn_cons, List.forIn_nil, grun_bind, run_pureM]
+  rw [storePlace]
+  simp only [grun_bind, hcv, store_run cell v g' hc, run_pureM]
+  done
+
+/-- `x = le`, `le` stopping: the assignment stops. -/
+theorem execStmt_set_err (n : Nat) (env : Env) (x : String) (cell : Nat) (le : Expr) (g g' : St) (ty : Ty) (e : Stop)
+    (hx : x ≠ "_") (hl : env.lookup x = some cell) (hty : g.types[cell]? = some ty)
+    (hta : ∀ y te, le ≠ .typeAssert y te) (hix : ∀ y i, le ≠ .index y [i])
+    (hr : (evalExpr cx (n + 1) env le).run.run g = (.error e, g')) :
+    (execStmt cx (n + 4) env (setS x le)).run.run g = (.error e, g') := by
+  unfold setS
+  rw [execStmt]
+  show (assign cx (n + 3) env "=" [.ident x] [le]).run.run g = _
+  rw [show n + 3 = (n + 2) + 1 from rfl, assign]
+  simp only [show ("=" == ":=") = false from rfl, show ("=" == "=") = true from rfl, Bool.false_eq_true, ite_false,
+    ite_true, grun_bind, List.length_singleton]
+  rw [mapM_one _ (.ident x) (some (.loc ⟨cell, []⟩ ty)) g ?hF]
+  case hF =>
+    split
+    · rename_i h; cases h; exact absurd rfl hx
+    · simp only [grun_bind, evalPlace_ident cx n env x cell ty g hl hty, run_pureM]
+  simp only []
+  rw [show n + 2 = (n + 1) + 1 from rfl, rhsValues_one cx (n + 1) env le hta hix, hr]
+
+/-- `if x { body }` with no `else`, `x` true, then `rest`. -/
+theorem guardIf_hit (M : Nat) (env : Env) (x : String) (cl : Nat) (body rest : List Stmt) (g : St)
+    (hl : env.lookup x = some cl) (hc : g.cells[cl]? = some (.bool .bool true)) (hx : x ≠ "_") :
+    (execStmts cx (M + 74) env (.if_ none (.ident x) body none :: rest)).run.run g =
+      match (execStmts cx (M + 71) env.push.push body).run.run g with
+      | (.ok _, g') => (execStmts cx (M + 74) env rest).run.run g'
+      | (.error e, g') => (.error e, g') := by
+  rw [show M + 74 = (M + 73) + 1 from rfl, execStmts_cons, show M + 73 = (M + 71) + 2 from rfl,
+    execStmt_if_true cx (M + 71) env (.ident x) body none g g .bool
+    (evalExpr_local cx (M + 71) env.push x cl _ g (by rw [Env.lookup_push]; exact hl) hc (fun _ h => by cases h) hx),
+    show M + 71 + 1 = (M + 71) + 1 from rfl, execBlock_run]
+  rcases (execStmts cx (M + 71) env.push.push body).run.run g with ⟨_ | _, g'⟩ <;> rfl
+
+/-- `if x { body }` with no `else`, `x` false, then `rest`. -/
+theorem guardIf_miss (M : Nat) (env : Env) (x : String) (cl : Nat) (body rest : List Stmt) (g : St)
+    (hl : env.lookup x = some cl) (hc : g.cells[cl]? = some (.bool .bool false)) (hx : x ≠ "_") :
+    (execStmts cx (M + 74) env (.if_ none (.ident x) body none :: rest)).run.run g =
+      (execStmts cx (M + 74) env rest).run.run g := by
+  rw [show M + 74 = (M + 73) + 1 from rfl, execStmts_cons, show M + 73 = (M + 71) + 2 from rfl,
+    execStmt_if_false cx (M + 71) env (.ident x) body none g g .bool
+    (evalExpr_local cx (M + 71) env.push x cl _ g (by rw [Env.lookup_push]; exact hl) hc (fun _ h => by cases h) hx)]
+
+/-- `x && g`, `x` a local holding `false`: `false`, `g` not evaluated. -/
+theorem evalExpr_andF (n : Nat) (env : Env) (x : String) (cl : Nat) (lg : Expr) (g : St)
+    (hl : env.lookup x = some cl) (hc : g.cells[cl]? = some (.bool .bool false)) (hx : x ≠ "_") :
+    (evalExpr cx (n + 2) env (.binary "&&" (.ident x) lg)).run.run g = (.ok (.bool .bool false), g) := by
+  rw [evalExpr_and, grun_bind, evalExpr_local cx n env x cl _ g hl hc (fun _ h => by cases h) hx]
+  rfl
+
+/-- `x && g`, `x` a local holding `true`, `g` a `bool`: `g`'s value, typed. -/
+theorem evalExpr_andT (n : Nat) (env : Env) (x : String) (cl : Nat) (lg : Expr) (g g' : St) (t : Ty) (b : Bool)
+    (hl : env.lookup x = some cl) (hc : g.cells[cl]? = some (.bool .bool true)) (hx : x ≠ "_")
+    (hr : (evalExpr cx (n + 1) env lg).run.run g = (.ok (.bool t b), g')) :
+    (evalExpr cx (n + 2) env (.binary "&&" (.ident x) lg)).run.run g = (.ok (.bool .bool b), g') := by
+  rw [evalExpr_and, grun_bind, evalExpr_local cx n env x cl _ g hl hc (fun _ h => by cases h) hx]
+  simp only [grun_bind, gasBool, ite_true, hr, run_pureM]
+  rfl
+
+/-- `x && g`, `x` a local holding `true`: `g`'s stop. -/
+theorem evalExpr_andT_err (n : Nat) (env : Env) (x : String) (cl : Nat) (lg : Expr) (g g' : St) (e : Stop)
+    (hl : env.lookup x = some cl) (hc : g.cells[cl]? = some (.bool .bool true)) (hx : x ≠ "_")
+    (hr : (evalExpr cx (n + 1) env lg).run.run g = (.error e, g')) :
+    (evalExpr cx (n + 2) env (.binary "&&" (.ident x) lg)).run.run g = (.error e, g') := by
+  rw [evalExpr_and, grun_bind, evalExpr_local cx n env x cl _ g hl hc (fun _ h => by cases h) hx]
+  simp only [grun_bind, gasBool, ite_true, hr]
+
+/-- `if x && g { body } else { X }`, `x` false: the else block's stop is the `if`'s. -/
+theorem andIf_miss (M : Nat) (env : Env) (x : String) (cl : Nat) (lg : Expr) (body X : List Stmt) (g : St)
+    (hl : env.lookup x = some cl) (hc : g.cells[cl]? = some (.bool .bool false)) (hx : x ≠ "_") :
+    ∀ e g'', (execStmts cx (M + 70) env.push.push X).run.run g = (.error e, g'') →
+      (execStmts cx (M + 74) env [.if_ none (.binary "&&" (.ident x) lg) body (some (.block X))]).run.run g =
+        (.error e, g'') := by
+  intro e g'' h
+  rw [show M + 74 = (M + 73) + 1 from rfl]
+  apply execStmts_one_err
+  rw [show M + 73 = (M + 71) + 2 from rfl, execStmt_if_false cx (M + 71) env _ body _ g g .bool
+    (evalExpr_andF cx (M + 70) env.push x cl lg g (by rw [Env.lookup_push]; exact hl) hc hx)]
+  simp only []
+  rw [show M + 71 + 1 = (M + 71) + 1 from rfl, execStmt_block, show M + 71 = (M + 70) + 1 from rfl, execBlock_run, h]
+  rfl
+
+/-- `if x && g { body } else { X }`, `x` true, `g` ending with a `bool`: the branch it picks
+    passes its stop on. -/
+theorem andIf_hit (M : Nat) (env : Env) (x : String) (cl : Nat) (lg : Expr) (body X : List Stmt) (g g2 : St)
+    (t : Ty) (b : Bool) (hl : env.lookup x = some cl) (hc : g.cells[cl]? = some (.bool .bool true)) (hx : x ≠ "_")
+    (hr : (evalExpr cx (M + 71) env.push lg).run.run g = (.ok (.bool t b), g2)) :
+    (b = true → ∀ e g'', (execStmts cx (M + 71) env.push.push body).run.run g2 = (.error e, g'') →
+      (execStmts cx (M + 74) env [.if_ none (.binary "&&" (.ident x) lg) body (some (.block X))]).run.run g =
+        (.error e, g'')) ∧
+    (b = false → ∀ e g'', (execStmts cx (M + 70) env.push.push X).run.run g2 = (.error e, g'') →
+      (execStmts cx (M + 74) env [.if_ none (.binary "&&" (.ident x) lg) body (some (.block X))]).run.run g =
+        (.error e, g'')) := by
+  have hcond := evalExpr_andT cx (M + 70) env.push x cl lg g g2 t b (by rw [Env.lookup_push]; exact hl) hc hx hr
+  refine ⟨fun hb e g'' h => ?_, fun hb e g'' h => ?_⟩ <;> subst hb
+  · rw [show M + 74 = (M + 73) + 1 from rfl]
+    apply execStmts_one_err
+    rw [show M + 73 = (M + 71) + 2 from rfl, execStmt_if_true cx (M + 71) env _ body _ g g2 .bool hcond,
+      show M + 71 + 1 = (M + 71) + 1 from rfl, execBlock_run, h]
+    rfl
+  · rw [show M + 74 = (M + 73) + 1 from rfl]
+    apply execStmts_one_err
+    rw [show M + 73 = (M + 71) + 2 from rfl, execStmt_if_false cx (M + 71) env _ body _ g g2 .bool hcond]
+    simp only []
+    rw [show M + 71 + 1 = (M + 71) + 1 from rfl, execStmt_block, show M + 71 = (M + 70) + 1 from rfl, execBlock_run, h]
+    rfl
+
+/-- `if x && g { .. } else { .. }`, `x` true, `g` stopping: the `if` stops. -/
+theorem andIf_err (M : Nat) (env : Env) (x : String) (cl : Nat) (lg : Expr) (body : List Stmt) (els : Option Stmt)
+    (g g2 : St) (e : Stop) (hl : env.lookup x = some cl) (hc : g.cells[cl]? = some (.bool .bool true)) (hx : x ≠ "_")
+    (hr : (evalExpr cx (M + 71) env.push lg).run.run g = (.error e, g2)) :
+    (execStmts cx (M + 74) env [.if_ none (.binary "&&" (.ident x) lg) body els]).run.run g = (.error e, g2) := by
+  rw [show M + 74 = (M + 73) + 1 from rfl]
+  apply execStmts_one_err
+  rw [show M + 73 = (M + 71) + 2 from rfl]
+  exact execStmt_if_err cx (M + 71) env _ body els g g2 e
+    (evalExpr_andT_err cx (M + 70) env.push x cl lg g g2 e (by rw [Env.lookup_push]; exact hl) hc hx hr)
+
+end GuardGo
+
+theorem evalCases_guard_err (ds : Spec.Decls) (d : Nat) (v : Spec.Val) (p : Spec.Pat) (ge b : Spec.Expr)
+    (rest : List (Spec.Pat × Option Spec.Expr × Spec.Expr)) (t : Spec.St) (bs : List (String × Spec.Val))
+    (hm : (Spec.matchPat ds t.locals t.globals p v).run.run t.toCore = (.ok (some bs), t.toCore))
+    (e : Spec.Stop) (t2 : Spec.St)
+    (hg : (Spec.eval ds d ge).run.run { t with locals := pushLocals t.locals bs } = (.error e, t2)) :
+    (Spec.evalCases ds d v ((p, some ge, b) :: rest)).run.run t = (.error e, t2) := by
+  rw [Spec.evalCases.eq_def]
+  simp only [Spec.run_bind_eq, Spec.run_liftM, Spec.run_getCore]
+  rw [hm]
+  simp only [Spec.run_bind_eq, Spec.run_liftM, pushAll_run]
+  rw [hg]
+
+theorem evalCases_guard_bool (ds : Spec.Decls) (d : Nat) (v : Spec.Val) (p : Spec.Pat) (ge b : Spec.Expr)
+    (rest : List (Spec.Pat × Option Spec.Expr × Spec.Expr)) (t : Spec.St) (bs : List (String × Spec.Val))
+    (hm : (Spec.matchPat ds t.locals t.globals p v).run.run t.toCore = (.ok (some bs), t.toCore))
+    (bv : Bool) (t2 : Spec.St)
+    (hg : (Spec.eval ds d ge).run.run { t with locals := pushLocals t.locals bs } = (.ok (.bool bv), t2)) :
+    (Spec.evalCases ds d v ((p, some ge, b) :: rest)).run.run t =
+      if bv then popArm t.locals.length ((Spec.eval ds d b).run.run t2)
+      else (Spec.evalCases ds d v rest).run.run { t2 with locals := Spec.exitScope t2.locals t.locals.length } := by
+  rw [Spec.evalCases.eq_def]
+  simp only [Spec.run_bind_eq, Spec.run_liftM, Spec.run_getCore]
+  rw [hm]
+  simp only [Spec.run_bind_eq, Spec.run_liftM, pushAll_run]
+  rw [hg]
+  simp only [spec_asBool_run]
+  cases bv
+  · simp only [Bool.false_eq_true, ite_false, Spec.run_bind_eq, Spec.run_liftM]
+    rfl
+  · simp only [ite_true, Spec.run_bind_eq, Spec.run_liftM]
+    rcases (Spec.eval ds d b).run.run t2 with ⟨_ | u, t'⟩ <;> rfl
+theorem bindsOf_none : ∀ (bs : List (Option String)) (fs : List Spec.Val), (bs.filterMap id).isEmpty = true →
+    bindsOf bs fs = []
+  | [], _, _ => by simp [bindsOf]
+  | none :: bs, [], _ => by simp [bindsOf]
+  | none :: bs, _ :: fs, h => by
+    have := bindsOf_none bs fs (by simpa using h)
+    simpa [bindsOf] using this
+  | some _ :: _, _, h => by simp at h
+
+theorem bindsK_none : ∀ (fl : List (String × BKind)) (bs : List (Option String)), (bs.filterMap id).isEmpty = true →
+    bindsK fl bs = []
+  | [], _, _ => by simp [bindsK]
+  | _ :: _, [], _ => by simp [bindsK]
+  | _ :: fl, none :: bs, h => by
+    have := bindsK_none fl bs (by simpa using h)
+    simpa [bindsK] using this
+  | _ :: _, some _ :: _, h => by simp at h
+
+theorem exitScope_self (l : Spec.Env) : Spec.exitScope l l.length = l := by
+  simp [Spec.exitScope]
+
+theorem exitScope_push (l : Spec.Env) (bs : List (String × Spec.Val)) :
+    Spec.exitScope (pushLocals l bs) l.length = l :=
+  Spec.exitScope_pushed bs l
+
+/-- galaspec's state after an arm's guard ran with its binders, the binders dropped. -/
+theorem sframe_pop {c c2 : Spec.Core} {L : Spec.Env} (h : SFrame { c with locals := L } c2) :
+    SFrame c { c2 with locals := c.locals } :=
+  let ⟨_, hg, ho⟩ := sframe_parts h
+  sframe_mk h.1 rfl hg ho
+
+theorem execStmts_varBool (cx : Ctx) (M : Nat) (env : Env) (x : String) (rest : List Stmt) (g : St)
+    (hl : env.lookup "bool" = none) (ht : env.tenv = []) (ho : nameOwner cx env "bool" = none) :
+    (execStmts cx (M + 74) env (varBoolS x :: rest)).run.run g =
+      (execStmts cx (M + 74) (env.bind x g.cells.size) rest).run.run (declG (.bool .bool false) g) := by
+  rw [show M + 74 = (M + 73) + 1 from rfl, execStmts_cons, show M + 73 = (M + 67) + 6 from rfl,
+    execStmt_varBool cx (M + 67) env x g hl ht ho]
+
+section GuardSim
+variable (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs)
+
+/-- **A guarded extractor's arm** (step 4c2), anchored at the `match` as `arms_sim`'s arms are. -/
+theorem guardArm_sim (d : Nat) (hF : FunRel K sg ds cx P) (ihE : ExprSim ds cx P K sg d)
+    (ihT : TailSim ds cx P K sg d)
+    (r : Option Kind) (κ : String → Option Kind) (T : String) (cs : Cases) (hse : sg.se T = some cs)
+    (s0 : Spec.St) (g0 : St) (hs0 : sg.S * s0.steps ≤ g0.steps)
+    (sv : Spec.Val) (w : Val) (hkv : KV (.sealed_ T cs) sv w)
+    (rest : List (Spec.Pat × Option Spec.Expr × Spec.Expr)) (i : Nat) (k : Kind)
+    (ih : ∀ (i : Nat) (k : Kind) (ch : List Stmt), lowerArms K sg r κ T cs i rest = some (k, ch) → Covers cs sv rest →
+      ∀ (t : Spec.St) (g : St) (env : Env) (scell : Nat), Inv3 cx P sg κ t.toCore g env →
+        env.scopes.headD [] = [] → env.lookup subjName = some scell → g.cells[scell]? = some w →
+        t.locals = s0.locals → SFrame s0.toCore t.toCore → GFrame g0 g →
+        g0.steps + sg.S * t.steps + 12 * rest.length + 1 ≤ g.steps + sg.S * s0.steps →
+        ∀ N, K * d + 4 * rest.length + 80 ≤ N →
+        ResT sg.S (· = ·) r k s0 g0 ((Spec.evalCases ds d sv rest).run.run t) ((execStmts cx N env ch).run.run g))
+    (p : Spec.Pat) (ge b : Spec.Expr) (C : String) (fl : List (String × BKind)) (bs : List (Option String))
+    (lg : Expr) (tl X : List Stmt)
+    (hap : armPat cs p = some (.ext C fl bs)) (hn : (ArmPat.ext C fl bs).namesOK κ i = true)
+    (htl : tailOf K sg r (bindKinds κ ((ArmPat.ext C fl bs).binds T cs)) b = some (k, tl))
+    (hlg : lowerC K sg (bindKinds κ ((ArmPat.ext C fl bs).binds T cs)) ge = some (.bool, lg))
+    (hok : guardOK κ i fl bs lg tl = true)
+    (hX : (rest = [] ∧ X = [panicS (panicMsg T cs)]) ∨
+      ∃ chR, lowerArms K sg r κ T cs (guardNext i fl bs) rest = some (k, chR) ∧ X = chR)
+    (hcov : Covers cs sv ((p, some ge, b) :: rest))
+    (t : Spec.St) (g : St) (env : Env) (scell : Nat) (hi : Inv3 cx P sg κ t.toCore g env)
+    (hfresh : env.scopes.headD [] = []) (hsub : env.lookup subjName = some scell) (hc : g.cells[scell]? = some w)
+    (hloc : t.locals = s0.locals) (hsf : SFrame s0.toCore t.toCore) (hg0 : GFrame g0 g)
+    (hinv : g0.steps + sg.S * t.steps + 12 * (rest.length + 1) + 1 ≤ g.steps + sg.S * s0.steps)
+    (N : Nat) (hN : K * d + 4 * (rest.length + 1) + 80 ≤ N) :
+    ResT sg.S (· = ·) r k s0 g0 ((Spec.evalCases ds d sv ((p, some ge, b) :: rest)).run.run t)
+      ((execStmts cx N env (guardArm i C fl bs lg tl X)).run.run g) := by
+  have hcovR : Covers cs sv rest := covers_tail (a := (p, some ge, b)) (fun h => by cases h) hcov
+  obtain ⟨hPm, -, hST, -⟩ := hF.sealeds T cs hse
+  obtain ⟨vs, hvsT, hcs⟩ := sealedTable_vs hST
+  obtain ⟨T', C', fs, ws, rfl, rfl⟩ := kv_sealed_inv hkv
+  have hkv' := hkv
+  obtain ⟨hTT, -, tag', fl', hlk', hbv', -⟩ := hkv'
+  subst T'
+  have hm := matchPat_arm hvsT hcs hap hlk' hbv' t.locals t.globals t.toCore
+  have hp : env.pkg = "main" := hi.pkg.trans hPm
+  obtain ⟨hh0, hgl0, ho0⟩ := sframe_parts hsf
+  obtain ⟨⟨tag, hlC⟩, hbl, hbok⟩ := armPat_ext hap
+  obtain ⟨pstd, pm, fi, hstd, hSOK, hnd, hu⟩ := hF.unapply T cs C tag fl hse hlC
+  simp only [ArmPat.namesOK, Bool.and_eq_true, List.all_eq_true, beq_iff_eq, Bool.not_eq_true',
+    decide_eq_true_eq] at hn
+  obtain ⟨⟨⟨⟨⟨hκT, hκC⟩, hCtmp⟩, -⟩, hbn⟩, -⟩ := hn
+  have hlCenv : env.lookup C = none := (hi.closed C hκC).2 hCtmp
+  have hcl := armCost_le hu.shape hbl (caseMatch C (.sealed T C' fs)).isSome
+  have hgS : sg.S * t.steps + 12 * (rest.length + 1) + 1 ≤ g.steps := by omega
+  obtain ⟨M, rfl⟩ : ∃ M, N = M + 6 + 74 := ⟨N - 80, by omega⟩
+  have htn : tmpName (if fl.isEmpty then i else i + 1) ≠ "_" := tmpName_ne_us _
+  have hj : g.steps = (g.steps - armCost fl bs (caseMatch C (.sealed T C' fs)).isSome) +
+      armCost fl bs (caseMatch C (.sealed T C' fs)).isSome := by omega
+  unfold guardArm
+  split
+  · -- no binder: `if test && g { tail } else { X }`
+    rename_i hemp
+    have hκb : bindKinds κ ((ArmPat.ext C fl bs).binds T cs) = κ := by
+      show bindKinds κ (bindsK fl bs) = κ; rw [bindsK_none fl bs hemp]; rfl
+    rw [hκb] at hlg htl
+    obtain ⟨env', g', hpre, hfg', hsg', hi', -, -, hsame, ⟨tcl, htl', htc⟩, -⟩ :=
+      armPre_go hstd hSOK hnd hu bs hbl hbn hbok i (M + 6) env t.toCore g
+        [.if_ none (.binary "&&" (armTest i fl) lg) tl (some (.block X))]
+        hi hp hlCenv hfresh hκT scell hsub _ _ hkv hc _ hj
+    rw [hpre, show armTest i fl = Expr.ident (tmpName (if fl.isEmpty then i else i + 1)) from rfl]
+    by_cases hCC : C' = C
+    · subst hCC
+      have hcm : caseMatch C' (.sealed T C' fs) = some fs := by simp [caseMatch]
+      rw [hcm] at htc
+      have hm' : (Spec.matchPat ds t.locals t.globals p (.sealed T C' fs)).run.run t.toCore =
+          (.ok (some []), t.toCore) := by rw [hm]; simp [armMatch, bindsOf_none bs fs hemp]
+      have ht0 : ({ t with locals := pushLocals t.locals [] } : Spec.St) = t := rfl
+      have hE := ihE κ ge .bool lg hlg t g' env'.push (inv3_push cx P sg hi') (by omega) (M + 6 + 71)
+        (by omega)
+      rcases hge : (Spec.eval ds d ge).run.run t with ⟨_ | gv, t2⟩
+      · rename_i e
+        rw [evalCases_guard_err ds d _ p ge b rest t [] hm' e t2 (by rw [ht0]; exact hge)]
+        rw [hge] at hE
+        cases e with
+        | panic pc m =>
+          obtain ⟨pv, g2, hg2, hpr, ho, hgf⟩ := hE
+          exact ⟨pv, g2, andIf_err cx (M + 6) env' _ tcl lg tl _ g' g2 _ htl' htc htn hg2, hpr,
+            ho.trans ho0, gframe_trans hg0 (gframe_trans hfg' hgf)⟩
+        | ret => exact hE.elim
+        | _ => trivial
+      · rw [hge] at hE
+        obtain ⟨w2, g2, hg2, hkv2, -, hsf2, hgf2, hsp2⟩ := hE
+        obtain ⟨hv2, hk2⟩ := kv_vrel rfl hkv2
+        obtain ⟨bv, tb, rfl, rfl, htb⟩ := vrel_bool hv2 hk2
+        rw [evalCases_guard_bool ds d _ p ge b rest t [] hm' bv t2 (by rw [ht0]; exact hge)]
+        have hA := andIf_hit cx (M + 6) env' _ tcl lg tl X g' g2 tb bv htl' htc htn hg2
+        obtain ⟨hl2, hgl2, ho2⟩ := sframe_parts hsf2
+        have hi2 : Inv3 cx P sg κ t2.toCore g2 env'.push.push :=
+          inv3_push cx P sg (inv3_frame (inv3_push cx P sg hi') hsf2 hgf2)
+        cases bv
+        · -- the guard is false: the next arms
+          simp only [Bool.false_eq_true, ite_false]
+          have ht2 : ({ t2 with locals := Spec.exitScope t2.locals t.locals.length } : Spec.St) = t2 := by
+            rw [hl2, exitScope_self, ← hl2]
+          rw [ht2]
+          rcases hX with ⟨rfl, -⟩ | ⟨chR, hchR, rfl⟩
+          · obtain ⟨_, ha, _⟩ := hcovR; cases ha
+          have hsubR : env'.push.push.lookup subjName = some scell := by
+            rw [Env.lookup_push, Env.lookup_push, hsame _ (subj_not_armTmps i fl bs)]; exact hsub
+          have hR := ih (guardNext i fl bs) k X hchR hcovR t2 g2 env'.push.push scell hi2 (by simp [Env.push]) hsubR
+            (pre_get (gframe_trans hfg' hgf2).1 hc) (hl2.trans hloc) (sframe_trans hsf hsf2)
+            (gframe_trans hg0 (gframe_trans hfg' hgf2))
+            (by simp only [SpentN] at hsp2; omega) (M + 6 + 70) (by omega)
+          exact resT_err (fun e g'' h => hA.2 rfl e g'' h) hR
+        · -- the guard is true: the arm's tail
+          simp only [ite_true]
+          have hT := ihT r κ b k tl htl t2 g2 env'.push.push hi2
+            (by simp only [SpentN] at hsp2; omega) (M + 6 + 71) (by omega)
+          have hY := resT_err (Y := (execStmts cx (M + 6 + 74) env'
+              [.if_ none (.binary "&&" (.ident (tmpName (if fl.isEmpty then i else i + 1))) lg) tl
+                (some (.block X))]).run.run g')
+            (fun e g'' h => hA.1 rfl e g'' h) hT
+          rw [show t.locals.length = s0.locals.length from by rw [hloc]]
+          refine resT_anchor (by exact (sframe_trans hsf hsf2).1) (by rw [hgl2, hgl0]) (by rw [ho2, ho0])
+            (gframe_trans hg0 (gframe_trans hfg' hgf2)) ?_ ⟨[], by rw [hl2, hloc]; rfl⟩ hY
+          show g0.steps + sg.S * t2.steps ≤ g2.steps + sg.S * s0.steps
+          simp only [SpentN] at hsp2; omega
+    · -- the pattern misses: the next arms
+      have hcm : caseMatch C (.sealed T C' fs) = none := by simp [caseMatch, hCC]
+      rw [hcm] at htc
+      have hmiss : armMatch (.ext C fl bs) (.sealed T C' fs) = none := by simp [armMatch, hCC]
+      rw [Spec.evalCases_nomatch ds d _ p (some ge) b rest t (by rw [hm, hmiss])]
+      rcases hX with ⟨rfl, -⟩ | ⟨chR, hchR, rfl⟩
+      · obtain ⟨_, ha, _⟩ := hcovR; cases ha
+      have hsubR : env'.push.push.lookup subjName = some scell := by
+        rw [Env.lookup_push, Env.lookup_push, hsame _ (subj_not_armTmps i fl bs)]; exact hsub
+      have hR := ih (guardNext i fl bs) k X hchR hcovR t g' env'.push.push scell
+        (inv3_push cx P sg (inv3_push cx P sg hi')) (by simp [Env.push]) hsubR (pre_get hfg'.1 hc) hloc hsf
+        (gframe_trans hg0 hfg') (by rw [hsg']; omega) (M + 6 + 70) (by omega)
+      exact resT_err (fun e g'' h => andIf_miss cx (M + 6) env' _ tcl lg tl X g' htl' htc htn e g'' h) hR
+  · -- binders: `var t bool; if test { binders; t = g }; if t { binders; tail } else { X }`
+    rename_i hne
+    simp only [guardOK, hne, Bool.false_or, Bool.and_eq_true, beq_iff_eq] at hok
+    obtain ⟨⟨⟨hκg, hκB⟩, -⟩, -⟩ := hok
+    have hfl : fl.isEmpty = false := by
+      cases fl with
+      | nil => cases bs with
+        | nil => simp at hne
+        | cons _ _ => simp at hbl
+      | cons _ _ => rfl
+    have hgt : guardTmp i fl = tmpName (i + 3) := by simp [guardTmp, armNext, hfl]
+    have htest : (if fl.isEmpty then i else i + 1) = i + 1 := by simp [hfl]
+    rw [htest] at htn
+    have hgt_ne : tmpName (i + 1) ≠ tmpName (i + 3) := fun h => by have := tmpName_inj h; omega
+    obtain ⟨env', g', hpre, hfg', hsg', hi', -, -, hsame, ⟨tcl, htl', htc⟩, hbinds⟩ :=
+      armPre_go hstd hSOK hnd hu bs hbl hbn hbok i (M + 6) env t.toCore g
+        [varBoolS (guardTmp i fl),
+          .if_ none (armTest i fl) ((ArmPat.ext C fl bs).decls ++ [setS (guardTmp i fl) lg]) none,
+          .if_ none (.ident (guardTmp i fl)) ((ArmPat.ext C fl bs).decls ++ tl) (some (.block X))]
+        hi hp hlCenv hfresh hκT scell hsub _ _ hkv hc _ hj
+    rw [htest] at htl'
+    rw [hpre, show armTest i fl = Expr.ident (tmpName (i + 1)) from by simp [armTest, hfl], hgt]
+    rw [hgt] at hκg
+    obtain ⟨pP, hpk, hobjs, -⟩ := hF.pkg
+    have hB : env'.lookup "bool" = none := (hi'.closed "bool" hκB).2 (by decide)
+    have hO : nameOwner cx env' "bool" = none :=
+      nameOwner_none cx env' "bool" pP (by rw [hi'.pkg]; exact hpk) (hobjs "bool" (by simp)) (by decide)
+    rw [execStmts_varBool cx (M + 6) env' _ _ g' hB hi'.tenv hO]
+    -- the guard's temporary
+    let gc := g'.cells.size
+    let env1 := env'.bind (tmpName (i + 3)) gc
+    let g1 := declG (.bool .bool false) g'
+    have hi1 : Inv3 cx P sg κ t.toCore g1 env1 := inv3_tmpN hi' _ (isTmp_tmpName _) hκg _
+    have hgtn : tmpName (i + 3) ≠ "_" := tmpName_ne_us _
+    have hl1 : env1.lookup (tmpName (i + 3)) = some gc := by simp [env1, Env.lookup_bind _ _ _ _ hgtn]
+    have hc1 : g1.cells[gc]? = some (.bool .bool false) := by simp [g1, gc, declG]; rfl
+    have hsync := hi'.sync
+    have hty1 : g1.types[gc]? = some .bool := by simp [g1, gc, declG, hsync]; rfl
+    have htl1 : env1.lookup (tmpName (i + 1)) = some tcl := by
+      simp only [env1]; rw [Env.lookup_bind _ _ _ _ hgtn]; simp [hgt_ne, htl']
+    have htc1 : g1.cells[tcl]? = some (.bool .bool (caseMatch C (.sealed T C' fs)).isSome) :=
+      pre_get (pre_push _ _) htc
+    have hfg1 : GFrame g' g1 := gframe_push _ _ _
+    have hsubR : env1.push.push.lookup subjName = some scell := by
+      rw [Env.lookup_push, Env.lookup_push]; simp only [env1]
+      rw [Env.lookup_bind _ _ _ _ hgtn]
+      simp only [show subjName ≠ tmpName (i + 3) from subj_ne_tmpName _, ite_false]
+      rw [hsame _ (subj_not_armTmps i fl bs)]; exact hsub
+    by_cases hCC : C' = C
+    · subst hCC
+      have hcm : caseMatch C' (.sealed T C' fs) = some fs := by simp [caseMatch]
+      rw [hcm] at htc1
+      have hm' : (Spec.matchPat ds t.locals t.globals p (.sealed T C' fs)).run.run t.toCore =
+          (.ok (some (bindsOf bs fs)), t.toCore) := by rw [hm]; simp [armMatch]
+      rw [hlC] at hlk'
+      simp only [Option.some.injEq, Prod.mk.injEq] at hlk'
+      obtain ⟨-, rfl⟩ := hlk'
+      -- the guard's block: the binders, then `t = g`
+      have hbt1 : ∀ x m, bs[m]? = some (some x) → ∃ cl, env1.push.push.lookup (binderTmp x) = some cl ∧
+          g1.cells[cl]? = some (baseGo (fs.getD m .unit)) := by
+        intro x m hmx
+        obtain ⟨cl, h1, h2⟩ := hbinds fs hcm x m hmx
+        refine ⟨cl, ?_, pre_get (pre_push _ _) h2⟩
+        rw [Env.lookup_push, Env.lookup_push]; simp only [env1]
+        rw [Env.lookup_bind _ _ _ _ hgtn]
+        have : binderTmp x ≠ tmpName (i + 3) :=
+          binderTmp_ne_tmpName (hbok x (List.mem_filterMap.mpr ⟨_, List.mem_of_getElem? hmx, rfl⟩)) _
+        simp only [this, ite_false]; exact h1
+      obtain ⟨envb, gb, hdec, hfgb, hsgb, hib, -, -, hlkb⟩ := decls_go (M + 3) bs fl fs κ t g1 env1.push.push
+        [setS (tmpName (i + 3)) lg] hbv' hbl hbn hbok (inv3_push cx P sg (inv3_push cx P sg hi1))
+        (fun x _ => by simp [Env.push]) hbt1
+      let tb : Spec.St := { t with locals := pushLocals t.locals (bindsOf bs fs) }
+      have hgtb : envb.lookup (tmpName (i + 3)) = some gc := by
+        rw [hlkb _ (fun hm => by
+          have := (binderOK_ne (hbok _ hm)).2.2.2
+          rw [isTmp_tmpName] at this; cases this),
+          Env.lookup_push, Env.lookup_push, hl1]
+      have htyb : gb.types[gc]? = some .bool := pre_get hfgb.2.2.1 hty1
+      have hE := ihE _ ge .bool lg hlg tb gb envb hib
+        (by show sg.S * t.steps ≤ gb.steps; rw [hsgb]; simp only [g1, declG]; omega) (M + 73) (by omega)
+      have hlgT := rhsSimple_ta (lowerC_simple _ _ _ hlg)
+      have hlgI := rhsSimple_ix (lowerC_simple _ _ _ hlg)
+      rcases hge : (Spec.eval ds d ge).run.run tb with ⟨_ | gv, t2⟩
+      · rename_i e
+        rw [evalCases_guard_err ds d _ p ge b rest t _ hm' e t2 hge]
+        rw [hge] at hE
+        cases e with
+        | panic pc m =>
+          obtain ⟨pv, g2, hg2, hpr, ho, hgf⟩ := hE
+          refine ⟨pv, g2, ?_, hpr, ho.trans ho0,
+            gframe_trans hg0 (gframe_trans hfg' (gframe_trans hfg1 (gframe_trans hfgb hgf)))⟩
+          have hset := execStmt_set_err cx (M + 72) envb _ gc lg gb g2 .bool _ hgtn hgtb htyb hlgT hlgI hg2
+          rw [guardIf_hit cx (M + 6) env1 _ tcl _ _ g1 htl1 htc1 (tmpName_ne_us _)]
+          rw [show (execStmts cx (M + 6 + 71) env1.push.push
+              ((ArmPat.ext C' fl bs).decls ++ [setS (tmpName (i + 3)) lg])).run.run g1 =
+              (execStmts cx (M + 3 + 74) envb [setS (tmpName (i + 3)) lg]).run.run gb from hdec]
+          rw [execStmts_one_err cx (M + 3 + 73) envb _ gb _ g2 hset]
+        | ret => exact hE.elim
+        | _ => trivial
+      · rw [hge] at hE
+        obtain ⟨w2, g2, hg2, hkv2, -, hsf2, hgf2, hsp2⟩ := hE
+        obtain ⟨hv2, hk2⟩ := kv_vrel rfl hkv2
+        obtain ⟨bv, tw, rfl, rfl, htw⟩ := vrel_bool hv2 hk2
+        rw [evalCases_guard_bool ds d _ p ge b rest t _ hm' bv t2 hge]
+        have hcv : (convert cx (M + 72 + 1) .bool (.bool tw bv)).run.run g2 = (.ok (.bool .bool bv), g2) := by
+          have := convert_kind cx (M + 71) (.bool bv) (.bool tw bv) .bool g2 hv2 hk2
+          rw [show M + 72 + 1 = (M + 71) + 2 from rfl]
+          refine this.trans ?_
+          rcases htw with rfl | rfl <;> rfl
+        have hgc2 : gc < g2.cells.size := by
+          have h1 : gc < g1.cells.size := by simp [g1, gc, declG]
+          obtain ⟨u, hu⟩ := (gframe_trans hfgb hgf2).1
+          rw [hu]; simp; omega
+        have hset := execStmt_set cx (M + 72) envb _ gc lg gb g2 .bool _ _ hgtn hgtb htyb hlgT hlgI hg2 rfl hcv hgc2
+        let g3 : St := { g2 with cells := g2.cells.modify gc (·.setAt [] (.bool .bool bv)) }
+        have hblock : (execStmts cx (M + 6 + 71) env1.push.push
+            ((ArmPat.ext C' fl bs).decls ++ [setS (tmpName (i + 3)) lg])).run.run g1 = (.ok envb, g3) := by
+          rw [show (execStmts cx (M + 6 + 71) env1.push.push
+              ((ArmPat.ext C' fl bs).decls ++ [setS (tmpName (i + 3)) lg])).run.run g1 =
+              (execStmts cx (M + 3 + 74) envb [setS (tmpName (i + 3)) lg]).run.run gb from hdec]
+          rw [show M + 3 + 74 = (M + 3 + 73) + 1 from rfl, execStmts_cons, hset]
+          exact execStmts_nil cx _ envb _
+        rw [guardIf_hit cx (M + 6) env1 _ tcl _ _ g1 htl1 htc1 (tmpName_ne_us _), hblock]
+        simp only []
+        have hc3 : g3.cells[gc]? = some (.bool .bool bv) := by
+          simp only [g3, Array.getElem?_modify, ite_true]
+          rw [Array.getElem?_eq_getElem hgc2]; rfl
+        have hfg3 : GFrame g' g3 :=
+          gframe_modify (gframe_trans hfg1 (gframe_trans hfgb hgf2)) gc (Nat.le_refl _) _
+        obtain ⟨hl2, hgl2, ho2⟩ := sframe_parts hsf2
+        let t3 : Spec.St := { t2 with locals := t.locals }
+        have hsf3 : SFrame t.toCore t3.toCore := sframe_pop (c := t.toCore) hsf2
+        have hi3 : Inv3 cx P sg κ t3.toCore g3 env1.push.push :=
+          inv3_push cx P sg (inv3_push cx P sg (inv3_tmpBind (inv3_frame hi' hsf3 hfg3) _ (isTmp_tmpName _) hκg gc))
+        have hgbs : gb.steps = g'.steps := by rw [hsgb]; rfl
+        cases bv
+        · -- the guard is false: the next arms
+          simp only [Bool.false_eq_true, ite_false]
+          have ht3 : ({ t2 with locals := Spec.exitScope t2.locals t.locals.length } : Spec.St) = t3 := by
+            show _ = { t2 with locals := t.locals }
+            rw [hl2]
+            show { t2 with locals := Spec.exitScope (pushLocals t.locals (bindsOf bs fs)) t.locals.length } = _
+            rw [exitScope_push]
+          rw [ht3]
+          rcases hX with ⟨rfl, -⟩ | ⟨chR, hchR, rfl⟩
+          · obtain ⟨_, ha, _⟩ := hcovR; cases ha
+          have hR := ih (guardNext i fl bs) k X hchR hcovR t3 g3 env1.push.push scell hi3 (by simp [Env.push]) hsubR
+            (pre_get (gframe_trans hfg' hfg3).1 hc) hloc (sframe_trans hsf hsf3)
+            (gframe_trans hg0 (gframe_trans hfg' hfg3))
+            (by
+              simp only [SpentN] at hsp2
+              show g0.steps + sg.S * t2.steps + 12 * rest.length + 1 ≤ g2.steps + sg.S * s0.steps
+              simp only [tb] at hsp2; omega)
+            (M + 6 + 70) (by omega)
+          exact resT_err (fun e g'' h => armIf_miss cx (M + 6) env1 _ gc _ _ g3 hl1 hc3 hgtn e g'' h) hR
+        · -- the guard is true: the binders again, then the arm's tail
+          simp only [ite_true]
+          have hbt3 : ∀ x m, bs[m]? = some (some x) → ∃ cl, env1.push.push.lookup (binderTmp x) = some cl ∧
+              g3.cells[cl]? = some (baseGo (fs.getD m .unit)) := by
+            intro x m hmx
+            obtain ⟨cl, h1, h2⟩ := hbinds fs hcm x m hmx
+            have hne' : binderTmp x ≠ tmpName (i + 3) :=
+              binderTmp_ne_tmpName (hbok x (List.mem_filterMap.mpr ⟨_, List.mem_of_getElem? hmx, rfl⟩)) _
+            refine ⟨cl, ?_, pre_get hfg3.1 h2⟩
+            rw [Env.lookup_push, Env.lookup_push]; simp only [env1]
+            rw [Env.lookup_bind _ _ _ _ hgtn]
+            simp only [hne', ite_false]; exact h1
+          obtain ⟨envb2, g4, hdec2, hfg4, hsg4, hib2, -, -, -⟩ := decls_go (M + 3) bs fl fs κ t3 g3 env1.push.push
+            tl hbv' hbl hbn hbok hi3 (fun x _ => by simp [Env.push]) hbt3
+          have ht2' : ({ t3 with locals := pushLocals t3.locals (bindsOf bs fs) } : Spec.St) = t2 := by
+            show { t2 with locals := pushLocals t.locals (bindsOf bs fs) } = t2
+            rw [show pushLocals t.locals (bindsOf bs fs) = t2.locals from hl2.symm]
+          rw [ht2'] at hib2
+          have hT := ihT r _ b k tl htl t2 g4 envb2 hib2
+            (by
+              simp only [SpentN] at hsp2
+              rw [hsg4]
+              show sg.S * t2.steps ≤ g2.steps
+              simp only [tb] at hsp2; omega)
+            (M + 3 + 74) (by omega)
+          have hY := resT_err (Y := (execStmts cx (M + 6 + 74) env1
+              [.if_ none (.ident (tmpName (i + 3))) ((ArmPat.ext C' fl bs).decls ++ tl) (some (.block X))]).run.run g3)
+            (fun e g'' h => armIf_hit cx (M + 6) env1 _ gc _ _ g3 hl1 hc3 hgtn e g'' (by
+              show (execStmts cx (M + 3 + 74) env1.push.push (declsOf bs ++ tl)).run.run g3 = _
+              rw [hdec2]; exact h)) hT
+          rw [show t.locals.length = s0.locals.length from by rw [hloc]]
+          obtain ⟨pre, hpre'⟩ := pushLocals_ext t.locals (bindsOf bs fs)
+          refine resT_anchor (by exact pre_trans hsf.1 hsf2.1) (by rw [hgl2, hgl0]) (by rw [ho2, ho0])
+            (gframe_trans hg0 (gframe_trans hfg' (gframe_trans hfg3 hfg4))) ?_
+            ⟨pre, by rw [hl2]; show pushLocals t.locals (bindsOf bs fs) = _; rw [hpre', hloc]⟩ hY
+          show g0.steps + sg.S * t2.steps ≤ g4.steps + sg.S * s0.steps
+          simp only [SpentN] at hsp2
+          rw [hsg4]
+          show g0.steps + sg.S * t2.steps ≤ g2.steps + sg.S * s0.steps
+          simp only [tb] at hsp2; omega
+    · -- the pattern misses: `t` stays false, the next arms
+      have hcm : caseMatch C (.sealed T C' fs) = none := by simp [caseMatch, hCC]
+      rw [hcm] at htc1
+      have hmiss : armMatch (.ext C fl bs) (.sealed T C' fs) = none := by simp [armMatch, hCC]
+      rw [Spec.evalCases_nomatch ds d _ p (some ge) b rest t (by rw [hm, hmiss])]
+      rcases hX with ⟨rfl, -⟩ | ⟨chR, hchR, rfl⟩
+      · obtain ⟨_, ha, _⟩ := hcovR; cases ha
+      rw [guardIf_miss cx (M + 6) env1 _ tcl _ _ g1 htl1 htc1 (tmpName_ne_us _)]
+      have hR := ih (guardNext i fl bs) k X hchR hcovR t g1 env1.push.push scell
+        (inv3_push cx P sg (inv3_push cx P sg hi1)) (by simp [Env.push]) hsubR
+        (pre_get (gframe_trans hfg' hfg1).1 hc) hloc hsf
+        (gframe_trans hg0 (gframe_trans hfg' hfg1)) (by simp only [g1, declG]; rw [hsg']; omega) (M + 6 + 70) (by omega)
+      exact resT_err (fun e g'' h => armIf_miss cx (M + 6) env1 _ gc _ _ g1 hl1 hc1 hgtn e g'' h) hR
+
+end GuardSim
 
 section Arms
 variable (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs)
@@ -1713,7 +2383,7 @@ variable (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs)
     taken and its subject evaluated): galaspec's `evalCases` on the subject's value `sv`
     against GoCore's chain of arms, `_subj` holding `sv`'s Go value. Each arm's prefix costs
     GoCore at most `12` steps, which the anchor's slack (`12` per arm left) pays for. -/
-theorem arms_sim (d : Nat) (hF : FunRel K sg ds cx P) (ihT : TailSim ds cx P K sg d)
+theorem arms_sim (d : Nat) (hF : FunRel K sg ds cx P) (ihE : ExprSim ds cx P K sg d) (ihT : TailSim ds cx P K sg d)
     (r : Option Kind) (κ : String → Option Kind) (T : String) (cs : Cases) (hse : sg.se T = some cs)
     (s0 : Spec.St) (g0 : St) (hs0 : sg.S * s0.steps ≤ g0.steps)
     (sv : Spec.Val) (w : Val) (hkv : KV (.sealed_ T cs) sv w) :
@@ -1731,124 +2401,135 @@ theorem arms_sim (d : Nat) (hF : FunRel K sg ds cx P) (ihT : TailSim ds cx P K s
   | cons a rest ih =>
   intro i k ch hl hcov t g env scell hi hfresh hsub hc hloc hsf hg0 hinv N hN
   obtain ⟨p, gd, b⟩ := a
-  obtain ⟨rfl, ap, tl, hap, hn, htl, hcase⟩ := lowerArms_cons hl
-  -- galaspec's facts about the sealed type and the value
-  obtain ⟨hPm, -, hST, -⟩ := hF.sealeds T cs hse
-  obtain ⟨vs, hvsT, hcs⟩ := sealedTable_vs hST
-  obtain ⟨T', C', fs, ws, rfl, rfl⟩ := kv_sealed_inv hkv
-  have hkv' := hkv
-  obtain ⟨hTT, -, tag', fl', hlk', hbv', -⟩ := hkv'
-  subst T'
-  have hm := matchPat_arm hvsT hcs hap hlk' hbv' t.locals t.globals t.toCore
-  have hp : env.pkg = "main" := hi.pkg.trans hPm
-  obtain ⟨hh0, hgl0, ho0⟩ := sframe_parts hsf
-  simp only [List.length_cons] at hinv hN
-  have hgS : sg.S * t.steps + 12 * (rest.length + 1) + 1 ≤ g.steps := by
-    have := sframe_parts hsf; omega
-  rcases hcase with ⟨C, fl, bs, rfl, hrest⟩ | ⟨hcatch, rfl, rfl⟩
-  · -- An extractor `C(..)`.
-    obtain ⟨⟨tag, hlC⟩, hbl, hbok⟩ := armPat_ext hap
-    obtain ⟨pstd, pm, fi, hstd, hSOK, hnd, hu⟩ := hF.unapply T cs C tag fl hse hlC
-    simp only [ArmPat.namesOK, Bool.and_eq_true, List.all_eq_true, beq_iff_eq, Bool.not_eq_true',
-      decide_eq_true_eq] at hn
-    obtain ⟨⟨⟨⟨⟨hκT, hκC⟩, hCtmp⟩, hκS⟩, hbn⟩, hCb⟩ := hn
-    have hlCenv : env.lookup C = none := (hi.closed C hκC).2 hCtmp
-    have hcl := armCost_le hu.shape hbl (caseMatch C (.sealed T C' fs)).isSome
-    obtain ⟨M, rfl⟩ : ∃ M, N = M + 6 + 74 := ⟨N - 80, by omega⟩
-    have htn : tmpName (if fl.isEmpty then i else i + 1) ≠ "_" := tmpName_ne_us _
-    obtain ⟨X, rfl, hX⟩ : ∃ X, ch = armPre i C fl bs ++
-        [.if_ none (armTest i fl) ((ArmPat.ext C fl bs).decls ++ tl) (some (.block X))] ∧
+  obtain ⟨ap, tl, hap, hn, htl, ⟨rfl, hcase⟩ | hguard⟩ := lowerArms_cons hl
+  · -- galaspec's facts about the sealed type and the value
+    obtain ⟨hPm, -, hST, -⟩ := hF.sealeds T cs hse
+    obtain ⟨vs, hvsT, hcs⟩ := sealedTable_vs hST
+    obtain ⟨T', C', fs, ws, rfl, rfl⟩ := kv_sealed_inv hkv
+    have hkv' := hkv
+    obtain ⟨hTT, -, tag', fl', hlk', hbv', -⟩ := hkv'
+    subst T'
+    have hm := matchPat_arm hvsT hcs hap hlk' hbv' t.locals t.globals t.toCore
+    have hp : env.pkg = "main" := hi.pkg.trans hPm
+    obtain ⟨hh0, hgl0, ho0⟩ := sframe_parts hsf
+    simp only [List.length_cons] at hinv hN
+    have hgS : sg.S * t.steps + 12 * (rest.length + 1) + 1 ≤ g.steps := by
+      have := sframe_parts hsf; omega
+    rcases hcase with ⟨C, fl, bs, rfl, hrest⟩ | ⟨hcatch, rfl, rfl⟩
+    · -- An extractor `C(..)`.
+      obtain ⟨⟨tag, hlC⟩, hbl, hbok⟩ := armPat_ext hap
+      obtain ⟨pstd, pm, fi, hstd, hSOK, hnd, hu⟩ := hF.unapply T cs C tag fl hse hlC
+      simp only [ArmPat.namesOK, Bool.and_eq_true, List.all_eq_true, beq_iff_eq, Bool.not_eq_true',
+        decide_eq_true_eq] at hn
+      obtain ⟨⟨⟨⟨⟨hκT, hκC⟩, hCtmp⟩, hκS⟩, hbn⟩, hCb⟩ := hn
+      have hlCenv : env.lookup C = none := (hi.closed C hκC).2 hCtmp
+      have hcl := armCost_le hu.shape hbl (caseMatch C (.sealed T C' fs)).isSome
+      obtain ⟨M, rfl⟩ : ∃ M, N = M + 6 + 74 := ⟨N - 80, by omega⟩
+      have htn : tmpName (if fl.isEmpty then i else i + 1) ≠ "_" := tmpName_ne_us _
+      obtain ⟨X, rfl, hX⟩ : ∃ X, ch = armPre i C fl bs ++
+          [.if_ none (armTest i fl) ((ArmPat.ext C fl bs).decls ++ tl) (some (.block X))] ∧
+          ((rest = [] ∧ X = [panicS (panicMsg T cs)]) ∨
+            ∃ chR, lowerArms K sg r κ T cs (armNext i fl) rest = some (k, chR) ∧ X = chR) := by
+        rcases hrest with ⟨h1, h2⟩ | ⟨chR, h1, h2⟩
+        · exact ⟨_, h2, .inl ⟨h1, rfl⟩⟩
+        · exact ⟨_, h2, .inr ⟨chR, h1, rfl⟩⟩
+      have hj : g.steps = (g.steps - armCost fl bs (caseMatch C (.sealed T C' fs)).isSome) +
+          armCost fl bs (caseMatch C (.sealed T C' fs)).isSome := by omega
+      obtain ⟨env', g', hpre, hfg', hsg', hi', -, -, hsame, ⟨tcl, htl', htc⟩, hbinds⟩ :=
+        armPre_go hstd hSOK hnd hu bs hbl hbn hbok i (M + 6) env t.toCore g
+          [.if_ none (armTest i fl) ((ArmPat.ext C fl bs).decls ++ tl) (some (.block X))]
+          hi hp hlCenv hfresh hκT scell hsub _ _ hkv hc _ hj
+      rw [hpre]
+      by_cases hCC : C' = C
+      · -- the arm matches: its binders, then its tail
+        subst hCC
+        have hcm : caseMatch C' (.sealed T C' fs) = some fs := by simp [caseMatch]
+        rw [hcm] at htc
+        have hm' : (Spec.matchPat ds t.locals t.globals p (.sealed T C' fs)).run.run t.toCore =
+            (.ok (some (bindsOf bs fs)), t.toCore) := by rw [hm]; simp [armMatch]
+        rw [evalCases_hit ds d _ p b rest t (bindsOf bs fs) hm']
+        rw [hlC] at hlk'
+        simp only [Option.some.injEq, Prod.mk.injEq] at hlk'
+        obtain ⟨-, rfl⟩ := hlk'
+        obtain ⟨envb, gb, hdec, hfgb, hsgb, hib, -, -, -⟩ := decls_go (M + 3) bs fl fs κ t g' env'.push.push tl hbv' hbl hbn hbok
+          (inv3_push cx P sg (inv3_push cx P sg hi')) (fun x _ => by simp [Env.push])
+          (fun x m hm => by
+            obtain ⟨cl, h1, h2⟩ := hbinds fs hcm x m hm
+            exact ⟨cl, by rw [Env.lookup_push, Env.lookup_push]; exact h1, h2⟩)
+        let tb : Spec.St := { t with locals := pushLocals t.locals (bindsOf bs fs) }
+        have hbud : sg.S * tb.steps ≤ gb.steps := by
+          show sg.S * t.steps ≤ gb.steps
+          rw [hsgb, hsg']; omega
+        have hT := ihT r _ b k tl htl tb gb envb hib hbud (M + 6 + 71) (by omega)
+        have hY := resT_err (Y := (execStmts cx (M + 6 + 74) env'
+            [.if_ none (armTest i fl) ((ArmPat.ext C' fl bs).decls ++ tl) (some (.block X))]).run.run g')
+          (fun e g'' h => armIf_hit cx (M + 6) env' _ tcl _ _ g' htl' htc htn e g'' (by
+            show (execStmts cx (M + 3 + 74) env'.push.push (declsOf bs ++ tl)).run.run g' = _
+            rw [hdec]; exact h)) hT
+        rw [show t.locals.length = s0.locals.length from by rw [hloc]]
+        obtain ⟨pre, hpre'⟩ := pushLocals_ext t.locals (bindsOf bs fs)
+        refine resT_anchor (by exact hsf.1) (by exact hgl0) (by exact ho0) (gframe_trans hg0 (gframe_trans hfg' hfgb)) ?_
+          ⟨pre, by show pushLocals t.locals (bindsOf bs fs) = pre ++ s0.locals; rw [hpre', hloc]⟩ hY
+        show g0.steps + sg.S * t.steps ≤ gb.steps + sg.S * s0.steps
+        rw [hsgb, hsg']; omega
+      · -- the arm does not match: the next arms
+        have hcm : caseMatch C (.sealed T C' fs) = none := by simp [caseMatch, hCC]
+        rw [hcm] at htc
+        have hmiss : armMatch (.ext C fl bs) (.sealed T C' fs) = none := by simp [armMatch, hCC]
+        have hm' : (Spec.matchPat ds t.locals t.globals p (.sealed T C' fs)).run.run t.toCore = (.ok none, t.toCore) := by
+          rw [hm, hmiss]
+        rw [evalCases_miss ds d _ p b rest t hm']
+        have hcov' := covers_tail (a := (p, none, b)) (fun _ ap' hap' => by rw [hap] at hap'; cases hap'; exact hmiss) hcov
+        rcases hX with ⟨rfl, -⟩ | ⟨chR, hchR, rfl⟩
+        · obtain ⟨_, ha, _⟩ := hcov'; cases ha
+        · have hsubR : env'.push.push.lookup subjName = some scell := by
+            rw [Env.lookup_push, Env.lookup_push, hsame _ (subj_not_armTmps i fl bs)]; exact hsub
+          have hR := ih (armNext i fl) k X hchR hcov' t g' env'.push.push scell
+            (inv3_push cx P sg (inv3_push cx P sg hi')) (by simp [Env.push]) hsubR (pre_get hfg'.1 hc) hloc hsf
+            (gframe_trans hg0 hfg') (by rw [hsg']; omega) (M + 6 + 70) (by omega)
+          exact resT_err (fun e g'' h => armIf_miss cx (M + 6) env' _ tcl _ _ g' htl' htc htn e g'' h) hR
+    · -- A catch-all, last.
+      cases ap with
+      | ext => simp [ArmPat.isCatch] at hcatch
+      | wild =>
+        have hm' : (Spec.matchPat ds t.locals t.globals p (.sealed T C' fs)).run.run t.toCore =
+            (.ok (some []), t.toCore) := by rw [hm]; rfl
+        rw [evalCases_hit ds d _ p b [] t [] hm']
+        have hT := ihT r κ b k tl htl { t with locals := pushLocals t.locals [] } g env hi (by simp; omega) N (by omega)
+        rw [show t.locals.length = s0.locals.length from by rw [hloc]]
+        simp only [ArmPat.decls, List.nil_append]
+        exact resT_anchor (by exact hsf.1) (by exact hgl0) (by exact ho0) hg0 (by show _ ≤ _; simp; omega)
+          ⟨[], by show t.locals = [] ++ s0.locals; rw [hloc]; rfl⟩ hT
+      | bind x =>
+        obtain ⟨hx_, hxt, hxf, -⟩ := binderOK_ne (armPat_bind hap)
+        have hm' : (Spec.matchPat ds t.locals t.globals p (.sealed T C' fs)).run.run t.toCore =
+            (.ok (some [(x, .sealed T C' fs)]), t.toCore) := by rw [hm]; rfl
+        rw [evalCases_hit ds d _ p b [] t _ hm']
+        obtain ⟨M, rfl⟩ : ∃ M, N = M + 74 := ⟨N - 74, by omega⟩
+        have hdef := execStmts_define cx M env x (.ident subjName) tl g g _ hx_ (by rw [hfresh]; rfl)
+          (fun _ _ h => by cases h) (fun _ _ h => by cases h)
+          (evalExpr_local cx (M + 69) env subjName scell _ g hsub hc (fun _ h => by cases h) (by decide)) rfl
+        have hi1 := inv3_decl cx P sg hi .val x hx_ hxt hxf _ _ (.sealed_ T cs) hkv
+        have hT := ihT r _ b k tl htl (declSt .val x (.sealed T C' fs) t) _ _ hi1 (by simp [declSt, declG]; omega)
+          (M + 74) (by omega)
+        show ResT _ _ _ _ _ _ _ ((execStmts cx (M + 74) env ([defineS x (.ident subjName)] ++ tl)).run.run g)
+        rw [List.singleton_append, hdef, show t.locals.length = s0.locals.length from by rw [hloc]]
+        exact resT_anchor (by exact hsf.1) (by exact hgl0) (by exact ho0) (gframe_trans hg0 (gframe_push _ _ _))
+          (by show _ ≤ _; simp [declSt]; omega)
+          ⟨[(x, ⟨.sealed T C' fs, false⟩)], by
+            show pushLocals t.locals [(x, .sealed T C' fs)] = _ :: s0.locals
+            rw [← hloc]; simp [pushLocals, Spec.bind, hx_]⟩ hT
+
+  · obtain ⟨ge, C, fl, bs, lg, rfl, rfl, hlg, hok, hX⟩ := hguard
+    obtain ⟨X, rfl, hX'⟩ : ∃ X, ch = guardArm i C fl bs lg tl X ∧
         ((rest = [] ∧ X = [panicS (panicMsg T cs)]) ∨
-          ∃ chR, lowerArms K sg r κ T cs (armNext i fl) rest = some (k, chR) ∧ X = chR) := by
-      rcases hrest with ⟨h1, h2⟩ | ⟨chR, h1, h2⟩
+          ∃ chR, lowerArms K sg r κ T cs (guardNext i fl bs) rest = some (k, chR) ∧ X = chR) := by
+      rcases hX with ⟨h1, h2⟩ | ⟨chR, h1, h2⟩
       · exact ⟨_, h2, .inl ⟨h1, rfl⟩⟩
       · exact ⟨_, h2, .inr ⟨chR, h1, rfl⟩⟩
-    have hj : g.steps = (g.steps - armCost fl bs (caseMatch C (.sealed T C' fs)).isSome) +
-        armCost fl bs (caseMatch C (.sealed T C' fs)).isSome := by omega
-    obtain ⟨env', g', hpre, hfg', hsg', hi', -, -, hsame, ⟨tcl, htl', htc⟩, hbinds⟩ :=
-      armPre_go hstd hSOK hnd hu bs hbl hbn hbok i (M + 6) env t.toCore g
-        [.if_ none (armTest i fl) ((ArmPat.ext C fl bs).decls ++ tl) (some (.block X))]
-        hi hp hlCenv hfresh hκT scell hsub _ _ hkv hc _ hj
-    rw [hpre]
-    by_cases hCC : C' = C
-    · -- the arm matches: its binders, then its tail
-      subst hCC
-      have hcm : caseMatch C' (.sealed T C' fs) = some fs := by simp [caseMatch]
-      rw [hcm] at htc
-      have hm' : (Spec.matchPat ds t.locals t.globals p (.sealed T C' fs)).run.run t.toCore =
-          (.ok (some (bindsOf bs fs)), t.toCore) := by rw [hm]; simp [armMatch]
-      rw [evalCases_hit ds d _ p b rest t (bindsOf bs fs) hm']
-      rw [hlC] at hlk'
-      simp only [Option.some.injEq, Prod.mk.injEq] at hlk'
-      obtain ⟨-, rfl⟩ := hlk'
-      obtain ⟨envb, gb, hdec, hfgb, hsgb, hib, -, -⟩ := decls_go (M + 3) bs fl fs κ t g' env'.push.push tl hbv' hbl hbn hbok
-        (inv3_push cx P sg (inv3_push cx P sg hi')) (fun x _ => by simp [Env.push])
-        (fun x m hm => by
-          obtain ⟨cl, h1, h2⟩ := hbinds fs hcm x m hm
-          exact ⟨cl, by rw [Env.lookup_push, Env.lookup_push]; exact h1, h2⟩)
-      let tb : Spec.St := { t with locals := pushLocals t.locals (bindsOf bs fs) }
-      have hbud : sg.S * tb.steps ≤ gb.steps := by
-        show sg.S * t.steps ≤ gb.steps
-        rw [hsgb, hsg']; omega
-      have hT := ihT r _ b k tl htl tb gb envb hib hbud (M + 6 + 71) (by omega)
-      have hY := resT_err (Y := (execStmts cx (M + 6 + 74) env'
-          [.if_ none (armTest i fl) ((ArmPat.ext C' fl bs).decls ++ tl) (some (.block X))]).run.run g')
-        (fun e g'' h => armIf_hit cx (M + 6) env' _ tcl _ _ g' htl' htc htn e g'' (by
-          show (execStmts cx (M + 3 + 74) env'.push.push (declsOf bs ++ tl)).run.run g' = _
-          rw [hdec]; exact h)) hT
-      rw [show t.locals.length = s0.locals.length from by rw [hloc]]
-      obtain ⟨pre, hpre'⟩ := pushLocals_ext t.locals (bindsOf bs fs)
-      refine resT_anchor (by exact hsf.1) (by exact hgl0) (by exact ho0) (gframe_trans hg0 (gframe_trans hfg' hfgb)) ?_
-        ⟨pre, by show pushLocals t.locals (bindsOf bs fs) = pre ++ s0.locals; rw [hpre', hloc]⟩ hY
-      show g0.steps + sg.S * t.steps ≤ gb.steps + sg.S * s0.steps
-      rw [hsgb, hsg']; omega
-    · -- the arm does not match: the next arms
-      have hcm : caseMatch C (.sealed T C' fs) = none := by simp [caseMatch, hCC]
-      rw [hcm] at htc
-      have hmiss : armMatch (.ext C fl bs) (.sealed T C' fs) = none := by simp [armMatch, hCC]
-      have hm' : (Spec.matchPat ds t.locals t.globals p (.sealed T C' fs)).run.run t.toCore = (.ok none, t.toCore) := by
-        rw [hm, hmiss]
-      rw [evalCases_miss ds d _ p b rest t hm']
-      have hcov' := covers_tail (a := (p, none, b)) hap hmiss hcov
-      rcases hX with ⟨rfl, -⟩ | ⟨chR, hchR, rfl⟩
-      · obtain ⟨_, ha, _⟩ := hcov'; cases ha
-      · have hsubR : env'.push.push.lookup subjName = some scell := by
-          rw [Env.lookup_push, Env.lookup_push, hsame _ (subj_not_armTmps i fl bs)]; exact hsub
-        have hR := ih (armNext i fl) k X hchR hcov' t g' env'.push.push scell
-          (inv3_push cx P sg (inv3_push cx P sg hi')) (by simp [Env.push]) hsubR (pre_get hfg'.1 hc) hloc hsf
-          (gframe_trans hg0 hfg') (by rw [hsg']; omega) (M + 6 + 70) (by omega)
-        exact resT_err (fun e g'' h => armIf_miss cx (M + 6) env' _ tcl _ _ g' htl' htc htn e g'' h) hR
-  · -- A catch-all, last.
-    cases ap with
-    | ext => simp [ArmPat.isCatch] at hcatch
-    | wild =>
-      have hm' : (Spec.matchPat ds t.locals t.globals p (.sealed T C' fs)).run.run t.toCore =
-          (.ok (some []), t.toCore) := by rw [hm]; rfl
-      rw [evalCases_hit ds d _ p b [] t [] hm']
-      have hT := ihT r κ b k tl htl { t with locals := pushLocals t.locals [] } g env hi (by simp; omega) N (by omega)
-      rw [show t.locals.length = s0.locals.length from by rw [hloc]]
-      simp only [ArmPat.decls, List.nil_append]
-      exact resT_anchor (by exact hsf.1) (by exact hgl0) (by exact ho0) hg0 (by show _ ≤ _; simp; omega)
-        ⟨[], by show t.locals = [] ++ s0.locals; rw [hloc]; rfl⟩ hT
-    | bind x =>
-      obtain ⟨hx_, hxt, hxf, -⟩ := binderOK_ne (armPat_bind hap)
-      have hm' : (Spec.matchPat ds t.locals t.globals p (.sealed T C' fs)).run.run t.toCore =
-          (.ok (some [(x, .sealed T C' fs)]), t.toCore) := by rw [hm]; rfl
-      rw [evalCases_hit ds d _ p b [] t _ hm']
-      obtain ⟨M, rfl⟩ : ∃ M, N = M + 74 := ⟨N - 74, by omega⟩
-      have hdef := execStmts_define cx M env x (.ident subjName) tl g g _ hx_ (by rw [hfresh]; rfl)
-        (fun _ _ h => by cases h) (fun _ _ h => by cases h)
-        (evalExpr_local cx (M + 69) env subjName scell _ g hsub hc (fun _ h => by cases h) (by decide)) rfl
-      have hi1 := inv3_decl cx P sg hi .val x hx_ hxt hxf _ _ (.sealed_ T cs) hkv
-      have hT := ihT r _ b k tl htl (declSt .val x (.sealed T C' fs) t) _ _ hi1 (by simp [declSt, declG]; omega)
-        (M + 74) (by omega)
-      show ResT _ _ _ _ _ _ _ ((execStmts cx (M + 74) env ([defineS x (.ident subjName)] ++ tl)).run.run g)
-      rw [List.singleton_append, hdef, show t.locals.length = s0.locals.length from by rw [hloc]]
-      exact resT_anchor (by exact hsf.1) (by exact hgl0) (by exact ho0) (gframe_trans hg0 (gframe_push _ _ _))
-        (by show _ ≤ _; simp [declSt]; omega)
-        ⟨[(x, ⟨.sealed T C' fs, false⟩)], by
-          show pushLocals t.locals [(x, .sealed T C' fs)] = _ :: s0.locals
-          rw [← hloc]; simp [pushLocals, Spec.bind, hx_]⟩ hT
+    exact guardArm_sim ds cx P K sg d hF ihE ihT r κ T cs hse s0 g0 hs0 sv w hkv rest i k
+      ih p ge b C fl bs lg tl X hap hn htl hlg hok hX' hcov t g env scell hi hfresh hsub hc
+      hloc hsf hg0 hinv N hN
 
 end Arms
 
@@ -1869,20 +2550,39 @@ theorem covers_of_armsOK {T : String} {cs : Cases} {arms : List (Spec.Pat × Opt
       have hlm : l ∈ a :: rest := List.mem_of_getLast? hl
       simp only [Bool.or_eq_true] at h
       rcases h with h | h
-      · split at h
+      · simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at h
+        obtain ⟨hg, h⟩ := h
+        split at h
         · rename_i ap hap
-          refine ⟨l, hlm, ap, hap, ?_⟩
+          refine ⟨l, hlm, hg, ap, hap, ?_⟩
           cases ap <;> simp_all [ArmPat.isCatch, armMatch]
         · cases h
-      · simp only [List.all_eq_true, List.any_eq_true, beq_iff_eq] at h
-        obtain ⟨a', ha', hc⟩ := h (C', tag', fl') (lookup_mem hlk')
+      · simp only [List.all_eq_true, List.any_eq_true, Bool.and_eq_true, Option.isNone_iff_eq_none] at h
+        obtain ⟨a', ha', hg, hc⟩ := h (C', tag', fl') (lookup_mem hlk')
         cases hap : armPat cs a'.1 with
         | none => rw [hap] at hc; cases hc
         | some ap =>
           rw [hap] at hc
-          refine ⟨a', ha', ap, hap, ?_⟩
+          refine ⟨a', ha', hg, ap, hap, ?_⟩
           cases ap <;> simp_all [ArmPat.case?, armMatch]
     · cases h
+
+/-- A `match`'s arms check that no local is named `_subj` (their first is an extractor). -/
+theorem lowerArms_subj {K : Nat} {sg : Sigs} {r : Option Kind} {κ : String → Option Kind} {T : String} {cs : Cases}
+    {arms : List (Spec.Pat × Option Spec.Expr × Spec.Expr)} {k : Kind} {ch : List Stmt}
+    (hok : armsOK cs arms = true) (hch : lowerArms K sg r κ T cs 0 arms = some (k, ch)) : κ subjName = none := by
+  cases arms with
+  | nil => simp [armsOK] at hok
+  | cons a rest =>
+    obtain ⟨p, gd, b⟩ := a
+    obtain ⟨ap, tl, hap, hn, -⟩ := lowerArms_cons hch
+    simp only [armsOK, Bool.and_eq_true] at hok
+    rw [hap] at hok
+    cases ap with
+    | ext C fl bs =>
+      simp only [ArmPat.namesOK, Bool.and_eq_true, beq_iff_eq] at hn
+      exact hn.1.1.2
+    | _ => simp at hok
 
 section MatchMain
 variable (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs)
@@ -1930,24 +2630,14 @@ theorem matchTSim_of' (d : Nat) (hF : FunRel K sg ds cx P) (ihE : ExprSim ds cx 
     have hdef := execStmts_define cx M env.push subjName lx [.block ch] g gx w hsn (by simp [Env.push])
       (rhsSimple_ta (lowerC_simple _ _ _ hlx)) (rhsSimple_ix (lowerC_simple _ _ _ hlx)) hg hres
     let env1 := env.push.bind subjName gx.cells.size
-    have hκS : κ subjName = none := by
-      cases arms with
-      | nil => simp [armsOK] at hok
-      | cons a rest =>
-        obtain ⟨p, gd, b⟩ := a
-        obtain ⟨-, ap, tl, hap, hn, htl, hcase⟩ := lowerArms_cons hch
-        rcases hcase with ⟨C, fl, bs, rfl, -⟩ | ⟨hc, -, -⟩
-        · simp only [ArmPat.namesOK, Bool.and_eq_true, beq_iff_eq] at hn
-          exact hn.1.1.2
-        · simp only [armsOK, Bool.and_eq_true] at hok
-          rw [hap] at hok; cases ap <;> simp_all [ArmPat.isCatch]
+    have hκS : κ subjName = none := lowerArms_subj hok hch
     have hi1 : Inv3 cx P sg κ t.toCore (declG w gx) env1 :=
       inv3_tmpN (inv3_frame (inv3_push cx P sg hi) hsf hgf) subjName (by decide) hκS w
     have hcell : (declG w gx).cells[gx.cells.size]? = some w := by
       obtain ⟨c, vs, ws, -, -, rfl, rfl, -⟩ := kv_sealed hkv
       simp [declG]; rfl
     obtain ⟨hl0, -, -⟩ := sframe_parts hsf
-    have hA := arms_sim ds cx P K sg d hF ihT r κ T cs hse s g hsg v w hkv arms 0 k ch hch (covers_of_armsOK hok hkv)
+    have hA := arms_sim ds cx P K sg d hF ihE ihT r κ T cs hse s g hsg v w hkv arms 0 k ch hch (covers_of_armsOK hok hkv)
       t (declG w gx) env1.push gx.cells.size (inv3_push cx P sg hi1) (by simp [Env.push])
       (by rw [Env.lookup_push]; simp [env1, Env.lookup_bind _ _ _ _ hsn]) hcell hl0 hsf
       (gframe_trans hgf (gframe_push _ _ _))

@@ -111,20 +111,21 @@ theorem pick996_lowerC : lowerC 200 (progSigs pick996Ds) (fun _ => none) pick996
 def pick996Core : Spec.Core := { locals := [], globals := [], out := "" }
 def pick996Env : Env := { pkg := "main", file := 0 }
 
-/-- The state relation at the call, in any context meeting `FunRel` for the program. -/
-theorem pick996_inv3 {K : Nat} {cx : Ctx} (hF : FunRel K (progSigs pick996Ds) pick996Ds cx "main") (g : St)
+/-- The state relation at a call from an empty frame, in any context meeting `FunRel` for a
+    program with no struct. -/
+theorem empty_inv3 {K : Nat} {cx : Ctx} {ds : Spec.Decls} (hF : FunRel K (progSigs ds) ds cx "main")
+    (hst : ∀ S fs, (progSigs ds).st S = some fs → False) (g : St)
     (hc : g.cells = #[]) (ht : g.types = #[]) (ho : g.out = "") :
-    Inv3 cx "main" (progSigs pick996Ds) (fun _ => none) pick996Core g pick996Env := by
+    Inv3 cx "main" (progSigs ds) (fun _ => none) pick996Core g pick996Env := by
   obtain ⟨p, hpk, hobjs, -⟩ := hF.pkg
   refine ⟨⟨(fun _ _ h => by cases h), ho.symm, ?_⟩, rfl, rfl, fun x _ => ⟨rfl, fun _ => by simp [pick996Env, Env.lookup]⟩,
-    fun _ _ => rfl, by simp [hc, ht], fun S fs h => ?_⟩
-  · refine ⟨rfl, fun x hx => ?_⟩
-    have ho : p.objs.get? x = none := hobjs x (by simp only [List.mem_cons] at hx ⊢; rcases hx with h | h | h <;> simp_all)
-    have hexp : exported x = false := by
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
-      rcases hx with rfl | rfl <;> decide
-    exact ⟨by simp [pick996Env, Env.lookup], p, hpk, ho, nameOwner_none _ pick996Env x p hpk ho hexp⟩
-  · simp [progSigs, structTable, pick996Ds, shapeDs] at h
+    fun _ _ => rfl, by simp [hc, ht], fun S fs h => (hst S fs h).elim⟩
+  refine ⟨rfl, fun x hx => ?_⟩
+  have ho : p.objs.get? x = none := hobjs x (by simp only [List.mem_cons] at hx ⊢; rcases hx with h | h | h <;> simp_all)
+  have hexp : exported x = false := by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+    rcases hx with rfl | rfl <;> decide
+  exact ⟨by simp [pick996Env, Env.lookup], p, hpk, ho, nameOwner_none _ pick996Env x p hpk ho hexp⟩
 
 /-! ### galaspec's run of the call
 
@@ -170,24 +171,28 @@ theorem pick_body (k : Nat) :
   exact ⟨_, rfl⟩
 
 
-theorem pick_lit (d k : Nat) (c : Int) (hc : -9223372036854775808 ≤ c ∧ c ≤ 9223372036854775807) (s : Spec.St)
-    (hs : s.steps = k + 1) :
-    (Spec.eval pick996Ds (d + 1) (.lit (.int c))).run.run s = (.ok (.int c), { s with steps := k }) := by
+/-- An integer literal in range, one step. -/
+theorem lit_run (ds : Spec.Decls) (d k : Nat) (c : Int) (hc : -9223372036854775808 ≤ c ∧ c ≤ 9223372036854775807)
+    (s : Spec.St) (hs : s.steps = k + 1) :
+    (Spec.eval ds (d + 1) (.lit (.int c))).run.run s = (.ok (.int c), { s with steps := k }) := by
   rw [Spec.eval.eq_def]
   simp [Spec.run_bind_eq, tick_succ s k hs, Spec.run_liftM, Spec.intLit, minInt_eq, maxInt_eq, hc]
   rfl
 
-theorem pick_circle3 (k : Nat) :
-    (Spec.eval pick996Ds 8 (.call (.name "Circle") [.lit (.int 3)])).run.run { pick996Core with steps := k + 2 } =
+/-- `Circle(3)`, in any program whose `Circle` is the case of one `int` field `R` of `Shape`. -/
+theorem circle3_run (ds : Spec.Decls) (k : Nat)
+    (hres : Spec.resolve ds [] [] "Circle" =
+      .variant "Shape" ⟨"Circle", false, [{ name := "R", type := intT, mutable := false }]⟩) :
+    (Spec.eval ds 8 (.call (.name "Circle") [.lit (.int 3)])).run.run { pick996Core with steps := k + 2 } =
       (.ok sv3, { pick996Core with steps := k }) := by
-  rw [eval_variant_run pick996Ds 7 (k + 1) "Circle" "Shape" ⟨"Circle", false, [{ name := "R", type := intT, mutable := false }]⟩
-    _ _ rfl rfl]
-  rw [Spec.run_bind_eq, show (Spec.fieldArgs pick996Ds 7 _ [.lit (.int 3)]).run.run { pick996Core with steps := k + 1 } =
-      (Spec.evalList pick996Ds 7 [.lit (.int 3)]).run.run { pick996Core with steps := k + 1 } from by
+  rw [eval_variant_run ds 7 (k + 1) "Circle" "Shape" ⟨"Circle", false, [{ name := "R", type := intT, mutable := false }]⟩
+    _ _ rfl hres]
+  rw [Spec.run_bind_eq, show (Spec.fieldArgs ds 7 _ [.lit (.int 3)]).run.run { pick996Core with steps := k + 1 } =
+      (Spec.evalList ds 7 [.lit (.int 3)]).run.run { pick996Core with steps := k + 1 } from by
     rw [Spec.fieldArgs.eq_def]
-    exact bindArgs_posF pick996Ds 7 _ _ _ true _ (by intro x hx; simp at hx; subst hx; rfl) rfl
+    exact bindArgs_posF ds 7 _ _ _ true _ (by intro x hx; simp at hx; subst hx; rfl) rfl
       (by intro j hj; simp at hj; subst hj; exact ⟨"int", rfl⟩) _]
-  rw [evalList_cons_run, pick_lit 6 k 3 (by decide) _ rfl]
+  rw [evalList_cons_run, lit_run ds 6 k 3 (by decide) _ rfl]
   simp only
   rw [evalList_nil_run]
   rfl
@@ -207,9 +212,9 @@ theorem pick_spec_10 : ∃ s', (Spec.eval pick996Ds 9 pick996Call).run.run { pic
     rw [Spec.funcArgs.eq_def]
     rw [bindArgs_pos pick996Ds 8 _ _ _ _ (by intro x hx; simp at hx; rcases hx with rfl | rfl <;> rfl) rfl
       (by intro j hj; simp [pick996F] at hj; rcases (by omega : j = 0 ∨ j = 1) with rfl | rfl <;> exact ⟨_, rfl⟩)]
-    rw [evalList_cons_run, pick_circle3 27]
+    rw [evalList_cons_run, circle3_run pick996Ds 27 rfl]
     simp only
-    rw [evalList_cons_run, pick_lit 7 26 7 (by decide) _ rfl]
+    rw [evalList_cons_run, lit_run pick996Ds 7 26 7 (by decide) _ rfl]
     simp only
     rw [evalList_nil_run]
   rw [hargs]
@@ -236,7 +241,7 @@ theorem pick_gocore_10 {q : Program} (hq : lowerProg 200 pick996Ds = some q) (g 
     ∃ g', (evalExpr (buildCtx q) N pick996Env pick996CallG).run.run g = (.ok (.int intTy 10), g') := by
   have hF := lowerProg_funRel hq
   have h := calls_correct pick996Ds (buildCtx q) "main" 200 (progSigs pick996Ds) hF (by omega) (fun _ => none) pick996Call .int
-    pick996CallG pick996_lowerC { pick996Core with steps := 30 } g pick996Env (pick996_inv3 hF g hc ht ho) hg 9 N hN
+    pick996CallG pick996_lowerC { pick996Core with steps := 30 } g pick996Env (empty_inv3 hF (fun S fs h => by simp [progSigs, structTable, pick996Ds, shapeDs] at h) g hc ht ho) hg 9 N hN
   obtain ⟨s', hspec⟩ := pick_spec_10
   rw [hspec] at h
   obtain ⟨w, g', hr, hkv, hu, -⟩ := h
