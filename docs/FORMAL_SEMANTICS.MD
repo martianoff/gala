@@ -366,26 +366,15 @@ column lists what each milestone's claim rests on beyond them.
 - **What it removed:** the earlier prototype, `MatchLowering.lean`, proved a match
   lowering correct against a separate toy source semantics that no theorem tied to
   galaspec. It is gone, with its theorems `compile_correct` and `program_correct`.
-- **Status: proved, then retired at M5 step 4d** (below; it was `lowerMatch_correct` in
-  `formal/Gala/MatchLower.lean`), relative to
-  the match's parts, as T3 is: *given that the subject, guards and bodies are lowered
-  correctly*, the scoped lowering into GoCore is correct with respect to galaspec, as
-  forward simulation from galaspec's values and panics, for every S1 pattern form and
-  guards. The `Part` hypotheses on the parts, which are holes in GoCore, are also what keep
-  a call's evaluation order relative to a variable read unobservable (Go fixes the order
-  only among calls); M5 has to establish them. A `return` inside an arm is left to M5. By
-  M1, "not out of fuel" is a property of the program, so no fuel corollary is needed.
-  `lowerMatch_instance` meets every hypothesis on a match with a literal, a guarded
-  wildcard and a binder whose body reads it (that the compiler accepts it is tested, by
-  `examples/formal_match_witness.gala`, not proved; its guard is a constant, and a guard
-  that reads a pattern variable is not covered yet), and
-  `leaky_not_correct` restates #996 against galaspec (10 against 6).
-  [formal/COVERAGE.md](../formal/COVERAGE.md#what-is-proved) states each theorem in full.
-- **Stated gap:** the subject has the static type the transformer inferred (`HasTy`);
-  galaspec classifies a bare pattern name at run time, the transformer statically.
-  Discharging it needs a typing judgment (T7).
-- **Still trusted:** that the lowering describes what the transformer emits, up to the
-  six normalizations M6 has to prove (see M6).
+- **Status: was proved, now retired** (M5 step 4d, below). `lowerMatch_correct` proved,
+  relative to the match's parts as T3 is (*given that the subject, guards and bodies are
+  lowered correctly*), that the scoped lowering into the fragment was correct with
+  respect to galaspec, as forward simulation from galaspec's values and panics, for every
+  S1 pattern form and guards. `lowerMatch_instance` met its hypotheses on one match (the
+  program of `examples/formal_match_witness.gala`), and `leaky_not_correct` restated #996
+  against galaspec (10 against 6). Its stated gap was the subject's static type
+  (`HasTy`), and it trusted that the lowering described what the transformer emits, up to
+  the six normalizations listed under M6.
 - **Retired at M5 step 4d.** `formal/Gala/MatchLower.lean` and its Go fragment
   `formal/Gala/GoCore.lean` are deleted, with the theorems above. Retiring them is right,
   not only allowed: M3's theorem was about an abstract sealed layout the transformer does
@@ -394,13 +383,17 @@ column lists what each milestone's claim rests on beyond them.
   end-to-end chain; a second Go model would cost maintenance for no link in it. M5 step 4
   re-proves `match` on the flat layout for whole programs (`pats_correct`,
   `guardArm_sim`, `lits_sim`, `retMatch_sim`, through `calls_correct`), with no `Part`
-  holes and no `HasTy` hypothesis, but for fewer pattern forms: stable identifiers,
+  holes; the subject's type follows from the simulation given `Inv3` on the initial
+  state, a hypothesis step 5 discharges, in place of `HasTy`. It covers fewer pattern
+  forms: stable identifiers,
   tuples, nested and struct extractors, literal sub-patterns, guarded binders on base
   subjects, guarded catch-alls of sealed subjects and `==` on structs and sealed values
   are tested only until M5 lowers them ([formal/COVERAGE.md](../formal/COVERAGE.md)).
   #996 stays pinned: on its witness program galaspec gives `10` (`w996_spec_10`) and so
-  does the lowering the CLI writes (`w996_gocore_10`), while the leaky shape gives `6`
-  under `go run` (the GoCore fixture `match_leaky`, hand-written Go in that shape).
+  does the lowering the CLI writes (`w996_gocore_10`). The leaky behaviour is kept as a
+  test: the GoCore fixture `match_leaky`, a hand-written, simplified sketch of the leaky
+  and the scoped binding (not the CLI's text), prints `6` and `10` under `go run`, and
+  GoCore agrees.
 
 #### M4: GoCore and the Go AST exporter
 
@@ -1340,7 +1333,7 @@ The table is honest about what the guarantees rest on.
 | gala2lean's translator and prelude | They decide what its Lean definitions mean | Mechanical rules; independent of galaspec; compared with galaspec and Go on every translated program |
 | Go toolchain and runtime | GoCore models the subset the transpiler emits, as whole programs (`formal/Gala/GoCore/*.lean`, from M4). That real Go behaves as GoCore says is assumed | GoCore runs next to `go run` on the transformer's output for every program in the corpus, and on fixtures whose expectations come from `go run` (`formal/tests/gocore`); runs Go aborts for lack of stack or memory are outside every claim |
 | GoCore's models of `fmt` and of the standard library's hand-written functions | GoCore runs the exported Go, but not Go's own standard library, nor the reflective functions of GALA's (`std/types.go`). `fmt`'s `Println`, `Print`, `Sprint`, `Printf`, `Sprintf` and `Errorf` (without `%w`, `errors.New` of its text; with `%v %d %s %t %x %X %e %E %f %F %g %G %c %T %%`, and flags, width and precision on integers, floats, booleans and strings, except `#` and `%+v` on floats; `%T` prints a type as `reflect` does, naming type arguments' packages by import path, except an interface type with methods or a struct type with fields in it, which `error` and tags make ambiguous to GoCore, a local type in a type argument (gc numbers it, `main.L·1`), and outside type arguments a package whose name GoCore cannot tell from its path) are modelled, and so are `slices.Clip`, `internal/stringslite.Clone` (a copy of a string, which is the string: strings are immutable; internal/stringslite/strings.go), `FormatStruct`, `Copy`, `Equal`, `EvalOperand`, `recoveredError` (a Try Failure's error, with its recorded stack left nil; a panic value neither an error nor a string gets `fmt.Errorf("panic: %v", r)`, which is `errors.New` of its text. Only `PanicStack` reads the stack, through `runtime.CallersFrames`, which GoCore does not run; `TestRecoveredErrorShape` and `TestPanicErrorPcsReaders` pin both), `Immutable.Format` and `(*panicError).Format`, replaced by name (`libFuncs` in `formal/Gala/GoCore/Eval.lean`); `fmt.Stringer` is the defined interface type of `fmt/print.go` (`libType?`). A map prints its entries sorted by key, in `internal/fmtsort`'s order. Anything `fmt` would print as `%!verb(...)` or as an address is unsupported, never imitated | Each model cites the code it follows; the differential run against `go run` tests them |
-| GoCore's layout of a sealed value | The generated Go holds every case's fields in one struct with a tag; GoCore runs that flat struct, `_variant` included, through the generated `Unapply`, `Equal` and `String` bodies. No abstract layout remains: M3's was retired at M5 step 4d | For programs M5 lowers, the layout is proved: M5's theorems run the flat struct, and `unapply_correct` shows the generated `Unapply` reads the tag and only the active case's slots. For other programs it is tested against `go run` |
+| GoCore's layout of a sealed value | The generated Go holds every case's fields in one struct with a tag; GoCore runs that flat struct, `_variant` included, through the generated `Unapply`, `Equal` and `String` bodies. No abstract layout remains: M3's was retired at M5 step 4d | For programs M5 lowers, the lowering is proved against GoCore's flat layout: M5's theorems run the flat struct, and `unapply_correct` shows the generated `Unapply` reads the tag and only the active case's slots. That Go lays it out and runs it as GoCore does stays GoCore's fidelity, tested against `go run`, as for every program |
 | gc runtime model (append growth, size classes) | The Go spec leaves the capacity a growing `append` gives a slice to the implementation. GoCore takes gc's: `growslice`'s growth, the allocator's size classes and amd64 type layout, as Go 1.25.5 has them (`formal/Gala/GoCore/GcRuntime.lean`), and nothing outside that module encodes them. Where gc's choice depends on its escape analysis (a 32-byte stack buffer for a slice grown from empty), GoCore keeps both capacities and stops `unsupported` when a run would tell them apart | Tested against the pinned toolchain: `tools/check_repo_policy.sh` keeps the modelled release equal to MODULE.bazel's Go SDK and to the formal workflow's, the differential test refuses any other `go`, and fixtures from `go run` cover growth across the 256-element threshold, aliasing after growth, pointerful elements over 512 bytes and zero-size elements. No proof may rely on the policy's numbers, only on what the spec guarantees (capacity at least the length; growth allocates a fresh array; an append within capacity shares it), so proofs hold across Go releases |
 | gc's order of evaluation | The Go spec orders only calls, method calls and receives among themselves. GoCore's run takes gc's order (`Order.gc`, `formal/Gala/GoCore/Hoist.lean`): a rewrite modelling Go 1.25.5's order pass, which evaluates calls, builtins, slice expressions, type assertions and `&&`/`\|\|` at their place and the other operands after them. Where gc's choice depends on static types (a value converted to an interface) and could be observed, the run stops `unsupported` | Read from order.go of the pinned toolchain and tested against it: the same version check as the gc runtime model, and `go run` fixtures (`eval_order` to `eval_order4`, `eval_order_call`). That the rewrite leaves alone exactly the statements on which the two orders agree is argued, not yet proved; the differential run tests it. M5's theorems take the order as a parameter, so they do not rest on gc's |
 | Lean's `Float` and `Float32` (GoCore's floats, M4) | GoCore's float arithmetic is Lean's `Float`: the IEEE 754 binary64 of the build, C `double` under SSE on x86-64, with `Float32` its binary32. Trusted like the Lean compiler. Lean's kernel cannot see inside `Float`, so no theorem of M5 or M6 says anything about float values until an IEEE 754 specification is added: a proof covering a program says nothing about its float code | The rounding to and from exact values, the shortest digits and the conversions are computed exactly with `Nat` (`formal/Gala/GoCore/Float.lean`). The arithmetic is tested against `go run` by the differential run, and by fixtures whose results would differ with a fused multiply-add or without binary32 rounding (`formal/tests/gocore/src/floats.go`), on the x86-64 build of `gocore` |

@@ -35,7 +35,7 @@ The tiers mean exactly this:
 | Sealed types, construction, the default case as the default value | yes | no | no |
 | `match`: wildcard, binding, literal, tuple, nested variant and struct extractor patterns, stable identifiers, guards; arms in order, subject evaluated once, binders scoped to their arm, first failing sub-pattern stops the rest, no arm ↦ `panic match` | yes | no | sub-patterns stop at the first failure; a failed arm leaves only its guard's effects; the first matching arm runs (T3e, T3f) |
 | `match` lowered to Go, the forms M5 lowers: a tail `match` (or `return x match`) on a sealed value with arms that are a case's extractor with binders or `_`, a bare case without fields, a catch-all `_` or a binder, a guard on an extractor arm whose guard and body read every binder; a tail `match` on an `int`, `bool` or `string` with literal arms (guarded or not), guarded `_`s and a last catch-all | yes | no | the lowering to GoCore for whole programs, in the CLI's text, preserves meaning (M5 steps 4c1 to 4c2c: `pats_correct`, `guardArm_sim`, `lits_sim`, `retMatch_sim`, through `calls_correct`) |
-| `match` lowered to Go, the other forms: stable identifiers, tuple patterns, nested extractors, struct extractors, literal sub-patterns, guarded binders on `int`, `bool` or `string` subjects, guarded catch-alls of sealed subjects; a `match` used as a value | yes | no | no (tested only: M3's proof covered it relative to correctly lowered parts, on an abstract sealed layout the transformer does not emit, and was retired at M5 step 4d) |
+| `match` lowered to Go, the other forms: stable identifiers, tuple patterns, nested extractors, struct extractors, literal sub-patterns, guarded binders on `int`, `bool` or `string` subjects, guarded catch-alls of sealed subjects; a `match` used as a value. Not lowered by M5 either, and never proved: a `match` as a statement, a `match` in a function with a typed `val`, interpolation in an arm, a recursive sealed type or one in a program that declares methods ([the deferred list](../docs/FORMAL_SEMANTICS.MD#track-1-the-proof-chain-critical-path)) | yes | no | no (tested only: M3's proof covered it relative to correctly lowered parts, on an abstract sealed layout the transformer does not emit, and was retired at M5 step 4d) |
 | `Println`/`Print` formatting of every S1 value | yes | no | no |
 | Strict left-to-right evaluation of operands, arguments and tuple elements | yes | no | the order, given what each part does (T3a, T3c) |
 | S2: interpolated strings `s"..."`: parts left to right, each embedded value printed as `Println` prints it; `$$` is `$`; a `%...` after an embedded expression is literal text | yes | no | the order of the parts (T3a) |
@@ -57,7 +57,7 @@ outside S1 and reported as unsupported.
 galaspec tries a `match`'s arms in order and does not check which arms can be reached, so
 it runs programs GALA rejects with GALA-E0141 or GALA-E0006 (an arm after an unguarded
 arm that matches every value) and never reaches that arm. Such a run says nothing about
-GALA. M5's `match` theorems hold for every list of arms the lowering takes, these included.
+GALA. M5's lowering refuses an arm after an unguarded catch-all, so its `match` theorems do not cover them.
 
 ### Printing
 
@@ -355,7 +355,7 @@ come from a real `go run` (`tests/gocore/regen.sh`). They cover:
   the panic; M5 step 3a's `Body3` excludes such statements); the same before a function
   literal called at once, the transpiler's IIFE (`eval_order_iife`: the literal's body
   prints before the panic);
-- #996 (`match_leaky`): hand-written Go, not transformer output, in the shape of a lowered
+- #996 (`match_leaky`): hand-written Go, not transformer output, a simplified sketch of a lowered
   `match` on #996's witness program; the leaky shape, which binds an arm's binders before
   its `if`, prints `6` and the scoped shape `10`;
 - the transpiler's self-tail-call loops (`tail_loop`): a sum, a gcd, a swap of

@@ -8,7 +8,7 @@
         {
           "kind": "file",
           "pos": {
-            "line": 17,
+            "line": 18,
             "col": 1
           },
           "name": "match_leaky.go",
@@ -22,14 +22,14 @@
             {
               "kind": "type-decl",
               "pos": {
-                "line": 21,
+                "line": 22,
                 "col": 1
               },
               "specs": [
                 {
                   "name": "Circle",
                   "namePos": {
-                    "line": 21,
+                    "line": 22,
                     "col": 6
                   },
                   "typeParams": [],
@@ -37,7 +37,7 @@
                   "type": {
                     "kind": "struct-type",
                     "pos": {
-                      "line": 21,
+                      "line": 22,
                       "col": 13
                     },
                     "fields": [
@@ -48,7 +48,7 @@
                         "type": {
                           "kind": "ident",
                           "pos": {
-                            "line": 21,
+                            "line": 22,
                             "col": 23
                           },
                           "name": "int"
@@ -63,7 +63,7 @@
             {
               "kind": "func-decl",
               "pos": {
-                "line": 23,
+                "line": 24,
                 "col": 1
               },
               "name": "areaLeaky",
@@ -72,7 +72,7 @@
               "type": {
                 "kind": "func-type",
                 "pos": {
-                  "line": 23,
+                  "line": 24,
                   "col": 1
                 },
                 "params": [
@@ -83,7 +83,7 @@
                     "type": {
                       "kind": "ident",
                       "pos": {
-                        "line": 23,
+                        "line": 24,
                         "col": 18
                       },
                       "name": "Circle"
@@ -97,7 +97,7 @@
                     "type": {
                       "kind": "ident",
                       "pos": {
-                        "line": 23,
+                        "line": 24,
                         "col": 28
                       },
                       "name": "int"
@@ -111,7 +111,7 @@
                     "type": {
                       "kind": "ident",
                       "pos": {
-                        "line": 23,
+                        "line": 24,
                         "col": 33
                       },
                       "name": "int"
@@ -124,33 +124,33 @@
               "body": {
                 "kind": "block",
                 "pos": {
-                  "line": 23,
+                  "line": 24,
                   "col": 37
                 },
                 "stmts": [
                   {
                     "kind": "return",
                     "pos": {
-                      "line": 24,
+                      "line": 25,
                       "col": 2
                     },
                     "results": [
                       {
                         "kind": "call",
                         "pos": {
-                          "line": 24,
+                          "line": 25,
                           "col": 9
                         },
                         "fun": {
                           "kind": "func-lit",
                           "pos": {
-                            "line": 24,
+                            "line": 25,
                             "col": 9
                           },
                           "type": {
                             "kind": "func-type",
                             "pos": {
-                              "line": 24,
+                              "line": 25,
                               "col": 9
                             },
                             "params": [],
@@ -160,7 +160,7 @@
                                 "type": {
                                   "kind": "ident",
                                   "pos": {
-                                    "line": 24,
+                                    "line": 25,
                                     "col": 16
                                   },
                                   "name": "int"
@@ -173,14 +173,14 @@
                           "body": {
                             "kind": "block",
                             "pos": {
-                              "line": 24,
+                              "line": 25,
                               "col": 20
                             },
                             "stmts": [
                               {
                                 "kind": "assign",
                                 "pos": {
-                                  "line": 25,
+                                  "line": 26,
                                   "col": 3
                                 },
                                 "tok": ":=",
@@ -188,7 +188,7 @@
                                   {
                                     "kind": "ident",
                                     "pos": {
-                                      "line": 25,
+                                      "line": 26,
                                       "col": 3
                                     },
                                     "name": "_subj"
@@ -198,7 +198,7 @@
                                   {
                                     "kind": "ident",
                                     "pos": {
-                                      "line": 25,
+                                      "line": 26,
                                       "col": 12
                                     },
                                     "name": "s"
@@ -208,46 +208,10 @@
                               {
                                 "kind": "block",
                                 "pos": {
-                                  "line": 26,
+                                  "line": 27,
                                   "col": 3
                                 },
                                 "stmts": [
-                                  {
-                                    "kind": "assign",
-                                    "pos": {
-                                      "line": 27,
-                                      "col": 4
-                                    },
-                                    "tok": ":=",
-                                    "lhs": [
-                                      {
-                                        "kind": "ident",
-                                        "pos": {
-                                          "line": 27,
-                                          "col": 4
-                                        },
-                                        "name": "_tmp_1"
-                                      }
-                                    ],
-                                    "rhs": [
-                                      {
-                                        "kind": "selector",
-                                        "pos": {
-                                          "line": 27,
-                                          "col": 14
-                                        },
-                                        "x": {
-                                          "kind": "ident",
-                                          "pos": {
-                                            "line": 27,
-                                            "col": 14
-                                          },
-                                          "name": "_subj"
-                                        },
-                                        "sel": "R"
-                                      }
-                                    ]
-                                  },
                                   {
                                     "kind": "assign",
                                     "pos": {
@@ -262,17 +226,25 @@
                                           "line": 28,
                                           "col": 4
                                         },
-                                        "name": "r"
+                                        "name": "_tmp_1"
                                       }
                                     ],
                                     "rhs": [
                                       {
-                                        "kind": "ident",
+                                        "kind": "selector",
                                         "pos": {
                                           "line": 28,
-                                          "col": 9
+                                          "col": 14
                                         },
-                                        "name": "_tmp_1"
+                                        "x": {
+                                          "kind": "ident",
+                                          "pos": {
+                                            "line": 28,
+                                            "col": 14
+                                          },
+                                          "name": "_subj"
+                                        },
+                                        "sel": "R"
                                       }
                                     ]
                                   },
@@ -290,7 +262,7 @@
                                           "line": 29,
                                           "col": 4
                                         },
-                                        "name": "_tmp_2"
+                                        "name": "r"
                                       }
                                     ],
                                     "rhs": [
@@ -298,6 +270,34 @@
                                         "kind": "ident",
                                         "pos": {
                                           "line": 29,
+                                          "col": 9
+                                        },
+                                        "name": "_tmp_1"
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "kind": "assign",
+                                    "pos": {
+                                      "line": 30,
+                                      "col": 4
+                                    },
+                                    "tok": ":=",
+                                    "lhs": [
+                                      {
+                                        "kind": "ident",
+                                        "pos": {
+                                          "line": 30,
+                                          "col": 4
+                                        },
+                                        "name": "_tmp_2"
+                                      }
+                                    ],
+                                    "rhs": [
+                                      {
+                                        "kind": "ident",
+                                        "pos": {
+                                          "line": 30,
                                           "col": 14
                                         },
                                         "name": "false"
@@ -307,14 +307,14 @@
                                   {
                                     "kind": "if",
                                     "pos": {
-                                      "line": 30,
+                                      "line": 31,
                                       "col": 4
                                     },
                                     "init": null,
                                     "cond": {
                                       "kind": "ident",
                                       "pos": {
-                                        "line": 30,
+                                        "line": 31,
                                         "col": 7
                                       },
                                       "name": "true"
@@ -322,14 +322,14 @@
                                     "body": {
                                       "kind": "block",
                                       "pos": {
-                                        "line": 30,
+                                        "line": 31,
                                         "col": 12
                                       },
                                       "stmts": [
                                         {
                                           "kind": "assign",
                                           "pos": {
-                                            "line": 31,
+                                            "line": 32,
                                             "col": 5
                                           },
                                           "tok": "=",
@@ -337,7 +337,7 @@
                                             {
                                               "kind": "ident",
                                               "pos": {
-                                                "line": 31,
+                                                "line": 32,
                                                 "col": 5
                                               },
                                               "name": "_tmp_2"
@@ -347,14 +347,14 @@
                                             {
                                               "kind": "binary",
                                               "pos": {
-                                                "line": 31,
+                                                "line": 32,
                                                 "col": 14
                                               },
                                               "op": ">",
                                               "x": {
                                                 "kind": "ident",
                                                 "pos": {
-                                                  "line": 31,
+                                                  "line": 32,
                                                   "col": 14
                                                 },
                                                 "name": "r"
@@ -362,7 +362,7 @@
                                               "y": {
                                                 "kind": "int-lit",
                                                 "pos": {
-                                                  "line": 31,
+                                                  "line": 32,
                                                   "col": 18
                                                 },
                                                 "value": "100"
@@ -377,14 +377,14 @@
                                   {
                                     "kind": "if",
                                     "pos": {
-                                      "line": 33,
+                                      "line": 34,
                                       "col": 4
                                     },
                                     "init": null,
                                     "cond": {
                                       "kind": "ident",
                                       "pos": {
-                                        "line": 33,
+                                        "line": 34,
                                         "col": 7
                                       },
                                       "name": "_tmp_2"
@@ -392,21 +392,21 @@
                                     "body": {
                                       "kind": "block",
                                       "pos": {
-                                        "line": 33,
+                                        "line": 34,
                                         "col": 14
                                       },
                                       "stmts": [
                                         {
                                           "kind": "return",
                                           "pos": {
-                                            "line": 34,
+                                            "line": 35,
                                             "col": 5
                                           },
                                           "results": [
                                             {
                                               "kind": "ident",
                                               "pos": {
-                                                "line": 34,
+                                                "line": 35,
                                                 "col": 12
                                               },
                                               "name": "r"
@@ -418,46 +418,10 @@
                                     "else": {
                                       "kind": "block",
                                       "pos": {
-                                        "line": 35,
+                                        "line": 36,
                                         "col": 11
                                       },
                                       "stmts": [
-                                        {
-                                          "kind": "assign",
-                                          "pos": {
-                                            "line": 36,
-                                            "col": 5
-                                          },
-                                          "tok": ":=",
-                                          "lhs": [
-                                            {
-                                              "kind": "ident",
-                                              "pos": {
-                                                "line": 36,
-                                                "col": 5
-                                              },
-                                              "name": "_tmp_3"
-                                            }
-                                          ],
-                                          "rhs": [
-                                            {
-                                              "kind": "selector",
-                                              "pos": {
-                                                "line": 36,
-                                                "col": 15
-                                              },
-                                              "x": {
-                                                "kind": "ident",
-                                                "pos": {
-                                                  "line": 36,
-                                                  "col": 15
-                                                },
-                                                "name": "_subj"
-                                              },
-                                              "sel": "R"
-                                            }
-                                          ]
-                                        },
                                         {
                                           "kind": "assign",
                                           "pos": {
@@ -472,6 +436,42 @@
                                                 "line": 37,
                                                 "col": 5
                                               },
+                                              "name": "_tmp_3"
+                                            }
+                                          ],
+                                          "rhs": [
+                                            {
+                                              "kind": "selector",
+                                              "pos": {
+                                                "line": 37,
+                                                "col": 15
+                                              },
+                                              "x": {
+                                                "kind": "ident",
+                                                "pos": {
+                                                  "line": 37,
+                                                  "col": 15
+                                                },
+                                                "name": "_subj"
+                                              },
+                                              "sel": "R"
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "kind": "assign",
+                                          "pos": {
+                                            "line": 38,
+                                            "col": 5
+                                          },
+                                          "tok": ":=",
+                                          "lhs": [
+                                            {
+                                              "kind": "ident",
+                                              "pos": {
+                                                "line": 38,
+                                                "col": 5
+                                              },
                                               "name": "side"
                                             }
                                           ],
@@ -479,7 +479,7 @@
                                             {
                                               "kind": "ident",
                                               "pos": {
-                                                "line": 37,
+                                                "line": 38,
                                                 "col": 13
                                               },
                                               "name": "_tmp_3"
@@ -489,14 +489,14 @@
                                         {
                                           "kind": "if",
                                           "pos": {
-                                            "line": 38,
+                                            "line": 39,
                                             "col": 5
                                           },
                                           "init": null,
                                           "cond": {
                                             "kind": "ident",
                                             "pos": {
-                                              "line": 38,
+                                              "line": 39,
                                               "col": 8
                                             },
                                             "name": "true"
@@ -504,28 +504,28 @@
                                           "body": {
                                             "kind": "block",
                                             "pos": {
-                                              "line": 38,
+                                              "line": 39,
                                               "col": 13
                                             },
                                             "stmts": [
                                               {
                                                 "kind": "return",
                                                 "pos": {
-                                                  "line": 39,
+                                                  "line": 40,
                                                   "col": 6
                                                 },
                                                 "results": [
                                                   {
                                                     "kind": "binary",
                                                     "pos": {
-                                                      "line": 39,
+                                                      "line": 40,
                                                       "col": 13
                                                     },
                                                     "op": "+",
                                                     "x": {
                                                       "kind": "ident",
                                                       "pos": {
-                                                        "line": 39,
+                                                        "line": 40,
                                                         "col": 13
                                                       },
                                                       "name": "side"
@@ -533,7 +533,7 @@
                                                     "y": {
                                                       "kind": "ident",
                                                       "pos": {
-                                                        "line": 39,
+                                                        "line": 40,
                                                         "col": 20
                                                       },
                                                       "name": "r"
@@ -546,26 +546,26 @@
                                           "else": {
                                             "kind": "block",
                                             "pos": {
-                                              "line": 40,
+                                              "line": 41,
                                               "col": 12
                                             },
                                             "stmts": [
                                               {
                                                 "kind": "expr-stmt",
                                                 "pos": {
-                                                  "line": 41,
+                                                  "line": 42,
                                                   "col": 6
                                                 },
                                                 "x": {
                                                   "kind": "call",
                                                   "pos": {
-                                                    "line": 41,
+                                                    "line": 42,
                                                     "col": 6
                                                   },
                                                   "fun": {
                                                     "kind": "ident",
                                                     "pos": {
-                                                      "line": 41,
+                                                      "line": 42,
                                                       "col": 6
                                                     },
                                                     "name": "panic"
@@ -574,7 +574,7 @@
                                                     {
                                                       "kind": "string-lit",
                                                       "pos": {
-                                                        "line": 41,
+                                                        "line": 42,
                                                         "col": 12
                                                       },
                                                       "value": "no match arm matched"
@@ -605,7 +605,7 @@
             {
               "kind": "func-decl",
               "pos": {
-                "line": 48,
+                "line": 49,
                 "col": 1
               },
               "name": "areaScoped",
@@ -614,7 +614,7 @@
               "type": {
                 "kind": "func-type",
                 "pos": {
-                  "line": 48,
+                  "line": 49,
                   "col": 1
                 },
                 "params": [
@@ -625,7 +625,7 @@
                     "type": {
                       "kind": "ident",
                       "pos": {
-                        "line": 48,
+                        "line": 49,
                         "col": 19
                       },
                       "name": "Circle"
@@ -639,7 +639,7 @@
                     "type": {
                       "kind": "ident",
                       "pos": {
-                        "line": 48,
+                        "line": 49,
                         "col": 29
                       },
                       "name": "int"
@@ -653,7 +653,7 @@
                     "type": {
                       "kind": "ident",
                       "pos": {
-                        "line": 48,
+                        "line": 49,
                         "col": 34
                       },
                       "name": "int"
@@ -666,33 +666,33 @@
               "body": {
                 "kind": "block",
                 "pos": {
-                  "line": 48,
+                  "line": 49,
                   "col": 38
                 },
                 "stmts": [
                   {
                     "kind": "return",
                     "pos": {
-                      "line": 49,
+                      "line": 50,
                       "col": 2
                     },
                     "results": [
                       {
                         "kind": "call",
                         "pos": {
-                          "line": 49,
+                          "line": 50,
                           "col": 9
                         },
                         "fun": {
                           "kind": "func-lit",
                           "pos": {
-                            "line": 49,
+                            "line": 50,
                             "col": 9
                           },
                           "type": {
                             "kind": "func-type",
                             "pos": {
-                              "line": 49,
+                              "line": 50,
                               "col": 9
                             },
                             "params": [],
@@ -702,7 +702,7 @@
                                 "type": {
                                   "kind": "ident",
                                   "pos": {
-                                    "line": 49,
+                                    "line": 50,
                                     "col": 16
                                   },
                                   "name": "int"
@@ -715,14 +715,14 @@
                           "body": {
                             "kind": "block",
                             "pos": {
-                              "line": 49,
+                              "line": 50,
                               "col": 20
                             },
                             "stmts": [
                               {
                                 "kind": "assign",
                                 "pos": {
-                                  "line": 50,
+                                  "line": 51,
                                   "col": 3
                                 },
                                 "tok": ":=",
@@ -730,7 +730,7 @@
                                   {
                                     "kind": "ident",
                                     "pos": {
-                                      "line": 50,
+                                      "line": 51,
                                       "col": 3
                                     },
                                     "name": "_subj"
@@ -740,7 +740,7 @@
                                   {
                                     "kind": "ident",
                                     "pos": {
-                                      "line": 50,
+                                      "line": 51,
                                       "col": 12
                                     },
                                     "name": "s"
@@ -750,46 +750,10 @@
                               {
                                 "kind": "block",
                                 "pos": {
-                                  "line": 51,
+                                  "line": 52,
                                   "col": 3
                                 },
                                 "stmts": [
-                                  {
-                                    "kind": "assign",
-                                    "pos": {
-                                      "line": 52,
-                                      "col": 4
-                                    },
-                                    "tok": ":=",
-                                    "lhs": [
-                                      {
-                                        "kind": "ident",
-                                        "pos": {
-                                          "line": 52,
-                                          "col": 4
-                                        },
-                                        "name": "_tmp_1"
-                                      }
-                                    ],
-                                    "rhs": [
-                                      {
-                                        "kind": "selector",
-                                        "pos": {
-                                          "line": 52,
-                                          "col": 14
-                                        },
-                                        "x": {
-                                          "kind": "ident",
-                                          "pos": {
-                                            "line": 52,
-                                            "col": 14
-                                          },
-                                          "name": "_subj"
-                                        },
-                                        "sel": "R"
-                                      }
-                                    ]
-                                  },
                                   {
                                     "kind": "assign",
                                     "pos": {
@@ -804,6 +768,42 @@
                                           "line": 53,
                                           "col": 4
                                         },
+                                        "name": "_tmp_1"
+                                      }
+                                    ],
+                                    "rhs": [
+                                      {
+                                        "kind": "selector",
+                                        "pos": {
+                                          "line": 53,
+                                          "col": 14
+                                        },
+                                        "x": {
+                                          "kind": "ident",
+                                          "pos": {
+                                            "line": 53,
+                                            "col": 14
+                                          },
+                                          "name": "_subj"
+                                        },
+                                        "sel": "R"
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "kind": "assign",
+                                    "pos": {
+                                      "line": 54,
+                                      "col": 4
+                                    },
+                                    "tok": ":=",
+                                    "lhs": [
+                                      {
+                                        "kind": "ident",
+                                        "pos": {
+                                          "line": 54,
+                                          "col": 4
+                                        },
                                         "name": "_tmp_2"
                                       }
                                     ],
@@ -811,7 +811,7 @@
                                       {
                                         "kind": "ident",
                                         "pos": {
-                                          "line": 53,
+                                          "line": 54,
                                           "col": 14
                                         },
                                         "name": "false"
@@ -821,14 +821,14 @@
                                   {
                                     "kind": "if",
                                     "pos": {
-                                      "line": 54,
+                                      "line": 55,
                                       "col": 4
                                     },
                                     "init": null,
                                     "cond": {
                                       "kind": "ident",
                                       "pos": {
-                                        "line": 54,
+                                        "line": 55,
                                         "col": 7
                                       },
                                       "name": "true"
@@ -836,14 +836,14 @@
                                     "body": {
                                       "kind": "block",
                                       "pos": {
-                                        "line": 54,
+                                        "line": 55,
                                         "col": 12
                                       },
                                       "stmts": [
                                         {
                                           "kind": "assign",
                                           "pos": {
-                                            "line": 55,
+                                            "line": 56,
                                             "col": 5
                                           },
                                           "tok": ":=",
@@ -851,7 +851,7 @@
                                             {
                                               "kind": "ident",
                                               "pos": {
-                                                "line": 55,
+                                                "line": 56,
                                                 "col": 5
                                               },
                                               "name": "r"
@@ -861,7 +861,7 @@
                                             {
                                               "kind": "ident",
                                               "pos": {
-                                                "line": 55,
+                                                "line": 56,
                                                 "col": 10
                                               },
                                               "name": "_tmp_1"
@@ -871,7 +871,7 @@
                                         {
                                           "kind": "assign",
                                           "pos": {
-                                            "line": 56,
+                                            "line": 57,
                                             "col": 5
                                           },
                                           "tok": "=",
@@ -879,7 +879,7 @@
                                             {
                                               "kind": "ident",
                                               "pos": {
-                                                "line": 56,
+                                                "line": 57,
                                                 "col": 5
                                               },
                                               "name": "_tmp_2"
@@ -889,14 +889,14 @@
                                             {
                                               "kind": "binary",
                                               "pos": {
-                                                "line": 56,
+                                                "line": 57,
                                                 "col": 14
                                               },
                                               "op": ">",
                                               "x": {
                                                 "kind": "ident",
                                                 "pos": {
-                                                  "line": 56,
+                                                  "line": 57,
                                                   "col": 14
                                                 },
                                                 "name": "r"
@@ -904,7 +904,7 @@
                                               "y": {
                                                 "kind": "int-lit",
                                                 "pos": {
-                                                  "line": 56,
+                                                  "line": 57,
                                                   "col": 18
                                                 },
                                                 "value": "100"
@@ -919,14 +919,14 @@
                                   {
                                     "kind": "if",
                                     "pos": {
-                                      "line": 58,
+                                      "line": 59,
                                       "col": 4
                                     },
                                     "init": null,
                                     "cond": {
                                       "kind": "ident",
                                       "pos": {
-                                        "line": 58,
+                                        "line": 59,
                                         "col": 7
                                       },
                                       "name": "_tmp_2"
@@ -934,14 +934,14 @@
                                     "body": {
                                       "kind": "block",
                                       "pos": {
-                                        "line": 58,
+                                        "line": 59,
                                         "col": 14
                                       },
                                       "stmts": [
                                         {
                                           "kind": "assign",
                                           "pos": {
-                                            "line": 59,
+                                            "line": 60,
                                             "col": 5
                                           },
                                           "tok": ":=",
@@ -949,7 +949,7 @@
                                             {
                                               "kind": "ident",
                                               "pos": {
-                                                "line": 59,
+                                                "line": 60,
                                                 "col": 5
                                               },
                                               "name": "r"
@@ -959,7 +959,7 @@
                                             {
                                               "kind": "ident",
                                               "pos": {
-                                                "line": 59,
+                                                "line": 60,
                                                 "col": 10
                                               },
                                               "name": "_tmp_1"
@@ -969,14 +969,14 @@
                                         {
                                           "kind": "return",
                                           "pos": {
-                                            "line": 60,
+                                            "line": 61,
                                             "col": 5
                                           },
                                           "results": [
                                             {
                                               "kind": "ident",
                                               "pos": {
-                                                "line": 60,
+                                                "line": 61,
                                                 "col": 12
                                               },
                                               "name": "r"
@@ -988,14 +988,14 @@
                                     "else": {
                                       "kind": "block",
                                       "pos": {
-                                        "line": 61,
+                                        "line": 62,
                                         "col": 11
                                       },
                                       "stmts": [
                                         {
                                           "kind": "assign",
                                           "pos": {
-                                            "line": 62,
+                                            "line": 63,
                                             "col": 5
                                           },
                                           "tok": ":=",
@@ -1003,7 +1003,7 @@
                                             {
                                               "kind": "ident",
                                               "pos": {
-                                                "line": 62,
+                                                "line": 63,
                                                 "col": 5
                                               },
                                               "name": "_tmp_3"
@@ -1013,13 +1013,13 @@
                                             {
                                               "kind": "selector",
                                               "pos": {
-                                                "line": 62,
+                                                "line": 63,
                                                 "col": 15
                                               },
                                               "x": {
                                                 "kind": "ident",
                                                 "pos": {
-                                                  "line": 62,
+                                                  "line": 63,
                                                   "col": 15
                                                 },
                                                 "name": "_subj"
@@ -1031,14 +1031,14 @@
                                         {
                                           "kind": "if",
                                           "pos": {
-                                            "line": 63,
+                                            "line": 64,
                                             "col": 5
                                           },
                                           "init": null,
                                           "cond": {
                                             "kind": "ident",
                                             "pos": {
-                                              "line": 63,
+                                              "line": 64,
                                               "col": 8
                                             },
                                             "name": "true"
@@ -1046,14 +1046,14 @@
                                           "body": {
                                             "kind": "block",
                                             "pos": {
-                                              "line": 63,
+                                              "line": 64,
                                               "col": 13
                                             },
                                             "stmts": [
                                               {
                                                 "kind": "assign",
                                                 "pos": {
-                                                  "line": 64,
+                                                  "line": 65,
                                                   "col": 6
                                                 },
                                                 "tok": ":=",
@@ -1061,7 +1061,7 @@
                                                   {
                                                     "kind": "ident",
                                                     "pos": {
-                                                      "line": 64,
+                                                      "line": 65,
                                                       "col": 6
                                                     },
                                                     "name": "side"
@@ -1071,7 +1071,7 @@
                                                   {
                                                     "kind": "ident",
                                                     "pos": {
-                                                      "line": 64,
+                                                      "line": 65,
                                                       "col": 14
                                                     },
                                                     "name": "_tmp_3"
@@ -1081,21 +1081,21 @@
                                               {
                                                 "kind": "return",
                                                 "pos": {
-                                                  "line": 65,
+                                                  "line": 66,
                                                   "col": 6
                                                 },
                                                 "results": [
                                                   {
                                                     "kind": "binary",
                                                     "pos": {
-                                                      "line": 65,
+                                                      "line": 66,
                                                       "col": 13
                                                     },
                                                     "op": "+",
                                                     "x": {
                                                       "kind": "ident",
                                                       "pos": {
-                                                        "line": 65,
+                                                        "line": 66,
                                                         "col": 13
                                                       },
                                                       "name": "side"
@@ -1103,7 +1103,7 @@
                                                     "y": {
                                                       "kind": "ident",
                                                       "pos": {
-                                                        "line": 65,
+                                                        "line": 66,
                                                         "col": 20
                                                       },
                                                       "name": "r"
@@ -1116,26 +1116,26 @@
                                           "else": {
                                             "kind": "block",
                                             "pos": {
-                                              "line": 66,
+                                              "line": 67,
                                               "col": 12
                                             },
                                             "stmts": [
                                               {
                                                 "kind": "expr-stmt",
                                                 "pos": {
-                                                  "line": 67,
+                                                  "line": 68,
                                                   "col": 6
                                                 },
                                                 "x": {
                                                   "kind": "call",
                                                   "pos": {
-                                                    "line": 67,
+                                                    "line": 68,
                                                     "col": 6
                                                   },
                                                   "fun": {
                                                     "kind": "ident",
                                                     "pos": {
-                                                      "line": 67,
+                                                      "line": 68,
                                                       "col": 6
                                                     },
                                                     "name": "panic"
@@ -1144,7 +1144,7 @@
                                                     {
                                                       "kind": "string-lit",
                                                       "pos": {
-                                                        "line": 67,
+                                                        "line": 68,
                                                         "col": 12
                                                       },
                                                       "value": "no match arm matched"
@@ -1175,7 +1175,7 @@
             {
               "kind": "func-decl",
               "pos": {
-                "line": 74,
+                "line": 75,
                 "col": 1
               },
               "name": "main",
@@ -1184,7 +1184,7 @@
               "type": {
                 "kind": "func-type",
                 "pos": {
-                  "line": 74,
+                  "line": 75,
                   "col": 1
                 },
                 "params": [],
@@ -1194,94 +1194,10 @@
               "body": {
                 "kind": "block",
                 "pos": {
-                  "line": 74,
+                  "line": 75,
                   "col": 13
                 },
                 "stmts": [
-                  {
-                    "kind": "expr-stmt",
-                    "pos": {
-                      "line": 75,
-                      "col": 2
-                    },
-                    "x": {
-                      "kind": "call",
-                      "pos": {
-                        "line": 75,
-                        "col": 2
-                      },
-                      "fun": {
-                        "kind": "selector",
-                        "pos": {
-                          "line": 75,
-                          "col": 2
-                        },
-                        "x": {
-                          "kind": "ident",
-                          "pos": {
-                            "line": 75,
-                            "col": 2
-                          },
-                          "name": "fmt"
-                        },
-                        "sel": "Println"
-                      },
-                      "args": [
-                        {
-                          "kind": "call",
-                          "pos": {
-                            "line": 75,
-                            "col": 14
-                          },
-                          "fun": {
-                            "kind": "ident",
-                            "pos": {
-                              "line": 75,
-                              "col": 14
-                            },
-                            "name": "areaLeaky"
-                          },
-                          "args": [
-                            {
-                              "kind": "composite-lit",
-                              "pos": {
-                                "line": 75,
-                                "col": 24
-                              },
-                              "type": {
-                                "kind": "ident",
-                                "pos": {
-                                  "line": 75,
-                                  "col": 24
-                                },
-                                "name": "Circle"
-                              },
-                              "elts": [
-                                {
-                                  "kind": "int-lit",
-                                  "pos": {
-                                    "line": 75,
-                                    "col": 31
-                                  },
-                                  "value": "3"
-                                }
-                              ]
-                            },
-                            {
-                              "kind": "int-lit",
-                              "pos": {
-                                "line": 75,
-                                "col": 35
-                              },
-                              "value": "7"
-                            }
-                          ],
-                          "ellipsis": false
-                        }
-                      ],
-                      "ellipsis": false
-                    }
-                  },
                   {
                     "kind": "expr-stmt",
                     "pos": {
@@ -1323,20 +1239,20 @@
                               "line": 76,
                               "col": 14
                             },
-                            "name": "areaScoped"
+                            "name": "areaLeaky"
                           },
                           "args": [
                             {
                               "kind": "composite-lit",
                               "pos": {
                                 "line": 76,
-                                "col": 25
+                                "col": 24
                               },
                               "type": {
                                 "kind": "ident",
                                 "pos": {
                                   "line": 76,
-                                  "col": 25
+                                  "col": 24
                                 },
                                 "name": "Circle"
                               },
@@ -1345,7 +1261,7 @@
                                   "kind": "int-lit",
                                   "pos": {
                                     "line": 76,
-                                    "col": 32
+                                    "col": 31
                                   },
                                   "value": "3"
                                 }
@@ -1355,6 +1271,90 @@
                               "kind": "int-lit",
                               "pos": {
                                 "line": 76,
+                                "col": 35
+                              },
+                              "value": "7"
+                            }
+                          ],
+                          "ellipsis": false
+                        }
+                      ],
+                      "ellipsis": false
+                    }
+                  },
+                  {
+                    "kind": "expr-stmt",
+                    "pos": {
+                      "line": 77,
+                      "col": 2
+                    },
+                    "x": {
+                      "kind": "call",
+                      "pos": {
+                        "line": 77,
+                        "col": 2
+                      },
+                      "fun": {
+                        "kind": "selector",
+                        "pos": {
+                          "line": 77,
+                          "col": 2
+                        },
+                        "x": {
+                          "kind": "ident",
+                          "pos": {
+                            "line": 77,
+                            "col": 2
+                          },
+                          "name": "fmt"
+                        },
+                        "sel": "Println"
+                      },
+                      "args": [
+                        {
+                          "kind": "call",
+                          "pos": {
+                            "line": 77,
+                            "col": 14
+                          },
+                          "fun": {
+                            "kind": "ident",
+                            "pos": {
+                              "line": 77,
+                              "col": 14
+                            },
+                            "name": "areaScoped"
+                          },
+                          "args": [
+                            {
+                              "kind": "composite-lit",
+                              "pos": {
+                                "line": 77,
+                                "col": 25
+                              },
+                              "type": {
+                                "kind": "ident",
+                                "pos": {
+                                  "line": 77,
+                                  "col": 25
+                                },
+                                "name": "Circle"
+                              },
+                              "elts": [
+                                {
+                                  "kind": "int-lit",
+                                  "pos": {
+                                    "line": 77,
+                                    "col": 32
+                                  },
+                                  "value": "3"
+                                }
+                              ]
+                            },
+                            {
+                              "kind": "int-lit",
+                              "pos": {
+                                "line": 77,
                                 "col": 36
                               },
                               "value": "7"
