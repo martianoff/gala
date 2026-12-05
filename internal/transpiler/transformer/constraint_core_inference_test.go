@@ -10,11 +10,11 @@ import (
 )
 
 // TestConstraintCoreTypeBeforeConstants pins #1362 item 4: as for a Go callee,
-// the core type of a GALA function's, method's, generic struct's or sealed
-// type's constraint binds the type
-// parameters it names before an untyped constant does. `fold(floats, 0, f)`
-// with `S SliceOf[E]` takes E from floats (float64), not from 0 (int), so the
-// lambda is lowered against float64 and Go accepts the call.
+// the core type of the constraint on a GALA function's, method's, generic
+// struct's or sealed type's type parameter binds the type parameters it names
+// before an untyped constant does. `fold(floats, 0, f)` with `S SliceOf[E]`
+// takes E from floats (float64), not from 0 (int), so the lambda is lowered
+// against float64 and Go accepts the call.
 func TestConstraintCoreTypeBeforeConstants(t *testing.T) {
 	const bridge = `package main
 
@@ -23,6 +23,8 @@ type SliceOf[E any] interface {
 }
 
 type Floats []float64
+
+func MakeS[S ~[]E, E any](e E) S { return S{e} }
 `
 	cases := []struct {
 		name, call, want string
@@ -36,6 +38,8 @@ type Floats []float64
 		{"a constant passed by name", "foldBy(floats, 0, (a, b) => a + b)", "func(a float64, b float64) float64"},
 		{"a generic struct without a lambda", "Pair(floats, 0).z", "Pair[[]float64, float64]"},
 		{"a generic sealed variant without a lambda", "Pick(floats, 0)", "[[]float64, float64]"},
+		{"S given by the slot", "takeFloats(build(0, (x) => x / 2)), floats", "func(x float64) float64"},
+		{"a GALA alias of the constraint", "foldA(floats, 0, (a, b) => a + b)", "func(a float64, b float64) float64"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -62,6 +66,14 @@ sealed type Job[S SliceOf[E], E any] {
 func mk[S SliceOf[E], E any](z E, f func(E, E) E) E = f(z, z)
 
 func foldBy[S SliceOf[E], E any](s S, dflt func() E, f func(E, E) E) E = f(dflt(), dflt())
+
+func build[S SliceOf[E], E any](z E, f func(E) E) S = MakeS[S, E](f(z))
+
+func takeFloats(xs Floats) Floats = xs
+
+type SOf[X any] SliceOf[X]
+
+func foldA[S SOf[E], E any](s S, z E, f func(E, E) E) E = f(z, z)
 
 struct Pair[S SliceOf[E], E any](s S, z E)
 

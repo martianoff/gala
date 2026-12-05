@@ -7675,7 +7675,15 @@ func (t *galaASTTransformer) inferFuncTypeSubstFromArgs(funcMeta *transpiler.Fun
 	if len(fromSlot) > 0 || hasLambda {
 		typed = make(map[string]transpiler.Type)
 	}
-	inferred := t.inferTypeArgsFromNonLambdaArgs(funcMeta.TypeParams, funcMeta.ParamTypes, funcMeta.TypeParamConstraints, preset, funcMeta.Variadic, callArgs, typed)
+	// The constraints read the written type arguments and, under them, those
+	// the call's slot gives (`val xs Floats = build(1, f)` binds S, and S
+	// binds E, before the constant can).
+	seed := preset
+	if len(fromSlot) > 0 {
+		seed = maps.Clone(fromSlot)
+		maps.Copy(seed, preset)
+	}
+	inferred := t.inferTypeArgsFromNonLambdaArgs(funcMeta.TypeParams, funcMeta.ParamTypes, funcMeta.TypeParamConstraints, seed, funcMeta.Variadic, callArgs, typed)
 	if hasLambda {
 		weak = weakConstTypeParams(funcMeta, callArgs, inferred, typed, preset, fromSlot)
 	}

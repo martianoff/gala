@@ -111,3 +111,6 @@ type SliceOf[E any] interface{ ~[]E }
 
 // Floats is a Go type defined over []float64, written as a type argument.
 type Floats []float64
+
+// MakeS returns an S holding e.
+func MakeS[S ~[]E, E any](e E) S { return S{e} }

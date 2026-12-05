@@ -98,11 +98,14 @@ func (t *galaASTTransformer) instanceCoreType(c transpiler.Type) transpiler.Type
 	if c == nil {
 		return nil
 	}
+	// Through a GALA alias (`type SOf[X any] SliceOf[X]`), the Go
+	// interface it names, with the alias's type arguments in place.
+	c = t.followAliasChain(c)
 	core, _ := t.coreTypeOfConstraint(c)
 	if core == nil {
 		return nil
 	}
-	g, generic := t.followAliasChain(c).(transpiler.GenericType)
+	g, generic := c.(transpiler.GenericType)
 	if !generic {
 		return core
 	}

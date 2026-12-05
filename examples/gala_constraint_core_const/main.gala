@@ -43,6 +43,13 @@ func mk[S go_tilde_constraint_bridge.SliceOf[E], E any](z E, f func(E, E) E) E =
 
 func foldBy[S go_tilde_constraint_bridge.SliceOf[E], E any](s S, dflt func() E, f func(E, E) E) E = f(dflt(), dflt())
 
+func build[S go_tilde_constraint_bridge.SliceOf[E], E any](z E, f func(E) E) S =
+    go_tilde_constraint_bridge.MakeS[S, E](f(z))
+
+type SOf[X any] go_tilde_constraint_bridge.SliceOf[X]
+
+func foldA[S SOf[E], E any](s S, z E, f func(E, E) E) E = f(z, z)
+
 func main() {
     val floats = go_interop.SliceOf(1.5, 2.5)
     Println(fold(floats, 1, (a, b) => a / 2 + b / 4))
@@ -57,4 +64,8 @@ func main() {
     Println(mk[go_tilde_constraint_bridge.Floats](1, (a, b) => a / 32 + b / 32))
     // A constant passed by name binds after the constraint too.
     Println(foldBy(floats, 1, (a, b) => a / 64 + b / 64))
+    // S given by the slot, and a constraint written through a GALA alias.
+    val built go_tilde_constraint_bridge.Floats = build(1, (x) => x / 2)
+    Println(built)
+    Println(foldA(floats, 1, (a, b) => a / 128 + b / 128))
 }
