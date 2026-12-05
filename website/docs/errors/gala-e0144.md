@@ -64,7 +64,6 @@ val c = Circle(2)
 Where a function is expected, as in `xs.Map(Some)`, pass a lambda that calls
 it:
 
-<!-- doc-check: fragment -->
 ```gala
 val opts = ArrayOf(1, 2).Map((v) => Some(v))
 ```
