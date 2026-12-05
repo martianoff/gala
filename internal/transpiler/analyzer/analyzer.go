@@ -1837,6 +1837,7 @@ type sealedCaseField struct {
 	name     string
 	typeName string
 	def      *transpiler.DefaultExpr
+	pos      transpiler.SourcePos
 }
 
 // registerSealedType registers metadata for a sealed type declaration.
@@ -1873,7 +1874,18 @@ func (a *galaAnalyzer) registerSealedType(decl sealedDecl, pkgName, definedIn st
 				)
 			}
 		}
-		for _, field := range vi.fields {
+		for fi, field := range vi.fields {
+			// A case declaring two fields of one name is rejected as a
+			// struct is: its Apply would take two parameters of that name.
+			// Blank `_` fields are not redeclarations.
+			if field.name != "_" && slices.ContainsFunc(vi.fields[:fi], func(f sealedCaseField) bool { return f.name == field.name }) {
+				return galaerr.NewCodedSemanticError(
+					galaerr.CodeStructFieldRedeclared,
+					field.pos.Line, field.pos.Column,
+					fmt.Sprintf("field %q already declared in sealed case %q", field.name, variantName),
+					"rename or remove the duplicate field",
+				)
+			}
 			if allFieldTypes[field.name] == nil {
 				allFieldTypes[field.name] = make(map[string]bool)
 			}

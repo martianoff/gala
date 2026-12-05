@@ -255,7 +255,8 @@ func (a *galaAnalyzer) extractSiblingDeclsNative(nf nativeFile, sx siblingExtrac
 			continue
 		}
 		if err := a.registerSealedType(nativeSealedDeclOf(ctx, docs), pkgName, absSibPath, richAST); err != nil {
-			return err
+			// Its position is the sibling's, so it is reported there.
+			return galaerr.WithFilePath(err, sibDisplay)
 		}
 	}
 
