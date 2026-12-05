@@ -3757,10 +3757,13 @@ func (t *galaASTTransformer) aliasEndIn(pkg string, typ transpiler.Type) transpi
 		switch {
 		case qual == "" && !written:
 			// A type parameter, never an alias: the chain ends there.
-			if transpiler.IsPrimitiveType(bare) {
-				return nil
+			switch cur.(type) {
+			case transpiler.NamedType, transpiler.BasicType:
+				if !transpiler.IsPrimitiveType(bare) {
+					return cur
+				}
 			}
-			return cur
+			return nil
 		case qual == "" || qual == pkg:
 		case written:
 			// A qualifier this file wrote may be one of its import aliases.
@@ -4061,8 +4064,7 @@ func (t *galaASTTransformer) qualifyIn(typ transpiler.Type, pkg string, keep fun
 // names: one qualified with an import alias as the package it imports,
 // named by that import's path too (as a type the analyzer resolves is), and
 // a bare name of this package's (or std's) qualified with it. A predeclared
-// name, a qualifier that names no import, and an import alias spelled like
-// another package's name are kept.
+// name and a qualifier that names no import are kept.
 func (t *galaASTTransformer) qualifyWritten(typ transpiler.Type) transpiler.Type {
 	qual, bare := splitPackageQualifier(typ.BaseName())
 	if qual == "" {
@@ -4081,26 +4083,12 @@ func (t *galaASTTransformer) qualifyWritten(typ transpiler.Type) transpiler.Type
 		return transpiler.NamedType{Package: t.packageName, Name: bare}
 	}
 	entry, isImport := t.importManager.GetByAlias(qual)
-	if !isImport || entry.PkgName != qual && t.isPackageName(qual) {
-		// No import's alias, or one spelled like another package's name,
-		// which a type already spelled with package names may mean.
+	if !isImport {
 		return typ
 	}
+	// In this file a qualifier names its import, as Go reads it, even one
+	// spelled like another package's name.
 	return transpiler.NamedType{Package: entry.PkgName, Name: bare, ImportPath: entry.Path}
-}
-
-// isPackageName reports whether name is the name of a GALA package this
-// build knows.
-func (t *galaASTTransformer) isPackageName(name string) bool {
-	if t.richAST == nil {
-		return false
-	}
-	for _, pkgName := range t.richAST.Packages {
-		if pkgName == name {
-			return true
-		}
-	}
-	return false
 }
 
 // qualifyAllIn is qualifyIn over each of types.

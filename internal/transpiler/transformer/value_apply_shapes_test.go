@@ -874,8 +874,9 @@ func TestForeignPointerAliasApply(t *testing.T) {
 		const node = "struct Node(var V int)\n\n"
 		const apply = "func (n *Node) Apply(x int) int = n.V + x\n"
 		files := map[string]string{
-			"lib/lib.gala":  "package lib\n\ntype Id[U any] U\n",
-			"other/o.gala":  "package other\n\n" + node,
+			"lib/lib.gala": "package lib\n\ntype Id[U any] U\n",
+			"other/o.gala": "package other\n\n" + node + "struct Thing(var S string)\n\n" +
+				"func (t *Thing) Apply(s string) string = t.S + s\n\ntype NodeRef *Thing\n",
 			"o/o.gala":      "package o\n\n" + node + apply,
 			"a/util/u.gala": "package util\n\n" + node,
 			"b/util/u.gala": "package util\n\n" + node + apply,
@@ -883,13 +884,15 @@ func TestForeignPointerAliasApply(t *testing.T) {
 				"import o \"example.com/foreignalias/other\"\nimport oo \"example.com/foreignalias/o\"\n" +
 				"import u1 \"example.com/foreignalias/a/util\"\nimport u2 \"example.com/foreignalias/b/util\"\n\n" +
 				"type Ref[T any] lib.Id[T]\n\n" +
-				"func show(r lib.Id[Ref[*oo.Node]], b lib.Id[*u2.Node], s o.Node, u u1.Node) = " +
-				"Println(r(1), b(2), s.V, u.V)\n\nfunc main() {}\n",
+				"func show(r lib.Id[Ref[*oo.Node]], b lib.Id[*u2.Node], n lib.Id[o.NodeRef], s o.Node, u u1.Node) = " +
+				"Println(r(1), b(2), n(\"z\"), s.V, u.V)\n\nfunc main() {}\n",
 		}
 		out, err := transpileInModule(t, inModule(files), "main.gala")
 		require.NoError(t, err)
 		require.Contains(t, out, "r.Apply(1)")
 		require.Contains(t, out, "b.Apply(2)")
+		// o is this file's import of other, though a package is named o.
+		require.Contains(t, out, `n.Apply("z")`)
 	})
 
 	// This package's alias target is spelled at package scope, where a
