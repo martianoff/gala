@@ -308,6 +308,20 @@ def progSigs (ds : Spec.Decls) : Sigs :=
     S := progS ds
     S_pos := by unfold progS; split <;> omega }
 
+/-- **A program with no struct and no sealed type**: its `progSigs` is `Sigs.ofFn` of its
+    signatures. -/
+theorem progSigs_ofFn {ds : Spec.Decls} {fn : String → Option (List Kind × Kind)}
+    (hfn : ∀ f, (progSigs ds).fn f = fn f) (hst : ds.structs = []) (hse : ds.sealeds = []) :
+    progSigs ds = Sigs.ofFn fn := by
+  have h1 : (progSigs ds).fn = fn := funext hfn
+  have h2 : structTable ds = fun _ => none := by funext S; simp [structTable, hst]
+  have h3 : sealedTable ds = fun _ => none := by funext T; simp [sealedTable, hse]
+  have h4 : caseTable ds = fun _ => none := by funext C; simp [caseTable, progSealeds, hse]
+  have h5 : progS ds = 1 := by simp [progS, progSealeds, hse]
+  unfold progSigs at h1 ⊢
+  simp only [Sigs.ofFn, Sigs.mk.injEq]
+  exact ⟨h1, h2, h3, h4, h5⟩
+
 /-- **The step factor of a lowered program** is `progS`. -/
 theorem progSigs_S (ds : Spec.Decls) : (progSigs ds).S = progS ds := rfl
 

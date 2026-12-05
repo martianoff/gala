@@ -129,10 +129,11 @@ def swFs : List (String × Sig × List Stmt) :=
   [("sw", lowerSigOf [("a", .int), ("b", .int), ("n", .int)] .int, swGo)]
 
 theorem sw_buildCtx : buildCtx (progOf [] [] swFs) = swCtx := by
-  simp [buildCtx, progOf, mainPkg, mainDecls, swFs, swCtx, swPkg, buildPkg, funDecl, Std.HashMap.fold_eq_foldl_toList]
+  simp [buildCtx, progOf, mainPkg, mainDecls, usesStd, swFs, swCtx, swPkg, buildPkg, funDecl, Std.HashMap.fold_eq_foldl_toList]
 
 theorem sw_progSigs : progSigs swDs = swSg := by
-  unfold progSigs swSg Sigs.ofFn; congr 1; funext f; by_cases h : f = "sw"
+  refine progSigs_ofFn (fun f => ?_) rfl rfl
+  unfold progSigs; by_cases h : f = "sw"
   · subst h; rfl
   · have h' : (f == "sw") = false := by simp [h]
     simp [h, h', swDs, List.lookup]
@@ -143,7 +144,7 @@ theorem sw_lowerOne : lowerOne 11 swSg "sw" swF = some ("sw", lowerSigOf [("a", 
   have h3 : body3Ss swGo = true := by
     simp [body3Ss, body3S, body3OS, ccB, ccBs, canon, canonArgs, canonOps, triggers,
       isNonzeroLit, isLit, isIdentE, swGo]
-  simp [lowerOne, show swSg.st = noSt from rfl, h1, sw_lowerFun, h3]
+  simp [lowerOne, show swSg.st = noSt from rfl, show swSg.se = noSe from rfl, h1, sw_lowerFun, h3]
 
 theorem sw_lowerFuns : lowerFuns 11 swDs = some swFs := by
   have h1 : (sigOf (structTable swDs) (sealedTable swDs) swF).isSome = true := rfl
@@ -155,15 +156,15 @@ theorem sw_lowerFuns : lowerFuns 11 swDs = some swFs := by
 open Hoist in
 theorem sw_lowerProg : lowerProg 11 swDs = some (progOf [] [] swFs) := by
   have hn : namesOK swDs = true := by decide
-  have hfit : fitsAll [] swFs = true := by
+  have hfit : fitsAll [] [] swFs = true := by
     simp [fitsAll, swFs, fitsSs, fitsS, fitsOS, fitsE, fitsEs, fieldListNames, swGo, afterS,
       gcScope, funcScope, changeableName,
       Scope.isLocal, Scope.isLType, Scope.ltype?, Scope.obj?, Scope.env, nameOwner,
       Scope.enter, Scope.withIfaces, Scope.bind, sigNames, lowerSigOf, kindName, chSs, chS, chE,
-      chEs, chOS, chOE, isVarObj, buildCtx, buildPkg, progOf, mainPkg, mainDecls, funDecl, Id.run, List.forIn_cons,
+      chEs, chOS, chOE, isVarObj, buildCtx, buildPkg, progOf, mainPkg, mainDecls, usesStd, funDecl, Id.run, List.forIn_cons,
       List.forIn_nil, List.foldl_cons, List.foldl_nil, id_pure, idb,
       Std.HashMap.getElem?_insert, declaredBy, sw_tmps.1, sw_tmps.2.1, sw_tmps.2.2]
-  simp [lowerProg, hn, sw_lowerFuns, hfit, show progStructs swDs = [] from rfl]
+  simp [lowerProg, hn, sw_lowerFuns, hfit, show progStructs swDs = [] from rfl, show progSealeds swDs = [] from rfl, show sealedOK swDs = true by decide]
 
 /-- `sw`'s `FunRel`, from the context of the lowered program (`lowerProg_funRel`), which is
     the context above (`sw_buildCtx`). -/

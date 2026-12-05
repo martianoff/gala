@@ -716,8 +716,12 @@ theorem body_strict_one : ∀ (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat
   Gala.M5.body_strict_one
 
 open Gala Gala.M5 GoCore.Full in
-theorem progSigs_S : ∀ (ds : Spec.Decls), (progSigs ds).S = 1 :=
+theorem progSigs_S : ∀ (ds : Spec.Decls), (progSigs ds).S = progS ds :=
   Gala.M5.progSigs_S
+
+open Gala Gala.M5 GoCore.Full in
+theorem progS_one : ∀ {ds : Spec.Decls}, progSealeds ds = [] → progS ds = 1 :=
+  Gala.M5.progS_one
 
 open Gala Gala.M5 GoCore.Full in
 theorem seg_table : structTable segDs "Seg" = some segFields :=
@@ -925,31 +929,31 @@ theorem lowerProg_gc : ∀ {K : Nat} {ds : Spec.Decls} {p : Program}, lowerProg 
   Gala.M5.lowerProg_gc
 
 open Gala Gala.M5 GoCore.Full in
-theorem sw_lowerProg : lowerProg 11 swDs = some (progOf [] swFs) :=
+theorem sw_lowerProg : lowerProg 11 swDs = some (progOf [] [] swFs) :=
   Gala.M5.sw_lowerProg
 
 open Gala Gala.M5 GoCore.Full in
-theorem inc_lowerProg : lowerProg 11 incDs = some (progOf [] incFs) :=
+theorem inc_lowerProg : lowerProg 11 incDs = some (progOf [] [] incFs) :=
   Gala.M5.inc_lowerProg
 
 open Gala Gala.M5 GoCore.Full in
-theorem sw_buildCtx : buildCtx (progOf [] swFs) = swCtx :=
+theorem sw_buildCtx : buildCtx (progOf [] [] swFs) = swCtx :=
   Gala.M5.sw_buildCtx
 
 open Gala Gala.M5 GoCore.Full in
-theorem inc_buildCtx : buildCtx (progOf [] incFs) = incCtx :=
+theorem inc_buildCtx : buildCtx (progOf [] [] incFs) = incCtx :=
   Gala.M5.inc_buildCtx
 
 open Gala Gala.M5 GoCore.Full in
-theorem evenOdd_lowerProg : lowerProg 11 evenOddDs = some (progOf [] evenOddFs) :=
+theorem evenOdd_lowerProg : lowerProg 11 evenOddDs = some (progOf [] [] evenOddFs) :=
   Gala.M5.evenOdd_lowerProg
 
 open Gala Gala.M5 GoCore.Full in
-theorem evenOdd_funRel : FunRel 11 evenOddSg evenOddDs (buildCtx (progOf [] evenOddFs)) "main" :=
+theorem evenOdd_funRel : FunRel 11 evenOddSg evenOddDs (buildCtx (progOf [] [] evenOddFs)) "main" :=
   Gala.M5.evenOdd_funRel
 
 open Gala Gala.M5 GoCore.Full in
-theorem evenOdd_gc : Order.gc (progOf [] evenOddFs) = progOf [] evenOddFs :=
+theorem evenOdd_gc : Order.gc (progOf [] [] evenOddFs) = progOf [] [] evenOddFs :=
   Gala.M5.evenOdd_gc
 
 open Gala Gala.M5 GoCore.Full in
@@ -972,15 +976,15 @@ theorem px_lowerFun : lowerFun 11 (progSigs ptDs) "px" pxF = some pxBody :=
   Gala.M5.px_lowerFun
 
 open Gala Gala.M5 GoCore.Full in
-theorem tw_lowerProg : lowerProg 11 twDs = some (progOf twSts twFs) :=
+theorem tw_lowerProg : lowerProg 11 twDs = some (progOf twSts [] twFs) :=
   Gala.M5.tw_lowerProg
 
 open Gala Gala.M5 GoCore.Full in
-theorem tw_funRel : FunRel 11 (progSigs twDs) twDs (buildCtx (progOf twSts twFs)) "main" :=
+theorem tw_funRel : FunRel 11 (progSigs twDs) twDs (buildCtx (progOf twSts [] twFs)) "main" :=
   Gala.M5.tw_funRel
 
 open Gala Gala.M5 GoCore.Full in
-theorem tw_gc : Order.gc (progOf twSts twFs) = progOf twSts twFs :=
+theorem tw_gc : Order.gc (progOf twSts [] twFs) = progOf twSts [] twFs :=
   Gala.M5.tw_gc
 
 open Gala Gala.M5 GoCore.Full in
@@ -1048,7 +1052,7 @@ theorem spin_lowerFun : lowerFun 11 spinSg "spin" spinF = some spinGo :=
   Gala.M5.spin_lowerFun
 
 open Gala Gala.M5 GoCore.Full in
-theorem spin_lowerProg : lowerProg 11 spinDs = some (progOf [] spinFs) :=
+theorem spin_lowerProg : lowerProg 11 spinDs = some (progOf [] [] spinFs) :=
   Gala.M5.spin_lowerProg
 
 open Gala Gala.M5 GoCore.Full in

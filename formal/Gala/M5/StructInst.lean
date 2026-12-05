@@ -70,7 +70,7 @@ theorem pt_lowerFuns : lowerFuns 11 ptDs = some ptFs := by
   have hf : ptDs.funcs = [("mk", mkF), ("px", pxF)] := rfl
   unfold lowerFuns
   rw [hf]
-  simp [h1, h2, show (progSigs ptDs).st = structTable ptDs from rfl, lowerOne, mk_lowerFun, px_lowerFun, mk_body3, hb2,
+  simp [h1, h2, show (progSigs ptDs).st = structTable ptDs from rfl, show (progSigs ptDs).se = sealedTable ptDs from rfl, lowerOne, mk_lowerFun, px_lowerFun, mk_body3, hb2,
     ptFs]
 
 /-! ## The whole program: `mk` and a `var` field's read
@@ -122,7 +122,7 @@ theorem tw_lowerFuns : lowerFuns 11 twDs = some twFs := by
   have hf : twDs.funcs = [("mk", mkF), ("tn", tnF)] := rfl
   unfold lowerFuns
   rw [hf]
-  simp [h1, h2, show (progSigs twDs).st = structTable twDs from rfl, lowerOne, hl1, hl2, mk_body3, hb2, twFs]
+  simp [h1, h2, show (progSigs twDs).st = structTable twDs from rfl, show (progSigs twDs).se = sealedTable twDs from rfl, lowerOne, hl1, hl2, mk_body3, hb2, twFs]
 
 open Hoist in
 /-- **`lowerProg` lowers the program**: both structs declared as the transformer writes
@@ -138,15 +138,15 @@ theorem tw_lowerProg : lowerProg 11 twDs = some (progOf twSts [] twFs) := by
     unfold namesOK; rw [tw_progStructs]
     simp [twSts, ptFields, tallyFields, Fields.tys, kindNames, twDs, mkF, tnF, sigOf, tyKindT, tyKindS, intT,
       structTable, kindFields, reservedNames, isTmp, hl1, hl2]
-  have hm := allMethods_progOf twSts [] twFs (by simp [twFs]) rfl
-  have hfit : fitsAll twSts twFs = true := by
+  have hm := allMethods_progOf twSts twFs (by simp [twFs]) rfl
+  have hfit : fitsAll twSts [] twFs = true := by
     simp only [fitsAll, gcScope]
     rw [hm]
     simp [twFs, twSts, mkBody, tnBody, fitsSs, fitsS, fitsE, fitsEs, isCallKind, fieldListNames,
       funcScope, changeableName, Hoist.callKind, Hoist.isType, Hoist.singleResult,
       Scope.isLocal, Scope.isLType, Scope.ltype?, Scope.env, Scope.import?, Scope.qualified?,
       Scope.enter, Scope.withIfaces, Scope.bind, sigNames, lowerSigOf, kindName, chSs, chS, chE,
-      chEs, isVarObj, buildCtx, buildPkg, progOf, mainPkg, mainDecls, funDecl, typeDecl, Id.run,
+      chEs, isVarObj, buildCtx, buildPkg, progOf, mainPkg, mainDecls, usesStd, funDecl, typeDecl, Id.run,
       List.forIn_cons, List.forIn_nil, List.foldl_cons, List.foldl_nil, id_pure, idb,
       Std.HashMap.getElem?_insert, isTypeObj, resultCount, beq_iff_eq,
       Std.HashMap.get?_eq_getElem?, Std.HashMap.contains_insert, Option.bind_some,
@@ -155,7 +155,7 @@ theorem tw_lowerProg : lowerProg 11 twDs = some (progOf twSts [] twFs) := by
       stdImport, takesAddress, ptFields, tallyFields, Fields.specs, fieldTyE, rootName, newImmSig, getSig,
       stdPath, Std.HashMap.getD_insert, Std.HashMap.getElem_insert, immSelE, getMethod]
     by_cases hk : getKey = "N" <;> simp [hk]
-  simp [lowerProg, hn, tw_lowerFuns, tw_progStructs, hfit]
+  simp [lowerProg, hn, tw_lowerFuns, tw_progStructs, hfit, show progSealeds twDs = [] from rfl, show sealedOK twDs = true by decide]
 
 /-- **`FunRel` with a struct table that is not empty**: from the context of the lowered
     program, `FunRel.structs` (`Point` and `Tally` declared in `main` as the transformer
