@@ -1,7 +1,6 @@
 /-
   Root module of the Lean semantics of GALA (see README.md), for `import Gala`.
 -/
-import Gala.GoCore
 import Gala.GoCore.Cli
 import Gala.Syntax
 import Gala.Exact
@@ -15,7 +14,6 @@ import Gala.Theorems
 import Gala.Fuel
 import Gala.Defaults
 import Gala.Order
-import Gala.MatchLower
 import Gala.Alpha
 import Gala.AlphaStep
 import Gala.AlphaEval
@@ -25,6 +23,7 @@ import Gala.M5.SpecPure
 import Gala.M5.Bits
 import Gala.M5.Expr
 import Gala.M5.Stmt
+import Gala.M5.SpecRun
 import Gala.M5.StmtOrder
 import Gala.M5.CallBase
 import Gala.M5.StdExcerpt

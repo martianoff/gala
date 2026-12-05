@@ -148,21 +148,21 @@ theorem pick_body (k : Nat) :
     ∃ t, (Spec.eval pick996Ds 8 pick996F.body).run.run { pick996Core with steps := k + 10, locals := pickL } =
       (.ok (.int 10), t) := by
   simp only [pick996F]
-  rw [M3.eval_mtch_run, M3.tick_succ _ (k + 9) rfl]
+  rw [SpecRun.eval_mtch_run, tick_succ _ (k + 9) rfl]
   simp only
-  rw [M3.eval_name_run pick996Ds 6 "s" _ ⟨sv3, false⟩ rfl, M3.tick_succ _ (k + 8) rfl]
+  rw [SpecRun.eval_name_run pick996Ds 6 "s" _ ⟨sv3, false⟩ rfl, tick_succ _ (k + 8) rfl]
   simp only [Spec.run_liftM]
   rw [show (Spec.deref sv3).run.run _ = (.ok sv3, _) from rfl]
   simp only
   rw [Spec.evalCases_nomatch _ _ _ _ _ _ _ _ (pick_rect_miss _)]
-  rw [M3.evalCases_noguard _ _ _ _ _ _ _ [("side", .int 3)] (pick_circle_hit _ rfl)]
-  rw [M3.eval_binary_run pick996Ds 6 "+" _ _ _ (by decide) (by decide), M3.tick_succ _ (k + 7) rfl]
+  rw [SpecRun.evalCases_noguard _ _ _ _ _ _ _ [("side", .int 3)] (pick_circle_hit _ rfl)]
+  rw [SpecRun.eval_binary_run pick996Ds 6 "+" _ _ _ (by decide) (by decide), tick_succ _ (k + 7) rfl]
   simp only [Spec.run_bind_eq]
-  rw [M3.eval_name_run pick996Ds 5 "side" _ ⟨.int 3, false⟩ rfl, M3.tick_succ _ (k + 6) rfl]
+  rw [SpecRun.eval_name_run pick996Ds 5 "side" _ ⟨.int 3, false⟩ rfl, tick_succ _ (k + 6) rfl]
   simp only [Spec.run_liftM]
   rw [show ∀ c : Spec.Core, (Spec.deref (.int 3)).run.run c = (.ok (.int 3), c) from fun _ => rfl]
   simp only
-  rw [M3.eval_name_run pick996Ds 5 "r" _ ⟨.int 7, false⟩ rfl, M3.tick_succ _ (k + 5) rfl]
+  rw [SpecRun.eval_name_run pick996Ds 5 "r" _ ⟨.int 7, false⟩ rfl, tick_succ _ (k + 5) rfl]
   simp only [Spec.run_liftM]
   rw [show ∀ c : Spec.Core, (Spec.deref (.int 7)).run.run c = (.ok (.int 7), c) from fun _ => rfl]
   simp only
