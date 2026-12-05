@@ -298,7 +298,12 @@ import (
 // v64: a package records each exported `embed val` with its type name
 // (EmbedExports), so an importer reads one as its type. A v63 payload
 // holds the names only.
-const CacheVersion = "v64"
+//
+// v65: a Go type holding an anonymous struct (`*Box[struct{}]`) is recorded
+// exactly in signatures, struct fields and variables, so writing it is
+// GALA-E0090. A v64 payload holds the lossy spelling, which drops the
+// instance's type arguments.
+const CacheVersion = "v65"
 
 // CompilerVersion is set by the CLI to include the compiler version and git commit
 // in the cache directory path. When the transpiler binary is upgraded, the cache path

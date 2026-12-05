@@ -43,3 +43,12 @@ type IntFnBox = FnBox[int]
 
 // Apply calls the box's function with n.
 func Apply(b IntFnBox, n int) int { return b.F(n) }
+
+// GBox is a generic alias of the generic struct.
+type GBox[T any] = Box[T]
+
+// Plain is a struct of one field.
+type Plain struct{ N int }
+
+// PlainAlias is an alias of a non-generic struct.
+type PlainAlias = Plain

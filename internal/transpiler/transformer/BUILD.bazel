@@ -434,6 +434,7 @@ go_test(
         "val_local_plain_test.go",
         "val_param_test.go",
         "value_apply_shapes_test.go",
+        "go_alias_struct_ctor_test.go",
         "value_called_as_function_test.go",
         "value_generic_apply_test.go",
         "value_match_control_flow_test.go",
