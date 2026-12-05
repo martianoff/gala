@@ -70,6 +70,9 @@ def fitsE (s : Scope) : Expr → Bool
   | .call (.selector (.ident q) m) args _ => isCallKind (callKind s (.selector (.ident q) m)) &&
       singleResult s (.selector (.ident q) m) && !isFmtFunc s (.selector (.ident q) m) &&
       isPkgFunc s (.selector (.ident q) m) && fitsEs s args
+  | .call (.selector (.composite t elts) m) args _ => isCallKind (callKind s (.selector (.composite t elts) m)) &&
+      singleResult s (.selector (.composite t elts) m) && isMethodSel s (.selector (.composite t elts) m) &&
+      fitsEs s elts && fitsEs s args
   | .call (.selector y m) args _ => isCallKind (callKind s (.selector y m)) && singleResult s (.selector y m) &&
       fitsE s y && fitsEs s args
   | .selector (.ident q) _ => (s.import? q).isNone && !changeableName s q
@@ -98,16 +101,18 @@ def fitsOS (s : Scope) : Option Stmt → Bool
 end
 
 open Hoist in
-theorem fitsE_callSel {s : Scope} {y : Expr} {m : String} {args : List Expr} {d : Bool} (hy : ∀ q, y ≠ .ident q) :
+theorem fitsE_callSel {s : Scope} {y : Expr} {m : String} {args : List Expr} {d : Bool} (hy : ∀ q, y ≠ .ident q)
+    (hc : ∀ t es, y ≠ .composite t es) :
     fitsE s (.call (.selector y m) args d) =
       (isCallKind (callKind s (.selector y m)) && singleResult s (.selector y m) && fitsE s y && fitsEs s args) := by
-  cases y <;> first | exact absurd rfl (hy _) | rfl
+  cases y <;> first | exact absurd rfl (hy _) | exact absurd rfl (hc _ _) | rfl
 
 open Hoist in
-theorem FitsE_callSel {s : Scope} {y : Expr} {m : String} {args : List Expr} {d : Bool} (hy : ∀ q, y ≠ .ident q) :
+theorem FitsE_callSel {s : Scope} {y : Expr} {m : String} {args : List Expr} {d : Bool} (hy : ∀ q, y ≠ .ident q)
+    (hc : ∀ t es, y ≠ .composite t es) :
     FitsE s (.call (.selector y m) args d) =
       (callKind s (.selector y m) = .call ∧ singleResult s (.selector y m) = true ∧ FitsE s y ∧ FitsEs s args) := by
-  cases y <;> first | exact absurd rfl (hy _) | rfl
+  cases y <;> first | exact absurd rfl (hy _) | exact absurd rfl (hc _ _) | rfl
 
 open Hoist in
 theorem fitsE_sel {s : Scope} {x : Expr} {F : String} (hx : ∀ q, x ≠ .ident q) :
@@ -139,9 +144,14 @@ theorem fitsE_sound (s : Scope) : ∀ e, fitsE s e = true → FitsE s e
     · obtain ⟨q, rfl⟩ := hi
       simp only [fitsE, FitsE, Bool.and_eq_true, Bool.not_eq_true'] at h ⊢
       exact ⟨isCallKind_eq h.1.1.1.1, h.1.1.1.2, h.1.1.2, h.1.2, fitsEs_sound s args h.2⟩
-    · have hy : ∀ q, y ≠ .ident q := fun q e => hi ⟨q, e⟩
-      rw [fitsE_callSel hy] at h
-      rw [FitsE_callSel hy]
+    · by_cases hcm : ∃ t es, y = .composite t es
+      · obtain ⟨t, es, rfl⟩ := hcm
+        simp only [fitsE, FitsE, Bool.and_eq_true] at h ⊢
+        exact ⟨isCallKind_eq h.1.1.1.1, h.1.1.1.2, h.1.1.2, fitsEs_sound s es h.1.2, fitsEs_sound s args h.2⟩
+      have hy : ∀ q, y ≠ .ident q := fun q e => hi ⟨q, e⟩
+      have hc : ∀ t es, y ≠ .composite t es := fun t es e => hcm ⟨t, es, e⟩
+      rw [fitsE_callSel hy hc] at h
+      rw [FitsE_callSel hy hc]
       simp only [Bool.and_eq_true] at h
       exact ⟨isCallKind_eq h.1.1.1, h.1.1.2, fitsE_sound s y h.1.2, fitsEs_sound s args h.2⟩
   | .selector x _, h => by
@@ -243,21 +253,25 @@ end
 /-- No struct: the table of a program lowered without its structs. -/
 def noSt : String → Option Fields := fun _ => none
 
+/-- No sealed type: the sealed table of a program lowered without them. -/
+def noSe : String → Option Cases := fun _ => none
+
 /-- The signature step 3 read: `int`, `bool` and `string` only. -/
 def sigOfBase (F : Spec.Func) : Option (List (String × Kind) × Kind) := do
   let xks ← F.params.mapM fun p => do pure (p.name, ← tyKindS (← p.type))
   let ρ ← tyKindS (← F.result)
   pure (xks, ρ)
 
-/-- **With no struct in the table, `sigOf` is step 3's signature**: the `sigOf sg.st F`
-    wording of the pinned statements says what it said before for a program of no structs. -/
-theorem sigOf_noSt (F : Spec.Func) : sigOf noSt F = sigOfBase F := by
-  have h : tyKindT noSt = tyKindS := by
+/-- **With no struct and no sealed type in the tables, `sigOf` is step 3's signature**: the
+    `sigOf sg.st sg.se F` wording of the pinned statements says what it said before for a
+    program of neither. -/
+theorem sigOf_noSt (F : Spec.Func) : sigOf noSt noSe F = sigOfBase F := by
+  have h : tyKindT noSt noSe = tyKindS := by
     funext t
     unfold tyKindT
     split
     · rename_i k hk; exact hk.symm
-    · rename_i hk; split <;> simp_all [noSt]
+    · rename_i hk; split <;> simp_all [noSt, noSe]
   simp only [sigOf, sigOfBase, h]
 
 /-! ## The program's structs and signatures -/
@@ -267,26 +281,71 @@ theorem sigOf_noSt (F : Spec.Func) : sigOf noSt F = sigOfBase F := by
 def progStructs (ds : Spec.Decls) : List (String × Fields) :=
   ds.structs.filterMap fun x => (structTable ds x.1).map (x.1, ·)
 
+/-- The sealed types of a program the lowering knows: those of the table `sealedTable ds`
+    (each case's fields `val`s of base kinds), in declaration order, with their cases. -/
+def progSealeds (ds : Spec.Decls) : List (String × Cases) :=
+  ds.sealeds.filterMap fun x => (sealedTable ds x.1).map (x.1, ·)
+
+/-- Each case of those sealed types, by name: its sealed type and that type's cases. -/
+def caseTable (ds : Spec.Decls) (C : String) : Option (String × Cases) :=
+  (progSealeds ds).find? fun x => (x.2.lookup C).isSome
+
+/-- **A lowered program's step factor** (step 4b): `2` when it has a sealed type of the
+    table, whose constructor `C{}.Apply(args)` costs GoCore `Apply`'s step and one
+    `NewImmutable` per field beyond its arguments, against galaspec's one step at the node
+    (`lowerC`'s guard `2 ≤ sg.S`); else `1`, step 4a's counts. -/
+def progS (ds : Spec.Decls) : Nat := if (progSealeds ds).isEmpty then 1 else 2
+
 /-- What the lowering knows of a program: the signatures of its functions of the lowered
-    kinds (`sigOf`, its structs those of the table), and its structs (`structTable`). -/
+    kinds (`sigOf`, its structs and sealed types those of the tables), its structs
+    (`structTable`), its sealed types and their cases, and its step factor (`progS`). -/
 def progSigs (ds : Spec.Decls) : Sigs :=
   { fn := fun f => (ds.funcs.lookup f).bind fun F =>
-      (sigOf (structTable ds) F).map fun (xks, ρ) => (xks.map (·.2), ρ)
+      (sigOf (structTable ds) (sealedTable ds) F).map fun (xks, ρ) => (xks.map (·.2), ρ)
     st := structTable ds
-    S := 1 }
+    se := sealedTable ds
+    ce := caseTable ds
+    S := progS ds
+    S_pos := by unfold progS; split <;> omega }
 
-/-- **The step factor of a lowered program is `1`** (step 4b1): no construct the lowering
-    accepts costs GoCore more than galaspec at its own node, so `lowerProg_funRel`'s
-    programs run at the step-3 and step-4a counts (`calls_correct_one`). -/
-theorem progSigs_S (ds : Spec.Decls) : (progSigs ds).S = 1 := rfl
+/-- **A program with no struct and no sealed type**: its `progSigs` is `Sigs.ofFn` of its
+    signatures. -/
+theorem progSigs_ofFn {ds : Spec.Decls} {fn : String → Option (List Kind × Kind)}
+    (hfn : ∀ f, (progSigs ds).fn f = fn f) (hst : ds.structs = []) (hse : ds.sealeds = []) :
+    progSigs ds = Sigs.ofFn fn := by
+  have h1 : (progSigs ds).fn = fn := funext hfn
+  have h2 : structTable ds = fun _ => none := by funext S; simp [structTable, hst]
+  have h3 : sealedTable ds = fun _ => none := by funext T; simp [sealedTable, hse]
+  have h4 : caseTable ds = fun _ => none := by funext C; simp [caseTable, progSealeds, hse]
+  have h5 : progS ds = 1 := by simp [progS, progSealeds, hse]
+  unfold progSigs at h1 ⊢
+  simp only [Sigs.ofFn, Sigs.mk.injEq]
+  exact ⟨h1, h2, h3, h4, h5⟩
 
-/-- Names a lowered function or struct must not have: the lowering's names for the
-    constants and types it uses, and `init`. -/
-def reservedNames : List String := ["true", "false", "int", "bool", "string", "init"]
+/-- **The step factor of a lowered program** is `progS`. -/
+theorem progSigs_S (ds : Spec.Decls) : (progSigs ds).S = progS ds := rfl
+
+/-- A program with no sealed type of the table runs at the step-3 and step-4a counts
+    (`calls_correct_one`). -/
+theorem progS_one {ds : Spec.Decls} (h : progSealeds ds = []) : progS ds = 1 := by simp [progS, h]
+
+/-- Names a lowered function, struct or sealed type must not have: the lowering's names for
+    the constants and types it uses, and `init`. -/
+def reservedNames : List String := ["true", "false", "int", "bool", "string", "uint8", "init"]
+
+/-- Go's predeclared identifiers (`types.Universe`). The transformer renames a local, and so
+    an `Apply` parameter, of one of these names or `std` (`localGoName`); the lowering does
+    not model the rename, so it refuses a case field of these names. -/
+def goPredeclared : List String :=
+  ["any", "bool", "byte", "comparable", "complex64", "complex128", "error", "float32", "float64",
+   "int", "int8", "int16", "int32", "int64", "rune", "string", "uint", "uint8", "uint16", "uint32",
+   "uint64", "uintptr", "true", "false", "iota", "nil", "append", "cap", "clear", "close", "complex",
+   "copy", "delete", "imag", "len", "make", "max", "min", "new", "panic", "print", "println", "real",
+   "recover"]
 
 /-- One function lowered: its name, Go signature and body, if the body is `Body3`. -/
 def lowerOne (K : Nat) (sg : Sigs) (f : String) (F : Spec.Func) : Option (String × Sig × List Stmt) := do
-  let (xks, ρ) ← sigOf sg.st F
+  let (xks, ρ) ← sigOf sg.st sg.se F
   let lb ← lowerFun K sg f F
   if body3Ss lb then some (f, lowerSigOf xks ρ, lb) else none
 
@@ -297,26 +356,57 @@ def funDecl (d : String × Sig × List Stmt) : Decl := .func d.1 none [] d.2.1 (
     `val` field of type `std.Immutable[T]` (`Fields.specs`). -/
 def typeDecl (d : String × Fields) : Decl := .type [.mk d.1 [] false (.structType d.2.specs)]
 
+/-- A sealed type's struct, as the transformer writes it: `type T struct { slots; _variant uint8 }`. -/
+def sealedTypeDecl (x : String × Cases) : Decl := .type [.mk x.1 [] false (.structType (sealedSpecs x.2))]
+
+/-- A case's tag constant in the block: `_T_C uint8 = tag`. -/
+def tagSpec (T : String) (c : String × Nat × List (String × BKind)) : Spec :=
+  .mk [tagName T c.1] (some (.ident "uint8")) [.intLit c.2.1]
+
+/-- A sealed type's tag constants: `const ( _T_C uint8 = tag; .. )`. -/
+def tagsDecl (x : String × Cases) : Decl := .value true (x.2.map (tagSpec x.1))
+
+/-- A case's type: `type C struct {}`. -/
+def caseTypeDecl (C : String) : Decl := .type [.mk C [] false (.structType [])]
+
+/-- A case's constructor: `func (_ C) Apply(F1 K1, ..) T { return T{..} }`. -/
+def applyDecl (T : String) (cs : Cases) (c : String × Nat × List (String × BKind)) : Decl :=
+  .func "Apply" (some (.mk ["_"] (.ident c.1))) [] (applyMethod 0 T c.1 cs c.2.2).sig (some (applyBody T c.1 c.2.2))
+
+/-- **A sealed type's declarations** as the transformer writes them, in its order: the
+    struct, the tag constants, then each case's type and `Apply`. The transformer's other
+    declarations of the type (`Unapply`, `IsC`, `Copy`, `Equal`, `String`, `NewTC`) are left
+    out: no lowered function reaches them (M6's normalization). -/
+def sealedDecls (x : String × Cases) : List Decl :=
+  sealedTypeDecl x :: tagsDecl x :: x.2.flatMap fun c => [caseTypeDecl c.1, applyDecl x.1 x.2 c]
+
 /-- `import "martianoff/gala/std"`. -/
 def stdImport : Import := ⟨"", stdPath⟩
 
-/-- The declarations of the lowered program's file: its structs', then its functions'. -/
-def mainDecls (sts : List (String × Fields)) (fs : List (String × Sig × List Stmt)) : List Decl :=
-  sts.map typeDecl ++ fs.map funDecl
+/-- Whether the lowered file uses the standard library: it declares a struct or a sealed type. -/
+def usesStd (sts : List (String × Fields)) (ses : List (String × Cases)) : Bool := !(sts.isEmpty && ses.isEmpty)
+
+/-- The declarations of the lowered program's file: its structs', its sealed types', then its
+    functions'. -/
+def mainDecls (sts : List (String × Fields)) (ses : List (String × Cases)) (fs : List (String × Sig × List Stmt)) :
+    List Decl :=
+  sts.map typeDecl ++ ses.flatMap sealedDecls ++ fs.map funDecl
 
 /-- Package `main` of a lowered program: one file, which imports the standard library when
-    it declares a struct. -/
-def mainPkg (sts : List (String × Fields)) (fs : List (String × Sig × List Stmt)) : Package :=
-  ⟨"main", "main", false, [⟨"main.go", if sts.isEmpty then [] else [stdImport], mainDecls sts fs⟩]⟩
+    it declares a struct or a sealed type. -/
+def mainPkg (sts : List (String × Fields)) (ses : List (String × Cases)) (fs : List (String × Sig × List Stmt)) :
+    Package :=
+  ⟨"main", "main", false, [⟨"main.go", if usesStd sts ses then [stdImport] else [], mainDecls sts ses fs⟩]⟩
 
-/-- The program of lowered structs and functions: package `main` and, when it declares a
-    struct, the part of the standard library lowered code reaches (`stdExcerpt`). -/
-def progOf (sts : List (String × Fields)) (fs : List (String × Sig × List Stmt)) : Program :=
-  ⟨mainPkg sts fs :: if sts.isEmpty then [] else [stdExcerpt]⟩
+/-- The program of lowered structs, sealed types and functions: package `main` and, when it
+    uses it, the part of the standard library lowered code reaches (`stdExcerpt`). -/
+def progOf (sts : List (String × Fields)) (ses : List (String × Cases)) (fs : List (String × Sig × List Stmt)) :
+    Program :=
+  ⟨mainPkg sts ses fs :: if usesStd sts ses then [stdExcerpt] else []⟩
 
 /-- The names of the functions of the lowered kinds: those `lowerProg` declares. -/
 def kindNames (ds : Spec.Decls) : List String :=
-  (ds.funcs.filter fun x => (sigOf (structTable ds) x.2).isSome).map (·.1)
+  (ds.funcs.filter fun x => (sigOf (structTable ds) (sealedTable ds) x.2).isSome).map (·.1)
 
 /-- The checks on the names (see the module docstring): the functions' and the declared
     structs' names all distinct; the declared ones neither reserved nor (a function's)
@@ -329,33 +419,72 @@ def namesOK (ds : Spec.Decls) : Bool :=
     (progStructs ds).all (fun x => !isLocalTypeName x.1 && decide (x.2.tys.map (·.1)).Nodup) &&
     ((progStructs ds).isEmpty || !(kindNames ds ++ (progStructs ds).map (·.1)).contains "std")
 
+/-- The names `main` declares for a sealed type: the type's, then each case's tag constant's
+    and type's. -/
+def sealedKeys (x : String × Cases) : List String :=
+  x.1 :: (x.2.map fun c => tagName x.1 c.1) ++ x.2.map (·.1)
+
+/-- The names `main` declares. -/
+def declKeys (ds : Spec.Decls) : List String :=
+  (progStructs ds).map (·.1) ++ (progSealeds ds).flatMap sealedKeys ++ kindNames ds
+
+/-- **The checks for sealed types** (step 4b): `main`'s names all distinct, none reserved,
+    `std` or a local type's name; every case name of the program distinct and no function's
+    or struct's; each sealed type of the table with no slot named `_variant`, tags that fit
+    a `uint8`, and each case's fields (`Apply`'s parameters) named none of `_`, `std`, the
+    type, the case's tag constant (which `Apply`'s body reads). It also refuses a sealed type
+    or case name holding `_` (the transformer's tag constant then carries the type name's
+    length, `_8_My_Shape_C`, which `tagName` does not model) and a case field named like a
+    Go predeclared identifier (`goPredeclared`: the transformer renames the parameter).
+    `tagName T C ≠ "_"` always holds; the proof reads it from the check. -/
+def sealedOK (ds : Spec.Decls) : Bool :=
+  decide (declKeys ds).Nodup &&
+    !((progSealeds ds).flatMap sealedKeys).any reservedNames.contains &&
+    ((progSealeds ds).isEmpty || !(declKeys ds).contains "std") &&
+    decide (ds.sealeds.flatMap (fun x => x.2.map (·.name))).Nodup &&
+    decide ((progSealeds ds).flatMap fun x => x.2.map (·.1)).Nodup &&
+    (ds.sealeds.flatMap (fun x => x.2.map (·.name))).all
+      (fun C => (ds.funcs.lookup C).isNone && (ds.structs.lookup C).isNone) &&
+    ((progSealeds ds).all fun x => !isLocalTypeName x.1 && !(slotsOf x.2).any (·.1 == "_variant") &&
+      x.2.all fun c => !isLocalTypeName c.1 && decide (c.2.1 < 256) && tagName x.1 c.1 != "_" &&
+        c.2.2.all fun f => !(f.1 == "_" || f.1 == "std" || f.1 == x.1 || f.1 == tagName x.1 c.1)) &&
+    (progSealeds ds).all fun x => !x.1.toList.contains '_' &&
+      x.2.all fun c => !c.1.toList.contains '_' && c.2.2.all fun f => !goPredeclared.contains f.1
+
 /-- The functions of the lowered kinds, each lowered. -/
 def lowerFuns (K : Nat) (ds : Spec.Decls) : Option (List (String × Sig × List Stmt)) :=
-  (ds.funcs.filter fun x => (sigOf (structTable ds) x.2).isSome).mapM fun x => lowerOne K (progSigs ds) x.1 x.2
+  (ds.funcs.filter fun x => (sigOf (structTable ds) (sealedTable ds) x.2).isSome).mapM fun x => lowerOne K (progSigs ds) x.1 x.2
 
-/-- Every lowered body fits the scope gc's rewrite gives it in the program. -/
-def fitsAll (sts : List (String × Fields)) (fs : List (String × Sig × List Stmt)) : Bool :=
-  fs.all fun d => fitsSs (gcScope (progOf sts fs) "main" 0 none [] d.2.1 d.2.2) d.2.2
+/-- Every lowered body fits the scope gc's rewrite gives it in the program, and so does each
+    case's `Apply`, which is `Body3`. -/
+def fitsAll (sts : List (String × Fields)) (ses : List (String × Cases)) (fs : List (String × Sig × List Stmt)) :
+    Bool :=
+  (fs.all fun d => fitsSs (gcScope (progOf sts ses fs) "main" 0 none [] d.2.1 d.2.2) d.2.2) &&
+    ses.all fun x => x.2.all fun c => body3Ss (applyBody x.1 c.1 c.2.2) &&
+      fitsSs (gcScope (progOf sts ses fs) "main" 0 (some (.mk ["_"] (.ident c.1))) []
+        (applyMethod 0 x.1 c.1 x.2 c.2.2).sig (applyBody x.1 c.1 c.2.2)) (applyBody x.1 c.1 c.2.2)
 
 /-- The program's lowering: see the module docstring. -/
 def lowerProg (K : Nat) (ds : Spec.Decls) : Option Program :=
-  if namesOK ds then
+  if namesOK ds && sealedOK ds then
     match lowerFuns K ds with
-    | some fs => if fitsAll (progStructs ds) fs then some (progOf (progStructs ds) fs) else none
+    | some fs => if fitsAll (progStructs ds) (progSealeds ds) fs then
+        some (progOf (progStructs ds) (progSealeds ds) fs) else none
     | none => none
   else none
 
 /-- What a lowering that succeeds gives: the checks passed, and the lowered functions. -/
 theorem lowerProg_some {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerProg K ds = some p) :
-    ∃ fs, namesOK ds = true ∧ lowerFuns K ds = some fs ∧ fitsAll (progStructs ds) fs = true ∧
-      p = progOf (progStructs ds) fs := by
+    ∃ fs, namesOK ds = true ∧ sealedOK ds = true ∧ lowerFuns K ds = some fs ∧
+      fitsAll (progStructs ds) (progSealeds ds) fs = true ∧ p = progOf (progStructs ds) (progSealeds ds) fs := by
   unfold lowerProg at h
   split at h
   · rename_i hok
+    simp only [Bool.and_eq_true] at hok
     split at h
     · rename_i fs hfs
       split at h
-      · rename_i hfit; cases h; exact ⟨fs, hok, hfs, hfit, rfl⟩
+      · rename_i hfit; cases h; exact ⟨fs, hok.1, hok.2, hfs, hfit, rfl⟩
       · cases h
     · cases h
   · cases h
@@ -371,63 +500,137 @@ theorem forIn_yield {σ α : Type} (L : List α) (init : σ) (f : α → σ → 
     simp only [List.forIn_cons, List.foldl_cons, hb a (List.mem_cons_self ..)]
     exact ih _ fun a' ha' => hb a' (List.mem_cons_of_mem _ ha')
 
-theorem foldl_fst {σ τ α : Type} (L : List α) (g : σ → α → σ) (init : σ × τ) :
-    (L.foldl (fun s a => (g s.1 a, s.2)) init).1 = L.foldl g init.1 := by
-  induction L generalizing init with
+/-- Each entry of `l` inserted into `m`, in order. -/
+def insAll {β : Type} (m : Std.HashMap String β) (l : List (String × β)) : Std.HashMap String β :=
+  l.foldl (fun m e => m.insert e.1 e.2) m
+
+theorem insAll_append {β : Type} (m : Std.HashMap String β) (a b : List (String × β)) :
+    insAll m (a ++ b) = insAll (insAll m a) b := by
+  simp [insAll, List.foldl_append]
+
+theorem insAll_flatMap {α β : Type} (g : α → List (String × β)) :
+    ∀ (L : List α) (m : Std.HashMap String β), insAll m (L.flatMap g) = L.foldl (fun m d => insAll m (g d)) m
+  | [], _ => rfl
+  | d :: L, m => by
+    rw [List.flatMap_cons, insAll_append, List.foldl_cons, insAll_flatMap g L]
+
+/-- A constant block's objects (in file 0), its specs' `iota`s from `i` on; a spec without
+    a type or values does not occur in a lowered file. -/
+def constEntries : List Spec → Nat → List (String × Obj)
+  | [], _ => []
+  | .mk ns ty vs :: rest, i => ns.zipIdx.map (fun xk => (xk.1, .const 0 ty vs[xk.2]? i)) ++ constEntries rest (i + 1)
+
+/-- The objects a declaration of the lowered file declares (in file 0). -/
+def dEntries : Decl → List (String × Obj)
+  | .type [s@(.mk n _ _ _)] => [(n, .type 0 s)]
+  | .func n none tps sig b => [(n, .func 0 tps sig b)]
+  | .value true specs => constEntries specs 0
+  | _ => []
+
+/-- The methods a declaration of the lowered file declares (in file 0). -/
+def dMeths : Decl → List (String × Method)
+  | .func n (some (.mk rn rty)) _ sig b =>
+    match recvBase rty with
+    | some (base, tps, ptr) =>
+      [(toString base ++ toString "." ++ toString n,
+        { file := 0, recvName := rn.head?.getD "", ptr, recvTParams := tps, sig, body := b })]
+    | none => []
+  | _ => []
+
+/-- **A sealed type's tag constants**, as `buildPkg`'s loop reads the block. -/
+theorem tags_forIn (T : String)
+    (body : Spec → Std.HashMap String Obj × (Option Expr × Option Expr × List Expr) × Nat →
+      Id (ForInStep (Std.HashMap String Obj × (Option Expr × Option Expr × List Expr) × Nat)))
+    (hb : ∀ c st, body (tagSpec T c) st = pure (.yield
+      (st.1.insert (tagName T c.1) (.const 0 (some (.ident "uint8")) (some (.intLit c.2.1)) st.2.2),
+        (none, some (.ident "uint8"), [.intLit c.2.1]), st.2.2 + 1))) :
+    ∀ (cs : Cases) (st : Std.HashMap String Obj × (Option Expr × Option Expr × List Expr) × Nat),
+      (forIn (cs.map (tagSpec T)) st body).run.1 = insAll st.1 (constEntries (cs.map (tagSpec T)) st.2.2)
+  | [], st => rfl
+  | c :: cs, st => by
+    simp only [List.map_cons, List.forIn_cons, hb]
+    show (forIn (cs.map (tagSpec T)) _ body).run.1 = _
+    rw [tags_forIn T body hb cs]
+    simp [constEntries, tagSpec, insAll]
+
+/-- The state of `buildPkg`'s loop over a file's declarations. -/
+abbrev PkgSt := Std.HashMap String Obj × Std.HashMap String Method × Array VarDecl × Array (Nat × Option (List Stmt))
+
+/-- One declaration of the lowered file read into the tables. -/
+def declStep (d : Decl) (s : PkgSt) : PkgSt := (insAll s.1 (dEntries d), insAll s.2.1 (dMeths d), s.2.2)
+
+theorem declStep_fold (L : List Decl) (s : PkgSt) :
+    L.foldl (fun s d => declStep d s) s = (insAll s.1 (L.flatMap dEntries), insAll s.2.1 (L.flatMap dMeths), s.2.2) := by
+  induction L generalizing s with
   | nil => rfl
-  | cons a L ih => exact ih _
+  | cons d L ih =>
+    rw [List.foldl_cons, ih]
+    simp [declStep, List.flatMap_cons, insAll_append]
 
-/-- The name a declaration of the lowered file declares. -/
-def dKey : Decl → String
-  | .type [.mk n _ _ _] => n
-  | .func n _ _ _ _ => n
-  | _ => ""
+theorem mem_mainDecls {sts : List (String × Fields)} {ses : List (String × Cases)} {fs : List (String × Sig × List Stmt)}
+    {d : Decl} (h : d ∈ mainDecls sts ses fs) :
+    (∃ t, d = typeDecl t) ∨ (∃ x, d = sealedTypeDecl x) ∨ (∃ x, d = tagsDecl x) ∨ (∃ C, d = caseTypeDecl C) ∨
+      (∃ x ∈ ses, ∃ c ∈ x.2, d = applyDecl x.1 x.2 c) ∨ ∃ y ∈ fs, d = funDecl y := by
+  simp only [mainDecls, List.mem_append, List.mem_map, List.mem_flatMap, sealedDecls, List.mem_cons] at h
+  rcases h with (⟨t, -, rfl⟩ | ⟨x, hx, rfl | rfl | h⟩) | ⟨y, hy, rfl⟩
+  · exact .inl ⟨t, rfl⟩
+  · exact .inr (.inl ⟨x, rfl⟩)
+  · exact .inr (.inr (.inl ⟨x, rfl⟩))
+  · obtain ⟨c, hc, h⟩ := h
+    try simp only [List.not_mem_nil, or_false] at h
+    rcases h with rfl | rfl
+    · exact .inr (.inr (.inr (.inl ⟨c.1, rfl⟩)))
+    · exact .inr (.inr (.inr (.inr (.inl ⟨x, hx, c, hc, rfl⟩))))
+  · exact .inr (.inr (.inr (.inr (.inr ⟨y, hy, rfl⟩))))
 
-/-- The object a declaration of the lowered file declares (in file 0). -/
-def dObj : Decl → Obj
-  | .type [s] => .type 0 s
-  | .func _ _ tps sig b => .func 0 tps sig b
-  | _ => .type 0 (.mk "" [] false (.ident ""))
-
-/-- **Package `main`'s tables**: each declaration's object under its name, and the file's
-    imports. -/
+/-- **Package `main`'s tables**: each declaration's objects and methods under their names,
+    and the file's imports. -/
 theorem buildPkg_main (names : Std.HashMap String String) (sts : List (String × Fields))
-    (fs : List (String × Sig × List Stmt)) (h : ∀ d ∈ fs, d.1 ≠ "init") :
-    (buildPkg names (mainPkg sts fs)).objs = (mainDecls sts fs).foldl (fun m d => m.insert (dKey d) (dObj d)) ∅ ∧
-    (buildPkg names (mainPkg sts fs)).imports[0]? =
-      some (if sts.isEmpty then [] else [(importName names stdImport, stdPath)]) := by
-  constructor
+    (ses : List (String × Cases)) (fs : List (String × Sig × List Stmt)) (h : ∀ d ∈ fs, d.1 ≠ "init") :
+    (buildPkg names (mainPkg sts ses fs)).objs = insAll ∅ ((mainDecls sts ses fs).flatMap dEntries) ∧
+    (buildPkg names (mainPkg sts ses fs)).methods = insAll ∅ ((mainDecls sts ses fs).flatMap dMeths) ∧
+    (buildPkg names (mainPkg sts ses fs)).imports[0]? =
+      some (if usesStd sts ses then [(importName names stdImport, stdPath)] else []) := by
+  have key : ∀ (body : Decl → PkgSt → Id (ForInStep PkgSt)),
+      (∀ d ∈ mainDecls sts ses fs, ∀ s, body d s = pure (ForInStep.yield (declStep d s))) →
+      (forIn (mainDecls sts ses fs) ((∅, ∅, #[], #[]) : PkgSt) body).run =
+        (insAll ∅ ((mainDecls sts ses fs).flatMap dEntries), insAll ∅ ((mainDecls sts ses fs).flatMap dMeths), #[], #[]) := by
+    intro body hb
+    rw [forIn_yield _ _ declStep body hb, declStep_fold]
+  refine ⟨?_, ?_, ?_⟩
   · simp [buildPkg, mainPkg]
-    rw [forIn_yield _ _ (fun d (s : Std.HashMap String Obj × Std.HashMap String Method × Array VarDecl ×
-      Array (Nat × Option (List Stmt))) => (s.1.insert (dKey d) (dObj d), s.2))]
-    · exact foldl_fst _ (fun (m : Std.HashMap String Obj) d => m.insert (dKey d) (dObj d)) _
-    · intro d hd s
-      simp only [mainDecls, List.mem_append, List.mem_map] at hd
-      rcases hd with ⟨t, -, rfl⟩ | ⟨y, hy, rfl⟩
-      · simp [typeDecl, dKey, dObj]
-      · simp [funDecl, dKey, dObj, h y hy]
-  · cases hs : sts.isEmpty <;> simp [buildPkg, mainPkg, hs, stdImport]
-
-theorem foldl_snd {σ τ α : Type} (L : List α) (g : σ → α → σ) (init : σ × τ) :
-    (L.foldl (fun s a => (g s.1 a, s.2)) init).2 = init.2 := by
-  induction L generalizing init with
-  | nil => rfl
-  | cons a L ih => exact ih _
-
-/-- Package `main` declares no method. -/
-theorem buildPkg_main_methods (names : Std.HashMap String String) (sts : List (String × Fields))
-    (fs : List (String × Sig × List Stmt)) (h : ∀ d ∈ fs, d.1 ≠ "init") :
-    (buildPkg names (mainPkg sts fs)).methodsByName = ∅ := by
-  simp [buildPkg, mainPkg]
-  rw [forIn_yield _ _ (fun d (s : Std.HashMap String Obj × Std.HashMap String Method × Array VarDecl ×
-    Array (Nat × Option (List Stmt))) => (s.1.insert (dKey d) (dObj d), s.2))]
-  · rw [foldl_snd _ (fun (m : Std.HashMap String Obj) d => m.insert (dKey d) (dObj d))]
-    simp [Std.HashMap.fold_eq_foldl_toList, Std.HashMap.toList_empty]
-  · intro d hd s
-    simp only [mainDecls, List.mem_append, List.mem_map] at hd
-    rcases hd with ⟨t, -, rfl⟩ | ⟨y, hy, rfl⟩
-    · simp [typeDecl, dKey, dObj]
-    · simp [funDecl, dKey, dObj, h y hy]
+    rw [key]
+    intro d hd s
+    rcases mem_mainDecls hd with ⟨t, rfl⟩ | ⟨x, rfl⟩ | ⟨x, rfl⟩ | ⟨C, rfl⟩ | ⟨x', -, c, -, rfl⟩ | ⟨y, hy, rfl⟩
+    · simp [typeDecl, declStep, dEntries, dMeths, insAll]
+    · simp [sealedTypeDecl, declStep, dEntries, dMeths, insAll]
+    · simp only [tagsDecl, declStep, dEntries, dMeths]
+      rw [show ∀ (y : Id (Std.HashMap String Obj × (Option Expr × Option Expr × List Expr) × Nat)),
+          (fun a => ForInStep.yield (a.1, s.2.1, s.2.2.1, s.2.2.2)) <$> y =
+            pure (ForInStep.yield (y.run.1, s.2.1, s.2.2.1, s.2.2.2)) from fun y => rfl]
+      rw [tags_forIn x.1 _ ?_ x.2 (s.1, (none, none, []), 0)]
+      · rfl
+      · intro c st; simp [tagSpec]
+    · simp [caseTypeDecl, declStep, dEntries, dMeths, insAll]
+    · simp [applyDecl, declStep, dEntries, dMeths, insAll, recvBase]
+    · simp [funDecl, declStep, dEntries, dMeths, insAll, h y hy]
+  · simp [buildPkg, mainPkg]
+    rw [key]
+    intro d hd s
+    rcases mem_mainDecls hd with ⟨t, rfl⟩ | ⟨x, rfl⟩ | ⟨x, rfl⟩ | ⟨C, rfl⟩ | ⟨x', -, c, -, rfl⟩ | ⟨y, hy, rfl⟩
+    · simp [typeDecl, declStep, dEntries, dMeths, insAll]
+    · simp [sealedTypeDecl, declStep, dEntries, dMeths, insAll]
+    · simp only [tagsDecl, declStep, dEntries, dMeths]
+      rw [show ∀ (y : Id (Std.HashMap String Obj × (Option Expr × Option Expr × List Expr) × Nat)),
+          (fun a => ForInStep.yield (a.1, s.2.1, s.2.2.1, s.2.2.2)) <$> y =
+            pure (ForInStep.yield (y.run.1, s.2.1, s.2.2.1, s.2.2.2)) from fun y => rfl]
+      rw [tags_forIn x.1 _ ?_ x.2 (s.1, (none, none, []), 0)]
+      · rfl
+      · intro c st; simp [tagSpec]
+    · simp [caseTypeDecl, declStep, dEntries, dMeths, insAll]
+    · simp [applyDecl, declStep, dEntries, dMeths, insAll, recvBase]
+    · simp [funDecl, declStep, dEntries, dMeths, insAll, h y hy]
+  · cases hs : usesStd sts ses <;> simp [buildPkg, mainPkg, hs, stdImport]
 
 theorem toList_singleton {β : Type} (k : String) (v : β) :
     ((∅ : Std.HashMap String β).insert k v).toList = [(k, v)] :=
@@ -445,36 +648,9 @@ theorem buildPkg_std_methods (names : Std.HashMap String String) :
     show (toString "Immutable" ++ toString "." ++ toString "Get") = "Immutable.Get" from rfl,
     getKey]
 
-/-- **The methods of a lowered program with structs**, by name: `std`'s `Get` only. -/
-theorem allMethods_progOf (sts : List (String × Fields)) (fs : List (String × Sig × List Stmt))
-    (h : ∀ d ∈ fs, d.1 ≠ "init") (hs : sts.isEmpty = false) :
-    Hoist.allMethods (buildCtx (progOf sts fs)) =
-      (∅ : Std.HashMap String (List Method)).insert getKey ([getMethod] ++ []) := by
-  let N : Std.HashMap String String := ((∅ : Std.HashMap String String).insert "main" "main").insert stdPath "std"
-  have hpk : (buildCtx (progOf sts fs)).pkgs =
-      ((∅ : Std.HashMap String PkgCtx).insert "main" (buildPkg N (mainPkg sts fs))).insert stdPath
-        (buildPkg N stdExcerpt) := by
-    simp [buildCtx, progOf, hs, mainPkg, stdExcerpt, N, stdPath]
-  have hp : (buildCtx (progOf sts fs)).pkgs.toList.Perm
-      [(stdPath, buildPkg N stdExcerpt), ("main", buildPkg N (mainPkg sts fs))] := by
-    rw [hpk]
-    refine Std.HashMap.toList_insert_perm.trans ?_
-    rw [toList_singleton]
-    simp [stdPath]
-  have hA := buildPkg_main_methods N sts fs h
-  have hB := buildPkg_std_methods N
-  unfold Hoist.allMethods
-  rw [Std.HashMap.fold_eq_foldl_toList, hp.foldl_eq' ?_]
-  · simp [hA, hB, Std.HashMap.fold_eq_foldl_toList, toList_singleton, Std.HashMap.toList_empty]
-  · intro x hx y hy z
-    rw [hp.mem_iff] at hx hy
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hx hy
-    rcases hx with rfl | rfl <;> rcases hy with rfl | rfl <;>
-      simp [hA, Std.HashMap.fold_eq_foldl_toList, Std.HashMap.toList_empty]
-
 /-! ## Lookups in the tables -/
 
-theorem foldl_insert_not_mem (g : α → Obj) (key : α → String) (ds : List α) (m : Std.HashMap String Obj)
+theorem foldl_insert_not_mem {β : Type} (g : α → β) (key : α → String) (ds : List α) (m : Std.HashMap String β)
     (x : String) (h : ∀ d ∈ ds, key d ≠ x) :
     (ds.foldl (fun m d => m.insert (key d) (g d)) m)[x]? = m[x]? := by
   induction ds generalizing m with
@@ -485,7 +661,7 @@ theorem foldl_insert_not_mem (g : α → Obj) (key : α → String) (ds : List �
     have : (key d == x) = false := by simp [h d (List.mem_cons_self ..)]
     simp [this]
 
-theorem foldl_insert_mem (g : α → Obj) (key : α → String) (ds : List α) (m : Std.HashMap String Obj)
+theorem foldl_insert_mem {β : Type} (g : α → β) (key : α → String) (ds : List α) (m : Std.HashMap String β)
     (hn : (ds.map key).Nodup) (d : α) (hd : d ∈ ds) :
     (ds.foldl (fun m d => m.insert (key d) (g d)) m)[key d]? = some (g d) := by
   induction ds generalizing m with
@@ -544,7 +720,7 @@ theorem lowerOne_fst {K : Nat} {sg : Sigs} {f : String} {F : Spec.Func} {y : Str
   · cases h
 
 theorem lowerOne_some {K : Nat} {sg : Sigs} {f : String} {F : Spec.Func} {y : String × Sig × List Stmt}
-    (h : lowerOne K sg f F = some y) : ∃ xks ρ, sigOf sg.st F = some (xks, ρ) ∧ y.2.1 = lowerSigOf xks ρ ∧
+    (h : lowerOne K sg f F = some y) : ∃ xks ρ, sigOf sg.st sg.se F = some (xks, ρ) ∧ y.2.1 = lowerSigOf xks ρ ∧
       lowerFun K sg f F = some y.2.2 ∧ body3Ss y.2.2 = true := by
   unfold lowerOne at h
   simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
@@ -553,21 +729,9 @@ theorem lowerOne_some {K : Nat} {sg : Sigs} {f : String} {F : Spec.Func} {y : St
   · rename_i hb; cases h; exact ⟨xks, ρ, hs, rfl, hl, hb⟩
   · cases h
 
-theorem lookup_mem {l : List (String × β)} {a : String} {b : β} (h : l.lookup a = some b) :
-    (a, b) ∈ l := by
-  induction l with
-  | nil => cases h
-  | cons kv l ih =>
-    obtain ⟨k, v⟩ := kv
-    simp only [List.lookup] at h
-    by_cases hk : a = k
-    · subst hk; simp at h; subst h; exact List.mem_cons_self ..
-    · have : (a == k) = false := by simp [hk]
-      rw [this] at h
-      exact List.mem_cons_of_mem _ (ih h)
 
-theorem foldl_insert_val (g : α → Obj) (key : α → String) (ds : List α) (m : Std.HashMap String Obj)
-    (x : String) (o : Obj) (h : (ds.foldl (fun m d => m.insert (key d) (g d)) m)[x]? = some o) :
+theorem foldl_insert_val {β : Type} (g : α → β) (key : α → String) (ds : List α) (m : Std.HashMap String β)
+    (x : String) (o : β) (h : (ds.foldl (fun m d => m.insert (key d) (g d)) m)[x]? = some o) :
     m[x]? = some o ∨ ∃ d ∈ ds, g d = o := by
   induction ds generalizing m with
   | nil => exact Or.inl h
@@ -582,13 +746,15 @@ theorem foldl_insert_val (g : α → Obj) (key : α → String) (ds : List α) (
 /-- The context of a lowered program: its package `main`, and the standard library's
     excerpt when `main` declares a struct, both read with the program's package names,
     under which `main`'s import of the standard library is named `std`. -/
-theorem buildCtx_progOf (sts : List (String × Fields)) (fs : List (String × Sig × List Stmt)) :
-    ∃ names : Std.HashMap String String, (sts.isEmpty = false → importName names stdImport = "std") ∧
-      (buildCtx (progOf sts fs)).pkgs.get? "main" = some (buildPkg names (mainPkg sts fs)) ∧
-      (sts.isEmpty = false → (buildCtx (progOf sts fs)).pkgs.get? stdPath = some (buildPkg names stdExcerpt)) := by
-  refine ⟨(progOf sts fs).packages.foldl (fun m p => m.insert p.path p.name) {}, ?_, ?_, ?_⟩
+theorem buildCtx_progOf (sts : List (String × Fields)) (ses : List (String × Cases))
+    (fs : List (String × Sig × List Stmt)) :
+    ∃ names : Std.HashMap String String, (usesStd sts ses = true → importName names stdImport = "std") ∧
+      (buildCtx (progOf sts ses fs)).pkgs.get? "main" = some (buildPkg names (mainPkg sts ses fs)) ∧
+      (usesStd sts ses = true →
+        (buildCtx (progOf sts ses fs)).pkgs.get? stdPath = some (buildPkg names stdExcerpt)) := by
+  refine ⟨(progOf sts ses fs).packages.foldl (fun m p => m.insert p.path p.name) {}, ?_, ?_, ?_⟩
   · intro hs; simp [progOf, hs, mainPkg, importName, stdImport, stdExcerpt, stdPath]
-  · cases hs : sts.isEmpty <;> simp [buildCtx, progOf, hs, mainPkg, stdExcerpt, Std.HashMap.getElem_insert]
+  · cases hs : usesStd sts ses <;> simp [buildCtx, progOf, hs, mainPkg, stdExcerpt, Std.HashMap.getElem_insert]
   · intro hs
     simp [buildCtx, progOf, hs, mainPkg, stdExcerpt, stdPath]
 
@@ -641,9 +807,12 @@ theorem tyKindD_succ {ds : Spec.Decls} : ∀ (d : Nat) (t : Spec.Ty) (k : Kind),
       simp only [tyKindD, hs] at h ⊢
       cases t with
       | name S =>
-        simp only [Option.map_eq_some_iff, Option.bind_eq_some_iff] at h ⊢
-        obtain ⟨fs, ⟨l, hl, hf⟩, rfl⟩ := h
-        exact ⟨fs, ⟨l, hl, fieldsWith_mono (tyKindD_succ d) l fs hf⟩, rfl⟩
+        cases hl : ds.structs.lookup S with
+        | none => simp only [hl] at h ⊢; exact h
+        | some l =>
+          simp only [hl, Option.map_eq_some_iff] at h ⊢
+          obtain ⟨fs, hf, rfl⟩ := h
+          exact ⟨fs, fieldsWith_mono (tyKindD_succ d) l fs hf, rfl⟩
       | _ => cases h
 
 theorem tyKindD_le {ds : Spec.Decls} {d e : Nat} (hde : d ≤ e) {t : Spec.Ty} {k : Kind}
@@ -668,16 +837,46 @@ theorem tyKindD_struct {ds : Spec.Decls} : ∀ (d : Nat) (t : Spec.Ty) (P : Stri
       simp only [tyKindD, hs] at h
       cases t with
       | name S =>
-        simp only [Option.map_eq_some_iff, Option.bind_eq_some_iff] at h
-        obtain ⟨fs', ⟨l, hl, hf⟩, he⟩ := h
-        cases he
-        exact ⟨l, d, Nat.lt_succ_self d, hl, hf⟩
+        cases hl : ds.structs.lookup S with
+        | none =>
+          simp only [hl, Option.map_eq_some_iff] at h
+          obtain ⟨_, -, he⟩ := h; cases he
+        | some l =>
+          simp only [hl, Option.map_eq_some_iff] at h
+          obtain ⟨fs', hf, he⟩ := h
+          cases he
+          exact ⟨l, d, Nat.lt_succ_self d, hl, hf⟩
       | _ => cases h
 
-/-- Each struct kind among `fs`'s fields is one of the struct table. -/
+/-- A sealed kind at any depth is a sealed type of the table. -/
+theorem tyKindD_sealed {ds : Spec.Decls} : ∀ (d : Nat) (t : Spec.Ty) (T : String) (cs : Cases),
+    tyKindD ds d t = some (.sealed_ T cs) → sealedTable ds T = some cs
+  | 0, t, T, cs, h => by
+    simp only [tyKindD] at h; exact absurd (tyKindS_base h) (by simp [Kind.base])
+  | d + 1, t, T, cs, h => by
+    cases hs : tyKindS t with
+    | some k' =>
+      simp only [tyKindD, hs, Option.some.injEq] at h; subst h
+      exact absurd (tyKindS_base hs) (by simp [Kind.base])
+    | none =>
+      simp only [tyKindD, hs] at h
+      cases t with
+      | name S =>
+        cases hl : ds.structs.lookup S with
+        | none =>
+          simp only [hl, Option.map_eq_some_iff] at h
+          obtain ⟨cs', hcs, he⟩ := h; cases he; exact hcs
+        | some l =>
+          simp only [hl, Option.map_eq_some_iff] at h
+          obtain ⟨_, -, he⟩ := h; cases he
+      | _ => cases h
+
+/-- Each struct kind among `fs`'s fields is one of the struct table, each sealed kind one of
+    the sealed table. -/
 def TableClosed (ds : Spec.Decls) : Fields → Prop
   | .nil => True
-  | .cons _ _ k r => (∀ P fs, k = .struct_ P fs → structTable ds P = some fs) ∧ TableClosed ds r
+  | .cons _ _ k r => (∀ P fs, k = .struct_ P fs → structTable ds P = some fs) ∧
+      (∀ T cs, k = .sealed_ T cs → sealedTable ds T = some cs) ∧ TableClosed ds r
 
 theorem tableClosed {ds : Spec.Decls} {d : Nat} (hd : d ≤ typeFuel ds) :
     ∀ (l : List Spec.Field) (fs : Fields), fieldsWith (tyKindD ds d) l = some fs → TableClosed ds fs
@@ -686,7 +885,7 @@ theorem tableClosed {ds : Spec.Decls} {d : Nat} (hd : d ≤ typeFuel ds) :
     simp only [fieldsWith, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
       Option.some.injEq] at h
     obtain ⟨t, -, k, hk, r, hr, rfl⟩ := h
-    refine ⟨fun P fs' he => ?_, tableClosed hd l r hr⟩
+    refine ⟨fun P fs' he => ?_, fun T cs he => by subst he; exact tyKindD_sealed d t T cs hk, tableClosed hd l r hr⟩
     subst he
     obtain ⟨l', d', hd', hl', hf⟩ := tyKindD_struct d t P fs' hk
     unfold structTable kindFields kindFieldsD
@@ -698,51 +897,322 @@ theorem structTable_closed {ds : Spec.Decls} {S : String} {fs : Fields} (h : str
   obtain ⟨l, -, hk⟩ := Option.bind_eq_some_iff.mp h
   exact tableClosed (Nat.le_refl _) l fs hk
 
-/-- Each field's kind resolves in `pm`, where every struct of the table is declared. -/
+/-- Each field's kind resolves in `pm`, where every struct and sealed type of the tables is
+    declared. -/
 theorem fields_decl {ds : Spec.Decls} {pm : PkgCtx}
     (hdecl : ∀ P fs, structTable ds P = some fs → isLocalTypeName P = false ∧
-      ∃ fi, pm.objs.get? P = some (.type fi (.mk P [] false (.structType fs.specs)))) :
+      ∃ fi, pm.objs.get? P = some (.type fi (.mk P [] false (.structType fs.specs))))
+    (hdeclS : ∀ T cs, sealedTable ds T = some cs → isLocalTypeName T = false ∧
+      ∃ fi, pm.objs.get? T = some (.type fi (.mk T [] false (.structType (sealedSpecs cs))))) :
     ∀ fs : Fields, TableClosed ds fs → fs.decl pm
   | .nil, _ => trivial
-  | .cons _ _ k r, ⟨hk, hr⟩ => by
-    refine ⟨?_, fields_decl hdecl r hr⟩
+  | .cons _ _ k r, ⟨hk, hk', hr⟩ => by
+    refine ⟨?_, fields_decl hdecl hdeclS r hr⟩
     cases k with
     | struct_ P fs' => exact hdecl P fs' (hk P fs' rfl)
+    | sealed_ T cs => exact hdeclS T cs (hk' T cs rfl)
     | _ => trivial
 
 mutual
 /-- Where every struct of the table is declared as the lowering writes it, its kind is a
     `KindOK` one, nested structs included. -/
 theorem kindOK_table {ds : Spec.Decls} {cx : Ctx}
-    (hS : ∀ S fs, structTable ds S = some fs → (∃ pm fi, StructOK cx pm fi S fs) ∧ (fs.tys.map (·.1)).Nodup) :
-    ∀ k : Kind, (∀ P fs, k = .struct_ P fs → structTable ds P = some fs) → KindOK cx k
-  | .struct_ S fs, hk => by
+    (hS : ∀ S fs, structTable ds S = some fs → (∃ pm fi, StructOK cx pm fi S fs) ∧ (fs.tys.map (·.1)).Nodup)
+    (hT : ∀ T cs, sealedTable ds T = some cs → KindOK cx (.sealed_ T cs)) :
+    ∀ k : Kind, (∀ P fs, k = .struct_ P fs → structTable ds P = some fs) →
+      (∀ T cs, k = .sealed_ T cs → sealedTable ds T = some cs) → KindOK cx k
+  | .struct_ S fs, hk, _ => by
     have ht := hk S fs rfl
     obtain ⟨ho, hn⟩ := hS S fs ht
-    exact ⟨ho, hn, fieldsOK_table hS fs (structTable_closed ht)⟩
-  | .int, _ => trivial
-  | .bool, _ => trivial
-  | .str, _ => trivial
+    exact ⟨ho, hn, fieldsOK_table hS hT fs (structTable_closed ht)⟩
+  | .sealed_ T cs, _, hk => hT T cs (hk T cs rfl)
+  | .int, _, _ => trivial
+  | .bool, _, _ => trivial
+  | .str, _, _ => trivial
 theorem fieldsOK_table {ds : Spec.Decls} {cx : Ctx}
-    (hS : ∀ S fs, structTable ds S = some fs → (∃ pm fi, StructOK cx pm fi S fs) ∧ (fs.tys.map (·.1)).Nodup) :
+    (hS : ∀ S fs, structTable ds S = some fs → (∃ pm fi, StructOK cx pm fi S fs) ∧ (fs.tys.map (·.1)).Nodup)
+    (hT : ∀ T cs, sealedTable ds T = some cs → KindOK cx (.sealed_ T cs)) :
     ∀ fs : Fields, TableClosed ds fs → FieldsOK cx fs
   | .nil, _ => trivial
-  | .cons _ _ k r, hc => ⟨kindOK_table hS k hc.1, fieldsOK_table hS r hc.2⟩
+  | .cons _ _ k r, hc => ⟨kindOK_table hS hT k hc.1 hc.2.1, fieldsOK_table hS hT r hc.2.2⟩
 end
+
+/-! ## The sealed types' declarations, read -/
+
+theorem insAll_mem {β : Type} {L : List (String × β)} (hn : (L.map (·.1)).Nodup) {k : String} {v : β}
+    (h : (k, v) ∈ L) (m : Std.HashMap String β) : (insAll m L)[k]? = some v :=
+  foldl_insert_mem Prod.snd Prod.fst L m hn (k, v) h
+
+theorem insAll_not_mem {β : Type} {L : List (String × β)} {x : String} (h : ∀ e ∈ L, e.1 ≠ x)
+    (m : Std.HashMap String β) : (insAll m L)[x]? = m[x]? :=
+  foldl_insert_not_mem Prod.snd Prod.fst L m x h
+
+theorem insAll_val {β : Type} {L : List (String × β)} (m : Std.HashMap String β) {x : String} {o : β}
+    (h : (insAll m L)[x]? = some o) : m[x]? = some o ∨ ∃ e ∈ L, e.2 = o :=
+  foldl_insert_val Prod.snd Prod.fst L m x o h
+
+theorem constEntries_keys (T : String) : ∀ (cs : Cases) (i : Nat),
+    (constEntries (cs.map (tagSpec T)) i).map (·.1) = cs.map fun c => tagName T c.1
+  | [], _ => rfl
+  | c :: cs, i => by
+    simp [constEntries, tagSpec, constEntries_keys T cs (i + 1)]
+
+theorem constEntries_mem (T : String) : ∀ (cs : Cases) (i : Nat) (c : String × Nat × List (String × BKind)),
+    c ∈ cs → ∃ j, (tagName T c.1, Obj.const 0 (some (.ident "uint8")) (some (.intLit c.2.1)) j) ∈
+      constEntries (cs.map (tagSpec T)) i
+  | [], _, _, h => by cases h
+  | c' :: cs, i, c, h => by
+    rcases List.mem_cons.mp h with rfl | h
+    · exact ⟨i, by simp [constEntries, tagSpec]⟩
+    · obtain ⟨j, hj⟩ := constEntries_mem T cs (i + 1) c h
+      exact ⟨j, by simp only [List.map_cons, constEntries, tagSpec]; exact List.mem_append_right _ hj⟩
+
+theorem constEntries_obj (T : String) : ∀ (cs : Cases) (i : Nat) (e : String × Obj),
+    e ∈ constEntries (cs.map (tagSpec T)) i → ∃ ty v j, e.2 = .const 0 ty v j
+  | [], _, _, h => by cases h
+  | c :: cs, i, e, h => by
+    simp only [List.map_cons, constEntries, tagSpec, List.mem_append] at h
+    rcases h with h | h
+    · simp at h; subst h; exact ⟨_, _, _, rfl⟩
+    · exact constEntries_obj T cs (i + 1) e h
+
+theorem caseDecls_keys (T : String) (cs : Cases) : ∀ L : Cases,
+    ((L.flatMap fun c => [caseTypeDecl c.1, applyDecl T cs c]).flatMap dEntries).map (·.1) = L.map (·.1)
+  | [] => rfl
+  | c :: L => by
+    rw [List.flatMap_cons, List.flatMap_append, List.map_append, caseDecls_keys T cs L]
+    simp [caseTypeDecl, applyDecl, dEntries]
+
+theorem sealedDecls_keys (x : String × Cases) : ((sealedDecls x).flatMap dEntries).map (·.1) = sealedKeys x := by
+  simp only [sealedDecls, List.flatMap_cons, List.map_append]
+  rw [caseDecls_keys x.1 x.2 x.2]
+  simp only [sealedTypeDecl, tagsDecl, dEntries, constEntries_keys, sealedKeys]
+  simp
+
+theorem flatMap_keys (L : List Decl) :
+    (L.flatMap dEntries).map (·.1) = L.flatMap fun d => (dEntries d).map (·.1) := by
+  induction L with
+  | nil => rfl
+  | cons d L ih => simp [List.flatMap_cons, ih]
+
+theorem entries_keys (sts : List (String × Fields)) (ses : List (String × Cases)) (fs : List (String × Sig × List Stmt)) :
+    ((mainDecls sts ses fs).flatMap dEntries).map (·.1) = sts.map (·.1) ++ ses.flatMap sealedKeys ++ fs.map (·.1) := by
+  have h1 : ∀ sts : List (String × Fields), ((sts.map typeDecl).flatMap dEntries).map (·.1) = sts.map (·.1) := by
+    intro sts; induction sts with
+    | nil => rfl
+    | cons t sts ih => rw [List.map_cons, List.flatMap_cons, List.map_append, ih]; simp [typeDecl, dEntries]
+  have h2 : ∀ ses : List (String × Cases), ((ses.flatMap sealedDecls).flatMap dEntries).map (·.1) = ses.flatMap sealedKeys := by
+    intro ses; induction ses with
+    | nil => rfl
+    | cons x ses ih => rw [List.flatMap_cons, List.flatMap_append, List.map_append, ih, sealedDecls_keys, List.flatMap_cons]
+  have h3 : ∀ fs : List (String × Sig × List Stmt), ((fs.map funDecl).flatMap dEntries).map (·.1) = fs.map (·.1) := by
+    intro fs; induction fs with
+    | nil => rfl
+    | cons y fs ih => rw [List.map_cons, List.flatMap_cons, List.map_append, ih]; simp [funDecl, dEntries]
+  simp only [mainDecls, List.flatMap_append, List.map_append, h1, h2, h3]
+
+theorem entries_file0 {sts : List (String × Fields)} {ses : List (String × Cases)} {fs : List (String × Sig × List Stmt)}
+    {e : String × Obj} (h : e ∈ (mainDecls sts ses fs).flatMap dEntries) :
+    (∃ s, e.2 = .type 0 s) ∨ (∃ tps sig b, e.2 = .func 0 tps sig b) ∨ ∃ ty v j, e.2 = .const 0 ty v j := by
+  obtain ⟨d, hd, he⟩ := List.mem_flatMap.mp h
+  rcases mem_mainDecls hd with ⟨t, rfl⟩ | ⟨x, rfl⟩ | ⟨x, rfl⟩ | ⟨C, rfl⟩ | ⟨x', -, c, -, rfl⟩ | ⟨y, -, rfl⟩
+  · simp [typeDecl, dEntries] at he; subst he; exact .inl ⟨_, rfl⟩
+  · simp [sealedTypeDecl, dEntries] at he; subst he; exact .inl ⟨_, rfl⟩
+  · simp only [tagsDecl, dEntries] at he; exact .inr (.inr (constEntries_obj x.1 x.2 0 e he))
+  · simp [caseTypeDecl, dEntries] at he; subst he; exact .inl ⟨_, rfl⟩
+  · simp [applyDecl, dEntries] at he
+  · simp [funDecl, dEntries] at he; subst he; exact .inr (.inl ⟨_, _, _, rfl⟩)
+
+/-- The methods of the lowered file: each case's `Apply`. -/
+theorem meths_eq (sts : List (String × Fields)) (ses : List (String × Cases)) (fs : List (String × Sig × List Stmt)) :
+    (mainDecls sts ses fs).flatMap dMeths =
+      ses.flatMap fun x => x.2.map fun c => (toString c.1 ++ toString "." ++ toString "Apply", applyMethod 0 x.1 c.1 x.2 c.2.2) := by
+  simp only [mainDecls, List.flatMap_append]
+  have h1 : (sts.map typeDecl).flatMap dMeths = [] := by
+    induction sts with
+    | nil => rfl
+    | cons t sts ih => simp [typeDecl, dMeths, ih]
+  have h3 : (fs.map funDecl).flatMap dMeths = [] := by
+    induction fs with
+    | nil => rfl
+    | cons y fs ih => simp [funDecl, dMeths, ih]
+  rw [h1, h3, List.nil_append, List.append_nil]
+  have hc : ∀ (T : String) (cs L : Cases), (L.flatMap fun c => [caseTypeDecl c.1, applyDecl T cs c]).flatMap dMeths =
+      L.map fun c => (toString c.1 ++ toString "." ++ toString "Apply", applyMethod 0 T c.1 cs c.2.2) := by
+    intro T cs L
+    induction L with
+    | nil => rfl
+    | cons c L ih =>
+      rw [List.flatMap_cons, List.flatMap_append, ih]
+      simp [caseTypeDecl, applyDecl, dMeths, recvBase, applyMethod]
+  induction ses with
+  | nil => rfl
+  | cons x ses ih =>
+    rw [List.flatMap_cons, List.flatMap_append, ih, List.flatMap_cons]
+    congr 1
+    simp only [sealedDecls, List.flatMap_cons, sealedTypeDecl, tagsDecl, dMeths, List.nil_append]
+    exact hc x.1 x.2 x.2
+
+
+/-- Package `main` of a lowered program without sealed types declares no method. -/
+theorem buildPkg_main_methods (names : Std.HashMap String String) (sts : List (String × Fields))
+    (fs : List (String × Sig × List Stmt)) (h : ∀ d ∈ fs, d.1 ≠ "init") :
+    (buildPkg names (mainPkg sts [] fs)).methodsByName = ∅ := by
+  have hm := (buildPkg_main names sts [] fs h).2.1
+  have h0 : (mainDecls sts [] fs).flatMap dMeths = [] := by rw [meths_eq]; rfl
+  rw [h0] at hm
+  have hdef : (buildPkg names (mainPkg sts [] fs)).methodsByName =
+      (buildPkg names (mainPkg sts [] fs)).methods.fold (fun m k me =>
+        m.insert ((k.splitOn ".").getLast!) (me :: m.getD ((k.splitOn ".").getLast!) [])) {} := rfl
+  rw [hdef, hm]
+  simp [insAll, Std.HashMap.fold_eq_foldl_toList, Std.HashMap.toList_empty]
+
+/-- **The methods of a lowered program with structs and no sealed type**, by name: `std`'s
+    `Get` only. -/
+theorem allMethods_progOf (sts : List (String × Fields)) (fs : List (String × Sig × List Stmt))
+    (h : ∀ d ∈ fs, d.1 ≠ "init") (hs : sts.isEmpty = false) :
+    Hoist.allMethods (buildCtx (progOf sts [] fs)) =
+      (∅ : Std.HashMap String (List Method)).insert getKey ([getMethod] ++ []) := by
+  have hu : usesStd sts [] = true := by simp [usesStd, hs]
+  let N : Std.HashMap String String := ((∅ : Std.HashMap String String).insert "main" "main").insert stdPath "std"
+  have hpk : (buildCtx (progOf sts [] fs)).pkgs =
+      ((∅ : Std.HashMap String PkgCtx).insert "main" (buildPkg N (mainPkg sts [] fs))).insert stdPath
+        (buildPkg N stdExcerpt) := by
+    simp [buildCtx, progOf, hu, mainPkg, stdExcerpt, N, stdPath]
+  have hp : (buildCtx (progOf sts [] fs)).pkgs.toList.Perm
+      [(stdPath, buildPkg N stdExcerpt), ("main", buildPkg N (mainPkg sts [] fs))] := by
+    rw [hpk]
+    refine Std.HashMap.toList_insert_perm.trans ?_
+    rw [toList_singleton]
+    simp [stdPath]
+  have hA := buildPkg_main_methods N sts fs h
+  have hB := buildPkg_std_methods N
+  unfold Hoist.allMethods
+  rw [Std.HashMap.fold_eq_foldl_toList, hp.foldl_eq' ?_]
+  · simp [hA, hB, Std.HashMap.fold_eq_foldl_toList, toList_singleton, Std.HashMap.toList_empty]
+  · intro x hx y hy z
+    rw [hp.mem_iff] at hx hy
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hx hy
+    rcases hx with rfl | rfl <;> rcases hy with rfl | rfl <;>
+      simp [hA, Std.HashMap.fold_eq_foldl_toList, Std.HashMap.toList_empty]
+
+theorem progSealeds_table {ds : Spec.Decls} {x : String × Cases} (h : x ∈ progSealeds ds) :
+    sealedTable ds x.1 = some x.2 := by
+  obtain ⟨y, -, hy⟩ := List.mem_filterMap.mp h
+  simp only [Option.map_eq_some_iff] at hy
+  obtain ⟨cs, h1, rfl⟩ := hy
+  exact h1
+
+theorem progSealeds_mem {ds : Spec.Decls} {T : String} {cs : Cases} (h : sealedTable ds T = some cs) :
+    (T, cs) ∈ progSealeds ds := by
+  have h' := h
+  unfold sealedTable at h'
+  obtain ⟨l, hl, -⟩ := Option.bind_eq_some_iff.mp h'
+  exact List.mem_filterMap.mpr ⟨(T, l), lookup_mem hl, by simp [h]⟩
+
+theorem addSlots_nodup : ∀ (fl acc : List (String × BKind)), (acc.map (·.1)).Nodup → ((addSlots acc fl).map (·.1)).Nodup
+  | [], acc, h => h
+  | f :: fl, acc, h => by
+    simp only [addSlots, List.foldl_cons]
+    apply addSlots_nodup fl
+    split
+    · exact h
+    · rename_i hn
+      simp only [List.any_eq_true, beq_iff_eq, not_exists, not_and] at hn
+      simp only [List.map_append, List.map_cons, List.map_nil]
+      refine List.nodup_append.mpr ⟨h, by simp, ?_⟩
+      intro a ha b hb e
+      simp at hb
+      obtain ⟨x, hx, hxa⟩ := List.mem_map.mp ha
+      exact hn x hx (by rw [hxa, e, hb])
+
+theorem slotsOf_nodup (cs : Cases) : ((slotsOf cs).map (·.1)).Nodup := by
+  unfold slotsOf
+  suffices ∀ (cs : Cases) (acc : List (String × BKind)), (acc.map (·.1)).Nodup →
+      ((cs.foldl (fun acc c => addSlots acc c.2.2) acc).map (·.1)).Nodup from this cs [] List.nodup_nil
+  intro cs
+  induction cs with
+  | nil => intro acc h; exact h
+  | cons c cs ih => intro acc h; exact ih _ (addSlots_nodup c.2.2 acc h)
+
+theorem slotFields_names (l : List (String × BKind)) : (slotFields l).tys.map (·.1) = l.map (·.1) := by
+  induction l with
+  | nil => rfl
+  | cons a l ih => obtain ⟨x, b⟩ := a; simp [slotFields, Fields.tys, ih]
+
+theorem sealedTys_nodup {cs : Cases} (h : (slotsOf cs).any (·.1 == "_variant") = false) :
+    ((sealedTys cs).map (·.1)).Nodup := by
+  simp only [sealedTys, List.map_append, slotFields_names]
+  refine List.nodup_append.mpr ⟨slotsOf_nodup cs, by simp, ?_⟩
+  intro a ha b hb e
+  simp at hb
+  obtain ⟨x, hx, he⟩ := List.mem_map.mp ha
+  simp only [List.any_eq_false, beq_iff_eq] at h
+  exact h x hx (by rw [he, e, hb])
+
+/-- What `sealedTable` says of a case: `slotsAgree`'s facts. -/
+theorem sealedTable_agree {ds : Spec.Decls} {T : String} {cs : Cases} (h : sealedTable ds T = some cs)
+    {c : String × Nat × List (String × BKind)} (hc : c ∈ cs) :
+    (c.2.2.map (·.1)).Nodup ∧ ∀ y b, (y, b) ∈ c.2.2 → (slotsOf cs).lookup y = some b := by
+  unfold sealedTable at h
+  obtain ⟨vs, -, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨cs', -, h⟩ := Option.bind_eq_some_iff.mp h
+  split at h
+  · rename_i hok
+    cases h
+    simp only [Bool.and_eq_true, slotsAgree, List.all_eq_true, decide_eq_true_eq, beq_iff_eq] at hok
+    exact ⟨(hok.2 c hc).1, fun y b hy => (hok.2 c hc).2 (y, b) hy⟩
+  · cases h
+
+/-- galaspec's case of a name: the one sealed type the program declares with a case of it. -/
+theorem variant_of {L : List (String × List Spec.Variant)} (hn : (L.flatMap (fun x => x.2.map (·.name))).Nodup)
+    {T C : String} {vs : List Spec.Variant} (hl : L.lookup T = some vs) {v : Spec.Variant}
+    (hv : vs.find? (·.name == C) = some v) :
+    L.findSome? (fun x => (x.2.find? (·.name == C)).map (x.1, ·)) = some (T, v) := by
+  induction L with
+  | nil => cases hl
+  | cons a L ih =>
+    obtain ⟨T', vs'⟩ := a
+    simp only [List.flatMap_cons, List.nodup_append] at hn
+    simp only [List.lookup] at hl
+    rw [List.findSome?_cons]
+    by_cases hT : T = T'
+    · subst hT
+      simp at hl; subst hl
+      simp [hv]
+    · have : (T == T') = false := by simp [hT]
+      rw [this] at hl
+      have hnone : vs'.find? (·.name == C) = none := by
+        rw [List.find?_eq_none]
+        intro w hw hwc
+        simp only [beq_iff_eq] at hwc
+        have h1 : C ∈ vs'.map (·.name) := List.mem_map.mpr ⟨w, hw, hwc⟩
+        have hv' := List.mem_of_find?_eq_some hv
+        have hvn := List.find?_some hv
+        simp only [beq_iff_eq] at hvn
+        have h2 : C ∈ L.flatMap (fun x => x.2.map (·.name)) :=
+          List.mem_flatMap.mpr ⟨(T, vs), lookup_mem hl, List.mem_map.mpr ⟨v, hv', hvn⟩⟩
+        exact hn.2.2 C h1 C h2 rfl
+      simp only [hnone, Option.map_none]
+      exact ih hn.2.1 hl
 
 /-- **`FunRel` for lowered programs.** The context GoCore builds from a lowered program
     (`buildCtx`) meets every side condition of `FunRel`, with the program's own
-    signatures and structs: its package is not the standard library's, no function is a
-    temporary's, none shadows a name the lowering uses, each function of the lowered kinds
-    is declared with its signature and the body `lowerFun` gives it, each struct of the
-    table is declared in `main` as the transformer writes it, its fields distinct, beside
-    the standard library's excerpt, and `main`'s file imports it. -/
+    signatures, structs and sealed types: its package is not the standard library's, no
+    function is a temporary's, none shadows a name the lowering uses, each function of the
+    lowered kinds is declared with its signature and the body `lowerFun` gives it, each
+    struct and sealed type of the tables is declared in `main` as the transformer writes it,
+    with each case's type, tag constant and `Apply`, beside the standard library's excerpt,
+    and `main`'s file imports it. -/
 theorem lowerProg_funRel {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerProg K ds = some p) :
     FunRel K (progSigs ds) ds (buildCtx p) "main" := by
-  obtain ⟨fs, hok, hfs, -, rfl⟩ := lowerProg_some h
+  obtain ⟨fs, hok, hsok, hfs, -, rfl⟩ := lowerProg_some h
   simp only [namesOK, Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq, List.any_eq_false,
     List.all_eq_true] at hok
   obtain ⟨⟨⟨⟨hnd, hres⟩, htmp⟩, hst⟩, -⟩ := hok
+  simp only [sealedOK, Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq, List.any_eq_false,
+    List.all_eq_true, Bool.or_eq_true] at hsok
+  obtain ⟨⟨⟨⟨⟨⟨⟨hndK, hresS⟩, hstdS⟩, hndC⟩, hndC'⟩, hCfs⟩, hses⟩, -⟩ := hsok
   obtain ⟨hndF, hndS, hdis⟩ := List.nodup_append.mp hnd
   -- the lowered functions' names are the kinds-filtered functions' names
   have hkeys : fs.map (·.1) = kindNames ds :=
@@ -755,45 +1225,122 @@ theorem lowerProg_funRel {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerPro
     simpa using hres _ (List.mem_append_left _ (hnames d hd))
   have hinit : ∀ d ∈ fs, d.1 ≠ "init" := fun d hd he => by
     have := hresF d hd; rw [he] at this; exact absurd this (by decide)
-  generalize hsts : progStructs ds = sts at hst hndS hdis hres ⊢
-  obtain ⟨names, hin, hmain, hstd⟩ := buildCtx_progOf sts fs
-  obtain ⟨hobjs, himps⟩ := buildPkg_main names sts fs hinit
+  have hdK : declKeys ds = (progStructs ds).map (·.1) ++ (progSealeds ds).flatMap sealedKeys ++ fs.map (·.1) := by
+    rw [hkeys]; rfl
+  generalize hsts : progStructs ds = sts at hst hndS hdis hres hdK ⊢
+  generalize hses' : progSealeds ds = ses at hdK hresS hstdS hndC' hses ⊢
+  obtain ⟨names, hin, hmain, hstd⟩ := buildCtx_progOf sts ses fs
+  obtain ⟨hobjs, hmeths, himps⟩ := buildPkg_main names sts ses fs hinit
   have hmain' := hmain
   rw [Std.HashMap.get?_eq_getElem?] at hmain'
-  have hdk : (mainDecls sts fs).map dKey = sts.map (·.1) ++ fs.map (·.1) := by
-    simp [mainDecls, typeDecl, funDecl, dKey, Function.comp_def]
-  have hndk : ((mainDecls sts fs).map dKey).Nodup := by
-    rw [hdk, hkeys]
-    refine List.nodup_append.mpr ⟨hndS, hkSub.nodup hndF, fun a ha b hb e => ?_⟩
-    exact hdis b (hkSub.subset hb) a ha e.symm
-  have hresK : ∀ d ∈ mainDecls sts fs, reservedNames.contains (dKey d) = false := by
-    intro d hd
-    have hm : dKey d ∈ (mainDecls sts fs).map dKey := List.mem_map_of_mem hd
-    rw [hdk, hkeys] at hm
-    rcases List.mem_append.mp hm with hm | hm
-    · simpa using hres _ (List.mem_append_right _ hm)
-    · simpa using hres _ (List.mem_append_left _ hm)
-  have hlook : ∀ x, (buildPkg names (mainPkg sts fs)).objs.get? x =
-      ((mainDecls sts fs).foldl (fun (m : Std.HashMap String Obj) d => m.insert (dKey d) (dObj d)) ∅)[x]? := by
+  let E := (mainDecls sts ses fs).flatMap dEntries
+  have hEk : E.map (·.1) = declKeys ds := by rw [entries_keys, hdK]
+  have hndE : (E.map (·.1)).Nodup := by rw [hEk]; exact hndK
+  have hlook : ∀ x, (buildPkg names (mainPkg sts ses fs)).objs.get? x = (insAll ∅ E)[x]? := by
     intro x; rw [Std.HashMap.get?_eq_getElem?, hobjs]
-  have hnone : ∀ x, reservedNames.contains x = true → (buildPkg names (mainPkg sts fs)).objs.get? x = none := by
+  have hresK : ∀ e ∈ E, reservedNames.contains e.1 = false := by
+    intro e he
+    have hm : e.1 ∈ declKeys ds := by rw [← hEk]; exact List.mem_map_of_mem he
+    rw [hdK] at hm
+    rcases List.mem_append.mp hm with hm | hm
+    · rcases List.mem_append.mp hm with hm | hm
+      · simpa using hres _ (List.mem_append_right _ hm)
+      · simpa using hresS _ hm
+    · rw [hkeys] at hm; simpa using hres _ (List.mem_append_left _ hm)
+  have hnone : ∀ x, reservedNames.contains x = true → (buildPkg names (mainPkg sts ses fs)).objs.get? x = none := by
     intro x hx
-    rw [hlook, foldl_insert_not_mem _ _ _ _ _ fun d hd he => by
-      have := hresK d hd; rw [he, hx] at this; cases this]
+    rw [hlook, insAll_not_mem fun e he heq => by
+      have := hresK e he; rw [heq, hx] at this; cases this]
     simp
+  have hnames3 : ∀ x ∈ ["int", "bool", "string"], (buildPkg names (mainPkg sts ses fs)).objs.contains x = false := by
+    intro x hx
+    have hx' : reservedNames.contains x = true := by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+      rcases hx with rfl | rfl | rfl <;> decide
+    have := hnone x hx'
+    rw [Std.HashMap.get?_eq_getElem?] at this
+    simp [Std.HashMap.contains_eq_isSome_getElem?, this]
+  -- every object of `main` is in file 0, which imports `std` when the file uses it
+  have hfile0 : ∀ x fi s, (buildPkg names (mainPkg sts ses fs)).objs.get? x = some (.type fi s) → fi = 0 := by
+    intro x fi s hx
+    rw [hlook] at hx
+    rcases insAll_val _ hx with h0 | ⟨e, he, hdo⟩
+    · simp at h0
+    · rcases entries_file0 he with ⟨s', hs'⟩ | ⟨_, _, _, hs'⟩ | ⟨_, _, _, hs'⟩ <;> rw [hs'] at hdo <;> cases hdo
+      rfl
+  have himp0 : usesStd sts ses = true → importOf (buildCtx (progOf sts ses fs)) (mainEnv 0) "std" = some stdPath := by
+    intro hu
+    simp [importOf, mainEnv, hmain', himps, hu, hin hu]
+  have hmainOK : usesStd sts ses = true → MainOK (buildCtx (progOf sts ses fs)) (buildPkg names (mainPkg sts ses fs)) 0 :=
+    fun hu => ⟨hmain, himp0 hu, hnames3⟩
   -- the struct table's structs are the declared ones
-  have hsts' : ∀ S fs', (progSigs ds).st S = some fs' → (S, fs') ∈ sts ∧ sts.isEmpty = false := by
+  have hsts' : ∀ S fs', (progSigs ds).st S = some fs' → (S, fs') ∈ sts ∧ usesStd sts ses = true := by
     intro S fs' hS
     have hm : (S, fs') ∈ sts := hsts ▸ progStructs_mem hS
     exact ⟨hm, by cases sts with | nil => cases hm | cons _ _ => rfl⟩
-  refine ⟨by decide, ?_, ⟨_, hmain, ?_, ?_⟩, ?_, ?_⟩
+  have hses'' : ∀ T cs, sealedTable ds T = some cs → (T, cs) ∈ ses ∧ usesStd sts ses = true := by
+    intro T cs hT
+    have hm : (T, cs) ∈ ses := hses' ▸ progSealeds_mem hT
+    refine ⟨hm, ?_⟩
+    simp only [usesStd, Bool.not_eq_true', Bool.and_eq_false_iff]
+    right; cases ses with | nil => cases hm | cons _ _ => rfl
+  have hentry : ∀ e ∈ E, (buildPkg names (mainPkg sts ses fs)).objs.get? e.1 = some e.2 := by
+    intro e he
+    rw [hlook]; exact insAll_mem hndE (by simpa using he) ∅
+  have hdeclT : ∀ P fsP, structTable ds P = some fsP → isLocalTypeName P = false ∧
+      ∃ fi, (buildPkg names (mainPkg sts ses fs)).objs.get? P =
+        some (.type fi (.mk P [] false (.structType fsP.specs))) := by
+    intro P fsP hP
+    obtain ⟨hm, -⟩ := hsts' P fsP hP
+    obtain ⟨hloc, -⟩ := hst (P, fsP) hm
+    refine ⟨by simpa using hloc, 0, ?_⟩
+    have he : (P, Obj.type 0 (.mk P [] false (.structType fsP.specs))) ∈ E :=
+      List.mem_flatMap.mpr ⟨typeDecl (P, fsP), by simp [mainDecls, List.mem_map_of_mem hm], by simp [typeDecl, dEntries]⟩
+    exact hentry _ he
+  have hdeclS : ∀ T cs, sealedTable ds T = some cs → isLocalTypeName T = false ∧
+      ∃ fi, (buildPkg names (mainPkg sts ses fs)).objs.get? T =
+        some (.type fi (.mk T [] false (.structType (sealedSpecs cs)))) := by
+    intro T cs hT
+    obtain ⟨hm, -⟩ := hses'' T cs hT
+    have hloc := (hses (T, cs) hm).1.1
+    refine ⟨by simpa using hloc, 0, ?_⟩
+    have he : (T, Obj.type 0 (.mk T [] false (.structType (sealedSpecs cs)))) ∈ E :=
+      List.mem_flatMap.mpr ⟨sealedTypeDecl (T, cs), by
+        simp only [mainDecls, List.mem_append, List.mem_flatMap]; exact .inl (.inr ⟨(T, cs), hm, by simp [sealedDecls]⟩),
+        by simp [sealedTypeDecl, dEntries]⟩
+    exact hentry _ he
+  have hSOK : ∀ T cs, sealedTable ds T = some cs →
+      SealedOK (buildCtx (progOf sts ses fs)) (buildPkg names (mainPkg sts ses fs)) 0 T cs := by
+    intro T cs hT
+    obtain ⟨-, hu⟩ := hses'' T cs hT
+    obtain ⟨hloc, fi, hd⟩ := hdeclS T cs hT
+    have hfi := hfile0 _ _ _ hd; subst hfi
+    have hu8 := hnone "uint8" (by decide)
+    rw [Std.HashMap.get?_eq_getElem?] at hu8
+    exact { toMainOK := hmainOK hu, decl := hd, local_ := hloc,
+            u8 := by simp [Std.HashMap.contains_eq_isSome_getElem?, hu8] }
+  have hKT : ∀ T cs, sealedTable ds T = some cs → KindOK (buildCtx (progOf sts ses fs)) (.sealed_ T cs) := by
+    intro T cs hT
+    obtain ⟨hm, -⟩ := hses'' T cs hT
+    exact ⟨⟨_, 0, hSOK T cs hT⟩, sealedTys_nodup (by simpa using (hses (T, cs) hm).1.2)⟩
+  have hOK : ∀ P fsP, structTable ds P = some fsP →
+      (∃ pm fi, StructOK (buildCtx (progOf sts ses fs)) pm fi P fsP) ∧ (fsP.tys.map (·.1)).Nodup := by
+    intro P fsP hP
+    obtain ⟨hm, hne⟩ := hsts' P fsP hP
+    obtain ⟨-, hnd'⟩ := hst (P, fsP) hm
+    obtain ⟨hloc, fi, hdP⟩ := hdeclT P fsP hP
+    have hfi := hfile0 _ _ _ hdP; subst hfi
+    refine ⟨⟨buildPkg names (mainPkg sts ses fs), 0,
+      { toMainOK := hmainOK hne, decl := hdP, local_ := hloc,
+        fields := fields_decl hdeclT hdeclS fsP (structTable_closed hP) }⟩, by simpa using hnd'⟩
+  refine ⟨by decide, ?_, ⟨_, hmain, ?_, ?_⟩, ?_, ?_, ?_, ?_⟩
   · -- no called name is a temporary's
     intro f hf
     unfold progSigs at hf
     rcases hF : ds.funcs.lookup f with _ | F
     · simp [hF] at hf
-    have hs : (sigOf (structTable ds) F).isSome = true := by
-      cases hsF : sigOf (structTable ds) F with
+    have hs : (sigOf (structTable ds) (sealedTable ds) F).isSome = true := by
+      cases hsF : sigOf (structTable ds) (sealedTable ds) F with
       | none => simp [hF, hsF] at hf
       | some _ => rfl
     have hm : f ∈ kindNames ds :=
@@ -806,78 +1353,112 @@ theorem lowerProg_funRel {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerPro
   · intro f sig hsig
     simp only [progSigs, Option.bind_eq_some_iff, Option.map_eq_some_iff] at hsig
     obtain ⟨F, hF, ⟨xks, ρ⟩, hs, rfl⟩ := hsig
-    have hmem : (f, F) ∈ ds.funcs.filter fun x => (sigOf (structTable ds) x.2).isSome :=
+    have hmem : (f, F) ∈ ds.funcs.filter fun x => (sigOf (structTable ds) (sealedTable ds) x.2).isSome :=
       List.mem_filter.mpr ⟨lookup_mem hF, by simp [hs]⟩
     obtain ⟨y, hy, hly⟩ := mapM_some_mem hfs hmem
     obtain ⟨xks', ρ', hs', hsig', hl, -⟩ := lowerOne_some hly
-    rw [show (progSigs ds).st = structTable ds from rfl, show (f, F).snd = F from rfl, hs] at hs'
+    rw [show (progSigs ds).st = structTable ds from rfl, show (progSigs ds).se = sealedTable ds from rfl,
+      show (f, F).snd = F from rfl, hs] at hs'
     cases hs'
     have hy1 : y.1 = f := lowerOne_fst hly
     refine ⟨F, xks, ρ, y.2.2, 0, hF, hs, rfl, hl, ?_⟩
-    have hd : funDecl y ∈ mainDecls sts fs := List.mem_append_right _ (List.mem_map_of_mem hy)
-    rw [hlook, ← hy1, show y.1 = dKey (funDecl y) from rfl, foldl_insert_mem _ _ _ _ hndk _ hd]
-    simp [dObj, funDecl, hsig']
+    have he : (y.1, Obj.func 0 [] y.2.1 (some y.2.2)) ∈ E :=
+      List.mem_flatMap.mpr ⟨funDecl y, by simp [mainDecls, List.mem_map_of_mem hy], by simp [funDecl, dEntries]⟩
+    rw [← hy1, hentry _ he, hsig']
   · -- the structs
-    have hdeclT : ∀ P fsP, structTable ds P = some fsP → isLocalTypeName P = false ∧
-        ∃ fi, (buildPkg names (mainPkg sts fs)).objs.get? P =
-          some (.type fi (.mk P [] false (.structType fsP.specs))) := by
-      intro P fsP hP
-      obtain ⟨hm, -⟩ := hsts' P fsP hP
-      obtain ⟨hloc, -⟩ := hst (P, fsP) hm
-      have hd : typeDecl (P, fsP) ∈ mainDecls sts fs := List.mem_append_left _ (List.mem_map_of_mem hm)
-      refine ⟨by simpa using hloc, 0, ?_⟩
-      rw [hlook, show P = dKey (typeDecl (P, fsP)) from rfl, foldl_insert_mem _ _ _ _ hndk _ hd]
-      rfl
-    have hOK : ∀ P fsP, structTable ds P = some fsP →
-        (∃ pm fi, StructOK (buildCtx (progOf sts fs)) pm fi P fsP) ∧ (fsP.tys.map (·.1)).Nodup := by
-      intro P fsP hP
-      obtain ⟨hm, hne⟩ := hsts' P fsP hP
-      obtain ⟨-, hnd'⟩ := hst (P, fsP) hm
-      obtain ⟨hloc, fi, hdP⟩ := hdeclT P fsP hP
-      refine ⟨⟨buildPkg names (mainPkg sts fs), fi, hmain, hdP, ?_, ?_, hloc,
-        fields_decl hdeclT fsP (structTable_closed hP)⟩, by simpa using hnd'⟩
-      · -- every declaration of `main` is in file 0, which imports `std`
-        have : fi = 0 := by
-          rw [hlook] at hdP
-          rcases foldl_insert_val _ _ _ _ _ _ hdP with h0 | ⟨d, hd, hdo⟩
-          · simp at h0
-          · simp only [mainDecls, List.mem_append, List.mem_map] at hd
-            rcases hd with ⟨t, -, rfl⟩ | ⟨y, -, rfl⟩
-            · simp only [typeDecl, dObj, Obj.type.injEq] at hdo; exact hdo.1.symm
-            · simp [funDecl, dObj] at hdo
-        subst this
-        simp [importOf, mainEnv, hmain', himps, hne, hin hne]
-      · intro x hx
-        have hx' : reservedNames.contains x = true := by
-          simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
-          rcases hx with rfl | rfl | rfl <;> decide
-        have := hnone x hx'
-        rw [Std.HashMap.get?_eq_getElem?] at this
-        simp [Std.HashMap.contains_eq_isSome_getElem?, this]
     intro S fs' hS
     obtain ⟨hm, hne⟩ := hsts' S fs' hS
     have hS' : structTable ds S = some fs' := hS
-    refine ⟨rfl, kindOK_table hOK (.struct_ S fs') (fun P fsP he => by cases he; exact hS'), hS', ?_, _,
-      stdOK_buildPkg _ names (hstd hne)⟩
+    refine ⟨rfl, kindOK_table hOK hKT (.struct_ S fs') (fun P fsP he => by cases he; exact hS') (fun _ _ he => by cases he),
+      hS', ?_, _, stdOK_buildPkg _ names (hstd hne)⟩
     · cases hl : ds.funcs.lookup S with
       | none => rfl
       | some F =>
         exact absurd rfl (hdis S (List.mem_map_of_mem (lookup_mem hl) :) S
           (by simpa using List.mem_map_of_mem (f := (·.1)) hm))
+  · -- the sealed types
+    intro T cs hT
+    obtain ⟨-, hu⟩ := hses'' T cs hT
+    exact ⟨rfl, hKT T cs hT, hT, _, stdOK_buildPkg _ names (hstd hu)⟩
+  · -- the cases
+    intro C T cs hce
+    have hce' : (progSealeds ds).find? (fun x => (x.2.lookup C).isSome) = some (T, cs) := hce
+    rw [hses'] at hce'
+    have hm : (T, cs) ∈ ses := List.mem_of_find?_eq_some hce'
+    have hsome : (cs.lookup C).isSome = true := by simpa using List.find?_some hce'
+    have hT : sealedTable ds T = some cs := progSealeds_table (x := (T, cs)) (hses' ▸ hm)
+    obtain ⟨⟨tag, fl⟩, hlk⟩ := Option.isSome_iff_exists.mp hsome
+    have hc : (C, tag, fl) ∈ cs := lookup_mem hlk
+    obtain ⟨-, hu⟩ := hses'' T cs hT
+    have hsx := hses (T, cs) hm
+    have hsc := hsx.2 (C, tag, fl) hc
+    -- galaspec's case
+    have hT' := hT
+    unfold sealedTable at hT'
+    obtain ⟨vs, hvs, hT'⟩ := Option.bind_eq_some_iff.mp hT'
+    obtain ⟨cs', hcs', hT'⟩ := Option.bind_eq_some_iff.mp hT'
+    have hcs : cs' = cs := by
+      split at hT'
+      · exact Option.some.inj hT'
+      · cases hT'
+    subst hcs
+    obtain ⟨v, hv, hvf⟩ := casesOf_mem vs 1 cs' hcs' C tag fl hlk
+    have hvn : v.name = C := by simpa using List.find?_some hv
+    have hvar : ds.variant? C = some (T, v) := variant_of hndC hvs hv
+    have hCmem : C ∈ ds.sealeds.flatMap (fun x => x.2.map (·.name)) :=
+      List.mem_flatMap.mpr ⟨(T, vs), lookup_mem hvs, List.mem_map.mpr ⟨v, List.mem_of_find?_eq_some hv, hvn⟩⟩
+    have hCf := hCfs C hCmem
+    simp only [Option.isNone_iff_eq_none] at hCf
+    have hdm : ∀ d ∈ sealedDecls (T, cs'), d ∈ mainDecls sts ses fs := fun d hd => by
+      simp only [mainDecls, List.mem_append, List.mem_flatMap]; exact .inl (.inr ⟨(T, cs'), hm, hd⟩)
+    have hCdecl : caseTypeDecl C ∈ mainDecls sts ses fs :=
+      hdm _ (by simp only [sealedDecls, List.mem_cons, List.mem_flatMap]; exact .inr (.inr ⟨(C, tag, fl), hc, by simp⟩))
+    have hEC : (C, Obj.type 0 (.mk C [] false (.structType []))) ∈ E :=
+      List.mem_flatMap.mpr ⟨_, hCdecl, by simp [caseTypeDecl, dEntries]⟩
+    obtain ⟨j, hj⟩ := constEntries_mem T cs' 0 (C, tag, fl) hc
+    have hEK : (tagName T C, Obj.const 0 (some (.ident "uint8")) (some (.intLit tag)) j) ∈ E :=
+      List.mem_flatMap.mpr ⟨tagsDecl (T, cs'), hdm _ (by simp [sealedDecls]), hj⟩
+    obtain ⟨hpn, hag⟩ := sealedTable_agree hT hc
+    refine ⟨hT, _, tag, fl, v, hmain, ?_, hCf.1, hCf.2, hvar, hvn, hvf⟩
+    have hmeth : methodOf (buildCtx (progOf sts ses fs)) "main" C "Apply" = some (applyMethod 0 T C cs' fl) := by
+      let mk := fun (C : String) => toString C ++ toString "." ++ toString "Apply"
+      have hMk : ∀ L : List (String × Cases), ((L.flatMap fun x => x.2.map fun c => (mk c.1, applyMethod 0 x.1 c.1 x.2 c.2.2)).map (·.1)) =
+          (L.flatMap fun x => x.2.map (·.1)).map mk := by
+        intro L
+        induction L with
+        | nil => rfl
+        | cons x L ih => simp only [List.flatMap_cons, List.map_append, ih, List.map_map]; rfl
+      have hnd' : ((ses.flatMap fun x => x.2.map fun c => (mk c.1, applyMethod 0 x.1 c.1 x.2 c.2.2)).map (·.1)).Nodup := by
+        rw [hMk]
+        exact List.Pairwise.map mk (fun a b hab he => hab (by simp [mk] at he; exact he)) hndC'
+      have hmem : (mk C, applyMethod 0 T C cs' fl) ∈ ses.flatMap fun x => x.2.map fun c => (mk c.1, applyMethod 0 x.1 c.1 x.2 c.2.2) :=
+        List.mem_flatMap.mpr ⟨(T, cs'), hm, List.mem_map.mpr ⟨(C, tag, fl), hc, rfl⟩⟩
+      unfold methodOf
+      rw [hmain]
+      simp only [Option.bind_some]
+      rw [Std.HashMap.get?_eq_getElem?, hmeths, meths_eq]
+      exact insAll_mem hnd' hmem ∅
+    obtain ⟨⟨⟨hlocC, h256⟩, htn⟩, hpar⟩ := hsc
+    have hCOK : StructOK (buildCtx (progOf sts ses fs)) (buildPkg names (mainPkg sts ses fs)) 0 C .nil :=
+      ⟨hmainOK hu, hentry _ hEC, hlocC, trivial⟩
+    have htn' : tagName T C ≠ "_" := by simpa using htn
+    refine ⟨hlk, ⟨0, hCOK⟩, ⟨0, hmainOK hu, hmeth⟩, ⟨0, j, hentry _ hEK⟩, h256, htn', hpn, ?_, hag⟩
+    intro y hy
+    obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hy
+    have := hpar f hf
+    simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne] at this
+    exact ⟨this.1.1.1, this.1.1.2, this.1.2, this.2⟩
   · -- each file of `main` declaring a function imports the standard library
     intro S fs' hS p' f fi tps sig b hp hf
     obtain ⟨-, hne⟩ := hsts' S fs' hS
     rw [hmain] at hp
     cases hp
     rw [hlook] at hf
-    rcases foldl_insert_val _ _ _ _ _ _ hf with h0 | ⟨d, hd, hdo⟩
+    rcases insAll_val _ hf with h0 | ⟨e, he, hdo⟩
     · simp at h0
     · have hfi : fi = 0 := by
-        simp only [mainDecls, List.mem_append, List.mem_map] at hd
-        rcases hd with ⟨t, -, rfl⟩ | ⟨y, -, rfl⟩
-        · simp [typeDecl, dObj] at hdo
-        · simp only [funDecl, dObj, Obj.func.injEq] at hdo
-          exact hdo.1.symm
+        rcases entries_file0 he with ⟨s', hs'⟩ | ⟨_, _, _, hs'⟩ | ⟨_, _, _, hs'⟩ <;> rw [hs'] at hdo <;> cases hdo
+        rfl
       subst hfi
       simp [importOf, calleeEnv, hmain', himps, hne, hin hne]
 
@@ -935,26 +1516,38 @@ theorem hSs_newImmBody (s : Scope) (h : HState) : (hSs s newImmBody).run h = (ne
   simp [noSlots, triggers]
 
 /-- A lowered program whose bodies are `Body3` and fit gc's scope: gc's model of the order
-    of evaluation (`Order.gc`) leaves it as written, every body in its place, and so the
-    standard library's excerpt and the type declarations. -/
-theorem gc_progOf (sts : List (String × Fields)) (fs : List (String × Sig × List Stmt))
+    of evaluation (`Order.gc`) leaves it as written, every body in its place (each case's
+    `Apply` too), and so the standard library's excerpt, the type and the constant
+    declarations. -/
+theorem gc_progOf (sts : List (String × Fields)) (ses : List (String × Cases)) (fs : List (String × Sig × List Stmt))
     (hb : ∀ d ∈ fs, Body3 d.2.2)
-    (hf : ∀ d ∈ fs, FitsSs (gcScope (progOf sts fs) "main" 0 none [] d.2.1 d.2.2) d.2.2) :
-    Order.gc (progOf sts fs) = progOf sts fs := by
+    (hf : ∀ d ∈ fs, FitsSs (gcScope (progOf sts ses fs) "main" 0 none [] d.2.1 d.2.2) d.2.2)
+    (ha : ∀ x ∈ ses, ∀ c ∈ x.2, Body3 (applyBody x.1 c.1 c.2.2) ∧
+      FitsSs (gcScope (progOf sts ses fs) "main" 0 (some (.mk ["_"] (.ident c.1))) []
+        (applyMethod 0 x.1 c.1 x.2 c.2.2).sig (applyBody x.1 c.1 c.2.2)) (applyBody x.1 c.1 c.2.2)) :
+    Order.gc (progOf sts ses fs) = progOf sts ses fs := by
   refine gcOrder_id _ fun pk hpk x hx hs => mapM_run_id _ _ (fun d hd h => ?_) hs
   simp only [progOf, List.mem_cons] at hpk
   rcases hpk with rfl | hpk
   · simp only [mainPkg, List.zipIdx_cons, List.zipIdx_nil, List.mem_cons, List.not_mem_nil, or_false] at hx
     subst hx
-    simp only [mainDecls, List.mem_append, List.mem_map] at hd
-    rcases hd with ⟨t, -, rfl⟩ | ⟨y, hy, rfl⟩
+    rcases mem_mainDecls hd with ⟨t, rfl⟩ | ⟨x, rfl⟩ | ⟨x, rfl⟩ | ⟨C, rfl⟩ | ⟨x, hx, c, hc, rfl⟩ | ⟨y, hy, rfl⟩
     · rfl
+    · rfl
+    · rfl
+    · rfl
+    · obtain ⟨hab, haf⟩ := ha x hx c hc
+      simp only [applyDecl, Hoist.hDecl, StateT.run_bind, StateT.run_pure]
+      rw [show (mainPkg sts ses fs).path = "main" from rfl]
+      erw [hSs_noTrig _ _ (noTrigSs_of _ _ hab haf) h]
+      rfl
     · simp only [funDecl, Hoist.hDecl, StateT.run_bind, StateT.run_pure]
-      rw [show (mainPkg sts fs).path = "main" from rfl]
+      rw [show (mainPkg sts ses fs).path = "main" from rfl]
       erw [hSs_noTrig _ y.2.2 (noTrigSs_of _ y.2.2 (hb y hy) (hf y hy)) h]
       rfl
-  · cases hs' : sts.isEmpty
-    · simp only [hs', Bool.false_eq_true, ite_false, List.mem_singleton] at hpk
+  · cases hs' : usesStd sts ses
+    · simp [hs'] at hpk
+    · simp only [hs', ite_true, List.mem_singleton] at hpk
       subst hpk
       simp only [stdExcerpt, List.zipIdx_cons, List.zipIdx_nil, List.mem_cons, List.not_mem_nil, or_false] at hx
       subst hx
@@ -967,16 +1560,17 @@ theorem gc_progOf (sts : List (String × Fields)) (fs : List (String × Sig × L
       · simp only [stdNewImmutableDecl, Hoist.hDecl, StateT.run_bind, StateT.run_pure]
         rw [hSs_newImmBody]
         rfl
-    · simp [hs'] at hpk
 
 /-- **gc's model leaves every lowered program as written.** The program `lowerProg` gives
-    has `Body3` bodies (checked by `lowerOne`) that fit gc's scope (checked by `fitsAll`,
-    sound by `fitsSs_sound`), so `Order.gc` returns it unchanged (`gc_runs3`'s argument, for
-    the whole program). -/
+    has `Body3` bodies (checked by `lowerOne`, and for `Apply` by `fitsAll`) that fit gc's
+    scope (checked by `fitsAll`, sound by `fitsSs_sound`), so `Order.gc` returns it
+    unchanged (`gc_runs3`'s argument, for the whole program). -/
 theorem lowerProg_gc {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerProg K ds = some p) :
     Order.gc p = p := by
-  obtain ⟨fs, -, hfs, hfit, rfl⟩ := lowerProg_some h
-  refine gc_progOf _ fs (fun d hd => ?_) (fun d hd => fitsSs_sound _ _ (List.all_eq_true.mp hfit d hd))
+  obtain ⟨fs, -, -, hfs, hfit, rfl⟩ := lowerProg_some h
+  simp only [fitsAll, Bool.and_eq_true, List.all_eq_true] at hfit
+  refine gc_progOf _ _ fs (fun d hd => ?_) (fun d hd => fitsSs_sound _ _ (hfit.1 d hd))
+    (fun x hx c hc => ⟨(hfit.2 x hx c hc).1, fitsSs_sound _ _ (hfit.2 x hx c hc).2⟩)
   unfold lowerFuns at hfs
   obtain ⟨x, hx, hxy⟩ := mapM_some_mem' hfs hd
   obtain ⟨_, _, -, -, -, hb⟩ := lowerOne_some hxy

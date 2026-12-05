@@ -63,14 +63,14 @@ theorem mk_body3 : body3Ss mkBody = true := by
 
 open Hoist in
 theorem pt_lowerFuns : lowerFuns 11 ptDs = some ptFs := by
-  have h1 : sigOf (structTable ptDs) mkF = some ([("a", .int), ("b", .int)], .struct_ "Point" ptFields) := rfl
-  have h2 : sigOf (structTable ptDs) pxF = some ([("p", .struct_ "Point" ptFields)], .int) := rfl
+  have h1 : sigOf (structTable ptDs) (sealedTable ptDs) mkF = some ([("a", .int), ("b", .int)], .struct_ "Point" ptFields) := rfl
+  have h2 : sigOf (structTable ptDs) (sealedTable ptDs) pxF = some ([("p", .struct_ "Point" ptFields)], .int) := rfl
   have hb2 : body3Ss pxBody = true := by
     simp [body3Ss, body3S, ccB, ccBs, canon, canonArgs, triggers, selT, pxBody]
   have hf : ptDs.funcs = [("mk", mkF), ("px", pxF)] := rfl
   unfold lowerFuns
   rw [hf]
-  simp [h1, h2, show (progSigs ptDs).st = structTable ptDs from rfl, lowerOne, mk_lowerFun, px_lowerFun, mk_body3, hb2,
+  simp [h1, h2, show (progSigs ptDs).st = structTable ptDs from rfl, show (progSigs ptDs).se = sealedTable ptDs from rfl, lowerOne, mk_lowerFun, px_lowerFun, mk_body3, hb2,
     ptFs]
 
 /-! ## The whole program: `mk` and a `var` field's read
@@ -113,8 +113,8 @@ theorem tw_progStructs : progStructs twDs = twSts := rfl
 
 open Hoist in
 theorem tw_lowerFuns : lowerFuns 11 twDs = some twFs := by
-  have h1 : sigOf (structTable twDs) mkF = some ([("a", .int), ("b", .int)], .struct_ "Point" ptFields) := rfl
-  have h2 : sigOf (structTable twDs) tnF = some ([("t", .struct_ "Tally" tallyFields)], .int) := rfl
+  have h1 : sigOf (structTable twDs) (sealedTable twDs) mkF = some ([("a", .int), ("b", .int)], .struct_ "Point" ptFields) := rfl
+  have h2 : sigOf (structTable twDs) (sealedTable twDs) tnF = some ([("t", .struct_ "Tally" tallyFields)], .int) := rfl
   have hl1 : lowerFun 11 (progSigs twDs) "mk" mkF = some mkBody := rfl
   have hl2 : lowerFun 11 (progSigs twDs) "tn" tnF = some tnBody := rfl
   have hb2 : body3Ss tnBody = true := by
@@ -122,12 +122,12 @@ theorem tw_lowerFuns : lowerFuns 11 twDs = some twFs := by
   have hf : twDs.funcs = [("mk", mkF), ("tn", tnF)] := rfl
   unfold lowerFuns
   rw [hf]
-  simp [h1, h2, show (progSigs twDs).st = structTable twDs from rfl, lowerOne, hl1, hl2, mk_body3, hb2, twFs]
+  simp [h1, h2, show (progSigs twDs).st = structTable twDs from rfl, show (progSigs twDs).se = sealedTable twDs from rfl, lowerOne, hl1, hl2, mk_body3, hb2, twFs]
 
 open Hoist in
 /-- **`lowerProg` lowers the program**: both structs declared as the transformer writes
     them, `std` imported and its excerpt beside `main`. -/
-theorem tw_lowerProg : lowerProg 11 twDs = some (progOf twSts twFs) := by
+theorem tw_lowerProg : lowerProg 11 twDs = some (progOf twSts [] twFs) := by
   have hl1 : isLocalTypeName "Point" = false := by
     have hs : "Point".contains '·' = false := by simp [String.contains]
     unfold isLocalTypeName localTypeSep; exact hs
@@ -139,14 +139,14 @@ theorem tw_lowerProg : lowerProg 11 twDs = some (progOf twSts twFs) := by
     simp [twSts, ptFields, tallyFields, Fields.tys, kindNames, twDs, mkF, tnF, sigOf, tyKindT, tyKindS, intT,
       structTable, kindFields, reservedNames, isTmp, hl1, hl2]
   have hm := allMethods_progOf twSts twFs (by simp [twFs]) rfl
-  have hfit : fitsAll twSts twFs = true := by
+  have hfit : fitsAll twSts [] twFs = true := by
     simp only [fitsAll, gcScope]
     rw [hm]
     simp [twFs, twSts, mkBody, tnBody, fitsSs, fitsS, fitsE, fitsEs, isCallKind, fieldListNames,
       funcScope, changeableName, Hoist.callKind, Hoist.isType, Hoist.singleResult,
       Scope.isLocal, Scope.isLType, Scope.ltype?, Scope.env, Scope.import?, Scope.qualified?,
       Scope.enter, Scope.withIfaces, Scope.bind, sigNames, lowerSigOf, kindName, chSs, chS, chE,
-      chEs, isVarObj, buildCtx, buildPkg, progOf, mainPkg, mainDecls, funDecl, typeDecl, Id.run,
+      chEs, isVarObj, buildCtx, buildPkg, progOf, mainPkg, mainDecls, usesStd, funDecl, typeDecl, Id.run,
       List.forIn_cons, List.forIn_nil, List.foldl_cons, List.foldl_nil, id_pure, idb,
       Std.HashMap.getElem?_insert, isTypeObj, resultCount, beq_iff_eq,
       Std.HashMap.get?_eq_getElem?, Std.HashMap.contains_insert, Option.bind_some,
@@ -155,17 +155,17 @@ theorem tw_lowerProg : lowerProg 11 twDs = some (progOf twSts twFs) := by
       stdImport, takesAddress, ptFields, tallyFields, Fields.specs, fieldTyE, rootName, newImmSig, getSig,
       stdPath, Std.HashMap.getD_insert, Std.HashMap.getElem_insert, immSelE, getMethod]
     by_cases hk : getKey = "N" <;> simp [hk]
-  simp [lowerProg, hn, tw_lowerFuns, tw_progStructs, hfit]
+  simp [lowerProg, hn, tw_lowerFuns, tw_progStructs, hfit, show progSealeds twDs = [] from rfl, show sealedOK twDs = true by decide]
 
 /-- **`FunRel` with a struct table that is not empty**: from the context of the lowered
     program, `FunRel.structs` (`Point` and `Tally` declared in `main` as the transformer
     writes them, the standard library's excerpt beside them) and `FunRel.std` (`main`'s
     file imports it). -/
-theorem tw_funRel : FunRel 11 (progSigs twDs) twDs (buildCtx (progOf twSts twFs)) "main" :=
+theorem tw_funRel : FunRel 11 (progSigs twDs) twDs (buildCtx (progOf twSts [] twFs)) "main" :=
   lowerProg_funRel tw_lowerProg
 
 /-- **gc's model leaves the program as written**, the standard library's excerpt included. -/
-theorem tw_gc : Order.gc (progOf twSts twFs) = progOf twSts twFs := lowerProg_gc tw_lowerProg
+theorem tw_gc : Order.gc (progOf twSts [] twFs) = progOf twSts [] twFs := lowerProg_gc tw_lowerProg
 
 /-! ## A struct field of a struct type (step 4b1)
 

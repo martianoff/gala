@@ -46,14 +46,27 @@ namespace Gala.M5
 
 open Gala.GoCore.Full (Ty IntKind UKind)
 
+/-- The kind of a sealed case's field (step 4b): `int`, `bool` or `string`. -/
+inductive BKind
+  | int | bool | str
+  deriving DecidableEq, Repr
+
+/-- A sealed type's cases: each one's name, its tag (`_variant`, as the transformer numbers
+    it: the `i`-th case `i + 1`, the default case `0`) and its fields, each a name and a
+    `BKind`, in declaration order. -/
+abbrev Cases := List (String × Nat × List (String × BKind))
+
 mutual
 /-- The kinds of value the lowering lowers: `int`, `bool`, `string`, and (step 4) a struct
-    of the program, by name, with its fields' layout. The layout is part of the kind, so
-    the relations need no table of the program's types. -/
+    of the program, by name, with its fields' layout, and (step 4b) a sealed type of the
+    program, by name, with its cases. The layout is part of the kind, so the relations
+    need no table of the program's types. -/
 inductive Kind
   | int | bool | str
   /-- Struct `name` of package `main`, with its fields in declaration order. -/
   | struct_ (name : String) (fields : Fields)
+  /-- Sealed type `name` of package `main`, with its cases. -/
+  | sealed_ (name : String) (cases : Cases)
 /-- A struct's fields: each one's name, whether it is a `var` (held plainly in Go) or a
     `val` (held as `std.Immutable[T]`), and its kind. -/
 inductive Fields
@@ -101,12 +114,12 @@ def bval (heap : Array Spec.Val) (b : Spec.Binding) : Option Spec.Val :=
 /-- Go's name of a kind's type. -/
 def kindName : Kind → String
   | .int => "int" | .bool => "bool" | .str => "string"
-  | .struct_ s _ => s
+  | .struct_ s _ | .sealed_ s _ => s
 
-/-- Go's type of a kind: a struct of the program is the defined type `main.S`. -/
+/-- Go's type of a kind: a struct or sealed type of the program is the defined type `main.S`. -/
 def kindTy : Kind → Ty
   | .int => intTy | .bool => .bool | .str => .string
-  | .struct_ s _ => .named "main" s []
+  | .struct_ s _ | .sealed_ s _ => .named "main" s []
 
 /-- `std.Immutable[t]`, the type of a `val` field holding a `t`. -/
 def immTy (t : Ty) : Ty := .named GoCore.Full.stdPath "Immutable" [t]
@@ -116,14 +129,66 @@ def immTy (t : Ty) : Ty := .named GoCore.Full.stdPath "Immutable" [t]
 def Typed (w : GoCore.Full.Val) : Prop :=
   ¬ UInt w ∧ (∀ t b, w ≠ .bool (.untyped t) b) ∧ (∀ t s, w ≠ .str (.untyped t) s)
 
+/-- A sealed case field's kind. -/
+def BKind.kind : BKind → Kind
+  | .int => .int | .bool => .bool | .str => .str
+
+/-- Go's zero value of a `BKind`'s type. -/
+def BKind.zero : BKind → GoCore.Full.Val
+  | .int => .int intTy 0 | .bool => .bool .bool false | .str => .str .string ""
+
+/-- Add the fields of `fl` not yet among `acc`'s names, in order. -/
+def addSlots (acc fl : List (String × BKind)) : List (String × BKind) :=
+  fl.foldl (fun acc f => if acc.any (·.1 == f.1) then acc else acc ++ [f]) acc
+
+/-- **A sealed type's slots**, the fields of its Go struct before `_variant`: every case
+    field's name, once, in order of first appearance, with its kind (the transformer's
+    layout; a name at two kinds is not lowered, the table refuses it). -/
+def slotsOf (cs : Cases) : List (String × BKind) :=
+  cs.foldl (fun acc c => addSlots acc c.2.2) []
+
+/-- Go's typed value of galaspec's `int`, `bool` or `string` value. -/
+def baseGo : Spec.Val → GoCore.Full.Val
+  | .int n => .int intTy n | .bool b => .bool .bool b | .str s => .str .string s
+  | _ => .poison "base"
+
+/-- Slot `x` (kind `b`) of a sealed value whose case has fields `fl` with values `vs`:
+    `std.Immutable[T]{value: w}`, `w` the case's field of that name, else the zero value. -/
+def slotGo (fl : List (String × BKind)) (vs : List Spec.Val) (x : String) (b : BKind) : GoCore.Full.Val :=
+  .struct_ (immTy (kindTy b.kind)) [match fl.findIdx? (·.1 == x) with
+    | some i => baseGo (vs.getD i .unit)
+    | none => b.zero]
+
+/-- **The Go struct of a sealed value**: each slot (`slotGo`), then `_variant`, the case's
+    tag as a `uint8`. -/
+def sealedWs (cs : Cases) (fl : List (String × BKind)) (vs : List Spec.Val) (tag : Nat) :
+    List GoCore.Full.Val :=
+  (slotsOf cs).map (fun xb => slotGo fl vs xb.1 xb.2) ++ [.int (.int .uint8) tag]
+
+/-- A galaspec value of a `BKind`: of its kind, an `int` one in Go's `int`. -/
+def BVal (b : BKind) (v : Spec.Val) : Prop :=
+  valKind v = some b.kind ∧ ∀ n, v = .int n → IntKind.int.represents n = true
+
+/-- `BVal` of each field's kind, one value per field. -/
+def BVals : List (String × BKind) → List Spec.Val → Prop
+  | [], [] => True
+  | xb :: fl, v :: vs => BVal xb.2 v ∧ BVals fl vs
+  | _, _ => False
+
 mutual
 /-- **Values of a kind.** Of `int`, `bool` or `string`, `VRel`. Of a struct kind, galaspec's
     struct value of that name is Go's value of the defined type `main.S`, field by field: a
     `var` field the related value itself, a `val` field `std.Immutable[T]{value: w}` of the
-    related `w`, each typed. -/
+    related `w`, each typed. Of a sealed kind, galaspec's value of case `C` is Go's value of
+    `main.T` holding `C`'s fields in their slots, every other slot zero, and `C`'s tag
+    (`sealedWs`). -/
 def KV : Kind → Spec.Val → GoCore.Full.Val → Prop
   | .struct_ s fs, .struct_ s' vs, .struct_ t ws => s' = s ∧ t = .named "main" s [] ∧ FV fs vs ws
   | .struct_ .., _, _ => False
+  | .sealed_ T cs, .sealed T' c vs, .struct_ t ws => T' = T ∧ t = .named "main" T [] ∧
+      ∃ tag fl, cs.lookup c = some (tag, fl) ∧ BVals fl vs ∧
+        ws = sealedWs cs fl vs tag
+  | .sealed_ .., _, _ => False
   | k, v, w => VRel v w ∧ valKind v = some k
 /-- `KV` field by field. -/
 def FV : Fields → List Spec.Val → List GoCore.Full.Val → Prop
@@ -146,6 +211,7 @@ theorem kv_of_vrel {k : Kind} {v : Spec.Val} {w : GoCore.Full.Val} (hv : VRel v 
   · exact ⟨hv, hk⟩
   · exact ⟨hv, hk⟩
   · exact ⟨hv, hk⟩
+  · cases v <;> simp [valKind] at hk
   · cases v <;> simp [valKind] at hk
 
 /-- **Locals.** Each local the lowering is told of, with its kind, is bound in galaspec

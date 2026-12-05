@@ -36,11 +36,12 @@ def incCtx : Ctx := ⟨(∅ : HashMap String PkgCtx).insert "main" incPkg, "main
 
 def incFs : List (String × Sig × List Stmt) := [("inc", lowerSigOf [("x", .int)] .int, incBody)]
 
-theorem inc_buildCtx : buildCtx (progOf [] incFs) = incCtx := by
-  simp [buildCtx, progOf, mainPkg, mainDecls, incFs, incCtx, incPkg, buildPkg, funDecl, Std.HashMap.fold_eq_foldl_toList]
+theorem inc_buildCtx : buildCtx (progOf [] [] incFs) = incCtx := by
+  simp [buildCtx, progOf, mainPkg, mainDecls, usesStd, incFs, incCtx, incPkg, buildPkg, funDecl, Std.HashMap.fold_eq_foldl_toList]
 
 theorem inc_progSigs : progSigs incDs = incSg := by
-  unfold progSigs incSg Sigs.ofFn; congr 1; funext f; by_cases h : f = "inc"
+  refine progSigs_ofFn (fun f => ?_) rfl rfl
+  unfold progSigs; by_cases h : f = "inc"
   · subst h; rfl
   · have h' : (f == "inc") = false := by simp [h]
     simp [h, h', incDs, List.lookup]
@@ -48,24 +49,24 @@ theorem inc_progSigs : progSigs incDs = incSg := by
 theorem inc_lowerFun : lowerFun 11 incSg "inc" incF = some incBody := rfl
 
 open Hoist in
-theorem inc_lowerProg : lowerProg 11 incDs = some (progOf [] incFs) := by
-  have h1 : sigOf noSt incF = some ([("x", .int)], .int) := rfl
+theorem inc_lowerProg : lowerProg 11 incDs = some (progOf [] [] incFs) := by
+  have h1 : sigOf noSt noSe incF = some ([("x", .int)], .int) := rfl
   have h3 : body3Ss incBody = true := by
     simp [body3Ss, body3S, ccB, canon, triggers, isNonzeroLit, isLit, incBody]
   have hl : lowerFuns 11 incDs = some incFs := by
     have hf : incDs.funcs = [("inc", incF)] := rfl
     unfold lowerFuns
     rw [inc_progSigs, hf]
-    simp [h1, show (incSg).st = noSt from rfl, show structTable incDs = noSt from rfl, lowerOne, inc_lowerFun, h3, incFs]
+    simp [h1, show (incSg).st = noSt from rfl, show (incSg).se = noSe from rfl, show structTable incDs = noSt from rfl, show sealedTable incDs = noSe from rfl, lowerOne, inc_lowerFun, h3, incFs]
   have hn : namesOK incDs = true := by decide
-  have hfit : fitsAll [] incFs = true := by
+  have hfit : fitsAll [] [] incFs = true := by
     simp [fitsAll, incFs, fitsSs, fitsS, fitsE, fitsEs, fieldListNames, incBody,
       gcScope, funcScope, changeableName,
       Scope.isLocal,
       Scope.enter, Scope.withIfaces, Scope.bind, sigNames, lowerSigOf, kindName, chSs, chS, chE,
-      chEs, buildCtx, buildPkg, progOf, mainPkg, mainDecls, funDecl, Id.run, List.forIn_cons,
+      chEs, buildCtx, buildPkg, progOf, mainPkg, mainDecls, usesStd, funDecl, Id.run, List.forIn_cons,
       List.forIn_nil, List.foldl_cons, List.foldl_nil, id_pure, idb]
-  simp [lowerProg, hn, hl, hfit, show progStructs incDs = [] from rfl]
+  simp [lowerProg, hn, hl, hfit, show progStructs incDs = [] from rfl, show progSealeds incDs = [] from rfl, show sealedOK incDs = true by decide]
 
 /-- `inc`'s `FunRel`, from the context of the lowered program (`lowerProg_funRel`), which is
     the context above (`inc_buildCtx`). -/
@@ -177,11 +178,12 @@ def onePkg : PkgCtx :=
 
 def oneCtx : Ctx := ⟨(∅ : HashMap String PkgCtx).insert "main" onePkg, "main"⟩
 
-theorem one_buildCtx : buildCtx (progOf [] oneFs) = oneCtx := by
-  simp [buildCtx, progOf, mainPkg, mainDecls, oneFs, oneCtx, onePkg, buildPkg, funDecl, Std.HashMap.fold_eq_foldl_toList]
+theorem one_buildCtx : buildCtx (progOf [] [] oneFs) = oneCtx := by
+  simp [buildCtx, progOf, mainPkg, mainDecls, usesStd, oneFs, oneCtx, onePkg, buildPkg, funDecl, Std.HashMap.fold_eq_foldl_toList]
 
 theorem one_progSigs : progSigs oneDs = oneSg := by
-  unfold progSigs oneSg Sigs.ofFn; congr 1; funext f; by_cases h : f = "one"
+  refine progSigs_ofFn (fun f => ?_) rfl rfl
+  unfold progSigs; by_cases h : f = "one"
   · subst h; rfl
   · have h' : (f == "one") = false := by simp [h]
     simp [h, h', oneDs, List.lookup]
@@ -189,23 +191,23 @@ theorem one_progSigs : progSigs oneDs = oneSg := by
 theorem one_lowerFun : lowerFun 11 oneSg "one" oneF = some oneBody := rfl
 
 open Hoist in
-theorem one_lowerProg : lowerProg 11 oneDs = some (progOf [] oneFs) := by
-  have h1 : sigOf noSt oneF = some ([], .int) := rfl
+theorem one_lowerProg : lowerProg 11 oneDs = some (progOf [] [] oneFs) := by
+  have h1 : sigOf noSt noSe oneF = some ([], .int) := rfl
   have h3 : body3Ss oneBody = true := by
     simp [body3Ss, body3S, ccB, canon, triggers, oneBody]
   have hl : lowerFuns 11 oneDs = some oneFs := by
     have hf : oneDs.funcs = [("one", oneF)] := rfl
     unfold lowerFuns
     rw [one_progSigs, hf]
-    simp [h1, show (oneSg).st = noSt from rfl, show structTable oneDs = noSt from rfl, lowerOne, one_lowerFun, h3, oneFs]
+    simp [h1, show (oneSg).st = noSt from rfl, show (oneSg).se = noSe from rfl, show structTable oneDs = noSt from rfl, show sealedTable oneDs = noSe from rfl, lowerOne, one_lowerFun, h3, oneFs]
   have hn : namesOK oneDs = true := by decide
-  have hfit : fitsAll [] oneFs = true := by
+  have hfit : fitsAll [] [] oneFs = true := by
     simp [fitsAll, oneFs, fitsSs, fitsS, fitsE, fitsEs, fieldListNames, oneBody,
       gcScope, funcScope,
       Scope.enter, Scope.withIfaces, Scope.bind, sigNames, lowerSigOf, kindName,
-      buildCtx, buildPkg, progOf, mainPkg, mainDecls, funDecl, Id.run, List.forIn_cons,
+      buildCtx, buildPkg, progOf, mainPkg, mainDecls, usesStd, funDecl, Id.run, List.forIn_cons,
       List.forIn_nil, List.foldl_cons, List.foldl_nil, id_pure, idb]
-  simp [lowerProg, hn, hl, hfit, show progStructs oneDs = [] from rfl]
+  simp [lowerProg, hn, hl, hfit, show progStructs oneDs = [] from rfl, show progSealeds oneDs = [] from rfl, show sealedOK oneDs = true by decide]
 
 theorem one_funRel : FunRel 11 oneSg oneDs oneCtx "main" := by
   have h := lowerProg_funRel one_lowerProg

@@ -45,7 +45,8 @@ def evenOddFs : List (String × Sig × List Stmt) :=
    ("isOdd", lowerSigOf [("n", .int)] .bool, boolParamG "isEven" false)]
 
 theorem evenOdd_progSigs : progSigs evenOddDs = evenOddSg := by
-  unfold progSigs evenOddSg Sigs.ofFn; congr 1; funext f
+  refine progSigs_ofFn (fun f => ?_) rfl rfl
+  unfold progSigs
   by_cases h1 : f = "isEven"
   · subst h1; rfl
   by_cases h2 : f = "isOdd"
@@ -64,9 +65,9 @@ theorem evenOdd_get_odd (a b : Obj) :
 
 attribute [local simp high] evenOdd_get_even evenOdd_get_odd in
 open Hoist in
-theorem evenOdd_lowerProg : lowerProg 11 evenOddDs = some (progOf [] evenOddFs) := by
-  have hE : sigOf noSt isEvenF = some ([("n", .int)], .bool) := rfl
-  have hO : sigOf noSt isOddF = some ([("n", .int)], .bool) := rfl
+theorem evenOdd_lowerProg : lowerProg 11 evenOddDs = some (progOf [] [] evenOddFs) := by
+  have hE : sigOf noSt noSe isEvenF = some ([("n", .int)], .bool) := rfl
+  have hO : sigOf noSt noSe isOddF = some ([("n", .int)], .bool) := rfl
   have hb : ∀ c b, body3Ss (boolParamG c b) = true := by
     intro c b
     cases b <;> simp [boolParamG, ifT, body3Ss, body3S, body3OS, ccB, ccBs, canon, canonArgs,
@@ -75,26 +76,26 @@ theorem evenOdd_lowerProg : lowerProg 11 evenOddDs = some (progOf [] evenOddFs) 
     have hf : evenOddDs.funcs = [("isEven", isEvenF), ("isOdd", isOddF)] := rfl
     unfold lowerFuns
     rw [evenOdd_progSigs, hf]
-    simp [hE, hO, show evenOddSg.st = noSt from rfl, show structTable evenOddDs = noSt from rfl, lowerOne, isEven_lowerFun, isOdd_lowerFun, hb, evenOddFs]
+    simp [hE, hO, show evenOddSg.st = noSt from rfl, show evenOddSg.se = noSe from rfl, show structTable evenOddDs = noSt from rfl, show sealedTable evenOddDs = noSe from rfl, lowerOne, isEven_lowerFun, isOdd_lowerFun, hb, evenOddFs]
   have hn : namesOK evenOddDs = true := by decide
-  have hfit : fitsAll [] evenOddFs = true := by
+  have hfit : fitsAll [] [] evenOddFs = true := by
     simp [fitsAll, evenOddFs, boolParamG, ifT, fitsSs, fitsS, fitsOS, fitsE, fitsEs, isCallKind, fieldListNames,
       gcScope, funcScope, changeableName, Hoist.callKind, Hoist.isType, Hoist.singleResult,
       Scope.isLocal, Scope.isLType, Scope.ltype?, Scope.obj?, Scope.env, nameOwner,
       Scope.enter, Scope.withIfaces, Scope.bind, sigNames, lowerSigOf, kindName, chSs, chS, chE,
-      chEs, chOS, isVarObj, buildCtx, buildPkg, progOf, mainPkg, mainDecls, funDecl, Id.run, List.forIn_cons,
+      chEs, chOS, isVarObj, buildCtx, buildPkg, progOf, mainPkg, mainDecls, usesStd, funDecl, Id.run, List.forIn_cons,
       List.forIn_nil, List.foldl_cons, List.foldl_nil, id_pure, idb,
       Std.HashMap.getElem?_insert, isTypeObj, resultCount, beq_iff_eq,
       Std.HashMap.get?_eq_getElem?, Std.HashMap.contains_insert, Option.bind_some]
-  simp [lowerProg, hn, hl, hfit, show progStructs evenOddDs = [] from rfl]
+  simp [lowerProg, hn, hl, hfit, show progStructs evenOddDs = [] from rfl, show progSealeds evenOddDs = [] from rfl, show sealedOK evenOddDs = true by decide]
 
 /-- **Two functions calling each other**: the context GoCore builds from the lowered
     program declares both, as `FunRel` requires. -/
-theorem evenOdd_funRel : FunRel 11 evenOddSg evenOddDs (buildCtx (progOf [] evenOddFs)) "main" := by
+theorem evenOdd_funRel : FunRel 11 evenOddSg evenOddDs (buildCtx (progOf [] [] evenOddFs)) "main" := by
   have h := lowerProg_funRel evenOdd_lowerProg
   rwa [evenOdd_progSigs] at h
 
-theorem evenOdd_gc : Order.gc (progOf [] evenOddFs) = progOf [] evenOddFs := lowerProg_gc evenOdd_lowerProg
+theorem evenOdd_gc : Order.gc (progOf [] [] evenOddFs) = progOf [] [] evenOddFs := lowerProg_gc evenOdd_lowerProg
 
 /-! ## Refusals -/
 
