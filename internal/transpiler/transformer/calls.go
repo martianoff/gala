@@ -3436,6 +3436,15 @@ func (t *galaASTTransformer) bindingApplyType(fun ast.Expr) *transpiler.TypeMeta
 	if !ok || b.typ.IsNil() {
 		return nil
 	}
+	if b.pkg != "" {
+		// Another package's val, its type spelled as that package spells
+		// it: a pointer is called through the Apply of the type it points
+		// to, looked up as a val of that type is.
+		if ptr, isPtr := t.pointerOf(b.typ); isPtr {
+			return t.pointeeApplyType(t.applyTypeMeta, unwrapValueMarkers(ptr.Elem))
+		}
+		return t.applyTypeMeta(b.typ.BaseName())
+	}
 	// A pointer is called through the Apply of the type it points to, and an
 	// alias through that of the type it names (applyTypeVia), looked up as a
 	// val of that type is.
@@ -3709,10 +3718,11 @@ func (t *galaASTTransformer) fieldApplyType(recvType transpiler.Type, lookupBase
 			if applyMeta, isParam := argApply(end); isParam {
 				return applyMeta
 			}
-			if transpiler.IsUnusable(end) {
-				return nil
+			if !transpiler.IsUnusable(end) {
+				if applyMeta := t.applyTypeByName(t.ownNamesBare(end).BaseName()); applyMeta != nil {
+					return applyMeta
+				}
 			}
-			return t.applyTypeByName(t.ownNamesBare(end).BaseName())
 		}
 	}
 	if applyMeta, isParam := argPointee(named); isPtr && isParam {
@@ -3756,12 +3766,15 @@ func (t *galaASTTransformer) applyTypeOf(typ transpiler.Type) *transpiler.TypeMe
 
 // applyTypeVia is the metadata lookup finds for typ, a value's type, when it
 // has an Apply method: the type a pointer points to, through value markers
-// and an alias chain (aliasEnd), or the type an alias chain ends at (#1533).
+// and an alias chain (aliasEnd), or the type an alias chain ends at, looked
+// up by applyTypeByName (#1533).
 func (t *galaASTTransformer) applyTypeVia(lookup func(string) *transpiler.TypeMetadata, typ transpiler.Type) *transpiler.TypeMetadata {
 	typ = unwrapValueMarkers(typ)
 	if _, isPtr := typ.(transpiler.PointerType); !isPtr {
 		if end := t.aliasEnd(typ); end != nil {
-			typ = t.ownNamesBare(end)
+			// The type an alias names, a Go function type with an Apply
+			// among them, is looked up as a field of it is (applyTypeByName).
+			typ, lookup = t.ownNamesBare(end), t.applyTypeByName
 		}
 	}
 	if ptr, isPtr := typ.(transpiler.PointerType); isPtr {
@@ -3861,6 +3874,10 @@ func (t *galaASTTransformer) aliasEndIn(pkg string, typ transpiler.Type) transpi
 			// none when they are not given.
 			next, isAlias := t.aliasTargetByKey(bare, cur)
 			if !isAlias {
+				if _, declared := t.typeAliases[bare]; declared {
+					// An alias whose target cannot be instantiated.
+					return nil
+				}
 				return endOf(cur, hop)
 			}
 			target, atUse = next, false
