@@ -169,8 +169,9 @@ pinned that way.
 | `Gala.M5.spent_one`, `spentN_one`, `calls_correct_one`, `body_strict_one`, `progSigs_S`, `seg_table`, `mkSeg_lowerFun`, `segAX_lowerFun`, `segBY_not_lowered` | **M5, step 4b1: nested struct fields and the step factor** (`Gala/M5/StructGo.lean`, `Call.lean`, `Prog.lean`, `Loop.lean`, `StructInst.lean`). A struct field may be of a struct type that is not recursive (`tyKindD`, by the program's struct table with the table's size as fuel); its constructor wraps the value as for any `val` field, and a read through a `val` field is `s.A.Get().X.Get()`. `KindOK` is now mutual with `FieldsOK` (each field's kind declared as the lowering writes it), and `StructOK.base` became `fields`. A constructor whose fields are `n` struct levels deep takes `8 * n + 9` GoCore levels, so `lowerC` accepts it only for `K` that large. A read through a `var` field of a struct type (`s.B.Y.Get()` in Go) is refused (`segBY_not_lowered`). **The step factor `S`**: `Sigs` carries a per-program factor (`S ≥ 1`), and the counts compare GoCore's steps with `S` times galaspec's: `Spent S` (`go ≤ S * gal`) for statements and bodies, `SpentN S 1` (`go + 1 ≤ S * gal`) for expressions, and GoCore starts with at least `S * s.steps`. `calls_correct`, `body_correct`, `stmts3_correct`, `loop_correct`, `body_strict` and `calls_stutter` gain `S` in their precondition and counts; `calls_fuel` and `calls_diverge` keep their text (`Q` bounds galaspec's steps per GoCore step, the other direction). At `S = 1` the counts are step 4a's (`spent_one`, `spentN_one`), and `calls_correct` and `body_strict` are restated in step 4a's words (`calls_correct_one`, `body_strict_one`), and `lowerProg` sets `S = 1` (`progSigs_S`): no construct lowered so far costs GoCore more than galaspec at its node. Step 4b1b's sealed constructor (`C{}.Apply(args)`) costs one GoCore step more than galaspec's and will set `S = 2`. Instances: `Seg(A Point, var B Point)` lowers to the CLI's `Seg{A: std.NewImmutable(a), B: b}` and `s.A.Get().X.Get()` (`mkSeg_lowerFun`, `segAX_lowerFun`). |
 | `Gala.M5.swProg_gc` | **The order result on the loop** (`Gala/M5/CallOrder.lean`, `LoopInst.lean`). `Body3` and `FitsS` widen to `for {}` with no init, condition or post, `:=` and `=` with names on the left (the right side then the top-level operand list) and `continue`; the scope after `:=` binds its names, as the rewrite's does. `sw`'s loop is `Body3` and fits the scope gc's rewrite gives it, so `gc_runs3` leaves it in place (`#guard` cross-check by evaluation). A parameter the loop assigns is assigned outside every function literal, so no call can change it. |
 
+| `Gala.M5.progS_one`, `lowerC_monoS`, `lowerFun_monoS`, `applyCall_go`, `getField_sealed`, `shape_table`, `shape_S`, `mkCircle_lowerFun`, `circW_lowerFun`, `shape_decls`, `circW_zero` | **M5, step 4b1b: sealed values and `S = 2`** (`Gala/M5/Expr.lean`, `StructGo.lean`, `SealedGo.lean`, `Call.lean`, `DivExpr.lean`, `CallOrder.lean`, `Prog.lean`, `SealedInst.lean`). A sealed type whose case fields are `val`s of `int`, `bool` or `string` (`sealedTable`) is a kind `sealed_ T cases`, each case with the transformer's tag (`1`, `2`, ... in order, the default case `0`). Its Go value is the struct `main.T` of its slots (every case field name once, in order of first appearance, each `std.Immutable[K]`) and `_variant uint8` (`sealedWs`): the case's fields in their slots, every other slot zero, and the tag. A sealed value may be a parameter, a result, a local and a struct field. The constructor `C(args)` is the transformer's `C{}.Apply(args)`: GoCore saves the receiver, evaluates the arguments, and runs `Apply`'s body `return T{F: std.NewImmutable(F), .., _variant: _T_C}` (`applyCall_go`): one step for `Apply` and one per field beyond the arguments, against galaspec's one step at the node, so a program with a sealed type of the table has step factor `2` (`progS`, `shape_S`), and `lowerC` takes the constructor only when `2 ≤ sg.S` (and `24 ≤ K`); the lowering is monotone in `S` (`lowerC_monoS`, `lowerFun_monoS`), and a program with no sealed type keeps `S = 1` (`progS_one`). A slot read `s.F` is `s.F.Get()`: the case's field, or for a slot the case lacks the zero value of its kind, as galaspec's `getField` reads it (`getField_sealed`). `lowerProg` declares each sealed type as the transformer writes it (`sealedDecls`: the struct, the tag constant block, each case's `type C struct {}` and `Apply`; `shape_decls` is the CLI's text for `Shape`); `Unapply`, `IsC`, `isC`, `Copy`, `Equal`, `String` and `NewTC` are left out, since no lowered function reaches them. gc's order: `CS` adds the method call of a composite literal `C{}.m(args)`, whose receiver reads no state when no struct field is named `m` (`isMethodSel`, checked by `fitsE`), and `fitsAll` checks each `Apply` body. Instances: `mkCircle` lowers to the CLI's `return Circle{}.Apply(r)` at `S = 2` (`mkCircle_lowerFun`), `circW` to `return s.W.Get()` (`circW_lowerFun`), and a `Circle` value's `W` reads `0` on both sides (`circW_zero`). Refused, each in its own row below: a `match` (step 4c), `==` of sealed values, a bare nullary case `C` (#1519), a recursive sealed type, a case field of a struct or sealed type, of another type, a slot name at two kinds (the CLI prefixes it, `CAV`), a program that declares methods (a method renames a field of its name), a field named like a generated method, and a field named `_`, `std`, `_variant`, the type or its tag constant (`Apply`'s parameter would shadow what its body reads: for `std` the CLI renames the parameter, which the lowering does not model; for the others the CLI's Go does not build, #1535). |
 
-### How much of `examples/` steps 3a to 4b1 lower
+### How much of `examples/` steps 3a to 4b1b lower
 
 `formal/scripts/CallCount.lean` sorts every function of the examples' Core JSON
 (`galacore`, constant-folded as galaspec runs it) by the first reason the lowering leaves
@@ -179,29 +180,34 @@ it out. The examples export 576 files, with 1,613 functions:
 | Reason | Functions |
 |---|---|
 | no result (`main`, functions returning nothing) | 688 |
-| a parameter or result not `int`, `bool`, `string` or a struct of those | 679 |
+| a parameter or result not `int`, `bool`, `string`, a struct or a sealed type of those | 645 |
 | a struct the table leaves out though each field's type is in it (a recursive struct counts under the signature row) | 0 |
 | parameter names Go rejects or that do not bind (`_`, `true`, `false`, repeated) | 0 |
 | the body reads a package-level name (the lowering knows only locals) | 18 |
 | a call names an argument or leaves a defaulted one out | 0 |
-| the body calls something not lowered (another function left out, `Println`, a lambda) | 95 |
-| a `match` (step 4) | 42 |
+| the body calls something not lowered (another function left out, `Println`, a lambda) | 103 |
+| a `match` (step 4c) | 67 |
 | a `return` inside an arm of an `if` used as a value (Go's would leave the IIFE, GALA's the function) | 4 |
 | looped by the transformer, refused by the loop lowering where the recursive one would not | 0 |
 | a field read through a `var` field of a struct type (`s.B.Y`; refused, step 4b1) | 0 |
+| a bare nullary case `C` as a value (#1519; refused, step 4b1b) | 0 |
+| `==` or `!=` of sealed values (refused, step 4b1b) | 0 |
 | another body shape (an assignment, a loop, ...: later steps) | 26 |
 | excluded by the order predicate (`Body3`), no struct in the body | 0 |
 | excluded by the order predicate, with a field read, a `Get` call or a struct literal (a field read before a call: Hoist's model counts it as changeable and able to panic) | 1 |
 | refused: does not fit gc's scope (`fitsSs`, step 3d) | 0 |
 | a parameter a call may change (a function literal assigns it) | 0 |
 | lowered, `Body3`, a self-tail-call loop (step 3c) | 7 |
-| lowered, `Body3`, with an `if` used as a value or as the last value (step 3b) | 10 |
+| lowered, `Body3`, with an `if` used as a value or as the last value (step 3b) | 11 |
 | lowered, `Body3`, otherwise | 43 |
 
-Of the 246 functions with signatures of the lowered kinds (241 before step 4b1, which
-adds structs with a field of a struct type), 60 lower: 43 with no `if` used as a value or
-as the last value, 10 with one (step 3b), and 7 as self-tail-call loops (step 3c). 10 of
-them take, return, build or read a struct (9 before step 4b1). On the same examples,
+Of the 280 functions with signatures of the lowered kinds (246 before step 4b1b, which
+adds sealed types; 241 before step 4b1, which adds structs with a field of a struct type),
+61 lower: 43 with no `if` used as a value or as the last value, 11 with one (step 3b), and
+7 as self-tail-call loops (step 3c). 11 of them take, return, build or read a struct (9
+before step 4b1), and 1 takes or returns a sealed value (step 4b1b). Of the 34 functions
+step 4b1b brings into the lowered kinds, 25 have a `match` (step 4c's); step 4b1b exists
+to give those their values. On the same examples,
 before step 4a, 50 of 202 lowered. One function with a nested struct is excluded by the
 order predicate: GoCore's model of gc counts a field read as reading state a call may
 change, so a field read before a call in one operand list is refused. None is refused only
@@ -210,14 +216,17 @@ No lowered body has an IIFE that changes a variable of the function around it (w
 make the body not fit gc's scope): the only assignment is a loop's, of its parameters,
 outside every function literal, and the measured count of parameters a call may change is
 0. None is refused for not fitting gc's scope: the script checks `fitsSs` in the program of
-each file's lowered functions and structs, as `lowerProg` does. Whole programs: of the 118
+each file's lowered functions and structs, as `lowerProg` does. Whole programs: of the 133
 files with a function of the lowered kinds, `lowerProg` (which lowers every such function or
-none) lowers 27 (27 of 116 before step 4b1, 22 of 98 before step 4a); the 91 others each have a function that does not
-lower yet, and none is refused for its names or for a body that does not fit.
+none) lowers 27 (27 of 118 before step 4b1b, 27 of 116 before step 4b1, 22 of 98 before step 4a); the 106 others each have a function that does not
+lower yet, and none is refused for its names, its sealed types' names or for a body that does not fit.
 
-Before step 4b1, 5 functions were left out only for a struct field of a struct type; 9 of
-the examples' 90 sealed types have a case with a field of a struct or sealed type (step
-4b1b, sealed values, is next).
+Before step 4b1, 5 functions were left out only for a struct field of a struct type. Of
+the examples' 90 sealed types, 41 are in the sealed table (step 4b1b); the others, by the
+first reason: 7 recursive, 2 with a case field of a struct or sealed type, 14 with a case
+field of another type (a list, an option, a function), 26 in a program that declares
+methods; none for a `var` case field, a slot name at two kinds, a field named like a
+generated method or a field `Apply`'s parameter would shadow.
 
 ### M3's stated gap: the subject has the static type the transformer inferred
 
