@@ -2196,8 +2196,8 @@ func (t *galaASTTransformer) tryTransformCompanionApplyOrStructCtor(
 	origTypeName := typeName
 	typeMeta, resolvedTypeMeta := t.getTypeMetaResolved(typeName)
 	if typeMeta == nil {
-		if lit, ok := t.goAliasStructLiteral(fun, args, spread); ok {
-			return true, lit, nil
+		if lit, ok, err := t.goAliasStructLiteral(fun, args, spread, line, col); ok || err != nil {
+			return ok, lit, err
 		}
 		return false, nil, nil
 	}
@@ -5901,22 +5901,40 @@ func goStructTypeArgsError(fun ast.Expr, td *transpiler.GoTypeData, line, col in
 // a positional construction, as of the struct it names (#1456). Go reads
 // `IntBox(4)` as a conversion, which no struct takes. False for any other
 // callee, a spread, or a count that does not match.
-func (t *galaASTTransformer) goAliasStructLiteral(fun ast.Expr, args []ast.Expr, spread bool) (ast.Expr, bool) {
+func (t *galaASTTransformer) goAliasStructLiteral(fun ast.Expr, args []ast.Expr, spread bool, line, col int) (ast.Expr, bool, error) {
 	if spread || len(args) == 0 || t.goTypeInfo == nil || !t.spellsTypeName(fun) {
-		return nil, false
+		return nil, false, nil
 	}
-	base, typeArgs := splitCallFunTypeArgs(fun)
-	_, td := t.goTypeDataFor(t.astTypeToTranspilerType(base))
-	if td == nil || td.Kind != "alias" || len(td.FieldOrder) != len(args) || len(typeArgs) != len(td.TypeParams) {
-		// A generic alias is constructed with its type arguments written
-		// (`GBox[int](4)`), which Go does not infer for a literal.
-		return nil, false
+	base, _ := splitCallFunTypeArgs(fun)
+	typ := t.astTypeToTranspilerType(base)
+	if _, named := t.goTypeDataFor(typ); named == nil || named.Kind != "alias" {
+		return nil, false, nil
+	}
+	td := t.goStructShape(typ)
+	if td == nil || len(td.FieldOrder) != len(args) {
+		return nil, false, nil
+	}
+	// A generic alias is constructed with its type arguments written
+	// (`GBox[int](4)`): Go infers none for a literal.
+	if err := goStructTypeArgsError(fun, td, line, col); err != nil {
+		return nil, false, err
 	}
 	elts := make([]ast.Expr, len(args))
 	for i, arg := range args {
 		elts[i] = &ast.KeyValueExpr{Key: ast.NewIdent(td.FieldOrder[i]), Value: arg}
 	}
-	return &ast.CompositeLit{Type: fun, Elts: elts}, true
+	return &ast.CompositeLit{Type: fun, Elts: elts}, true, nil
+}
+
+// goStructShape is the Go type info of typ when it is a Go struct, through
+// aliases, or an alias of a struct instance whose record carries the
+// instance's fields (`IntBox = Box[int]`); nil otherwise.
+func (t *galaASTTransformer) goStructShape(typ transpiler.Type) *transpiler.GoTypeData {
+	td, _ := t.goTypeDataThroughAliases(typ)
+	if td != nil && (td.Kind == "struct" || td.Kind == "alias" && len(td.FieldOrder) > 0) {
+		return td
+	}
+	return nil
 }
 
 // spellsTypeName reports whether a callee, its type arguments aside, has the
