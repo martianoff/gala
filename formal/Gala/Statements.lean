@@ -31,6 +31,7 @@ import Gala.M5.ProgInst
 import Gala.M5.DivInst
 import Gala.M5.StructInst
 import Gala.M5.SealedInst
+import Gala.M5.MatchInst
 
 namespace Gala.Statements
 
@@ -1233,5 +1234,54 @@ open Gala Gala.M5 GoCore.Full in
 theorem spin_gocore_diverges : ∀ N m,
     ((evalExpr spinCtx N incEnv spinCallG).run.run { incSt with steps := m }).1 = .error .fuel :=
   Gala.M5.spin_gocore_diverges
+
+open Gala Gala.M5 GoCore.Full in
+theorem pats_correct : ∀ {ds : Spec.Decls} {cx : Ctx} {p pm : PkgCtx}, StdOptOK cx p → ∀ {fi : Nat} {T : String}
+    {cs : Cases} {vs : List Spec.Variant}, ds.sealeds.lookup T = some vs → casesOf 1 vs = some cs →
+    SealedOK cx pm fi T cs → ((sealedTys cs).map (·.1)).Nodup → ∀ {pat : Spec.Pat} {C : String}
+    {fl : List (String × BKind)} {bs : List (Option String)}, armPat cs pat = some (.ext C fl bs) →
+    ∀ {tag : Nat}, UnapplyOK cx pm T C cs tag fl →
+    (bs.filterMap id).Nodup → ∀ {P : String} {sg : Sigs} {κ : String → Option Kind}
+    (i M : Nat) (env : Env) (c : Spec.Core) (g : St) (rest : List Stmt),
+    Inv3 cx P sg κ c g env → env.pkg = "main" → env.lookup C = none →
+    env.scopes.headD [] = [] → (∀ y ∈ armTmps i fl bs, κ y = none) →
+    ∀ (scell : Nat), env.lookup subjName = some scell → ∀ {C' : String} {tag' : Nat}
+    {fl' : List (String × BKind)} {fs : List Spec.Val}, cs.lookup C' = some (tag', fl') → BVals fl' fs →
+    ∀ (w : Val), KV (.sealed_ T cs) (.sealed T C' fs) w → g.cells[scell]? = some w →
+    ∀ (L G : Spec.Env) (j : Nat), g.steps = j + armCost fl bs (caseMatch C (.sealed T C' fs)).isSome →
+    (Spec.matchPat ds L G pat (.sealed T C' fs)).run.run c =
+        (.ok ((caseMatch C (.sealed T C' fs)).map (bindsOf bs)), c) ∧
+      ∃ env' g', (execStmts cx (M + 74) env (armPre i C fl bs ++ rest)).run.run g =
+          (execStmts cx (M + 74) env' rest).run.run g' ∧ g'.steps = j ∧
+        (∃ cl, env'.lookup (tmpName (if fl.isEmpty then i else i + 1)) = some cl ∧
+          g'.cells[cl]? = some (.bool .bool (caseMatch C (.sealed T C' fs)).isSome)) ∧
+        (∀ fs', caseMatch C (.sealed T C' fs) = some fs' → ∀ x m, bs[m]? = some (some x) → ∃ cl,
+          env'.lookup (binderTmp x) = some cl ∧ g'.cells[cl]? = some (baseGo (fs'.getD m .unit))) :=
+  Gala.M5.pats_correct
+
+open Gala Gala.M5 GoCore.Full in
+theorem armCost_le : ∀ {fl : List (String × BKind)} {bs : List (Option String)}, (fl = [] ∨ PayloadOK fl) →
+    bs.length = fl.length → ∀ (hit : Bool), armCost fl bs hit ≤ 12 :=
+  Gala.M5.armCost_le
+
+open Gala Gala.M5 GoCore.Full in
+theorem area_S : (progSigs areaDs).S = 37 :=
+  Gala.M5.area_S
+
+open Gala Gala.M5 GoCore.Full in
+theorem area_lowerFun : lowerFun 200 (progSigs areaDs) "area" areaF = some areaBody :=
+  Gala.M5.area_lowerFun
+
+open Gala Gala.M5 GoCore.Full in
+theorem pick996_lowerC : lowerC 200 (progSigs pick996Ds) (fun _ => none) pick996Call = some (.int, pick996CallG) :=
+  Gala.M5.pick996_lowerC
+
+open Gala Gala.M5 GoCore.Full in
+theorem pick_gocore_10 : ∀ {q : Program}, lowerProg 200 pick996Ds = some q → ∀ (steps d : Nat) (s' : Spec.St),
+    (Spec.eval pick996Ds d pick996Call).run.run { pick996Core with steps } = (.ok (.int 10), s') →
+    ∀ (g : St), g.cells = #[] → g.types = #[] → g.out = "" → (progSigs pick996Ds).S * steps ≤ g.steps →
+    ∀ (N : Nat), N ≥ 200 * d →
+    ∃ g', (evalExpr (buildCtx q) N pick996Env pick996CallG).run.run g = (.ok (.int intTy 10), g') :=
+  Gala.M5.pick_gocore_10
 
 end Gala.Statements

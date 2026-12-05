@@ -13,7 +13,8 @@
   `NewImmutable` is a plain constructor and `Get` a field read: nothing reflective is reached.
   Step 4b2 adds what a sealed case's `Unapply` reaches (`std/option.gala`, `std/tuple.gala`):
   `Option[T]` with its tag constants, its cases `Some` and `None` with their `Apply`, and
-  the pair `Tuple[A, B]`. Their other methods (`Unapply`, `Get`, `String`, ...) are not
+  the pair `Tuple[A, B]`. Step 4c adds what a `match` arm reaches: `Option`'s `IsDefined`
+  and the `isSome` it calls. Their other methods (`Unapply`, `Get`, `String`, ...) are not
   reached and are left out.
 -/
 import Gala.GoCore.Syntax
@@ -78,10 +79,24 @@ def noneApplyBody : List Stmt :=
 def optApplyDecl (C : String) (sig : Sig) (body : List Stmt) : Decl :=
   .func "Apply" (some (.mk ["_"] (.index (.ident C) [.ident "T"]))) [] sig (some body)
 
+/-- `isSome`'s and `IsDefined`'s signature: `() bool`. -/
+def boolSig : Sig := .mk [] [.mk [] (.ident "bool")] false
+
+/-- `isSome`'s body: `return s._variant == _Option_Some`. -/
+def isSomeBody : List Stmt := [.ret [.binary "==" (.selector (.ident "s") "_variant") (.ident "_Option_Some")]]
+
+/-- `IsDefined`'s body: `return o.isSome()`. -/
+def isDefinedBody : List Stmt := [.ret [.call (.selector (.ident "o") "isSome") [] false]]
+
+/-- `func (r Option[T]) m() bool { .. }`, a method of `Option` with receiver `r`. -/
+def optMethodDecl (r m : String) (body : List Stmt) : Decl :=
+  .func m (some (.mk [r] (optE (.ident "T")))) [] boolSig (some body)
+
 /-- `option.gen.go`'s declarations the excerpt copies. -/
 def stdOptionDecls : List Decl :=
   [.type [optSpec], stdOptTagsDecl, .type [optCaseSpec "Some"], optApplyDecl "Some" someApplySig someApplyBody,
-   .type [optCaseSpec "None"], optApplyDecl "None" noneApplySig noneApplyBody]
+   .type [optCaseSpec "None"], optApplyDecl "None" noneApplySig noneApplyBody,
+   optMethodDecl "s" "isSome" isSomeBody, optMethodDecl "o" "IsDefined" isDefinedBody]
 
 /-- `Tuple[A any, B any] struct { V1 Immutable[A]; V2 Immutable[B] }` -/
 def tupleSpec : TypeSpec :=

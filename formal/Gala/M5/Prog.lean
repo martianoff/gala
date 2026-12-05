@@ -70,7 +70,8 @@ def fitsE (s : Scope) : Expr → Bool
   | .call (.funcLit sig b) args _ => resultCount sig == 1 && fitsSs (litScope s sig) b && fitsEs s args
   | .call (.selector (.ident q) m) args _ => isCallKind (callKind s (.selector (.ident q) m)) &&
       singleResult s (.selector (.ident q) m) && !isFmtFunc s (.selector (.ident q) m) &&
-      isPkgFunc s (.selector (.ident q) m) && fitsEs s args
+      (if q = "std" then isPkgFunc s (.selector (.ident q) m) else (s.import? q).isNone && !changeableName s q) &&
+      fitsEs s args
   | .call (.selector (.composite t elts) m) args _ => isCallKind (callKind s (.selector (.composite t elts) m)) &&
       singleResult s (.selector (.composite t elts) m) && isMethodSel s (.selector (.composite t elts) m) &&
       fitsEs s elts && fitsEs s args
@@ -92,6 +93,7 @@ def fitsS (s : Scope) : Stmt → Bool
   | .if_ _ c b els => fitsE s c && fitsSs s b && fitsOS s els
   | .assign _ lhs rhs => fitsEs s lhs && fitsEs s rhs
   | .for_ _ _ _ b => fitsSs s b
+  | .expr _ => isBuiltinPanic (callKind s (.ident "panic"))
   | _ => true
 def fitsSs (s : Scope) : List Stmt → Bool
   | [] => true
@@ -144,7 +146,12 @@ theorem fitsE_sound (s : Scope) : ∀ e, fitsE s e = true → FitsE s e
     by_cases hi : ∃ q, y = .ident q
     · obtain ⟨q, rfl⟩ := hi
       simp only [fitsE, FitsE, Bool.and_eq_true, Bool.not_eq_true'] at h ⊢
-      exact ⟨isCallKind_eq h.1.1.1.1, h.1.1.1.2, h.1.1.2, h.1.2, fitsEs_sound s args h.2⟩
+      refine ⟨isCallKind_eq h.1.1.1.1, h.1.1.1.2, h.1.1.2, ?_, fitsEs_sound s args h.2⟩
+      have h2 := h.1.2
+      split at h2
+      · simpa [*] using h2
+      · simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, Bool.not_eq_true'] at h2
+        simp [*]
     · by_cases hcm : ∃ t es, y = .composite t es
       · obtain ⟨t, es, rfl⟩ := hcm
         simp only [fitsE, FitsE, Bool.and_eq_true] at h ⊢
@@ -220,7 +227,7 @@ theorem fitsS_sound (s : Scope) : ∀ st, fitsS s st = true → FitsS s st
     simp only [fitsS, FitsS, Bool.and_eq_true] at h ⊢
     exact ⟨fitsEs_sound s lhs h.1, fitsEs_sound s rhs h.2⟩
   | .for_ _ _ _ b, h => by simp only [fitsS, FitsS] at h ⊢; exact fitsSs_sound s b h
-  | .expr _, _
+  | .expr _, h => by simpa [fitsS, FitsS] using h
   | .incDec .., _
   | .branch _, _
   | .switch .., _
@@ -291,11 +298,42 @@ def progSealeds (ds : Spec.Decls) : List (String × Cases) :=
 def caseTable (ds : Spec.Decls) (C : String) : Option (String × Cases) :=
   (progSealeds ds).find? fun x => (x.2.lookup C).isSome
 
-/-- **A lowered program's step factor** (step 4b): `2` when it has a sealed type of the
-    table, whose constructor `C{}.Apply(args)` costs GoCore `Apply`'s step and one
-    `NewImmutable` per field beyond its arguments, against galaspec's one step at the node
-    (`lowerC`'s guard `2 ≤ sg.S`); else `1`, step 4a's counts. -/
-def progS (ds : Spec.Decls) : Nat := if (progSealeds ds).isEmpty then 1 else 2
+mutual
+/-- The most arms any `match` in `e` has (`0` with no `match`). -/
+def maxArms : Spec.Expr → Nat
+  | .lit _ | .name _ | .unsupported _ => 0
+  | .unary _ e | .select e _ | .paren e | .named _ e | .incdec _ e => maxArms e
+  | .binary _ l r => max (maxArms l) (maxArms r)
+  | .call f as => max (maxArms f) (maxArmsL as)
+  | .tuple es | .block es | .interp es => maxArmsL es
+  | .ifExpr c a b => max (maxArms c) (max (maxArms a) (maxArms b))
+  | .mtch x cs => max (max (maxArms x) cs.length) (maxArmsA cs)
+  | .ifStmt c a b => max (maxArms c) (max (maxArms a) (maxArmsO b))
+  | .ret v => maxArmsO v
+  | .assign _ ts vs => max (maxArmsL ts) (maxArmsL vs)
+  | .decl _ _ _ _ vs => maxArmsL vs
+  | .lambda _ _ b => maxArms b
+def maxArmsL : List Spec.Expr → Nat
+  | [] => 0
+  | e :: es => max (maxArms e) (maxArmsL es)
+def maxArmsO : Option Spec.Expr → Nat
+  | none => 0
+  | some e => maxArms e
+def maxArmsA : List (Spec.Pat × Option Spec.Expr × Spec.Expr) → Nat
+  | [] => 0
+  | (_, g, b) :: cs => max (max (maxArmsO g) (maxArms b)) (maxArmsA cs)
+end
+
+/-- **A lowered program's step factor** (step 4b): `1` with no sealed type of the table,
+    step 4a's counts; else at least `2`, a case's constructor `C{}.Apply(args)` costing GoCore
+    `Apply`'s step and one `NewImmutable` per field beyond its arguments against galaspec's one
+    step at the node (`lowerC`'s guard `2 ≤ sg.S`), and (step 4c) at least `matchCost` of the
+    program's largest `match` (`12` per arm and one), each arm's prefix tried before the arm
+    that matches against galaspec's one step at the `match` (`lowerT`'s guard). The factor is
+    one per program: a large `match` loosens every function's bound (sound, loose). -/
+def progS (ds : Spec.Decls) : Nat :=
+  if (progSealeds ds).isEmpty then 1
+  else max 2 (matchCost (ds.funcs.foldl (fun m p => max m (maxArms p.2.body)) 0))
 
 /-- What the lowering knows of a program: the signatures of its functions of the lowered
     kinds (`sigOf`, its structs and sealed types those of the tables), its structs
@@ -477,6 +515,9 @@ def bodyFits (p : Program) (pkg : String) (fi : Nat) (recv : Option Field) (sig 
 /-- The receiver of `Option`'s case `N`'s `Apply`, `_ N[T]`. -/
 def optRecv (N : String) : Option Field := some (.mk ["_"] (.index (.ident N) [.ident "T"]))
 
+/-- The receiver `r Option[T]` of `Option`'s `isSome` and `IsDefined`. -/
+def optSelf (r : String) : Option Field := some (.mk [r] (optE (.ident "T")))
+
 /-- Every lowered body fits the scope gc's rewrite gives it in the program, and so do each
     case's `Apply` and `Unapply` and, with a sealed type, the standard library's `Some.Apply`
     and `None.Apply`, which are `Body3`. -/
@@ -489,7 +530,9 @@ def fitsAll (sts : List (String × Fields)) (ses : List (String × Cases)) (fs :
       bodyFits (progOf sts ses fs) "main" 0 (some (.mk ["_"] (.ident c.1))) (unapplySig x.1 c.2.2)
         (unapplyBody x.1 c.1 c.2.2)) &&
     (ses.isEmpty || bodyFits (progOf sts ses fs) stdPath 1 (optRecv "Some") someApplySig someApplyBody &&
-      bodyFits (progOf sts ses fs) stdPath 1 (optRecv "None") noneApplySig noneApplyBody)
+      bodyFits (progOf sts ses fs) stdPath 1 (optRecv "None") noneApplySig noneApplyBody &&
+      bodyFits (progOf sts ses fs) stdPath 1 (optSelf "s") boolSig isSomeBody &&
+      bodyFits (progOf sts ses fs) stdPath 1 (optSelf "o") boolSig isDefinedBody)
 
 /-- The program's lowering: see the module docstring. -/
 def lowerProg (K : Nat) (ds : Spec.Decls) : Option Program :=
@@ -782,10 +825,13 @@ theorem stdOptOK_buildPkg (cx : Ctx) (names : Std.HashMap String String)
   have hS : (toString "Some" ++ toString "." ++ toString "Apply") = "Some.Apply" := rfl
   have hN : (toString "None" ++ toString "." ++ toString "Apply") = "None.Apply" := rfl
   have hG : (toString "Immutable" ++ toString "." ++ toString "Get") = "Immutable.Get" := rfl
-  refine ⟨⟨h, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+  have hI : (toString "Option" ++ toString "." ++ toString "isSome") = "Option.isSome" := rfl
+  have hD : (toString "Option" ++ toString "." ++ toString "IsDefined") = "Option.IsDefined" := rfl
+  refine ⟨⟨h, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
     simp [buildPkg, stdExcerptS, stdExcerpt, stdOptFiles, stdOptionDecls, stdImmFile, stdImmutableDecl, stdGetDecl,
       stdNewImmutableDecl, immSpec, recvBase, immE, optSpec, optCaseSpec, tupleSpec, stdOptTagsDecl, optApplyDecl,
-      getMethod, someApplyMethod, noneApplyMethod, hG, hS, hN, Std.HashMap.getElem_insert, Std.HashMap.contains_insert]
+      optMethodDecl, optE, getMethod, someApplyMethod, noneApplyMethod, isSomeMethod, isDefinedMethod, hG, hS, hN, hI, hD,
+      Std.HashMap.getElem_insert, Std.HashMap.contains_insert]
 
 /-- The context of a lowered program: its package `main`, and the standard library's
     excerpt when `main` declares a struct, both read with the program's package names,
@@ -1317,8 +1363,8 @@ theorem variant_of {L : List (String × List Spec.Variant)} (hn : (L.flatMap (fu
     struct and sealed type of the tables is declared in `main` as the transformer writes it,
     with each case's type, tag constant and `Apply`, beside the standard library's excerpt,
     and `main`'s file imports it. -/
-theorem lowerProg_funRel {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerProg K ds = some p) :
-    FunRel K (progSigs ds) ds (buildCtx p) "main" := by
+theorem lowerProg_funRel0 {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerProg K ds = some p) :
+    FunRel0 K (progSigs ds) ds (buildCtx p) "main" := by
   obtain ⟨fs, hok, hsok, hfs, -, rfl⟩ := lowerProg_some h
   simp only [namesOK, Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq, List.any_eq_false,
     List.all_eq_true] at hok
@@ -1612,7 +1658,7 @@ theorem lowerProg_unapply {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerPr
     (hlk : cs.lookup C = some (tag, fl)) :
     ∃ pstd pm fi, StdOptOK (buildCtx p) pstd ∧ SealedOK (buildCtx p) pm fi T cs ∧
       ((sealedTys cs).map (·.1)).Nodup ∧ UnapplyOK (buildCtx p) pm T C cs tag fl := by
-  have hFR := lowerProg_funRel h
+  have hFR := lowerProg_funRel0 h
   obtain ⟨-, ⟨⟨pm0, fi, hSOK⟩, hndT⟩, -, -⟩ := hFR.sealeds T cs hT
   obtain ⟨fs, hok, hsok, hfs, -, rfl⟩ := lowerProg_some h
   simp only [namesOK, Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq, List.any_eq_false,
@@ -1709,6 +1755,12 @@ theorem lowerProg_unapply {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerPr
           const := hcase.const, tag256 := hcase.tag256, tagNm := hcase.tagNm, tagV := tagName_ne_v T C,
           look := hlk, uniq := huniq, pnodup := hcase.pnodup, agree := hcase.agree }
 
+/-- **The context GoCore builds for a lowered program meets `FunRel`**: `FunRel0`
+    (`lowerProg_funRel0`), and each case's `Unapply` (`lowerProg_unapply`). -/
+theorem lowerProg_funRel {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerProg K ds = some p) :
+    FunRel K (progSigs ds) ds (buildCtx p) "main" :=
+  { lowerProg_funRel0 h with unapply := fun _ _ _ _ _ hT hlk => lowerProg_unapply h hT hlk }
+
 /-! ## gc's order leaves a lowered program as written -/
 
 theorem mapM_run_map {σ α β : Type} (g : α → StateM σ β) (k : α → β) :
@@ -1792,7 +1844,9 @@ theorem gc_progOf (sts : List (String × Fields)) (ses : List (String × Cases))
     (hu : ∀ x ∈ ses, ∀ c ∈ x.2, BodyOK (progOf sts ses fs) "main" 0 (some (.mk ["_"] (.ident c.1)))
       (unapplySig x.1 c.2.2) (unapplyBody x.1 c.1 c.2.2))
     (hstd : ses ≠ [] → BodyOK (progOf sts ses fs) stdPath 1 (optRecv "Some") someApplySig someApplyBody ∧
-      BodyOK (progOf sts ses fs) stdPath 1 (optRecv "None") noneApplySig noneApplyBody) :
+      BodyOK (progOf sts ses fs) stdPath 1 (optRecv "None") noneApplySig noneApplyBody ∧
+      BodyOK (progOf sts ses fs) stdPath 1 (optSelf "s") boolSig isSomeBody ∧
+      BodyOK (progOf sts ses fs) stdPath 1 (optSelf "o") boolSig isDefinedBody) :
     Order.gc (progOf sts ses fs) = progOf sts ses fs := by
   refine gcOrder_id _ fun pk hpk x hx hs => mapM_run_id _ _ (fun d hd h => ?_) hs
   simp only [progOf, List.mem_cons] at hpk
@@ -1835,19 +1889,21 @@ theorem gc_progOf (sts : List (String × Fields)) (ses : List (String × Cases))
         subst hx
         exact himm d hd
       · rename_i hse
-        obtain ⟨hS, hN⟩ := hstd (by intro he; simp [he] at hse)
+        obtain ⟨hS, hN, hI, hD⟩ := hstd (by intro he; simp [he] at hse)
         simp only [stdExcerptS, stdExcerpt, stdOptFiles, List.zipIdx_cons, List.zipIdx_nil, List.mem_cons,
           List.not_mem_nil, or_false] at hx
         rcases hx with rfl | rfl | rfl
         · exact himm d hd
         · simp only [stdOptionDecls, List.mem_cons, List.not_mem_nil, or_false] at hd
-          rcases hd with rfl | rfl | rfl | rfl | rfl | rfl
+          rcases hd with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
           · rfl
           · rfl
           · rfl
           · exact hDecl_method _ _ 1 "Apply" _ _ _ hS h
           · rfl
           · exact hDecl_method _ _ 1 "Apply" _ _ _ hN h
+          · exact hDecl_method _ _ 1 "isSome" _ _ _ hI h
+          · exact hDecl_method _ _ 1 "IsDefined" _ _ _ hD h
         · simp only [List.mem_cons, List.not_mem_nil, or_false] at hd
           subst hd
           rfl
@@ -1865,9 +1921,9 @@ theorem lowerProg_gc {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerProg K 
   refine gc_progOf _ _ fs (fun d hd => ?_) (fun d hd => fitsSs_sound _ _ (hf1 d hd))
     (fun x hx c hc => bodyFits_sound (hf2 x hx c hc).1) (fun x hx c hc => bodyFits_sound (hf2 x hx c hc).2)
     (fun hne => by
-      rcases hf3 with he | ⟨hS, hN⟩
+      rcases hf3 with he | ⟨⟨⟨hS, hN⟩, hI⟩, hD⟩
       · exact absurd he hne
-      · exact ⟨bodyFits_sound hS, bodyFits_sound hN⟩)
+      · exact ⟨bodyFits_sound hS, bodyFits_sound hN, bodyFits_sound hI, bodyFits_sound hD⟩)
   unfold lowerFuns at hfs
   obtain ⟨x, hx, hxy⟩ := mapM_some_mem' hfs hd
   obtain ⟨_, _, -, -, -, hb⟩ := lowerOne_some hxy

@@ -1,5 +1,5 @@
 /-
-  # How much of a corpus steps 3a to 4b2 cover
+  # How much of a corpus steps 3a to 4c1 cover
 
       lake env lean --run scripts/CallCount.lean <file.json or directory>...
 
@@ -11,7 +11,13 @@
   (it names a package-level variable), `named-args-or-defaults` (a call of a program
   function names an argument or leaves one out), `calls-outside` (it calls something not
   lowered: another function left out, `Println`, a constructor, a lambda, ...),
-  `match-expression` (a `match`, step 4), `return-in-iife` (a `return` inside an arm of an
+  then, for a body with a `match` (step 4c1 lowers a guard-free `match` on a sealed value
+  at a tail, its arms' patterns a case's extractor with binders or `_`, a catch-all `_` or a
+  binder), the first of: `match-guard` (an arm has a guard), `match-literal` (a literal
+  pattern: `case 0`), `match-literal-sub` (a literal sub-pattern: `case Rect(w, 3)`),
+  `match-struct` (a struct's extractor), `match-nested` (an extractor inside an extractor),
+  `match-interp` (the body interpolates a string, `s"..."`), `match-non-tail` (a `match`
+  used as a value inside an expression), `match-expression` (any other); `return-in-iife` (a `return` inside an arm of an
   `if` used as a value: Go's would leave the IIFE, GALA's the function), `tail-loop-refused`
   (the transformer loops it, `loopGate`, and the loop lowering refuses it where the
   recursive one would not), `var-struct-field-read` (a field read through a `var` field of a
@@ -52,6 +58,41 @@ partial def subs (e : Expr) : List Expr :=
   | .assign _ ts vs => ts.flatMap subs ++ vs.flatMap subs
   | .decl _ _ _ _ vs => vs.flatMap subs
   | _ => []
+
+/-- The `match`es at tails of `e`: `e`'s own, a block's last value's, an arm's. -/
+partial def tailMatches (e : Expr) : Nat :=
+  match e with
+  | .mtch _ cs => 1 + (cs.map fun (_, _, b) => tailMatches b).sum
+  | .paren x => tailMatches x
+  | .block es => (es.getLast?.map tailMatches).getD 0
+  | .ifExpr _ a b => tailMatches a + tailMatches b
+  | .ifStmt _ a b => tailMatches a + (b.map tailMatches).getD 0
+  | _ => 0
+
+/-- Every pattern, sub-patterns included. -/
+partial def subPats (p : Pat) : List Pat :=
+  p :: match p with
+  | .tuple ps | .extract _ ps => ps.flatMap subPats
+  | _ => []
+
+/-- Why a body holding a `match` is not lowered (step 4c1), the first reason in the
+    docstring's order. -/
+def matchReason (ds : Decls) (body : Expr) (es : List Expr) : String :=
+  let arms := es.flatMap fun | .mtch _ cs => cs | _ => []
+  let tops := arms.map (·.1)
+  let inner := tops.flatMap fun p => match p with
+    | .extract _ ps => ps.flatMap subPats
+    | .tuple ps => ps.flatMap subPats
+    | _ => []
+  let isLit := fun (p : Pat) => match p with | .lit _ => true | _ => false
+  if arms.any (·.2.1.isSome) then "match-guard"
+  else if tops.any isLit then "match-literal"
+  else if inner.any isLit then "match-literal-sub"
+  else if (tops ++ inner).any (fun | .extract c _ => (ds.structs.lookup c).isSome | _ => false) then "match-struct"
+  else if inner.any (fun | .extract .. => true | _ => false) then "match-nested"
+  else if es.any (fun | .interp _ => true | _ => false) then "match-interp"
+  else if (es.filter fun | .mtch .. => true | _ => false).length > tailMatches body then "match-non-tail"
+  else "match-expression"
 
 /-- The arms of the `if`s used as values (IIFEs) in `e`; with `tail`, `e` is a tail (a
     function's last value, or an arm's), whose own `if` is no IIFE. Lambdas are not
@@ -163,7 +204,7 @@ def reason (ds : Decls) (globals : List String) (sg0 sg : Sigs) (fs : List (Stri
           | .call (.name g) _ => (sg g).isNone && (ds.structs.lookup g).isNone && (ds.variant? g).isNone
           | .call _ _ => true
           | _ => false) then "calls-outside"
-      else if es.any (fun | .mtch .. => true | _ => false) then "match-expression"
+      else if es.any (fun | .mtch .. => true | _ => false) then matchReason ds F.body es
       else if (iifeArms true F.body).any (fun a => (subs a).any (fun | .ret _ => true | _ => false)) then
         "return-in-iife"
       -- A field read through a `var` field of some struct of the program (`s.B.Y`): the
@@ -230,6 +271,8 @@ def main (args : List String) : IO UInt32 := do
           if sk || sb then counts := counts.insert "lowered-with-structs" (counts.getD "lowered-with-structs" 0 + 1)
           let ss := ks.any fun k => match k with | .sealed_ .. => true | _ => false
           if ss then counts := counts.insert "lowered-with-sealed" (counts.getD "lowered-with-sealed" 0 + 1)
+          if (subs F.body).any (fun | .mtch .. => true | _ => false) then
+            counts := counts.insert "lowered-with-match" (counts.getD "lowered-with-match" 0 + 1)
       -- Step 4b: each sealed type in the table, or the first reason it is not.
       for (t, vs) in ds.sealeds do
         counts := counts.insert "sealed-types" (counts.getD "sealed-types" 0 + 1)
@@ -264,10 +307,11 @@ def main (args : List String) : IO UInt32 := do
   -- Every reason, a zero included.
   for r in ["unit-result", "signature", "nested-struct-field", "param-names", "reads-package-level",
       "named-args-or-defaults",
-      "calls-outside", "match-expression", "return-in-iife", "tail-loop-refused", "var-struct-field-read",
+      "calls-outside", "match-guard", "match-literal", "match-literal-sub", "match-struct", "match-nested",
+      "match-interp", "match-non-tail", "match-expression", "return-in-iife", "tail-loop-refused", "var-struct-field-read",
       "body-shape",
       "order-predicate", "order-predicate-struct", "not-fit", "changeable-param", "lowered-step3c",
-      "lowered-step3b", "lowered", "lowered-with-structs", "lowered-with-sealed",
+      "lowered-step3b", "lowered", "lowered-with-structs", "lowered-with-sealed", "lowered-with-match",
       "program-lowered", "program-refused-names", "program-refused-lowering", "program-refused-fit",
       "bare-nullary-case", "sealed-eq", "program-refused-sealed-names",
       "sealed-types", "sealed-in-table", "sealed-recursive", "sealed-with-struct-field", "sealed-var-field",
