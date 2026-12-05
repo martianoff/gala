@@ -50,6 +50,11 @@ type SOf[X any] go_tilde_constraint_bridge.SliceOf[X]
 
 func foldA[S SOf[E], E any](s S, z E, f func(E, E) E) E = f(z, z)
 
+// S passed by name: its value's type binds it, and E through it (#1557).
+func byName[S go_tilde_constraint_bridge.SliceOf[E], E any](s func() S, z E, f func(E, E) E) E = f(z, z)
+
+func loadFloats() []float64 = go_interop.SliceOf(1.5, 2.5)
+
 func main() {
     val floats = go_interop.SliceOf(1.5, 2.5)
     Println(fold(floats, 1, (a, b) => a / 2 + b / 4))
@@ -68,4 +73,5 @@ func main() {
     val built go_tilde_constraint_bridge.Floats = build(1, (x) => x / 2)
     Println(built)
     Println(foldA(floats, 1, (a, b) => a / 128 + b / 128))
+    Println(byName(loadFloats(), 1, (a, b) => a / 2 + b / 4))
 }
