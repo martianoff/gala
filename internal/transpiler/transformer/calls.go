@@ -7978,10 +7978,11 @@ func (t *galaASTTransformer) lambdaParamsMention(funcMeta *transpiler.FunctionMe
 // weakConstTypeParams holds, with its binding, each type parameter of
 // funcMeta that inferred binds and typed (the bindings without untyped
 // constants) does not, that no written type argument (preset) or slot
-// (fromSlot) gives, and that every argument but a lambda binds only as a bare
-// `T` parameter: bound by untyped constants alone, which Go converts to
-// whatever the call's typed arguments bind (`fold(0, (n) => toFloat(n))`
-// binds U to float64, see lowerLambdaOverWeakConst).
+// (fromSlot) gives, and that every argument but a lambda or placeholder
+// lambda binds only as a bare `T` parameter: bound by untyped constants
+// alone, which Go converts to whatever the call's typed arguments bind
+// (`fold(0, (n) => toFloat(n))` binds U to float64, see
+// lowerLambdaOverWeakConst).
 func weakConstTypeParams(funcMeta *transpiler.FunctionMetadata, args []callArg, inferred, typed map[string]transpiler.Type, preset, fromSlot typeSubstMap) map[string]transpiler.Type {
 	var weak map[string]transpiler.Type
 	for tp, typ := range inferred {
@@ -7995,6 +7996,13 @@ func weakConstTypeParams(funcMeta *transpiler.FunctionMetadata, args []callArg, 
 			pi := paramIndex(a.slot, funcMeta.ParamTypes, funcMeta.Variadic)
 			if a.lambda.ok() || pi < 0 || !typeMentionsTypeParam(funcMeta.ParamTypes[pi], []string{tp}) {
 				return false
+			}
+			// A placeholder lambda (`_ * 2`) takes its slot's types, as a
+			// lambda does.
+			if param, _ := transpiler.UnwrapSendable(funcMeta.ParamTypes[pi]); !a.spread && a.expr.ok() && countPlaceholders(a.expr) > 0 {
+				if _, isFunc := param.(transpiler.FuncType); isFunc {
+					return false
+				}
 			}
 			return a.spread || funcMeta.ParamTypes[pi].String() != tp
 		})
