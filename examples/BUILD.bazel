@@ -5979,6 +5979,15 @@ gala_exec_test(
     deps = ["//collection_immutable"],
 )
 
+# A sealed case field named like a name the generated Go uses for the type
+# (the type, a tag constant, `_variant`, a type parameter, or `_`) is stored
+# and passed under a name of its own (#1535, #1542).
+gala_exec_test(
+    name = "sealed_generated_field_names",
+    src = "sealed_generated_field_names.gala",
+    expected = "sealed_generated_field_names.out",
+)
+
 # Verification: a function value taking func() out of an if-expression or a match
 gala_exec_test(
     name = "if_expr_unit_func_param",

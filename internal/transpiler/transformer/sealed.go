@@ -393,6 +393,26 @@ func (t *galaASTTransformer) buildGenericTypeExpr(name string, tParams *ast.Fiel
 // generateSealedApply generates the Apply method for a sealed type companion.
 // For recursive fields (self-referential), it uses pointer: Field: &value instead of NewImmutable(value).
 func (t *galaASTTransformer) generateSealedApply(parentName string, vi sealedVariantInfo, companionType, parentType ast.Expr, tParams *ast.FieldList, recursiveFields map[string]bool) (*ast.FuncDecl, error) {
+	// A parameter is named like its field, except where that name would
+	// capture a name the method refers to (localGoName), hide the sealed
+	// type the body builds or the case's tag constant, redeclare one of the
+	// type's parameters, or be the blank `_`, which no value reads (#1535,
+	// #1542).
+	var typeParams []string
+	if tParams != nil {
+		for _, p := range tParams.List {
+			for _, n := range p.Names {
+				typeParams = append(typeParams, n.Name)
+			}
+		}
+	}
+	paramName := func(name string) string {
+		if name == "_" || name == parentName || name == vi.tagConst || slices.Contains(typeParams, name) {
+			return localNamePrefix + name
+		}
+		return localGoName(name)
+	}
+
 	// Parameters: the variant's fields
 	params := &ast.FieldList{}
 	for _, f := range vi.fields {
@@ -401,7 +421,7 @@ func (t *galaASTTransformer) generateSealedApply(parentName string, vi sealedVar
 			return nil, err
 		}
 		params.List = append(params.List, &ast.Field{
-			Names: []*ast.Ident{ast.NewIdent(localGoName(f.name))},
+			Names: []*ast.Ident{ast.NewIdent(paramName(f.name))},
 			Type:  typ,
 		})
 	}
@@ -415,13 +435,13 @@ func (t *galaASTTransformer) generateSealedApply(parentName string, vi sealedVar
 			// Recursive field: store as pointer &value
 			valueExpr = &ast.UnaryExpr{
 				Op: token.AND,
-				X:  ast.NewIdent(localGoName(f.name)), // the parameter (see localGoName)
+				X:  ast.NewIdent(paramName(f.name)), // the parameter
 			}
 		} else {
 			// Normal field: wrap in NewImmutable
 			valueExpr = &ast.CallExpr{
 				Fun:  t.stdIdent("NewImmutable"),
-				Args: []ast.Expr{ast.NewIdent(localGoName(f.name))}, // the parameter
+				Args: []ast.Expr{ast.NewIdent(paramName(f.name))}, // the parameter
 			}
 		}
 		elts = append(elts, &ast.KeyValueExpr{
