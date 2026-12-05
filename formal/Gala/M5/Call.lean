@@ -1140,11 +1140,23 @@ def LitPat.isCatch : LitPat → Bool
   | .lit _ => false
   | _ => true
 
-/-- The `else` of a clause: the next clause itself (`else if ..`), or a block (`else { .. }`),
-    as the transformer's `chainMatchClauses` hangs them. -/
-def elseOf : List Stmt → Stmt
-  | [.if_ i c b e] => .if_ i c b e
-  | ch => .block ch
+/-- A chain of arms on a base subject, lowered, by its first arm's role, as the transformer's
+    `chainMatchClauses` keeps its clauses apart from its default body: a clause's `if`, or the
+    default's statements (a last catch-all). -/
+inductive LitChain
+  | clause (s : Stmt)
+  | dflt (ss : List Stmt)
+
+/-- The chain's statements: the clause's `if`, or the default's, inline. -/
+def LitChain.stmts : LitChain → List Stmt
+  | .clause s => [s]
+  | .dflt ss => ss
+
+/-- The chain hung as an earlier clause's `else`: a clause as `else if ..`, the default as
+    `else { .. }`. -/
+def LitChain.els : LitChain → Stmt
+  | .clause s => s
+  | .dflt ss => .block ss
 
 /-- Whether the arms are unguarded `true` and `false` among others: a `match` on a `bool`
     that needs no catch-all (the transformer closes it with an unreachable `panic`). -/
@@ -1268,7 +1280,7 @@ def lowerT (K : Nat) (sg : Sigs) (r : Option Kind) (κ : String → Option Kind)
       else none
     | some (kb, lx) =>
       if kb.base = true ∧ κ subjName = none ∧ matchK arms.length ≤ K then
-        (lowerLits K sg r κ kb (litCov arms) arms).map fun (k, ch) => (k, [.block (bindSubj (litUses arms) lx :: ch)])
+        (lowerLits K sg r κ kb (litCov arms) arms).map fun (k, ch) => (k, [.block (bindSubj (litUses arms) lx :: ch.stmts)])
       else none
     | _ => none
   | _ => none
@@ -1278,7 +1290,7 @@ def lowerT (K : Nat) (sg : Sigs) (r : Option Kind) (κ : String → Option Kind)
     to `_subj`; with `cov` (a `bool`'s arms cover it), a last clause's `else` is the
     transformer's `panic("unreachable")`. -/
 def lowerLits (K : Nat) (sg : Sigs) (r : Option Kind) (κ : String → Option Kind) (kb : Kind) (cov : Bool) :
-    List (Spec.Pat × Option Spec.Expr × Spec.Expr) → Option (Kind × List Stmt)
+    List (Spec.Pat × Option Spec.Expr × Spec.Expr) → Option (Kind × LitChain)
   | [] => none
   | (p, g, b) :: rest =>
     match litPat p with
@@ -1291,12 +1303,12 @@ def lowerLits (K : Nat) (sg : Sigs) (r : Option Kind) (κ : String → Option Ki
         match litCond kb lp g (lowerG K sg κ g) with
         | some c =>
           match rest with
-          | [] => if cov then some (k, [.if_ none c tl (some (.block [panicS "unreachable"]))]) else none
+          | [] => if cov then some (k, .clause (.if_ none c tl (some (.block [panicS "unreachable"])))) else none
           | _ :: _ =>
             match lowerLits K sg r κ kb cov rest with
-            | some (k', ch) => if k' = k then some (k, [.if_ none c tl (some (elseOf ch))]) else none
+            | some (k', ch) => if k' = k then some (k, .clause (.if_ none c tl (some ch.els))) else none
             | none => none
-        | none => if g.isNone ∧ rest.isEmpty ∧ lp.isCatch then some (k, lp.decls ++ tl) else none
+        | none => if g.isNone ∧ rest.isEmpty ∧ lp.isCatch then some (k, .dflt (lp.decls ++ tl)) else none
 /-- **A `match`'s arms** on a subject of sealed type `T` (cases `cs`), their temporaries from
     `_tmp_{i+1}` on: an extractor's prefix and `if test { binders; tail } else { next arms }`;
     a catch-all its binder and tail; after the last extractor, `panic` (`armsOK`: no case
@@ -4146,7 +4158,7 @@ def LitsTSim (d : Nat) : Prop :=
     ∀ (s : Spec.St) (g : St) (env : Env), Inv3 cx P sg κ s.toCore g env → sg.S * s.steps ≤ g.steps →
       ∀ N, K * (d + 1) + 3 ≤ N →
         ResT sg.S (· = ·) r k s g ((Spec.eval ds (d + 1) (.mtch x arms)).run.run s)
-          ((execStmts cx N env [.block (bindSubj (litUses arms) lx :: ch)]).run.run g)
+          ((execStmts cx N env [.block (bindSubj (litUses arms) lx :: ch.stmts)]).run.run g)
 
 theorem ifOf_some {rc : Option (Kind × Expr)} {ra rb : Option (Kind × List Stmt)} {k : Kind} {st : Stmt}
     (h : ifOf rc ra rb = some (k, st)) :
@@ -4293,7 +4305,7 @@ theorem lowerT_mtch {r : Option Kind} {κ : String → Option Kind} {x : Spec.Ex
       lowerArms K sg r κ T cs 0 arms = some (k, ch) ∧ ls = [.block [defineS subjName lx, .block ch]]) ∨
     (∃ kb lx ch, lowerC K sg κ x = some (kb, lx) ∧ kb.base = true ∧ κ subjName = none ∧
       matchK arms.length ≤ K ∧ lowerLits K sg r κ kb (litCov arms) arms = some (k, ch) ∧
-      ls = [.block (bindSubj (litUses arms) lx :: ch)]) := by
+      ls = [.block (bindSubj (litUses arms) lx :: ch.stmts)]) := by
   simp only [lowerT] at h
   split at h
   · rename_i T cs lx hlx
@@ -6383,7 +6395,7 @@ theorem lowerArms_monoKS (hKK : K ≤ K') (hS : SigsLe sg sg') (r : Option Kind)
     · simp [hn] at h
 theorem lowerLits_monoKS (hKK : K ≤ K') (hS : SigsLe sg sg') (r : Option Kind) (κ : String → Option Kind)
     (kb : Kind) (cov : Bool) : ∀ (arms : List (Spec.Pat × Option Spec.Expr × Spec.Expr))
-    (p : Kind × List GoCore.Full.Stmt), lowerLits K sg r κ kb cov arms = some p → lowerLits K' sg' r κ kb cov arms = some p
+    (p : Kind × LitChain), lowerLits K sg r κ kb cov arms = some p → lowerLits K' sg' r κ kb cov arms = some p
   | [], _, h => by simp [lowerLits] at h
   | (pt, g, b) :: rest, p, h => by
     simp only [lowerLits] at h ⊢
