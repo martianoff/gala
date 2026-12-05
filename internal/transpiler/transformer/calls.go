@@ -3036,6 +3036,11 @@ func (t *galaASTTransformer) lowerFunctionArg(
 		(v.lambda.ok() || t.needsExpectedType(v.expr) || t.isPlaceholderLambdaArg(v.expr, expected)) {
 		expected, strict = t.genericCtorLambdaExpectation(expected, callCtx)
 	}
+	if v.lambda.ok() || t.isPlaceholderLambdaArg(v.expr, expected) {
+		if masked, ok := t.unboundParamLambdaExpectation(expected, callCtx, paramIdx); ok {
+			expected, strict = masked, true
+		}
+	}
 	s := slot{typ: expected, open: callCtx.typeArgPlaceholders, tryThunk: tryThunk}
 	// Read only by a placeholder lambda filling the slot (knownPlaceholderResult).
 	if !v.lambda.ok() && t.isPlaceholderLambdaArg(v.expr, expected) {
@@ -8308,6 +8313,49 @@ func (c functionCallContext) unboundStructTypeParams() []string {
 		}
 	}
 	return unbound
+}
+
+// unboundParamLambdaExpectation masks out of expected, the type of the
+// generic function parameter paramIdx a lambda fills, the parameters typed by
+// a type parameter nothing binds: no argument, written type argument or slot
+// (inferFuncTypeSubstFromArgs left it the `any` placeholder). An unannotated
+// lambda parameter there has no type, which is GALA-E0033, not an `any` the
+// lambda's body or the call's value could not be (`val f = compose(_ + 1,
+// twice)`, #1561). Its results stay as they are: the body types them. ok is
+// false when no parameter is masked.
+func (t *galaASTTransformer) unboundParamLambdaExpectation(expected transpiler.Type, callCtx functionCallContext, paramIdx int) (transpiler.Type, bool) {
+	fm := callCtx.funcMeta
+	if fm == nil || paramIdx < 0 || paramIdx >= len(fm.ParamTypes) || len(callCtx.placeholderTypeParams) == 0 {
+		return expected, false
+	}
+	// Inside a placeholder lambda's body, the call may be the one that takes
+	// a `_` written in an enclosing argument, which is lowered here before it
+	// is known whose it is (tryRewriteAsPlaceholderLambda); that lowering
+	// keeps the `any` it had.
+	for sc := t.currentScope; sc != nil; sc = sc.parent {
+		if sc.placeholder != nil {
+			return expected, false
+		}
+	}
+	var open []string
+	for tp := range callCtx.placeholderTypeParams {
+		if typ := callCtx.inferredTypeSubst[tp]; typ != nil && typ.String() == anyTypeArg.String() {
+			open = append(open, tp)
+		}
+	}
+	declared, _ := transpiler.UnwrapSendable(fm.ParamTypes[paramIdx])
+	decl := t.resolveTranspilerTypeAsFuncType(declared)
+	ft := t.resolveTranspilerTypeAsFuncType(expected)
+	if decl == nil || ft == nil || len(decl.Params) != len(ft.Params) || !funcTypeParamsMentionTypeParams(decl.Params, open) {
+		return expected, false
+	}
+	params := slices.Clone(ft.Params)
+	for i, p := range decl.Params {
+		if typeMentionsTypeParam(p, open) {
+			params[i] = transpiler.NilType{}
+		}
+	}
+	return transpiler.FuncType{Params: params, Results: ft.Results, Inout: ft.Inout, Variadic: ft.Variadic}, true
 }
 
 // genericCtorLambdaExpectation masks the type parameters structCtorTypeSubst
