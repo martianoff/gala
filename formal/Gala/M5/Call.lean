@@ -4408,6 +4408,274 @@ theorem eval_select_run (d k : Nat) (x : Spec.Expr) (F : String) (s : Spec.St) (
   rw [Spec.eval.eq_def ds (d + 1) _]
   simp only [Spec.run_bind_eq, tick_succ s k hs]
 
+/-! ### Sealed values' slot reads, galaspec's side -/
+
+theorem caseFieldsOf_field : ∀ (fs' : List Spec.Field) (fl : List (String × BKind)), caseFieldsOf fs' = some fl →
+    ∀ fld ∈ fs', ∃ b : BKind, (fld.name, b) ∈ fl ∧ fld.type = some (.name (kindName b.kind))
+  | [], fl, _, fld, h => by cases h
+  | f :: fs', fl, h, fld, hm => by
+    simp only [caseFieldsOf, Option.bind_eq_bind] at h
+    split at h
+    · cases h
+    · simp only [Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
+      obtain ⟨t, ht, b, hb, r, hr, rfl⟩ := h
+      rcases List.mem_cons.mp hm with rfl | hm
+      · refine ⟨b, by simp, ?_⟩
+        rw [ht]
+        unfold bkindOf at hb
+        split at hb <;> cases hb <;> rfl
+      · obtain ⟨b', h1, h2⟩ := caseFieldsOf_field fs' r hr fld hm
+        exact ⟨b', List.mem_cons_of_mem _ h1, h2⟩
+
+theorem caseFieldsOf_names : ∀ (fs' : List Spec.Field) (fl : List (String × BKind)), caseFieldsOf fs' = some fl →
+    fs'.map (·.name) = fl.map (·.1)
+  | [], fl, h => by simp [caseFieldsOf] at h; subst h; rfl
+  | f :: fs', fl, h => by
+    simp only [caseFieldsOf, Option.bind_eq_bind] at h
+    split at h
+    · cases h
+    · simp only [Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
+      obtain ⟨t, -, b, -, r, hr, rfl⟩ := h
+      simp [caseFieldsOf_names fs' r hr]
+
+theorem casesOf_mem : ∀ (vs : List Spec.Variant) (n : Nat) (cs : Cases), casesOf n vs = some cs →
+    ∀ C tag fl, cs.lookup C = some (tag, fl) →
+      ∃ v, vs.find? (·.name == C) = some v ∧ caseFieldsOf v.fields = some fl
+  | [], _, cs, h, C, tag, fl, hl => by simp [casesOf] at h; subst h; cases hl
+  | v :: vs, n, cs, h, C, tag, fl, hl => by
+    simp only [casesOf, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+    obtain ⟨fl', hfl, h⟩ := h
+    split at h <;>
+    · simp only [Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
+      obtain ⟨cs', hcs, rfl⟩ := h
+      simp only [List.lookup] at hl
+      by_cases hc : C = v.name
+      · subst hc
+        simp at hl
+        obtain ⟨-, rfl⟩ := hl
+        exact ⟨v, by simp, hfl⟩
+      · have : (C == v.name) = false := by simp [hc]
+        rw [this] at hl
+        obtain ⟨v', h1, h2⟩ := casesOf_mem vs _ cs' hcs C tag fl hl
+        refine ⟨v', ?_, h2⟩
+        simp only [List.find?_cons]
+        have : (v.name == C) = false := by simp [Ne.symm hc]
+        rw [this]; exact h1
+
+/-- `casesOf`'s cases and the variants, each a case of the other's fields. -/
+theorem casesOf_rel : ∀ (vs : List Spec.Variant) (n : Nat) (cs : Cases), casesOf n vs = some cs →
+    (∀ c ∈ cs, ∃ v ∈ vs, caseFieldsOf v.fields = some c.2.2) ∧ (∀ v ∈ vs, ∃ c ∈ cs, caseFieldsOf v.fields = some c.2.2)
+  | [], _, cs, h => by simp [casesOf] at h; subst h; simp
+  | v :: vs, n, cs, h => by
+    simp only [casesOf, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+    obtain ⟨fl', hfl, h⟩ := h
+    split at h <;>
+    · simp only [Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
+      obtain ⟨cs', hcs, rfl⟩ := h
+      obtain ⟨h1, h2⟩ := casesOf_rel vs _ cs' hcs
+      refine ⟨fun c hc => ?_, fun w hw => ?_⟩
+      · rcases List.mem_cons.mp hc with rfl | hc
+        · exact ⟨v, List.mem_cons_self .., hfl⟩
+        · obtain ⟨w, hw, h⟩ := h1 c hc; exact ⟨w, List.mem_cons_of_mem _ hw, h⟩
+      · rcases List.mem_cons.mp hw with rfl | hw
+        · exact ⟨_, List.mem_cons_self .., hfl⟩
+        · obtain ⟨c, hc, h⟩ := h2 w hw; exact ⟨c, List.mem_cons_of_mem _ hc, h⟩
+
+theorem addSlots_mem : ∀ (fl acc : List (String × BKind)) (x : String × BKind), x ∈ addSlots acc fl → x ∈ acc ∨ x ∈ fl
+  | [], acc, x, h => .inl h
+  | f :: fl, acc, x, h => by
+    simp only [addSlots, List.foldl_cons] at h
+    rcases addSlots_mem fl _ x h with h | h
+    · split at h
+      · exact .inl h
+      · rcases List.mem_append.mp h with h | h
+        · exact .inl h
+        · simp at h; subst h; exact .inr (List.mem_cons_self ..)
+    · exact .inr (List.mem_cons_of_mem _ h)
+
+/-- A slot is some case's field. -/
+theorem slotsOf_mem {cs : Cases} {x : String × BKind} (h : x ∈ slotsOf cs) : ∃ c ∈ cs, x ∈ c.2.2 := by
+  unfold slotsOf at h
+  suffices ∀ (cs : Cases) (acc : List (String × BKind)), x ∈ cs.foldl (fun acc c => addSlots acc c.2.2) acc →
+      x ∈ acc ∨ ∃ c ∈ cs, x ∈ c.2.2 by
+    rcases this cs [] h with h | h
+    · cases h
+    · exact h
+  intro cs
+  induction cs with
+  | nil => intro acc h; exact .inl h
+  | cons c cs ih =>
+    intro acc h
+    rcases ih _ h with h | ⟨c', hc', h⟩
+    · rcases addSlots_mem c.2.2 acc x h with h | h
+      · exact .inl h
+      · exact .inr ⟨c, List.mem_cons_self .., h⟩
+    · exact .inr ⟨c', List.mem_cons_of_mem _ hc', h⟩
+
+theorem typed_baseGo (v : Spec.Val) : Typed (baseGo v) := by
+  cases v <;> simp [Typed, baseGo, UInt]
+
+theorem typed_zero (b : BKind) : Typed b.zero := by
+  cases b <;> simp [Typed, BKind.zero, UInt]
+
+theorem zero_bkind (ds : Spec.Decls) (b : BKind) (c : Spec.Core) :
+    (Spec.zero ds 64 (kindName b.kind)).run.run c =
+      (.ok (match b with | .int => .int 0 | .bool => .bool false | .str => .str ""), c) := by
+  cases b <;> rfl
+
+theorem kv_zero_bkind (b : BKind) :
+    KV b.kind (match b with | .int => .int 0 | .bool => .bool false | .str => .str "") b.zero := by
+  cases b
+  · exact ⟨.int 0 (by decide), rfl⟩
+  · exact ⟨.bool false, rfl⟩
+  · exact ⟨.str "", rfl⟩
+
+/-- **galaspec's read of a sealed value's slot `F`**: the case's field of that name, else the
+    zero value of the slot's kind, as GoCore's slot holds (`slotGo`). -/
+theorem bvals_length : ∀ {fl : List (String × BKind)} {vs : List Spec.Val}, BVals fl vs → vs.length = fl.length
+  | [], [], _ => rfl
+  | _ :: _, _ :: _, h => by simp [bvals_length h.2]
+  | [], _ :: _, h | _ :: _, [], h => h.elim
+
+theorem getField_sealed (ds : Spec.Decls) {T : String} {cs : Cases} (hT : sealedTable ds T = some cs)
+    {c : String} {tag : Nat} {fl : List (String × BKind)} (hlk : cs.lookup c = some (tag, fl))
+    {vs : List Spec.Val} (hbv : BVals fl vs) {F : String} {b : BKind} (hb : (slotsOf cs).lookup F = some b)
+    (core : Spec.Core) :
+    ∃ u w, (Spec.getField ds (.sealed T c vs) F).run.run core = (.ok u, core) ∧
+      slotGo fl vs F b = .struct_ (immTy (kindTy b.kind)) [w] ∧ KV b.kind u w ∧ Typed w := by
+  have hT' := hT
+  unfold sealedTable at hT'
+  obtain ⟨vsp, hvsp, hT'⟩ := Option.bind_eq_some_iff.mp hT'
+  obtain ⟨cs, hcs, hT'⟩ := Option.bind_eq_some_iff.mp hT'
+  split at hT'
+  case isFalse => cases hT'
+  rename_i hok
+  cases hT'
+  simp only [Bool.and_eq_true, slotsAgree, List.all_eq_true, decide_eq_true_eq, beq_iff_eq] at hok
+  obtain ⟨v, hv, hvf⟩ := casesOf_mem vsp 1 cs hcs c tag fl hlk
+  have hcf : ds.caseFields T c = v.fields := by
+    simp [Spec.Decls.caseFields, hvsp, hv]
+  have hnames := caseFieldsOf_names v.fields fl hvf
+  have hidx : v.fields.findIdx? (·.name == F) = fl.findIdx? (·.1 == F) := by
+    have h1 : v.fields.findIdx? (·.name == F) = (v.fields.map (·.name)).findIdx? (· == F) := by
+      rw [List.findIdx?_map]; rfl
+    have h2 : fl.findIdx? (·.1 == F) = (fl.map (·.1)).findIdx? (· == F) := by
+      rw [List.findIdx?_map]; rfl
+    rw [h1, h2, hnames]
+  have hlen : vs.length = fl.length := bvals_length hbv
+  unfold Spec.getField
+  simp only [hcf, hidx]
+  cases hfi : fl.findIdx? (·.1 == F) with
+  | some i =>
+    obtain ⟨hil, hfe, -⟩ := List.findIdx?_eq_some_iff_getElem.mp hfi
+    have hvi : vs[i]? = some vs[i] := List.getElem?_eq_getElem (by omega)
+    simp only [hvi]
+    have hFi : fl[i].1 = F := by simpa using hfe
+    have hbi : fl[i].2 = b := by
+      have hm : (fl[i].1, fl[i].2) ∈ fl := List.getElem_mem hil
+      have := (hok.2 (c, tag, fl) (lookup_mem hlk)).2 (fl[i].1, fl[i].2) hm
+      rw [hFi, hb] at this
+      exact (Option.some.inj this).symm
+    have hbv' := bvals_get hbv i fl[i].1 fl[i].2 (List.getElem?_eq_getElem hil)
+    rw [hbi] at hbv'
+    simp only [List.getD_eq_getElem?_getD, hvi, Option.getD_some] at hbv'
+    obtain ⟨hvr, hk, -, -⟩ := bval_go hbv'
+    refine ⟨vs[i], baseGo vs[i], rfl, ?_, kv_of_vrel hvr hk, typed_baseGo _⟩
+    simp [slotGo, hfi, List.getD_eq_getElem?_getD, hvi]
+  | none =>
+    -- another case has the field: its type is the slot's kind
+    obtain ⟨c', hc', hFc'⟩ := slotsOf_mem (lookup_mem hb)
+    obtain ⟨v', hv', hvf'⟩ := (casesOf_rel vsp 1 cs hcs).1 c' hc'
+    have hex : ∃ fld, vsp.findSome? (fun v => v.fields.find? (·.name == F)) = some fld := by
+      have hn : (F, b) ∈ c'.2.2 := hFc'
+      have hmn : F ∈ v'.fields.map (·.name) := by
+        rw [caseFieldsOf_names _ _ hvf']; exact List.mem_map.mpr ⟨(F, b), hn, rfl⟩
+      obtain ⟨fld, hfld, hfn⟩ := List.mem_map.mp hmn
+      cases hfs : vsp.findSome? (fun v => v.fields.find? (·.name == F)) with
+      | some fld' => exact ⟨fld', rfl⟩
+      | none =>
+        rw [List.findSome?_eq_none_iff] at hfs
+        have := hfs v' hv'
+        rw [List.find?_eq_none] at this
+        exact absurd (by simpa using hfn) (this fld hfld)
+    obtain ⟨fld, hfld⟩ := hex
+    obtain ⟨v'', hv'', hfv''⟩ := List.exists_of_findSome?_eq_some hfld
+    have hfm := List.mem_of_find?_eq_some hfv''
+    have hfname : fld.name = F := by simpa using List.find?_some hfv''
+    obtain ⟨c'', hc'', hvf''⟩ := (casesOf_rel vsp 1 cs hcs).2 v'' hv''
+    obtain ⟨b'', hb''m, hty⟩ := caseFieldsOf_field v''.fields c''.2.2 hvf'' fld hfm
+    have hbb : b'' = b := by
+      have := (hok.2 c'' hc'').2 (fld.name, b'') hb''m
+      rw [hfname, hb] at this
+      exact (Option.some.inj this).symm
+    subst hbb
+    simp only [hvsp, Option.getD_some, hfld, Option.bind_some, hty]
+    simp only [Spec.run_bind_eq, checkTy_kind ds b''.kind (Or.inl (by cases b'' <;> rfl)) core, zero_bkind]
+    refine ⟨_, b''.zero, rfl, by simp [slotGo, hfi], kv_zero_bkind b'', typed_zero b''⟩
+
+/-- **A slot read `x.F` of a sealed value**: Go's `l.F.Get()`, the case's field or the slot
+    kind's zero value on both sides; galaspec spends a step and the target's, GoCore the
+    target's and `Get`'s one. A panic of the target is the read's. -/
+theorem selectS_sim3 (d : Nat) (hF : FunRel K sg ds cx P) (hK : 9 ≤ K) (ih : ExprSim ds cx P K sg d)
+    (κ : String → Option Kind) (x : Spec.Expr) (F : String) (T : String) (cs : Cases) (l : Expr) (b : BKind)
+    (hlx : lowerC K sg κ x = some (.sealed_ T cs, l)) (hse : sg.se T = some cs) (hsel : selOK l = true)
+    (hb : (slotsOf cs).lookup F = some b) (s : Spec.St) (g : St) (env : Env)
+    (hi : Inv3 cx P sg κ s.toCore g env) (hsg : sg.S * s.steps ≤ g.steps) (N : Nat) (hN : K * (d + 1) ≤ N) :
+    ERes3 sg.S b.kind (isLitE (.select x F)) s g ((Spec.eval ds (d + 1) (.select x F)).run.run s)
+      ((evalExpr cx N env (.call (.selector (.selector l F) "Get") [] false)).run.run g) := by
+  obtain ⟨hP, ⟨⟨pm, fi, hSOK⟩, hnd⟩, hT, p, hstd⟩ := hF.sealeds T cs hse
+  have hid : ∀ y, l = .ident y → ∃ cell w, env.lookup y = some cell ∧ g.cells[cell]? = some w ∧
+      (∀ what, w ≠ .poison what) ∧ y ≠ "_" := by
+    intro y hy; subst hy
+    rcases lowerC_ident K sg hlx with hb | ⟨hκ, hy⟩
+    · cases hb
+    · obtain ⟨b, cell, v, w, -, -, hc, hw, hkv, -⟩ := hi.inv.loc y _ hκ
+      exact ⟨cell, w, hc, hw, kv_ne_poison hkv, hy⟩
+  cases hs : s.steps with
+  | zero => rw [eval_fuel _ _ _ _ hs]; trivial
+  | succ k' =>
+  rw [eval_select_run ds d k' x F s hs, Spec.run_bind_eq]
+  rcases d with _ | d
+  · rw [eval_zero]; trivial
+  have hNd : K * (d + 1) + K ≤ N := by
+    have h2 : K * (d + 1 + 1) = K * (d + 1) + K := Nat.mul_succ K (d + 1)
+    omega
+  have h3 : K ≤ K * (d + 1) := Nat.le_mul_of_pos_right K (Nat.succ_pos d)
+  have hE := fun N' (hN' : K * (d + 1) ≤ N') =>
+    ih κ x (.sealed_ T cs) l hlx { s with steps := k' } g env hi (by show sg.S * k' ≤ g.steps; spent_omega) N' hN'
+  obtain ⟨i, hfi, hwi⟩ := sealedWs_slot hnd hb
+  obtain ⟨n, rfl⟩ : ∃ n, N = n + 17 := ⟨N - 17, by omega⟩
+  have hgo := selValS_go hstd hSOK n env l F i hsel g hid hfi
+  have h := hE (n + 11) (by omega)
+  rcases hr : (Spec.eval ds (d + 1) x).run.run { s with steps := k' } with ⟨r, s'⟩
+  rw [hr] at h
+  cases r with
+  | error e =>
+    cases e with
+    | panic pc mm =>
+      obtain ⟨pv, g', hg, hp, ho, hgf⟩ := h
+      rw [hgo.2 _ g' hg]
+      exact ⟨pv, g', rfl, hp, by rw [ho], hgf⟩
+    | ret => exact h.elim
+    | _ => trivial
+  | ok v =>
+    obtain ⟨w, g', hg, hkv, -, hsf, hgf, hsp⟩ := h
+    obtain ⟨c, vs, ws, tag, fl, rfl, rfl, hlk, hbv, rfl⟩ := kv_sealed hkv
+    obtain ⟨u, wu, hget, hslot, hku, hty⟩ := getField_sealed ds hT hlk hbv hb s'.toCore
+    have hwi' := hwi fl vs tag
+    rw [hslot] at hwi'
+    obtain ⟨hwt, hmt⟩ := kv_typed hku hty
+    have hsp' := hsp
+    simp only [SpentN] at hsp'
+    obtain ⟨j, hj⟩ : ∃ j, g'.steps = j + 1 := ⟨g'.steps - 1, by spent_omega⟩
+    rw [hgo.1 _ (kindTy b.kind) wu g' j hg hwi' hj hwt hmt (kv_results hku)]
+    simp only
+    rw [Spec.run_liftM, hget]
+    refine ⟨wu, _, rfl, hku, fun _ => hty.1, hsf, ?_, ?_⟩
+    · exact gframe_trans hgf (gframe_trans (gframe_refl' g' j (by omega))
+        (gframe_trans (gframe_push _ _ _) (gframe_push _ _ _)))
+    · spent_omega
+
 /-- **A field read `x.F`**: Go's `l.F` of a `var` field, `l.F.Get()` of a `val` one, `l` the
     lowered target (a local, a call): the field's value on both sides, related at its kind;
     galaspec spends a step and the target's, GoCore the target's and `Get`'s one. A panic
@@ -4419,7 +4687,7 @@ theorem select_sim3 (d : Nat) (hF : FunRel K sg ds cx P) (hK : 9 ≤ K) (ih : Ex
     ERes3 sg.S k (isLitE (.select x F)) s g ((Spec.eval ds (d + 1) (.select x F)).run.run s)
       ((evalExpr cx N env le).run.run g) := by
   rcases lowerC_select hl with ⟨S, fs, l, i, m, hlx, hst, hsel, hf, rfl⟩ | ⟨T, cs, l, b, hlx, hse, hsel, hb, rfl, rfl⟩
-  case inr => sorry
+  case inr => exact selectS_sim3 ds cx P K sg d hF hK ih κ x F T cs l b hlx hse hsel hb s g env hi hsg N hN
   obtain ⟨-, ⟨⟨pm, fi, hso⟩, -⟩, hstab, -, p, hstd⟩ := hF.structs S fs hst
   unfold structTable at hstab
   obtain ⟨fs', hl', hk'⟩ := Option.bind_eq_some_iff.mp hstab
@@ -5096,6 +5364,68 @@ theorem ctor_sim3 (d : Nat) (hF : FunRel K sg ds cx P) (hK : 9 ≤ K) (ih : Expr
     refine ⟨_, gr, rfl, by simpa [KV] using hfv, fun _ => by simp [UInt], hsf, hgf, ?_⟩
     spent_omega
 
+/-- A sealed case's fields as `caseFieldsOf` reads them: one per field, each of a base kind's type. -/
+theorem caseFieldsOf_facts : ∀ (fs' : List Spec.Field) (fl : List (String × BKind)), caseFieldsOf fs' = some fl →
+    fs'.length = fl.length ∧ ∀ f ∈ fs', ∃ b : BKind, f.type = some (.name (kindName b.kind))
+  | [], fl, h => by simp [caseFieldsOf] at h; subst h; exact ⟨rfl, by simp⟩
+  | f :: fs', fl, h => by
+    simp only [caseFieldsOf, Option.bind_eq_bind] at h
+    split at h
+    · cases h
+    · simp only [Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
+      obtain ⟨t, ht, b, hb, r, hr, rfl⟩ := h
+      obtain ⟨h1, h2⟩ := caseFieldsOf_facts fs' r hr
+      refine ⟨by simp [h1], fun f' hf' => ?_⟩
+      rcases List.mem_cons.mp hf' with rfl | hf'
+      · refine ⟨b, ?_⟩
+        rw [ht]
+        unfold bkindOf at hb
+        split at hb <;> cases hb <;> rfl
+      · exact h2 f' hf'
+
+theorem construct_okS (name : String) {fs' : List Spec.Field} {fl : List (String × BKind)}
+    (hk : caseFieldsOf fs' = some fl) (vs : List Spec.Val) (hl : vs.length = fs'.length) (c : Spec.Core) :
+    (Spec.construct ds name fs' vs).run.run c = (.ok vs, c) := by
+  unfold Spec.construct
+  rw [Spec.run_bind_eq, forIn_fold _ (fun _ _ => PUnit.unit)
+    (fun f => ∃ k, SpecK ds k ∧ f.type = some (.name (kindName k))) ?step _ _ _
+    (fun f hf => by
+      obtain ⟨b, hb⟩ := (caseFieldsOf_facts fs' fl hk).2 f hf
+      exact ⟨b.kind, Or.inl (by cases b <;> rfl), hb⟩)]
+  case step =>
+    rintro f u c' ⟨k, hkb, ht⟩
+    simp only [Spec.run_bind_eq, run_discard, Spec.checkOptTy, ht, checkTy_kind ds k hkb]
+    rfl
+  simp [hl]
+  rfl
+
+/-- galaspec's case constructor: a step, the fields' arguments, the sealed value. -/
+theorem eval_variant_run (d k : Nat) (f T : String) (v : Spec.Variant) (args : List Spec.Expr) (s : Spec.St)
+    (hs : s.steps = k + 1) (hres : Spec.resolve ds s.locals s.globals f = .variant T v) :
+    (Spec.eval ds (d + 1) (.call (.name f) args)).run.run s =
+      (do pure (Spec.Val.sealed T v.name (← Spec.construct ds v.name v.fields (← Spec.fieldArgs ds d v.fields args)))).run.run
+        { s with steps := k } := by
+  rw [Spec.eval.eq_def ds (d + 1) _]
+  simp only [Spec.run_bind_eq, tick_succ s k hs]
+  simp only [Spec.run_liftM, Spec.run_getCore]
+  rw [show s.globals = ({ s with steps := k } : Spec.St).globals from rfl,
+    show s.locals = ({ s with steps := k } : Spec.St).locals from rfl] at hres
+  simp only [hres, Spec.run_bind_eq, Spec.run_liftM]
+
+/-- **A sealed case's constructor `C(args)`**: Go's `C{}.Apply(args)`. galaspec's value of the
+    case and GoCore's struct of the sealed type, related; galaspec spends a step and the
+    arguments', GoCore the arguments' and `1 + |fields|` (`Apply`'s and each
+    `NewImmutable`'s): within `Spent` at a step factor of `2` (`lowerC`'s guard). A panic of
+    an argument is the constructor's. -/
+theorem sctor_sim3 (d : Nat) (hF : FunRel K sg ds cx P) (hK : 3 ≤ K) (ih : ExprSim ds cx P K sg d)
+    (κ : String → Option Kind) (f : String) (args : List Spec.Expr) (k : Kind) (le : Expr) (hsf : sg f = none)
+    (hst : sg.st f = none)
+    (hl : lowerC K sg κ (.call (.name f) args) = some (k, le)) (s : Spec.St) (g : St) (env : Env)
+    (hi : Inv3 cx P sg κ s.toCore g env) (hsg : sg.S * s.steps ≤ g.steps) (N : Nat) (hN : K * (d + 1) ≤ N) :
+    ERes3 sg.S k (isLitE (.call (.name f) args)) s g ((Spec.eval ds (d + 1) (.call (.name f) args)).run.run s)
+      ((evalExpr cx N env le).run.run g) := by
+  sorry
+
 end Select
 
 section ExprAll
@@ -5142,7 +5472,7 @@ theorem exprSim_succ (d : Nat) (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (ihE :
     | none =>
       cases hst : sg.st f with
       | some _ => exact ctor_sim3 ds cx P K sg d hF (by omega) ihE κ f args k le hsf (by rw [hst]; rfl) hl s g env hi hsg N hN
-      | none => sorry
+      | none => exact sctor_sim3 ds cx P K sg d hF (by omega) ihE κ f args k le hsf hst hl s g env hi hsg N hN
   | .ifExpr c a b, hl => exact iife_sim3 ds cx P K sg d hF hK ihI κ c a b k le hl s g env hi hsg N hN
   | .select x F, hl => exact select_sim3 ds cx P K sg d hF (by omega) ihE κ x F k le hl s g env hi hsg N hN
   | .call (.lit _) _, hl | .call (.paren _) _, hl | .call (.unary ..) _, hl | .call (.binary ..) _, hl
@@ -5183,9 +5513,20 @@ end Bodies
 
 /-! ## `K` is no restriction: a lowering at `K` is the same at every larger `K` -/
 
+/-- **`sg'` knows what `sg` knows**, with a step factor no smaller: the lowering under `sg`
+    is the lowering under `sg'` (`lowerC_monoS`). -/
+structure SigsLe (sg sg' : Sigs) : Prop where
+  fn : sg'.fn = sg.fn
+  st : sg'.st = sg.st
+  se : sg'.se = sg.se
+  ce : sg'.ce = sg.ce
+  S : sg.S ≤ sg'.S
+
+theorem SigsLe.refl (sg : Sigs) : SigsLe sg sg := ⟨rfl, rfl, rfl, rfl, Nat.le_refl _⟩
+
 section MonoK
 
-variable {K K' : Nat} (sg : Sigs)
+variable {K K' : Nat} {sg sg' : Sigs}
 
 theorem lowerLeaf_mono (hKK : K ≤ K') {κ : String → Option Kind} {e : Spec.Expr} {r : Kind × GoCore.Full.Expr}
     (h : lowerLeaf K κ e = some r) : lowerLeaf K' κ e = some r := by
@@ -5217,51 +5558,56 @@ theorem ifOf_mono {rc rc' : Option (Kind × GoCore.Full.Expr)} {ra ra' rb rb' : 
   simp [ifOf]
 
 mutual
-theorem lowerC_mono (hKK : K ≤ K') (κ : String → Option Kind) : ∀ (e : Spec.Expr) (r : Kind × GoCore.Full.Expr),
-    lowerC K sg κ e = some r → lowerC K' sg κ e = some r
+theorem lowerC_monoKS (hKK : K ≤ K') (hS : SigsLe sg sg') (κ : String → Option Kind) : ∀ (e : Spec.Expr) (r : Kind × GoCore.Full.Expr),
+    lowerC K sg κ e = some r → lowerC K' sg' κ e = some r
   | .lit l, r, h => lowerLeaf_mono hKK h
   | .name x, r, h => by
     simp only [lowerC] at h ⊢
+    try simp only [hS.fn, hS.st, hS.se, hS.ce]
     split at h
     · exact h
     · exact h
     · exact lowerLeaf_mono hKK h
   | .paren x, r, h => by
     simp only [lowerC] at h ⊢
+    try simp only [hS.fn, hS.st, hS.se, hS.ce]
     split at h
     · rename_i hc
       simp only [hc, ↓reduceIte]
       cases hx : lowerC K sg κ x with
       | none => rw [hx] at h; cases h
-      | some p => rw [hx] at h; rw [lowerC_mono hKK κ x p hx]; exact h
+      | some p => rw [hx] at h; rw [lowerC_monoKS hKK hS κ x p hx]; exact h
     · rename_i hc
       simp only [hc]; exact lowerLeaf_mono hKK h
   | .unary op x, r, h => by
     simp only [lowerC] at h ⊢
+    try simp only [hS.fn, hS.st, hS.se, hS.ce]
     split at h
     · rename_i hc
       simp only [hc, ↓reduceIte]
       cases hx : lowerC K sg κ x with
       | none => rw [hx] at h; cases h
-      | some p => rw [hx] at h; rw [lowerC_mono hKK κ x p hx]; exact h
+      | some p => rw [hx] at h; rw [lowerC_monoKS hKK hS κ x p hx]; exact h
     · rename_i hc
       simp only [hc]; exact lowerLeaf_mono hKK h
   | .binary op l r', r, h => by
     simp only [lowerC] at h ⊢
+    try simp only [hS.fn, hS.st, hS.se, hS.ce]
     split at h
     · rename_i hc
       simp only [hc, ↓reduceIte]
       cases hl : lowerC K sg κ l with
       | none => rw [hl] at h; cases h
       | some p =>
-        rw [hl] at h; rw [lowerC_mono hKK κ l p hl]
+        rw [hl] at h; rw [lowerC_monoKS hKK hS κ l p hl]
         cases hr : lowerC K sg κ r' with
         | none => rw [hr] at h; simp at h
-        | some q => rw [hr] at h; rw [lowerC_mono hKK κ r' q hr]; exact h
+        | some q => rw [hr] at h; rw [lowerC_monoKS hKK hS κ r' q hr]; exact h
     · rename_i hc
       simp only [hc]; exact lowerLeaf_mono hKK h
   | .call (.name f) args, r, h => by
     simp only [lowerC] at h ⊢
+    try simp only [hS.fn, hS.st, hS.se, hS.ce]
     split at h
     · cases h
     · rename_i hc
@@ -5277,10 +5623,10 @@ theorem lowerC_mono (hKK : K ≤ K') (κ : String → Option Kind) : ∀ (e : Sp
           refine ⟨(T, cs), hce, (tag, fl), hlk, ?_⟩
           split at h
           · rename_i hc
-            simp only [show (isTmp f = false ∧ 2 ≤ sg.S ∧ 24 ≤ K') = True from eq_true ⟨hc.1, hc.2.1, by omega⟩, ite_true]
+            simp only [show (isTmp f = false ∧ 2 ≤ sg'.S ∧ 24 ≤ K') = True from eq_true ⟨hc.1, Nat.le_trans hc.2.1 hS.S, by omega⟩, ite_true]
             cases ha : lowerArgs K sg κ (fl.map (·.2.kind)) args with
             | none => rw [ha] at h; cases h
-            | some las => rw [ha] at h; rw [lowerArgs_mono hKK κ _ args las ha]; exact h
+            | some las => rw [ha] at h; rw [lowerArgs_monoKS hKK hS κ _ args las ha]; exact h
           · cases h
         | some fs =>
           simp only [hst] at h ⊢
@@ -5289,24 +5635,25 @@ theorem lowerC_mono (hKK : K ≤ K') (κ : String → Option Kind) : ∀ (e : Sp
             simp only [show (isTmp f = false ∧ κ "std" = none ∧ 8 * fs.depth + 9 ≤ K') = True from eq_true ⟨hc.1, hc.2.1, by omega⟩, ite_true]
             cases ha : lowerArgs K sg κ fs.kinds args with
             | none => rw [ha] at h; cases h
-            | some las => rw [ha] at h; rw [lowerArgs_mono hKK κ fs.kinds args las ha]; exact h
+            | some las => rw [ha] at h; rw [lowerArgs_monoKS hKK hS κ fs.kinds args las ha]; exact h
           · cases h
       | some p =>
         obtain ⟨ks, k⟩ := p
         simp only [hs] at h ⊢
         cases ha : lowerArgs K sg κ ks args with
         | none => rw [ha] at h; cases h
-        | some las => rw [ha] at h; rw [lowerArgs_mono hKK κ ks args las ha]; exact h
+        | some las => rw [ha] at h; rw [lowerArgs_monoKS hKK hS κ ks args las ha]; exact h
   | .ifExpr c a b, r, h => by
     simp only [lowerC, Option.bind_eq_bind, Option.bind_eq_some_iff] at h ⊢
     obtain ⟨p, hp, h⟩ := h
-    exact ⟨p, ifOf_mono (lowerC_mono hKK κ c) (armOf_mono (lowerT_mono hKK none κ a) (lowerC_mono hKK κ a))
-      (armOf_mono (lowerT_mono hKK none κ b) (lowerC_mono hKK κ b)) hp, h⟩
+    exact ⟨p, ifOf_mono (lowerC_monoKS hKK hS κ c) (armOf_mono (lowerT_monoKS hKK hS none κ a) (lowerC_monoKS hKK hS κ a))
+      (armOf_mono (lowerT_monoKS hKK hS none κ b) (lowerC_monoKS hKK hS κ b)) hp, h⟩
   | .select x F, r, h => by
     simp only [lowerC] at h ⊢
+    try simp only [hS.fn, hS.st, hS.se, hS.ce]
     cases hx : lowerC K sg κ x with
     | none => rw [hx] at h; cases h
-    | some p => rw [hx] at h; rw [lowerC_mono hKK κ x p hx]; exact h
+    | some p => rw [hx] at h; rw [lowerC_monoKS hKK hS κ x p hx]; exact h
   | .call (.lit _) _, _, h | .call (.paren _) _, _, h | .call (.unary ..) _, _, h | .call (.binary ..) _, _, h
   | .call (.call ..) _, _, h | .call (.select ..) _, _, h | .call (.tuple _) _, _, h | .call (.ifExpr ..) _, _, h
   | .call (.mtch ..) _, _, h | .call (.block _) _, _, h | .call (.ifStmt ..) _, _, h | .call (.ret _) _, _, h
@@ -5315,8 +5662,8 @@ theorem lowerC_mono (hKK : K ≤ K') (κ : String → Option Kind) : ∀ (e : Sp
   | .tuple _, _, h | .mtch .., _, h | .block _, _, h | .ifStmt .., _, h
   | .ret _, _, h | .assign .., _, h | .incdec .., _, h | .decl .., _, h | .interp _, _, h | .lambda .., _, h
   | .named .., _, h | .unsupported _, _, h => by simp [lowerC] at h
-theorem lowerArgs_mono (hKK : K ≤ K') (κ : String → Option Kind) : ∀ (ks : List Kind) (args : List Spec.Expr) (las : List GoCore.Full.Expr),
-    lowerArgs K sg κ ks args = some las → lowerArgs K' sg κ ks args = some las
+theorem lowerArgs_monoKS (hKK : K ≤ K') (hS : SigsLe sg sg') (κ : String → Option Kind) : ∀ (ks : List Kind) (args : List Spec.Expr) (las : List GoCore.Full.Expr),
+    lowerArgs K sg κ ks args = some las → lowerArgs K' sg' κ ks args = some las
   | [], [], las, h => h
   | k :: ks, a :: as, las, h => by
     simp only [lowerArgs] at h ⊢
@@ -5327,36 +5674,36 @@ theorem lowerArgs_mono (hKK : K ≤ K') (κ : String → Option Kind) : ∀ (ks 
       cases ha : lowerC K sg κ a with
       | none => rw [ha] at h; cases h
       | some p =>
-        rw [ha] at h; rw [lowerC_mono hKK κ a p ha]
+        rw [ha] at h; rw [lowerC_monoKS hKK hS κ a p ha]
         simp only at h ⊢
         split at h
         · rename_i hk
           simp only [hk, ↓reduceIte]
           cases hr : lowerArgs K sg κ ks as with
           | none => rw [hr] at h; cases h
-          | some ls => rw [hr] at h; rw [lowerArgs_mono hKK κ ks as ls hr]; exact h
+          | some ls => rw [hr] at h; rw [lowerArgs_monoKS hKK hS κ ks as ls hr]; exact h
         · cases h
   | [], _ :: _, _, h | _ :: _, [], _, h => by simp [lowerArgs] at h
-theorem lowerT_mono (hKK : K ≤ K') (r : Option Kind) (κ : String → Option Kind) : ∀ (e : Spec.Expr)
-    (p : Kind × List GoCore.Full.Stmt), lowerT K sg r κ e = some p → lowerT K' sg r κ e = some p
+theorem lowerT_monoKS (hKK : K ≤ K') (hS : SigsLe sg sg') (r : Option Kind) (κ : String → Option Kind) : ∀ (e : Spec.Expr)
+    (p : Kind × List GoCore.Full.Stmt), lowerT K sg r κ e = some p → lowerT K' sg' r κ e = some p
   | .ifExpr c a b, p, h => by
     simp only [lowerT, Option.map_eq_some_iff] at h ⊢
     obtain ⟨q, hq, h⟩ := h
-    exact ⟨q, ifOf_mono (lowerC_mono hKK κ c) (armOf_mono (lowerT_mono hKK r κ a) (lowerC_mono hKK κ a))
-      (armOf_mono (lowerT_mono hKK r κ b) (lowerC_mono hKK κ b)) hq, h⟩
+    exact ⟨q, ifOf_mono (lowerC_monoKS hKK hS κ c) (armOf_mono (lowerT_monoKS hKK hS r κ a) (lowerC_monoKS hKK hS κ a))
+      (armOf_mono (lowerT_monoKS hKK hS r κ b) (lowerC_monoKS hKK hS κ b)) hq, h⟩
   | .ifStmt c (.block as) (some b), p, h => by
     simp only [lowerT, Option.map_eq_some_iff] at h ⊢
     obtain ⟨q, hq, h⟩ := h
-    exact ⟨q, ifOf_mono (lowerC_mono hKK κ c) (lowerTs_mono hKK r κ as)
-      (armOf_mono (lowerT_mono hKK r κ b) (lowerC_mono hKK κ b)) hq, h⟩
+    exact ⟨q, ifOf_mono (lowerC_monoKS hKK hS κ c) (lowerTs_monoKS hKK hS r κ as)
+      (armOf_mono (lowerT_monoKS hKK hS r κ b) (lowerC_monoKS hKK hS κ b)) hq, h⟩
   | .block ss, p, h => by
     simp only [lowerT] at h ⊢
-    exact lowerTs_mono hKK r κ ss p h
+    exact lowerTs_monoKS hKK hS r κ ss p h
   | .ret (some x), p, h => by
     simp only [lowerT] at h ⊢
     cases hx : lowerC K sg κ x with
     | none => rw [hx] at h; cases h
-    | some q => rw [hx] at h; rw [lowerC_mono hKK κ x q hx]; exact h
+    | some q => rw [hx] at h; rw [lowerC_monoKS hKK hS κ x q hx]; exact h
   | .ifStmt _ (.block _) none, _, h | .ret none, _, h => by simp [lowerT] at h
   | .lit _, _, h | .name _, _, h | .unary .., _, h | .binary .., _, h | .call .., _, h | .select .., _, h
   | .paren _, _, h | .tuple _, _, h | .mtch .., _, h | .assign .., _, h | .incdec .., _, h | .decl .., _, h
@@ -5368,8 +5715,8 @@ theorem lowerT_mono (hKK : K ≤ K') (r : Option Kind) (κ : String → Option K
   | .ifStmt _ (.assign ..) _, _, h | .ifStmt _ (.incdec ..) _, _, h | .ifStmt _ (.decl ..) _, _, h
   | .ifStmt _ (.interp _) _, _, h | .ifStmt _ (.lambda ..) _, _, h | .ifStmt _ (.named ..) _, _, h
   | .ifStmt _ (.unsupported _) _, _, h => by simp [lowerT] at h
-theorem lowerTs_mono (hKK : K ≤ K') (r : Option Kind) (κ : String → Option Kind) : ∀ (ss : List Spec.Expr)
-    (p : Kind × List GoCore.Full.Stmt), lowerTs K sg r κ ss = some p → lowerTs K' sg r κ ss = some p
+theorem lowerTs_monoKS (hKK : K ≤ K') (hS : SigsLe sg sg') (r : Option Kind) (κ : String → Option Kind) : ∀ (ss : List Spec.Expr)
+    (p : Kind × List GoCore.Full.Stmt), lowerTs K sg r κ ss = some p → lowerTs K' sg' r κ ss = some p
   | [], _, h => by simp [lowerTs] at h
   | [e], p, h => by
     simp only [lowerTs] at h ⊢
@@ -5377,13 +5724,13 @@ theorem lowerTs_mono (hKK : K ≤ K') (r : Option Kind) (κ : String → Option 
     · cases h
     · rename_i hb
       simp only [hb]
-      exact armOf_mono (lowerT_mono hKK r κ e) (lowerC_mono hKK κ e) p h
+      exact armOf_mono (lowerT_monoKS hKK hS r κ e) (lowerC_monoKS hKK hS κ e) p h
   | st :: st' :: ss, p, h => by
     simp only [lowerTs, Option.bind_eq_bind, Option.bind_eq_some_iff] at h ⊢
     obtain ⟨⟨κ₁, l⟩, h1, q, h2, h3⟩ := h
-    exact ⟨(κ₁, l), lowerS3_mono hKK r κ st _ h1, q, lowerTs_mono hKK r κ₁ (st' :: ss) q h2, h3⟩
-theorem lowerS3_mono (hKK : K ≤ K') (ρ : Option Kind) (κ : String → Option Kind) : ∀ (st : Spec.Expr)
-    (r : (String → Option Kind) × GoCore.Full.Stmt), lowerS3 K sg ρ κ st = some r → lowerS3 K' sg ρ κ st = some r
+    exact ⟨(κ₁, l), lowerS3_monoKS hKK hS r κ st _ h1, q, lowerTs_monoKS hKK hS r κ₁ (st' :: ss) q h2, h3⟩
+theorem lowerS3_monoKS (hKK : K ≤ K') (hS : SigsLe sg sg') (ρ : Option Kind) (κ : String → Option Kind) : ∀ (st : Spec.Expr)
+    (r : (String → Option Kind) × GoCore.Full.Stmt), lowerS3 K sg ρ κ st = some r → lowerS3 K' sg' ρ κ st = some r
   | .decl m [x] false none [e], r, h => by
     simp only [lowerS3] at h ⊢
     split at h
@@ -5392,12 +5739,12 @@ theorem lowerS3_mono (hKK : K ≤ K') (ρ : Option Kind) (κ : String → Option
       simp only [hc, ↓reduceIte]
       cases he : lowerC K sg κ e with
       | none => rw [he] at h; cases h
-      | some p => rw [he] at h; rw [lowerC_mono hKK κ e p he]; exact h
+      | some p => rw [he] at h; rw [lowerC_monoKS hKK hS κ e p he]; exact h
   | .block ss, r, h => by
     simp only [lowerS3] at h ⊢
     cases hs : lowerSs3 K sg ρ κ ss with
     | none => rw [hs] at h; cases h
-    | some p => rw [hs] at h; rw [lowerSs3_mono hKK ρ κ ss p hs]; exact h
+    | some p => rw [hs] at h; rw [lowerSs3_monoKS hKK hS ρ κ ss p hs]; exact h
   | .ifStmt c (.block a) els, r, h => by
     simp only [lowerS3] at h ⊢
     cases hc : lowerC K sg κ c with
@@ -5410,13 +5757,13 @@ theorem lowerS3_mono (hKK : K ≤ K') (ρ : Option Kind) (κ : String → Option
         | none => rw [hc, ha, he] at h; simp at h
         | some pe =>
           rw [hc, ha, he] at h
-          rw [lowerC_mono hKK κ c pc hc, lowerSs3_mono hKK ρ κ a pa ha, lowerElse3_mono hKK ρ κ els pe he]
+          rw [lowerC_monoKS hKK hS κ c pc hc, lowerSs3_monoKS hKK hS ρ κ a pa ha, lowerElse3_monoKS hKK hS ρ κ els pe he]
           exact h
   | .ret (some e), r, h => by
     simp only [lowerS3] at h ⊢
     cases he : lowerC K sg κ e with
     | none => rw [he] at h; cases h
-    | some p => rw [he] at h; rw [lowerC_mono hKK κ e p he]; exact h
+    | some p => rw [he] at h; rw [lowerC_monoKS hKK hS κ e p he]; exact h
   | .ifStmt _ (.lit _) _, _, h | .ifStmt _ (.name _) _, _, h | .ifStmt _ (.paren _) _, _, h
   | .ifStmt _ (.unary ..) _, _, h | .ifStmt _ (.binary ..) _, _, h | .ifStmt _ (.call ..) _, _, h
   | .ifStmt _ (.select ..) _, _, h | .ifStmt _ (.tuple _) _, _, h | .ifStmt _ (.ifExpr ..) _, _, h
@@ -5431,42 +5778,43 @@ theorem lowerS3_mono (hKK : K ≤ K') (ρ : Option Kind) (κ : String → Option
   | .paren _, _, h | .tuple _, _, h | .ifExpr .., _, h | .mtch .., _, h | .assign .., _, h
   | .incdec .., _, h | .interp _, _, h | .lambda .., _, h | .named .., _, h | .unsupported _, _, h => by
     simp [lowerS3] at h
-theorem lowerElse3_mono (hKK : K ≤ K') (ρ : Option Kind) (κ : String → Option Kind) : ∀ (els : Option Spec.Expr)
-    (r : Option GoCore.Full.Stmt), lowerElse3 K sg ρ κ els = some r → lowerElse3 K' sg ρ κ els = some r
+theorem lowerElse3_monoKS (hKK : K ≤ K') (hS : SigsLe sg sg') (ρ : Option Kind) (κ : String → Option Kind) : ∀ (els : Option Spec.Expr)
+    (r : Option GoCore.Full.Stmt), lowerElse3 K sg ρ κ els = some r → lowerElse3 K' sg' ρ κ els = some r
   | none, r, h => h
   | some (.block ss), r, h => by
     simp only [lowerElse3] at h ⊢
     cases hs : lowerSs3 K sg ρ κ ss with
     | none => rw [hs] at h; cases h
-    | some p => rw [hs] at h; rw [lowerSs3_mono hKK ρ κ ss p hs]; exact h
+    | some p => rw [hs] at h; rw [lowerSs3_monoKS hKK hS ρ κ ss p hs]; exact h
   | some (.ifStmt c a els), r, h => by
     simp only [lowerElse3] at h ⊢
     cases hs : lowerS3 K sg ρ κ (.ifStmt c a els) with
     | none => rw [hs] at h; cases h
-    | some p => rw [hs] at h; rw [lowerS3_mono hKK ρ κ (.ifStmt c a els) p hs]; exact h
+    | some p => rw [hs] at h; rw [lowerS3_monoKS hKK hS ρ κ (.ifStmt c a els) p hs]; exact h
   | some (.lit _), _, h | some (.name _), _, h | some (.paren _), _, h | some (.unary ..), _, h
   | some (.binary ..), _, h | some (.call ..), _, h | some (.select ..), _, h | some (.tuple _), _, h
   | some (.ifExpr ..), _, h | some (.mtch ..), _, h | some (.ret _), _, h | some (.assign ..), _, h
   | some (.incdec ..), _, h | some (.decl ..), _, h | some (.interp _), _, h | some (.lambda ..), _, h
   | some (.named ..), _, h | some (.unsupported _), _, h => by simp [lowerElse3] at h
-theorem lowerSs3_mono (hKK : K ≤ K') (ρ : Option Kind) (κ : String → Option Kind) : ∀ (ss : List Spec.Expr)
-    (r : (String → Option Kind) × List GoCore.Full.Stmt), lowerSs3 K sg ρ κ ss = some r → lowerSs3 K' sg ρ κ ss = some r
+theorem lowerSs3_monoKS (hKK : K ≤ K') (hS : SigsLe sg sg') (ρ : Option Kind) (κ : String → Option Kind) : ∀ (ss : List Spec.Expr)
+    (r : (String → Option Kind) × List GoCore.Full.Stmt), lowerSs3 K sg ρ κ ss = some r → lowerSs3 K' sg' ρ κ ss = some r
   | [], r, h => h
   | st :: ss, r, h => by
     simp only [lowerSs3, Option.bind_eq_bind, Option.bind_eq_some_iff] at h ⊢
     obtain ⟨⟨κ₁, l⟩, h1, ⟨κ₂, ls⟩, h2, h3⟩ := h
-    exact ⟨(κ₁, l), lowerS3_mono hKK ρ κ st _ h1, (κ₂, ls), lowerSs3_mono hKK ρ κ₁ ss _ h2, h3⟩
+    exact ⟨(κ₁, l), lowerS3_monoKS hKK hS ρ κ st _ h1, (κ₂, ls), lowerSs3_monoKS hKK hS ρ κ₁ ss _ h2, h3⟩
 end
 
-theorem tailOf_mono (hKK : K ≤ K') (r : Option Kind) (κ : String → Option Kind) (e : Spec.Expr)
-    (p : Kind × List GoCore.Full.Stmt) (h : tailOf K sg r κ e = some p) : tailOf K' sg r κ e = some p :=
-  armOf_mono (lowerT_mono sg hKK r κ e) (lowerC_mono sg hKK κ e) p h
+theorem tailOf_monoKS (hKK : K ≤ K') (hS : SigsLe sg sg') (r : Option Kind) (κ : String → Option Kind) (e : Spec.Expr)
+    (p : Kind × List GoCore.Full.Stmt) (h : tailOf K sg r κ e = some p) : tailOf K' sg' r κ e = some p :=
+  armOf_mono (lowerT_monoKS hKK hS r κ e) (lowerC_monoKS hKK hS κ e) p h
 
 /-- **The lowering of a body at `K` is the same at every larger `K`**: `K`, the depth GoCore
     is allowed per galaspec level, excludes no program, as a large enough one lowers it. -/
-theorem lowerBody_mono (hKK : K ≤ K') (F : Spec.Func) (lb : List GoCore.Full.Stmt)
-    (h : lowerBody K sg F = some lb) : lowerBody K' sg F = some lb := by
+theorem lowerBody_monoKS (hKK : K ≤ K') (hS : SigsLe sg sg') (F : Spec.Func) (lb : List GoCore.Full.Stmt)
+    (h : lowerBody K sg F = some lb) : lowerBody K' sg' F = some lb := by
   unfold lowerBody at h ⊢
+  try simp only [hS.st, hS.se, hS.fn]
   split at h
   · cases h
   · rename_i xks ρ hs
@@ -5475,21 +5823,21 @@ theorem lowerBody_mono (hKK : K ≤ K') (F : Spec.Func) (lb : List GoCore.Full.S
       simp only [hp, ↓reduceIte]
       split at h
       · rename_i k lb' htl
-        rw [tailOf_mono sg hKK _ _ F.body _ htl]
+        rw [tailOf_monoKS hKK hS _ _ F.body _ htl]
         exact h
       · cases h
     · cases h
 
-theorem lowerLoop_mono (hKK : K ≤ K') (f : String) (xks : List (String × Kind)) (ρ : Kind)
+theorem lowerLoop_monoKS (hKK : K ≤ K') (hS : SigsLe sg sg') (f : String) (xks : List (String × Kind)) (ρ : Kind)
     (κ : String → Option Kind) : ∀ (e : Spec.Expr) (ls : List GoCore.Full.Stmt),
-    lowerLoop K sg f xks ρ κ e = some ls → lowerLoop K' sg f xks ρ κ e = some ls
+    lowerLoop K sg f xks ρ κ e = some ls → lowerLoop K' sg' f xks ρ κ e = some ls
   | e, ls, h => by
     cases e
     case ifExpr c a b =>
       rw [lowerLoop] at h ⊢
       split at h
       · rename_i lc ta tb hc ha hb
-        rw [lowerC_mono sg hKK κ c _ hc, lowerLoop_mono hKK f xks ρ κ a ta ha, lowerLoop_mono hKK f xks ρ κ b tb hb]
+        rw [lowerC_monoKS hKK hS κ c _ hc, lowerLoop_monoKS hKK hS f xks ρ κ a ta ha, lowerLoop_monoKS hKK hS f xks ρ κ b tb hb]
         exact h
       · cases h
     all_goals
@@ -5502,7 +5850,7 @@ theorem lowerLoop_mono (hKK : K ≤ K') (f : String) (xks : List (String × Kind
           simp only [hn, ↓reduceIte]
           cases hl : lowerArgs K sg κ (xks.map (·.2)) args with
           | none => rw [hl] at h; cases h
-          | some las => rw [hl] at h; rw [lowerArgs_mono sg hKK κ _ args las hl]; exact h
+          | some las => rw [hl] at h; rw [lowerArgs_monoKS hKK hS κ _ args las hl]; exact h
         · cases h
       · rename_i hsa
         try simp only [hsa]
@@ -5512,15 +5860,16 @@ theorem lowerLoop_mono (hKK : K ≤ K') (f : String) (xks : List (String × Kind
           simp only [hc]
           split at h
           · rename_i k le hle
-            rw [lowerC_mono sg hKK κ _ _ hle]
+            rw [lowerC_monoKS hKK hS κ _ _ hle]
             exact h
           · cases h
 
 /-- **The lowering of a function at `K` is the same at every larger `K`**, a loop's
-    included (`lowerBody_mono`). -/
-theorem lowerFun_mono (hKK : K ≤ K') (f : String) (F : Spec.Func) (lb : List GoCore.Full.Stmt)
-    (h : lowerFun K sg f F = some lb) : lowerFun K' sg f F = some lb := by
+    included (`lowerBody_monoKS`). -/
+theorem lowerFun_monoKS (hKK : K ≤ K') (hS : SigsLe sg sg') (f : String) (F : Spec.Func) (lb : List GoCore.Full.Stmt)
+    (h : lowerFun K sg f F = some lb) : lowerFun K' sg' f F = some lb := by
   unfold lowerFun at h ⊢
+  try simp only [hS.st, hS.se, hS.fn]
   split at h
   · cases h
   · rename_i xks ρ hs
@@ -5532,12 +5881,33 @@ theorem lowerFun_mono (hKK : K ≤ K') (f : String) (F : Spec.Func) (lb : List G
         simp only [hp]
         split at h
         · rename_i ls hl
-          rw [lowerLoop_mono sg hKK f xks ρ _ F.body ls hl]
+          rw [lowerLoop_monoKS hKK hS f xks ρ _ F.body ls hl]
           exact h
         · cases h
       · cases h
     · rename_i hg
       simp only [hg, Bool.false_eq_true, ↓reduceIte]
-      exact lowerBody_mono sg hKK F lb h
+      exact lowerBody_monoKS hKK hS F lb h
 
 end MonoK
+
+section MonoWrap
+variable {K K' : Nat} (sg : Sigs)
+
+theorem lowerC_mono (hKK : K ≤ K') (κ : String → Option Kind) (e : Spec.Expr) (r : Kind × GoCore.Full.Expr)
+    (h : lowerC K sg κ e = some r) : lowerC K' sg κ e = some r := lowerC_monoKS hKK (SigsLe.refl sg) κ e r h
+theorem lowerBody_mono (hKK : K ≤ K') (F : Spec.Func) (lb : List GoCore.Full.Stmt)
+    (h : lowerBody K sg F = some lb) : lowerBody K' sg F = some lb := lowerBody_monoKS hKK (SigsLe.refl sg) F lb h
+theorem lowerFun_mono (hKK : K ≤ K') (f : String) (F : Spec.Func) (lb : List GoCore.Full.Stmt)
+    (h : lowerFun K sg f F = some lb) : lowerFun K' sg f F = some lb := lowerFun_monoKS hKK (SigsLe.refl sg) f F lb h
+
+/-- **The lowering is monotone in the step factor** (step 4b): what a function lowers to
+    under a step factor, it lowers to under any larger one with the same tables. -/
+theorem lowerC_monoS {sg sg' : Sigs} (hS : SigsLe sg sg') (κ : String → Option Kind) (e : Spec.Expr)
+    (r : Kind × GoCore.Full.Expr) (h : lowerC K sg κ e = some r) : lowerC K sg' κ e = some r :=
+  lowerC_monoKS (Nat.le_refl K) hS κ e r h
+theorem lowerFun_monoS {sg sg' : Sigs} (hS : SigsLe sg sg') (f : String) (F : Spec.Func) (lb : List GoCore.Full.Stmt)
+    (h : lowerFun K sg f F = some lb) : lowerFun K sg' f F = some lb :=
+  lowerFun_monoKS (Nat.le_refl K) hS f F lb h
+
+end MonoWrap

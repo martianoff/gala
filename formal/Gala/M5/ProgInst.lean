@@ -64,7 +64,7 @@ theorem evenOdd_get_odd (a b : Obj) :
 
 attribute [local simp high] evenOdd_get_even evenOdd_get_odd in
 open Hoist in
-theorem evenOdd_lowerProg : lowerProg 11 evenOddDs = some (progOf [] evenOddFs) := by
+theorem evenOdd_lowerProg : lowerProg 11 evenOddDs = some (progOf [] [] evenOddFs) := by
   have hE : sigOf noSt noSe isEvenF = some ([("n", .int)], .bool) := rfl
   have hO : sigOf noSt noSe isOddF = some ([("n", .int)], .bool) := rfl
   have hb : ∀ c b, body3Ss (boolParamG c b) = true := by
@@ -90,11 +90,11 @@ theorem evenOdd_lowerProg : lowerProg 11 evenOddDs = some (progOf [] evenOddFs) 
 
 /-- **Two functions calling each other**: the context GoCore builds from the lowered
     program declares both, as `FunRel` requires. -/
-theorem evenOdd_funRel : FunRel 11 evenOddSg evenOddDs (buildCtx (progOf [] evenOddFs)) "main" := by
+theorem evenOdd_funRel : FunRel 11 evenOddSg evenOddDs (buildCtx (progOf [] [] evenOddFs)) "main" := by
   have h := lowerProg_funRel evenOdd_lowerProg
   rwa [evenOdd_progSigs] at h
 
-theorem evenOdd_gc : Order.gc (progOf [] evenOddFs) = progOf [] evenOddFs := lowerProg_gc evenOdd_lowerProg
+theorem evenOdd_gc : Order.gc (progOf [] [] evenOddFs) = progOf [] [] evenOddFs := lowerProg_gc evenOdd_lowerProg
 
 /-! ## Refusals -/
 

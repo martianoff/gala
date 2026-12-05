@@ -36,7 +36,7 @@ def incCtx : Ctx := ⟨(∅ : HashMap String PkgCtx).insert "main" incPkg, "main
 
 def incFs : List (String × Sig × List Stmt) := [("inc", lowerSigOf [("x", .int)] .int, incBody)]
 
-theorem inc_buildCtx : buildCtx (progOf [] incFs) = incCtx := by
+theorem inc_buildCtx : buildCtx (progOf [] [] incFs) = incCtx := by
   simp [buildCtx, progOf, mainPkg, mainDecls, incFs, incCtx, incPkg, buildPkg, funDecl, Std.HashMap.fold_eq_foldl_toList]
 
 theorem inc_progSigs : progSigs incDs = incSg := by
@@ -48,7 +48,7 @@ theorem inc_progSigs : progSigs incDs = incSg := by
 theorem inc_lowerFun : lowerFun 11 incSg "inc" incF = some incBody := rfl
 
 open Hoist in
-theorem inc_lowerProg : lowerProg 11 incDs = some (progOf [] incFs) := by
+theorem inc_lowerProg : lowerProg 11 incDs = some (progOf [] [] incFs) := by
   have h1 : sigOf noSt noSe incF = some ([("x", .int)], .int) := rfl
   have h3 : body3Ss incBody = true := by
     simp [body3Ss, body3S, ccB, canon, triggers, isNonzeroLit, isLit, incBody]
@@ -177,7 +177,7 @@ def onePkg : PkgCtx :=
 
 def oneCtx : Ctx := ⟨(∅ : HashMap String PkgCtx).insert "main" onePkg, "main"⟩
 
-theorem one_buildCtx : buildCtx (progOf [] oneFs) = oneCtx := by
+theorem one_buildCtx : buildCtx (progOf [] [] oneFs) = oneCtx := by
   simp [buildCtx, progOf, mainPkg, mainDecls, oneFs, oneCtx, onePkg, buildPkg, funDecl, Std.HashMap.fold_eq_foldl_toList]
 
 theorem one_progSigs : progSigs oneDs = oneSg := by
@@ -189,7 +189,7 @@ theorem one_progSigs : progSigs oneDs = oneSg := by
 theorem one_lowerFun : lowerFun 11 oneSg "one" oneF = some oneBody := rfl
 
 open Hoist in
-theorem one_lowerProg : lowerProg 11 oneDs = some (progOf [] oneFs) := by
+theorem one_lowerProg : lowerProg 11 oneDs = some (progOf [] [] oneFs) := by
   have h1 : sigOf noSt noSe oneF = some ([], .int) := rfl
   have h3 : body3Ss oneBody = true := by
     simp [body3Ss, body3S, ccB, canon, triggers, oneBody]

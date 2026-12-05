@@ -1023,6 +1023,46 @@ theorem meths_eq (sts : List (String × Fields)) (ses : List (String × Cases)) 
     simp only [sealedDecls, List.flatMap_cons, sealedTypeDecl, tagsDecl, dMeths, List.nil_append]
     exact hc x.1 x.2 x.2
 
+
+/-- Package `main` of a lowered program without sealed types declares no method. -/
+theorem buildPkg_main_methods (names : Std.HashMap String String) (sts : List (String × Fields))
+    (fs : List (String × Sig × List Stmt)) (h : ∀ d ∈ fs, d.1 ≠ "init") :
+    (buildPkg names (mainPkg sts [] fs)).methodsByName = ∅ := by
+  have hm := (buildPkg_main names sts [] fs h).2.1
+  have h0 : (mainDecls sts [] fs).flatMap dMeths = [] := by rw [meths_eq]; rfl
+  rw [h0] at hm
+  simp only [buildPkg, mainPkg] at hm ⊢
+  simp [hm, insAll, Std.HashMap.fold_eq_foldl_toList, Std.HashMap.toList_empty]
+
+/-- **The methods of a lowered program with structs and no sealed type**, by name: `std`'s
+    `Get` only. -/
+theorem allMethods_progOf (sts : List (String × Fields)) (fs : List (String × Sig × List Stmt))
+    (h : ∀ d ∈ fs, d.1 ≠ "init") (hs : sts.isEmpty = false) :
+    Hoist.allMethods (buildCtx (progOf sts [] fs)) =
+      (∅ : Std.HashMap String (List Method)).insert getKey ([getMethod] ++ []) := by
+  have hu : usesStd sts [] = true := by simp [usesStd, hs]
+  let N : Std.HashMap String String := ((∅ : Std.HashMap String String).insert "main" "main").insert stdPath "std"
+  have hpk : (buildCtx (progOf sts [] fs)).pkgs =
+      ((∅ : Std.HashMap String PkgCtx).insert "main" (buildPkg N (mainPkg sts [] fs))).insert stdPath
+        (buildPkg N stdExcerpt) := by
+    simp [buildCtx, progOf, hu, mainPkg, stdExcerpt, N, stdPath]
+  have hp : (buildCtx (progOf sts [] fs)).pkgs.toList.Perm
+      [(stdPath, buildPkg N stdExcerpt), ("main", buildPkg N (mainPkg sts [] fs))] := by
+    rw [hpk]
+    refine Std.HashMap.toList_insert_perm.trans ?_
+    rw [toList_singleton]
+    simp [stdPath]
+  have hA := buildPkg_main_methods N sts fs h
+  have hB := buildPkg_std_methods N
+  unfold Hoist.allMethods
+  rw [Std.HashMap.fold_eq_foldl_toList, hp.foldl_eq' ?_]
+  · simp [hA, hB, Std.HashMap.fold_eq_foldl_toList, toList_singleton, Std.HashMap.toList_empty]
+  · intro x hx y hy z
+    rw [hp.mem_iff] at hx hy
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hx hy
+    rcases hx with rfl | rfl <;> rcases hy with rfl | rfl <;>
+      simp [hA, Std.HashMap.fold_eq_foldl_toList, Std.HashMap.toList_empty]
+
 theorem progSealeds_table {ds : Spec.Decls} {x : String × Cases} (h : x ∈ progSealeds ds) :
     sealedTable ds x.1 = some x.2 := by
   obtain ⟨y, -, hy⟩ := List.mem_filterMap.mp h
@@ -1090,31 +1130,6 @@ theorem sealedTable_agree {ds : Spec.Decls} {T : String} {cs : Cases} (h : seale
     simp only [Bool.and_eq_true, slotsAgree, List.all_eq_true, decide_eq_true_eq, beq_iff_eq] at hok
     exact ⟨(hok.2 c hc).1, fun y b hy => (hok.2 c hc).2 (y, b) hy⟩
   · cases h
-
-/-- `casesOf`'s cases are the variants', in order. -/
-theorem casesOf_mem : ∀ (vs : List Spec.Variant) (n : Nat) (cs : Cases), casesOf n vs = some cs →
-    ∀ C tag fl, cs.lookup C = some (tag, fl) →
-      ∃ v, vs.find? (·.name == C) = some v ∧ caseFieldsOf v.fields = some fl
-  | [], _, cs, h, C, tag, fl, hl => by simp [casesOf] at h; subst h; cases hl
-  | v :: vs, n, cs, h, C, tag, fl, hl => by
-    simp only [casesOf, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
-    obtain ⟨fl', hfl, h⟩ := h
-    split at h <;>
-    · simp only [Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
-      obtain ⟨cs', hcs, rfl⟩ := h
-      simp only [List.lookup] at hl
-      by_cases hc : C = v.name
-      · subst hc
-        simp at hl
-        obtain ⟨-, rfl⟩ := hl
-        exact ⟨v, by simp, hfl⟩
-      · have : (C == v.name) = false := by simp [hc]
-        rw [this] at hl
-        obtain ⟨v', h1, h2⟩ := casesOf_mem vs _ cs' hcs C tag fl hl
-        refine ⟨v', ?_, h2⟩
-        simp only [List.find?_cons]
-        have : (v.name == C) = false := by simp [Ne.symm hc]
-        rw [this]; exact h1
 
 /-- galaspec's case of a name: the one sealed type the program declares with a case of it. -/
 theorem variant_of {L : List (String × List Spec.Variant)} (hn : (L.flatMap (fun x => x.2.map (·.name))).Nodup)

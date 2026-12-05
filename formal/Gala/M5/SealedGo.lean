@@ -502,4 +502,91 @@ theorem callValue_apply {cx : Ctx} {pm : PkgCtx} {T C : String} {cs : Cases} {ta
   rw [callMethod.eq_def]
   simp [applyMethod]
 
+/-! ### A sealed value's slot read -/
+
+/-- **Field `F` of a value of a sealed `main.T`**: the value at `F`'s index among its slots. -/
+theorem field_sealed {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat} {T : String} {cs : Cases}
+    (h : SealedOK cx pm fi T cs) (n : Nat) (ws : List Val) (F : String) (i : Nat)
+    (hi : (sealedTys cs).findIdx? (·.1 == F) = some i) (g : St) :
+    (field? cx (n + 8) (.struct_ (.named "main" T []) ws) F).run.run g =
+      (.ok ((ws[i]?).map fun f => (f, i, ((sealedTys cs)[i]?.map (·.2)).getD f.ty)), g) := by
+  rw [field?.eq_2]
+  simp only [grun_bind, underlying_sealed hs h n g, hi]
+  rfl
+
+theorem operand_selS {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat} {T : String} {cs : Cases}
+    (h : SealedOK cx pm fi T cs) (n : Nat) (env : Env) (e : Expr) (F : String) (i : Nat)
+    (ws : List Val) (w : Val) (l : Option Loc) (g g' : St)
+    (he : ∀ q, e = .ident q → (env.lookup q).isSome = true)
+    (hop : (operand cx (n + 9) env e).run.run g = (.ok (.struct_ (.named "main" T []) ws, l), g'))
+    (hi : (sealedTys cs).findIdx? (·.1 == F) = some i) (hw : ws[i]? = some w) :
+    (operand cx (n + 10) env (.selector e F)).run.run g =
+      (.ok (w, l.map fun l => ⟨l.cell, l.path ++ [i]⟩), g') := by
+  have hf := field_sealed hs h (n + 1) ws F i hi g'
+  simp only [show n + 1 + 8 = n + 9 from rfl, hw, Option.map_some] at hf
+  rw [show n + 10 = (n + 9) + 1 from rfl, operand.eq_def]
+  simp only
+  cases e
+  case ident q =>
+    have hq : (env.lookup q).isNone = false := by
+      have := he q rfl; cases hh : env.lookup q <;> simp_all
+    simp only [hq, Bool.false_eq_true, ite_false]
+    rw [grun_bind, hop]; simp only; rw [grun_bind, hf]; rfl
+  all_goals (rw [grun_bind, hop]; simp only; rw [grun_bind, hf]; rfl)
+
+/-- **`l.F.Get()`, `l` a value of a sealed `main.T`**: its slot `F`'s value, `Get`'s step and
+    two cells; or `l`'s stop. -/
+theorem selValS_go {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat} {T : String} {cs : Cases}
+    (h : SealedOK cx pm fi T cs) (n : Nat) (env : Env) (le : Expr) (F : String) (i : Nat)
+    (hsel : selOK le = true) (g : St)
+    (hid : ∀ x, le = .ident x → ∃ cell w, env.lookup x = some cell ∧ g.cells[cell]? = some w ∧
+      (∀ what, w ≠ .poison what) ∧ x ≠ "_")
+    (hi : (sealedTys cs).findIdx? (·.1 == F) = some i) :
+    (∀ ws t w g' k, (evalExpr cx (n + 11) env le).run.run g = (.ok (.struct_ (.named "main" T []) ws), g') →
+      ws[i]? = some (.struct_ (immTy t) [w]) → g'.steps = k + 1 → w.ty = t → w.materializeTyped = w →
+      w.results = [w] →
+      (evalExpr cx (n + 17) env (.call (.selector (.selector le F) "Get") [] false)).run.run g =
+        (.ok w,
+          { g' with
+            steps := k
+            cells := (g'.cells.push (Val.struct_ (immTy t) [w])).push (Val.struct_ (immTy t) [w])
+            types := (g'.types.push (immTy t)).push (immTy t) })) ∧
+    (∀ er g', (evalExpr cx (n + 11) env le).run.run g = (.error er, g') →
+      (evalExpr cx (n + 17) env (.call (.selector (.selector le F) "Get") [] false)).run.run g =
+        (.error er, g')) := by
+  obtain ⟨l, hop⟩ := operand_selOK cx (n + 10) env le hsel g hid
+  have he : ∀ q, le = .ident q → (env.lookup q).isSome = true := fun q hq => by
+    obtain ⟨cell, -, hl, -⟩ := hid q hq; simp [hl]
+  have hc : evalExpr cx (n + 17) env (.call (.selector (.selector le F) "Get") [] false) =
+      (do Val.single (← evalCall cx (n + 16) env (.selector (.selector le F) "Get") [] false)) := by
+    rw [evalExpr]
+  rw [hc]
+  refine ⟨fun ws t w g' k hr hw hk hwt hmt hres => ?_, fun er g' hr => ?_⟩
+  · rw [hr] at hop
+    have hos := operand_selS hs h (n + 3) env le F i ws _ l g g' he hop hi hw
+    rw [grun_bind, evalCall_get hs n env (.selector le F) (fun _ h => by cases h) t w _ g g' k hk hos hwt hmt hres]
+    rfl
+  · rw [hr] at hop
+    have hos := operand_sel_err cx (n + 3) env le F er g g' he hop
+    rw [grun_bind, evalCall_get_err cx n env (.selector le F) (fun _ h => by cases h) er g g' hos]
+
+/-- Slot `F` of a sealed value: its index among the struct's fields, and the slot's value. -/
+theorem sealedWs_slot {cs : Cases} (hnd : ((sealedTys cs).map (·.1)).Nodup) {F : String} {b : BKind}
+    (hb : (slotsOf cs).lookup F = some b) :
+    ∃ i, (sealedTys cs).findIdx? (·.1 == F) = some i ∧ ∀ (fl : List (String × BKind)) (vs : List Spec.Val) (tag : Nat),
+      (sealedWs cs fl vs tag)[i]? = some (slotGo fl vs F b) := by
+  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp (lookup_mem hb)
+  have hil : i < (slotsOf cs).length := (List.getElem?_eq_some_iff.mp hi).1
+  have hil' : i < (slotFields (slotsOf cs)).tys.length := by
+    have := slotTys_get (slotsOf cs) i; rw [hi] at this
+    exact (List.getElem?_eq_some_iff.mp this).1
+  have htk : (sealedTys cs)[i]? = some (F, immTy (kindTy b.kind)) := by
+    unfold sealedTys
+    rw [List.getElem?_append_left hil', slotTys_get, hi]
+    rfl
+  refine ⟨i, findIdx_nodup _ hnd i F _ htk, fun fl vs tag => ?_⟩
+  unfold sealedWs
+  rw [List.getElem?_append_left (by simpa using hil), List.getElem?_map, hi]
+  rfl
+
 end Gala.M5

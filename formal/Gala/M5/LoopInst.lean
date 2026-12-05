@@ -128,7 +128,7 @@ def swCtx : Ctx := ⟨(∅ : HashMap String PkgCtx).insert "main" swPkg, "main"�
 def swFs : List (String × Sig × List Stmt) :=
   [("sw", lowerSigOf [("a", .int), ("b", .int), ("n", .int)] .int, swGo)]
 
-theorem sw_buildCtx : buildCtx (progOf [] swFs) = swCtx := by
+theorem sw_buildCtx : buildCtx (progOf [] [] swFs) = swCtx := by
   simp [buildCtx, progOf, mainPkg, mainDecls, swFs, swCtx, swPkg, buildPkg, funDecl, Std.HashMap.fold_eq_foldl_toList]
 
 theorem sw_progSigs : progSigs swDs = swSg := by
@@ -153,7 +153,7 @@ theorem sw_lowerFuns : lowerFuns 11 swDs = some swFs := by
   simp [h1, sw_lowerOne, swFs]
 
 open Hoist in
-theorem sw_lowerProg : lowerProg 11 swDs = some (progOf [] swFs) := by
+theorem sw_lowerProg : lowerProg 11 swDs = some (progOf [] [] swFs) := by
   have hn : namesOK swDs = true := by decide
   have hfit : fitsAll [] swFs = true := by
     simp [fitsAll, swFs, fitsSs, fitsS, fitsOS, fitsE, fitsEs, fieldListNames, swGo, afterS,

@@ -127,7 +127,7 @@ theorem tw_lowerFuns : lowerFuns 11 twDs = some twFs := by
 open Hoist in
 /-- **`lowerProg` lowers the program**: both structs declared as the transformer writes
     them, `std` imported and its excerpt beside `main`. -/
-theorem tw_lowerProg : lowerProg 11 twDs = some (progOf twSts twFs) := by
+theorem tw_lowerProg : lowerProg 11 twDs = some (progOf twSts [] twFs) := by
   have hl1 : isLocalTypeName "Point" = false := by
     have hs : "Point".contains '·' = false := by simp [String.contains]
     unfold isLocalTypeName localTypeSep; exact hs
@@ -138,7 +138,7 @@ theorem tw_lowerProg : lowerProg 11 twDs = some (progOf twSts twFs) := by
     unfold namesOK; rw [tw_progStructs]
     simp [twSts, ptFields, tallyFields, Fields.tys, kindNames, twDs, mkF, tnF, sigOf, tyKindT, tyKindS, intT,
       structTable, kindFields, reservedNames, isTmp, hl1, hl2]
-  have hm := allMethods_progOf twSts twFs (by simp [twFs]) rfl
+  have hm := allMethods_progOf twSts [] twFs (by simp [twFs]) rfl
   have hfit : fitsAll twSts twFs = true := by
     simp only [fitsAll, gcScope]
     rw [hm]
@@ -161,11 +161,11 @@ theorem tw_lowerProg : lowerProg 11 twDs = some (progOf twSts twFs) := by
     program, `FunRel.structs` (`Point` and `Tally` declared in `main` as the transformer
     writes them, the standard library's excerpt beside them) and `FunRel.std` (`main`'s
     file imports it). -/
-theorem tw_funRel : FunRel 11 (progSigs twDs) twDs (buildCtx (progOf twSts twFs)) "main" :=
+theorem tw_funRel : FunRel 11 (progSigs twDs) twDs (buildCtx (progOf twSts [] twFs)) "main" :=
   lowerProg_funRel tw_lowerProg
 
 /-- **gc's model leaves the program as written**, the standard library's excerpt included. -/
-theorem tw_gc : Order.gc (progOf twSts twFs) = progOf twSts twFs := lowerProg_gc tw_lowerProg
+theorem tw_gc : Order.gc (progOf twSts [] twFs) = progOf twSts [] twFs := lowerProg_gc tw_lowerProg
 
 /-! ## A struct field of a struct type (step 4b1)
 

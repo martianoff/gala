@@ -115,7 +115,7 @@ def spinCtx : Ctx := ⟨(∅ : HashMap String PkgCtx).insert "main" spinPkg, "ma
 
 def spinFs : List (String × Sig × List Stmt) := [("spin", lowerSigOf [("n", .int)] .int, spinGo)]
 
-theorem spin_buildCtx : buildCtx (progOf [] spinFs) = spinCtx := by
+theorem spin_buildCtx : buildCtx (progOf [] [] spinFs) = spinCtx := by
   simp [buildCtx, progOf, mainPkg, mainDecls, spinFs, spinCtx, spinPkg, buildPkg, funDecl, Std.HashMap.fold_eq_foldl_toList]
 
 theorem spin_progSigs : progSigs spinDs = spinSg := by
@@ -140,7 +140,7 @@ theorem spin_lowerFuns : lowerFuns 11 spinDs = some spinFs := by
   simp [h1, spin_lowerOne, spinFs]
 
 open Hoist in
-theorem spin_lowerProg : lowerProg 11 spinDs = some (progOf [] spinFs) := by
+theorem spin_lowerProg : lowerProg 11 spinDs = some (progOf [] [] spinFs) := by
   have hn : namesOK spinDs = true := by decide
   have hfit : fitsAll [] spinFs = true := by
     simp [fitsAll, spinFs, fitsSs, fitsS, fitsOS, fitsE, fitsEs, fieldListNames, spinGo, afterS,
