@@ -220,11 +220,16 @@ struct Holder[T any](V T, F func(int) float64)
 
 struct Mapper[T any](V T, G func(int) T)
 
+struct Rate(F func(int) float64)
+
+func (r Rate) Apply(g func(int) int) int = g(1)
+
 func toFloat(n int) float64 = float64(n) * 1.5
 
 func main() {
     `
 	tests := []struct{ name, body, want string }{
+		{"a type with an Apply of its own keeps the body's type", "Println(Rate(if (_ > 0) 1.5 else 0.5).F(2))", "func(__p0 int) float64"},
 		{"a sealed variant's field", "Println(Scale(if (_ > 0) 1 else 0))", "func(__p0 int) float64"},
 		{"a sealed variant's field by name", "Println(Scale(F = if (_ > 0) 1 else 0))", "func(__p0 int) float64"},
 		{"a generic struct's concrete field", "Println(Holder(1, if (_ > 0) 1 else 0).F(2))", "func(__p0 int) float64"},

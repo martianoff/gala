@@ -20,6 +20,12 @@ struct Holder[T any](V T, F func(int) float64)
 
 struct Mapper[T any](V T, G func(int) T)
 
+// A type with an Apply of its own is no sealed variant: its call keeps the
+// body's type.
+struct Rate(F func(int) float64)
+
+func (r Rate) Apply(g func(int) int) int = g(1)
+
 func toFloat(n int) float64 = float64(n) * 1.5
 
 func describe(op Op) float64 = op match {
@@ -37,4 +43,5 @@ func main() {
         case GScale(_, f) => f(2)
     })
     Println(Mapper(0, toFloat(_)).G(2))
+    Println(Rate(if (_ > 0) 1.5 else 0.5).F(2))
 }

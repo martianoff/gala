@@ -6546,27 +6546,28 @@ func (t *galaASTTransformer) declaresAnyResult(s slot) bool {
 // own. A generic Go function is not known to settle it.
 func (t *galaASTTransformer) settledFuncResult(callCtx functionCallContext, paramIdx int, at argPlace) bool {
 	switch {
-	case callCtx.applyMethodMeta != nil:
-		// A companion Apply's parameter, a sealed variant's field among
-		// them, as Apply declares it.
+	case callCtx.structLiteral && callCtx.structFieldDeclared != nil && callCtx.applyMethodMeta == nil:
+		// A struct literal's field, as the struct declares it. A type with an
+		// Apply of its own types the call's slots from Apply, which need not
+		// be the fields, so it is left to the case below.
+		i := at.index(callCtx.structFieldNames, func(slot int) int { return slot })
+		if i < 0 || i >= len(callCtx.structFieldDeclared) {
+			return false
+		}
+		return t.declaredOwnResult(callCtx.structFieldDeclared[i], callCtx.structTypeParams)
+	case callCtx.applyMethodMeta != nil && callCtx.variant != nil:
+		// A sealed variant constructor's parameter, its field, as the
+		// variant's Apply declares it. Another type's Apply may not be what
+		// the call goes through (a struct with an Apply of its own may be
+		// built as a literal), so it is not known to settle anything.
 		mm := callCtx.applyMethodMeta
 		i := at.index(mm.ParamNames, func(slot int) int { return methodParamIndex(mm, slot) })
 		if i < 0 || i >= len(mm.ParamTypes) {
 			return false
 		}
 		return t.declaredOwnResult(mm.ParamTypes[i], slices.Concat(callCtx.applyTypeParams, mm.TypeParams))
-	case len(callCtx.structTypeParams) > 0:
-		// A generic struct literal's field, as the struct declares it.
-		if !callCtx.structLiteral {
-			return false
-		}
-		i := at.index(callCtx.structFieldNames, func(slot int) int { return slot })
-		if i < 0 || i >= len(callCtx.structFieldDeclared) {
-			return false
-		}
-		return t.declaredOwnResult(callCtx.structFieldDeclared[i], callCtx.structTypeParams)
-	case callCtx.funcMeta == nil && callCtx.goSig == nil:
-		return callCtx.structLiteral && callCtx.structFieldExpectedTypes != nil
+	case len(callCtx.structTypeParams) > 0 || callCtx.funcMeta == nil && callCtx.goSig == nil:
+		return false
 	case callCtx.funcMeta != nil:
 		if paramIdx < 0 || paramIdx >= len(callCtx.funcMeta.ParamTypes) {
 			return false
