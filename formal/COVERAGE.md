@@ -232,7 +232,7 @@ others, by the first reason: 7 recursive, 2 with a case field of a struct or sea
 with a case field of another type (a list, an option, a function), 26 in a program that
 declares methods, 1 with a case of three fields or more (step 4b2); none for a `var` case
 field, a slot name at two kinds, a field named like a generated method or a field
-`Apply`'s parameter would shadow. No sealed type of the table has two cases of one tag.
+`Apply`'s parameter would shadow, and none with two cases of one tag.
 
 ### M3's stated gap: the subject has the static type the transformer inferred
 

@@ -449,9 +449,7 @@ def declKeys (ds : Spec.Decls) : List String :=
     type, the case's tag constant (which `Apply`'s body reads). It also refuses a sealed type
     or case name holding `_` (the transformer's tag constant then carries the type name's
     length, `_8_My_Shape_C`, which `tagName` does not model) and a case field named like a
-    Go predeclared identifier (`goPredeclared`: the transformer renames the parameter), and
-    a sealed type with two cases of one tag (two default cases), which `Unapply`'s test
-    would not tell apart (step 4b2).
+    Go predeclared identifier (`goPredeclared`: the transformer renames the parameter).
     `tagName T C ≠ "_"` always holds; the proof reads it from the check. -/
 def sealedOK (ds : Spec.Decls) : Bool :=
   decide (declKeys ds).Nodup &&
@@ -465,8 +463,7 @@ def sealedOK (ds : Spec.Decls) : Bool :=
       x.2.all fun c => !isLocalTypeName c.1 && decide (c.2.1 < 256) && tagName x.1 c.1 != "_" &&
         c.2.2.all fun f => !(f.1 == "_" || f.1 == "std" || f.1 == x.1 || f.1 == tagName x.1 c.1)) &&
     ((progSealeds ds).all fun x => !x.1.toList.contains '_' &&
-      x.2.all fun c => !c.1.toList.contains '_' && c.2.2.all fun f => !goPredeclared.contains f.1) &&
-    (progSealeds ds).all fun x => decide (x.2.map (·.2.1)).Nodup
+      x.2.all fun c => !c.1.toList.contains '_' && c.2.2.all fun f => !goPredeclared.contains f.1)
 
 /-- The functions of the lowered kinds, each lowered. -/
 def lowerFuns (K : Nat) (ds : Spec.Decls) : Option (List (String × Sig × List Stmt)) :=
@@ -785,59 +782,10 @@ theorem stdOptOK_buildPkg (cx : Ctx) (names : Std.HashMap String String)
   have hS : (toString "Some" ++ toString "." ++ toString "Apply") = "Some.Apply" := rfl
   have hN : (toString "None" ++ toString "." ++ toString "Apply") = "None.Apply" := rfl
   have hG : (toString "Immutable" ++ toString "." ++ toString "Get") = "Immutable.Get" := rfl
-  exact
-    { pkg := h
-      imm := by
-        simp [buildPkg, stdExcerptS, stdExcerpt, stdOptFiles, stdOptionDecls, stdImmFile, stdImmutableDecl, stdGetDecl,
-          stdNewImmutableDecl, immSpec, recvBase, immE, Std.HashMap.getElem_insert, optSpec, optCaseSpec, tupleSpec,
-          stdOptTagsDecl, optApplyDecl]
-      newImm := by
-        simp [buildPkg, stdExcerptS, stdExcerpt, stdOptFiles, stdOptionDecls, stdImmFile, stdImmutableDecl, stdGetDecl,
-          stdNewImmutableDecl, immSpec, recvBase, immE, Std.HashMap.getElem_insert, optSpec, optCaseSpec, tupleSpec,
-          stdOptTagsDecl, optApplyDecl]
-      get := by
-        simp [buildPkg, stdExcerptS, stdExcerpt, stdOptFiles, stdOptionDecls, stdImmFile, stdImmutableDecl, stdGetDecl,
-          stdNewImmutableDecl, immSpec, recvBase, immE, Std.HashMap.getElem_insert, optSpec, optCaseSpec, tupleSpec,
-          stdOptTagsDecl, optApplyDecl, getMethod, hG, hS, hN]
-      imports := by
-        simp [buildPkg, stdExcerptS, stdExcerpt, stdOptFiles, stdOptionDecls, stdImmFile, stdImmutableDecl, stdGetDecl,
-          stdNewImmutableDecl, immSpec, recvBase, immE, optSpec, optCaseSpec, tupleSpec, stdOptTagsDecl, optApplyDecl]
-      opt := by
-        simp [buildPkg, stdExcerptS, stdExcerpt, stdOptFiles, stdOptionDecls, stdImmFile, stdImmutableDecl, stdGetDecl,
-          stdNewImmutableDecl, immSpec, recvBase, immE, Std.HashMap.getElem_insert, optSpec, optCaseSpec, tupleSpec,
-          stdOptTagsDecl, optApplyDecl]
-      some_ := by
-        simp [buildPkg, stdExcerptS, stdExcerpt, stdOptFiles, stdOptionDecls, stdImmFile, stdImmutableDecl, stdGetDecl,
-          stdNewImmutableDecl, immSpec, recvBase, immE, Std.HashMap.getElem_insert, optSpec, optCaseSpec, tupleSpec,
-          stdOptTagsDecl, optApplyDecl]
-      none_ := by
-        simp [buildPkg, stdExcerptS, stdExcerpt, stdOptFiles, stdOptionDecls, stdImmFile, stdImmutableDecl, stdGetDecl,
-          stdNewImmutableDecl, immSpec, recvBase, immE, Std.HashMap.getElem_insert, optSpec, optCaseSpec, tupleSpec,
-          stdOptTagsDecl, optApplyDecl]
-      tup := by
-        simp [buildPkg, stdExcerptS, stdExcerpt, stdOptFiles, stdOptionDecls, stdImmFile, stdImmutableDecl, stdGetDecl,
-          stdNewImmutableDecl, immSpec, recvBase, immE, optSpec, optCaseSpec, tupleSpec,
-          stdOptTagsDecl, optApplyDecl]
-      kSome := by
-        simp [buildPkg, stdExcerptS, stdExcerpt, stdOptFiles, stdOptionDecls, stdImmFile, stdImmutableDecl, stdGetDecl,
-          stdNewImmutableDecl, immSpec, recvBase, immE, Std.HashMap.getElem_insert, optSpec, optCaseSpec, tupleSpec,
-          stdOptTagsDecl, optApplyDecl]
-      kNone := by
-        simp [buildPkg, stdExcerptS, stdExcerpt, stdOptFiles, stdOptionDecls, stdImmFile, stdImmutableDecl, stdGetDecl,
-          stdNewImmutableDecl, immSpec, recvBase, immE, Std.HashMap.getElem_insert, optSpec, optCaseSpec, tupleSpec,
-          stdOptTagsDecl, optApplyDecl]
-      someA := by
-        simp [buildPkg, stdExcerptS, stdExcerpt, stdOptFiles, stdOptionDecls, stdImmFile, stdImmutableDecl, stdGetDecl,
-          stdNewImmutableDecl, immSpec, recvBase, immE, Std.HashMap.getElem_insert, optSpec, optCaseSpec, tupleSpec,
-          stdOptTagsDecl, optApplyDecl, someApplyMethod, hG, hS, hN]
-      noneA := by
-        simp [buildPkg, stdExcerptS, stdExcerpt, stdOptFiles, stdOptionDecls, stdImmFile, stdImmutableDecl, stdGetDecl,
-          stdNewImmutableDecl, immSpec, recvBase, immE, optSpec, optCaseSpec, tupleSpec,
-          stdOptTagsDecl, optApplyDecl, noneApplyMethod, hG, hS, hN]
-      u8 := by
-        simp [buildPkg, stdExcerptS, stdExcerpt, stdOptFiles, stdOptionDecls, stdImmFile, stdImmutableDecl, stdGetDecl,
-          stdNewImmutableDecl, immSpec, recvBase, immE, Std.HashMap.contains_insert, optSpec, optCaseSpec, tupleSpec,
-          stdOptTagsDecl, optApplyDecl] }
+  refine ⟨⟨h, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+    simp [buildPkg, stdExcerptS, stdExcerpt, stdOptFiles, stdOptionDecls, stdImmFile, stdImmutableDecl, stdGetDecl,
+      stdNewImmutableDecl, immSpec, recvBase, immE, optSpec, optCaseSpec, tupleSpec, stdOptTagsDecl, optApplyDecl,
+      getMethod, someApplyMethod, noneApplyMethod, hG, hS, hN, Std.HashMap.getElem_insert, Std.HashMap.contains_insert]
 
 /-- The context of a lowered program: its package `main`, and the standard library's
     excerpt when `main` declares a struct, both read with the program's package names,
@@ -1377,7 +1325,7 @@ theorem lowerProg_funRel {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerPro
   obtain ⟨⟨⟨⟨hnd, hres⟩, htmp⟩, hst⟩, -⟩ := hok
   simp only [sealedOK, Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq, List.any_eq_false,
     List.all_eq_true, Bool.or_eq_true] at hsok
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hndK, hresS⟩, hstdS⟩, hndC⟩, hndC'⟩, hCfs⟩, hses⟩, -⟩, htags⟩ := hsok
+  obtain ⟨⟨⟨⟨⟨⟨⟨hndK, hresS⟩, hstdS⟩, hndC⟩, hndC'⟩, hCfs⟩, hses⟩, -⟩ := hsok
   obtain ⟨hndF, hndS, hdis⟩ := List.nodup_append.mp hnd
   -- the lowered functions' names are the kinds-filtered functions' names
   have hkeys : fs.map (·.1) = kindNames ds :=
@@ -1672,7 +1620,7 @@ theorem lowerProg_unapply {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerPr
   obtain ⟨⟨⟨⟨-, hres⟩, -⟩, -⟩, -⟩ := hok
   simp only [sealedOK, Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq, List.any_eq_false,
     List.all_eq_true, Bool.or_eq_true] at hsok
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, hndC'⟩, -⟩, -⟩, -⟩, htags⟩ := hsok
+  obtain ⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, hndC'⟩, -⟩, -⟩, -⟩ := hsok
   have hm : (T, cs) ∈ progSealeds ds := progSealeds_mem hT
   have hc : (C, tag, fl) ∈ cs := lookup_mem hlk
   have hne : progSealeds ds ≠ [] := by intro he; rw [he] at hm; cases hm
@@ -1718,7 +1666,8 @@ theorem lowerProg_unapply {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerPr
     exact insAll_mem (meths_nodup hndC') (List.mem_flatMap.mpr ⟨(T, cs), hm, List.mem_flatMap.mpr ⟨(C, tag, fl), hc,
       by simp [caseMeths, unapplyKey]⟩⟩) ∅
   -- at most two fields
-  have hshape : fl = [] ∨ PayloadOK fl := by
+  -- at most two fields, and no two cases of one tag (`sealedTable`)
+  have hcok : (∀ c ∈ cs, c.2.2.length ≤ 2) ∧ (cs.map (·.2.1)).Nodup := by
     have hT' := hT
     unfold sealedTable at hT'
     obtain ⟨vs, -, hT'⟩ := Option.bind_eq_some_iff.mp hT'
@@ -1726,19 +1675,21 @@ theorem lowerProg_unapply {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerPr
     split at hT'
     · rename_i hok
       cases hT'
-      simp only [Bool.and_eq_true, arityOK, List.all_eq_true, decide_eq_true_eq] at hok
-      have hl := hok.2 _ hc
-      simp only at hl
-      rcases fl with _ | ⟨a, _ | ⟨b, _ | ⟨c, l⟩⟩⟩
-      · exact .inl rfl
-      · exact .inr (.inl rfl)
-      · exact .inr (.inr rfl)
-      · simp at hl
+      simp only [Bool.and_eq_true, arityOK, tagsOK, List.all_eq_true, decide_eq_true_eq] at hok
+      exact hok.2
     · cases hT'
+  have hshape : fl = [] ∨ PayloadOK fl := by
+    have hl := hcok.1 _ hc
+    simp only at hl
+    rcases fl with _ | ⟨a, _ | ⟨b, _ | ⟨c, l⟩⟩⟩
+    · exact .inl rfl
+    · exact .inr (.inl rfl)
+    · exact .inr (.inr rfl)
+    · simp at hl
   -- the tag picks the case
   have huniq : ∀ C' t' fl', cs.lookup C' = some (t', fl') → t' = tag → C' = C := by
     intro C' t' fl' hl' ht'
-    have := nodup_map_inj (htags (T, cs) hm) (lookup_mem hl') hc (by simp [ht'])
+    have := nodup_map_inj hcok.2 (lookup_mem hl') hc (by simp [ht'])
     simp only [Prod.mk.injEq] at this
     exact this.1
   -- `main`'s file is `0`: `Apply` is declared there

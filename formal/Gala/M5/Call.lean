@@ -702,15 +702,20 @@ def sealedMethodNames (cs : Cases) : List String :=
     excerpt does not copy (step 4b2). -/
 def arityOK (cs : Cases) : Bool := cs.all fun c => decide (c.2.2.length ≤ 2)
 
+/-- No two cases share a tag (two default cases would): `Unapply`'s test `v._variant == _T_C`
+    tells the cases apart (step 4b2). -/
+def tagsOK (cs : Cases) : Bool := decide (cs.map (·.2.1)).Nodup
+
 /-- **The program's sealed types the lowering holds values of**: each one's cases, where
     every case field is a `val` of a base type, the slots agree (`slotsAgree`), no field is
-    named like a method of the type, each case has at most two fields (`arityOK`), and the
+    named like a method of the type, each case has at most two fields (`arityOK`), no two
+    cases share a tag (`tagsOK`), and the
     program declares no method (a method of the type renames a field of its name,
     `layoutSealedFields`). -/
 def sealedTable (ds : Spec.Decls) (T : String) : Option Cases :=
   (ds.sealeds.lookup T).bind fun vs => (casesOf 1 vs).bind fun cs =>
     if ((!ds.unsupported.contains "method" &&
-        cs.all (fun c => c.2.2.all fun f => !(sealedMethodNames cs).contains f.1)) && slotsAgree cs) && arityOK cs
+        cs.all (fun c => c.2.2.all fun f => !(sealedMethodNames cs).contains f.1)) && slotsAgree cs) && (arityOK cs && tagsOK cs)
     then some cs
     else none
 

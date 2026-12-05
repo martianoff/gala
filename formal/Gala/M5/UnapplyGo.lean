@@ -378,6 +378,9 @@ theorem zero_immB {cx : Ctx} {p : PkgCtx} (hs : StdOK cx p) (n : Nat) (b : BKind
 /-- The payload of one or two fields. -/
 def PayloadOK (fl : List (String × BKind)) : Prop := fl.length = 1 ∨ fl.length = 2
 
+theorem PayloadOK.isEmpty {fl : List (String × BKind)} (h : PayloadOK fl) : fl.isEmpty = false := by
+  rcases h with h | h <;> cases fl <;> simp_all
+
 /-- **The zero value of the payload's type.** -/
 theorem zero_payload {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) (n : Nat) (fl : List (String × BKind))
     (hfl : PayloadOK fl) (g : St) :
@@ -626,6 +629,9 @@ theorem evalExpr_noneLit {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) (n : Nat) (
   rfl
 
 
+/-- A blank receiver `_` binds nothing. -/
+theorem bind_blank (e : Env) (cl : Nat) : e.bind "_" cl = e := by simp [Env.bind]
+
 /-- The environment `Some.Apply` and `None.Apply` run in, `T` bound to `t`. -/
 def optEnv (t : Ty) : Env := { pkg := stdPath, file := 1, tenv := [("T", t)], targs := [t] }
 
@@ -650,8 +656,7 @@ theorem callBody_someApply {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) (n : Nat)
   simp only [grun_bind, gtick_succ g (j + 1) hj, Bool.not_false, ite_true, Bool.false_and,
     Bool.false_eq_true, ite_false, run_pureM]
   simp only [alloc, allocAs_run]
-  have hbind : ∀ (e : Env) (cl : Nat), e.bind "_" cl = e := fun e cl => by simp [Env.bind]
-  simp only [hbind]
+  simp only [bind_blank]
   simp only [List.flatMap_cons, List.isEmpty_cons, List.isEmpty_nil, Bool.false_eq_true, ite_false, ite_true,
     List.map_cons, List.map_nil, List.flatMap_nil, List.append_nil, List.length_cons, List.length_nil,
     bne_self_eq_false, List.zip_cons_cons, List.zip_nil_right, List.forIn_cons, List.forIn_nil,
@@ -695,8 +700,7 @@ theorem callBody_noneApply {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) (n : Nat)
   simp only [grun_bind, gtick_succ g j hj, Bool.not_false, ite_true, Bool.false_and,
     Bool.false_eq_true, ite_false, run_pureM]
   simp only [alloc, allocAs_run]
-  have hbind : ∀ (e : Env) (cl : Nat), e.bind "_" cl = e := fun e cl => by simp [Env.bind]
-  simp only [hbind]
+  simp only [bind_blank]
   simp only [List.flatMap_cons, List.isEmpty_cons, List.isEmpty_nil, Bool.false_eq_true, ite_false, ite_true,
     List.map_nil, List.flatMap_nil, List.append_nil, List.length_cons, List.length_nil,
     bne_self_eq_false, List.zip_cons_cons, List.zip_nil_right, List.zip_nil_left, List.forIn_cons, List.forIn_nil,
@@ -962,14 +966,6 @@ theorem menv_nameOwner {cx : Ctx} {env : Env} {fi : Nat} (h : MEnv env fi) (x : 
     nameOwner cx env x = nameOwner cx (mainEnv fi) x := by
   unfold nameOwner; simp [h.pkg, h.file, mainEnv]
 
-theorem uenv_importOf {cx : Ctx} {env : Env} {fi cell : Nat} (h : UEnv env fi cell) (x : String) :
-    importOf cx env x = importOf cx (mainEnv fi) x := by
-  simp [importOf, h.pkg, h.file, mainEnv]
-
-theorem uenv_nameOwner {cx : Ctx} {env : Env} {fi cell : Nat} (h : UEnv env fi cell) (x : String) :
-    nameOwner cx env x = nameOwner cx (mainEnv fi) x := by
-  unfold nameOwner; simp [h.pkg, h.file, mainEnv]
-
 /-- A base kind's type named in `Unapply`'s body. -/
 theorem evalType_bk {cx : Ctx} {pm : PkgCtx} {fi : Nat} (hm : MainOK cx pm fi) {env : Env}
     (hu : MEnv env fi) (n : Nat) (b : BKind) (g : St) :
@@ -1097,7 +1093,7 @@ theorem tupleLit_go {cx : Ctx} {p pm : PkgCtx} (h : StdOptOK cx p) {fi : Nat} {T
     ∃ g', (evalExpr cx (n + 30) env (payload [(F1, b1), (F2, b2)])).run.run g =
       (.ok (payloadV [(F1, b1), (F2, b2)] vs), g') ∧ GFrame g g' ∧ g'.steps = k := by
   have hq : env.lookup "std" = none := hu.other _ (by decide)
-  have himp : importOf cx env "std" = some stdPath := by rw [uenv_importOf hu]; exact hm.imp
+  have himp : importOf cx env "std" = some stdPath := by rw [menv_importOf hu.menv]; exact hm.imp
   have hfnd : ([(F1, b1), (F2, b2)].map (·.1)).Nodup := by simp [hfn]
   have hb1 := bvals_get hbv 0 F1 b1 rfl
   have hb2 := bvals_get hbv 1 F2 b2 rfl
@@ -1231,7 +1227,7 @@ theorem unapplyBody_miss {cx : Ctx} {p pm : PkgCtx} (h : StdOptOK cx p) {fi : Na
     (hc : g.cells[cell]? = some (.struct_ (.named "main" T []) (sealedWs cs fl' vs t'))) (k : Nat) (hk : g.steps = k + 1) :
     ∃ g', (execStmts cx (n + 40) env (unapplyBody T C fl)).run.run g =
       (.error (.ret [optV (payloadTy fl) (payloadZ fl) 0]), g') ∧ GFrame g g' ∧ g'.steps = k := by
-  have hne' : fl.isEmpty = false := by rcases hfl with h | h <;> cases fl <;> simp_all
+  have hne' : fl.isEmpty = false := hfl.isEmpty
   simp only [unapplyBody, hne', Bool.false_eq_true, ite_false]
   rw [show n + 40 = (n + 39) + 1 from rfl, execStmts_cons,
     show n + 39 = (n + 37) + 2 from rfl,
@@ -1241,7 +1237,7 @@ theorem unapplyBody_miss {cx : Ctx} {p pm : PkgCtx} (h : StdOptOK cx p) {fi : Na
   simp only []
   rw [show n + 39 + 1 = (n + 36) + 4 from rfl, execStmts_ret1 cx (n + 36) env _ g]
   obtain ⟨g', hg, hf, hs⟩ := noneCall_go h (n + 7) env (payloadE fl) (payloadTy fl) (payloadZ fl) (zeroAt_payload h hfl) g k hk
-    (hu.other _ (by decide)) (by rw [uenv_importOf hu]; exact hm.imp)
+    (hu.other _ (by decide)) (by rw [menv_importOf hu.menv]; exact hm.imp)
     (by rw [show n + 7 + 22 = (n + 25) + 4 from rfl]; exact evalType_payload h hm hu.menv (n + 25) fl hfl g)
   refine ⟨g', ?_, hf, hs⟩
   simp only [optCallee]
@@ -1268,7 +1264,7 @@ theorem unapplyBody_hit {cx : Ctx} {p pm : PkgCtx} (h : StdOptOK cx p) {fi : Nat
     (hk : g.steps = k + payloadSteps fl + 2) :
     ∃ g', (execStmts cx (n + 40) env (unapplyBody T C fl)).run.run g =
       (.error (.ret [optV (payloadTy fl) (payloadV fl vs) 1]), g') ∧ GFrame g g' ∧ g'.steps = k := by
-  have hne' : fl.isEmpty = false := by rcases hfl with h | h <;> cases fl <;> simp_all
+  have hne' : fl.isEmpty = false := hfl.isEmpty
   simp only [unapplyBody, hne', Bool.false_eq_true, ite_false]
   rw [show n + 40 = (n + 39) + 1 from rfl, execStmts_cons,
     show n + 39 = (n + 37) + 2 from rfl,
@@ -1290,7 +1286,7 @@ theorem unapplyBody_hit {cx : Ctx} {p pm : PkgCtx} (h : StdOptOK cx p) {fi : Nat
   have hcell : g1.cells[g.cells.size]? = some r := pre_get hf1.1 (by simp [gp])
   obtain ⟨g', hg', hf', hs'⟩ := someCall_go h (n + 4) env.push.push (payloadE fl) (payloadTy fl) (payloadV fl vs)
     (payloadZ fl) hpl (zeroAt_payload h hfl) (payload fl) g g1 k (hu2.other _ (by decide))
-    (by rw [uenv_importOf hu2]; exact hm.imp)
+    (by rw [menv_importOf hu2.menv]; exact hm.imp)
     (by rw [show n + 4 + 22 = (n + 22) + 4 from rfl]; exact evalType_payload h hm hu2.menv (n + 22) fl hfl g)
     ha hf1 hcell (by omega)
   refine ⟨g', ?_, hf', hs'⟩
@@ -1332,8 +1328,7 @@ theorem callBody_unapply {cx : Ctx} {pm : PkgCtx} {fi : Nat} {T : String} {cs : 
   simp only [grun_bind, gtick_succ g k hk, Bool.not_false, ite_true, Bool.false_and,
     Bool.false_eq_true, ite_false, run_pureM]
   simp only [alloc, allocAs_run]
-  have hbind : ∀ (e : Env) (cl : Nat), e.bind "_" cl = e := fun e cl => by simp [Env.bind]
-  simp only [hbind]
+  simp only [bind_blank]
   simp only [List.flatMap_cons, List.isEmpty_cons, List.isEmpty_nil, Bool.false_eq_true, ite_false, ite_true,
     List.map_cons, List.map_nil, List.flatMap_nil, List.append_nil, List.length_cons, List.length_nil,
     bne_self_eq_false, List.zip_cons_cons, List.zip_nil_right, List.forIn_cons, List.forIn_nil,
@@ -1357,7 +1352,7 @@ theorem evalType_unapplyRes {cx : Ctx} {p pm : PkgCtx} (h : StdOptOK cx p) {fi :
     (evalType cx (n + 8) env (unapplyResE fl)).run.run g = (.ok (unapplyResTy fl), g) := by
   rcases hfl with rfl | hfl
   · simpa [unapplyResE, unapplyResTy, bkE, bTy, BKind.kind, kindName, kindTy] using evalType_bk hm hu (n + 6) .bool g
-  · have hne : fl.isEmpty = false := by rcases hfl with h | h <;> cases fl <;> simp_all
+  · have hne : fl.isEmpty = false := hfl.isEmpty
     simp only [unapplyResE, unapplyResTy, hne, Bool.false_eq_true, ite_false]
     exact evalType_std1 h.toStdOK "Option" 1 _ h.opt (n + 4) env _ _ g (hu.other _ (by decide))
       (by rw [menv_importOf hu]; exact hm.imp) (evalType_payload h hm hu (n + 2) fl hfl g)
@@ -1557,7 +1552,7 @@ theorem unapply_correct {cx : Ctx} {p pm : PkgCtx} (h : StdOptOK cx p) {fi : Nat
         simp [hc, this]
     rw [hcb, hval] at hcv
     exact ⟨_, bind_single_ok _ _ _ _ hcv, gframe_trans hfC (gframe_trans hf (gframe_uBody (by simp [unapplyU] at hj; omega) r wv T (gframe_refl _))), rfl⟩
-  · have hne : fl.isEmpty = false := by rcases hfl with h | h <;> cases fl <;> simp_all
+  · have hne : fl.isEmpty = false := hfl.isEmpty
     have hrt : unapplyResTy fl = optTy (payloadTy fl) := by simp [unapplyResTy, hne]
     rw [hrt] at hRes
     by_cases hc : C' = C

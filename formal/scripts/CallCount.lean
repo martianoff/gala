@@ -245,12 +245,11 @@ def main (args : List String) : IO UInt32 := do
           else if vs.any (fun v => v.fields.any fun fd =>
               (sealedMethodNames (vs.map fun w => (w.name, 0, []))).contains fd.name) then "sealed-field-method-name"
           else if (casesOf 1 vs).any (fun cs => !arityOK cs) then "sealed-case-arity"
+          else if (casesOf 1 vs).any (fun cs => !tagsOK cs) then "sealed-tag-clash"
           else if (casesOf 1 vs).isSome then "sealed-slot-clash"
           else "sealed-field-type"
         counts := counts.insert r (counts.getD r 0 + 1)
-        -- Two cases of one tag (two default cases; `sealedOK`): `Unapply`'s test would not tell them apart.
-        if (sealedTable ds t).any (fun cs => !decide (cs.map (·.2.1)).Nodup) then
-          counts := counts.insert "sealed-tag-clash" (counts.getD "sealed-tag-clash" 0 + 1)
+        -- Two cases of one tag are refused by `sealedTable` (`tagsOK`), counted above.
         -- Case fields named so that `Apply`'s parameter shadows what its body reads (`sealedOK`).
         if inTable && vs.any (fun v => v.fields.any fun fd =>
             fd.name == "_" || fd.name == "std" || fd.name == t || fd.name == tagName t v.name || fd.name == "_variant") then
