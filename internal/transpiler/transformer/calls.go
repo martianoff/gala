@@ -1116,6 +1116,19 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 	// A type parameter only a constraint mentions comes from the methods of
 	// the one it constrains (constraint_inference.go).
 	if methodMeta != nil && typeMeta != nil && len(methodMeta.TypeParams) > 0 {
+		// As in Go, the constraints of the type parameters typed arguments
+		// bound have their say before untyped constants: `o.Fold(floats, 0,
+		// f)` with `S SliceOf[E]` takes E from floats, not from 0.
+		if len(weakConst) > 0 {
+			strong := maps.Clone(typeSubst)
+			maps.DeleteFunc(strong, func(tp string, _ transpiler.Type) bool { _, weak := weakConst[tp]; return weak })
+			t.inferMethodFromConstraints(methodMeta, methodMeta.TypeParams, typeMeta.TypeParams, recvTypeArgTypes, strong)
+			for tp := range weakConst {
+				if typ := strong[tp]; typ != nil {
+					typeSubst[tp] = typ
+				}
+			}
+		}
 		t.inferMethodFromConstraints(methodMeta, methodMeta.TypeParams, typeMeta.TypeParams, recvTypeArgTypes, typeSubst)
 		// One they do not determine either would reach a lambda as `any`.
 		if err := t.checkMethodConstraintInference(c, typeMeta.Name, methodMeta, typeMeta.TypeParams, recvTypeArgTypes, typeSubst); err != nil {
@@ -7653,7 +7666,7 @@ func (t *galaASTTransformer) inferFuncTypeSubstFromArgs(funcMeta *transpiler.Fun
 	if len(fromSlot) > 0 || hasLambda {
 		typed = make(map[string]transpiler.Type)
 	}
-	inferred := t.inferTypeArgsFromNonLambdaArgs(funcMeta.TypeParams, funcMeta.ParamTypes, funcMeta.Variadic, callArgs, typed)
+	inferred := t.inferTypeArgsFromNonLambdaArgs(funcMeta.TypeParams, funcMeta.ParamTypes, funcMeta.TypeParamConstraints, funcMeta.Variadic, callArgs, typed)
 	if hasLambda {
 		weak = weakConstTypeParams(funcMeta, callArgs, inferred, typed, preset, fromSlot)
 	}
@@ -7777,8 +7790,9 @@ func (t *galaASTTransformer) callArgs(list argsSrc, paramNames []string) []callA
 // others leave it to constants (see byNameBindings). Only type parameters an
 // argument determines appear in the result. typed, when not nil, receives the
 // bindings the bare arguments make without their untyped constants (see
-// typedPartType).
-func (t *galaASTTransformer) inferTypeArgsFromNonLambdaArgs(typeParams []string, paramTypes []transpiler.Type, variadic bool, args []callArg, typed map[string]transpiler.Type) map[string]transpiler.Type {
+// typedPartType). constraints are the type parameters' constraints, which
+// bind before the untyped constants do.
+func (t *galaASTTransformer) inferTypeArgsFromNonLambdaArgs(typeParams []string, paramTypes []transpiler.Type, constraints map[string]transpiler.Type, variadic bool, args []callArg, typed map[string]transpiler.Type) map[string]transpiler.Type {
 	inferredMap := make(map[string]transpiler.Type)
 	var lowered []ast.Expr
 	var slotTypes []transpiler.Type
@@ -7825,11 +7839,17 @@ func (t *galaASTTransformer) inferTypeArgsFromNonLambdaArgs(typeParams []string,
 		lowered = append(lowered, expr)
 		slotTypes = append(slotTypes, paramType)
 	}
-	// Untyped constants bind last, as in Go (constantsLast).
+	// Untyped constants bind last, as in Go (constantsLast), after the
+	// constraints of the type parameters the typed arguments bound: `fold(
+	// floats, 0, f)` with `S SliceOf[E]` takes E from floats, not from 0.
 	order, firstConst := constantsLast(lowered, t.isUntypedConstArg)
 	var bound map[string]transpiler.Type
 	for n, i := range order {
 		if n == firstConst {
+			t.inferFromConstraints(typeParams, constraints, inferredMap)
+			if typed != nil {
+				t.inferFromConstraints(typeParams, constraints, typed)
+			}
 			bound = maps.Clone(inferredMap)
 		}
 		expr, paramType := lowered[i], slotTypes[i]
@@ -8010,7 +8030,7 @@ func (t *galaASTTransformer) structCtorTypeSubst(
 	// A partial explicit list binds its leading type parameters; the
 	// arguments determine the rest.
 	typed := make(map[string]transpiler.Type)
-	inferred := t.inferTypeArgsFromNonLambdaArgs(typeParams, fieldTypes, false, args, typed)
+	inferred := t.inferTypeArgsFromNonLambdaArgs(typeParams, fieldTypes, nil, false, args, typed)
 	if inferred == nil {
 		return explicit, nil
 	}

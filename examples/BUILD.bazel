@@ -2508,6 +2508,19 @@ gala_exec_test(
     ],
 )
 
+# #1362: the core type of a GALA callee's constraint binds its type
+# parameters before an untyped constant does. In a directory of its own for
+# the same reason as go_tilde_constraint_lambda.
+gala_exec_test(
+    name = "gala_constraint_core_const",
+    src = "gala_constraint_core_const/main.gala",
+    expected = "gala_constraint_core_const/main.out",
+    deps = [
+        "//examples/go_tilde_constraint_bridge",
+        "//go_interop",
+    ],
+)
+
 # #1378: a range over a type parameter whose Go constraint has an integer
 # core type binds the type parameter. In a directory of its own for the same
 # reason as go_tilde_constraint_lambda.

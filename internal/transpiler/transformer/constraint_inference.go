@@ -17,7 +17,11 @@ import (
 // type of nums implement Iterable[T, C]. As Go does, inference then matches
 // each method the constraint requires against the same method of C's type
 // argument: `Filter(p func(T) bool) C` against `Filter(p func(int) bool)
-// Nums` binds T to int.
+// Nums` binds T to int. And as Go's constraint type inference does, it
+// unifies the constraint's core type with C's type argument: for
+// `fold[S SliceOf[E], E any](s S, ...)` with `type SliceOf[X any]
+// interface{ ~[]X }` and S bound to []float64, []E against []float64 binds E
+// to float64 (inferFromGoCoreTypes does the same for a Go callee).
 
 // inferFromConstraints adds to bound the type parameters of typeParams that
 // the constraints of the bound ones determine (see above), until no more are
@@ -43,9 +47,35 @@ func (t *galaASTTransformer) inferFromConstraints(typeParams []string, constrain
 				if t.inferFromConstraint(constraints[tp], arg, typeParams, bound) {
 					grew = true
 				}
+				if t.unifyCoreType(t.instanceCoreType(constraints[tp]), arg, typeParams, bound) {
+					grew = true
+				}
 			}
 		}
 	}
+}
+
+// instanceCoreType is the core type of the constraint c (coreTypeOfConstraint)
+// with c's type arguments for the type parameters of the Go interface it
+// instantiates: []E of `SliceOf[E]` for `type SliceOf[X any] interface{ ~[]X }`.
+// nil when c has none or it is not known.
+func (t *galaASTTransformer) instanceCoreType(c transpiler.Type) transpiler.Type {
+	if c == nil {
+		return nil
+	}
+	core, _ := t.coreTypeOfConstraint(c)
+	if core == nil {
+		return nil
+	}
+	g, generic := t.followAliasChain(c).(transpiler.GenericType)
+	if !generic {
+		return core
+	}
+	data := t.goConstraintData(c)
+	if data == nil {
+		return nil
+	}
+	return t.instantiateGoType(core, data.TypeParams, g.Params)
 }
 
 // inferMethodFromConstraints adds to bound the type parameters of the generic
