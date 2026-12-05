@@ -31,12 +31,9 @@ func (t *galaASTTransformer) inferFromConstraints(typeParams []string, constrain
 	if len(bound) == 0 || len(bound) == len(typeParams) {
 		return
 	}
-	// Only a constraint that names another parameter of the list can bind it.
-	var owners []string
-	for _, tp := range typeParams {
-		if c := constraints[tp]; transpiler.IsInterfaceConstraint(c) && typeMentionsTypeParam(c, typeParams) {
-			owners = append(owners, tp)
-		}
+	owners := constraintOwners(typeParams, constraints)
+	if len(owners) == 0 {
+		return
 	}
 	// Each owner is read once its type argument is known.
 	done := make(map[string]bool, len(owners))
@@ -56,6 +53,18 @@ func (t *galaASTTransformer) inferFromConstraints(typeParams []string, constrain
 	}
 }
 
+// constraintOwners lists the type parameters of typeParams whose constraint
+// names another of them: only such a constraint can bind it.
+func constraintOwners(typeParams []string, constraints map[string]transpiler.Type) []string {
+	var owners []string
+	for _, tp := range typeParams {
+		if c := constraints[tp]; transpiler.IsInterfaceConstraint(c) && typeMentionsTypeParam(c, typeParams) {
+			owners = append(owners, tp)
+		}
+	}
+	return owners
+}
+
 // inferFromConstraintsSeeded is inferFromConstraints over bound together
 // with seed, the type arguments written at the call (or given by its slot),
 // which the caller keeps apart from bound: only what the constraints newly
@@ -64,6 +73,9 @@ func (t *galaASTTransformer) inferFromConstraints(typeParams []string, constrain
 func (t *galaASTTransformer) inferFromConstraintsSeeded(typeParams []string, constraints, seed, bound map[string]transpiler.Type) {
 	if len(seed) == 0 {
 		t.inferFromConstraints(typeParams, constraints, bound)
+		return
+	}
+	if len(constraintOwners(typeParams, constraints)) == 0 {
 		return
 	}
 	view := maps.Clone(seed)
