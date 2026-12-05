@@ -725,7 +725,10 @@ column lists what each milestone's claim rests on beyond them.
   lacks the field, as galaspec's `getField` reads it (`getField_sealed`). `lowerProg`
   declares each sealed type's struct, tag constants, case types and `Apply` methods as the
   transformer writes them (`shape_decls`); the transformer's `Unapply` and other generated
-  methods are left out, since no lowered function reaches them. Refused: `match` (step
+  methods are left out, since no lowered function reaches them. No whole-program instance
+  with a sealed type is pinned, for step 4a's reason (`Apply` is a method, and its key is
+  computed with `String.splitOn`); `lowerProg_funRel` and `lowerProg_gc` cover such
+  programs in general. Refused: `match` (step
   4c), `==` of sealed values, a bare nullary case (lowered by the CLI since #1519, not yet by the lowering), recursive sealed types, case
   fields of other types, a slot name at two kinds, a program declaring methods, names the transformer rewrites (a case field named like a Go
   predeclared identifier, a type or case name holding `_`), and case
