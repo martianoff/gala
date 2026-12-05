@@ -94,7 +94,7 @@ theorem sf_all (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (hQ : KszOK ds Q) : �
       rw [show d' = 0 by omega]; exact hE
     have hS := stmtSF_zero ds cx P K sg Q
     have hT := tailSF_of ds cx P K sg Q 0 hE (fun _ h => by cases h) (fun _ h => by cases h)
-      (fun _ h => by cases h) (fun _ h => by cases h) (by omega)
+      (fun _ h => by cases h) (fun _ h => by cases h) (fun _ h => by cases h) (by omega)
     exact ⟨hE', bodySF_of ds cx P K sg Q 0 hF hK hQ hS0.1 hE' hT, hS, listSF_of ds cx P K sg Q 0 hS0.2.2.1 hS,
       blockSF_zero ds cx P K sg Q, ifSF_zero ds cx P K sg Q, hT, tsSF_of ds cx P K sg Q 0 hS0.2.2.1 hS hT,
       ifTSF_of ds cx P K sg Q 0 (hS0.1 0 (Nat.le_refl _)) hE hT⟩
@@ -114,7 +114,8 @@ theorem sf_all (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (hQ : KszOK ds Q) : �
     have hS1 := stmtSF_succ ds cx P K sg Q d hEd hE hBl1 hI1 (by omega)
     have hT1 := tailSF_of ds cx P K sg Q (d + 1) hE1 (fun d' h => by cases h; exact hE)
       (fun d' h => by cases h; exact hTs) (fun d' h => by cases h; exact hIT)
-      (fun d' h => by cases h; exact matchTSF_of ds cx P K sg Q d hF hEd hE hT) (by omega)
+      (fun d' h => by cases h; exact matchTSF_of ds cx P K sg Q d hF hEd hE hT) (fun d' h => by cases h; exact hT)
+      (by omega)
     exact ⟨hEs1, bodySF_of ds cx P K sg Q (d + 1) hF hK hQ hSd1.1 hEs1 hT1, hS1,
       listSF_of ds cx P K sg Q (d + 1) hSd1.2.2.1 hS1, hBl1, hI1, hT1,
       tsSF_of ds cx P K sg Q (d + 1) hSd1.2.2.1 hS1 hT1, ifTSF_of ds cx P K sg Q (d + 1) (hSd1.1 _ (Nat.le_refl _)) hE1 hT1⟩

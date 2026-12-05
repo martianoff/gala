@@ -59,6 +59,7 @@ import Gala.M5.DivInst
 import Gala.M5.MatchInst
 import Gala.M5.GuardInst
 import Gala.M5.LitInst
+import Gala.M5.RetMatchInst
 import Gala.Gala2Lean.Prelude
 import Gala.Gala2Lean.Examples.Match
 import Gala.Gala2Lean.Theorems

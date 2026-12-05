@@ -1257,7 +1257,9 @@ def lowerArgs (K : Nat) (sg : Sigs) (κ : String → Option Kind) : List Kind �
     IIFE's arm, ending in `return`. `if (c) a else b` is `{ if c { T(a) } else { T(b) } }`; a
     block is its statements and then its last element's tail, with no block of its own; a
     `return e` is Go's, where returning is allowed (`r`, the result's kind, `none` in an
-    IIFE). The tail's kind is the kind of the values it returns. -/
+    IIFE), and `return x match {..}` is the tail `match` itself, as the transformer writes
+    it (step 4c2c; `lowerC` never takes a `match`, so that branch is reached exactly for a
+    `return`ed `match`). The tail's kind is the kind of the values it returns. -/
 def lowerT (K : Nat) (sg : Sigs) (r : Option Kind) (κ : String → Option Kind) : Spec.Expr →
     Option (Kind × List Stmt)
   | .ifExpr c a b =>
@@ -1271,7 +1273,13 @@ def lowerT (K : Nat) (sg : Sigs) (r : Option Kind) (κ : String → Option Kind)
   | .ret (some x) =>
     match lowerC K sg κ x with
     | some (k, le) => if some k = r then some (k, [.ret [le]]) else none
-    | none => none
+    | none =>
+      match x with
+      | .mtch _ _ =>
+        match lowerT K sg r κ x with
+        | some (k, ls) => if some k = r then some (k, ls) else none
+        | none => none
+      | _ => none
   | .mtch x arms =>
     match lowerC K sg κ x with
     | some (.sealed_ T cs, lx) =>
@@ -4262,7 +4270,8 @@ theorem lowerT_cases {r : Option Kind} {κ : String → Option Kind} {e : Spec.E
       ifOf (lowerC K sg κ c) (tailOf K sg r κ (.block as)) (tailOf K sg r κ b) = some (k, st) ∧ ls = [.block [st]]) ∨
     (∃ ss, e = .block ss ∧ lowerTs K sg r κ ss = some (k, ls)) ∨
     (∃ x le, e = .ret (some x) ∧ lowerC K sg κ x = some (k, le) ∧ r = some k ∧ ls = [.ret [le]]) ∨
-    (∃ x arms, e = .mtch x arms ∧ lowerT K sg r κ (.mtch x arms) = some (k, ls)) := by
+    (∃ x arms, e = .mtch x arms ∧ lowerT K sg r κ (.mtch x arms) = some (k, ls)) ∨
+    (∃ x arms, e = .ret (some (.mtch x arms)) ∧ lowerT K sg r κ (.mtch x arms) = some (k, ls) ∧ r = some k) := by
   match e, h with
   | .ifExpr c a b, h =>
     simp only [lowerT, Option.map_eq_some_iff, Prod.mk.injEq] at h
@@ -4283,8 +4292,22 @@ theorem lowerT_cases {r : Option Kind} {κ : String → Option Kind} {e : Spec.E
         obtain ⟨rfl, rfl⟩ := h
         exact Or.inr (Or.inr (Or.inr (Or.inl ⟨x, le, rfl, hle, hk.symm, rfl⟩)))
       · cases h
-    · cases h
-  | .mtch x arms, h => exact Or.inr (Or.inr (Or.inr (Or.inr ⟨x, arms, rfl, h⟩)))
+    · cases x with
+      | mtch y arms =>
+        simp only at h
+        cases hm : lowerT K sg r κ (.mtch y arms) with
+        | none => rw [hm] at h; cases h
+        | some q =>
+          rw [hm] at h
+          obtain ⟨k', ls'⟩ := q
+          simp only at h
+          by_cases hk : some k' = r
+          · simp only [hk, ite_true, Option.some.injEq, Prod.mk.injEq] at h
+            obtain ⟨rfl, rfl⟩ := h
+            exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨y, arms, rfl, hm, hk.symm⟩))))
+          · simp only [hk, ite_false] at h; cases h
+      | _ => simp at h
+  | .mtch x arms, h => exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨x, arms, rfl, h⟩))))
   | .ifStmt _ (.block _) none, h | .ret none, h => simp [lowerT] at h
   | .lit _, h | .name _, h | .unary .., h | .binary .., h | .call .., h | .select .., h
   | .paren _, h | .tuple _, h | .assign .., h | .incdec .., h | .decl .., h
@@ -4325,10 +4348,37 @@ theorem lowerT_mtch {r : Option Kind} {κ : String → Option Kind} {x : Spec.Ex
     · cases h
   · cases h
 
+/-- **`return x match {..}`** (step 4c2c): the transformer writes the tail `match` itself, and
+    galaspec's `return` of the `match`'s value agrees with it under `ResT`: a value the `match`
+    ends with is returned, a `return` or a panic inside an arm passes through, and the
+    `return`'s step is galaspec's alone. -/
+theorem retMatch_sim (d : Nat) (ihT : TailSim ds cx P K sg d) (κ : String → Option Kind) (x : Spec.Expr)
+    (arms : List (Spec.Pat × Option Spec.Expr × Spec.Expr)) (k : Kind) (ls : List Stmt)
+    (hm : lowerT K sg (some k) κ (.mtch x arms) = some (k, ls)) (s : Spec.St) (g : St) (env : Env)
+    (hi : Inv3 cx P sg κ s.toCore g env) (hsg : sg.S * s.steps ≤ g.steps) (N : Nat) (hN : K * (d + 1) + 3 ≤ N) :
+    ResT sg.S (· = ·) (some k) k s g ((Spec.eval ds (d + 1) (.ret (some (.mtch x arms)))).run.run s)
+      ((execStmts cx N env ls).run.run g) := by
+  cases hs : s.steps with
+  | zero => rw [eval_fuel _ _ _ _ hs]; trivial
+  | succ kk =>
+  have ht := ticked_of s kk hs
+  rw [eval_ret_run ds d kk _ s hs]
+  have h := ihT (some k) κ (.mtch x arms) k ls (by simp only [tailOf, armOf, isCompound, ite_true]; exact hm)
+    { s with steps := kk } g env hi (by show sg.S * kk ≤ g.steps; spent_omega) N (by rw [Nat.mul_succ] at hN; omega)
+  rcases hr : (Spec.eval ds d (.mtch x arms)).run.run { s with steps := kk } with ⟨rx, t⟩
+  rw [hr] at h
+  cases rx with
+  | error er =>
+    cases er with
+    | panic => exact panOK_tick ht h
+    | ret => exact retOK_tick ht h
+    | _ => trivial
+  | ok v => exact retOK_tick ht h.1
+
 /-- **A tail**, from its parts one level down. -/
 theorem tailSim_of (d : Nat) (ihE : ExprSim ds cx P K sg d) (ihE' : ∀ d', d = d' + 1 → ExprSim ds cx P K sg d')
     (ihTs : ∀ d', d = d' + 1 → TsSim ds cx P K sg d') (ihI : ∀ d', d = d' + 1 → IfTSim ds cx P K sg d')
-    (ihM : ∀ d', d = d' + 1 → MatchTSim ds cx P K sg d')
+    (ihM : ∀ d', d = d' + 1 → MatchTSim ds cx P K sg d') (ihT : ∀ d', d = d' + 1 → TailSim ds cx P K sg d')
     (hK : 7 ≤ K) : TailSim ds cx P K sg d := by
   intro r κ e k ls hl s g env hi hsg N hN
   cases d with
@@ -4339,7 +4389,7 @@ theorem tailSim_of (d : Nat) (ihE : ExprSim ds cx P K sg d) (ihE' : ∀ d', d = 
   split at hl
   · -- a compound tail
     rcases lowerT_cases K sg hl with ⟨c, a, b, st, rfl, hst, rfl⟩ | ⟨c, as, b, st, rfl, hst, rfl⟩ |
-      ⟨ss, rfl, hss⟩ | ⟨x, le, rfl, hle, rfl, rfl⟩ | ⟨x, arms, rfl, hm⟩
+      ⟨ss, rfl, hss⟩ | ⟨x, le, rfl, hle, rfl, rfl⟩ | ⟨x, arms, rfl, hm⟩ | ⟨x, arms, rfl, hm, rfl⟩
     · cases hs : s.steps with
       | zero => rw [eval_fuel _ _ _ _ hs]; trivial
       | succ kk =>
@@ -4398,6 +4448,7 @@ theorem tailSim_of (d : Nat) (ihE : ExprSim ds cx P K sg d) (ihE' : ∀ d', d = 
         obtain ⟨-, hg1, ho1⟩ := sframe_parts hsf
         exact retOK_tick ht ⟨w, g', rfl, ⟨_, by first | rfl | assumption | exact Eq.symm ‹_›, hKV_hvw⟩, hsf.1, hg1, ho1, hgf, hsp⟩
     · exact ihM d' rfl r κ x arms k ls hm s g env hi hsg (n + 4) hN
+    · exact retMatch_sim ds cx P K sg d' (ihT d' rfl) κ x arms k ls hm s g env hi hsg (n + 4) hN
   · -- an expression, returned
     simp only [Option.map_eq_some_iff] at hl
     obtain ⟨⟨k', le⟩, hle, hkl⟩ := hl
@@ -6298,9 +6349,19 @@ theorem lowerT_monoKS (hKK : K ≤ K') (hS : SigsLe sg sg') (r : Option Kind) (�
     simp only [lowerT] at h ⊢
     exact lowerTs_monoKS hKK hS r κ ss p h
   | .ret (some x), p, h => by
+    have ih := lowerT_monoKS hKK hS r κ x
     simp only [lowerT] at h ⊢
     cases hx : lowerC K sg κ x with
-    | none => rw [hx] at h; cases h
+    | none =>
+      rw [hx] at h
+      cases x with
+      | mtch y arms =>
+        rw [show lowerC K' sg' κ (.mtch y arms) = none by simp [lowerC]]
+        simp only at h ⊢
+        cases hm : lowerT K sg r κ (.mtch y arms) with
+        | none => rw [hm] at h; cases h
+        | some q => rw [hm] at h; rw [ih q hm]; exact h
+      | _ => simp at h
     | some q => rw [hx] at h; rw [lowerC_monoKS hKK hS κ x q hx]; exact h
   | .mtch x arms, p, h => by
     simp only [lowerT] at h ⊢

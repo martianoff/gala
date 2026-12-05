@@ -1258,7 +1258,7 @@ theorem sim3_all (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) : ∀ d,
       rw [show d' = 0 by omega]; exact hE
     have hS := stmtSim_zero ds cx P K sg
     have hT := tailSim_of ds cx P K sg 0 hE (fun _ h => by cases h) (fun _ h => by cases h)
-      (fun _ h => by cases h) (fun _ h => by cases h) (by omega)
+      (fun _ h => by cases h) (fun _ h => by cases h) (fun _ h => by cases h) (by omega)
     exact ⟨hE', bodySim_of ds cx P K sg 0 hF hK hE' hT, hS, listSim_of ds cx P K sg 0 hS, blockSim_zero ds cx P K sg,
       ifSim_zero ds cx P K sg, hT, tsSim_of ds cx P K sg 0 hS hT, ifTSim_of ds cx P K sg 0 hE hT⟩
   | d + 1 => by
@@ -1274,7 +1274,7 @@ theorem sim3_all (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) : ∀ d,
     have hS1 := stmtSim_succ ds cx P K sg d hE hBl1 hI1 (by omega)
     have hT1 := tailSim_of ds cx P K sg (d + 1) hE1 (fun d' h => by cases h; exact hE)
       (fun d' h => by cases h; exact hTs) (fun d' h => by cases h; exact hIT)
-      (fun d' h => by cases h; exact matchTSim_of ds cx P K sg d hF hE hT) (by omega)
+      (fun d' h => by cases h; exact matchTSim_of ds cx P K sg d hF hE hT) (fun d' h => by cases h; exact hT) (by omega)
     exact ⟨hEs1, bodySim_of ds cx P K sg (d + 1) hF hK hEs1 hT1, hS1, listSim_of ds cx P K sg (d + 1) hS1, hBl1, hI1,
       hT1, tsSim_of ds cx P K sg (d + 1) hS1 hT1, ifTSim_of ds cx P K sg (d + 1) hE1 hT1⟩
 
