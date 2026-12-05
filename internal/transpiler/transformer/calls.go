@@ -3768,7 +3768,10 @@ func (t *galaASTTransformer) aliasEndIn(pkg string, typ transpiler.Type) transpi
 				return nil
 			}
 			pkg = actual
-		case qual != t.packageName && !t.recordedPackage(cur, qual):
+		case qual == t.packageName && namedBase(cur).ImportPath == "":
+			// This package's, as a name this file wrote reads (qualifyIn).
+			pkg = ""
+		case !t.recordedPackage(cur, qual):
 			return nil
 		default:
 			pkg = qual
@@ -3880,8 +3883,12 @@ func (t *galaASTTransformer) ownNamesBare(typ transpiler.Type) transpiler.Type {
 	}
 	switch v := typ.(type) {
 	case transpiler.NamedType:
-		if v.ImportPath == "" && v.Package == t.packageName {
-			return transpiler.NamedType{Name: v.Name}
+		qual, bare := splitPackageQualifier(v.Name)
+		if qual == "" {
+			qual = v.Package
+		}
+		if v.ImportPath == "" && qual == t.packageName {
+			return transpiler.NamedType{Name: bare}
 		}
 	case transpiler.PointerType:
 		v.Elem = t.ownNamesBare(v.Elem)
@@ -3906,6 +3913,16 @@ func (t *galaASTTransformer) ownNamesBare(typ transpiler.Type) transpiler.Type {
 	return typ
 }
 
+// namedBase is typ's name, through a generic type's base; the zero
+// NamedType for any other type.
+func namedBase(typ transpiler.Type) transpiler.NamedType {
+	if gen, ok := typ.(transpiler.GenericType); ok {
+		typ = gen.Base
+	}
+	named, _ := typ.(transpiler.NamedType)
+	return named
+}
+
 // recordedPackage reports whether qual, the qualifier of typ as another
 // package's metadata records it, names a GALA package this file knows by
 // that name alone: not this package's name, and no name two packages share.
@@ -3915,11 +3932,7 @@ func (t *galaASTTransformer) recordedPackage(typ transpiler.Type, qual string) b
 	if qual == t.packageName || t.richAST == nil {
 		return false
 	}
-	named, _ := typ.(transpiler.NamedType)
-	if gen, ok := typ.(transpiler.GenericType); ok {
-		named, _ = gen.Base.(transpiler.NamedType)
-	}
-	if named.ImportPath != "" && t.richAST.Packages[named.ImportPath] != qual {
+	if path := namedBase(typ).ImportPath; path != "" && t.richAST.Packages[path] != qual {
 		return false
 	}
 	n := 0
