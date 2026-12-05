@@ -1,11 +1,73 @@
 package transformer_test
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
+
+	"martianoff/gala/internal/transpiler"
+	"martianoff/gala/internal/transpiler/analyzer"
+	"martianoff/gala/internal/transpiler/generator"
+	"martianoff/gala/internal/transpiler/transformer"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// TestPlaceholderResultOfGoFileConstant pins that a type parameter the call
+// infers settles no placeholder result: an untyped constant of the package's
+// own Go files or a comparison binds it only as a constant does (in
+// `fold(Limit, toFloat(_))` Go infers U from the literal's float64), and a
+// value or receiver such a call returned may be typed otherwise than Go types
+// it, so the literal keeps the body's type, as on master (#1525).
+func TestPlaceholderResultOfGoFileConstant(t *testing.T) {
+	// Flag is a Go named type, distinct from bool: a literal returning one is
+	// no `func(int) bool`.
+	const goSrc = "package main\n\nconst Limit = 3\n\ntype Flag bool\n\nfunc IsOn(n int) Flag { return n > 0 }\n"
+	tests := []struct{ name, body, want string }{
+		{"the constant alone binds U", "Println(fold(Limit, toFloat(_)))", "func(__p0 int) float64"},
+		{"a comparison of typed values is an untyped bool", "val a = 1\n    val b = 2\n    Println(fold(a < b, IsOn(_)))", "func(__p0 int) Flag"},
+		{"a negated comparison too", "val a = 1\n    val b = 2\n    Println(fold(!(a < b), IsOn(_)))", "func(__p0 int) Flag"},
+		{"a value a comparison-bound call returned leaves it to Go", "val a = 1\n    val b = 2\n    val c = fold(a < b, IsOn(_))\n    Println(fold(c, IsOn(_)))", "func(__p0 int) Flag"},
+		{"a value a constant-bound call returned leaves it to Go", "val r = fold(Limit, toFloat(_))\n    Println(fold(r, toFloat(_)))", "func(__p0 int) float64"},
+		{"a receiver a constant-bound call built leaves it to Go", "val bx = mkBox(Limit, toFloat(_))\n    Println(bx.Apply(toFloat(_)))", "func(__p0 int) float64"},
+		{"a constant mixed with a typed value leaves it to Go", "val z = 1.5\n    Println(fold(Limit + z, toFloat(_)))", "func(__p0 int) float64"},
+		{"a call over the constant leaves it to Go", "val z = 1.5\n    Println(fold(pick(Limit, z), toFloat(_)))", "func(__p0 int) float64"},
+		{"a constant first leaves the typed argument's type to Go", "val z = 1.5\n    Println(both(Limit, z, toFloat(_)))", "func(__p0 int) float64"},
+		{"a comparison first leaves the typed argument's type to Go", "val a = 1\n    val b = 2\n    val fl = IsOn(1)\n    Println(both(a < b, fl, IsOn(_)))", "func(__p0 int) Flag"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			galaSrc := "package main\n\nfunc fold[U any](zero U, f func(int) U) U = f(2)\n\n" +
+				"func both[U any](a U, b U, f func(int) U) U = f(4)\n\n" +
+				"func pick[U any](a U, b U) U = b\n\n" +
+				"struct Box[T any](V T)\n\nfunc (b Box[T]) Apply(f func(int) T) T = f(1)\n\n" +
+				"func mkBox[U any](zero U, f func(int) U) Box[U] = Box(f(1))\n\n" +
+				"func toFloat(n int) float64 = float64(n) * 1.5\n\nfunc main() {\n    " + tt.body + "\n}\n"
+			dir := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "consts.go"), []byte(goSrc), 0o644))
+			galaPath := filepath.Join(dir, "main.gala")
+			require.NoError(t, os.WriteFile(galaPath, []byte(galaSrc), 0o644))
+
+			p := transpiler.NewAntlrGalaParser()
+			parsed := p.ParseFile(galaSrc)
+			require.NoError(t, parsed.Err())
+			richAST, err := analyzer.NewGalaAnalyzer(p, getStdSearchPath()).AnalyzeParsed(parsed, galaPath)
+			require.NoError(t, err)
+			// The Go files were read: otherwise Limit is no constant at all
+			// and the case pins nothing.
+			require.NotNil(t, richAST.GoTypeInfo)
+			require.NotEmpty(t, richAST.GoTypeInfo.UntypedConstants)
+			withNative(richAST, parsed)
+			fset, file, err := transformer.NewGalaASTTransformer().Transform(richAST)
+			require.NoError(t, err)
+			out, err := generator.NewGoCodeGenerator().Generate(fset, file)
+			require.NoError(t, err)
+			checkGeneratedGo(t, out)
+			assert.Contains(t, out, tt.want)
+		})
+	}
+}
 
 // TestPlaceholderExpectedResult pins that a placeholder lambda passed where a
 // function with a known result is expected returns that result, as the
@@ -46,6 +108,24 @@ func foldO[U any](zero U, f func(int) Option[U]) Option[U] = f(2)
 
 func toFloat(n int) float64 = float64(n) * 1.5
 
+func applyF(f func(int) float64) float64 = f(2)
+
+func pairUp(f func(int) Tuple[string, Shape]) Tuple[string, Shape] = f(3)
+
+struct Acc(N int)
+
+func (a Acc) ApplyF(f func(int) float64) float64 = f(a.N)
+
+func applyD(f func(int) float64 = if (_ > 0) 1 else 0) float64 = f(5)
+
+struct Scale(F func(int) float64)
+
+func withDefault[U any](zero U, f func(int) U = toFloat(_)) U = f(2)
+
+func pick[U any](a U, b U) U = b
+
+func both[U any](a U, b U, f func(int) U) U = f(4)
+
 func mapTo[T any, U any](x T, f func(T) U) U = f(x)
 
 func describe(n int) string = s"n=$n"
@@ -69,6 +149,14 @@ func main() {
 		{"an explicit lambda, for reference", "Println(apply((x) => describe(x)))", "func(x int) any"},
 		{"a type parameter's result is the body's type", "Println(mapTo(3, _ * 2))", "func(__p0 int) int"},
 		{"a result only a constant bound is the body's type", "Println(fold(0, toFloat(_)))", "func(__p0 int) float64"},
+		{"a basic result the callee declares", "Println(applyF(if (_ > 0) 1 else 0))", "func(__p0 int) float64"},
+		{"a result holding a basic type the callee declares", `Println(pairUp(("k", Square(_))).V2.Area())`, "func(__p0 int) std.Tuple[string, Shape]"},
+		{"a basic result a method declares", "Println(Acc(6).ApplyF(if (_ > 0) 1 else 0))", "func(__p0 int) float64"},
+		{"a basic result a default is lowered against", "Println(applyD())", "func(__p0 int) float64"},
+		{"a basic result a struct field declares", "Println(Scale(if (_ > 0) 1 else 0).F(7))", "func(__p0 int) float64"},
+		{"a basic result a written type argument binds", "Println(fold[float64](0, if (_ > 0) 1 else 0))", "func(__p0 int) float64"},
+		{"a generic default only a constant binds is the body's type", "Println(withDefault(0))", "func(__p0 int) float64"},
+		{"a slot only a constant binds is the body's type", "Println(pick(0, fold(0, toFloat(_))))", "func(__p0 int) float64"},
 		{"a generic result only a constant bound is the body's type", "Println(foldO(0, Some(toFloat(_))))", "func(__p0 int) std.Option[float64]"},
 	}
 	for _, tt := range tests {

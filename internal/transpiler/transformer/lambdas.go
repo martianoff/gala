@@ -1679,9 +1679,9 @@ func (p *placeholderTakes) taken(body ast.Node) []int {
 // type, `func(int) any`) or concrete (`func(int) Shape`). Go accepts a
 // function literal only of the exact type, so the body's own type
 // (`func(int) Square`) would not do. A result not inferred yet takes the
-// body's type, and so does one holding a basic type, which an untyped
-// constant alone may have bound: there the rule is stricter than
-// lowerLambda's (see knownPlaceholderResult).
+// body's type, and so does one holding a basic type that an untyped constant
+// alone may have bound (a slot whose result is not settledResult): there the
+// rule is stricter than lowerLambda's (see knownPlaceholderResult).
 func (t *galaASTTransformer) tryRewriteAsPlaceholderLambda(
 	e exprSrc,
 	expectedType transpiler.Type,

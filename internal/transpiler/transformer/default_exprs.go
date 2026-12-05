@@ -36,6 +36,7 @@ type defaultSource struct {
 	typeArgs    map[string]transpiler.Type // the use site's type arguments for typeParams (see bindDefaultTypeParams)
 	carried     []string                   // the use site's type parameters the type arguments carry into declared (see carriedTypeParams)
 	unspellable []string                   // those of carried the default's source must not spell (see substituteDeclared)
+	ownResult   bool                       // declared, as written, is a function whose result names none of typeParams (see substituteDeclared)
 
 	// A method parameter's default may use the method's receiver. It is
 	// lowered with recv bound to recvType, as in the method body, and recvExpr
@@ -116,6 +117,13 @@ func (t *galaASTTransformer) shadowedByUse(expr ast.Expr, useSite map[string]boo
 // site's type parameters they carry into it (see carriedTypeParams).
 func (t *galaASTTransformer) substituteDeclared(src *defaultSource, declared transpiler.Type, subst map[string]transpiler.Type) {
 	src.typeArgs = subst
+	fn := declared
+	if inner, isSendable := transpiler.UnwrapSendable(declared); isSendable {
+		fn = inner
+	}
+	if ft := t.resolveTranspilerTypeAsFuncType(fn); ft != nil && len(ft.Results) == 1 {
+		src.ownResult = !typeMentionsTypeParam(ft.Results[0], src.typeParams)
+	}
 	src.declared = t.substituteInType(declared, subst)
 	src.carried = t.carriedTypeParams(src.declared, subst)
 	for _, name := range src.carried {
@@ -599,7 +607,7 @@ func (t *galaASTTransformer) lowerDefault(def exprSrc, src defaultSource) (ast.E
 	if t.lexicallyScoped(src) && t.importManager != nil {
 		defer t.importManager.WithForeignQualifiers(src.Scope.Imports, src.Scope.DotImports)()
 	}
-	return t.transformWithDeclaredType(def, src.declared, src.unboundTypeParams())
+	return t.transformWithDeclaredType(def, src.declared, src.unboundTypeParams(), len(src.typeArgs) == 0 || src.ownResult)
 }
 
 // declaringPackageVals returns the package-level vals and vars (exported ones:
@@ -768,7 +776,12 @@ func (src defaultSource) unboundTypeParams() []string {
 // known here even where the callee's type parameters are inferred from the
 // other arguments, so whatever asks for the default's type afterwards finds
 // it.
-func (t *galaASTTransformer) transformWithDeclaredType(e exprSrc, declared transpiler.Type, typeParams []string) (ast.Expr, error) {
+//
+// settled says declared's function result, if any, is as written: the call
+// bound no type parameter of the declaration, or the result names none (see
+// slot.settledResult). One the call binds may be an untyped constant's
+// binding.
+func (t *galaASTTransformer) transformWithDeclaredType(e exprSrc, declared transpiler.Type, typeParams []string, settled bool) (ast.Expr, error) {
 	if declared != nil {
 		if inner, isSendable := transpiler.UnwrapSendable(declared); isSendable {
 			declared = inner
@@ -788,5 +801,5 @@ func (t *galaASTTransformer) transformWithDeclaredType(e exprSrc, declared trans
 		}
 		return nilIdent, nil
 	}
-	return t.transformArgument(e, typedSlot(declared), true)
+	return t.transformArgument(e, slot{typ: declared, settledResult: settled}, true)
 }

@@ -43,6 +43,29 @@ func (a Acc) Fold[U any](zero U, f func(int) U) U = f(a.N)
 
 func toFloat(n int) float64 = float64(n) * 1.5
 
+// A result the callee declares, or one a written type argument binds, is the
+// literal's even where it holds a basic type.
+func applyF(f func(int) float64) float64 = f(2)
+
+func pairUp(f func(int) Tuple[string, Shape]) Tuple[string, Shape] = f(3)
+
+func (a Acc) ApplyF(f func(int) float64) float64 = f(a.N)
+
+func (a Acc) Zip[U any](zero U, f func(int) float64) float64 = f(a.N)
+
+func applyD(f func(int) float64 = if (_ > 0) 1 else 0) float64 = f(5)
+
+struct Scale(F func(int) float64)
+
+// A constant alone still binds U through a default or an enclosing call.
+func withDefault[U any](zero U, f func(int) U = toFloat(_)) U = f(2)
+
+func pick[U any](a U, b U) U = b
+
+// A generic function's default whose result names none of its type
+// parameters is as declared.
+func withConcreteDefault[T any](x T, f func(int) float64 = if (_ > 0) 1 else 0) float64 = f(5)
+
 func main() {
     Println(applyShape(Square(_)).Area())
     Println(applyPair(Rect(_, _)).Area())
@@ -55,5 +78,17 @@ func main() {
     Println(foldO(0, Some(toFloat(_))))
     Println(both(1, 2, toFloat(_)))
     Println(Acc(6).Fold(0, toFloat(_)))
+    Println(fold[float64](0, if (_ > 0) 1 else 0))
+    Println(applyF(if (_ > 0) 1 else 0))
+    Println(pairUp(("k", Square(_))).V2.Area())
+    Println(Acc(6).ApplyF(if (_ > 0) 1 else 0))
+    Println(applyD())
+    Println(Scale(if (_ > 0) 1 else 0).F(7))
+    Println(Acc(2).Zip(0, if (_ > 0) 1 else 0))
+    Println(Acc(6).ApplyF(f = if (_ > 0) 1 else 0))
+    Println(Scale((n) => 0.5).Copy(F = if (_ > 0) 2 else 0).F(3))
+    Println(withDefault(0))
+    Println(pick(0, fold(0, toFloat(_))))
+    Println(withConcreteDefault("x"))
     Println(applyShape((n) => Square(n)).Area())
 }
