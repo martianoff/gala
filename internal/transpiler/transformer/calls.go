@@ -2800,25 +2800,30 @@ func (t *galaASTTransformer) lowerFunctionArg(
 	lower := func() (ast.Expr, error) {
 		return t.lowerArg(v, s, strict)
 	}
-	if v.lambda.ok() && len(callCtx.weakTypeParams) > 0 && paramIdx >= 0 && paramIdx < len(callCtx.funcMeta.ParamTypes) {
-		// Only a slot that is the declared parameter with the call's
-		// bindings: each lowering substitutes them afresh, since a probe
-		// changes them (see lowerLambdaOverWeakConst).
-		param, _ := transpiler.UnwrapSendable(callCtx.funcMeta.ParamTypes[paramIdx])
-		if t.substituteTranspilerTypeParams(param, callCtx.inferredTypeSubst).String() == expected.String() {
-			return t.lowerLambdaOverWeakConst(param, callCtx.weakTypeParams, callCtx.inferredTypeSubst, func() (ast.Expr, error) {
-				s.typ = t.substituteTranspilerTypeParams(param, callCtx.inferredTypeSubst)
-				return lower()
-			})
+	if v.lambda.ok() {
+		// The parameter of a generic function, or the field of a generic
+		// struct or sealed case, the lambda fills, with the call's bindings
+		// and those only untyped constants make.
+		var declared transpiler.Type
+		var weak map[string]transpiler.Type
+		var subst typeSubstMap
+		if len(callCtx.weakTypeParams) > 0 && paramIdx >= 0 && paramIdx < len(callCtx.funcMeta.ParamTypes) {
+			declared, weak, subst = callCtx.funcMeta.ParamTypes[paramIdx], callCtx.weakTypeParams, callCtx.inferredTypeSubst
+		} else if len(callCtx.structWeakTypeParams) > 0 {
+			declared, _, subst, _ = callCtx.ctorField(at)
+			weak = callCtx.structWeakTypeParams
 		}
-	}
-	if v.lambda.ok() && len(callCtx.structWeakTypeParams) > 0 {
-		// A generic struct's or sealed case's field, likewise.
-		if param, subst := t.ctorDeclaredSlot(callCtx, at); param != nil && t.substituteTranspilerTypeParams(param, subst).String() == expected.String() {
-			return t.lowerLambdaOverWeakConst(param, callCtx.structWeakTypeParams, subst, func() (ast.Expr, error) {
-				s.typ = t.substituteTranspilerTypeParams(param, subst)
-				return lower()
-			})
+		// Only a slot that is the declared one with the call's bindings:
+		// each lowering substitutes them afresh, since a probe changes them
+		// (see lowerLambdaOverWeakConst).
+		if declared != nil && subst != nil {
+			param, _ := transpiler.UnwrapSendable(declared)
+			if t.substituteTranspilerTypeParams(param, subst).String() == expected.String() {
+				return t.lowerLambdaOverWeakConst(param, weak, subst, func() (ast.Expr, error) {
+					s.typ = t.substituteTranspilerTypeParams(param, subst)
+					return lower()
+				})
+			}
 		}
 	}
 	if !t.isGenericMethodValue(v.expr) {
@@ -5132,9 +5137,11 @@ func (t *galaASTTransformer) buildStructLiteralWithNamedArgs(
 		return nil, t.preferMissingFieldError(err, typeName, resolvedTypeName, fields, provided, line, col)
 	}
 	typeArgSubst := t.structTypeArgSubst(typeExpr, resolvedTypeName)
-	if typeMeta := t.getTypeMeta(resolvedTypeName); typeMeta != nil && len(typeMeta.TypeParams) > 0 {
-		// As a positional construction's are: `Box(V = toFloat(n))` built
-		// as a `Box[int]`.
+	// As a positional construction's are: `Box(V = toFloat(n))` built as a
+	// `Box[int]`. An alias's type arguments need not be its struct's, in
+	// order, so its construction is not checked.
+	_, isAlias := t.lookupTypeAlias(typeName)
+	if typeMeta := t.getTypeMeta(resolvedTypeName); !isAlias && typeMeta != nil && len(typeMeta.TypeParams) > 0 {
 		var given []string
 		var vals []ast.Expr
 		for _, fieldName := range fields {
@@ -6633,28 +6640,28 @@ func (t *galaASTTransformer) declaresAnyResult(s slot) bool {
 	return spellsAny
 }
 
-// ctorDeclaredSlot is the field at fills of the generic struct or sealed case
-// callCtx constructs, as declared (Sendable unwrapped), with the bindings its
-// argument slots are typed with; nil when the call is no such construction.
-func (t *galaASTTransformer) ctorDeclaredSlot(callCtx functionCallContext, at argPlace) (transpiler.Type, typeSubstMap) {
-	var declared transpiler.Type
-	var subst typeSubstMap
+// ctorField is the field at fills of the construction callCtx makes, as
+// declared, with the type parameters it is written over and the bindings the
+// call's slots are typed with. A struct literal's field is as the struct
+// declares it; a type with an Apply of its own types the call's slots from
+// Apply, which need not be its fields, so only a sealed variant's Apply,
+// whose parameters are its fields, is read. ctor is false when the call is
+// neither; declared is nil when at fills no field.
+func (c functionCallContext) ctorField(at argPlace) (declared transpiler.Type, typeParams []string, subst typeSubstMap, ctor bool) {
 	switch {
-	case callCtx.structLiteral && callCtx.structFieldDeclared != nil && callCtx.applyMethodMeta == nil:
-		if i := at.index(callCtx.structFieldNames, func(slot int) int { return slot }); i >= 0 && i < len(callCtx.structFieldDeclared) {
-			declared, subst = callCtx.structFieldDeclared[i], callCtx.structTypeSubst
+	case c.structLiteral && c.structFieldDeclared != nil && c.applyMethodMeta == nil:
+		if i := at.index(c.structFieldNames, func(slot int) int { return slot }); i >= 0 && i < len(c.structFieldDeclared) {
+			declared = c.structFieldDeclared[i]
 		}
-	case callCtx.applyMethodMeta != nil && callCtx.variant != nil:
-		mm := callCtx.applyMethodMeta
+		return declared, c.structTypeParams, c.structTypeSubst, true
+	case c.applyMethodMeta != nil && c.variant != nil:
+		mm := c.applyMethodMeta
 		if i := at.index(mm.ParamNames, func(slot int) int { return methodParamIndex(mm, slot) }); i >= 0 && i < len(mm.ParamTypes) {
-			declared, subst = mm.ParamTypes[i], callCtx.applyTypeSubst
+			declared = mm.ParamTypes[i]
 		}
+		return declared, slices.Concat(c.applyTypeParams, mm.TypeParams), c.applyTypeSubst, true
 	}
-	if declared == nil || subst == nil {
-		return nil, nil
-	}
-	param, _ := transpiler.UnwrapSendable(declared)
-	return param, subst
+	return nil, nil, nil, false
 }
 
 // settledFuncResult reports whether the parameter or field the argument at
@@ -6667,27 +6674,13 @@ func (t *galaASTTransformer) ctorDeclaredSlot(callCtx functionCallContext, at ar
 // none of its own. Another type's companion Apply, and a generic Go
 // function, are not known to settle it.
 func (t *galaASTTransformer) settledFuncResult(callCtx functionCallContext, paramIdx int, at argPlace) bool {
+	// Another type's Apply may not be what the call goes through (a struct
+	// with an Apply of its own may be built as a literal), so it is not known
+	// to settle anything.
+	if declared, typeParams, _, ctor := callCtx.ctorField(at); ctor {
+		return declared != nil && t.declaredOwnResult(declared, typeParams)
+	}
 	switch {
-	case callCtx.structLiteral && callCtx.structFieldDeclared != nil && callCtx.applyMethodMeta == nil:
-		// A struct literal's field, as the struct declares it. A type with an
-		// Apply of its own types the call's slots from Apply, which need not
-		// be the fields, so it is left to the case below.
-		i := at.index(callCtx.structFieldNames, func(slot int) int { return slot })
-		if i < 0 || i >= len(callCtx.structFieldDeclared) {
-			return false
-		}
-		return t.declaredOwnResult(callCtx.structFieldDeclared[i], callCtx.structTypeParams)
-	case callCtx.applyMethodMeta != nil && callCtx.variant != nil:
-		// A sealed variant constructor's parameter, its field, as the
-		// variant's Apply declares it. Another type's Apply may not be what
-		// the call goes through (a struct with an Apply of its own may be
-		// built as a literal), so it is not known to settle anything.
-		mm := callCtx.applyMethodMeta
-		i := at.index(mm.ParamNames, func(slot int) int { return methodParamIndex(mm, slot) })
-		if i < 0 || i >= len(mm.ParamTypes) {
-			return false
-		}
-		return t.declaredOwnResult(mm.ParamTypes[i], slices.Concat(callCtx.applyTypeParams, mm.TypeParams))
 	case len(callCtx.structTypeParams) > 0 || callCtx.funcMeta == nil && callCtx.goSig == nil:
 		return false
 	case callCtx.funcMeta != nil:

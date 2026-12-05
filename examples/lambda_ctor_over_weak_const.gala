@@ -9,9 +9,16 @@ package main
 
 struct Holder[U any](zero U, f func(int) U)
 
+struct Back[U any](f func(int) U, zero U)
+
 sealed type Step[U any] {
     case Map(zero U, f func(int) U)
     case Stop()
+}
+
+sealed type Tagged[A any, U any] {
+    case Tag(a A, zero U, f func(int) U)
+    case Untagged()
 }
 
 struct Box[T any](V T)
@@ -32,6 +39,13 @@ func main() {
     Println(named.zero, named.f(4))
     Println(run(Map(0, (n) => toFloat(n))))
     Println(foldB(0, (n) => Box(V = toFloat(n))).V)
+    // The lambda may come first, and a type argument may be written.
+    val back = Back((n) => toFloat(n), 0)
+    Println(back.f(2), back.zero)
+    Tag[string]("t", 0, (n) => toFloat(n)) match {
+        case Tag(a, zero, f) => Println(a, zero, f(2))
+        case Untagged() => Println("untagged")
+    }
     // A body the constant types, or one of its own type, keeps the binding.
     Println(Holder(0, (n) => n * 2).f(3), Holder(0.5, (n) => 1).f(3))
     Println(run(Map(0, (n) => n + 1)), foldB(0, (n) => Box(V = n)).V)

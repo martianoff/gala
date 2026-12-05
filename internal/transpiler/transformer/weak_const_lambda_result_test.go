@@ -42,6 +42,8 @@ func (a Acc) Fold[U any](zero U, f func(int) U) U = f(a.N)
 
 struct Holder[U any](zero U, f func(int) U)
 
+struct Back[U any](f func(int) U, zero U)
+
 sealed type Step[U any] {
     case Map(zero U, f func(int) U)
     case Stop()
@@ -65,6 +67,7 @@ func toFloat(n int) float64 = float64(n) * 1.5
 		{"generic struct", "Holder(0, (n) => toFloat(n)).f(2)", "Holder[float64]{zero: std.NewImmutable[float64](0), f: std.NewImmutable(func(n int) float64"},
 		{"generic struct, named arguments", "Holder(zero = 0, f = (n) => toFloat(n)).f(2)", "Holder[float64]{zero: std.NewImmutable[float64](0), f: std.NewImmutable(func(n int) float64"},
 		{"sealed case", "Map(0, (n) => toFloat(n))", "Map[float64]{}.Apply(0, func(n int) float64"},
+		{"generic struct, lambda first", "Back((n) => toFloat(n), 0).zero", "Back[float64]{f: std.NewImmutable(func(n int) float64"},
 		{"generic struct, body of the bound type keeps it", "Holder(0, (n) => n * 2).f(2)", "Holder[int]{zero: std.NewImmutable(0), f: std.NewImmutable(func(n int) int"},
 		{"function, operand the body brings", "foldAcc(0, (acc, n) => acc + toFloat(n))", "func(acc float64, n int) float64"},
 		{"nested constant keeps the binding", "foldO(0.5, (n) => Some(1))", "func(n int) std.Option[float64]"},
