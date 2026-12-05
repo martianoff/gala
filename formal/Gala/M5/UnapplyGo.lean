@@ -1455,4 +1455,143 @@ theorem callValue_unapply {cx : Ctx} {pm : PkgCtx} {T C : String} {fl : List (St
   rw [callMethod.eq_def]
   simp [unapplyMethod, uSigEnv]
 
+
+/-! ## `unapply_correct` -/
+
+/-- What galaspec's extractor `C(..)` branches on (`matchPat`, `.extract`): the value's fields
+    when it is of case `C`, else nothing. -/
+def caseMatch (C : String) : Spec.Val → Option (List Spec.Val)
+  | .sealed _ C' fs => if C' = C then some fs else none
+  | _ => none
+
+/-- **`main` declares case `C` of sealed type `T` with its `Unapply`, as the transformer
+    writes them**: `type C struct {}`, the method `Unapply`, the tag constant, the case's
+    fields (at most two) distinct and each at its slot's kind; and no other case of `T`
+    has `C`'s tag. -/
+structure UnapplyOK (cx : Ctx) (pm : PkgCtx) (T C : String) (cs : Cases) (tag : Nat)
+    (fl : List (String × BKind)) : Prop extends UnapplyDeclOK cx pm T C fl, TagOK pm T C tag where
+  look : cs.lookup C = some (tag, fl)
+  uniq : ∀ C' t' fl', cs.lookup C' = some (t', fl') → t' = tag → C' = C
+  pnodup : (fl.map (·.1)).Nodup
+  agree : ∀ y b, (y, b) ∈ fl → (slotsOf cs).lookup y = some b
+
+theorem gframe_setDefers {A B : St} (h : GFrame A B) (d : List (List (Val × List Val × Bool))) :
+    GFrame { A with defers := d } { B with defers := d } := by
+  obtain ⟨h1, h2, h3, h4, h5, h6⟩ := h
+  refine ⟨h1, h2, h3, h4, h5, ?_⟩
+  cases A; cases B
+  simp only [St.mk.injEq] at h6 ⊢
+  simp_all
+
+/-- A body's run from `uBodySt` that keeps a `GFrame`, its deferred calls restored: a
+    `GFrame` of the state before the call. -/
+theorem gframe_uBody {g1 g2 : St} {k : Nat} (hk : k ≤ g1.steps) (r w : Val) (T : String)
+    (h : GFrame (uBodySt g1 k r w T) g2) : GFrame g1 { g2 with defers := g1.defers } := by
+  have h0 : GFrame g1 { uBodySt g1 k r w T with defers := g1.defers } :=
+    gframe_trans (gframe_push g1 r r.ty) (gframe_trans (gframe_push _ w _) (gframe_refl' _ k hk))
+  exact gframe_trans h0 (gframe_setDefers h g1.defers)
+
+/-- **`unapply_correct`: `C{}.Unapply(e)` in GoCore**, `e` (evaluated after the receiver is
+    saved) giving the Go value `w` of a galaspec value `sv` of sealed type `T` (`KV`): the
+    result is `unapplyVal fl (caseMatch C sv)`: whether `sv` is of case `C` for a case of no
+    field, else `Some` of its field (or of the pair of its two fields) when it is and `None`
+    when it is not; it takes exactly `unapplyU` steps beyond `e`'s, and keeps a `GFrame`. -/
+theorem unapply_correct {cx : Ctx} {p pm : PkgCtx} (h : StdOptOK cx p) {fi : Nat} {T : String} {cs : Cases}
+    (hT : SealedOK cx pm fi T cs) (hnd : ((sealedTys cs).map (·.1)).Nodup) {C : String} {tag : Nat}
+    {fl : List (String × BKind)} (hu : UnapplyOK cx pm T C cs tag fl)
+    (n : Nat) (env : Env) (hp : env.pkg = "main") (hl : env.lookup C = none) (htenv : env.tenv = [])
+    (e : Expr) (sv : Spec.Val) (w : Val) (hkv : KV (.sealed_ T cs) sv w) (g g1 : St)
+    (he : (evalExpr cx (n + 67) env e).run.run
+      { g with cells := g.cells.push (.struct_ (.named "main" C []) []), types := g.types.push (.named "main" C []) } =
+        (.ok w, g1))
+    (hf : GFrame { g with cells := g.cells.push (.struct_ (.named "main" C []) []), types := g.types.push (.named "main" C []) } g1)
+    (j : Nat) (hj : g1.steps = j + unapplyU fl (caseMatch C sv).isSome) :
+    ∃ g', (evalExpr cx (n + 70) env (.call (unapplyCallee C) [e] false)).run.run g =
+      (.ok (unapplyVal fl (caseMatch C sv)), g') ∧ GFrame g g' ∧ g'.steps = j := by
+  -- The value: of a case `C'` of `T`, with tag `t'`, fields `fl'` and values `fs`.
+  obtain ⟨T', C', fs, rfl⟩ : ∃ T' C' fs, sv = .sealed T' C' fs := by
+    cases sv <;> cases w <;> simp_all [KV]
+  obtain ⟨ws, rfl⟩ : ∃ ws, w = .struct_ (.named "main" T []) ws := by
+    cases w <;> simp_all [KV]
+  obtain ⟨-, -, t', fl', hlk', hbv', rfl⟩ := hkv
+  let r : Val := .struct_ (.named "main" C []) []
+  let gC : St := { g with cells := g.cells.push r, types := g.types.push (.named "main" C []) }
+  have hfC : GFrame g gC := gframe_push g r _
+  have hcell : g1.cells[g.cells.size]? = some r := pre_get hf.1 (by simp [r])
+  rw [show n + 70 = (n + 50) + 20 from rfl,
+    evalExpr_unapplyCall h hu.toUnapplyDeclOK hT (n + 50) env hp hl htenv [e] g]
+  rw [grun_bind, show n + 50 + 18 = (n + 67) + 1 from rfl,
+    evalArgs_one cx (n + 67) env e _ g1 _ he rfl]
+  simp only []
+  obtain ⟨fiU, hmU, hcv⟩ := callValue_unapply hu.toUnapplyDeclOK (n + 66) (unapplyResTy fl) g.cells.size
+    [.struct_ (.named "main" T []) (sealedWs cs fl' fs t')] g1 hcell
+  rw [show n + 66 + 2 = n + 67 + 1 from rfl] at hcv
+  -- The body's environment.
+  have hU : UEnv ((uSigEnv fiU).push.bind "v" (g1.cells.size + 1)) fiU (g1.cells.size + 1) := by
+    have hv : ("v" : String) ≠ "_" := by decide
+    refine ⟨(env_bind_parts _ _ _).1, rfl, (env_bind_parts _ _ _).2, rfl, ?_, fun x hx => ?_⟩
+    · rw [Env.lookup_bind _ _ _ _ hv]; simp
+    · rw [Env.lookup_bind _ _ _ _ hv, Env.lookup_push]; simp [hx, uSigEnv, Env.lookup]
+  have hRes : ∀ g', (evalType cx (n + 56 + 9) (uSigEnv fiU) (unapplyResE fl)).run.run g' = (.ok (unapplyResTy fl), g') :=
+    fun g' => evalType_unapplyRes h hmU (menv_uSig fiU) (n + 57) fl hu.shape g'
+  -- The case test: `t' = tag` exactly when `C' = C`.
+  have htC : (t' = tag) ↔ C' = C := by
+    constructor
+    · exact hu.uniq C' t' fl' hlk'
+    · rintro rfl; rw [hu.look] at hlk'; cases hlk'; rfl
+  have hcm : caseMatch C (.sealed T' C' fs) = if C' = C then some fs else none := rfl
+  let wv : Val := .struct_ (.named "main" T []) (sealedWs cs fl' fs t')
+  have hcw : ∀ k, (uBodySt g1 k r wv T).cells[g1.cells.size + 1]? = some wv := fun k => by
+    simp [uBodySt, Array.getElem_push]
+  rcases hu.shape with rfl | hfl
+  · -- No field: `return v._variant == _T_C`.
+    have hb := unapplyBody_nullary h.toStdOK hT hnd hu.toTagOK hU (n + 48) fl' fs t' (uBodySt g1 j r wv T) (hcw j)
+    have hcb := callBody_unapply hT (n + 56) fiU [] _ r (sealedWs cs fl' fs t') g1 j
+      (by simpa [unapplyU] using hj) .bool _ _ _ (by simpa [unapplyResTy] using hRes) hb (by simp [uBodySt])
+      (fun g' => convert_ubool cx (n + 63) _ g')
+    have hval : ((t' : Int) == (tag : Int)) = (caseMatch C (.sealed T' C' fs)).isSome := by
+      rw [hcm]
+      by_cases hc : C' = C
+      · simp [hc, htC.mpr hc]
+      · have : (t' : Int) ≠ tag := fun e => hc (htC.mp (by exact_mod_cast e))
+        simp [hc, this]
+    rw [hcb, hval] at hcv
+    exact ⟨_, bind_single_ok _ _ _ _ hcv, gframe_trans hfC (gframe_trans hf (gframe_uBody (by simp [unapplyU] at hj; omega) r wv T (gframe_refl _))), rfl⟩
+  · have hne : fl.isEmpty = false := by rcases hfl with h | h <;> cases fl <;> simp_all
+    have hrt : unapplyResTy fl = optTy (payloadTy fl) := by simp [unapplyResTy, hne]
+    rw [hrt] at hRes
+    by_cases hc : C' = C
+    · -- `v` is of case `C`: `Some` of its payload.
+      subst hc
+      rw [hu.look] at hlk'
+      cases hlk'
+      have hU1 : unapplyU fl (caseMatch C' (.sealed T' C' fs)).isSome = payloadSteps fl + 2 + 1 := by
+        rcases hfl with h1 | h1 <;> simp [unapplyU, caseMatch, hne, payloadSteps, h1]
+      rw [hU1] at hj
+      obtain ⟨g2, hb, hf2, hs2⟩ := unapplyBody_hit h hT hnd hu.toTagOK hmU hU (n + 25) fl hfl fs
+        ⟨hu.pnodup, hu.agree, hbv'⟩ (uBodySt g1 (j + payloadSteps fl + 2) r wv T) (hcw _) j (by simp [uBodySt])
+      have hcb := callBody_unapply hT (n + 56) fiU fl _ r (sealedWs cs fl fs tag) g1 (j + payloadSteps fl + 2)
+        (by omega) _ _ _ g2 hRes hb (by rw [gframe_defers hf2]; simp [uBodySt])
+        (fun g' => convert_same cx (n + 64) (optV (payloadTy fl) (payloadV fl fs) 1) g' rfl)
+      rw [hcb] at hcv
+      have hv : unapplyVal fl (caseMatch C' (.sealed T' C' fs)) = optV (payloadTy fl) (payloadV fl fs) 1 := by
+        simp [unapplyVal, caseMatch, hne]
+      rw [hv]
+      refine ⟨_, bind_single_ok _ _ _ _ hcv, gframe_trans hfC (gframe_trans hf (gframe_uBody (by omega) r wv T hf2)), hs2⟩
+    · -- `v` is of another case: `None`.
+      have hne' : (t' : Int) ≠ tag := fun e => hc (htC.mp (by exact_mod_cast e))
+      have hU1 : unapplyU fl (caseMatch C (.sealed T' C' fs)).isSome = 2 := by
+        simp [unapplyU, caseMatch, hne, hc]
+      rw [hU1] at hj
+      obtain ⟨g2, hb, hf2, hs2⟩ := unapplyBody_miss h hT hnd hu.toTagOK hmU hU (n + 25) fl hfl fl' fs t' hne'
+        (uBodySt g1 (j + 1) r wv T) (hcw _) j (by simp [uBodySt])
+      have hcb := callBody_unapply hT (n + 56) fiU fl _ r (sealedWs cs fl' fs t') g1 (j + 1)
+        (by omega) _ _ _ g2 hRes hb (by rw [gframe_defers hf2]; simp [uBodySt])
+        (fun g' => convert_same cx (n + 64) (optV (payloadTy fl) (payloadZ fl) 0) g' rfl)
+      rw [hcb] at hcv
+      have hv : unapplyVal fl (caseMatch C (.sealed T' C' fs)) = optV (payloadTy fl) (payloadZ fl) 0 := by
+        simp [unapplyVal, caseMatch, hne, hc]
+      rw [hv]
+      refine ⟨_, bind_single_ok _ _ _ _ hcv, gframe_trans hfC (gframe_trans hf (gframe_uBody (by omega) r wv T hf2)), hs2⟩
+
 end Gala.M5
