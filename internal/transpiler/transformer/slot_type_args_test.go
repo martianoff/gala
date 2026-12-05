@@ -378,7 +378,9 @@ func g() int64 = Cell(1).Fold(math.MaxInt8, (acc, v) => acc)
 func TestSlotTypeArgsLambdaParameter(t *testing.T) {
 	trans := newAliasExpectedTranspiler()
 	const decls = "func compose[A any, B any](f func(A) B, k func(B) B) func(A) B = (a) => k(f(a))\n\n" +
-		"func twice(n int) int = n * 2\n\nfunc apply(h func(int) int, n int) int = h(n)\n\n"
+		"func twice(n int) int = n * 2\n\nfunc apply(h func(int) int, n int) int = h(n)\n\n" +
+		"func mapK[A any, B any](b B, f func(A) B) func(A) B = f\n\n" +
+		"func zipK[A any, B any, C any](c C, f func(A, B) C) func(A, B) C = f\n\n"
 	tests := []struct {
 		name, input, want string
 	}{
@@ -387,6 +389,10 @@ func TestSlotTypeArgsLambdaParameter(t *testing.T) {
 		{"result slot", "func f() func(int) int = compose((x) => x + 1, twice)", "func(x int) int"},
 		// A written parameter type leaves the type parameter to Go.
 		{"written parameter type", "func f() func(int64) int = compose((x int64) => int(x), twice)", "func(x int64) int"},
+		// The slot types the parameters the lambda writes no type for.
+		{"partly written parameter types", "func f() func(int, int) int = zipK(0, (a int, b) => a + b)", "func(a int, b int) int"},
+		// A slot that writes `any` for it types it `any`.
+		{"slot writing any", "func f() func(any) string = mapK(\"\", (x) => s\"$x\")", "func(x any) string"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -78,9 +78,9 @@ whose package does not type-check because one of its imports cannot be found:
 
 Fix the callee's package so it type-checks, or annotate the parameter. A
 parameter whose slot the callee declares as `any` is lowered to `any`. One
-typed by a type parameter of a generic function that no argument, written type
-argument or concrete expected type determines has no type, and this error fires
-too:
+typed by a type parameter of a generic function call that only unannotated
+lambda parameters take — no other argument, written type argument, lambda
+result or expected type determines it — has no type, and this error fires too:
 
 <!-- doc-check: fragment -->
 ```gala
