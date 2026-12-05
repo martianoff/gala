@@ -721,4 +721,159 @@ theorem callBody_noneApply {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) (n : Nat)
   simp [hcs, gget_run, grun_bind, id_pure]
   rfl
 
+
+/-! ## `std.Some[P]{}.Apply(..)` and `std.None[P]{}.Apply()` in `main` -/
+
+/-- A case of `Option`, its `Apply` and that method's Go type at `t`. -/
+structure OptCase (cx : Ctx) (p : PkgCtx) (N : String) (me : Method) : Prop where
+  ty : p.objs.get? N = some (.type 1 (optCaseSpec N))
+  meth : p.methods.get? (N ++ ".Apply") = some me
+  loc : isLocalTypeName N = false
+  file : me.file = 1
+  recv : me.recvTParams = ["T"] ∧ me.ptr = false ∧ me.recvName = "_"
+
+theorem optCase_some {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) : OptCase cx p "Some" someApplyMethod :=
+  ⟨h.some_, h.someA, isLocal_false _ (by simp [String.contains]), rfl, rfl, rfl, rfl⟩
+
+theorem optCase_none {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) : OptCase cx p "None" noneApplyMethod :=
+  ⟨h.none_, h.noneA, isLocal_false _ (by simp [String.contains]), rfl, rfl, rfl, rfl⟩
+
+/-- **`std.N[te]{}`**, `N` a case of `Option` and `te` of type `t`: its value, no step. -/
+theorem evalExpr_optCaseLit {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) {N : String} {me : Method}
+    (hN : OptCase cx p N me) (n : Nat) (env : Env) (te : Expr) (t : Ty) (g : St)
+    (hq : env.lookup "std" = none) (himp : importOf cx env "std" = some stdPath)
+    (hk : (evalType cx (n + 2) env te).run.run g = (.ok t, g)) :
+    (evalExpr cx (n + 5) env (.composite (some (.index (stdSel N) [te])) [])).run.run g =
+      (.ok (.struct_ (stdTy N [t]) []), g) := by
+  have he := evalType_std1 h.toStdOK N 1 _ hN.ty n env te t g hq himp hk
+  rw [evalExpr.eq_def]
+  simp only
+  rw [grun_bind, he]
+  simp only []
+  rw [show n + 4 = (n + 3) + 1 from rfl, composite.eq_def]
+  simp only [grun_bind, underlying_optCase h.toStdOK N hN.loc hN.ty n t g]
+  rfl
+
+
+/-- The method value `std.N[t]{}.Apply`, its receiver in cell `cell`. -/
+def optApplyFn (N : String) (t ft : Ty) (cell : Nat) : Val := .func_ ft (some (.method stdPath N "Apply" [t] cell))
+
+/-- **`std.N[t]{}.Apply`, the method value**: the receiver saved in a new cell, the method's
+    type `ft` read where it is declared. -/
+theorem selectOn_optApply {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) {N : String} {me : Method}
+    (hN : OptCase cx p N me) (n : Nat) (t ft : Ty) (g : St)
+    (hsig : ∀ g', (evalType cx (n + 14) { pkg := stdPath, file := 1, tenv := [("T", t)] } (.funcType me.sig)).run.run g' =
+      (.ok ft, g')) :
+    (selectOn cx (n + 16) (.struct_ (stdTy N [t]) []) none "Apply").run.run g =
+      (.ok (optApplyFn N t ft g.cells.size),
+        { g with cells := g.cells.push (.struct_ (stdTy N [t]) []), types := g.types.push (stdTy N [t]) }) := by
+  have h1 := h.pkg; have hm := hN.meth
+  simp only [Std.HashMap.get?_eq_getElem?] at h1 hm
+  obtain ⟨hr1, hr2, -⟩ := hN.recv
+  have hk : (toString N ++ toString "." ++ toString "Apply") = N ++ ".Apply" := by
+    show N ++ "." ++ "Apply" = N ++ ".Apply"
+    rw [String.append_assoc]; rfl
+  have hms : methodSet cx (stdTy N [t]) "Apply" = some (stdPath, N, [t], me) := by
+    simp [methodSet, methodOf, stdTy, h1, hk, hm, hr2]
+  rw [show n + 16 = (n + 15) + 1 from rfl, selectOn.eq_def]
+  simp only [grun_bind]
+  have hf : (field? cx (n + 15) (.struct_ (stdTy N [t]) []) "Apply").run.run g = (.ok none, g) := by
+    rw [field?.eq_2]
+    simp only [grun_bind, show n + 14 = (n + 11) + 3 from rfl, underlying_optCase h.toStdOK N hN.loc hN.ty (n + 11) t g]
+    rfl
+  rw [hf]
+  simp only [Val.ty, hms]
+  simp only [pure_bind]
+  rw [show n + 15 = (n + 14) + 1 from rfl, boundMethod.eq_def]
+  simp only [grun_bind, alloc, allocAs_run]
+  have hmo : methodOf cx stdPath N "Apply" = some me := by simp [methodOf, h1, hk, hm]
+  simp only [hmo, hr1, hN.file, bindTParams, fieldListNames, List.map_cons, List.map_nil, List.flatMap_cons,
+    List.flatMap_nil, List.append_nil, List.length_cons, List.length_nil, bne_self_eq_false, Bool.false_eq_true,
+    ite_false, run_pureM, List.zip_cons_cons, List.zip_nil_right]
+  simp only [pure_bind, grun_bind, hsig]
+  rfl
+
+
+/-- **`std.N[te]{}.Apply(las)`** in `main`: the receiver saved in a new cell, then the
+    arguments, then the method value called on them. -/
+theorem evalExpr_optCall {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) {N : String} {me : Method}
+    (hN : OptCase cx p N me) (n : Nat) (env : Env) (te : Expr) (t ft : Ty) (las : List Expr) (g : St)
+    (hq : env.lookup "std" = none) (himp : importOf cx env "std" = some stdPath)
+    (hk : (evalType cx (n + 12) env te).run.run g = (.ok t, g))
+    (hsig : ∀ g', (evalType cx (n + 14) { pkg := stdPath, file := 1, tenv := [("T", t)] } (.funcType me.sig)).run.run g' =
+      (.ok ft, g')) :
+    (evalExpr cx (n + 20) env (.call (.selector (.composite (some (.index (stdSel N) [te])) []) "Apply") las false)).run.run g =
+      (do let vs ← evalArgs cx (n + 18) env las
+          Val.single (← callValue cx (n + 18) (optApplyFn N t ft g.cells.size) vs false)).run.run
+        { g with cells := g.cells.push (.struct_ (stdTy N [t]) []), types := g.types.push (stdTy N [t]) } := by
+  have hty : (typeOf? cx (n + 18) env (.selector (.composite (some (.index (stdSel N) [te])) []) "Apply")).run.run g =
+      (.ok none, g) := by
+    unfold typeOf?; rfl
+  have hdf : (declaredFunc? cx (n + 18) env (.selector (.composite (some (.index (stdSel N) [te])) []) "Apply")).run.run g =
+      (.ok none, g) := by
+    unfold declaredFunc?; rfl
+  rw [show n + 20 = (n + 19) + 1 from rfl, evalExpr.eq_def]
+  simp only
+  rw [grun_bind, evalCall.eq_2]
+  simp only [grun_bind, hty]
+  rw [hdf]
+  simp only [grun_bind]
+  rw [show n + 18 = (n + 17) + 1 from rfl, evalExpr.eq_def]
+  simp only
+  rw [show n + 17 = (n + 16) + 1 from rfl, selector.eq_def]
+  simp only [grun_bind]
+  rw [operand_value cx (n + 15) env _ (.inr ⟨_, _, rfl⟩) g, grun_bind,
+    show n + 15 = (n + 10) + 5 from rfl, evalExpr_optCaseLit h hN (n + 10) env te t g hq himp
+      hk]
+  simp only [run_pureM]
+  rw [selectOn_optApply h hN n t ft g hsig]
+  simp only []
+  generalize StateT.run (ExceptT.run (evalArgs cx (n + 16 + 1 + 1) env las)) _ = r1
+  rcases r1 with ⟨_ | vs, g'⟩ <;> rfl
+
+
+/-- **The method value `std.N[t]{}.Apply` called**, its receiver in its cell: `Apply` runs
+    in `std`'s file with `T` bound to `t`. -/
+theorem callValue_optApply {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) {N : String} {me : Method}
+    (hN : OptCase cx p N me) (n : Nat) (t ft : Ty) (cell : Nat) (vs : List Val) (g : St)
+    (hcell : g.cells[cell]? = some (.struct_ (stdTy N [t]) [])) :
+    (callValue cx (n + 2) (optApplyFn N t ft cell) vs false).run.run g =
+      (callBody cx n (optEnv t) me.sig me.body (some ("_", .struct_ (stdTy N [t]) [])) vs false).run.run g := by
+  have h1 := h.pkg; have hm := hN.meth
+  simp only [Std.HashMap.get?_eq_getElem?] at h1 hm
+  obtain ⟨hr1, hr2, hr3⟩ := hN.recv
+  have hk : (toString N ++ toString "." ++ toString "Apply") = N ++ ".Apply" := by
+    show N ++ "." ++ "Apply" = N ++ ".Apply"
+    rw [String.append_assoc]; rfl
+  have hmo : methodOf cx stdPath N "Apply" = some me := by simp [methodOf, h1, hk, hm]
+  rw [callValue.eq_def]
+  simp only [optApplyFn, hmo, grun_bind, loadCell, gget_run, hcell, run_pureM]
+  rw [callMethod.eq_def]
+  simp [hr1, hr2, hr3, hN.file, optEnv]
+
+/-- `Some.Apply`'s Go type at `t`: `func(t) Option[t]`. -/
+theorem evalType_someSig {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) (n : Nat) (t : Ty) (g : St) :
+    (evalType cx (n + 5) { pkg := stdPath, file := 1, tenv := [("T", t)] } (.funcType someApplyMethod.sig)).run.run g =
+      (.ok (.func_ [t] [optTy t] false), g) := by
+  have h1 := evalType_tp cx (n + 2) { pkg := stdPath, file := 1, tenv := [("T", t)] } "T" t g (by simp [Env.lookup]) (by simp)
+  have h2 := evalType_optE h n { pkg := stdPath, file := 1, tenv := [("T", t)] } t g rfl (by simp [Env.lookup])
+    (by simp [Env.lookup]) (by simp)
+  rw [show n + 5 = (n + 4) + 1 from rfl]
+  unfold evalType
+  simp only [someApplyMethod, someApplySig, fieldTypes, List.flatMap_cons, List.flatMap_nil, List.isEmpty_nil,
+    List.isEmpty_cons, ite_true, ite_false, Bool.false_eq_true, List.map_cons, List.map_nil, List.append_nil,
+    List.mapM_cons, List.mapM_nil, grun_bind, run_pureM, h1, h2]
+
+/-- `None.Apply`'s Go type at `t`: `func() Option[t]`. -/
+theorem evalType_noneSig {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) (n : Nat) (t : Ty) (g : St) :
+    (evalType cx (n + 5) { pkg := stdPath, file := 1, tenv := [("T", t)] } (.funcType noneApplyMethod.sig)).run.run g =
+      (.ok (.func_ [] [optTy t] false), g) := by
+  have h2 := evalType_optE h n { pkg := stdPath, file := 1, tenv := [("T", t)] } t g rfl (by simp [Env.lookup])
+    (by simp [Env.lookup]) (by simp)
+  rw [show n + 5 = (n + 4) + 1 from rfl]
+  unfold evalType
+  simp only [noneApplyMethod, noneApplySig, fieldTypes, List.flatMap_cons, List.flatMap_nil, List.isEmpty_nil,
+    List.isEmpty_cons, ite_true, ite_false, Bool.false_eq_true, List.map_cons, List.map_nil, List.append_nil,
+    List.mapM_cons, List.mapM_nil, grun_bind, run_pureM, h2]
+
 end Gala.M5
