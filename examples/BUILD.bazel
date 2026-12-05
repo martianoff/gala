@@ -212,6 +212,13 @@ gala_exec_test(
     expected = "lambda_ctor_over_weak_const.out",
 )
 
+# The same for every other lambda over that type parameter, before or after.
+gala_exec_test(
+    name = "lambda_pair_over_weak_const",
+    src = "lambda_pair_over_weak_const.gala",
+    expected = "lambda_pair_over_weak_const.out",
+)
+
 gala_exec_test(
     name = "receiver_type_param_rename",
     src = "receiver_type_param_rename.gala",

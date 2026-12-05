@@ -40,6 +40,18 @@ struct Acc(N int)
 
 func (a Acc) Fold[U any](zero U, f func(int) U) U = f(a.N)
 
+func (a Acc) G[U any](zero U, h func(U) U, f func(int) U) U = h(f(a.N))
+
+func g[U any](zero U, h func(U) U, f func(int) U) U = h(f(2))
+
+func g2[U any, V any](u U, v V, k func(U, V) U, f func(int) U, h func(int) V) U = k(f(2), h(2))
+
+func g3[U any, V any](u U, v V, h func(U) V, f func(int) U) V = h(f(2))
+
+func g4[U any, V any](u U, v V, h func(V) U, k func(int) V) U = h(k(2))
+
+struct Pipe[U any](zero U, f func(int) U, show func(U) string)
+
 struct Holder[U any](zero U, f func(int) U)
 
 struct Back[U any](f func(int) U, zero U)
@@ -67,6 +79,13 @@ func toFloat(n int) float64 = float64(n) * 1.5
 		{"generic struct", "Holder(0, (n) => toFloat(n)).f(2)", "Holder[float64]{zero: std.NewImmutable[float64](0), f: std.NewImmutable(func(n int) float64"},
 		{"generic struct, named arguments", "Holder(zero = 0, f = (n) => toFloat(n)).f(2)", "Holder[float64]{zero: std.NewImmutable[float64](0), f: std.NewImmutable(func(n int) float64"},
 		{"sealed case", "Map(0, (n) => toFloat(n))", "Map[float64]{}.Apply(0, func(n int) float64"},
+		{"function, a lambda before the rebinding one", "g(0, (u) => u, (n) => toFloat(n))", "func(u float64) float64"},
+		{"method, a lambda before the rebinding one", "Acc(2).G(0, (u) => u, (n) => toFloat(n))", "func(u float64) float64"},
+		{"generic struct, a lambda after the rebinding one", "Pipe(0, (n) => toFloat(n), (u) => s\"$u\").zero", "func(u float64) string"},
+		{"function, two type parameters rebound", "g2(0, 0, (a, b) => a + b, (n) => toFloat(n), (n) => toFloat(n))", "func(a float64, b float64) float64"},
+		{"function, a lambda rebinding one and reading another", "g3(0, 0, (x) => x * 2, (n) => toFloat(n))", "func(x float64) float64"},
+		{"function, two lambdas each rebinding one", "g4(0, 0, (x) => toFloat(4), (n) => toFloat(n))", "func(x float64) float64"},
+		{"function, lambdas keeping the binding", "g(0, (u) => u, (n) => n + 1)", "func(u int) int"},
 		{"generic struct, lambda first", "Back((n) => toFloat(n), 0).zero", "Back[float64]{f: std.NewImmutable(func(n int) float64"},
 		{"generic struct, body of the bound type keeps it", "Holder(0, (n) => n * 2).f(2)", "Holder[int]{zero: std.NewImmutable(0), f: std.NewImmutable(func(n int) int"},
 		{"function, operand the body brings", "foldAcc(0, (acc, n) => acc + toFloat(n))", "func(acc float64, n int) float64"},

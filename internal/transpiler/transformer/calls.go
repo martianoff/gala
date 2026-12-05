@@ -1241,8 +1241,63 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 		deferredArgs = nil
 		return nil
 	}
-	for i, arg := range slots {
+	// As transformFunctionArgs does: after a lambda rebinds a type parameter
+	// only untyped constants bound, the arguments from an earlier lambda on
+	// are lowered again, once, with the new binding. Not across an argument
+	// set aside or left to its default, which read the bindings in between.
+	type methodRerun struct {
+		from, args, funcRefs int
+		weak                 []string
+		hasSpread            bool
+		typeSubst            typeSubstMap
+		restore              func()
+	}
+	// readsWeakParam reports whether argument i fills a function-typed
+	// parameter over a type parameter only untyped constants bind.
+	readsWeakParam := func(i int) bool {
+		pi := methodParamIndex(methodMeta, i)
+		if len(weakConst) == 0 || typeMeta == nil || pi < 0 {
+			return false
+		}
+		// The parameter as the lambda lowering reads it (see the weak
+		// probe below).
+		param, _ := transpiler.UnwrapSendable(t.substituteConcreteTypes(methodMeta.ParamTypes[pi], typeMeta.TypeParams, recvTypeArgTypes))
+		return t.resolveTranspilerTypeAsFuncType(param) != nil && typeMentionsTypeParam(param, slices.Collect(maps.Keys(weakConst)))
+	}
+	var rerun *methodRerun
+	for i := 0; ; i++ {
+		if rerun != nil && len(weakConst) < len(rerun.weak) {
+			var rebound []string
+			for _, tp := range rerun.weak {
+				if _, still := weakConst[tp]; !still {
+					rebound = append(rebound, tp)
+				}
+			}
+			switch {
+			case i-1 > rerun.from:
+				// The bindings are those the window started with, but the
+				// rebound type parameters'.
+				i = rerun.from
+				mArgs, funcRefs, hasSpread = mArgs[:rerun.args], funcRefs[:rerun.funcRefs], rerun.hasSpread
+				restoreSubstBut(typeSubst, rerun.typeSubst, rebound)
+				rerun.restore()
+				rerun = nil
+			case readsWeakParam(rerun.from):
+				// The window's first argument rebound one and still reads
+				// another a later argument may rebind. A rerun keeps the
+				// one it rebound.
+				keepBindings(rerun.typeSubst, typeSubst, rebound)
+				rerun.weak = slices.Collect(maps.Keys(weakConst))
+			default:
+				rerun = nil
+			}
+		}
+		if i >= len(slots) {
+			break
+		}
+		arg := slots[i]
 		if !arg.ok() {
+			rerun = nil
 			if err := flushDeferred(); err != nil {
 				return true, nil, err
 			}
@@ -1256,6 +1311,16 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 		v, extractErr := t.argContent(arg)
 		if extractErr != nil {
 			return true, nil, extractErr
+		}
+		if _, pre := preTransformed[i]; pre && readsWeakParam(i) {
+			// Lowered by the inference pre-pass, which a rerun does not
+			// lower again.
+			rerun = nil
+		} else if rerun == nil && !v.spread && len(deferredArgs) == 0 && !deferred[i] && readsWeakParam(i) {
+			rerun = &methodRerun{
+				from: i, weak: slices.Collect(maps.Keys(weakConst)), args: len(mArgs), funcRefs: len(funcRefs),
+				hasSpread: hasSpread, typeSubst: maps.Clone(typeSubst), restore: t.snapshotArgLowering(),
+			}
 		}
 		if v.spread {
 			hasSpread = true
@@ -1282,6 +1347,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 			continue
 		}
 		if deferred[i] {
+			rerun = nil
 			deferredArgs = append(deferredArgs, deferredArg{i, v})
 			mArgs = append(mArgs, nil)
 			continue
@@ -2670,10 +2736,96 @@ func (t *galaASTTransformer) transformFunctionArgs(
 	}
 	var deferred []deferredArg
 
-	for _, arg := range args {
+	// A lambda may rebind a type parameter only untyped constants bind
+	// (lowerLambdaOverWeakConst). A function argument lowered before it, over
+	// that type parameter, took the constant's binding, which Go cannot unify
+	// with the later one's (`g(0, (u) => u, (n) => toFloat(n))`): the
+	// arguments from the first such one on are then lowered again with the
+	// new binding. Each rerun follows a rebinding, so there are at most as
+	// many as there are such type parameters.
+	weakKeys := func() []string {
+		return slices.Concat(slices.Collect(maps.Keys(callCtx.weakTypeParams)), slices.Collect(maps.Keys(callCtx.structWeakTypeParams)))
+	}
+	// readsWeakSlot reports whether the argument filling the parameter or
+	// field of name argName, or else positional slot slot, takes a function
+	// over a type parameter only untyped constants bind.
+	readsWeakSlot := func(argName string, slot int) bool {
+		var declared transpiler.Type
+		if fm := callCtx.funcMeta; fm != nil {
+			pi := funcParamIndex(fm, slot)
+			if argName != "" {
+				pi = slices.Index(fm.ParamNames, argName)
+			}
+			if pi >= 0 && pi < len(fm.ParamTypes) {
+				declared = fm.ParamTypes[pi]
+			}
+		} else {
+			if argName != "" {
+				slot = -1
+			}
+			declared, _, _, _ = callCtx.ctorField(argPlace{slot, argName})
+		}
+		if declared == nil {
+			return false
+		}
+		declared, _ = transpiler.UnwrapSendable(declared)
+		return t.resolveTranspilerTypeAsFuncType(declared) != nil && typeMentionsTypeParam(declared, weakKeys())
+	}
+	var rerun *argsRerun
+	for ai := 0; ; ai++ {
+		if rerun != nil && len(weakKeys()) < len(rerun.weak) {
+			// The arguments after the rebinding one are typed with the new
+			// binding; those from the window's first on are lowered again
+			// when the rebinding one came after it.
+			var rebound []string
+			for _, tp := range rerun.weak {
+				_, fn := callCtx.weakTypeParams[tp]
+				_, ctor := callCtx.structWeakTypeParams[tp]
+				if !fn && !ctor {
+					rebound = append(rebound, tp)
+				}
+			}
+			switch {
+			case ai-1 > rerun.from:
+				// The bindings are those the window started with, but the
+				// rebound type parameters'.
+				ai = rerun.from
+				positional, argIdx, hasSpread = positional[:rerun.positional], rerun.argIdx, rerun.hasSpread
+				named, namedSpreads = maps.Clone(rerun.named), maps.Clone(rerun.namedSpreads)
+				deferred = deferred[:rerun.deferred]
+				rerun.restore()
+				restoreSubstBut(callCtx.inferredTypeSubst, rerun.inferred, rebound)
+				restoreSubstBut(callCtx.structTypeSubst, rerun.structSubst, rebound)
+				restoreSubstBut(callCtx.applyTypeSubst, rerun.applySubst, rebound)
+				rerun = nil
+			case readsWeakSlot(rerun.name, rerun.argIdx):
+				// The window's first argument rebound one and still reads
+				// another a later argument may rebind. A rerun keeps the
+				// one it rebound.
+				keepBindings(rerun.inferred, callCtx.inferredTypeSubst, rebound)
+				keepBindings(rerun.structSubst, callCtx.structTypeSubst, rebound)
+				keepBindings(rerun.applySubst, callCtx.applyTypeSubst, rebound)
+				rerun.weak = weakKeys()
+			default:
+				rerun = nil
+			}
+			t.rebindCtorFieldSlots(callCtx, rebound)
+		}
+		if ai >= len(args) {
+			break
+		}
+		arg := args[ai]
 		v, extractErr := t.argContent(arg)
 		if extractErr != nil {
 			return nil, nil, false, extractErr
+		}
+		if name, _ := arg.name(); rerun == nil && !v.spread && len(weakKeys()) > 0 && readsWeakSlot(name, argIdx) {
+			rerun = &argsRerun{
+				from: ai, name: name, weak: weakKeys(), restore: t.snapshotArgLowering(),
+				positional: len(positional), argIdx: argIdx, hasSpread: hasSpread,
+				named: maps.Clone(named), namedSpreads: maps.Clone(namedSpreads), deferred: len(deferred),
+				inferred: maps.Clone(callCtx.inferredTypeSubst), structSubst: maps.Clone(callCtx.structTypeSubst), applySubst: maps.Clone(callCtx.applyTypeSubst),
+			}
 		}
 		if v.spread {
 			hasSpread = true
@@ -2763,6 +2915,106 @@ func (t *galaASTTransformer) transformFunctionArgs(
 		named[l.name] = expr
 	}
 	return positional, named, hasSpread, nil
+}
+
+// argsRerun is where transformFunctionArgs lowers its arguments again from
+// (see its use): the argument's index and name, the type parameters only
+// untyped constants bound then, and the state the lowering had.
+type argsRerun struct {
+	from, positional, argIdx, deferred int
+	name                               string
+	weak                               []string
+	hasSpread                          bool
+	named                              map[string]ast.Expr
+	namedSpreads                       map[string]bool
+	inferred, structSubst, applySubst  typeSubstMap
+	restore                            func()
+}
+
+// keepBindings copies the bindings of tps in subst into saved, a binding
+// set a rerun restores (see restoreSubstBut).
+func keepBindings(saved, subst typeSubstMap, tps []string) {
+	if saved == nil || subst == nil {
+		return
+	}
+	for _, tp := range tps {
+		if typ, ok := subst[tp]; ok {
+			saved[tp] = typ
+		}
+	}
+}
+
+// restoreSubstBut sets subst back to was, but for the bindings of rebound,
+// which it keeps. A nil subst is left as is.
+func restoreSubstBut(subst, was typeSubstMap, rebound []string) {
+	if subst == nil {
+		return
+	}
+	kept := make(typeSubstMap, len(rebound))
+	for _, tp := range rebound {
+		if typ, ok := subst[tp]; ok {
+			kept[tp] = typ
+		}
+	}
+	clear(subst)
+	maps.Copy(subst, was)
+	maps.Copy(subst, kept)
+}
+
+// snapshotArgLowering returns a function that drops what the lowerings of a
+// call's arguments recorded since (see snapshotTrialLowering), and the
+// arguments they recorded on the call's frame.
+func (t *galaASTTransformer) snapshotArgLowering() func() {
+	undo := t.snapshotTrialLowering()
+	frame := t.topCallFrame()
+	var recorded int
+	if frame != nil {
+		recorded = len(frame.args)
+	}
+	return func() {
+		undo()
+		if frame != nil {
+			frame.args = frame.args[:recorded]
+		}
+	}
+}
+
+// rebindCtorFieldSlots types the fields of the generic struct or sealed case
+// callCtx constructs afresh, after a lambda rebound rebound, type parameters
+// only untyped constants bound: the struct's field slots, and the sealed
+// parent's bindings, which a written type argument keeps apart from its
+// Apply's.
+func (t *galaASTTransformer) rebindCtorFieldSlots(callCtx functionCallContext, rebound []string) {
+	if callCtx.structTypeSubst != nil && callCtx.applyTypeSubst != nil {
+		for _, tp := range rebound {
+			if typ, ok := callCtx.applyTypeSubst[tp]; ok && slices.Contains(callCtx.structTypeParams, tp) {
+				callCtx.structTypeSubst[tp] = typ
+			}
+		}
+	}
+	if len(callCtx.structTypeParams) > 0 && len(callCtx.structFieldDeclared) == len(callCtx.structFieldExpectedTypes) {
+		copy(callCtx.structFieldExpectedTypes, t.structFieldSlots(callCtx.structFieldDeclared, callCtx.structTypeSubst, callCtx.structTypeParams))
+	}
+}
+
+// structFieldSlots types the declared fields of a generic struct with subst,
+// the bindings of its type parameters typeParams.
+func (t *galaASTTransformer) structFieldSlots(declared []transpiler.Type, subst typeSubstMap, typeParams []string) []transpiler.Type {
+	slots := make([]transpiler.Type, len(declared))
+	for i, ft := range declared {
+		if ft == nil {
+			continue
+		}
+		// A generic Go function-type field is typed from its declaration
+		// (goInstanceSlot): which type parameters stay open is read before
+		// substituting.
+		if slot, ok := t.goInstanceSlot(ft, subst, typeParams); ok {
+			slots[i] = slot
+			continue
+		}
+		slots[i] = t.substituteTranspilerTypeParams(ft, subst)
+	}
+	return slots
 }
 
 // lowerFunctionArg lowers one argument of a regular call (see lowerArg). For a
@@ -3265,16 +3517,7 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 						ctx.structTypeParams = typeParams
 						ctx.structTypeSubst, ctx.structWeakTypeParams = t.structCtorTypeSubst(ctorFun, typeParams, fields, ctx.structFieldExpectedTypes, args, fromSlot)
 						t.inferFromConstraints(typeParams, structMeta.TypeParamConstraints, ctx.structTypeSubst)
-						for i, ft := range ctx.structFieldExpectedTypes {
-							// A generic Go function-type field is typed from
-							// its declaration (goInstanceSlot): which type
-							// parameters stay open is read before substituting.
-							if slot, ok := t.goInstanceSlot(ft, ctx.structTypeSubst, typeParams); ok {
-								ctx.structFieldExpectedTypes[i] = slot
-								continue
-							}
-							ctx.structFieldExpectedTypes[i] = t.substituteTranspilerTypeParams(ft, ctx.structTypeSubst)
-						}
+						ctx.structFieldExpectedTypes = t.structFieldSlots(ctx.structFieldDeclared, ctx.structTypeSubst, typeParams)
 					}
 				}
 			}
