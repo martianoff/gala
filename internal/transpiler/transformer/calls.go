@@ -8340,15 +8340,15 @@ func (t *galaASTTransformer) structCtorTypeSubst(
 // positional argument slotIdx fills when the call builds a literal of a
 // struct that also has a companion Apply: the literal takes the field, which
 // need not be Apply's parameter there (`struct Rate(F func(int) float64)`
-// with `Apply(g func(int) int)`). It reports one only where Apply's parameter
-// gives the slot (expected) a fully known type spelled other than the
-// field's; else the slot lowers as before. Only a function field: a literal's
-// function field takes a value of exactly its type, so a call typed by a
-// different, fully known Apply parameter cannot have built, and one spelled
-// differently but Go-identical (`func() byte`, `func() uint8`; a GALA alias)
-// is only spelled as the field. A retyped slot is no Try thunk of an Apply
-// returning Try, so a fallible Go call there is GALA-E0049, as for a struct
-// with no Apply. A named argument is typed by its field already
+// with `Apply(g func(int) int)`). It reports one only where the field and
+// Apply's parameter at the slot (expected) are both basic signatures
+// (basicSignature) that differ; else the slot lowers as before. A literal's
+// function field takes a value of exactly its type, so an argument that
+// built typed by such an Apply parameter is one whose type comes from its
+// own body or value, the field's type (`Rate(_ + 1)` for a `func(int) int`
+// field), which the field's slot gives it too. A retyped slot is no Try thunk
+// of an Apply returning Try, so a fallible Go call there is GALA-E0049, as
+// for a struct with no Apply. A named argument is typed by its field already
 // (resolveNamedArgExpectedFuncType).
 func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotIdx int, spread bool, expected transpiler.Type) (transpiler.Type, bool) {
 	if spread || !callCtx.structLiteral || callCtx.applyMethodMeta == nil || callCtx.variant != nil ||
@@ -8386,11 +8386,13 @@ func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotI
 }
 
 // basicSignature spells ft, a function type made only of Go's predeclared
-// basic types (no `any`, no `error`), with `byte` and `rune` written as the
-// types they name, so two such types spell alike exactly when Go finds them
-// identical. ok is false for any other function type.
+// basic types (no `any`, no `error`, no inout or variadic parameter), with
+// `byte` and `rune` written as the types they name, so two such types spell
+// alike exactly when Go finds them identical. ok is false for any other
+// function type.
 func basicSignature(ft transpiler.FuncType) (sig string, ok bool) {
-	if ft.Variadic {
+	if ft.Variadic || slices.Contains(ft.Inout, true) {
+		// An inout parameter is a pointer in Go, whatever it is spelled as.
 		return "", false
 	}
 	var b strings.Builder
