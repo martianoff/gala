@@ -4006,7 +4006,7 @@ func (t *galaASTTransformer) ownNamesBare(typ transpiler.Type) transpiler.Type {
 		}
 		// A name a type parameter of the code here shares stays qualified:
 		// read bare, it would be that parameter (ownNamesPastTypeParams).
-		if qual == t.packageName && t.isOwnPath(v.ImportPath) && !t.activeTypeParams[bare] {
+		if qual == t.packageName && t.isOwnPath(v.ImportPath) && !t.shadowedOwnType(bare) {
 			return transpiler.NamedType{Name: bare}
 		}
 	case transpiler.PointerType:

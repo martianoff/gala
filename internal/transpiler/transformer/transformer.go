@@ -1195,6 +1195,7 @@ func (t *galaASTTransformer) aliasTargetByKey(key string, typ transpiler.Type) (
 		params = meta.TypeParams
 	}
 	if !strings.Contains(key, ".") {
+		// This package's alias target is spelled at package scope.
 		next = t.ownNamesPastTypeParams(next, params)
 	}
 	gen, isGeneric := typ.(transpiler.GenericType)
@@ -1220,11 +1221,8 @@ func (t *galaASTTransformer) aliasTargetByKey(key string, typ transpiler.Type) (
 // (#1533). resolveTypeMetaName reads the qualified name as the type.
 func (t *galaASTTransformer) ownNamesPastTypeParams(target transpiler.Type, params []string) transpiler.Type {
 	var shadowed map[string]transpiler.Type
-	for name, active := range t.activeTypeParams {
-		if !active || slices.Contains(params, name) {
-			continue
-		}
-		if _, isOwn := t.typeMetas[name]; !isOwn {
+	for name := range t.activeTypeParams {
+		if slices.Contains(params, name) || !t.shadowedOwnType(name) {
 			continue
 		}
 		if shadowed == nil {
@@ -1236,6 +1234,13 @@ func (t *galaASTTransformer) ownNamesPastTypeParams(target transpiler.Type, para
 		return target
 	}
 	return t.substituteGoTypeParams(target, shadowed)
+}
+
+// shadowedOwnType reports whether name, bare, is both one of this package's
+// types and a type parameter of the code here, which hides the type.
+func (t *galaASTTransformer) shadowedOwnType(name string) bool {
+	_, isOwn := t.typeMetas[name]
+	return isOwn && t.activeTypeParams[name]
 }
 
 // resolveStructTypeName resolves a type name to the key used in structFields/structImmutFields maps.
@@ -1469,10 +1474,8 @@ func (t *galaASTTransformer) resolveTypeMetaName(typeName string) string {
 	}
 	// This package's own type a type parameter shadows bare, named with the
 	// package's name (ownNamesPastTypeParams).
-	if qual, bare := splitPackageQualifier(typeName); qual == t.packageName && t.activeTypeParams[bare] {
-		if _, isOwn := t.typeMetas[bare]; isOwn {
-			return bare
-		}
+	if qual, bare := splitPackageQualifier(typeName); qual == t.packageName && t.shadowedOwnType(bare) {
+		return bare
 	}
 	// A bare name the package's own hand-written .go files declare is that
 	// type, whatever an import also exports under the name: Go resolves it in
