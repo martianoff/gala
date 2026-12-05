@@ -3766,15 +3766,23 @@ func (t *galaASTTransformer) applyTypeOf(typ transpiler.Type) *transpiler.TypeMe
 
 // applyTypeVia is the metadata lookup finds for typ, a value's type, when it
 // has an Apply method: the type a pointer points to, through value markers
-// and an alias chain (aliasEnd), or the type an alias chain ends at, looked
-// up by applyTypeByName (#1533).
+// and an alias chain (aliasEnd), or the type an alias chain ends at when
+// applyTypeByName finds its Apply (#1533), else typ itself.
 func (t *galaASTTransformer) applyTypeVia(lookup func(string) *transpiler.TypeMetadata, typ transpiler.Type) *transpiler.TypeMetadata {
 	typ = unwrapValueMarkers(typ)
 	if _, isPtr := typ.(transpiler.PointerType); !isPtr {
-		if end := t.aliasEnd(typ); end != nil {
-			// The type an alias names, a Go function type with an Apply
-			// among them, is looked up as a field of it is (applyTypeByName).
-			typ, lookup = t.ownNamesBare(end), t.applyTypeByName
+		switch end := t.aliasEnd(typ).(type) {
+		case nil:
+		case transpiler.PointerType:
+			typ = end
+		default:
+			// The type an alias names, when its Apply is no Go function
+			// type's (applyTypeByName); else the alias as before.
+			if end = t.ownNamesBare(end); !transpiler.IsUnusable(end) {
+				if meta := t.applyTypeByName(end.BaseName()); meta != nil {
+					return meta
+				}
+			}
 		}
 	}
 	if ptr, isPtr := typ.(transpiler.PointerType); isPtr {
