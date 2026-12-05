@@ -3036,7 +3036,7 @@ func (t *galaASTTransformer) lowerFunctionArg(
 		(v.lambda.ok() || t.needsExpectedType(v.expr) || t.isPlaceholderLambdaArg(v.expr, expected)) {
 		expected, strict = t.genericCtorLambdaExpectation(expected, callCtx)
 	}
-	if v.lambda.ok() || t.isPlaceholderLambdaArg(v.expr, expected) {
+	if v.lambda.ok() || t.isPlaceholderLambdaArg(v.expr, expected) && !placeholderInCallArg(v.expr) {
 		if masked, ok := t.unboundParamLambdaExpectation(expected, callCtx, paramIdx); ok {
 			expected, strict = masked, true
 		}
@@ -7976,14 +7976,20 @@ func (t *galaASTTransformer) lambdaParamsMention(funcMeta *transpiler.FunctionMe
 		case ft == nil:
 			return false
 		case a.lambda.ok():
-			// The parameters it writes no type for.
+			// The parameters it writes no type for, unless it writes one
+			// for another the type parameter types, which then does.
 			ps := a.lambda.params()
+			mentions := false
 			for i, p := range ft.Params {
-				if i < len(ps) && !ps[i].typ.ok() && typeMentionsTypeParam(p, []string{tp}) {
-					return true
+				if !typeMentionsTypeParam(p, []string{tp}) {
+					continue
 				}
+				if i < len(ps) && ps[i].typ.ok() {
+					return false
+				}
+				mentions = mentions || i < len(ps)
 			}
-			return false
+			return mentions
 		case !t.isPlaceholderLambdaArg(a.expr, param):
 			return false
 		}
@@ -8370,9 +8376,11 @@ func (t *galaASTTransformer) untypedLambdaTypeParams(funcMeta *transpiler.Functi
 							}
 						}
 					}
-				case t.isPlaceholderLambdaArg(a.expr, param):
+				case t.isPlaceholderLambdaArg(a.expr, param) && !placeholderInCallArg(a.expr):
 					untyped = true
 				default:
+					// A `_` in a nested call's argument may be that call's,
+					// whose result then types it (`run("", apply1(_ + 1))`).
 					typed = true
 				}
 			}

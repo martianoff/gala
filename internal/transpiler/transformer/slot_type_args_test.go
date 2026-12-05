@@ -380,7 +380,9 @@ func TestSlotTypeArgsLambdaParameter(t *testing.T) {
 	const decls = "func compose[A any, B any](f func(A) B, k func(B) B) func(A) B = (a) => k(f(a))\n\n" +
 		"func twice(n int) int = n * 2\n\nfunc apply(h func(int) int, n int) int = h(n)\n\n" +
 		"func mapK[A any, B any](b B, f func(A) B) func(A) B = f\n\n" +
-		"func zipK[A any, B any, C any](c C, f func(A, B) C) func(A, B) C = f\n\n"
+		"func zipK[A any, B any, C any](c C, f func(A, B) C) func(A, B) C = f\n\n" +
+		"func pipe[T any, A any, B any](x T, f func(T) A, g func(A) B) B = g(f(x))\n\n" +
+		"func run[A any, R any](r R, f func(A) string) R = r\n\nfunc apply1(f func(int) int) func(int) string = (n) => s\"${f(n)}\"\n\n"
 	tests := []struct {
 		name, input, want string
 	}{
@@ -391,6 +393,9 @@ func TestSlotTypeArgsLambdaParameter(t *testing.T) {
 		{"written parameter type", "func f() func(int64) int = compose((x int64) => int(x), twice)", "func(x int64) int"},
 		// The slot types the parameters the lambda writes no type for.
 		{"partly written parameter types", "func f() func(int, int) int = zipK(0, (a int, b) => a + b)", "func(a int, b int) int"},
+		// Another argument's result, or a nested call taking the `_`, types it.
+		{"a lambda's result", "func f() int = pipe(3, (x) => x + 1, (a int) => a * 2)", "func(x int) int"},
+		{"a nested call's placeholder", "func f() string = run(\"\", apply1(_ + 1))", "func(__p0 int) int"},
 		// A slot that writes `any` for it types it `any`.
 		{"slot writing any", "func f() func(any) string = mapK(\"\", (x) => s\"$x\")", "func(x any) string"},
 	}
