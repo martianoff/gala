@@ -104,3 +104,10 @@ type Int64ish interface{ ~int64 }
 type Sized interface {
 	Int64ish
 }
+
+// SliceOf has the core type []E: a GALA function constrained by it binds E
+// from the slice before an untyped constant does (#1362).
+type SliceOf[E any] interface{ ~[]E }
+
+// Floats is a Go type defined over []float64, written as a type argument.
+type Floats []float64
