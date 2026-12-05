@@ -80,10 +80,7 @@ partial def subPats (p : Pat) : List Pat :=
 def matchReason (ds : Decls) (body : Expr) (es : List Expr) : String :=
   let arms := es.flatMap fun | .mtch _ cs => cs | _ => []
   let tops := arms.map (·.1)
-  let inner := tops.flatMap fun p => match p with
-    | .extract _ ps => ps.flatMap subPats
-    | .tuple ps => ps.flatMap subPats
-    | _ => []
+  let inner := tops.flatMap fun p => (subPats p).drop 1
   let isLit := fun (p : Pat) => match p with | .lit _ => true | _ => false
   if arms.any (·.2.1.isSome) then "match-guard"
   else if tops.any isLit then "match-literal"

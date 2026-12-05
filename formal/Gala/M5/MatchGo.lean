@@ -250,10 +250,6 @@ theorem eval_mtch_run (ds : Spec.Decls) (d k : Nat) (x : Spec.Expr) (arms : List
   rcases (Spec.eval ds d x).run.run { s with steps := k } with ⟨r, t⟩
   cases r <;> rfl
 
-theorem evalCases_nil (ds : Spec.Decls) (d : Nat) (v : Spec.Val) (t : Spec.St) :
-    (Spec.evalCases ds d v []).run.run t = (.error (.panic .match_ "no match arm matched"), t) := by
-  rw [Spec.evalCases.eq_def]; rfl
-
 /-- galaspec's locals after binding `bs` (immutable), in order. -/
 def pushLocals (l : Spec.Env) (bs : List (String × Spec.Val)) : Spec.Env :=
   bs.foldl (fun l xv => Spec.bind l xv.1 ⟨xv.2, false⟩) l
@@ -1132,8 +1128,10 @@ theorem binderTmp_ne_tmpName {x : String} (hx : binderOK x = true) (k : Nat) : b
     have : '9'.val.toNat = 57 := rfl
     omega
 
-theorem tmpName_ne_us' (i : Nat) : tmpName i ≠ "_" := by
-  intro h; have := isTmp_tmpName i; rw [h] at this; simp [isTmp] at this
+/-- A Go value related to a galaspec value of a sealed kind is the struct of a case value. -/
+theorem kv_sealed_inv {T : String} {cs : Cases} {sv : Spec.Val} {w : Val} (h : KV (.sealed_ T cs) sv w) :
+    ∃ T' C fs ws, sv = .sealed T' C fs ∧ w = .struct_ (.named "main" T []) ws := by
+  cases sv <;> cases w <;> simp_all [KV]
 
 /-- What `Unapply` returns for a case with fields: an `Option` of the payload and its tag. -/
 def optParts (fl : List (String × BKind)) : Option (List Spec.Val) → Val × Nat
@@ -1172,10 +1170,7 @@ theorem caseMatch_bvals {T : String} {cs : Cases} {sv : Spec.Val} {w : Val} (hkv
     {C : String} {tag : Nat} {fl : List (String × BKind)} (hl : cs.lookup C = some (tag, fl)) :
     ∀ fs, caseMatch C sv = some fs → BVals fl fs := by
   intro fs hfs
-  obtain ⟨T', C', fs', rfl⟩ : ∃ T' C' fs', sv = .sealed T' C' fs' := by
-    cases sv <;> cases w <;> simp_all [KV]
-  obtain ⟨ws, rfl⟩ : ∃ ws, w = .struct_ (.named "main" T []) ws := by
-    cases w <;> simp_all [KV]
+  obtain ⟨T', C', fs', ws, rfl, rfl⟩ := kv_sealed_inv hkv
   obtain ⟨-, -, t', fl', hlk', hbv', -⟩ := hkv
   simp only [caseMatch] at hfs
   split at hfs
@@ -1210,7 +1205,7 @@ theorem armPre_go {cx : Ctx} {p pm : PkgCtx} (h : StdOptOK cx p) {fi : Nat} {T :
         env'.lookup (binderTmp x) = some cl ∧ g'.cells[cl]? = some (baseGo (fs.getD m .unit))) := by
   have hsn : subjName ≠ "_" := by decide
   have hsc : sg.S = sg.S := rfl
-  have hnu := tmpName_ne_us' i
+  have hnu := tmpName_ne_us i
   have hfrNone : ∀ y, (env.scopes.headD []).lookup y = none := fun y => by rw [hfresh]; rfl
   by_cases hfe : fl.isEmpty = true
   · -- A case of no field: `_tmp_a := C{}.Unapply(_subj)`.
@@ -1268,7 +1263,7 @@ theorem armPre_go {cx : Ctx} {p pm : PkgCtx} (h : StdOptOK cx p) {fi : Nat} {T :
     have hl1 : env1.lookup (tmpName i) = some gU.cells.size := by simp [env1, Env.lookup_bind _ _ _ _ hnu]
     have hc1 : g1.cells[gU.cells.size]? = some (optV (payloadTy fl) PV TG) := by simp [g1, declG]; rfl
     -- `_tmp_b := _tmp_a.IsDefined()`
-    have hnu1 := tmpName_ne_us' (i + 1)
+    have hnu1 := tmpName_ne_us (i + 1)
     have hn01 : tmpName (i + 1) ≠ tmpName i := fun e => by have := tmpName_inj e; omega
     obtain ⟨gD, hD, hfD, hsD⟩ := isDefined_go h (M + 25) env1 (tmpName i) gU.cells.size (payloadTy fl) PV TG g1 hl1 hc1
       (j + 1 + nr) (by simp [g1, declG, hsU]; omega)
@@ -1285,7 +1280,7 @@ theorem armPre_go {cx : Ctx} {p pm : PkgCtx} (h : StdOptOK cx p) {fi : Nat} {T :
       simp only [env2]; rw [Env.lookup_bind _ _ _ _ hnu1]; simp [Ne.symm hn01, hl1]
     have hc2 : g2.cells[gU.cells.size]? = some (optV (payloadTy fl) PV TG) := pre_get (pre_push _ _) (pre_get hfD.1 hc1)
     -- `_tmp_c := _tmp_a.Value.Get()`
-    have hnu2 := tmpName_ne_us' (i + 2)
+    have hnu2 := tmpName_ne_us (i + 2)
     have hn02 : tmpName (i + 2) ≠ tmpName i := fun e => by have := tmpName_inj e; omega
     have hn12 : tmpName (i + 2) ≠ tmpName (i + 1) := fun e => by have := tmpName_inj e; omega
     have hpl := plain_parts hfl hbv
@@ -1740,11 +1735,8 @@ theorem arms_sim (d : Nat) (hF : FunRel K sg ds cx P) (ihT : TailSim ds cx P K s
   -- galaspec's facts about the sealed type and the value
   obtain ⟨hPm, -, hST, -⟩ := hF.sealeds T cs hse
   obtain ⟨vs, hvsT, hcs⟩ := sealedTable_vs hST
-  obtain ⟨T', C', fs, rfl⟩ : ∃ T' C' fs, sv = .sealed T' C' fs := by
-    cases sv <;> cases w <;> simp_all [KV]
+  obtain ⟨T', C', fs, ws, rfl, rfl⟩ := kv_sealed_inv hkv
   have hkv' := hkv
-  obtain ⟨ws, rfl⟩ : ∃ ws, w = .struct_ (.named "main" T []) ws := by
-    cases w <;> simp_all [KV]
   obtain ⟨hTT, -, tag', fl', hlk', hbv', -⟩ := hkv'
   subst T'
   have hm := matchPat_arm hvsT hcs hap hlk' hbv' t.locals t.globals t.toCore
@@ -1763,7 +1755,7 @@ theorem arms_sim (d : Nat) (hF : FunRel K sg ds cx P) (ihT : TailSim ds cx P K s
     have hlCenv : env.lookup C = none := (hi.closed C hκC).2 hCtmp
     have hcl := armCost_le hu.shape hbl (caseMatch C (.sealed T C' fs)).isSome
     obtain ⟨M, rfl⟩ : ∃ M, N = M + 6 + 74 := ⟨N - 80, by omega⟩
-    have htn : tmpName (if fl.isEmpty then i else i + 1) ≠ "_" := tmpName_ne_us' _
+    have htn : tmpName (if fl.isEmpty then i else i + 1) ≠ "_" := tmpName_ne_us _
     obtain ⟨X, rfl, hX⟩ : ∃ X, ch = armPre i C fl bs ++
         [.if_ none (armTest i fl) ((ArmPat.ext C fl bs).decls ++ tl) (some (.block X))] ∧
         ((rest = [] ∧ X = [panicS (panicMsg T cs)]) ∨
@@ -1864,10 +1856,7 @@ end Arms
     arm for each case. -/
 theorem covers_of_armsOK {T : String} {cs : Cases} {arms : List (Spec.Pat × Option Spec.Expr × Spec.Expr)}
     (h : armsOK cs arms = true) {sv : Spec.Val} {w : Val} (hkv : KV (.sealed_ T cs) sv w) : Covers cs sv arms := by
-  obtain ⟨T', C', fs, rfl⟩ : ∃ T' C' fs, sv = .sealed T' C' fs := by
-    cases sv <;> cases w <;> simp_all [KV]
-  obtain ⟨ws, rfl⟩ : ∃ ws, w = .struct_ (.named "main" T []) ws := by
-    cases w <;> simp_all [KV]
+  obtain ⟨T', C', fs, ws, rfl, rfl⟩ := kv_sealed_inv hkv
   obtain ⟨-, -, tag', fl', hlk', -, -⟩ := hkv
   unfold armsOK at h
   split at h

@@ -1277,10 +1277,14 @@ theorem pick996_lowerC : lowerC 200 (progSigs pick996Ds) (fun _ => none) pick996
   Gala.M5.pick996_lowerC
 
 open Gala Gala.M5 GoCore.Full in
-theorem pick_gocore_10 : ∀ {q : Program}, lowerProg 200 pick996Ds = some q → ∀ (steps d : Nat) (s' : Spec.St),
-    (Spec.eval pick996Ds d pick996Call).run.run { pick996Core with steps } = (.ok (.int 10), s') →
-    ∀ (g : St), g.cells = #[] → g.types = #[] → g.out = "" → (progSigs pick996Ds).S * steps ≤ g.steps →
-    ∀ (N : Nat), N ≥ 200 * d →
+theorem pick_spec_10 : ∃ s', (Spec.eval pick996Ds 9 pick996Call).run.run { pick996Core with steps := 30 } =
+    (.ok (.int 10), s') :=
+  Gala.M5.pick_spec_10
+
+open Gala Gala.M5 GoCore.Full in
+theorem pick_gocore_10 : ∀ {q : Program}, lowerProg 200 pick996Ds = some q →
+    ∀ (g : St), g.cells = #[] → g.types = #[] → g.out = "" → (progSigs pick996Ds).S * 30 ≤ g.steps →
+    ∀ (N : Nat), N ≥ 200 * 9 →
     ∃ g', (evalExpr (buildCtx q) N pick996Env pick996CallG).run.run g = (.ok (.int intTy 10), g') :=
   Gala.M5.pick_gocore_10
 

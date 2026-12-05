@@ -116,11 +116,8 @@ theorem arms_stut (d : Nat) (hF : FunRel K sg ds cx P) (ihTF : TailSF ds cx P K 
   obtain ⟨rfl, ap, tl, hap, hn, htl, hcase⟩ := lowerArms_cons hl
   obtain ⟨hPm, -, hST, -⟩ := hF.sealeds T cs hse
   obtain ⟨vs, hvsT, hcs⟩ := sealedTable_vs hST
-  obtain ⟨T', C', fs, rfl⟩ : ∃ T' C' fs, sv = .sealed T' C' fs := by
-    cases sv <;> cases w <;> simp_all [KV]
+  obtain ⟨T', C', fs, ws, rfl, rfl⟩ := kv_sealed_inv hkv
   have hkv' := hkv
-  obtain ⟨ws, rfl⟩ : ∃ ws, w = .struct_ (.named "main" T []) ws := by
-    cases w <;> simp_all [KV]
   obtain ⟨hTT, -, tag', fl', hlk', hbv', -⟩ := hkv'
   subst T'
   have hm := matchPat_arm hvsT hcs hap hlk' hbv' t.locals t.globals t.toCore
@@ -137,7 +134,7 @@ theorem arms_stut (d : Nat) (hF : FunRel K sg ds cx P) (ihTF : TailSF ds cx P K 
     have hlCenv : env.lookup C = none := (hi.closed C hκC).2 hCtmp
     have hcl := armCost_le hu.shape hbl (caseMatch C (.sealed T C' fs)).isSome
     obtain ⟨M, rfl⟩ : ∃ M, N = M + 6 + 74 := ⟨N - 80, by omega⟩
-    have htn : tmpName (if fl.isEmpty then i else i + 1) ≠ "_" := tmpName_ne_us' _
+    have htn : tmpName (if fl.isEmpty then i else i + 1) ≠ "_" := tmpName_ne_us _
     obtain ⟨X, rfl, hX⟩ : ∃ X, ch = armPre i C fl bs ++
         [.if_ none (armTest i fl) ((ArmPat.ext C fl bs).decls ++ tl) (some (.block X))] ∧
         ((rest = [] ∧ X = [panicS (panicMsg T cs)]) ∨
@@ -184,7 +181,7 @@ theorem arms_stut (d : Nat) (hF : FunRel K sg ds cx P) (ihTF : TailSF ds cx P K 
         rw [hm, hmiss]
       rw [evalCases_miss ds d _ p b rest t hm']
       rcases hX with ⟨rfl, -⟩ | ⟨chR, hchR, rfl⟩
-      · rw [evalCases_nil]; trivial
+      · rw [Spec.evalCases_nil]; trivial
       · have hsubR : env'.push.push.lookup subjName = some scell := by
           rw [Env.lookup_push, Env.lookup_push, hsame _ (subj_not_armTmps i fl bs)]; exact hsub
         have hR := ih (armNext i fl) k X hchR t g' env'.push.push scell
@@ -284,11 +281,8 @@ theorem arms_fuel (d : Nat) (hF : FunRel K sg ds cx P) (ihTF : TailSF ds cx P K 
   obtain ⟨rfl, ap, tl, hap, hn, htl, hcase⟩ := lowerArms_cons hl
   obtain ⟨hPm, -, hST, -⟩ := hF.sealeds T cs hse
   obtain ⟨vs, hvsT, hcs⟩ := sealedTable_vs hST
-  obtain ⟨T', C', fs, rfl⟩ : ∃ T' C' fs, sv = .sealed T' C' fs := by
-    cases sv <;> cases w <;> simp_all [KV]
+  obtain ⟨T', C', fs, ws, rfl, rfl⟩ := kv_sealed_inv hkv
   have hkv' := hkv
-  obtain ⟨ws, rfl⟩ : ∃ ws, w = .struct_ (.named "main" T []) ws := by
-    cases w <;> simp_all [KV]
   obtain ⟨hTT, -, tag', fl', hlk', hbv', -⟩ := hkv'
   subst T'
   have hm := matchPat_arm hvsT hcs hap hlk' hbv' t.locals t.globals t.toCore
@@ -304,7 +298,7 @@ theorem arms_fuel (d : Nat) (hF : FunRel K sg ds cx P) (ihTF : TailSF ds cx P K 
     obtain ⟨⟨⟨⟨⟨hκT, hκC⟩, hCtmp⟩, hκS⟩, hbn⟩, hCb⟩ := hn
     have hlCenv : env.lookup C = none := (hi.closed C hκC).2 hCtmp
     obtain ⟨M, rfl⟩ : ∃ M, N = M + 6 + 74 := ⟨N - 80, by omega⟩
-    have htn : tmpName (if fl.isEmpty then i else i + 1) ≠ "_" := tmpName_ne_us' _
+    have htn : tmpName (if fl.isEmpty then i else i + 1) ≠ "_" := tmpName_ne_us _
     obtain ⟨X, rfl, hX⟩ : ∃ X, ch = armPre i C fl bs ++
         [.if_ none (armTest i fl) ((ArmPat.ext C fl bs).decls ++ tl) (some (.block X))] ∧
         ((rest = [] ∧ X = [panicS (panicMsg T cs)]) ∨
@@ -350,7 +344,7 @@ theorem arms_fuel (d : Nat) (hF : FunRel K sg ds cx P) (ihTF : TailSF ds cx P K 
         rw [hm, hmiss]
       rw [evalCases_miss ds d _ p b rest t hm'] at hfu
       rcases hX with ⟨rfl, -⟩ | ⟨chR, hchR, rfl⟩
-      · rw [evalCases_nil] at hfu; cases hfu
+      · rw [Spec.evalCases_nil] at hfu; cases hfu
       · have hsubR : env'.push.push.lookup subjName = some scell := by
           rw [Env.lookup_push, Env.lookup_push, hsame _ (subj_not_armTmps i fl bs)]; exact hsub
         have hR := ih (armNext i fl) k X hchR t g' env'.push.push scell

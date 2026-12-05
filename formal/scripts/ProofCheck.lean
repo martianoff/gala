@@ -203,6 +203,7 @@ def requiredTheorems : List Name := [
   `Gala.M5.area_S,
   `Gala.M5.area_lowerFun,
   `Gala.M5.pick996_lowerC,
+  `Gala.M5.pick_spec_10,
   `Gala.M5.pick_gocore_10,
   `Gala.M5.iifeProg_gc,
   `Gala.M5.body3_div_iife,

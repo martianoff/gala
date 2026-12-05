@@ -126,16 +126,116 @@ theorem pick996_inv3 {K : Nat} {cx : Ctx} (hF : FunRel K (progSigs pick996Ds) pi
     exact ⟨by simp [pick996Env, Env.lookup], p, hpk, ho, nameOwner_none _ pick996Env x p hpk ho hexp⟩
   · simp [progSigs, structTable, pick996Ds, shapeDs] at h
 
-/-- **`pick(Circle(3), 7)` in GoCore gives `10`**, where galaspec does (checked below by
-    evaluation): `calls_correct`, in any context `lowerProg` builds for the program. -/
-theorem pick_gocore_10 {q : Program} (hq : lowerProg 200 pick996Ds = some q) (steps d : Nat) (s' : Spec.St)
-    (hspec : (Spec.eval pick996Ds d pick996Call).run.run { pick996Core with steps } = (.ok (.int 10), s'))
-    (g : St) (hc : g.cells = #[]) (ht : g.types = #[]) (ho : g.out = "") (hg : (progSigs pick996Ds).S * steps ≤ g.steps)
-    (N : Nat) (hN : N ≥ 200 * d) :
+/-! ### galaspec's run of the call
+
+Proved step by step: `eval` is well-founded (lexicographic on depth), so the kernel does not
+reduce it, and each step goes through an unfolding lemma. -/
+
+def sv3 : Spec.Val := .sealed "Shape" "Circle" [.int 3]
+def pickL : Spec.Env := specFrame pick996F.params [sv3, .int 7]
+
+theorem pick_rect_miss (c : Spec.Core) :
+    ((Spec.matchPat pick996Ds c.locals c.globals (.extract "Rect" [.name "r", .wild]) sv3).run.run c).1 = .ok none := by
+  rfl
+
+theorem pick_circle_hit (c : Spec.Core) (hc : c.locals = pickL) :
+    ((Spec.matchPat pick996Ds c.locals c.globals (.extract "Circle" [.name "side"]) sv3).run.run c).1 =
+      .ok (some [("side", .int 3)]) := by
+  rw [hc]; rfl
+
+theorem pick_body (k : Nat) :
+    ∃ t, (Spec.eval pick996Ds 8 pick996F.body).run.run { pick996Core with steps := k + 10, locals := pickL } =
+      (.ok (.int 10), t) := by
+  simp only [pick996F]
+  rw [M3.eval_mtch_run, M3.tick_succ _ (k + 9) rfl]
+  simp only
+  rw [M3.eval_name_run pick996Ds 6 "s" _ ⟨sv3, false⟩ rfl, M3.tick_succ _ (k + 8) rfl]
+  simp only [Spec.run_liftM]
+  rw [show (Spec.deref sv3).run.run _ = (.ok sv3, _) from rfl]
+  simp only
+  rw [Spec.evalCases_nomatch _ _ _ _ _ _ _ _ (pick_rect_miss _)]
+  rw [M3.evalCases_noguard _ _ _ _ _ _ _ [("side", .int 3)] (pick_circle_hit _ rfl)]
+  rw [M3.eval_binary_run pick996Ds 6 "+" _ _ _ (by decide) (by decide), M3.tick_succ _ (k + 7) rfl]
+  simp only [Spec.run_bind_eq]
+  rw [M3.eval_name_run pick996Ds 5 "side" _ ⟨.int 3, false⟩ rfl, M3.tick_succ _ (k + 6) rfl]
+  simp only [Spec.run_liftM]
+  rw [show ∀ c : Spec.Core, (Spec.deref (.int 3)).run.run c = (.ok (.int 3), c) from fun _ => rfl]
+  simp only
+  rw [M3.eval_name_run pick996Ds 5 "r" _ ⟨.int 7, false⟩ rfl, M3.tick_succ _ (k + 5) rfl]
+  simp only [Spec.run_liftM]
+  rw [show ∀ c : Spec.Core, (Spec.deref (.int 7)).run.run c = (.ok (.int 7), c) from fun _ => rfl]
+  simp only
+  rw [show ∀ c : Spec.Core, (Spec.binop "+" (.int 3) (.int 7)).run.run c = (.ok (.int 10), c)
+    from fun _ => rfl]
+  exact ⟨_, rfl⟩
+
+
+theorem pick_lit (d k : Nat) (c : Int) (hc : -9223372036854775808 ≤ c ∧ c ≤ 9223372036854775807) (s : Spec.St)
+    (hs : s.steps = k + 1) :
+    (Spec.eval pick996Ds (d + 1) (.lit (.int c))).run.run s = (.ok (.int c), { s with steps := k }) := by
+  rw [Spec.eval.eq_def]
+  simp [Spec.run_bind_eq, tick_succ s k hs, Spec.run_liftM, Spec.intLit, minInt_eq, maxInt_eq, hc]
+  rfl
+
+theorem pick_circle3 (k : Nat) :
+    (Spec.eval pick996Ds 8 (.call (.name "Circle") [.lit (.int 3)])).run.run { pick996Core with steps := k + 2 } =
+      (.ok sv3, { pick996Core with steps := k }) := by
+  rw [eval_variant_run pick996Ds 7 (k + 1) "Circle" "Shape" ⟨"Circle", false, [{ name := "R", type := intT, mutable := false }]⟩
+    _ _ rfl rfl]
+  rw [Spec.run_bind_eq, show (Spec.fieldArgs pick996Ds 7 _ [.lit (.int 3)]).run.run { pick996Core with steps := k + 1 } =
+      (Spec.evalList pick996Ds 7 [.lit (.int 3)]).run.run { pick996Core with steps := k + 1 } from by
+    rw [Spec.fieldArgs.eq_def]
+    exact bindArgs_posF pick996Ds 7 _ _ _ true _ (by intro x hx; simp at hx; subst hx; rfl) rfl
+      (by intro j hj; simp at hj; subst hj; exact ⟨"int", rfl⟩) _]
+  rw [evalList_cons_run, pick_lit 6 k 3 (by decide) _ rfl]
+  simp only
+  rw [evalList_nil_run]
+  rfl
+
+theorem pick_resolve : Spec.resolve pick996Ds [] [] "pick" = .func pick996F := by
+  simp [Spec.resolve, Spec.lookupVar, Spec.lookup, pick996Ds, shapeDs, List.lookup]
+
+/-- **galaspec's run of `pick(Circle(3), 7)` gives `10`**: the `Rect` arm misses, the `Circle`
+    arm binds `side = 3` and reads the parameter `r = 7`. -/
+theorem pick_spec_10 : ∃ s', (Spec.eval pick996Ds 9 pick996Call).run.run { pick996Core with steps := 30 } =
+    (.ok (.int 10), s') := by
+  rw [pick996Call, eval_call_run pick996Ds 8 29 "pick" _ pick996F _ rfl pick_resolve, Spec.run_bind_eq]
+  have hargs : (Spec.funcArgs pick996Ds 8 pick996F [.call (.name "Circle") [.lit (.int 3)], .lit (.int 7)]).run.run
+      { pick996Core with steps := 29 } = (.ok [sv3, .int 7], { pick996Core with steps := 26 }) := by
+    rw [Spec.funcArgs.eq_def]
+    rw [bindArgs_pos pick996Ds 8 _ _ _ _ (by intro x hx; simp at hx; rcases hx with rfl | rfl <;> rfl) rfl
+      (by intro j hj; simp [pick996F] at hj; rcases (by omega : j = 0 ∨ j = 1) with rfl | rfl <;> exact ⟨_, rfl⟩)]
+    rw [evalList_cons_run, pick_circle3 27]
+    simp only
+    rw [evalList_cons_run, pick_lit 7 26 7 (by decide) _ rfl]
+    simp only
+    rw [evalList_nil_run]
+  rw [hargs]
+  simp only
+  obtain ⟨t, ht⟩ := pick_body 16
+  refine ⟨{ t with locals := pick996Core.locals },
+    callFunc_run pick996Ds 8 pick996F _ _ ?_ .int (Or.inl rfl) rfl rfl (.ok (.int 10)) _ ?_ (by simp)⟩
+  · intro p hp
+    simp [pick996F] at hp
+    rcases hp with rfl | rfl
+    · exact ⟨.sealed_ "Shape" shapeCases, Or.inr (Or.inr rfl), rfl⟩
+    · exact ⟨.int, Or.inl rfl, rfl⟩
+  · rw [runIn_res]
+    have h8 : (Spec.eval pick996Ds 8 pick996F.body).run.run
+        { ({ pick996Core with steps := 26 } : Spec.St) with locals := specFrame pick996F.params [sv3, .int 7] } =
+        (.ok (.int 10), t) := ht
+    rw [h8]
+
+/-- **`pick(Circle(3), 7)` gives `10` in GoCore**, as in galaspec (`pick_spec_10`):
+    `calls_correct`, in any context `lowerProg` builds for the program, from any state with
+    no cells and the step budget the factor asks for. -/
+theorem pick_gocore_10 {q : Program} (hq : lowerProg 200 pick996Ds = some q) (g : St) (hc : g.cells = #[])
+    (ht : g.types = #[]) (ho : g.out = "") (hg : (progSigs pick996Ds).S * 30 ≤ g.steps) (N : Nat) (hN : N ≥ 200 * 9) :
     ∃ g', (evalExpr (buildCtx q) N pick996Env pick996CallG).run.run g = (.ok (.int intTy 10), g') := by
   have hF := lowerProg_funRel hq
   have h := calls_correct pick996Ds (buildCtx q) "main" 200 (progSigs pick996Ds) hF (by omega) (fun _ => none) pick996Call .int
-    pick996CallG pick996_lowerC { pick996Core with steps } g pick996Env (pick996_inv3 hF g hc ht ho) hg d N hN
+    pick996CallG pick996_lowerC { pick996Core with steps := 30 } g pick996Env (pick996_inv3 hF g hc ht ho) hg 9 N hN
+  obtain ⟨s', hspec⟩ := pick_spec_10
   rw [hspec] at h
   obtain ⟨w, g', hr, hkv, hu, -⟩ := h
   refine ⟨g', ?_⟩
@@ -145,11 +245,8 @@ theorem pick_gocore_10 {q : Program} (hq : lowerProg 200 pick996Ds = some q) (st
   | int _ _ => rfl
   | intU _ _ => exact absurd trivial (hu rfl)
 
--- Evaluation, not proof: galaspec's run of the call gives `10`, and `lowerProg` lowers the
--- program (`pick_gocore_10`'s hypotheses).
-#guard match (Spec.eval pick996Ds 20 pick996Call).run.run { pick996Core with steps := 200 } with
-  | (.ok (.int 10), _) => true
-  | _ => false
+-- Evaluation, not proof: `lowerProg` lowers the program (`pick_gocore_10`'s hypothesis; its
+-- fit check reads method keys computed with `String.splitOn`, which the kernel does not evaluate).
 #guard (lowerProg 200 pick996Ds).isSome
 
 end Gala.M5
