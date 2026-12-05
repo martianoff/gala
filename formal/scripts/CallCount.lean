@@ -170,7 +170,7 @@ def reason (ds : Decls) (globals : List String) (sg0 sg : Sigs) (fs : List (Stri
       else if es.any (fun
           | .select (.select _ b) _ => ds.structs.any fun (_, fs) => fs.any fun fd => fd.name == b && fd.mutable
           | _ => false) then "var-struct-field-read"
-      -- A nullary case written bare, `Empty` (issue #1519: the CLI emits Go that does not build).
+      -- A nullary case written bare, `Empty` (the CLI lowers it since #1519; the lowering does not yet).
       else if es.any (fun
           | .name x => !locals.contains x && (ds.variant? x).isSome
           | _ => false) then "bare-nullary-case"

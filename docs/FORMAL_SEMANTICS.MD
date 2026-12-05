@@ -726,7 +726,7 @@ column lists what each milestone's claim rests on beyond them.
   declares each sealed type's struct, tag constants, case types and `Apply` methods as the
   transformer writes them (`shape_decls`); the transformer's `Unapply` and other generated
   methods are left out, since no lowered function reaches them. Refused: `match` (step
-  4c), `==` of sealed values, a bare nullary case (#1519), recursive sealed types, case
+  4c), `==` of sealed values, a bare nullary case (lowered by the CLI since #1519, not yet by the lowering), recursive sealed types, case
   fields of other types, a slot name at two kinds, a program declaring methods, and case
   fields named so that `Apply`'s parameter would shadow what its body reads (#1535 for
   the names whose CLI output does not build). Of `examples/`, 61 of the 280 functions of

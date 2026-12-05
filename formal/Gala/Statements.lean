@@ -785,6 +785,24 @@ theorem circW_lowerFun : lowerFun 24 (progSigs shapeDs) "circW" circWF = some ci
   Gala.M5.circW_lowerFun
 
 open Gala Gala.M5 GoCore.Full in
+theorem shape_decls : sealedDecls ("Shape", shapeCases) =
+    [.type [.mk "Shape" [] false (.structType [.mk ["R"] immIntE, .mk ["W"] immIntE, .mk ["H"] immIntE,
+        .mk ["_variant"] (.ident "uint8")])],
+     .value true [.mk ["_Shape_Circle"] (some (.ident "uint8")) [.intLit 1],
+       .mk ["_Shape_Rect"] (some (.ident "uint8")) [.intLit 2],
+       .mk ["_Shape_Empty"] (some (.ident "uint8")) [.intLit 3]],
+     .type [.mk "Circle" [] false (.structType [])],
+     shapeApply "Circle" [.mk ["R"] (.ident "int")]
+       [.keyValue (.ident "R") (.call newImmSel [.ident "R"] false), .keyValue (.ident "_variant") (.ident "_Shape_Circle")],
+     .type [.mk "Rect" [] false (.structType [])],
+     shapeApply "Rect" [.mk ["W"] (.ident "int"), .mk ["H"] (.ident "int")]
+       [.keyValue (.ident "W") (.call newImmSel [.ident "W"] false), .keyValue (.ident "H") (.call newImmSel [.ident "H"] false),
+        .keyValue (.ident "_variant") (.ident "_Shape_Rect")],
+     .type [.mk "Empty" [] false (.structType [])],
+     shapeApply "Empty" [] [.keyValue (.ident "_variant") (.ident "_Shape_Empty")]] :=
+  Gala.M5.shape_decls
+
+open Gala Gala.M5 GoCore.Full in
 theorem circW_zero : ∀ (c : Spec.Core),
     (Spec.getField shapeDs (.sealed "Shape" "Circle" [.int 5]) "W").run.run c = (.ok (.int 0), c) ∧
       sealedWs shapeCases [("R", .int)] [.int 5] 1 =
