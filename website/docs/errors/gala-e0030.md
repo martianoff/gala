@@ -1,8 +1,8 @@
 ---
 layout: default
 title: "GALA-E0030 — Struct Field Redeclared"
-description: "\"field \"X\" already declared in struct \"Point\"\" — GALA-E0030 fires when a struct declares two fields with the same name. Covers both the shorthand and block forms, with the real compiler output for each."
-keywords: "gala-e0030, field already declared in struct, gala duplicate struct field, gala struct shorthand, gala field name collision, gala declarations error"
+description: "\"field \"X\" already declared in struct \"Point\"\" — GALA-E0030 fires when a struct or a sealed case declares two fields with the same name. Covers the shorthand and block struct forms, with the real compiler output for each, and sealed cases."
+keywords: "gala-e0030, field already declared in struct, gala duplicate struct field, gala struct shorthand, gala field name collision, field already declared in sealed case, gala declarations error"
 permalink: /docs/errors/gala-e0030/
 last_modified_at: 2026-12-05
 ---
@@ -15,7 +15,7 @@ last_modified_at: 2026-12-05
 
 - **Shorthand form** — `struct Point(X int, X int)`
 - **Block form** — `type Point struct { val x int; val x int }`
-- **Sealed case** — `case P(a int, a string)`, reported as `field "a" already declared in sealed case "P"`. Blank `_` fields may repeat.
+- **Sealed case** — `case P(a int, a string)`, reported as `field "a" already declared in sealed case "P"`. A sealed case, unlike a struct, may repeat the blank `_`.
 
 ---
 

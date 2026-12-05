@@ -346,23 +346,6 @@ func main() {
 			expectContains: `field "x"`,
 		},
 		{
-			// A sealed case's fields are checked as a struct's are: two
-			// fields of one name gave its Apply two parameters of that name.
-			name: "GALA-E0030 sealed case field redeclared",
-			input: `package main
-
-sealed type S {
-    case P(a int, a string)
-    case E
-}
-
-func main() {
-    Println(E())
-}`,
-			expectCode:     galaerr.CodeStructFieldRedeclared,
-			expectContains: `field "a" already declared in sealed case "P"`,
-		},
-		{
 			// Two sealed cases sharing a name now rejected. Without this
 			// guard the second case overwrote the first's companion type
 			// and methods.

@@ -5,7 +5,7 @@ with the same name. Every form is covered:
 
 - **Shorthand form** — `struct Point(X int, X int)`
 - **Block form** — `type Point struct { val x int; val x int }`
-- **Sealed case** — `case P(a int, a string)`, reported as `field "a" already declared in sealed case "P"`. Blank `_` fields may repeat.
+- **Sealed case** — `case P(a int, a string)`, reported as `field "a" already declared in sealed case "P"`. A sealed case, unlike a struct, may repeat the blank `_`.
 
 **Minimal repro.**
 
