@@ -1258,7 +1258,8 @@ def lowerArgs (K : Nat) (sg : Sigs) (κ : String → Option Kind) : List Kind �
     block is its statements and then its last element's tail, with no block of its own; a
     `return e` is Go's, where returning is allowed (`r`, the result's kind, `none` in an
     IIFE), and `return x match {..}` is the tail `match` itself, as the transformer writes
-    it (step 4c2c). The tail's kind is the kind of the values it returns. -/
+    it (step 4c2c; `lowerC` never takes a `match`, so that branch is reached exactly for a
+    `return`ed `match`). The tail's kind is the kind of the values it returns. -/
 def lowerT (K : Nat) (sg : Sigs) (r : Option Kind) (κ : String → Option Kind) : Spec.Expr →
     Option (Kind × List Stmt)
   | .ifExpr c a b =>

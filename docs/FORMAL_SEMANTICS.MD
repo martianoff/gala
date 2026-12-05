@@ -907,13 +907,13 @@ column lists what each milestone's claim rests on beyond them.
   step and returns the `match`'s value; a `return` or a panic inside an arm passes
   through it (`retMatch_sim`, and `retMatch_sf` for the bound and the fuel claim, from
   the tail `match`'s simulation one level down). Pinned: `describeEnv(key) { return key
-  match { case "HOME" => "home directory"; case _ => "unknown" } }` lowers to the CLI's
-  text (`env_lowerFun`), and `describeEnv("HOME")` gives `"home directory"` on both
+  match { case "HOME" => "home directory"; case _ => "unknown" } }` (a two-arm reduction
+  of the corpus's three-arm function) lowers to the CLI's text (`env_lowerFun`), and `describeEnv("HOME")` gives `"home directory"` on both
   sides (`env_spec_home`, `env_gocore_home`). Of `examples/`, 81 of the 277 functions
   lower (20 with a `match`), 34 of the 132 files lower whole; the row of a `match`
-  inside an expression or as a statement is 4. Deferred, each counted: a `match` used as
-  a value (the transformer's IIFE `func() T { _subj := x; .. }()`, 1 function on the
-  corpus; to be measured again once step 5 lifts printing and calls outside the
+  not at a tail is 4. Deferred, each counted: a `match` used as a value (the
+  transformer's IIFE `func() T { _subj := x; .. }()`, 2 functions on the corpus, one of
+  which also declares a `val` with a type; to be measured again once step 5 lifts printing and calls outside the
   lowering, which stop most such functions first), a `match` as a statement whose arms
   assign a `var` (a `func() { .. }()` of no result, 2), and a `val` with a declared type
   (`var s string = ..`, which `lowerS3` does not take: 2 functions past the signature

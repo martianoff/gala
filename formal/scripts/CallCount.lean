@@ -19,7 +19,8 @@
   `match-literal-sub` (a literal sub-pattern: `case Rect(w, 3)`),
   `match-struct` (a struct's extractor), `match-nested` (an extractor inside an extractor),
   `match-interp` (the body interpolates a string, `s"..."`), `match-non-tail` (a `match`
-  used as a value inside an expression, or as a statement), `match-guard-catchall` (a guard on a catch-all
+  not at a tail: used as a value inside an expression, as a statement, or `return`ed from
+  inside a statement or a lambda), `match-guard-catchall` (a guard on a catch-all
   `_` or binder of a sealed parameter), `match-guard-binder` (a guard on a binder of a
   subject that is not a sealed parameter: `case n if n < 0`), `match-guard-unread` (a guarded extractor, on a parameter of a sealed type, with a
   binder its guard or its body does not read: the transformer binds, in each block, only the binders the block

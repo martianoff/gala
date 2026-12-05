@@ -1,6 +1,9 @@
 /-
   # M5 step 4c2c: `return x match {..}`, through the theorems
 
+  A two-arm reduction of `describeEnv` in `examples/match_type_inference.gala` (whose third
+  arm adds one `else if` clause of the same shape to the CLI's text):
+
   ```
   func describeEnv(key string) string {
       return key match {
