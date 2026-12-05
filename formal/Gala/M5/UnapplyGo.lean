@@ -1060,4 +1060,70 @@ theorem newImmGet_go {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat} {T 
   rw [show n + 19 + 1 = n + 9 + 11 from rfl, hcv]
   rfl
 
+
+theorem gframe_newGetSt (g : St) (k : Nat) (hk : k ≤ g.steps) (w : Val) (t : Ty) : GFrame g (newGetSt g k w t) :=
+  gframe_trans (gframe_push g (.struct_ (immTy t) [w]) (immTy t))
+    (gframe_trans (gframe_push _ (.struct_ (immTy t) [w]) (immTy t))
+      (gframe_trans (gframe_refl' _ k hk) (gframe_push _ w t)))
+
+/-- **The pair `std.Tuple[K1, K2]{V1: std.NewImmutable(v.F1.Get()), V2: std.NewImmutable(v.F2.Get())}`**
+    of `v`'s two fields: four steps. -/
+theorem tupleLit_go {cx : Ctx} {p pm : PkgCtx} (h : StdOptOK cx p) {fi : Nat} {T : String} {cs : Cases}
+    (hT : SealedOK cx pm fi T cs) (hnd : ((sealedTys cs).map (·.1)).Nodup) {fiU cell : Nat} (hm : MainOK cx pm fiU)
+    {env : Env} (hu : UEnv env fiU cell) (n : Nat)
+    (F1 F2 : String) (b1 b2 : BKind) (vs : List Spec.Val) (tag : Nat) (hfn : F1 ≠ F2)
+    (hag : ∀ y b, (y, b) ∈ [(F1, b1), (F2, b2)] → (slotsOf cs).lookup y = some b)
+    (hbv : BVals [(F1, b1), (F2, b2)] vs)
+    (g : St) (hc : g.cells[cell]? = some (.struct_ (.named "main" T []) (sealedWs cs [(F1, b1), (F2, b2)] vs tag)))
+    (k : Nat) (hk : g.steps = k + 4) :
+    ∃ g', (evalExpr cx (n + 30) env (payload [(F1, b1), (F2, b2)])).run.run g =
+      (.ok (payloadV [(F1, b1), (F2, b2)] vs), g') ∧ GFrame g g' ∧ g'.steps = k := by
+  have hq : env.lookup "std" = none := hu.other _ (by decide)
+  have himp : importOf cx env "std" = some stdPath := by rw [uenv_importOf hu]; exact hm.imp
+  have hfnd : ([(F1, b1), (F2, b2)].map (·.1)).Nodup := by simp [hfn]
+  have hb1 := bvals_get hbv 0 F1 b1 rfl
+  have hb2 := bvals_get hbv 1 F2 b2 rfl
+  have he := evalType_payload h hm hu (n + 25) [(F1, b1), (F2, b2)] (Or.inr rfl) g
+  simp only [payload, payloadE, List.map_cons, List.map_nil, List.zipIdx_cons, List.zipIdx_nil] at he ⊢
+  rw [evalExpr.eq_def]
+  simp only
+  rw [grun_bind, show n + 29 = n + 25 + 4 from rfl, he]
+  simp only []
+  rw [show n + 25 + 4 = (n + 28) + 1 from rfl, composite.eq_def]
+  simp only [payloadTy, List.map_cons, List.map_nil, grun_bind, show n + 28 = (n + 21) + 7 from rfl,
+    underlying_tuple h (n + 21) (bTy b1) (bTy b2) g]
+  simp only [tupFieldTys, List.mapM_cons, List.mapM_nil, grun_bind]
+  rw [show n + 21 + 7 = (n + 22) + 6 from rfl, zero_immB h.toStdOK (n + 22) b1 g]
+  simp only []
+  rw [zero_immB h.toStdOK (n + 22) b2 g]
+  simp only [List.forIn_cons, List.forIn_nil, run_pureM]
+  have hv1 : "V" ++ toString (0 + 1) = "V1" := by decide
+  have hv2 : "V" ++ toString (0 + 1 + 1) = "V2" := by decide
+  have hf1 : List.findIdx? (fun x => x.fst == "V" ++ toString (0 + 1)) [("V1", immTy (bTy b1)), ("V2", immTy (bTy b2))] = some 0 := by
+    rw [hv1]; simp [List.findIdx?_cons]
+  have hf2 : List.findIdx? (fun x => x.fst == "V" ++ toString (0 + 1 + 1)) [("V1", immTy (bTy b1)), ("V2", immTy (bTy b2))] = some 1 := by
+    rw [hv2]; simp [List.findIdx?_cons]
+  simp only [hf1, hf2, grun_bind]
+  have hN1 := newImmGet_go h.toStdOK hT hnd (n + 6) env cell hu.v hq himp _ vs tag hfnd hag 0 F1 b1 rfl hb1 g hc (k + 2)
+    (by omega)
+  rw [show n + 22 + 6 = n + 6 + 22 from rfl, hN1]
+  simp only []
+  let g1 := newGetSt g (k + 2) (baseGo (vs.getD 0 .unit)) (bTy b1)
+  have hf1' : GFrame g g1 := gframe_newGetSt g (k + 2) (by omega) _ _
+  have hc1 := convert_same cx (n + 27) (.struct_ (immTy (bTy b1)) [baseGo (vs.getD 0 .unit)]) g1 rfl
+  simp only [Val.ty] at hc1
+  have hg0 : ([("V1", immTy (bTy b1)), ("V2", immTy (bTy b2))][0]!).snd = immTy (bTy b1) := rfl
+  have hg1 : ([("V1", immTy (bTy b1)), ("V2", immTy (bTy b2))][1]!).snd = immTy (bTy b2) := rfl
+  rw [hg0, show n + 6 + 22 = (n + 27) + 1 from rfl, hc1]
+  simp only [run_pureM, grun_bind]
+  have hN2 := newImmGet_go h.toStdOK hT hnd (n + 6) env cell hu.v hq himp _ vs tag hfnd hag 1 F2 b2 rfl hb2 g1
+    (pre_get hf1'.1 hc) k (by simp [g1, newGetSt, getSt])
+  rw [show n + 27 + 1 = n + 6 + 22 from rfl, hN2]
+  simp only []
+  let g2 := newGetSt g1 k (baseGo (vs.getD 1 .unit)) (bTy b2)
+  have hc2 := convert_same cx (n + 27) (.struct_ (immTy (bTy b2)) [baseGo (vs.getD 1 .unit)]) g2 rfl
+  simp only [Val.ty] at hc2
+  rw [hg1, show n + 6 + 22 = (n + 27) + 1 from rfl, hc2]
+  refine ⟨g2, rfl, gframe_trans hf1' (gframe_newGetSt g1 k (by simp [g1, newGetSt, getSt]) _ _), rfl⟩
+
 end Gala.M5
