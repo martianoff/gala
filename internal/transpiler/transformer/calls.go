@@ -3439,10 +3439,7 @@ func (t *galaASTTransformer) bindingApplyType(fun ast.Expr) *transpiler.TypeMeta
 	// A pointer is called through the Apply of the type it points to, and an
 	// alias through that of the type it names (applyTypeVia), looked up as a
 	// val of that type is.
-	if _, isPtr := t.pointerOf(b.typ); isPtr || t.aliasEnd(unwrapValueMarkers(b.typ)) != nil {
-		return t.applyTypeVia(t.applyTypeMeta, b.typ)
-	}
-	return t.applyTypeMeta(b.typ.BaseName())
+	return t.applyTypeVia(t.applyTypeMeta, b.typ)
 }
 
 // valueApplyType is the metadata of the type whose Apply a call of fun calls
@@ -3684,8 +3681,9 @@ func (t *galaASTTransformer) fieldApplyType(recvType transpiler.Type, lookupBase
 	// A pointer is looked up by the type it points to (applyTypeOf); an alias
 	// is followed with the names its field spells qualified with the
 	// struct's package, type arguments included (qualifyIn), the struct's
-	// own type parameters aside: this package's struct names them as its
-	// file writes them ("").
+	// own type parameters aside. This package's struct names them as its
+	// file writes them (qualifyIn's ""), which qualifyIn spells with this
+	// package's name, so its chain starts there (aliasEndIn's packageName).
 	foreign := meta.Package != "" && meta.Package != t.packageName
 	structParam := func(n string) bool { return slices.Contains(meta.TypeParams, n) }
 	spelledIn, aliasPkg := meta.Package, meta.Package
@@ -3737,8 +3735,8 @@ func (t *galaASTTransformer) fieldApplyType(recvType transpiler.Type, lookupBase
 		return t.applyTypeByName(own)
 	}
 	if foreign && !isPtr {
-		// No pointer alias aliasEndIn follows: it is looked up by its name
-		// alone, not followed as an alias of this file's.
+		// No alias aliasEndIn follows: it is looked up by its name alone, not
+		// followed as an alias of this file's.
 		if transpiler.IsUnusable(fieldType) {
 			return nil
 		}
@@ -3761,15 +3759,13 @@ func (t *galaASTTransformer) applyTypeOf(typ transpiler.Type) *transpiler.TypeMe
 // and an alias chain (aliasEnd), or the type an alias chain ends at (#1533).
 func (t *galaASTTransformer) applyTypeVia(lookup func(string) *transpiler.TypeMetadata, typ transpiler.Type) *transpiler.TypeMetadata {
 	typ = unwrapValueMarkers(typ)
+	if _, isPtr := typ.(transpiler.PointerType); !isPtr {
+		if end := t.aliasEnd(typ); end != nil {
+			typ = t.ownNamesBare(end)
+		}
+	}
 	if ptr, isPtr := typ.(transpiler.PointerType); isPtr {
 		return t.pointeeApplyType(lookup, unwrapValueMarkers(ptr.Elem))
-	}
-	switch end := t.aliasEnd(typ).(type) {
-	case transpiler.PointerType:
-		return t.pointeeApplyType(lookup, unwrapValueMarkers(end.Elem))
-	case nil:
-	default:
-		typ = t.ownNamesBare(end)
 	}
 	if transpiler.IsUnusable(typ) {
 		return nil
@@ -3785,16 +3781,6 @@ func (t *galaASTTransformer) aliasEnd(typ transpiler.Type) transpiler.Type {
 		return nil
 	}
 	return t.aliasEndIn("", typ)
-}
-
-// pointee is the type typ points to, through value markers and a pointer
-// alias (pointerOf), and false when typ is no pointer.
-func (t *galaASTTransformer) pointee(typ transpiler.Type) (transpiler.Type, bool) {
-	ptr, isPtr := t.pointerOf(typ)
-	if !isPtr {
-		return nil, false
-	}
-	return unwrapValueMarkers(ptr.Elem), true
 }
 
 // pointerOf is typ as a pointer type, through value markers and an alias of
@@ -3829,10 +3815,9 @@ func (t *galaASTTransformer) aliasEndIn(pkg string, typ transpiler.Type) transpi
 	// bare name may be one of its type parameters. This package's alias
 	// target is spelled at package scope, where they do not reach.
 	atUse := written
-	// Whether an alias was followed, so cur, when no alias, is the type the
-	// chain ends at.
-	followed := false
-	for range len(t.typeAliases) + 1 { // an alias cycle in malformed input cannot loop
+	// From the second hop on, cur, when no alias, is the type the chain ends
+	// at; typ itself, no alias, is none.
+	for hop := range len(t.typeAliases) + 1 { // an alias cycle in malformed input cannot loop
 		qual, bare := splitPackageQualifier(cur.BaseName())
 		if qual == "" {
 			qual = cur.GetPackage()
@@ -3876,7 +3861,7 @@ func (t *galaASTTransformer) aliasEndIn(pkg string, typ transpiler.Type) transpi
 			// none when they are not given.
 			next, isAlias := t.aliasTargetByKey(bare, cur)
 			if !isAlias {
-				return endOf(cur, followed)
+				return endOf(cur, hop)
 			}
 			target, atUse = next, false
 		} else {
@@ -3885,7 +3870,7 @@ func (t *galaASTTransformer) aliasEndIn(pkg string, typ transpiler.Type) transpi
 				key = pkg + "." + bare
 			}
 			if _, isAlias := t.typeAliases[key]; !isAlias {
-				return endOf(cur, followed)
+				return endOf(cur, hop)
 			}
 			if written {
 				// The type arguments this file wrote, spelled with package
@@ -3907,7 +3892,6 @@ func (t *galaASTTransformer) aliasEndIn(pkg string, typ transpiler.Type) transpi
 			target, written = next, false
 		}
 		cur = unwrapValueMarkers(target)
-		followed = true
 		if ptr, isPtr := cur.(transpiler.PointerType); isPtr {
 			if ptr.Elem == nil {
 				return nil
@@ -3925,10 +3909,10 @@ func (t *galaASTTransformer) aliasEndIn(pkg string, typ transpiler.Type) transpi
 	return nil
 }
 
-// endOf is cur, the type an alias chain reached, when an alias was followed
-// to it; nil for the type the chain started at.
-func endOf(cur transpiler.Type, followed bool) transpiler.Type {
-	if !followed {
+// endOf is cur, the type an alias chain reached at hop, when an alias was
+// followed to it; nil for the type the chain started at (hop 0).
+func endOf(cur transpiler.Type, hop int) transpiler.Type {
+	if hop == 0 {
 		return nil
 	}
 	return cur
