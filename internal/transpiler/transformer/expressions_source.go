@@ -11,7 +11,6 @@ import (
 	galaparser "martianoff/gala/internal/parser"
 	"martianoff/gala/internal/parser/native"
 	"martianoff/gala/internal/transpiler"
-	"martianoff/gala/internal/transpiler/registry"
 )
 
 // Expressions on galop's native tree. The walk below covers the operator
@@ -274,7 +273,7 @@ func (t *galaASTTransformer) bareVariantValue(expr ast.Expr, at srcNode, member 
 // sealed variant expr names, bare, package-qualified or with type arguments,
 // where a value can stand; nil metadata when it names none.
 func (t *galaASTTransformer) zeroFieldVariantNamed(expr ast.Expr) (string, *transpiler.TypeMetadata, *transpiler.MethodMetadata) {
-	typeName, typeMeta := t.typeReadAsValue(expr, t.variantNames)
+	typeName, typeMeta, _ := t.typeReadAsValue(expr, t.variantNames)
 	if typeMeta == nil {
 		return "", nil, nil
 	}
@@ -287,26 +286,28 @@ func (t *galaASTTransformer) zeroFieldVariantNamed(expr ast.Expr) (string, *tran
 
 // typeReadAsValue is the name and metadata of the GALA type expr names, bare,
 // package-qualified or with type arguments, where a value can stand, when its
-// bare name is one of names (a pre-filter); nil metadata otherwise.
-func (t *galaASTTransformer) typeReadAsValue(expr ast.Expr, names map[string]bool) (string, *transpiler.TypeMetadata) {
+// bare name is one of names (a pre-filter); nil metadata otherwise. written
+// is the name as the file reaches it (`Circle`, `shapes.Circle`, `Some`).
+func (t *galaASTTransformer) typeReadAsValue(expr ast.Expr, names map[string]bool) (typeName string, typeMeta *transpiler.TypeMetadata, written string) {
 	base, _ := splitCallFunTypeArgs(expr)
 	// Nearly every name is no type's: one map lookup settles it.
-	var name string
+	var name, qualifier string
 	switch e := base.(type) {
 	case *ast.Ident:
 		name = e.Name
 	case *ast.SelectorExpr:
 		// A binding named like an import is the binding.
-		if pkg, ok := e.X.(*ast.Ident); !ok || t.shadowingScope(pkg.Name) != nil {
-			return "", nil
+		pkg, ok := e.X.(*ast.Ident)
+		if !ok || t.shadowingScope(pkg.Name) != nil {
+			return "", nil, ""
 		}
-		name = e.Sel.Name
+		name, qualifier = e.Sel.Name, pkg.Name
 	}
 	if !names[name] || t.typeNameDepth > 0 || !t.isTypeBaseExpr(expr) || t.namesOwnFunction(base) {
-		return "", nil
+		return "", nil, ""
 	}
-	typeName := t.getBaseTypeName(base)
-	return typeName, t.getTypeMeta(typeName)
+	typeName = t.getBaseTypeName(base)
+	return typeName, t.getTypeMeta(typeName), t.callSiteQualifier(qualifier) + name
 }
 
 // bareConstructorError is GALA-E0144 when expr, a postfix expression written
@@ -317,7 +318,7 @@ func (t *galaASTTransformer) typeReadAsValue(expr ast.Expr, names map[string]boo
 // as a value it is a type, which Go rejects ("is not an expression"). A member
 // the type itself declares (`Circle.Unapply`) is read from the type.
 func (t *galaASTTransformer) bareConstructorError(expr ast.Expr, at srcNode, member string) error {
-	_, typeMeta := t.typeReadAsValue(expr, t.constructorNames)
+	_, typeMeta, name := t.typeReadAsValue(expr, t.constructorNames)
 	if typeMeta == nil || typeMeta.Methods[member] != nil {
 		return nil
 	}
@@ -325,18 +326,13 @@ func (t *galaASTTransformer) bareConstructorError(expr ast.Expr, at srcNode, mem
 	if apply == nil || len(apply.ParamTypes) == 0 {
 		return nil
 	}
-	base, _ := splitCallFunTypeArgs(expr)
-	name := t.getBaseTypeName(base)
-	if sel, ok := base.(*ast.SelectorExpr); ok && sel.X.(*ast.Ident).Name == registry.StdPackageName {
-		name = sel.Sel.Name // std's names are written bare
-	}
-	// The arguments are named after the parameters, lowercased (`Circle(r)`
-	// for `case Circle(R int)`), else a, b, ...
+	// The arguments are named after the parameters (`Circle(r)` for
+	// `case Circle(R int)`), else a, b, ...
 	params := make([]string, len(apply.ParamTypes))
 	for i := range params {
 		params[i] = string(rune('a' + i%26))
 		if i < len(apply.ParamNames) && apply.ParamNames[i] != "" && apply.ParamNames[i] != "_" {
-			if p := strings.ToLower(apply.ParamNames[i][:1]) + apply.ParamNames[i][1:]; !slices.Contains(params[:i], p) && !token.IsKeyword(p) {
+			if p := lowerInitial(apply.ParamNames[i]); !slices.Contains(params[:i], p) && !token.IsKeyword(p) {
 				params[i] = p
 			}
 		}
