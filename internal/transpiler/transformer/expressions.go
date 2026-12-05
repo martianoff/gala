@@ -1075,15 +1075,6 @@ func (t *galaASTTransformer) consumesSlotType(e exprSrc, hint transpiler.Type) b
 		t.isPartialApplyCall(e, hint)
 }
 
-// isPartialApplyCall reports whether e calls a type's companion Apply with
-// fewer type arguments written than the type has, where Apply's result is a
-// function type naming one left out and hint, the slot's type, is a concrete
-// function type (`Mk[int](_ + 1, twice)` for `Mk[B, A]` whose Apply returns
-// `func(A) B`, in a `func(int) int` slot, see concreteFuncSlot): the slot gives it, as it does a
-// generic function's (#1561). A function type is invariant, so the binding is
-// the one the call's value must have anyway. A name bound here, a function the
-// package declares, an alias (whose written type arguments are its own) and a
-// call building the struct are not such a call.
 // concreteFuncSlot reports whether slot is a function type naming no `any`
 // (the placeholder an open slot holds, see typeArgPlaceholders) or unresolved
 // part, and not Sendable-wrapped.
@@ -1097,6 +1088,15 @@ func (t *galaASTTransformer) concreteFuncSlot(slot transpiler.Type) bool {
 	return t.resolveTranspilerTypeAsFuncType(slot) != nil && !typeNameMatches(slot, func(name string) bool { return name == "any" })
 }
 
+// isPartialApplyCall reports whether e calls a type's companion Apply with
+// fewer type arguments written than the type has, where Apply's result is a
+// function type naming one left out and hint, the slot's type, is a concrete
+// function type (`Mk[int](_ + 1, twice)` for `Mk[B, A]` whose Apply returns
+// `func(A) B`, in a `func(int) int` slot, see concreteFuncSlot): the slot gives it, as it does a
+// generic function's (#1561). A function type is invariant, so the binding is
+// the one the call's value must have anyway. A name bound here, a function the
+// package declares, an alias (whose written type arguments are its own) and a
+// call building the struct are not such a call.
 func (t *galaASTTransformer) isPartialApplyCall(e exprSrc, hint transpiler.Type) bool {
 	if !t.concreteFuncSlot(hint) {
 		return false
