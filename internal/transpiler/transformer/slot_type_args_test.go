@@ -413,6 +413,7 @@ func TestSlotTypeArgsLambdaParameter(t *testing.T) {
 		"func f() int {\n    val g = compose(_ + 1, twice)\n    g(1)\n}",
 		"func f() int {\n    val g = compose((x) => x + 1, twice)\n    g(1)\n}",
 		"func f() any = compose((x) => 1, twice)",
+		"func f() int {\n    val g = zipK(0, (a int, b) => a)\n    g(1, 2)\n}",
 	} {
 		_, err := trans.Transpile(slotTypeArgDecls+decls+input+"\n", "")
 		require.Error(t, err, input)

@@ -8420,7 +8420,9 @@ func (t *galaASTTransformer) unboundParamLambdaExpectation(expected transpiler.T
 	}
 	declared, _ := transpiler.UnwrapSendable(fm.ParamTypes[paramIdx])
 	decl := t.resolveTranspilerTypeAsFuncType(declared)
-	ft := t.resolveTranspilerTypeAsFuncType(expected)
+	// A Sendable slot's lambda is lowered against the function it wraps.
+	inner, _ := transpiler.UnwrapSendable(expected)
+	ft := t.resolveTranspilerTypeAsFuncType(inner)
 	if decl == nil || ft == nil || len(decl.Params) != len(ft.Params) || !funcTypeParamsMentionTypeParams(decl.Params, open) {
 		return expected, false
 	}
