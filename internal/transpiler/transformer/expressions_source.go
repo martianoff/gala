@@ -334,10 +334,11 @@ func (t *galaASTTransformer) bareConstructorError(expr ast.Expr, at srcNode, mem
 		fmt.Sprintf("call it with its arguments (`%s(%s)`), or pass a lambda that calls it (`(%s) => %s(%s)`)", name, list, list, name, list))
 }
 
-// namesConstructorType reports whether e is spelled as the name of a type a
-// bare read of which bareVariantValue lowers or reports (a sealed case, a
-// constructor), bare or package-qualified, with type arguments or not
-// (`Circle`, `shapes.Empty`, `Some[int]`), and names no binding.
+// namesConstructorType reports whether e is spelled as the name of a type
+// whose Apply takes arguments (see bareConstructorError), bare or
+// package-qualified, with type arguments or not (`Circle`, `shapes.Circle`,
+// `Try[int]`), and names no binding: as an index it can only be a type
+// argument. A zero-field case is a value there too (`m[Empty]`).
 func (t *galaASTTransformer) namesConstructorType(e exprSrc) bool {
 	p := e.solePostfix()
 	if !p.ok() || p.hasCases() {
@@ -362,7 +363,7 @@ func (t *galaASTTransformer) namesConstructorType(e exprSrc) bool {
 	case t.bindingScope(name) != nil:
 		return false
 	}
-	return t.variantNames[name] || t.constructorNames[name]
+	return t.constructorNames[name]
 }
 
 // exampleArgNames names n example arguments after paramNames, initial
@@ -397,6 +398,7 @@ func exampleArgNames(paramNames []string, n int) []string {
 var galaKeywords = map[string]bool{
 	"val": true, "match": true, "case": true, "sealed": true, "inout": true,
 	"bind": true, "also": true, "use": true, "opaque": true, "struct": true,
+	"embed": true, "primary": true, "true": true, "false": true, "nil": true,
 }
 
 // lowerPrimaryExprNative lowers n, a primaryExpr node.

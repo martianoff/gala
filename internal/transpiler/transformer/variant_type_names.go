@@ -58,10 +58,19 @@ func collectVariantNames(typeMetas map[string]*transpiler.TypeMetadata) map[stri
 // of GALA-E0144, a name read as a value that only constructs one (see
 // bareConstructorError).
 func collectConstructorNames(typeMetas map[string]*transpiler.TypeMetadata) map[string]bool {
-	parentOf := make(map[string]string)
+	// The cases of each sealed type, by its bare name: a case's Apply returns
+	// its parent.
+	casesOf := make(map[string]map[string]bool)
 	for _, meta := range typeMetas {
+		if len(meta.SealedVariants) == 0 {
+			continue
+		}
+		parent := stripPackagePrefix(meta.Name)
+		if casesOf[parent] == nil {
+			casesOf[parent] = make(map[string]bool)
+		}
 		for _, sv := range meta.SealedVariants {
-			parentOf[sv.Name] = stripPackagePrefix(meta.Name)
+			casesOf[parent][sv.Name] = true
 		}
 	}
 	names := make(map[string]bool)
@@ -71,7 +80,7 @@ func collectConstructorNames(typeMetas map[string]*transpiler.TypeMetadata) map[
 			continue
 		}
 		name := stripPackagePrefix(key)
-		if ret := stripPackagePrefix(apply.ReturnType.BaseName()); ret == name || ret == parentOf[name] {
+		if ret := stripPackagePrefix(apply.ReturnType.BaseName()); ret == name || casesOf[ret][name] {
 			names[name] = true
 		}
 	}
