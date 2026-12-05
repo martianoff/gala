@@ -197,3 +197,51 @@ func main() {
 		})
 	}
 }
+
+// TestPlaceholderCtorFieldResult pins that a placeholder lambda filling a
+// constructor field takes the field's declared basic result where it names
+// none of the type's type parameters — a sealed variant's field (through its
+// companion Apply), a generic struct's or generic variant's concrete field —
+// and keeps the body's type for a field whose result is a type parameter
+// (#1537).
+func TestPlaceholderCtorFieldResult(t *testing.T) {
+	const header = `package main
+
+sealed type Op {
+    case Scale(F func(int) float64)
+    case Name(Label string)
+}
+
+sealed type GOp[T any] {
+    case GScale(V T, F func(int) float64)
+}
+
+struct Holder[T any](V T, F func(int) float64)
+
+struct Mapper[T any](V T, G func(int) T)
+
+struct Rate(F func(int) float64)
+
+func (r Rate) Apply(g func(int) int) int = g(1)
+
+func toFloat(n int) float64 = float64(n) * 1.5
+
+func main() {
+    `
+	tests := []struct{ name, body, want string }{
+		{"a type with an Apply of its own keeps the body's type", "Println(Rate(if (_ > 0) 1.5 else 0.5).F(2))", "func(__p0 int) float64"},
+		{"a sealed variant's field", "Println(Scale(if (_ > 0) 1 else 0))", "func(__p0 int) float64"},
+		{"a sealed variant's field by name", "Println(Scale(F = if (_ > 0) 1 else 0))", "func(__p0 int) float64"},
+		{"a generic struct's concrete field", "Println(Holder(1, if (_ > 0) 1 else 0).F(2))", "func(__p0 int) float64"},
+		{"a generic struct's concrete field by name", `Println(Holder(V = "x", F = if (_ > 0) 1 else 0).F(2))`, "func(__p0 int) float64"},
+		{"a generic variant's concrete field", "Println(GScale(1, if (_ > 0) 1 else 0))", "func(__p0 int) float64"},
+		{"a field whose result is a type parameter", "Println(Mapper(0, toFloat(_)).G(2))", "func(__p0 int) float64"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out, err := transpileForVoidPlaceholder(t, header+tt.body+"\n}\n")
+			require.NoError(t, err)
+			assert.Contains(t, out, tt.want)
+		})
+	}
+}

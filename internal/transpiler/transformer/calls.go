@@ -2643,7 +2643,7 @@ func (t *galaASTTransformer) transformFunctionArgs(
 		// The sole argument of Try(...) is its thunk: a Go call's error there is
 		// the Failure itself (see tryThunkValue).
 		tryThunk := len(args) == 1 && isTryThunkParam(funcCallCtx, slotIdx) && !thunkReturnsError(expectedType)
-		expr, aerr := t.lowerFunctionArg(v, expectedType, callCtx, funcParamIndex(callCtx.funcMeta, slotIdx), tryThunk)
+		expr, aerr := t.lowerFunctionArg(v, expectedType, callCtx, funcParamIndex(callCtx.funcMeta, slotIdx), argPlace{slotIdx, argName}, tryThunk)
 		if aerr != nil {
 			return nil, aerr
 		}
@@ -2723,7 +2723,7 @@ func (t *galaASTTransformer) transformFunctionArgs(
 				return nil, nil, false, cerr
 			}
 
-			expr, aerr := t.lowerFunctionArg(v, namedExpectedType, callCtx, paramIdx, false)
+			expr, aerr := t.lowerFunctionArg(v, namedExpectedType, callCtx, paramIdx, argPlace{-1, argName}, false)
 			if aerr != nil {
 				return nil, nil, false, aerr
 			}
@@ -2776,6 +2776,7 @@ func (t *galaASTTransformer) lowerFunctionArg(
 	expected transpiler.Type,
 	callCtx functionCallContext,
 	paramIdx int,
+	at argPlace,
 	tryThunk bool,
 ) (ast.Expr, error) {
 	strict := false
@@ -2786,7 +2787,7 @@ func (t *galaASTTransformer) lowerFunctionArg(
 	s := slot{typ: expected, open: callCtx.typeArgPlaceholders, tryThunk: tryThunk}
 	// Read only by a placeholder lambda filling the slot (knownPlaceholderResult).
 	if !v.lambda.ok() && t.isPlaceholderLambdaArg(v.expr, expected) {
-		s.settledResult = t.settledFuncResult(callCtx, paramIdx)
+		s.settledResult = t.settledFuncResult(callCtx, paramIdx, at)
 	}
 	// A parameter `f func(A) B` (or `Sendable[func(A) B]`, positional or
 	// named) whose type parameters no other argument binds has no expected
@@ -3123,6 +3124,10 @@ type functionCallContext struct {
 	// binding, or rest on one (a value an earlier such call returned), which
 	// the transformer may type otherwise than Go does.
 	settledTypeParams map[string]bool
+	// The fields of the struct the call constructs, by name and with their
+	// declared types, type parameters unsubstituted (settledFuncResult).
+	structFieldNames    []string
+	structFieldDeclared []transpiler.Type
 	// A generic struct / sealed-variant constructor's type parameters and the
 	// type arguments known before its lambdas are lowered (structCtorTypeSubst).
 	structTypeParams []string
@@ -3234,6 +3239,8 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 							ctx.structFieldExpectedTypes[i] = ft
 						}
 					}
+					ctx.structFieldNames = fields
+					ctx.structFieldDeclared = slices.Clone(ctx.structFieldExpectedTypes)
 					// Generic struct: a lambda for a `func(T) T` field must see
 					// the call's type arguments, not the declared `T`.
 					if structMeta := t.getTypeMeta(resolved); structMeta != nil && len(structMeta.TypeParams) > 0 {
@@ -6602,20 +6609,39 @@ func (t *galaASTTransformer) declaresAnyResult(s slot) bool {
 	return spellsAny
 }
 
-// settledFuncResult reports whether the parameter paramIdx of the callee
-// callCtx describes is a function whose one result is as declared or
-// written: it names none of the callee's type parameters but those the call
-// writes type arguments for (settledTypeParams), or the callee is a Go
-// function with none of its own, or the call builds a literal of a struct
-// with none (its field types are as declared). Any other callee (a companion Apply, a generic
-// struct or variant constructor, a generic Go function) is not known to
-// settle it.
-func (t *galaASTTransformer) settledFuncResult(callCtx functionCallContext, paramIdx int) bool {
+// settledFuncResult reports whether the parameter or field the argument at
+// fills (paramIdx of a GALA callee's parameters) is a function whose one
+// result is as declared or written: it names none of the callee's type
+// parameters but those the call writes type arguments for
+// (settledTypeParams); a sealed variant constructor's Apply parameter, or
+// the field of a literal of a struct with no Apply, names none of the
+// type's or Apply's type parameters; or the callee is a Go function with
+// none of its own. Another type's companion Apply, and a generic Go
+// function, are not known to settle it.
+func (t *galaASTTransformer) settledFuncResult(callCtx functionCallContext, paramIdx int, at argPlace) bool {
 	switch {
-	case callCtx.applyMethodMeta != nil || len(callCtx.structTypeParams) > 0:
+	case callCtx.structLiteral && callCtx.structFieldDeclared != nil && callCtx.applyMethodMeta == nil:
+		// A struct literal's field, as the struct declares it. A type with an
+		// Apply of its own types the call's slots from Apply, which need not
+		// be the fields, so it is left to the case below.
+		i := at.index(callCtx.structFieldNames, func(slot int) int { return slot })
+		if i < 0 || i >= len(callCtx.structFieldDeclared) {
+			return false
+		}
+		return t.declaredOwnResult(callCtx.structFieldDeclared[i], callCtx.structTypeParams)
+	case callCtx.applyMethodMeta != nil && callCtx.variant != nil:
+		// A sealed variant constructor's parameter, its field, as the
+		// variant's Apply declares it. Another type's Apply may not be what
+		// the call goes through (a struct with an Apply of its own may be
+		// built as a literal), so it is not known to settle anything.
+		mm := callCtx.applyMethodMeta
+		i := at.index(mm.ParamNames, func(slot int) int { return methodParamIndex(mm, slot) })
+		if i < 0 || i >= len(mm.ParamTypes) {
+			return false
+		}
+		return t.declaredOwnResult(mm.ParamTypes[i], slices.Concat(callCtx.applyTypeParams, mm.TypeParams))
+	case len(callCtx.structTypeParams) > 0 || callCtx.funcMeta == nil && callCtx.goSig == nil:
 		return false
-	case callCtx.funcMeta == nil && callCtx.goSig == nil:
-		return callCtx.structLiteral && callCtx.structFieldExpectedTypes != nil
 	case callCtx.funcMeta != nil:
 		if paramIdx < 0 || paramIdx >= len(callCtx.funcMeta.ParamTypes) {
 			return false
@@ -6640,6 +6666,39 @@ func (t *galaASTTransformer) settledFuncResult(callCtx functionCallContext, para
 		return len(callCtx.goSig.TypeParams) == 0
 	}
 	return false
+}
+
+// argPlace is where a call argument goes: its position among the positional
+// arguments (-1 for one passed by name) and its name ("" for a positional one).
+type argPlace struct {
+	slot int
+	name string
+}
+
+// index is the parameter or field the argument fills: the one of its name
+// among names, or else bySlot of its position; -1 when neither.
+func (a argPlace) index(names []string, bySlot func(int) int) int {
+	if a.name != "" {
+		return slices.Index(names, a.name)
+	}
+	if a.slot < 0 {
+		return -1
+	}
+	return bySlot(a.slot)
+}
+
+// declaredOwnResult reports whether declared, a parameter's or field's type
+// as written, is a function whose one result names none of typeParams: the
+// result is as declared whatever the call binds them to.
+func (t *galaASTTransformer) declaredOwnResult(declared transpiler.Type, typeParams []string) bool {
+	if declared == nil {
+		return false
+	}
+	if inner, isSendable := transpiler.UnwrapSendable(declared); isSendable {
+		declared = inner
+	}
+	ft := t.resolveTranspilerTypeAsFuncType(declared)
+	return ft != nil && len(ft.Results) == 1 && !typeMentionsTypeParam(ft.Results[0], typeParams)
 }
 
 // methodSettledResult reports whether the parameter paramIdx of method mm is

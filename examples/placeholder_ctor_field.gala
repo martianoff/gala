@@ -1,0 +1,47 @@
+package main
+
+// A placeholder lambda filling a constructor field takes the field's
+// declared result where that result names none of the type's type
+// parameters: a sealed variant's field, a generic struct's or generic sealed
+// variant's concrete field. Go accepts a function literal only of the exact
+// type, so a `func(int) int` is no `func(int) float64`. A field whose result
+// is a type parameter keeps the body's type, from which Go infers it.
+
+sealed type Op {
+    case Scale(F func(int) float64)
+    case Name(Label string)
+}
+
+sealed type GOp[T any] {
+    case GScale(V T, F func(int) float64)
+}
+
+struct Holder[T any](V T, F func(int) float64)
+
+struct Mapper[T any](V T, G func(int) T)
+
+// A type with an Apply of its own is no sealed variant: its call keeps the
+// body's type.
+struct Rate(F func(int) float64)
+
+func (r Rate) Apply(g func(int) int) int = g(1)
+
+func toFloat(n int) float64 = float64(n) * 1.5
+
+func describe(op Op) float64 = op match {
+    case Scale(f) => f(3)
+    case _ => 0.0
+}
+
+func main() {
+    Println(describe(Scale(if (_ > 0) 1 else 0)))
+    Println(describe(Scale(F = if (_ > 0) 1 else 0)))
+    Println(Holder(1, if (_ > 0) 1 else 0).F(2))
+    Println(Holder(V = "x", F = if (_ > 0) 1 else 0).F(2))
+    val g = GScale(1, if (_ > 0) 1 else 0)
+    Println(g match {
+        case GScale(_, f) => f(2)
+    })
+    Println(Mapper(0, toFloat(_)).G(2))
+    Println(Rate(if (_ > 0) 1.5 else 0.5).F(2))
+}
