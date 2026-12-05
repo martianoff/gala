@@ -1430,7 +1430,7 @@ theorem ctor_sf (d : Nat) (hF : FunRel K sg ds cx P) (hK : 9 ≤ K) (ihE : ExprS
     exact genericRef_low cx P K sg ha hi
   have hres : Spec.resolve ds s.locals s.globals f = .struct_ f fs' := by
     have h1 := (hi.closed f hκ).1
-    have h2 := hi.globals f (Or.inr (by rw [hst]; rfl))
+    have h2 := hi.globals f (Or.inr (Or.inl (by rw [hst]; rfl)))
     simp [Spec.resolve, Spec.lookupVar, h1, h2, hfn, hl']
   have hwl : (wrapArgs fs las).length = fs.tys.length := by
     rw [wrapArgs_length fs las (by have := lowerArgs_length K sg κ _ _ _ hlas; omega), kinds_tys_length]

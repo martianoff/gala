@@ -922,7 +922,7 @@ theorem inv3_next {cx : Ctx} {P : String} {sg : Sigs} {xks : List (String × Kin
     (hcl : ∀ x, paramKinds xks x = none → isTmp x = false → env0.lookup x = none)
     {t : Spec.St} {g' : St} {vs : List Spec.Val} {ws : List Val} (hkr : KRel (xks.map (·.2)) vs ws)
     (hpc : ParamCells n xks env0 g') (hsz : ∀ x k c, paramKinds xks x = some k → env0.lookup x = some c → c < g'.cells.size)
-    (hglob : ∀ f, ((sg f).isSome ∨ (sg.st f).isSome) → Spec.lookup t.globals f = none) (hout : t.out = g'.out)
+    (hglob : ∀ f, ((sg f).isSome ∨ (sg.st f).isSome ∨ (sg.ce f).isSome) → Spec.lookup t.globals f = none) (hout : t.out = g'.out)
     (hsync : g'.cells.size = g'.types.size)
     (hstd : ∀ S fs, sg.st S = some fs → importOf cx env0 "std" = some stdPath) :
     Inv3 cx P sg (paramKinds xks) { t with locals := specFrame F.params vs }.toCore

@@ -1193,7 +1193,7 @@ structure Inv3 (cx : Ctx) (P : String) (sg : Sigs) (κ : String → Option Kind)
   pkg : env.pkg = P
   tenv : env.tenv = []
   closed : ∀ x, κ x = none → Spec.lookup c.locals x = none ∧ (isTmp x = false → env.lookup x = none)
-  globals : ∀ f, ((sg f).isSome ∨ (sg.st f).isSome) → Spec.lookup c.globals f = none
+  globals : ∀ f, ((sg f).isSome ∨ (sg.st f).isSome ∨ (sg.ce f).isSome) → Spec.lookup c.globals f = none
   /-- As many types as cells: true of every state GoCore reaches (`allocAs` pushes both, a
       store pushes neither, a run starts with neither). -/
   sync : g.cells.size = g.types.size
@@ -1321,7 +1321,13 @@ structure FunRel (K : Nat) (sg : Sigs) (ds : Spec.Decls) (cx : Ctx) (P : String)
     ds.funcs.lookup S = none ∧ ∃ p, StdOK cx p
   /-- Each sealed type of the table `sg.se` is one `main` declares as the transformer writes
       it (`KindOK`), with the cases galaspec's program declares (`sealedTable`). -/
-  sealeds : ∀ T cs, sg.se T = some cs → P = "main" ∧ KindOK cx (.sealed_ T cs) ∧ sealedTable ds T = some cs
+  sealeds : ∀ T cs, sg.se T = some cs → P = "main" ∧ KindOK cx (.sealed_ T cs) ∧ sealedTable ds T = some cs ∧
+    ∃ p, StdOK cx p
+  /-- Each case of the table `sg.ce` is galaspec's case of that name, of a sealed type of the
+      table, and one `main` declares as the transformer writes it (`CaseOK`). -/
+  cases : ∀ C T cs, sg.ce C = some (T, cs) → sg.se T = some cs ∧ ∃ pm tag fl v, cx.pkgs.get? "main" = some pm ∧
+    CaseOK cx pm T C cs tag fl ∧ ds.funcs.lookup C = none ∧ ds.structs.lookup C = none ∧
+    ds.variant? C = some (T, v) ∧ v.name = C ∧ caseFieldsOf v.fields = some fl
   /-- Where the lowering knows of a struct, each file of `P` declaring a function imports
       the standard library. -/
   std : ∀ S fs, sg.st S = some fs → ∀ p f fi tps sig b, cx.pkgs.get? P = some p →
@@ -2485,7 +2491,7 @@ theorem stK_specK {K : Nat} {sg : Sigs} {ds : Spec.Decls} {c : Ctx} {P : String}
   rcases h with hb | ⟨S, fs, rfl, hs⟩ | ⟨T, cs, rfl, hs⟩
   · exact Or.inl hb
   · exact Or.inr (Or.inl (structTable_lookup (hF.structs S fs hs).2.2.1))
-  · exact Or.inr (Or.inr (sealedTable_lookup (hF.sealeds T cs hs).2.2))
+  · exact Or.inr (Or.inr (sealedTable_lookup (hF.sealeds T cs hs).2.2.1))
 
 /-- The kinds of a signature are kinds functions of `P` hold values of. -/
 theorem sigOf_kindP {K : Nat} {sg : Sigs} {ds : Spec.Decls} {c : Ctx} {P : String} (hF : FunRel K sg ds c P)
@@ -5047,7 +5053,7 @@ theorem ctor_sim3 (d : Nat) (hF : FunRel K sg ds cx P) (hK : 9 ≤ K) (ih : Expr
     exact genericRef_low cx P K sg ha hi
   have hres : Spec.resolve ds s.locals s.globals f = .struct_ f fs' := by
     have h1 := (hi.closed f hκ).1
-    have h2 := hi.globals f (Or.inr (by rw [hst]; rfl))
+    have h2 := hi.globals f (Or.inr (Or.inl (by rw [hst]; rfl)))
     simp [Spec.resolve, Spec.lookupVar, h1, h2, hfn, hl']
   have hwl : (wrapArgs fs las).length = fs.tys.length := by
     rw [wrapArgs_length fs las (by have := lowerArgs_length K sg κ _ _ _ hlas; omega), kinds_tys_length]
