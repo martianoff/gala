@@ -151,6 +151,7 @@ go_test(
         "auto_method_override_test.go",
         "bare_case_interface_subject_test.go",
         "bare_case_untestable_test.go",
+        "bare_constructor_value_test.go",
         "bare_funcref_test.go",
         "bare_variant_pattern_test.go",
         "bare_variant_value_test.go",

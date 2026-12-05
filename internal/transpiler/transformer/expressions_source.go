@@ -1,12 +1,19 @@
 package transformer
 
 import (
+	"errors"
 	"fmt"
 	"go/ast"
+	"go/token"
+	"go/types"
+	"slices"
+	"strings"
 
+	"martianoff/gala/galaerr"
 	galaparser "martianoff/gala/internal/parser"
 	"martianoff/gala/internal/parser/native"
 	"martianoff/gala/internal/transpiler"
+	"martianoff/gala/internal/transpiler/registry"
 )
 
 // Expressions on galop's native tree. The walk below covers the operator
@@ -244,7 +251,10 @@ func (t *galaASTTransformer) lowerPostfixNative(p native.PostfixExprNode) (ast.E
 // from the slot it fills; a receiver or a match subject fills none.
 func (t *galaASTTransformer) bareVariantValue(expr ast.Expr, at srcNode, member string, slotted bool) (ast.Expr, error) {
 	typeName, typeMeta, apply := t.zeroFieldVariantNamed(expr)
-	if typeMeta == nil || typeMeta.Methods[member] != nil {
+	if typeMeta == nil {
+		return expr, t.bareConstructorError(expr, at, member)
+	}
+	if typeMeta.Methods[member] != nil {
 		return expr, nil
 	}
 	if !slotted {
@@ -266,24 +276,7 @@ func (t *galaASTTransformer) bareVariantValue(expr ast.Expr, at srcNode, member 
 // sealed variant expr names, bare, package-qualified or with type arguments,
 // where a value can stand; nil metadata when it names none.
 func (t *galaASTTransformer) zeroFieldVariantNamed(expr ast.Expr) (string, *transpiler.TypeMetadata, *transpiler.MethodMetadata) {
-	base, _ := splitCallFunTypeArgs(expr)
-	// Nearly every name is no variant's: one map lookup settles it.
-	var name string
-	switch e := base.(type) {
-	case *ast.Ident:
-		name = e.Name
-	case *ast.SelectorExpr:
-		// A binding named like an import is the binding.
-		if pkg, ok := e.X.(*ast.Ident); !ok || t.shadowingScope(pkg.Name) != nil {
-			return "", nil, nil
-		}
-		name = e.Sel.Name
-	}
-	if !t.variantNames[name] || t.typeNameDepth > 0 || !t.isTypeBaseExpr(expr) || t.namesOwnFunction(base) {
-		return "", nil, nil
-	}
-	typeName := t.getBaseTypeName(base)
-	typeMeta := t.getTypeMeta(typeName)
+	typeName, typeMeta, _ := t.typeReadAsValue(expr, t.variantNames)
 	if typeMeta == nil {
 		return "", nil, nil
 	}
@@ -292,6 +285,159 @@ func (t *galaASTTransformer) zeroFieldVariantNamed(expr ast.Expr) (string, *tran
 		return "", nil, nil
 	}
 	return typeName, typeMeta, apply
+}
+
+// typeReadAsValue is the name and metadata of the GALA type expr names, bare,
+// package-qualified or with type arguments, where a value can stand, when its
+// bare name is one of names (a pre-filter); nil metadata otherwise. written
+// is the name as the file reaches it (`Circle`, `shapes.Circle`, `Some`).
+func (t *galaASTTransformer) typeReadAsValue(expr ast.Expr, names map[string]bool) (typeName string, typeMeta *transpiler.TypeMetadata, written string) {
+	base, _ := splitCallFunTypeArgs(expr)
+	// Nearly every name is no type's: one map lookup settles it.
+	var name, qualifier string
+	switch e := base.(type) {
+	case *ast.Ident:
+		name = e.Name
+	case *ast.SelectorExpr:
+		// A binding named like an import is the binding.
+		pkg, ok := e.X.(*ast.Ident)
+		if !ok || t.shadowingScope(pkg.Name) != nil {
+			return "", nil, ""
+		}
+		name, qualifier = e.Sel.Name, pkg.Name
+	}
+	if !names[name] || t.typeNameDepth > 0 || !t.isTypeBaseExpr(expr) || t.namesOwnFunction(base) {
+		return "", nil, ""
+	}
+	typeName = t.getBaseTypeName(base)
+	return typeName, t.getTypeMeta(typeName), t.callSiteQualifier(qualifier) + name
+}
+
+// bareConstructorError is GALA-E0144 when expr, a postfix expression written
+// at at and read as a value (member, as for bareVariantValue, is a member read
+// from it), names a type whose Apply takes arguments, bare, qualified or with
+// type arguments: a sealed case with fields (`Circle`), `Some`, a companion
+// such as `Try`. Such a name only constructs a value when it is called; read
+// as a value it is a type, which Go rejects ("is not an expression"). A member
+// the type itself declares, in GALA or in a hand-written .go file of its
+// package (`Circle.Unapply`, `Circle.Area`), is read from the type.
+func (t *galaASTTransformer) bareConstructorError(expr ast.Expr, at srcNode, member string) error {
+	typeName, typeMeta, name := t.typeReadAsValue(expr, t.constructorNames)
+	if typeMeta == nil || typeMeta.Methods[member] != nil || t.goMethodsOnGalaType(typeMeta)[member] != nil {
+		return nil
+	}
+	apply := t.constructorApply(typeName, typeMeta)
+	if apply == nil {
+		return nil
+	}
+	params := exampleArgNames(apply.ParamNames, len(apply.ParamTypes))
+	list := strings.Join(params, ", ")
+	args := list
+	if apply.Variadic {
+		args += "..." // the lambda's last parameter is the variadic one's slice
+	}
+	r := at.rng()
+	return spanErrorAt(galaerr.CodeBareConstructorValue, r, r,
+		fmt.Sprintf("`%s` constructs a value only when it is called; read as a value it names a type", name),
+		fmt.Sprintf("call it with its arguments (`%s(%s)`), or pass a lambda that calls it (`(%s) => %s(%s)`)", name, list, list, name, args))
+}
+
+// constructorTypeIndex reports whether err, from lowering e, an index, is the
+// GALA-E0144 of e itself: e is spelled as a type, a name, qualified or not,
+// with type arguments or not (`Try[int]`), and the error is at its start. Not
+// of a value nested in it (`m[f(Circle)]`), nor of a member read from it or a
+// match on it (`F[Circle.String()]`).
+func (t *galaASTTransformer) constructorTypeIndex(e exprSrc, err error) bool {
+	var se *galaerr.SemanticError
+	if !errors.As(err, &se) || se.Code != galaerr.CodeBareConstructorValue {
+		return false
+	}
+	p := e.solePostfix()
+	if !p.ok() || p.hasCases() || p.primaryIdent() == "" {
+		return false
+	}
+	suffixes := p.suffixes()
+	if n := len(suffixes); n > 0 && suffixes[n-1].opener() == "[" {
+		suffixes = suffixes[:n-1]
+	}
+	qualifier := p.primaryIdent()
+	if len(suffixes) > 1 || len(suffixes) == 1 && (suffixes[0].opener() != "." || !t.isImportIdent(ast.NewIdent(qualifier)) && qualifier != registry.StdPackageName) {
+		return false
+	}
+	line, col := e.at().start()
+	return se.Line == line && se.Column == col
+}
+
+// mayBeUnresolvedGeneric reports whether base, an indexed expression, may be
+// a generic function or type GALA has no signature of: a member of an
+// imported package, or a name no binding, GALA function or GALA type has (a
+// function of a dot-imported Go package or of the package's own .go files).
+// Its indices may then be type arguments.
+func (t *galaASTTransformer) mayBeUnresolvedGeneric(base ast.Expr) bool {
+	switch b := base.(type) {
+	case *ast.SelectorExpr:
+		return t.isImportIdent(b.X)
+	case *ast.Ident:
+		return t.bindingScope(b.Name) == nil && t.getFunction(b.Name) == nil && t.getTypeMeta(b.Name) == nil
+	}
+	return false
+}
+
+// constructorApply is the Apply of typeMeta, the metadata of the type
+// typeName, when it takes arguments and builds a value of the type or of its
+// sealed parent (a case with fields, `Some`, `Try`), not when it looks one up
+// (`HashMap`'s); nil otherwise.
+func (t *galaASTTransformer) constructorApply(typeName string, typeMeta *transpiler.TypeMetadata) *transpiler.MethodMetadata {
+	apply := typeMeta.Methods["Apply"]
+	if apply == nil || len(apply.ParamTypes) == 0 || apply.ReturnType == nil {
+		return nil
+	}
+	ret := stripPackagePrefix(apply.ReturnType.BaseName())
+	if ret == stripPackagePrefix(typeName) {
+		return apply
+	}
+	if parent := t.sealedVariantOf(typeName).parent; parent != nil && stripPackagePrefix(parent.Name) == ret {
+		return apply
+	}
+	return nil
+}
+
+// exampleArgNames names n example arguments after paramNames, initial
+// lowercased (`r` for `R`), else a, b, ...: each one distinct, and none a Go
+// or GALA keyword, so the hint's lambda parses.
+func exampleArgNames(paramNames []string, n int) []string {
+	usable := func(p string, taken []string) bool {
+		return p != "" && p != "_" && !token.IsKeyword(p) && !isGalaOnlyKeyword(p) && types.Universe.Lookup(p) == nil && !slices.Contains(taken, p)
+	}
+	names := make([]string, 0, n)
+	for i := range n {
+		if i < len(paramNames) {
+			if p := lowerInitial(paramNames[i]); usable(p, names) {
+				names = append(names, p)
+				continue
+			}
+		}
+		name := fmt.Sprintf("a%d", i) // with every letter taken
+		for c := 'a'; c <= 'z'; c++ {
+			if usable(string(c), names) {
+				name = string(c)
+				break
+			}
+		}
+		names = append(names, name)
+	}
+	return names
+}
+
+// isGalaOnlyKeyword reports whether p is a GALA keyword or literal Go does
+// not reserve, which no example argument may be named.
+func isGalaOnlyKeyword(p string) bool {
+	switch p {
+	case "val", "match", "case", "sealed", "inout", "bind", "also", "use", "opaque",
+		"struct", "embed", "primary", "true", "false", "nil":
+		return true
+	}
+	return false
 }
 
 // lowerPrimaryExprNative lowers n, a primaryExpr node.

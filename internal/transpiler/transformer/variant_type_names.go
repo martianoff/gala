@@ -51,6 +51,42 @@ func collectVariantNames(typeMetas map[string]*transpiler.TypeMetadata) map[stri
 	return names
 }
 
+// collectConstructorNames returns the bare name of every type in typeMetas
+// whose Apply takes arguments and constructs a value of the type, or of its
+// sealed parent (a sealed case with fields, `Some`, a companion such as
+// `Try`), not one that looks a value up (`HashMap`'s Apply): the pre-filter
+// of GALA-E0144, a name read as a value that only constructs one (see
+// bareConstructorError).
+func collectConstructorNames(typeMetas map[string]*transpiler.TypeMetadata) map[string]bool {
+	// The cases of each sealed type, by its bare name: a case's Apply returns
+	// its parent.
+	casesOf := make(map[string]map[string]bool)
+	for _, meta := range typeMetas {
+		if len(meta.SealedVariants) == 0 {
+			continue
+		}
+		parent := stripPackagePrefix(meta.Name)
+		if casesOf[parent] == nil {
+			casesOf[parent] = make(map[string]bool)
+		}
+		for _, sv := range meta.SealedVariants {
+			casesOf[parent][sv.Name] = true
+		}
+	}
+	names := make(map[string]bool)
+	for key, meta := range typeMetas {
+		apply := meta.Methods["Apply"]
+		if apply == nil || len(apply.ParamTypes) == 0 || apply.ReturnType == nil {
+			continue
+		}
+		name := stripPackagePrefix(key)
+		if ret := stripPackagePrefix(apply.ReturnType.BaseName()); ret == name || casesOf[ret][name] {
+			names[name] = true
+		}
+	}
+	return names
+}
+
 // variantTypeRef is a type written in the source whose name is spelled like a
 // sealed variant: name (bare or `qualifier.Name`), its type arguments as
 // written, and where it is written.
