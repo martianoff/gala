@@ -5,10 +5,11 @@ import (
     "martianoff/gala/examples/go_tilde_constraint_bridge"
 )
 
-// The core type of a GALA function's or method's constraint binds the type
-// parameters it names before an untyped constant does, as Go infers them
-// (#1362): with `S SliceOf[E]` and a []float64, E is float64 even where a
-// constant fills an E parameter, so the lambda and the result work on float64.
+// The core type of a constraint on a GALA function's, method's, struct's or
+// sealed type's type parameter binds the type parameters it names before an
+// untyped constant does, as Go infers them (#1362): with `S SliceOf[E]` and a
+// []float64, E is float64 even where a constant fills an E parameter, so the
+// lambda and the result work on float64.
 
 func fold[S go_tilde_constraint_bridge.SliceOf[E], E any](s S, z E, f func(E, E) E) E = f(z, z)
 
@@ -18,9 +19,22 @@ struct Ops()
 
 func (o Ops) Fold[S go_tilde_constraint_bridge.SliceOf[E], E any](s S, z E, f func(E, E) E) E = f(z, z)
 
+struct Acc[S go_tilde_constraint_bridge.SliceOf[E], E any](s S, z E, f func(E, E) E)
+
+sealed type Job[S go_tilde_constraint_bridge.SliceOf[E], E any] {
+    case Reduce(s S, z E, f func(E, E) E)
+}
+
+func run[S go_tilde_constraint_bridge.SliceOf[E], E any](j Job[S, E]) E = j match {
+    case Reduce(_, z, f) => f(z, z)
+}
+
 func main() {
     val floats = go_interop.SliceOf(1.5, 2.5)
     Println(fold(floats, 1, (a, b) => a / 2 + b / 4))
     Println(seed(1, floats) / 4)
     Println(Ops().Fold(floats, 3, (a, b) => a / b / 2))
+    val acc = Acc(floats, 1, (a, b) => a / 4 + b / 4)
+    Println(acc.f(acc.z, acc.z))
+    Println(run(Reduce(floats, 1, (a, b) => a / 8 + b / 8)))
 }

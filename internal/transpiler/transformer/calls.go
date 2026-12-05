@@ -1123,9 +1123,12 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 			strong := maps.Clone(typeSubst)
 			maps.DeleteFunc(strong, func(tp string, _ transpiler.Type) bool { _, weak := weakConst[tp]; return weak })
 			t.inferMethodFromConstraints(methodMeta, methodMeta.TypeParams, typeMeta.TypeParams, recvTypeArgTypes, strong)
+			// A binding the constraints make is typed: no longer the
+			// constants' to widen or a lambda's to rebind.
 			for tp := range weakConst {
 				if typ := strong[tp]; typ != nil {
 					typeSubst[tp] = typ
+					delete(weakConst, tp)
 				}
 			}
 		}
@@ -3276,7 +3279,7 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 					if structMeta := t.getTypeMeta(resolved); structMeta != nil && len(structMeta.TypeParams) > 0 {
 						typeParams, ctorFun, fromSlot := t.structCtorSlotArgs(fun, funcName, resolved, typeMeta.TypeParams, slotType)
 						ctx.structTypeParams = typeParams
-						ctx.structTypeSubst, ctx.structWeakTypeParams = t.structCtorTypeSubst(ctorFun, typeParams, fields, ctx.structFieldExpectedTypes, args, fromSlot)
+						ctx.structTypeSubst, ctx.structWeakTypeParams = t.structCtorTypeSubst(ctorFun, typeParams, fields, ctx.structFieldExpectedTypes, structMeta.TypeParamConstraints, args, fromSlot)
 						t.inferFromConstraints(typeParams, structMeta.TypeParamConstraints, ctx.structTypeSubst)
 						for i, ft := range ctx.structFieldExpectedTypes {
 							// A generic Go function-type field is typed from
@@ -3364,7 +3367,7 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 	}
 	if sv, parent := ctx.variant, ctx.variantParent; sv != nil && parent != nil && len(parent.TypeParams) > 0 {
 		ctx.structTypeParams = parent.TypeParams
-		ctx.structTypeSubst, ctx.structWeakTypeParams = t.structCtorTypeSubst(fun, parent.TypeParams, sv.FieldNames, sv.FieldTypes, args, nil)
+		ctx.structTypeSubst, ctx.structWeakTypeParams = t.structCtorTypeSubst(fun, parent.TypeParams, sv.FieldNames, sv.FieldTypes, parent.TypeParamConstraints, args, nil)
 		if len(ctx.applyTypeSubst) == 0 {
 			ctx.applyTypeSubst = ctx.structTypeSubst
 		}
@@ -7998,11 +8001,13 @@ func (t *galaASTTransformer) byNameBindings(typeParams []string, thunks []byName
 // structLiteralType binds them in. An undetermined type parameter is left out,
 // not defaulted to `any`; see genericCtorLambdaExpectation. weak holds those
 // only bare untyped constant arguments bind, for a lambda argument to rebind
-// (`Holder(0, (n) => toFloat(n))`, see weakConstTypeParams).
+// (`Holder(0, (n) => toFloat(n))`, see weakConstTypeParams). constraints
+// are the type parameters' constraints, which bind before the constants do.
 func (t *galaASTTransformer) structCtorTypeSubst(
 	fun ast.Expr,
 	typeParams, fields []string,
 	fieldTypes []transpiler.Type,
+	constraints map[string]transpiler.Type,
 	list argsSrc,
 	fromSlot map[string]transpiler.Type,
 ) (subst typeSubstMap, weak map[string]transpiler.Type) {
@@ -8030,7 +8035,7 @@ func (t *galaASTTransformer) structCtorTypeSubst(
 	// A partial explicit list binds its leading type parameters; the
 	// arguments determine the rest.
 	typed := make(map[string]transpiler.Type)
-	inferred := t.inferTypeArgsFromNonLambdaArgs(typeParams, fieldTypes, nil, false, args, typed)
+	inferred := t.inferTypeArgsFromNonLambdaArgs(typeParams, fieldTypes, constraints, false, args, typed)
 	if inferred == nil {
 		return explicit, nil
 	}
