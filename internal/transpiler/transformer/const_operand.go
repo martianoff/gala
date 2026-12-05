@@ -128,7 +128,7 @@ func (t *galaASTTransformer) countOperandMismatch(e *ast.BinaryExpr) {
 }
 
 // lowerLambdaOverWeakConst lowers, with lower, a lambda argument filling a
-// parameter of type param, of a generic method call in which an untyped
+// parameter of type param, of a generic function or method call in which an untyped
 // constant argument alone binds a type parameter (weak, to its default type;
 // typeSubst holds the bindings lower sees). `FoldLeft(0, (acc, x) => acc + x)`
 // over an `Array[float64]` binds U to the `0`'s `int`, and the lambda then
@@ -141,6 +141,10 @@ func (t *galaASTTransformer) countOperandMismatch(e *ast.BinaryExpr) {
 // mix too. Go then infers the same type argument from the lambda (the
 // constant argument binds last, see constantsLast). With none, the lambda is
 // lowered with the default type, and GALA-E0091 or Go reports the operation.
+// A lambda that mixes none but whose body gives the type parameter another
+// type of its own (weakConstBodyBindings, `fold(0, (n) => toFloat(n))` for
+// `func fold[U any](zero U, f func(int) U) U`) takes that type, as Go infers
+// it from the lambda.
 func (t *galaASTTransformer) lowerLambdaOverWeakConst(param transpiler.Type, weak map[string]transpiler.Type, typeSubst typeSubstMap, lower func() (ast.Expr, error)) (ast.Expr, error) {
 	ft := t.resolveTranspilerTypeAsFuncType(param)
 	var tps []string
@@ -154,12 +158,21 @@ func (t *galaASTTransformer) lowerLambdaOverWeakConst(param transpiler.Type, wea
 	}
 	t.mismatchProbes++
 	defer func() { t.mismatchProbes-- }()
-	// Each lowering starts from the same state: the mismatches a discarded
-	// one counted, and the editor hints it recorded, are dropped.
-	start, hints := t.operandMismatches, len(t.lspLambdaParamHints)
+	// Each lowering starts from the same state: what a discarded one
+	// recorded (the mismatches it counted, its editor hints, the call
+	// arguments it recorded, see snapshotTrialLowering) is dropped.
+	start := t.operandMismatches
+	undo := t.snapshotTrialLowering()
+	frame := t.topCallFrame()
+	var recorded int
+	if frame != nil {
+		recorded = len(frame.args)
+	}
 	try := func() (ast.Expr, bool, error) {
-		t.operandMismatches = start
-		t.lspLambdaParamHints = t.lspLambdaParamHints[:hints]
+		undo()
+		if frame != nil {
+			frame.args = frame.args[:recorded]
+		}
 		expr, err := lower()
 		if isConstMisfit(err) {
 			return nil, false, err
@@ -167,7 +180,27 @@ func (t *galaASTTransformer) lowerLambdaOverWeakConst(param transpiler.Type, wea
 		return expr, err == nil && t.operandMismatches == start, err
 	}
 	expr, clean, err := try()
-	if clean || (err != nil && !isConstMisfit(err)) {
+	if clean {
+		// The lambda's body may give a type parameter its result names
+		// another type of its own (`(n) => toFloat(n)` filling `func(int)
+		// U`), which Go binds over the constant's.
+		if rebind := t.weakConstBodyBindings(expr, *ft, tps, typeSubst); len(rebind) > 0 {
+			maps.Copy(typeSubst, rebind)
+			if probe, ok, _ := try(); ok {
+				for tp := range rebind {
+					delete(weak, tp)
+				}
+				t.operandMismatches = start
+				return probe, nil
+			}
+			for tp := range rebind {
+				typeSubst[tp] = weak[tp]
+			}
+			expr, _, err = try()
+		}
+		return expr, err
+	}
+	if err != nil && !isConstMisfit(err) {
 		return expr, err
 	}
 	for _, tp := range tps {
@@ -184,6 +217,49 @@ func (t *galaASTTransformer) lowerLambdaOverWeakConst(param transpiler.Type, wea
 	}
 	expr, _, err = try()
 	return expr, err
+}
+
+// weakConstBodyBindings is what lit, a lowered lambda filling a function of
+// type ft, binds those of tps that ft's one result names to through its body,
+// where that differs from typeSubst's binding: from each value it returns
+// that has a type of its own (`toFloat(n)`, not an untyped constant, which
+// takes the result's type) and is no value of the bound type. The first
+// value to bind one wins. Nil when lit is no function literal.
+func (t *galaASTTransformer) weakConstBodyBindings(lit ast.Expr, ft transpiler.FuncType, tps []string, typeSubst typeSubstMap) map[string]transpiler.Type {
+	fn, ok := ast.Unparen(lit).(*ast.FuncLit)
+	if !ok || fn.Body == nil || len(ft.Results) != 1 {
+		return nil
+	}
+	var out map[string]transpiler.Type
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.ReturnStmt:
+			if len(n.Results) != 1 || t.isUntypedConstArg(n.Results[0]) {
+				return true
+			}
+			typ := t.probeExprType(n.Results[0])
+			if transpiler.ContainsUnusable(typ) || typ.IsAny() || t.mentionsUnboundTypeParam(typ) {
+				return true
+			}
+			bound := make(map[string]transpiler.Type)
+			t.unifyGoParam(ft.Results[0], typ, tps, bound)
+			for tp, b := range bound {
+				_, seen := out[tp]
+				was, ok := typeSubst[tp]
+				if seen || !ok || transpiler.IsUnusableOrAny(b) || t.followAliasChain(b).String() == t.followAliasChain(was).String() {
+					continue
+				}
+				if out == nil {
+					out = make(map[string]transpiler.Type)
+				}
+				out[tp] = b
+			}
+		}
+		return true
+	})
+	return out
 }
 
 // isConstMisfit reports whether err is GALA-E0091.

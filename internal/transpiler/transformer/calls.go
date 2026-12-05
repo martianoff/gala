@@ -2753,6 +2753,18 @@ func (t *galaASTTransformer) lowerFunctionArg(
 	lower := func() (ast.Expr, error) {
 		return t.lowerArg(v, s, strict)
 	}
+	if v.lambda.ok() && len(callCtx.weakTypeParams) > 0 && paramIdx >= 0 && paramIdx < len(callCtx.funcMeta.ParamTypes) {
+		// Only a slot that is the declared parameter with the call's
+		// bindings: each lowering substitutes them afresh, since a probe
+		// changes them (see lowerLambdaOverWeakConst).
+		param, _ := transpiler.UnwrapSendable(callCtx.funcMeta.ParamTypes[paramIdx])
+		if t.substituteTranspilerTypeParams(param, callCtx.inferredTypeSubst).String() == expected.String() {
+			return t.lowerLambdaOverWeakConst(param, callCtx.weakTypeParams, callCtx.inferredTypeSubst, func() (ast.Expr, error) {
+				s.typ = t.substituteTranspilerTypeParams(param, callCtx.inferredTypeSubst)
+				return lower()
+			})
+		}
+	}
 	if !t.isGenericMethodValue(v.expr) {
 		return lower()
 	}
@@ -3055,6 +3067,11 @@ type functionCallContext struct {
 	// placeholderTypeParams names the type parameters filled with that
 	// placeholder.
 	placeholderTypeParams map[string]bool
+	// weakTypeParams holds the type parameters only bare untyped constant
+	// arguments bind, to the constants' default type (see
+	// weakConstTypeParams): a lambda argument may give one another type (see
+	// lowerLambdaOverWeakConst).
+	weakTypeParams map[string]transpiler.Type
 	// A generic struct / sealed-variant constructor's type parameters and the
 	// type arguments known before its lambdas are lowered (structCtorTypeSubst).
 	structTypeParams []string
@@ -3207,7 +3224,7 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 			// the rest from the arguments, and so does this, so no lambda is
 			// lowered against a bare type-parameter name.
 			fromSlot := t.resultSlotTypeArgs(ctx.funcMeta.ReturnType, ctx.funcMeta.TypeParams, slotType)
-			ctx.inferredTypeSubst, ctx.placeholderTypeParams = t.inferFuncTypeSubstFromArgs(ctx.funcMeta, args, explicit, fromSlot)
+			ctx.inferredTypeSubst, ctx.placeholderTypeParams, ctx.weakTypeParams = t.inferFuncTypeSubstFromArgs(ctx.funcMeta, args, explicit, fromSlot)
 			ctx.typeArgPlaceholders = len(ctx.placeholderTypeParams) > 0
 		}
 	}
@@ -3232,7 +3249,7 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 					// no argument is lowered against a bare type-parameter name.
 					if n := len(ctx.applyTypeSubst); n > 0 && n < len(typeMeta.TypeParams) && args.at.ok() {
 						var placeholders map[string]bool
-						ctx.applyTypeSubst, placeholders = t.inferFuncTypeSubstFromArgs(&transpiler.FunctionMetadata{
+						ctx.applyTypeSubst, placeholders, _ = t.inferFuncTypeSubstFromArgs(&transpiler.FunctionMetadata{
 							TypeParams:           typeMeta.TypeParams,
 							TypeParamConstraints: typeMeta.TypeParamConstraints,
 							ParamTypes:           ctx.applyMethodMeta.ParamTypes,
@@ -7113,12 +7130,19 @@ func (t *galaASTTransformer) lambdaActualFuncType(expr ast.Expr) transpiler.Type
 // so `HashMapOf(("a", 1))` in a `HashMap[string, float64]` slot lowers its
 // tuple as a `Tuple[string, float64]`, as `ArrayOf(1)` in an `Array[int64]`
 // one is an `ArrayOf[int64]`.
-func (t *galaASTTransformer) inferFuncTypeSubstFromArgs(funcMeta *transpiler.FunctionMetadata, args argsSrc, preset, fromSlot typeSubstMap) (subst typeSubstMap, placeholders map[string]bool) {
+// weak holds the type parameters bare untyped constant arguments alone bind,
+// for a lambda argument to rebind (see weakConstTypeParams).
+func (t *galaASTTransformer) inferFuncTypeSubstFromArgs(funcMeta *transpiler.FunctionMetadata, args argsSrc, preset, fromSlot typeSubstMap) (subst typeSubstMap, placeholders map[string]bool, weak map[string]transpiler.Type) {
+	callArgs := t.callArgs(args, funcMeta.ParamNames)
+	hasLambda := slices.ContainsFunc(callArgs, func(a callArg) bool { return a.lambda.ok() })
 	var typed map[string]transpiler.Type
-	if len(fromSlot) > 0 {
+	if len(fromSlot) > 0 || hasLambda {
 		typed = make(map[string]transpiler.Type)
 	}
-	inferred := t.inferTypeArgsFromNonLambdaArgs(funcMeta.TypeParams, funcMeta.ParamTypes, funcMeta.Variadic, t.callArgs(args, funcMeta.ParamNames), typed)
+	inferred := t.inferTypeArgsFromNonLambdaArgs(funcMeta.TypeParams, funcMeta.ParamTypes, funcMeta.Variadic, callArgs, typed)
+	if hasLambda {
+		weak = weakConstTypeParams(funcMeta, callArgs, inferred, typed, preset, fromSlot)
+	}
 	for tp, typ := range fromSlot {
 		_, bound := inferred[tp]
 		if _, byTyped := typed[tp]; bound && !byTyped {
@@ -7136,7 +7160,7 @@ func (t *galaASTTransformer) inferFuncTypeSubstFromArgs(funcMeta *transpiler.Fun
 	if len(inferred) == 0 && len(preset) == 0 {
 		// Nothing determines any type parameter: a lambda over them has no
 		// type to take, which is GALA-E0033 rather than an all-`any` guess.
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	// Type params neither written nor bound by a non-lambda argument (e.g. `A`
@@ -7157,7 +7181,40 @@ func (t *galaASTTransformer) inferFuncTypeSubstFromArgs(funcMeta *transpiler.Fun
 			placeholders[tp] = true
 		}
 	}
-	return subst, placeholders
+	return subst, placeholders, weak
+}
+
+// weakConstTypeParams holds, with its binding, each type parameter of
+// funcMeta that inferred binds and typed (the bindings without untyped
+// constants) does not, that no written type argument (preset) or slot
+// (fromSlot) gives, and that every argument but a lambda binds only as a bare
+// `T` parameter: bound by untyped constants alone, which Go converts to
+// whatever the call's typed arguments bind (`fold(0, (n) => toFloat(n))`
+// binds U to float64, see lowerLambdaOverWeakConst).
+func weakConstTypeParams(funcMeta *transpiler.FunctionMetadata, args []callArg, inferred, typed map[string]transpiler.Type, preset, fromSlot typeSubstMap) map[string]transpiler.Type {
+	var weak map[string]transpiler.Type
+	for tp, typ := range inferred {
+		_, byTyped := typed[tp]
+		_, written := preset[tp]
+		_, slotted := fromSlot[tp]
+		if byTyped || written || slotted {
+			continue
+		}
+		bindsOtherwise := slices.ContainsFunc(args, func(a callArg) bool {
+			pi := paramIndex(a.slot, funcMeta.ParamTypes, funcMeta.Variadic)
+			if a.lambda.ok() || pi < 0 || !typeMentionsTypeParam(funcMeta.ParamTypes[pi], []string{tp}) {
+				return false
+			}
+			return a.spread || funcMeta.ParamTypes[pi].String() != tp
+		})
+		if !bindsOtherwise {
+			if weak == nil {
+				weak = make(map[string]transpiler.Type)
+			}
+			weak[tp] = typ
+		}
+	}
+	return weak
 }
 
 // callArg is one argument of a call: its expression (the zero exprSrc for a
