@@ -8382,6 +8382,9 @@ func (t *galaASTTransformer) byNameBindings(typeParams []string, constraints map
 	if len(thunks) == 0 {
 		return inferred
 	}
+	// Those the caller blocked (a lambda's, or an argument it could not
+	// lower); those a thunk below blocks are its value's to type.
+	callerBlocked := maps.Clone(blocked)
 	var consts, values []byNameThunk
 	for _, th := range thunks {
 		var argType transpiler.Type = transpiler.NilType{}
@@ -8420,8 +8423,20 @@ func (t *galaASTTransformer) byNameBindings(typeParams []string, constraints map
 	}
 	strong = maps.Clone(strong)
 	byValue := map[string]transpiler.Type{}
-	// Bound here through a constraint, though the others left them unbound.
+	// Bound here through a constraint, though the others left them unbound,
+	// and what that binding makes typed.
 	byConstraint := map[string]bool{}
+	constraintTyped := map[string]transpiler.Type{}
+	// A type parameter a value thunk binds itself is that value's (see
+	// below), whatever its position.
+	valueBound := map[string]bool{}
+	for _, th := range values {
+		own := make(map[string]transpiler.Type)
+		t.unifyGoParam(th.result, t.getExprTypeNameManual(th.expr), typeParams, own)
+		for tp := range own {
+			valueBound[tp] = true
+		}
+	}
 	for _, th := range values {
 		if !free(th.result) {
 			continue
@@ -8437,27 +8452,30 @@ func (t *galaASTTransformer) byNameBindings(typeParams []string, constraints map
 			}
 			view := map[string]transpiler.Type{tp: own[tp]}
 			t.inferFromConstraints(typeParams, constraints, view)
-			// Only over a binding constants alone made: one the others
-			// bound by type is theirs.
+			// Only over a binding constants alone made, which no value
+			// thunk binds and no Go call, if or match thunk may type; one
+			// the others bound by type stays theirs, and a constraint
+			// contradicting it binds nothing.
 			var tied []string
-			for other := range view {
-				_, isStrong := strong[other]
-				if _, isBound := out[other]; other != tp && isBound && !isStrong {
+			conflict := false
+			for other, typ := range view {
+				if other == tp {
+					continue
+				}
+				if was, isStrong := strong[other]; isStrong {
+					conflict = conflict || t.followAliasChain(was).String() != t.followAliasChain(typ).String()
+					continue
+				}
+				if _, isBound := out[other]; isBound && !valueBound[other] && (!blocked[other] || callerBlocked[other]) {
 					tied = append(tied, other)
 				}
 			}
-			if len(tied) == 0 {
+			if conflict || len(tied) == 0 {
 				continue
 			}
-			out[tp], strong[tp], byConstraint[tp] = own[tp], own[tp], true
+			out[tp], strong[tp], byConstraint[tp], constraintTyped[tp] = own[tp], own[tp], true, own[tp]
 			for _, other := range tied {
-				out[other], strong[other] = view[other], view[other]
-			}
-			if typed != nil {
-				typed[tp] = own[tp]
-				for _, other := range tied {
-					typed[other] = view[other]
-				}
+				out[other], strong[other], byConstraint[other], constraintTyped[other] = view[other], view[other], true, view[other]
 			}
 		}
 	}
@@ -8501,6 +8519,7 @@ func (t *galaASTTransformer) byNameBindings(typeParams []string, constraints map
 		// firstOf(5, x64)` keeps int64).
 		if typed != nil {
 			maps.Copy(typed, byValue)
+			maps.Copy(typed, constraintTyped)
 		}
 		return out
 	}
@@ -8508,6 +8527,9 @@ func (t *galaASTTransformer) byNameBindings(typeParams []string, constraints map
 		if _, ok := inferred[tp]; !ok && !byConstraint[tp] {
 			delete(out, tp)
 		}
+	}
+	if typed != nil {
+		maps.Copy(typed, constraintTyped)
 	}
 	return out
 }

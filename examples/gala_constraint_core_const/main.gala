@@ -53,6 +53,8 @@ func foldA[S SOf[E], E any](s S, z E, f func(E, E) E) E = f(z, z)
 // S passed by name: its value's type binds it, and E through it (#1557).
 func byName[S go_tilde_constraint_bridge.SliceOf[E], E any](s func() S, z E, f func(E, E) E) E = f(z, z)
 
+func byName2[S go_tilde_constraint_bridge.SliceOf[E], E any](s func() S, z func() E) E = z()
+
 func loadFloats() []float64 = go_interop.SliceOf(1.5, 2.5)
 
 func main() {
@@ -74,4 +76,5 @@ func main() {
     Println(built)
     Println(foldA(floats, 1, (a, b) => a / 128 + b / 128))
     Println(byName(loadFloats(), 1, (a, b) => a / 2 + b / 4))
+    Println(byName2(loadFloats(), 1) / 4)
 }
