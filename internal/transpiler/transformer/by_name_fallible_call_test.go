@@ -30,6 +30,14 @@ func count(s string) int = strings.Count(s, "a")
 
 func label(n int) string = strconv.Itoa(n)
 
+type R Try[int]
+
+func runR(f func() R) R = f()
+
+type Num int
+
+func runN(f func() Try[Num]) Try[Num] = f()
+
 func main() {
     `
 	tests := []struct {
@@ -42,6 +50,9 @@ func main() {
 		{"a Go-results thunk", `Println(pair(strconv.Atoi("12")))`, false},
 		{"a call taken with Get", `Println(run(strconv.Atoi("12").Get()))`, false},
 		{"a call that cannot fail", `Println(run(strings.Count("aa", "a")))`, false},
+		{"a val bound to the call", "val r = strconv.Atoi(\"12\")\n    Println(run(r))", true},
+		{"an alias of the call's Try", `Println(runR(strconv.Atoi("12")))`, false},
+		{"a Try of an alias", `Println(runN(strconv.Atoi("12")))`, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
