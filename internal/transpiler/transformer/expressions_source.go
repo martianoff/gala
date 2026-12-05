@@ -316,32 +316,87 @@ func (t *galaASTTransformer) typeReadAsValue(expr ast.Expr, names map[string]boo
 // type arguments: a sealed case with fields (`Circle`), `Some`, a companion
 // such as `Try`. Such a name only constructs a value when it is called; read
 // as a value it is a type, which Go rejects ("is not an expression"). A member
-// the type itself declares (`Circle.Unapply`) is read from the type.
+// the type itself declares, in GALA or in a hand-written .go file of its
+// package (`Circle.Unapply`, `Circle.Area`), is read from the type.
 func (t *galaASTTransformer) bareConstructorError(expr ast.Expr, at srcNode, member string) error {
 	_, typeMeta, name := t.typeReadAsValue(expr, t.constructorNames)
-	if typeMeta == nil || typeMeta.Methods[member] != nil {
+	if typeMeta == nil || typeMeta.Methods[member] != nil || t.goMethodsOnGalaType(typeMeta)[member] != nil {
 		return nil
 	}
 	apply := typeMeta.Methods["Apply"]
 	if apply == nil || len(apply.ParamTypes) == 0 {
 		return nil
 	}
-	// The arguments are named after the parameters (`Circle(r)` for
-	// `case Circle(R int)`), else a, b, ...
-	params := make([]string, len(apply.ParamTypes))
-	for i := range params {
-		params[i] = string(rune('a' + i%26))
-		if i < len(apply.ParamNames) && apply.ParamNames[i] != "" && apply.ParamNames[i] != "_" {
-			if p := lowerInitial(apply.ParamNames[i]); !slices.Contains(params[:i], p) && !token.IsKeyword(p) {
-				params[i] = p
-			}
-		}
-	}
-	list := strings.Join(params, ", ")
+	list := strings.Join(exampleArgNames(apply.ParamNames, len(apply.ParamTypes)), ", ")
 	r := at.rng()
 	return spanErrorAt(galaerr.CodeBareConstructorValue, r, r,
 		fmt.Sprintf("`%s` constructs a value only when it is called; read as a value it names a type", name),
 		fmt.Sprintf("call it with its arguments (`%s(%s)`), or pass a lambda that calls it (`(%s) => %s(%s)`)", name, list, list, name, list))
+}
+
+// namesConstructorType reports whether e is spelled as the name of a type a
+// bare read of which bareVariantValue lowers or reports (a sealed case, a
+// constructor), bare or package-qualified, with type arguments or not
+// (`Circle`, `shapes.Empty`, `Some[int]`), and names no binding.
+func (t *galaASTTransformer) namesConstructorType(e exprSrc) bool {
+	p := e.solePostfix()
+	if !p.ok() || p.hasCases() {
+		return false
+	}
+	name := p.primaryIdent()
+	suffixes := p.suffixes()
+	if n := len(suffixes); n > 0 && suffixes[n-1].opener() == "[" {
+		suffixes = suffixes[:n-1]
+	}
+	switch {
+	case name == "" || len(suffixes) > 1:
+		return false
+	case len(suffixes) == 1:
+		if suffixes[0].opener() != "." || !t.importManager.IsPackage(name) {
+			return false
+		}
+		if t.bindingScope(name) != nil {
+			return false
+		}
+		name = suffixes[0].ident()
+	case t.bindingScope(name) != nil:
+		return false
+	}
+	return t.variantNames[name] || t.constructorNames[name]
+}
+
+// exampleArgNames names n example arguments after paramNames, initial
+// lowercased (`r` for `R`), else a, b, ...: each one distinct, and none a Go
+// or GALA keyword, so the hint's lambda parses.
+func exampleArgNames(paramNames []string, n int) []string {
+	usable := func(p string, taken []string) bool {
+		return p != "" && p != "_" && !token.IsKeyword(p) && !galaKeywords[p] && !slices.Contains(taken, p)
+	}
+	names := make([]string, 0, n)
+	for i := range n {
+		if i < len(paramNames) {
+			if p := lowerInitial(paramNames[i]); usable(p, names) {
+				names = append(names, p)
+				continue
+			}
+		}
+		name := fmt.Sprintf("a%d", i) // with every letter taken
+		for c := 'a'; c <= 'z'; c++ {
+			if usable(string(c), names) {
+				name = string(c)
+				break
+			}
+		}
+		names = append(names, name)
+	}
+	return names
+}
+
+// galaKeywords are the GALA keywords Go does not have, which no example
+// argument may be named.
+var galaKeywords = map[string]bool{
+	"val": true, "match": true, "case": true, "sealed": true, "inout": true,
+	"bind": true, "also": true, "use": true, "opaque": true, "struct": true,
 }
 
 // lowerPrimaryExprNative lowers n, a primaryExpr node.

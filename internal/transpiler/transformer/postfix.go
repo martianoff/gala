@@ -411,7 +411,18 @@ func (t *galaASTTransformer) resolveIndexAccess(base ast.Expr, ix indexSrc) (ast
 	}
 	indices := make([]ast.Expr, 0, ix.count())
 	for e := range ix.exprs() {
+		// An index spelled as a constructor's type (`F[Circle]`, `F[Some[int]]`)
+		// is a type argument, also where the indexed name is not known to
+		// take one (a Go function with no Go type information): it is no
+		// value to construct (bareVariantValue).
+		typeArg := t.namesConstructorType(e)
+		if typeArg {
+			t.typeNameDepth++
+		}
 		index, err := t.lowerExpr(e)
+		if typeArg {
+			t.typeNameDepth--
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -510,7 +521,7 @@ func (t *galaASTTransformer) lowerMatch(p postfixSrc, s slot) (ast.Expr, error) 
 		}
 	}
 	// A bare zero-field variant matched on is its value (`Empty match {...}`).
-	if subject, err = t.bareVariantValue(subject, p.at(), "", false); err != nil {
+	if subject, err = t.bareVariantValue(subject, p.primaryAt(), "", false); err != nil {
 		return nil, err
 	}
 	t.matchInStatementPos = stmtPosition

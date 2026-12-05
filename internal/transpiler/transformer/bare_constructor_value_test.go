@@ -27,8 +27,12 @@ func TestBareConstructorValue(t *testing.T) {
 sealed type Shape {
     case Circle(R int)
     case Rect(W int, H int)
+    case Pair(Ab int, AB int)
+    case Boxed(Val int)
     case Empty
 }
+
+func pick[T any](n int) int = n
 `
 	rejected := []struct {
 		name, body, hint string
@@ -39,6 +43,8 @@ sealed type Shape {
 		{"with type arguments", "val o = Some[int]\n    Println(o)", "`Some(value)`"},
 		{"receiver of a member", "Println(Circle.String())", "`Circle(r)`"},
 		{"match subject", "Println(Circle match {\n        case _ => 1\n    })", "`Circle(r)`"},
+		{"argument names stay distinct", "Println(Pair)", "`(ab, a) => Pair(ab, a)`"},
+		{"no argument named like a keyword", "Println(Boxed)", "`(a) => Boxed(a)`"},
 	}
 	for _, tt := range rejected {
 		t.Run(tt.name, func(t *testing.T) {
@@ -55,6 +61,7 @@ sealed type Shape {
 		{"zero-field case", "val e = Empty\n    Println(e)", "Empty{}.Apply()"},
 		{"called", "Println(Circle(2))", "Circle{}.Apply(2)"},
 		{"binding named like the constructor", "val Circle = 3\n    Println(Circle)", "fmt.Println(Circle)"},
+		{"companion as a type argument", "Println(pick[Try[int]](1))", "pick[std.Try[int]](1)"},
 	}
 	for _, tt := range accepted {
 		t.Run(tt.name, func(t *testing.T) {

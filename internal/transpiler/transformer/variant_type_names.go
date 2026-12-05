@@ -52,14 +52,27 @@ func collectVariantNames(typeMetas map[string]*transpiler.TypeMetadata) map[stri
 }
 
 // collectConstructorNames returns the bare name of every type in typeMetas
-// whose Apply takes arguments (a sealed case with fields, `Some`, a companion
-// such as `Try`): the pre-filter of GALA-E0144, a name read as a value that
-// only constructs one (see bareConstructorError).
+// whose Apply takes arguments and constructs a value of the type, or of its
+// sealed parent (a sealed case with fields, `Some`, a companion such as
+// `Try`), not one that looks a value up (`HashMap`'s Apply): the pre-filter
+// of GALA-E0144, a name read as a value that only constructs one (see
+// bareConstructorError).
 func collectConstructorNames(typeMetas map[string]*transpiler.TypeMetadata) map[string]bool {
+	parentOf := make(map[string]string)
+	for _, meta := range typeMetas {
+		for _, sv := range meta.SealedVariants {
+			parentOf[sv.Name] = stripPackagePrefix(meta.Name)
+		}
+	}
 	names := make(map[string]bool)
 	for key, meta := range typeMetas {
-		if apply := meta.Methods["Apply"]; apply != nil && len(apply.ParamTypes) > 0 {
-			names[stripPackagePrefix(key)] = true
+		apply := meta.Methods["Apply"]
+		if apply == nil || len(apply.ParamTypes) == 0 || apply.ReturnType == nil {
+			continue
+		}
+		name := stripPackagePrefix(key)
+		if ret := stripPackagePrefix(apply.ReturnType.BaseName()); ret == name || ret == parentOf[name] {
+			names[name] = true
 		}
 	}
 	return names
