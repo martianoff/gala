@@ -140,7 +140,7 @@ theorem tw_lowerProg : lowerProg 11 twDs = some (progOf twSts [] twFs) := by
       structTable, kindFields, reservedNames, isTmp, hl1, hl2]
   have hm := allMethods_progOf twSts twFs (by simp [twFs]) rfl
   have hfit : fitsAll twSts [] twFs = true := by
-    simp only [fitsAll, gcScope]
+    simp only [fitsAll, List.all_nil, List.isEmpty_nil, Bool.true_or, Bool.and_true, gcScope]
     rw [hm]
     simp [twFs, twSts, mkBody, tnBody, fitsSs, fitsS, fitsE, fitsEs, isCallKind, fieldListNames,
       funcScope, changeableName, Hoist.callKind, Hoist.isType, Hoist.singleResult,
@@ -150,7 +150,7 @@ theorem tw_lowerProg : lowerProg 11 twDs = some (progOf twSts [] twFs) := by
       List.forIn_cons, List.forIn_nil, List.foldl_cons, List.foldl_nil, id_pure, idb,
       Std.HashMap.getElem?_insert, isTypeObj, resultCount, beq_iff_eq,
       Std.HashMap.get?_eq_getElem?, Std.HashMap.contains_insert, Option.bind_some,
-      stdExcerpt, stdImmFile, stdImmutableDecl, stdGetDecl, stdNewImmutableDecl, immSpec, recvBase, immE, newImmSel,
+      stdOf, stdExcerpt, stdImmFile, stdImmutableDecl, stdGetDecl, stdNewImmutableDecl, immSpec, recvBase, immE, newImmSel,
       isPkgFunc, isFmtFunc, importOf, importName,
       stdImport, takesAddress, ptFields, tallyFields, Fields.specs, fieldTyE, rootName, newImmSig, getSig,
       stdPath, Std.HashMap.getD_insert, Std.HashMap.getElem_insert, immSelE, getMethod]

@@ -1594,4 +1594,23 @@ theorem unapply_correct {cx : Ctx} {p pm : PkgCtx} (h : StdOptOK cx p) {fi : Nat
       rw [hv]
       refine ⟨_, bind_single_ok _ _ _ _ hcv, gframe_trans hfC (gframe_trans hf (gframe_uBody (by omega) r wv T hf2)), hs2⟩
 
+
+/-- **`unapply_correct` on a local**: `C{}.Unapply(x)`, `x` a local holding the Go value of
+    a galaspec value of sealed type `T`. -/
+theorem unapply_local {cx : Ctx} {p pm : PkgCtx} (h : StdOptOK cx p) {fi : Nat} {T : String} {cs : Cases}
+    (hT : SealedOK cx pm fi T cs) (hnd : ((sealedTys cs).map (·.1)).Nodup) {C : String} {tag : Nat}
+    {fl : List (String × BKind)} (hu : UnapplyOK cx pm T C cs tag fl)
+    (n : Nat) (env : Env) (hp : env.pkg = "main") (hl : env.lookup C = none) (htenv : env.tenv = [])
+    (x : String) (cell : Nat) (hx : env.lookup x = some cell) (hxn : x ≠ "_")
+    (sv : Spec.Val) (w : Val) (hkv : KV (.sealed_ T cs) sv w) (g : St) (hc : g.cells[cell]? = some w)
+    (j : Nat) (hj : g.steps = j + unapplyU fl (caseMatch C sv).isSome) :
+    ∃ g', (evalExpr cx (n + 70) env (.call (unapplyCallee C) [.ident x] false)).run.run g =
+      (.ok (unapplyVal fl (caseMatch C sv)), g') ∧ GFrame g g' ∧ g'.steps = j := by
+  have hnp : ∀ what, w ≠ .poison what := by
+    intro what he; subst he; cases sv <;> simp [KV] at hkv
+  let gC : St := { g with cells := g.cells.push (.struct_ (.named "main" C []) []), types := g.types.push (.named "main" C []) }
+  have hcC : gC.cells[cell]? = some w := pre_get (gframe_push g _ _).1 hc
+  exact unapply_correct h hT hnd hu n env hp hl htenv (.ident x) sv w hkv g gC
+    (evalExpr_local cx (n + 66) env x cell w gC hx hcC hnp hxn) (gframe_refl _) j hj
+
 end Gala.M5

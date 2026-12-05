@@ -32,6 +32,7 @@ import Gala.M5.StdExcerptCheck
 import Gala.M5.StructGo
 import Gala.M5.SealedGo
 import Gala.M5.Call
+import Gala.M5.UnapplyGo
 import Gala.M5.Loop
 import Gala.M5.CallOrder
 import Gala.M5.Prog
