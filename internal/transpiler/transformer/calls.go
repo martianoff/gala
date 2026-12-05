@@ -8675,7 +8675,8 @@ func (t *galaASTTransformer) placeholderArgParamType(e exprSrc) transpiler.Type 
 			continue
 		}
 		pi := funcParamIndex(meta, j)
-		if pi < 0 || meta.Variadic && pi == len(meta.ParamTypes)-1 {
+		// An inout parameter's recorded type is the pointer it lowers to.
+		if pi < 0 || meta.Variadic && pi == len(meta.ParamTypes)-1 || pi < len(meta.InoutParams) && meta.InoutParams[pi] {
 			return nil
 		}
 		// A function-typed parameter may take the `_` itself, not its value.
