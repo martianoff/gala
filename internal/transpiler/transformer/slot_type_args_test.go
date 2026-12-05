@@ -383,7 +383,8 @@ func TestSlotTypeArgsLambdaParameter(t *testing.T) {
 		"func zipK[A any, B any, C any](c C, f func(A, B) C) func(A, B) C = f\n\n" +
 		"func pipe[T any, A any, B any](x T, f func(T) A, g func(A) B) B = g(f(x))\n\n" +
 		"func run[A any, R any](r R, f func(A) string) R = r\n\nfunc apply1(f func(int) int) func(int) string = (n) => s\"${f(n)}\"\n\n" +
-		"struct Ops(N int)\n\nfunc (o Ops) Compose[A any, B any](f func(A) B, k func(B) B) func(A) B = (a) => k(f(a))\n\n"
+		"struct Ops(N int)\n\nfunc (o Ops) Compose[A any, B any](f func(A) B, k func(B) B) func(A) B = (a) => k(f(a))\n\n" +
+		"struct Box[T any](V T)\n\nfunc (b Box[T]) Each[U any](f func(T) string) Option[U] = None[U]()\n\n"
 	tests := []struct {
 		name, input, want string
 	}{
@@ -391,6 +392,10 @@ func TestSlotTypeArgsLambdaParameter(t *testing.T) {
 		{"lambda", "func f() int = apply(compose((x) => x + 1, twice), 3)", "func(x int) int"},
 		{"result slot", "func f() func(int) int = compose((x) => x + 1, twice)", "func(x int) int"},
 		{"generic method", "func f() int = apply(Ops(1).Compose(_ + 1, twice), 3)", "func(__p0 int) int"},
+		{"generic method, slot writing any", "func f() func(any) int = Ops(1).Compose((x) => 1, twice)", "func(x any) int"},
+		// A receiver type argument spelled like the method's own type
+		// parameter is the enclosing one.
+		{"generic method, receiver argument spelled like its own", "func g[U any](b Box[U]) Option[int] = b.Each((x) => s\"$x\")", "func(x U) string"},
 		// A written parameter type leaves the type parameter to Go.
 		{"written parameter type", "func f() func(int64) int = compose((x int64) => int(x), twice)", "func(x int64) int"},
 		// The slot types the parameters the lambda writes no type for.

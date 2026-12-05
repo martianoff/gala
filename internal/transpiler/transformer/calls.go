@@ -763,6 +763,9 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 	// takes the slot's (`0` in an `int64` slot). The slot's bindings are
 	// therefore kept apart (fromSlot) and only fill what the arguments leave.
 	var fromSlot map[string]transpiler.Type
+	// slotGiven names those the slot gives a binding, `any` included, which
+	// determines a lambda parameter as a written type does.
+	var slotGiven map[string]transpiler.Type
 	slotTyped := map[string]bool{} // bound from the slot over an untyped constant argument
 	slotConst := map[string]transpiler.Type{} // the widest default type the constants a slotTyped parameter takes give it
 	if methodMeta != nil && typeMeta != nil && len(methodMeta.TypeParams) > 0 && !transpiler.IsUnusableOrAny(pendingExpected) {
@@ -770,6 +773,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 		// unbound by another callee, no masked part (resultSlotTypeArgs).
 		substitutedReturn := t.substituteConcreteTypes(methodMeta.ReturnType, typeMeta.TypeParams, recvTypeArgTypes)
 		fromSlot = t.resultSlotTypeArgs(substitutedReturn, methodMeta.TypeParams, pendingExpected)
+		slotGiven = maps.Clone(fromSlot)
 		maps.DeleteFunc(fromSlot, func(tp string, inferred transpiler.Type) bool {
 			_, written := typeSubst[tp]
 			return written || inferred.IsAny()
@@ -1127,7 +1131,13 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 	// such a parameter is GALA-E0033, not `any`.
 	var untypedTPs []string
 	var methodParams []transpiler.Type
-	if methodMeta != nil && typeMeta != nil && len(methodMeta.TypeParams) > 0 {
+	// A receiver type argument spelled like one of the method's type
+	// parameters (`U` of an enclosing `Box[U]`) would read as it once
+	// substituted, so such a call is left as it was.
+	spelledLikeOwn := slices.ContainsFunc(recvTypeArgTypes, func(r transpiler.Type) bool {
+		return methodMeta != nil && typeMentionsTypeParam(r, methodMeta.TypeParams)
+	})
+	if methodMeta != nil && typeMeta != nil && len(methodMeta.TypeParams) > 0 && !spelledLikeOwn {
 		methodParams = make([]transpiler.Type, len(methodMeta.ParamTypes))
 		for k, p := range methodMeta.ParamTypes {
 			methodParams[k] = t.substituteConcreteTypes(p, typeMeta.TypeParams, recvTypeArgTypes)
@@ -1148,7 +1158,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 				args = append(args, callArg{expr: v.expr, lambda: v.lambda, slot: k, spread: v.spread})
 			}
 		}
-		untypedTPs = t.untypedLambdaTypeParams(&transpiler.FunctionMetadata{TypeParams: methodMeta.TypeParams, ParamTypes: methodParams, Variadic: methodMeta.Variadic}, args, subst, placeholders, nil)
+		untypedTPs = t.untypedLambdaTypeParams(&transpiler.FunctionMetadata{TypeParams: methodMeta.TypeParams, ParamTypes: methodParams, Variadic: methodMeta.Variadic}, args, subst, placeholders, slotGiven)
 	}
 	// Harvest type params from earlier lambdas to refine later ones.
 	// We transform args in declaration order. Each lambda is transformed with
