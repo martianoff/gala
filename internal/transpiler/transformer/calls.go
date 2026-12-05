@@ -1256,25 +1256,27 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 	// parameter over a type parameter only untyped constants bind.
 	readsWeakParam := func(i int) bool {
 		pi := methodParamIndex(methodMeta, i)
-		if len(weakConst) == 0 || pi < 0 {
+		if len(weakConst) == 0 || typeMeta == nil || pi < 0 {
 			return false
 		}
-		param, _ := transpiler.UnwrapSendable(methodMeta.ParamTypes[pi])
+		// The parameter as the lambda lowering reads it (see the weak
+		// probe below).
+		param, _ := transpiler.UnwrapSendable(t.substituteConcreteTypes(methodMeta.ParamTypes[pi], typeMeta.TypeParams, recvTypeArgTypes))
 		return t.resolveTranspilerTypeAsFuncType(param) != nil && typeMentionsTypeParam(param, slices.Collect(maps.Keys(weakConst)))
 	}
 	var rerun *methodRerun
 	for i := 0; ; i++ {
 		if rerun != nil && len(weakConst) < len(rerun.weak) {
+			var rebound []string
+			for _, tp := range rerun.weak {
+				if _, still := weakConst[tp]; !still {
+					rebound = append(rebound, tp)
+				}
+			}
 			switch {
 			case i-1 > rerun.from:
 				// The bindings are those the window started with, but the
 				// rebound type parameters'.
-				var rebound []string
-				for _, tp := range rerun.weak {
-					if _, still := weakConst[tp]; !still {
-						rebound = append(rebound, tp)
-					}
-				}
 				i = rerun.from
 				mArgs, funcRefs, hasSpread = mArgs[:rerun.args], funcRefs[:rerun.funcRefs], rerun.hasSpread
 				restoreSubstBut(typeSubst, rerun.typeSubst, rebound)
@@ -1282,7 +1284,9 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 				rerun = nil
 			case readsWeakParam(rerun.from):
 				// The window's first argument rebound one and still reads
-				// another a later argument may rebind.
+				// another a later argument may rebind. A rerun keeps the
+				// one it rebound.
+				keepBindings(rerun.typeSubst, typeSubst, rebound)
 				rerun.weak = slices.Collect(maps.Keys(weakConst))
 			default:
 				rerun = nil
@@ -2796,7 +2800,11 @@ func (t *galaASTTransformer) transformFunctionArgs(
 				rerun = nil
 			case readsWeakSlot(rerun.name, rerun.argIdx):
 				// The window's first argument rebound one and still reads
-				// another a later argument may rebind.
+				// another a later argument may rebind. A rerun keeps the
+				// one it rebound.
+				keepBindings(rerun.inferred, callCtx.inferredTypeSubst, rebound)
+				keepBindings(rerun.structSubst, callCtx.structTypeSubst, rebound)
+				keepBindings(rerun.applySubst, callCtx.applyTypeSubst, rebound)
 				rerun.weak = weakKeys()
 			default:
 				rerun = nil
@@ -2921,6 +2929,19 @@ type argsRerun struct {
 	namedSpreads                       map[string]bool
 	inferred, structSubst, applySubst  typeSubstMap
 	restore                            func()
+}
+
+// keepBindings copies the bindings of tps in subst into saved, a binding
+// set a rerun restores (see restoreSubstBut).
+func keepBindings(saved, subst typeSubstMap, tps []string) {
+	if saved == nil || subst == nil {
+		return
+	}
+	for _, tp := range tps {
+		if typ, ok := subst[tp]; ok {
+			saved[tp] = typ
+		}
+	}
 }
 
 // restoreSubstBut sets subst back to was, but for the bindings of rebound,
