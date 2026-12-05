@@ -727,11 +727,12 @@ column lists what each milestone's claim rests on beyond them.
   transformer writes them (`shape_decls`); the transformer's `Unapply` and other generated
   methods are left out, since no lowered function reaches them. Refused: `match` (step
   4c), `==` of sealed values, a bare nullary case (lowered by the CLI since #1519, not yet by the lowering), recursive sealed types, case
-  fields of other types, a slot name at two kinds, a program declaring methods, and case
+  fields of other types, a slot name at two kinds, a program declaring methods, names the transformer rewrites (a case field named like a Go
+  predeclared identifier, a type or case name holding `_`), and case
   fields named so that `Apply`'s parameter would shadow what its body reads (#1535 for
   the names whose CLI output does not build). Of `examples/`, 61 of the 280 functions of
   the lowered kinds lower, 1 of them with a sealed value; the gain is small, as expected:
-  of the 34 functions step 4b1b brings into the lowered kinds, 25 have a `match`, and 4b
+  most of the 34 functions step 4b1b brings into the lowered kinds have a `match`, and 4b
   exists so that step 4c can lower them. 27 of the 133 files with a function of the
   lowered kinds lower whole.
   Of step 1, the uncapped run and the order parameter are in place: GoCore runs in
@@ -1405,7 +1406,7 @@ below; this is their order and where they stand.
     `S`: proved. 4b1b, sealed values with base case fields and `S = 2`: proved. Of
     `examples/`, 61 of 280 functions of the lowered kinds lower, and 27 of the 133 files with
     a function of those kinds lower whole. Next: 4b2 (`Unapply`, with `Option` and tuples),
-    4c (`match`, 67 of the functions wait on it), 4d (M3's fragment retired).
+    4c (`match`, 69 of the functions wait on it), 4d (M3's fragment retired).
   - Step 5: package-level initialization and printing, then the theorems for whole
     programs. It discharges `Inv3`'s hypotheses on the initial state: no galaspec
     package-level name is a lowered function's or (since 4a) a struct's (`Inv3.globals`),

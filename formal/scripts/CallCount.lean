@@ -159,7 +159,8 @@ def reason (ds : Decls) (globals : List String) (sg0 sg : Sigs) (fs : List (Stri
             | none => false
           | _ => false) then "named-args-or-defaults"
       else if es.any (fun
-          | .call (.name g) _ => (sg g).isNone
+          -- a constructor is not a call outside: a struct's or a case's is lowered
+          | .call (.name g) _ => (sg g).isNone && (ds.structs.lookup g).isNone && (ds.variant? g).isNone
           | .call _ _ => true
           | _ => false) then "calls-outside"
       else if es.any (fun | .mtch .. => true | _ => false) then "match-expression"
@@ -222,7 +223,7 @@ def main (args : List String) : IO UInt32 := do
           let ks : List Kind := match sigOf (structTable ds) (sealedTable ds) F with
             | some (xks, ρ) => ρ :: xks.map (·.2)
             | none => []
-          let sk := ks.any (!·.base)
+          let sk := ks.any fun k => match k with | .struct_ .. => true | _ => false
           let sb := match lowerFun K sg f F with
             | some lb => lb.any hasStructS
             | none => false
@@ -250,6 +251,12 @@ def main (args : List String) : IO UInt32 := do
         if inTable && vs.any (fun v => v.fields.any fun fd =>
             fd.name == "_" || fd.name == "std" || fd.name == t || fd.name == tagName t v.name || fd.name == "_variant") then
           counts := counts.insert "sealed-apply-param-name" (counts.getD "sealed-apply-param-name" 0 + 1)
+        -- Names the transformer rewrites and the lowering does not model (`sealedOK`): a type or
+        -- case name holding `_` (length-prefixed tag constant), a field named like a Go
+        -- predeclared identifier (renamed `Apply` parameter).
+        if inTable && (t.toList.contains '_' || vs.any fun v => v.name.toList.contains '_' ||
+            v.fields.any fun fd => goPredeclared.contains fd.name) then
+          counts := counts.insert "sealed-renamed-name" (counts.getD "sealed-renamed-name" 0 + 1)
   -- Every reason, a zero included.
   for r in ["unit-result", "signature", "nested-struct-field", "param-names", "reads-package-level",
       "named-args-or-defaults",
@@ -260,6 +267,6 @@ def main (args : List String) : IO UInt32 := do
       "program-lowered", "program-refused-names", "program-refused-lowering", "program-refused-fit",
       "bare-nullary-case", "sealed-eq", "program-refused-sealed-names",
       "sealed-types", "sealed-in-table", "sealed-recursive", "sealed-with-struct-field", "sealed-var-field",
-      "sealed-program-methods", "sealed-field-method-name", "sealed-slot-clash", "sealed-field-type", "sealed-apply-param-name"] do
+      "sealed-program-methods", "sealed-field-method-name", "sealed-slot-clash", "sealed-field-type", "sealed-apply-param-name", "sealed-renamed-name"] do
     IO.println s!"{r} {counts.getD r 0}"
   return 0

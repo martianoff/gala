@@ -333,6 +333,16 @@ theorem progS_one {ds : Spec.Decls} (h : progSealeds ds = []) : progS ds = 1 := 
     the constants and types it uses, and `init`. -/
 def reservedNames : List String := ["true", "false", "int", "bool", "string", "uint8", "init"]
 
+/-- Go's predeclared identifiers (`types.Universe`). The transformer renames a local, and so
+    an `Apply` parameter, of one of these names or `std` (`localGoName`); the lowering does
+    not model the rename, so it refuses a case field of these names. -/
+def goPredeclared : List String :=
+  ["any", "bool", "byte", "comparable", "complex64", "complex128", "error", "float32", "float64",
+   "int", "int8", "int16", "int32", "int64", "rune", "string", "uint", "uint8", "uint16", "uint32",
+   "uint64", "uintptr", "true", "false", "iota", "nil", "append", "cap", "clear", "close", "complex",
+   "copy", "delete", "imag", "len", "make", "max", "min", "new", "panic", "print", "println", "real",
+   "recover"]
+
 /-- One function lowered: its name, Go signature and body, if the body is `Body3`. -/
 def lowerOne (K : Nat) (sg : Sigs) (f : String) (F : Spec.Func) : Option (String × Sig × List Stmt) := do
   let (xks, ρ) ← sigOf sg.st sg.se F
@@ -422,7 +432,11 @@ def declKeys (ds : Spec.Decls) : List String :=
     `std` or a local type's name; every case name of the program distinct and no function's
     or struct's; each sealed type of the table with no slot named `_variant`, tags that fit
     a `uint8`, and each case's fields (`Apply`'s parameters) named none of `_`, `std`, the
-    type, the case's tag constant (which `Apply`'s body reads). -/
+    type, the case's tag constant (which `Apply`'s body reads). It also refuses a sealed type
+    or case name holding `_` (the transformer's tag constant then carries the type name's
+    length, `_8_My_Shape_C`, which `tagName` does not model) and a case field named like a
+    Go predeclared identifier (`goPredeclared`: the transformer renames the parameter).
+    `tagName T C ≠ "_"` always holds; the proof reads it from the check. -/
 def sealedOK (ds : Spec.Decls) : Bool :=
   decide (declKeys ds).Nodup &&
     !((progSealeds ds).flatMap sealedKeys).any reservedNames.contains &&
@@ -431,9 +445,11 @@ def sealedOK (ds : Spec.Decls) : Bool :=
     decide ((progSealeds ds).flatMap fun x => x.2.map (·.1)).Nodup &&
     (ds.sealeds.flatMap (fun x => x.2.map (·.name))).all
       (fun C => (ds.funcs.lookup C).isNone && (ds.structs.lookup C).isNone) &&
-    (progSealeds ds).all fun x => !isLocalTypeName x.1 && !(slotsOf x.2).any (·.1 == "_variant") &&
+    ((progSealeds ds).all fun x => !isLocalTypeName x.1 && !(slotsOf x.2).any (·.1 == "_variant") &&
       x.2.all fun c => !isLocalTypeName c.1 && decide (c.2.1 < 256) && tagName x.1 c.1 != "_" &&
-        c.2.2.all fun f => !(f.1 == "_" || f.1 == "std" || f.1 == x.1 || f.1 == tagName x.1 c.1)
+        c.2.2.all fun f => !(f.1 == "_" || f.1 == "std" || f.1 == x.1 || f.1 == tagName x.1 c.1)) &&
+    (progSealeds ds).all fun x => !x.1.toList.contains '_' &&
+      x.2.all fun c => !c.1.toList.contains '_' && c.2.2.all fun f => !goPredeclared.contains f.1
 
 /-- The functions of the lowered kinds, each lowered. -/
 def lowerFuns (K : Nat) (ds : Spec.Decls) : Option (List (String × Sig × List Stmt)) :=
@@ -1196,7 +1212,7 @@ theorem lowerProg_funRel {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerPro
   obtain ⟨⟨⟨⟨hnd, hres⟩, htmp⟩, hst⟩, -⟩ := hok
   simp only [sealedOK, Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq, List.any_eq_false,
     List.all_eq_true, Bool.or_eq_true] at hsok
-  obtain ⟨⟨⟨⟨⟨⟨hndK, hresS⟩, hstdS⟩, hndC⟩, hndC'⟩, hCfs⟩, hses⟩ := hsok
+  obtain ⟨⟨⟨⟨⟨⟨⟨hndK, hresS⟩, hstdS⟩, hndC⟩, hndC'⟩, hCfs⟩, hses⟩, -⟩ := hsok
   obtain ⟨hndF, hndS, hdis⟩ := List.nodup_append.mp hnd
   -- the lowered functions' names are the kinds-filtered functions' names
   have hkeys : fs.map (·.1) = kindNames ds :=
