@@ -45,6 +45,7 @@ func pick[T any](n int) int = n
 		{"match subject", "Println(Circle match {\n        case _ => 1\n    })", "`Circle(r)`"},
 		{"argument names stay distinct", "Println(Pair)", "`(ab, a) => Pair(ab, a)`"},
 		{"no argument named like a keyword", "Println(Boxed)", "`(a) => Boxed(a)`"},
+		{"a companion", "val t = Try\n    Println(t)", "GALA-E0144"},
 	}
 	for _, tt := range rejected {
 		t.Run(tt.name, func(t *testing.T) {
@@ -77,5 +78,11 @@ func pick[T any](n int) int = n
 		got, err := trans.Transpile("package main\n\nimport \"example.com/nowhere/gen\"\n\nfunc main() {\n    Println(gen.F[Try[int]](1))\n}\n", "")
 		require.NoError(t, err)
 		assert.Contains(t, got, "gen.F[std.Try[int]](1)")
+	})
+	// A value read from a constructor there is no type argument.
+	t.Run("member read from a constructor as an index", func(t *testing.T) {
+		_, err := trans.Transpile("package main\n\nimport \"example.com/nowhere/gen\"\n"+decls+"\nfunc main() {\n    Println(gen.F[Circle.R](1))\n}\n", "")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "GALA-E0144")
 	})
 }

@@ -342,15 +342,43 @@ func (t *galaASTTransformer) bareConstructorError(expr ast.Expr, at srcNode, mem
 }
 
 // constructorTypeIndex reports whether err, from lowering e, an index, is the
-// GALA-E0144 of e itself, a constructor's type written as the index
-// (`F[Circle]`), not of a value nested in it (`m[f(Circle)]`).
+// GALA-E0144 of e itself: e is spelled as a type, a name, qualified or not,
+// with type arguments or not (`Try[int]`), and the error is at its start. Not
+// of a value nested in it (`m[f(Circle)]`), nor of a member read from it or a
+// match on it (`F[Circle.String()]`).
 func (t *galaASTTransformer) constructorTypeIndex(e exprSrc, err error) bool {
 	var se *galaerr.SemanticError
 	if !errors.As(err, &se) || se.Code != galaerr.CodeBareConstructorValue {
 		return false
 	}
+	p := e.solePostfix()
+	if !p.ok() || p.hasCases() || p.primaryIdent() == "" {
+		return false
+	}
+	suffixes := p.suffixes()
+	if n := len(suffixes); n > 0 && suffixes[n-1].opener() == "[" {
+		suffixes = suffixes[:n-1]
+	}
+	if len(suffixes) > 1 || len(suffixes) == 1 && (suffixes[0].opener() != "." || !t.isImportIdent(ast.NewIdent(p.primaryIdent()))) {
+		return false
+	}
 	line, col := e.at().start()
 	return se.Line == line && se.Column == col
+}
+
+// mayBeUnresolvedGeneric reports whether base, an indexed expression, may be
+// a generic function or type GALA has no signature of: a member of an
+// imported package, or a name no binding, GALA function or GALA type has (a
+// function of a dot-imported Go package or of the package's own .go files).
+// Its indices may then be type arguments.
+func (t *galaASTTransformer) mayBeUnresolvedGeneric(base ast.Expr) bool {
+	switch b := base.(type) {
+	case *ast.SelectorExpr:
+		return t.isImportIdent(b.X)
+	case *ast.Ident:
+		return t.bindingScope(b.Name) == nil && t.getFunction(b.Name) == nil && t.getTypeMeta(b.Name) == nil
+	}
+	return false
 }
 
 // constructorApply is the Apply of typeMeta, the metadata of the type

@@ -412,7 +412,7 @@ func (t *galaASTTransformer) resolveIndexAccess(base ast.Expr, ix indexSrc) (ast
 	indices := make([]ast.Expr, 0, ix.count())
 	for e := range ix.exprs() {
 		index, err := t.lowerExpr(e)
-		if t.constructorTypeIndex(e, err) {
+		if !instantiates && !genericMethod && t.mayBeUnresolvedGeneric(base) && t.constructorTypeIndex(e, err) {
 			// A constructor's type written as the index itself
 			// (`pkg.F[Circle](x)`, with F not known to be generic, say a Go
 			// function whose package was not loaded) is a type argument, which
