@@ -233,29 +233,35 @@ func main() {
 // constant, one of the type's parameters or `_`; a field named `_` or
 // `_variant` is stored under a Go name of its case (#1535, #1542).
 func TestSealedFieldNamedLikeGeneratedName(t *testing.T) {
+	// shape is a program declaring decl as a case of Shape beside Empty.
+	shape := func(decl, use string) string {
+		return "package main\n\nsealed type Shape {\n    " + decl + "\n    case Empty\n}\n\n" +
+			"func main() {\n    Println(" + use + ", Empty)\n}\n"
+	}
 	tests := []struct {
 		name     string
-		decl     string
-		use      string
+		src      string
 		contains []string
 	}{
-		{name: "the sealed type", decl: "case Circle(Shape int)", use: "Circle(3)",
+		{name: "the sealed type", src: shape("case Circle(Shape int)", "Circle(3)"),
 			contains: []string{"Apply(_gala_Shape int) Shape", "std.NewImmutable(_gala_Shape)"}},
-		{name: "the case's tag constant", decl: "case Circle(_Shape_Circle int)", use: "Circle(3)",
+		{name: "the case's tag constant", src: shape("case Circle(_Shape_Circle int)", "Circle(3)"),
 			contains: []string{"Apply(_gala__Shape_Circle int) Shape"}},
-		{name: "the tag slot", decl: "case Circle(_variant int)", use: "Circle(3)",
+		{name: "the tag slot", src: shape("case Circle(_variant int)", "Circle(3)"),
 			contains: []string{"Circle_variant std.Immutable[int]", "Circle_variant: std.NewImmutable(_variant), _variant: _Shape_Circle"}},
-		{name: "the blank name", decl: "case Pair(B int, _ int)", use: "Pair(1, 2)",
+		{name: "the blank name", src: shape("case Pair(B int, _ int)", "Pair(1, 2)"),
 			contains: []string{"Pair_: std.NewImmutable(_gala__)", "Apply(B int, _gala__ int) Shape"}},
+		{name: "a type parameter",
+			src: "package main\n\nsealed type Box[T any] {\n    case Full(T T)\n    case Blank()\n}\n\n" +
+				"func main() {\n    Println(Full(3))\n}\n",
+			contains: []string{"Apply(_gala_T T) Box[T]"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			src := "package main\n\nsealed type Shape {\n    " + tc.decl + "\n    case Empty\n}\n\n" +
-				"func main() {\n    Println(" + tc.use + ", Empty)\n}\n"
 			p := transpiler.NewAntlrGalaParser()
 			a := analyzer.NewGalaAnalyzer(p, getStdSearchPath())
 			trans := newCheckedTranspiler(p, a, transformer.NewGalaASTTransformer(), generator.NewGoCodeGenerator())
-			out, err := trans.Transpile(src, "main.gala")
+			out, err := trans.Transpile(tc.src, "main.gala")
 			require.NoError(t, err)
 			checkGeneratedGo(t, out)
 			for _, want := range tc.contains {
@@ -263,19 +269,6 @@ func TestSealedFieldNamedLikeGeneratedName(t *testing.T) {
 			}
 		})
 	}
-
-	// A field named like the type's parameter does not redeclare it.
-	t.Run("a type parameter", func(t *testing.T) {
-		src := "package main\n\nsealed type Box[T any] {\n    case Full(T T)\n    case Blank()\n}\n\n" +
-			"func main() {\n    Println(Full(3))\n}\n"
-		p := transpiler.NewAntlrGalaParser()
-		a := analyzer.NewGalaAnalyzer(p, getStdSearchPath())
-		trans := newCheckedTranspiler(p, a, transformer.NewGalaASTTransformer(), generator.NewGoCodeGenerator())
-		out, err := trans.Transpile(src, "main.gala")
-		require.NoError(t, err)
-		checkGeneratedGo(t, out)
-		assert.Contains(t, out, "Apply(_gala_T T) Box[T]", "generated:\n%s", out)
-	})
 }
 
 // TestSealedFieldNamedLikeMethodAcrossFiles: the method and the type live in

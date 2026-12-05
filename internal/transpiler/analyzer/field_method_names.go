@@ -44,8 +44,8 @@ func (a *galaAnalyzer) methodNames(richAST *transpiler.RichAST, meta *transpiler
 // A field keeps its own name unless the cases give it different types
 // (fieldTypes holds the type texts each name is declared with), methods has
 // its name, as in `case Epsilon(Target int)` beside
-// `func (t Transition) Target() int`, or it is named `_` or `_variant`, which
-// Go cannot read or which the case tag holds. Such a field is stored once per case,
+// `func (t Transition) Target() int`, or it is named `_` (which Go cannot
+// read) or `_variant` (the case tag's slot). Such a field is stored once per case,
 // as "Epsilon" + "Target", with "_" appended until the name is no case
 // field's, method's or Go case predicate's. A field named like a Go case
 // predicate keeps its name, and the predicate is left out. byRef marks the
