@@ -25,6 +25,10 @@ type PP = *Plain
 
 var Anon = struct{ N int }{1}
 
+type Node struct{ Next *Plain }
+
+type NodeAlias = Node
+
 func TakeS(f func(*Box[struct{}]) int) int { return f(&Box[struct{}]{}) }
 
 func TakeR(f func(*Box[struct{ R interface{ M() } }]) int) int { return 0 }
@@ -47,6 +51,12 @@ func TestGoAliasStructCalls(t *testing.T) {
 			name: "positional construction",
 			body: "val a = lib.IntBox(4)\n    val g = lib.GBox[string](\"g\")\n    val p = lib.PlainAlias(6)\n    Println(a.V, g.V, p.N)",
 			want: []string{"lib.IntBox{V: 4}", `lib.GBox[string]{V: "g"}`, "lib.PlainAlias{N: 6}"},
+		},
+		{
+			// A pointer is never converted to a struct: it fills the field.
+			name: "positional construction from a pointer",
+			body: "var v = lib.Plain{N: 1}\n    val n = lib.NodeAlias(&v)\n    Println(n.Next.N)",
+			want: []string{"lib.NodeAlias{Next: &v}"},
 		},
 		{
 			name: "conversions kept",

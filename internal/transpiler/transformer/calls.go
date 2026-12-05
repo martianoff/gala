@@ -5926,7 +5926,8 @@ func (t *galaASTTransformer) goAliasStructLiteral(fun ast.Expr, args []ast.Expr,
 		// alias), which Go converts between structs of one layout.
 		got := unwrapValueMarkers(t.followAliasChain(unwrapValueMarkers(t.getExprTypeName(args[0]))))
 		_, isAnonymous := got.(transpiler.StructType)
-		if transpiler.IsUnusable(got) || isAnonymous || t.goStructShape(got) != nil || t.isStructMeta(t.getTypeMeta(got.BaseName())) {
+		_, isPtr := got.(transpiler.PointerType) // never converted to a struct
+		if transpiler.IsUnusable(got) || !isPtr && (isAnonymous || t.goStructShape(got) != nil || t.isStructMeta(t.getTypeMeta(got.BaseName()))) {
 			return nil, false, nil
 		}
 	}
