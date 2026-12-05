@@ -1,0 +1,100 @@
+package main
+
+import (
+    "strconv"
+    "strings"
+)
+
+// A struct with a companion Apply of its own: a call with as many arguments
+// as fields builds the struct literal, so a lambda for a function field takes
+// the field's type, not Apply's parameter's (`Rate((x) => 1.5)` is a
+// `func(int) float64`). A call that goes through Apply takes Apply's declared
+// parameter, and a placeholder lambda there its declared basic result.
+
+struct Rate(F func(int) float64)
+
+func (r Rate) Apply(g func(int) int) int = g(1)
+
+struct Pair(A int, B int)
+
+func (p Pair) Apply(f func(int) float64) float64 = f(3)
+
+struct Same(F func(int) int)
+
+func (s Same) Apply(f func(int) int) int = f(2)
+
+struct Num(N float64)
+
+func (n Num) Apply(x int) int = x
+
+struct Wrap[T any](V T)
+
+func (w Wrap[T]) Apply(f func(int) T) T = f(4)
+
+// A field of a named function type, or one naming a type parameter of the
+// struct, is typed by Apply's parameter, as before.
+type Handler func(int) float64
+
+struct Rate2(F Handler)
+
+func (r Rate2) Apply(g func(int) int) int = g(1)
+
+struct Box[T any](F func(T) T)
+
+func (b Box[T]) Apply(g func(int) int) int = g(1)
+
+struct G[T any](V T, F func(int) T)
+
+func (g G[T]) Apply(v T, f func(int) T) T = f(1)
+
+func toFloat(n int) float64 = float64(n) * 1.5
+
+// A generic type's call through Apply keeps the body's type.
+struct W[T any](F func(int) int, G int)
+
+func (w W[T]) Apply(f func(T) float64) float64 = 2.0
+
+// A literal's field of a type other than Apply's parameter takes its own
+// type, Apply returning a Try or not.
+struct Job(F func() float64)
+
+func (j Job) Apply(f func() int) Try[int] = Try(f)
+
+// A field of the very type Apply's parameter has lowers as before: as the
+// thunk of an Apply returning Try.
+struct Job2(F func() int)
+
+func (j Job2) Apply(f func() int) Try[int] = Try(f)
+
+// So does one Go-identical to it (`byte` is `uint8`).
+struct L(F func() uint8)
+
+func (l L) Apply(f func() byte) Try[byte] = Try(f)
+
+// So does one where Apply's parameter names the type's type parameter.
+struct Job3[T any](F func() int)
+
+func (j Job3[T]) Apply(f func() T) Try[T] = Try(f)
+
+func main() {
+    Println(Rate((x) => 1.5).F(2))
+    Println(Rate(if (_ > 0) 1.5 else 0.5).F(2))
+    Println(Rate(if (_ > 0) 1 else 0).F(2))
+    Println(Rate(F = if (_ > 0) 1 else 0).F(2))
+    Println(Pair(if (_ > 0) 1 else 0))
+    Println(Same(_ * 2).F(3))
+    Println(Same((x) => x + 1).F(3))
+    Println(Num(2).N)
+    Println(Num(2.5).N)
+    Println(Wrap(0).V)
+    Println(Rate2(if (_ > 0) 1.5 else 0.5).F(2))
+    Println(Box((x) => x * 2).F(3))
+    Println(G(1, (x) => 2.5).F(3))
+    Println(G(0, (x) => toFloat(x)).F(2))
+    Println(W(if (_ > 0) toFloat(1) else 0.5))
+    Println(Job(() => 2.5).F())
+    Println(Job2(() => strconv.Atoi("12")).F())
+    Println(L(() => strings.NewReader("a").ReadByte()).F())
+    val j3 Job3[int] = Job3(() => strconv.Atoi("7"))
+    Println(j3.F())
+}

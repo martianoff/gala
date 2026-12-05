@@ -224,12 +224,25 @@ struct Rate(F func(int) float64)
 
 func (r Rate) Apply(g func(int) int) int = g(1)
 
+struct Pair(A int, B int)
+
+func (p Pair) Apply(f func(int) float64) float64 = f(3)
+
+struct Same(F func(int) int)
+
+func (s Same) Apply(f func(int) int) int = f(2)
+
 func toFloat(n int) float64 = float64(n) * 1.5
 
 func main() {
     `
 	tests := []struct{ name, body, want string }{
-		{"a type with an Apply of its own keeps the body's type", "Println(Rate(if (_ > 0) 1.5 else 0.5).F(2))", "func(__p0 int) float64"},
+		{"a literal's field of a type with an Apply of its own", "Println(Rate(if (_ > 0) 1.5 else 0.5).F(2))", "func(__p0 int) float64"},
+		{"a literal's field, not Apply's parameter", "Println(Rate(if (_ > 0) 1 else 0).F(2))", "func(__p0 int) float64"},
+		{"a literal's field by name", "Println(Rate(F = if (_ > 0) 1 else 0).F(2))", "func(__p0 int) float64"},
+		{"an explicit lambda for a literal's field", "Println(Rate((x) => 1.5).F(2))", "func(x int) float64"},
+		{"a call through the type's own Apply", "Println(Pair(if (_ > 0) 1 else 0))", "func(__p0 int) float64"},
+		{"a field Apply types the same", "Println(Same(_ * 2).F(3))", "func(__p0 int) int"},
 		{"a sealed variant's field", "Println(Scale(if (_ > 0) 1 else 0))", "func(__p0 int) float64"},
 		{"a sealed variant's field by name", "Println(Scale(F = if (_ > 0) 1 else 0))", "func(__p0 int) float64"},
 		{"a generic struct's concrete field", "Println(Holder(1, if (_ > 0) 1 else 0).F(2))", "func(__p0 int) float64"},
@@ -244,4 +257,17 @@ func main() {
 			assert.Contains(t, out, tt.want)
 		})
 	}
+}
+
+// TestRetypedLiteralFieldIsNoTryThunk pins that a literal's function field
+// retyped from Apply's parameter (#1549) is no Try thunk of an Apply that
+// returns a Try: a fallible Go call there is GALA-E0049, as in a struct with
+// no Apply, never a thunk that panics on the error.
+func TestRetypedLiteralFieldIsNoTryThunk(t *testing.T) {
+	const src = "package main\n\nimport \"strconv\"\n\nstruct Job4(F func() int64)\n\n" +
+		"func (j Job4) Apply(f func() int) Try[int] = Try(f)\n\n" +
+		"func main() {\n    Println(Job4(() => strconv.ParseInt(\"x\", 10, 64)).F())\n}\n"
+	_, err := transpileForVoidPlaceholder(t, src)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "GALA-E0049")
 }
