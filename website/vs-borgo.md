@@ -4,7 +4,7 @@ title: "GALA vs Borgo — A Maintained, Licensed Language That Compiles to Go"
 description: "GALA and Borgo both bring sum types and pattern matching to Go. The practical differences: GALA is actively maintained, Apache-2.0 licensed, and ships dependency management, a standard library, and IDE tooling."
 keywords: "gala vs borgo, borgo alternative, borgo language, maintained borgo alternative, compile to go language, golang sum types, golang pattern matching, borgo abandoned, scala-inspired language for go, rust on go"
 permalink: /vs-borgo/
-last_modified_at: 2026-07-05
+last_modified_at: 2026-12-05
 ---
 
 <div class="breadcrumb">
@@ -12,6 +12,8 @@ last_modified_at: 2026-07-05
 </div>
 
 *Two languages that compile to Go. The difference is what's around the language.*
+
+*As of December 2026: this page compares **GALA 0.105.0** (released 2026-12-04) with the [Borgo repository](https://github.com/borgo-lang/borgo) as of its last commit (2024-10-27; Borgo has never published a release). Checked on 2026-12-05. If something here is out of date, please [open an issue](https://github.com/martianoff/gala/issues).*
 
 # GALA vs Borgo
 
@@ -29,12 +31,13 @@ We want to be fair to Borgo: it was an influential proof of concept, and the dem
 |---|---|---|
 | Core idea | Sum types + pattern matching, compiled to Go | Sum types + pattern matching, compiled to Go |
 | Syntax family | Scala-style | Rust-style |
-| Active development | Yes — frequent releases | Last commit October 2024 |
+| Active development | Yes — frequent releases (0.105.0 on 2026-12-04) | Last commit October 2024, no releases |
 | License | Apache 2.0 | None published |
 | Dependency management | `gala mod` (Go + GALA deps, incl. third-party Go) | None |
-| Standard library | `Option`/`Either`/`Try`/`Future`/`IO`, immutable collections, JSON/YAML codecs, regex, crypto, fs | Basics |
-| Editor tooling | GoLand/IntelliJ plugin, VS Code extension (Marketplace) + LSP (Neovim and others) | None |
-| Go interop | Full — any Go module, types inferred from the Go SDK | Limited |
+| Standard library | `Option`/`Either`/`Try`/`Future`/`IO`, immutable collections, JSON/YAML codecs, regex, crypto, fs | A small core plus bindings to a fixed set of Go standard-library packages |
+| Editor tooling | GoLand/IntelliJ plugin, VS Code extension (Marketplace and Open VSX), Claude Code plugin + LSP (Neovim, Helix and others) | None (an in-browser playground) |
+| Go interop | Both directions — any Go module, types inferred from the Go source; Go code imports GALA packages | Go standard-library packages through bindings generated into the repository; no documented path for third-party modules |
+| Data-race safety | Compile-time: only deeply immutable values may cross a goroutine boundary | No |
 | Monadic do-notation | `bind` / `also` | No |
 | Self-hosting path | Transpiler written in Go | Compiler written in Rust |
 
@@ -44,7 +47,7 @@ We want to be fair to Borgo: it was an influential proof of concept, and the dem
 
 ### 1. It's still moving
 
-The single biggest difference is momentum. Borgo's last commit was in October 2024; GALA ships releases regularly, and every reported transpiler bug becomes a permanent regression test before it's fixed. For a language — where you're betting your codebase on the compiler keeping up with your needs — an actively maintained project is a different kind of commitment than an archived one.
+The single biggest difference is momentum. Borgo's last commit was in October 2024; GALA ships releases regularly, and every reported transpiler bug becomes a permanent regression test before it's fixed. For a language — where you're betting your codebase on the compiler keeping up with your needs — an actively maintained project is a different kind of commitment than a dormant one. (Borgo's repository is not formally archived, but an open "Dead Project?" issue has had no answer from the maintainers.)
 
 ### 2. There's a license
 
@@ -70,7 +73,7 @@ GALA's standard library goes well past the basics: `Option`/`Either`/`Try`/`Futu
 
 ### 5. Tooling you'll actually feel
 
-GALA ships a GoLand/IntelliJ plugin, a [VS Code extension](https://marketplace.visualstudio.com/items?itemName=GALA.gala) and an LSP server (`gala lsp`) for Neovim and other editors: real-time diagnostics including match-exhaustiveness, hover types, go-to-definition across files, and inlay hints. A language without an editor story is a hard sell for daily work.
+GALA ships a GoLand/IntelliJ plugin, a [VS Code extension](https://marketplace.visualstudio.com/items?itemName=GALA.gala), a Claude Code plugin and an LSP server (`gala lsp`) for Neovim, Helix and other editors: real-time diagnostics including match-exhaustiveness, hover types, go-to-definition across files (into Go packages too), and inlay hints — see [IDE support]({{ '/features/ide-support/' | relative_url }}). Compile errors carry codes, and `gala explain GALA-E0037` prints a code's reference page offline. A language without an editor story is a hard sell for daily work.
 
 ---
 
