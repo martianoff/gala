@@ -1285,10 +1285,11 @@ def lowerT (K : Nat) (sg : Sigs) (r : Option Kind) (κ : String → Option Kind)
     | _ => none
   | _ => none
 /-- **A `match`'s arms on a subject of a base kind `kb`** (step 4c2b): each arm but a last
-    catch-all is a clause `if test { tail } else ..` (`litCond`), the next clause hung as
-    `else if`; a last unguarded `_` or binder is the final `else`'s block, its binder bound
-    to `_subj`; with `cov` (a `bool`'s arms cover it), a last clause's `else` is the
-    transformer's `panic("unreachable")`. -/
+    catch-all is a clause `if test { tail } else ..` (`litCond`, a `LitChain.clause`), the
+    next clause hung as `else if`; a last unguarded `_` or binder is the default
+    (`LitChain.dflt`), its binder bound to `_subj`, hung as `else { .. }`; with `cov` (a
+    `bool`'s arms cover it), a last clause's `else` is the transformer's
+    `panic("unreachable")`. -/
 def lowerLits (K : Nat) (sg : Sigs) (r : Option Kind) (κ : String → Option Kind) (kb : Kind) (cov : Bool) :
     List (Spec.Pat × Option Spec.Expr × Spec.Expr) → Option (Kind × LitChain)
   | [] => none

@@ -49,11 +49,8 @@ theorem els_dflt_snd (M : Nat) (env : Env) (X : List Stmt) (g : St) :
         ((execStmts cx (M + 70) env.push.push X).run.run g).2 ∧
       (((execStmts cx (M + 70) env.push.push X).run.run g).1 = .error .fuel →
         ((execStmt cx (M + 72) env.push (LitChain.dflt X).els).run.run g).1 = .error .fuel) := by
-  rw [LitChain.els, show M + 72 = (M + 71) + 1 from rfl, execStmt_block, show M + 71 = (M + 70) + 1 from rfl,
-    execBlock_run]
-  rcases (execStmts cx (M + 70) env.push.push X).run.run g with ⟨_ | _, g'⟩
-  · simp [withEnv]
-  · simp [withEnv]
+  rw [LitChain.els, ← execStmts_single]
+  exact block_snd cx (M + 70) env.push X g
 
 /-- The next clause hung as `else if ..`: its state is that clause's. -/
 theorem els_clause_snd (M : Nat) (env : Env) (s : Stmt) (g : St) :
@@ -61,10 +58,8 @@ theorem els_clause_snd (M : Nat) (env : Env) (s : Stmt) (g : St) :
         ((execStmts cx (M + 73) env.push (LitChain.clause s).stmts).run.run g).2 ∧
       (((execStmts cx (M + 73) env.push (LitChain.clause s).stmts).run.run g).1 = .error .fuel →
         ((execStmt cx (M + 72) env.push (LitChain.clause s).els).run.run g).1 = .error .fuel) := by
-  rw [LitChain.els, LitChain.stmts, show M + 73 = (M + 72) + 1 from rfl, execStmts_cons]
-  rcases (execStmt cx (M + 72) env.push s).run.run g with ⟨_ | _, g'⟩
-  · simp
-  · simp [execStmts_nil]
+  rw [LitChain.els, LitChain.stmts, execStmts_single]
+  exact ⟨rfl, id⟩
 
 end Snd
 
