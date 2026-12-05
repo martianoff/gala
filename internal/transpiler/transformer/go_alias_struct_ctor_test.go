@@ -23,6 +23,8 @@ type PlainAlias = Plain
 
 type PP = *Plain
 
+var Anon = struct{ N int }{1}
+
 func TakeS(f func(*Box[struct{}]) int) int { return f(&Box[struct{}]{}) }
 
 func TakeR(f func(*Box[struct{ R interface{ M() } }]) int) int { return 0 }
@@ -37,9 +39,9 @@ func TakeR(f func(*Box[struct{ R interface{ M() } }]) int) int { return 0 }
 // instance's type arguments dropped (`*lib.Box`). All #1456.
 func TestGoAliasStructCalls(t *testing.T) {
 	cases := []struct {
-		name, body string
-		want       []string // in the generated Go
-		wantErr    []string // in the error, when it fails
+		name, decls, body string
+		want              []string // in the generated Go
+		wantErr           []string // in the error, when it fails
 	}{
 		{
 			name: "positional construction",
@@ -50,6 +52,12 @@ func TestGoAliasStructCalls(t *testing.T) {
 			name: "conversions kept",
 			body: "val p = lib.Plain{N: 1}\n    val q = lib.PlainAlias(p)\n    var v = lib.Plain{N: 2}\n    val r = lib.PP(&v)\n    Println(q.N, r.N)",
 			want: []string{"lib.PlainAlias(p)", "lib.PP(&v)"},
+		},
+		{
+			name:  "conversions of an anonymous struct and through this package's alias",
+			decls: "type Mine lib.Plain\n\n",
+			body:  "val a = lib.PlainAlias(lib.Anon)\n    val m Mine = lib.Plain{N: 3}\n    val b = lib.PlainAlias(m)\n    Println(a.N, b.N)",
+			want:  []string{"lib.PlainAlias(lib.Anon)", "lib.PlainAlias(m)"},
 		},
 		{
 			name:    "an anonymous struct type argument",
@@ -68,7 +76,7 @@ func TestGoAliasStructCalls(t *testing.T) {
 				"go.mod":     "module example.com/goalias\n\ngo 1.25\n",
 				"gala.mod":   "module example.com/goalias\n",
 				"lib/lib.go": goAliasLib,
-				"main.gala":  "package main\n\nimport \"example.com/goalias/lib\"\n\nfunc main() {\n    " + tc.body + "\n}\n",
+				"main.gala":  "package main\n\nimport \"example.com/goalias/lib\"\n\n" + tc.decls + "func main() {\n    " + tc.body + "\n}\n",
 			}, "main.gala")
 			if tc.wantErr != nil {
 				require.Error(t, err, "generated Go:\n%s", goCode)

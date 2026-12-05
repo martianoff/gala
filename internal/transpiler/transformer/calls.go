@@ -5922,10 +5922,11 @@ func (t *galaASTTransformer) goAliasStructLiteral(fun ast.Expr, args []ast.Expr,
 	}
 	if len(args) == 1 {
 		// One argument is a Go conversion when it may be one: a value of
-		// unknown type, or of a struct, which Go converts between structs
-		// of one layout.
-		got := unwrapValueMarkers(t.getExprTypeName(args[0]))
-		if transpiler.IsUnusable(got) || t.goStructShape(got) != nil || t.isStructMeta(t.getTypeMeta(got.BaseName())) {
+		// unknown type, or of a struct (named, anonymous, or through an
+		// alias), which Go converts between structs of one layout.
+		got := unwrapValueMarkers(t.followAliasChain(unwrapValueMarkers(t.getExprTypeName(args[0]))))
+		_, isAnonymous := got.(transpiler.StructType)
+		if transpiler.IsUnusable(got) || isAnonymous || t.goStructShape(got) != nil || t.isStructMeta(t.getTypeMeta(got.BaseName())) {
 			return nil, false, nil
 		}
 	}
