@@ -204,6 +204,14 @@ gala_exec_test(
     expected = "lambda_nested_over_weak_const.out",
 )
 
+# The same for a generic struct or sealed case built with the lambda, and for
+# a construction by name in the lambda's body.
+gala_exec_test(
+    name = "lambda_ctor_over_weak_const",
+    src = "lambda_ctor_over_weak_const.gala",
+    expected = "lambda_ctor_over_weak_const.out",
+)
+
 gala_exec_test(
     name = "receiver_type_param_rename",
     src = "receiver_type_param_rename.gala",

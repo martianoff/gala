@@ -159,9 +159,10 @@ func (t *galaASTTransformer) countSlotArgMismatch(param transpiler.Type, arg ast
 // countFieldArgMismatches is countSlotArgMismatch for args, the positional
 // arguments of a construction of the generic struct resolvedTypeName (type
 // parameters typeParams) as typedFun, with its type arguments, filling fields
-// in order: `Box(toFloat(n))` built as a `Box[int]`. A call with an argument
-// passed by name (list) is not checked: its arguments need not be in field
-// order.
+// in order: `Box(toFloat(n))` built as a `Box[int]`. A positional call with an
+// argument passed by name (list) is not checked: its arguments need not be in
+// field order. A construction by name passes the fields it names, in order,
+// with their values (buildStructLiteralWithNamedArgs).
 func (t *galaASTTransformer) countFieldArgMismatches(typedFun ast.Expr, typeParams []string, resolvedTypeName string, fields []string, args []ast.Expr, list argsSrc) {
 	if t.mismatchProbes == 0 || slices.ContainsFunc(list.list, argSrc.named) {
 		return
