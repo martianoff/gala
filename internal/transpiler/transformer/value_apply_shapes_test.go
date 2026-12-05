@@ -754,6 +754,15 @@ func TestForeignPointerAliasApply(t *testing.T) {
 			use:  "h.R(3)",
 		},
 		{
+			// The identity alias ends at a type whose Apply takes the value
+			// (#1533).
+			name: "an identity alias of a type with a value Apply",
+			lib: "struct Box(var V int)\n\nfunc (b Box) Apply(x int) int = b.V + x\n\ntype Id[U any] U\n\n" +
+				"struct Hold(var R Id[Box])\n",
+			decl: "val h = lib.Hold(R = lib.Box(V = 1))",
+			use:  "h.R(3)",
+		},
+		{
 			// The type argument this file writes is read where lib's alias
 			// gives it on.
 			name: "a val of a chain whose later link is an identity alias",
@@ -893,6 +902,28 @@ func TestForeignPointerAliasApply(t *testing.T) {
 		require.Contains(t, out, "b.Apply(2)")
 		// o is this file's import of other, though a package is named o.
 		require.Contains(t, out, `n.Apply("z")`)
+	})
+
+	// This package's struct over its type parameter, under this package's
+	// identity alias or lib's, and a val of lib's identity alias of a type
+	// whose Apply takes the value, are called through Apply (#1533). The
+	// package's own T is no type parameter of Own.
+	t.Run("this package's struct and a value Apply through an identity alias", func(t *testing.T) {
+		files := map[string]string{
+			"lib/lib.gala": "package lib\n\ntype Id[U any] U\n\nstruct Cell(var V int)\n\n" +
+				"func (c Cell) Apply(x int) int = c.V + x\n",
+			"main.gala": "package main\n\nimport \"example.com/foreignalias/lib\"\n\n" +
+				"struct Node(var V int)\n\nfunc (n *Node) Apply(x int) int = n.V + x\n\n" +
+				"struct Other(var S string)\n\ntype T *Other\n\ntype Mine[U any] U\n\n" +
+				"struct Own[T any](var R Mine[T])\n\nstruct OwnLib[T any](var R lib.Id[T])\n\n" +
+				"func show(o Own[*Node], l OwnLib[*Node], c lib.Id[lib.Cell]) = Println(o.R(1), l.R(2), c(3))\n\n" +
+				"func main() {}\n",
+		}
+		out, err := transpileInModule(t, inModule(files), "main.gala")
+		require.NoError(t, err)
+		require.Contains(t, out, "o.R.Apply(1)")
+		require.Contains(t, out, "l.R.Apply(2)")
+		require.Contains(t, out, "c.Apply(3)")
 	})
 
 	// This package's alias target is spelled at package scope, where a
