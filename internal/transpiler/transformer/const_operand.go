@@ -131,7 +131,7 @@ func (t *galaASTTransformer) countNumberMismatch(a, b transpiler.Type) {
 	}
 	x, okX := numeric(a)
 	y, okY := numeric(b)
-	if okX && okY && x.String() != y.String() {
+	if okX && okY && canonicalScalar(x.String()) != canonicalScalar(y.String()) {
 		t.operandMismatches++
 		t.mismatchTypes = append(t.mismatchTypes, x, y)
 	}
@@ -159,9 +159,11 @@ func (t *galaASTTransformer) countSlotArgMismatch(param transpiler.Type, arg ast
 // countFieldArgMismatches is countSlotArgMismatch for args, the positional
 // arguments of a construction of the generic struct resolvedTypeName (type
 // parameters typeParams) as typedFun, with its type arguments, filling fields
-// in order: `Box(toFloat(n))` built as a `Box[int]`.
-func (t *galaASTTransformer) countFieldArgMismatches(typedFun ast.Expr, typeParams []string, resolvedTypeName string, fields []string, args []ast.Expr) {
-	if t.mismatchProbes == 0 {
+// in order: `Box(toFloat(n))` built as a `Box[int]`. A call with an argument
+// passed by name (list) is not checked: its arguments need not be in field
+// order.
+func (t *galaASTTransformer) countFieldArgMismatches(typedFun ast.Expr, typeParams []string, resolvedTypeName string, fields []string, args []ast.Expr, list argsSrc) {
+	if t.mismatchProbes == 0 || slices.ContainsFunc(list.list, argSrc.named) {
 		return
 	}
 	_, typeArgs := splitCallFunTypeArgs(typedFun)
@@ -213,6 +215,9 @@ func (t *galaASTTransformer) lowerLambdaOverWeakConst(param transpiler.Type, wea
 	defer func() {
 		t.mismatchProbes--
 		t.mismatchTypes = append(outerTypes, t.mismatchTypes...)
+		if t.mismatchProbes == 0 {
+			t.mismatchTypes = nil
+		}
 	}()
 	// Each lowering starts from the same state: what a discarded one
 	// recorded (the mismatches it counted, its editor hints, the call
