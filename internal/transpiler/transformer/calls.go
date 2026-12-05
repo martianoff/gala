@@ -3797,6 +3797,13 @@ func (t *galaASTTransformer) aliasEndIn(pkg string, typ transpiler.Type) transpi
 			}
 			target, atUse = next, false
 		} else {
+			key := bare
+			if pkg != "" {
+				key = pkg + "." + bare
+			}
+			if _, isAlias := t.typeAliases[key]; !isAlias {
+				return nil
+			}
 			if written {
 				// The type arguments this file wrote, spelled with package
 				// names as the alias's target is (#1516).
@@ -3809,10 +3816,6 @@ func (t *galaASTTransformer) aliasEndIn(pkg string, typ transpiler.Type) transpi
 					return nil
 				}
 				cur = q
-			}
-			key := bare
-			if pkg != "" {
-				key = pkg + "." + bare
 			}
 			next, isAlias := t.qualifiedAlias(key, pkg, cur)
 			if !isAlias {
@@ -3952,8 +3955,8 @@ func (t *galaASTTransformer) recordedPackage(typ transpiler.Type, qual string) b
 		}
 		// The Go module path a GALA package's import path maps to.
 		for galaPath, goPath := range t.richAST.ImportPathMap {
-			if goPath == path {
-				return t.richAST.Packages[galaPath] == qual
+			if goPath == path && t.richAST.Packages[galaPath] == qual {
+				return true
 			}
 		}
 		return false
