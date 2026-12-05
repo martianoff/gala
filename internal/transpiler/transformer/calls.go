@@ -1252,26 +1252,41 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 		typeSubst            typeSubstMap
 		restore              func()
 	}
+	// readsWeakParam reports whether argument i fills a function-typed
+	// parameter over a type parameter only untyped constants bind.
+	readsWeakParam := func(i int) bool {
+		pi := methodParamIndex(methodMeta, i)
+		if len(weakConst) == 0 || pi < 0 {
+			return false
+		}
+		param, _ := transpiler.UnwrapSendable(methodMeta.ParamTypes[pi])
+		return t.resolveTranspilerTypeAsFuncType(param) != nil && typeMentionsTypeParam(param, slices.Collect(maps.Keys(weakConst)))
+	}
 	var rerun *methodRerun
 	for i := 0; ; i++ {
 		if rerun != nil && len(weakConst) < len(rerun.weak) {
-			if i-1 > rerun.from {
+			switch {
+			case i-1 > rerun.from:
 				// The bindings are those the window started with, but the
 				// rebound type parameters'.
-				rebound := typeSubstMap{}
+				var rebound []string
 				for _, tp := range rerun.weak {
 					if _, still := weakConst[tp]; !still {
-						rebound[tp] = typeSubst[tp]
+						rebound = append(rebound, tp)
 					}
 				}
 				i = rerun.from
 				mArgs, funcRefs, hasSpread = mArgs[:rerun.args], funcRefs[:rerun.funcRefs], rerun.hasSpread
-				clear(typeSubst)
-				maps.Copy(typeSubst, rerun.typeSubst)
-				maps.Copy(typeSubst, rebound)
+				restoreSubstBut(typeSubst, rerun.typeSubst, rebound)
 				rerun.restore()
+				rerun = nil
+			case readsWeakParam(rerun.from):
+				// The window's first argument rebound one and still reads
+				// another a later argument may rebind.
+				rerun.weak = slices.Collect(maps.Keys(weakConst))
+			default:
+				rerun = nil
 			}
-			rerun = nil
 		}
 		if i >= len(slots) {
 			break
@@ -1293,13 +1308,14 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 		if extractErr != nil {
 			return true, nil, extractErr
 		}
-		if pi := methodParamIndex(methodMeta, i); rerun == nil && !v.spread && len(weakConst) > 0 && len(deferredArgs) == 0 && !deferred[i] && pi >= 0 {
-			param, _ := transpiler.UnwrapSendable(methodMeta.ParamTypes[pi])
-			if t.resolveTranspilerTypeAsFuncType(param) != nil && typeMentionsTypeParam(param, slices.Collect(maps.Keys(weakConst))) {
-				rerun = &methodRerun{
-					from: i, weak: slices.Collect(maps.Keys(weakConst)), args: len(mArgs), funcRefs: len(funcRefs),
-					hasSpread: hasSpread, typeSubst: maps.Clone(typeSubst), restore: t.snapshotArgLowering(),
-				}
+		if _, pre := preTransformed[i]; pre && readsWeakParam(i) {
+			// Lowered by the inference pre-pass, which a rerun does not
+			// lower again.
+			rerun = nil
+		} else if rerun == nil && !v.spread && len(deferredArgs) == 0 && !deferred[i] && readsWeakParam(i) {
+			rerun = &methodRerun{
+				from: i, weak: slices.Collect(maps.Keys(weakConst)), args: len(mArgs), funcRefs: len(funcRefs),
+				hasSpread: hasSpread, typeSubst: maps.Clone(typeSubst), restore: t.snapshotArgLowering(),
 			}
 		}
 		if v.spread {
@@ -2765,15 +2781,27 @@ func (t *galaASTTransformer) transformFunctionArgs(
 					rebound = append(rebound, tp)
 				}
 			}
-			t.rebindCtorFieldSlots(callCtx, rebound)
-			if ai-1 > rerun.from {
+			switch {
+			case ai-1 > rerun.from:
+				// The bindings are those the window started with, but the
+				// rebound type parameters'.
 				ai = rerun.from
 				positional, argIdx, hasSpread = positional[:rerun.positional], rerun.argIdx, rerun.hasSpread
 				named, namedSpreads = maps.Clone(rerun.named), maps.Clone(rerun.namedSpreads)
 				deferred = deferred[:rerun.deferred]
 				rerun.restore()
+				restoreSubstBut(callCtx.inferredTypeSubst, rerun.inferred, rebound)
+				restoreSubstBut(callCtx.structTypeSubst, rerun.structSubst, rebound)
+				restoreSubstBut(callCtx.applyTypeSubst, rerun.applySubst, rebound)
+				rerun = nil
+			case readsWeakSlot(rerun.name, rerun.argIdx):
+				// The window's first argument rebound one and still reads
+				// another a later argument may rebind.
+				rerun.weak = weakKeys()
+			default:
+				rerun = nil
 			}
-			rerun = nil
+			t.rebindCtorFieldSlots(callCtx, rebound)
 		}
 		if ai >= len(args) {
 			break
@@ -2785,9 +2813,10 @@ func (t *galaASTTransformer) transformFunctionArgs(
 		}
 		if name, _ := arg.name(); rerun == nil && !v.spread && len(weakKeys()) > 0 && readsWeakSlot(name, argIdx) {
 			rerun = &argsRerun{
-				from: ai, weak: weakKeys(), restore: t.snapshotArgLowering(),
+				from: ai, name: name, weak: weakKeys(), restore: t.snapshotArgLowering(),
 				positional: len(positional), argIdx: argIdx, hasSpread: hasSpread,
 				named: maps.Clone(named), namedSpreads: maps.Clone(namedSpreads), deferred: len(deferred),
+				inferred: maps.Clone(callCtx.inferredTypeSubst), structSubst: maps.Clone(callCtx.structTypeSubst), applySubst: maps.Clone(callCtx.applyTypeSubst),
 			}
 		}
 		if v.spread {
@@ -2881,15 +2910,34 @@ func (t *galaASTTransformer) transformFunctionArgs(
 }
 
 // argsRerun is where transformFunctionArgs lowers its arguments again from
-// (see its use): the argument's index, the type parameters only untyped
-// constants bound then, and the state the lowering had.
+// (see its use): the argument's index and name, the type parameters only
+// untyped constants bound then, and the state the lowering had.
 type argsRerun struct {
 	from, positional, argIdx, deferred int
+	name                               string
 	weak                               []string
 	hasSpread                          bool
 	named                              map[string]ast.Expr
 	namedSpreads                       map[string]bool
+	inferred, structSubst, applySubst  typeSubstMap
 	restore                            func()
+}
+
+// restoreSubstBut sets subst back to was, but for the bindings of rebound,
+// which it keeps. A nil subst is left as is.
+func restoreSubstBut(subst, was typeSubstMap, rebound []string) {
+	if subst == nil {
+		return
+	}
+	kept := make(typeSubstMap, len(rebound))
+	for _, tp := range rebound {
+		if typ, ok := subst[tp]; ok {
+			kept[tp] = typ
+		}
+	}
+	clear(subst)
+	maps.Copy(subst, was)
+	maps.Copy(subst, kept)
 }
 
 // snapshotArgLowering returns a function that drops what the lowerings of a
