@@ -6540,10 +6540,11 @@ func (t *galaASTTransformer) declaresAnyResult(s slot) bool {
 // fills (paramIdx of a GALA callee's parameters) is a function whose one
 // result is as declared or written: it names none of the callee's type
 // parameters but those the call writes type arguments for
-// (settledTypeParams); a companion Apply's parameter (a sealed variant's
-// field among them) or a struct literal's field names none of the type's or
-// Apply's type parameters; or the callee is a Go function with none of its
-// own. A generic Go function is not known to settle it.
+// (settledTypeParams); a sealed variant constructor's Apply parameter, or
+// the field of a literal of a struct with no Apply, names none of the
+// type's or Apply's type parameters; or the callee is a Go function with
+// none of its own. Another type's companion Apply, and a generic Go
+// function, are not known to settle it.
 func (t *galaASTTransformer) settledFuncResult(callCtx functionCallContext, paramIdx int, at argPlace) bool {
 	switch {
 	case callCtx.structLiteral && callCtx.structFieldDeclared != nil && callCtx.applyMethodMeta == nil:
