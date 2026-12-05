@@ -386,9 +386,7 @@ func TestSlotTypeArgsLambdaParameter(t *testing.T) {
 		"struct Ops(N int)\n\nfunc (o Ops) Compose[A any, B any](f func(A) B, k func(B) B) func(A) B = (a) => k(f(a))\n\n" +
 		"struct Box[T any](V T)\n\nfunc (b Box[T]) Each[U any](f func(T) string) Option[U] = None[U]()\n\n" +
 		"type Mk[B any, A any] struct {}\n\nfunc (m Mk[B, A]) Apply(f func(A) B, k func(B) B) func(A) B = (a) => k(f(a))\n\n" +
-		"func id2[A any](f func(A) int) func(A) int = f
-
-"
+		"func id2[A any](f func(A) int) func(A) int = f\n\n"
 	tests := []struct {
 		name, input, want string
 	}{
