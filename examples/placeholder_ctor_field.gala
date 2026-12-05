@@ -20,8 +20,8 @@ struct Holder[T any](V T, F func(int) float64)
 
 struct Mapper[T any](V T, G func(int) T)
 
-// A type with an Apply of its own is no sealed variant: its call keeps the
-// body's type.
+// A literal of a type with an Apply of its own takes its function field's
+// declared result too (see struct_own_apply_func_field.gala).
 struct Rate(F func(int) float64)
 
 func (r Rate) Apply(g func(int) int) int = g(1)
