@@ -575,11 +575,31 @@ theorem buildPkg_main (names : Std.HashMap String String) (sts : List (String ×
     · simp [typeDecl, declStep, dEntries, dMeths, insAll]
     · simp [sealedTypeDecl, declStep, dEntries, dMeths, insAll]
     · simp only [tagsDecl, declStep, dEntries, dMeths]
-      sorry
+      rw [show ∀ (y : Id (Std.HashMap String Obj × (Option Expr × Option Expr × List Expr) × Nat)),
+          (fun a => ForInStep.yield (a.1, s.2.1, s.2.2.1, s.2.2.2)) <$> y =
+            pure (ForInStep.yield (y.run.1, s.2.1, s.2.2.1, s.2.2.2)) from fun y => rfl]
+      rw [tags_forIn x.1 _ ?_ x.2 (s.1, (none, none, []), 0)]
+      · rfl
+      · intro c st; simp [tagSpec]
     · simp [caseTypeDecl, declStep, dEntries, dMeths, insAll]
     · simp [applyDecl, declStep, dEntries, dMeths, insAll, recvBase]
     · simp [funDecl, declStep, dEntries, dMeths, insAll, h y hy]
-  · sorry
+  · simp [buildPkg, mainPkg]
+    rw [key]
+    intro d hd s
+    rcases mem_mainDecls hd with ⟨t, rfl⟩ | ⟨x, rfl⟩ | ⟨x, rfl⟩ | ⟨C, rfl⟩ | ⟨x', -, c, -, rfl⟩ | ⟨y, hy, rfl⟩
+    · simp [typeDecl, declStep, dEntries, dMeths, insAll]
+    · simp [sealedTypeDecl, declStep, dEntries, dMeths, insAll]
+    · simp only [tagsDecl, declStep, dEntries, dMeths]
+      rw [show ∀ (y : Id (Std.HashMap String Obj × (Option Expr × Option Expr × List Expr) × Nat)),
+          (fun a => ForInStep.yield (a.1, s.2.1, s.2.2.1, s.2.2.2)) <$> y =
+            pure (ForInStep.yield (y.run.1, s.2.1, s.2.2.1, s.2.2.2)) from fun y => rfl]
+      rw [tags_forIn x.1 _ ?_ x.2 (s.1, (none, none, []), 0)]
+      · rfl
+      · intro c st; simp [tagSpec]
+    · simp [caseTypeDecl, declStep, dEntries, dMeths, insAll]
+    · simp [applyDecl, declStep, dEntries, dMeths, insAll, recvBase]
+    · simp [funDecl, declStep, dEntries, dMeths, insAll, h y hy]
   · cases hs : usesStd sts ses <;> simp [buildPkg, mainPkg, hs, stdImport]
 
 theorem toList_singleton {β : Type} (k : String) (v : β) :
@@ -1313,7 +1333,73 @@ theorem lowerProg_funRel {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerPro
     obtain ⟨-, hu⟩ := hses'' T cs hT
     exact ⟨rfl, hKT T cs hT, hT, _, stdOK_buildPkg _ names (hstd hu)⟩
   · -- the cases
-    sorry
+    intro C T cs hce
+    have hce' : (progSealeds ds).find? (fun x => (x.2.lookup C).isSome) = some (T, cs) := hce
+    rw [hses'] at hce'
+    have hm : (T, cs) ∈ ses := List.mem_of_find?_eq_some hce'
+    have hsome : (cs.lookup C).isSome = true := by simpa using List.find?_some hce'
+    have hT : sealedTable ds T = some cs := progSealeds_table (x := (T, cs)) (hses' ▸ hm)
+    obtain ⟨⟨tag, fl⟩, hlk⟩ := Option.isSome_iff_exists.mp hsome
+    have hc : (C, tag, fl) ∈ cs := lookup_mem hlk
+    obtain ⟨-, hu⟩ := hses'' T cs hT
+    have hsx := hses (T, cs) hm
+    have hsc := hsx.2 (C, tag, fl) hc
+    -- galaspec's case
+    have hT' := hT
+    unfold sealedTable at hT'
+    obtain ⟨vs, hvs, hT'⟩ := Option.bind_eq_some_iff.mp hT'
+    obtain ⟨cs', hcs', hT'⟩ := Option.bind_eq_some_iff.mp hT'
+    have hcs : cs' = cs := by
+      split at hT'
+      · exact Option.some.inj hT'
+      · cases hT'
+    subst hcs
+    obtain ⟨v, hv, hvf⟩ := casesOf_mem vs 1 cs' hcs' C tag fl hlk
+    have hvn : v.name = C := by simpa using List.find?_some hv
+    have hvar : ds.variant? C = some (T, v) := variant_of hndC hvs hv
+    have hCmem : C ∈ ds.sealeds.flatMap (fun x => x.2.map (·.name)) :=
+      List.mem_flatMap.mpr ⟨(T, vs), lookup_mem hvs, List.mem_map.mpr ⟨v, List.mem_of_find?_eq_some hv, hvn⟩⟩
+    have hCf := hCfs C hCmem
+    simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at hCf
+    have hdm : ∀ d ∈ sealedDecls (T, cs'), d ∈ mainDecls sts ses fs := fun d hd => by
+      simp only [mainDecls, List.mem_append, List.mem_flatMap]; exact .inl (.inr ⟨(T, cs'), hm, hd⟩)
+    have hCdecl : caseTypeDecl C ∈ mainDecls sts ses fs :=
+      hdm _ (by simp only [sealedDecls, List.mem_cons, List.mem_flatMap]; exact .inr (.inr ⟨(C, tag, fl), hc, by simp⟩))
+    have hEC : (C, Obj.type 0 (.mk C [] false (.structType []))) ∈ E :=
+      List.mem_flatMap.mpr ⟨_, hCdecl, by simp [caseTypeDecl, dEntries]⟩
+    obtain ⟨j, hj⟩ := constEntries_mem T cs' 0 (C, tag, fl) hc
+    have hEK : (tagName T C, Obj.const 0 (some (.ident "uint8")) (some (.intLit tag)) j) ∈ E :=
+      List.mem_flatMap.mpr ⟨tagsDecl (T, cs'), hdm _ (by simp [sealedDecls]), hj⟩
+    obtain ⟨hpn, hag⟩ := sealedTable_agree hT hc
+    refine ⟨hT, _, tag, fl, v, hmain, ?_, hCf.1, hCf.2, hvar, hvn, hvf⟩
+    have hmeth : methodOf (buildCtx (progOf sts ses fs)) "main" C "Apply" = some (applyMethod 0 T C cs' fl) := by
+      let mk := fun (C : String) => toString C ++ toString "." ++ toString "Apply"
+      have hMk : ∀ L : List (String × Cases), ((L.flatMap fun x => x.2.map fun c => (mk c.1, applyMethod 0 x.1 c.1 x.2 c.2.2)).map (·.1)) =
+          (L.flatMap fun x => x.2.map (·.1)).map mk := by
+        intro L
+        induction L with
+        | nil => rfl
+        | cons x L ih => simp only [List.flatMap_cons, List.map_append, ih, List.map_map]; rfl
+      have hnd' : ((ses.flatMap fun x => x.2.map fun c => (mk c.1, applyMethod 0 x.1 c.1 x.2 c.2.2)).map (·.1)).Nodup := by
+        rw [hMk]
+        exact List.Pairwise.map mk (fun a b hab he => hab (by simp [mk] at he; exact he)) hndC'
+      have hmem : (mk C, applyMethod 0 T C cs' fl) ∈ ses.flatMap fun x => x.2.map fun c => (mk c.1, applyMethod 0 x.1 c.1 x.2 c.2.2) :=
+        List.mem_flatMap.mpr ⟨(T, cs'), hm, List.mem_map.mpr ⟨(C, tag, fl), hc, rfl⟩⟩
+      unfold methodOf
+      rw [hmain]
+      simp only [Option.bind_some]
+      rw [Std.HashMap.get?_eq_getElem?, hmeths, meths_eq]
+      exact insAll_mem hnd' hmem ∅
+    obtain ⟨⟨⟨hlocC, h256⟩, htn⟩, hpar⟩ := hsc
+    have hCOK : StructOK (buildCtx (progOf sts ses fs)) (buildPkg names (mainPkg sts ses fs)) 0 C .nil :=
+      ⟨hmainOK hu, hentry _ hEC, hlocC, trivial⟩
+    have htn' : tagName T C ≠ "_" := by simpa using htn
+    refine ⟨hlk, ⟨0, hCOK⟩, ⟨0, hmainOK hu, hmeth⟩, ⟨0, j, hentry _ hEK⟩, h256, htn', hpn, ?_, hag⟩
+    intro y hy
+    obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hy
+    have := hpar f hf
+    simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne] at this
+    exact ⟨this.1.1.1, this.1.1.2, this.1.2, this.2⟩
   · -- each file of `main` declaring a function imports the standard library
     intro S fs' hS p' f fi tps sig b hp hf
     obtain ⟨-, hne⟩ := hsts' S fs' hS
