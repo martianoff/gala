@@ -150,7 +150,7 @@ theorem tw_lowerProg : lowerProg 11 twDs = some (progOf twSts [] twFs) := by
       List.forIn_cons, List.forIn_nil, List.foldl_cons, List.foldl_nil, id_pure, idb,
       Std.HashMap.getElem?_insert, isTypeObj, resultCount, beq_iff_eq,
       Std.HashMap.get?_eq_getElem?, Std.HashMap.contains_insert, Option.bind_some,
-      stdExcerpt, stdImmutableDecl, stdGetDecl, stdNewImmutableDecl, immSpec, recvBase, immE, newImmSel,
+      stdExcerpt, stdImmFile, stdImmutableDecl, stdGetDecl, stdNewImmutableDecl, immSpec, recvBase, immE, newImmSel,
       isPkgFunc, isFmtFunc, importOf, importName,
       stdImport, takesAddress, ptFields, tallyFields, Fields.specs, fieldTyE, rootName, newImmSig, getSig,
       stdPath, Std.HashMap.getD_insert, Std.HashMap.getElem_insert, immSelE, getMethod]

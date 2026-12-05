@@ -643,7 +643,7 @@ def getKey : String := ("Immutable.Get".splitOn ".").getLast?.getD ""
 /-- The standard library's excerpt declares one method, `Get`. -/
 theorem buildPkg_std_methods (names : Std.HashMap String String) :
     (buildPkg names stdExcerpt).methodsByName = (∅ : Std.HashMap String (List Method)).insert getKey [getMethod] := by
-  simp [buildPkg, stdExcerpt, stdImmutableDecl, stdGetDecl, stdNewImmutableDecl, immSpec, recvBase, immE,
+  simp [buildPkg, stdExcerpt, stdImmFile, stdImmutableDecl, stdGetDecl, stdNewImmutableDecl, immSpec, recvBase, immE,
     Std.HashMap.fold_eq_foldl_toList, toList_singleton, getMethod,
     show (toString "Immutable" ++ toString "." ++ toString "Get") = "Immutable.Get" from rfl,
     getKey]
@@ -753,25 +753,25 @@ theorem buildCtx_progOf (sts : List (String × Fields)) (ses : List (String × C
       (usesStd sts ses = true →
         (buildCtx (progOf sts ses fs)).pkgs.get? stdPath = some (buildPkg names stdExcerpt)) := by
   refine ⟨(progOf sts ses fs).packages.foldl (fun m p => m.insert p.path p.name) {}, ?_, ?_, ?_⟩
-  · intro hs; simp [progOf, hs, mainPkg, importName, stdImport, stdExcerpt, stdPath]
+  · intro hs; simp [progOf, hs, mainPkg, importName, stdImport, stdExcerpt, stdImmFile, stdPath]
   · cases hs : usesStd sts ses <;> simp [buildCtx, progOf, hs, mainPkg, stdExcerpt, Std.HashMap.getElem_insert]
   · intro hs
-    simp [buildCtx, progOf, hs, mainPkg, stdExcerpt, stdPath]
+    simp [buildCtx, progOf, hs, mainPkg, stdExcerpt, stdImmFile, stdPath]
 
 /-- **The standard library's excerpt, built, is what `StdOK` asks.** -/
 theorem stdOK_buildPkg (cx : Ctx) (names : Std.HashMap String String)
     (h : cx.pkgs.get? stdPath = some (buildPkg names stdExcerpt)) : StdOK cx (buildPkg names stdExcerpt) where
   pkg := h
   imm := by
-    simp [buildPkg, stdExcerpt, stdImmutableDecl, stdGetDecl, stdNewImmutableDecl, immSpec, recvBase, immE,
+    simp [buildPkg, stdExcerpt, stdImmFile, stdImmutableDecl, stdGetDecl, stdNewImmutableDecl, immSpec, recvBase, immE,
       Std.HashMap.getElem_insert]
   newImm := by
-    simp [buildPkg, stdExcerpt, stdImmutableDecl, stdGetDecl, stdNewImmutableDecl, immSpec, recvBase, immE]
+    simp [buildPkg, stdExcerpt, stdImmFile, stdImmutableDecl, stdGetDecl, stdNewImmutableDecl, immSpec, recvBase, immE]
   get := by
-    simp [buildPkg, stdExcerpt, stdImmutableDecl, stdGetDecl, stdNewImmutableDecl, immSpec, recvBase, immE,
+    simp [buildPkg, stdExcerpt, stdImmFile, stdImmutableDecl, stdGetDecl, stdNewImmutableDecl, immSpec, recvBase, immE,
       getMethod, show (toString "Immutable" ++ toString "." ++ toString "Get") = "Immutable.Get" from rfl]
   imports := by
-    simp [buildPkg, stdExcerpt, stdImmutableDecl, stdGetDecl, stdNewImmutableDecl, immSpec, recvBase, immE]
+    simp [buildPkg, stdExcerpt, stdImmFile, stdImmutableDecl, stdGetDecl, stdNewImmutableDecl, immSpec, recvBase, immE]
 
 theorem progStructs_mem {ds : Spec.Decls} {S : String} {fs : Fields} (h : structTable ds S = some fs) :
     (S, fs) ∈ progStructs ds := by
@@ -1549,7 +1549,7 @@ theorem gc_progOf (sts : List (String × Fields)) (ses : List (String × Cases))
     · simp [hs'] at hpk
     · simp only [hs', ite_true, List.mem_singleton] at hpk
       subst hpk
-      simp only [stdExcerpt, List.zipIdx_cons, List.zipIdx_nil, List.mem_cons, List.not_mem_nil, or_false] at hx
+      simp only [stdExcerpt, stdImmFile, List.zipIdx_cons, List.zipIdx_nil, List.mem_cons, List.not_mem_nil, or_false] at hx
       subst hx
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hd
       rcases hd with rfl | rfl | rfl
