@@ -7318,6 +7318,16 @@ func (t *galaASTTransformer) transformArgument(e exprSrc, s slot, strict bool) (
 	// placeholder lambdas are handled by the earlier branches, so only bare
 	// expressions reach here.
 	// The thunk's body is led by e's line marker.
+	// A value it returns as its one result is checked as a lambda body's is:
+	// a Go call that can fail gives a Try, GALA-E0049 where the result cannot
+	// hold it, never a GoTry Go cannot return as the plain value (#1555). A
+	// Try thunk takes the Try, and a Go-results thunk spreads it.
+	if ft, isFunc := expectedType.(transpiler.FuncType); isFunc && len(ft.Params) == 0 && len(ft.Results) == 1 &&
+		!s.tryThunk && byName == nil && t.resolveTranspilerTypeAsFuncType(t.getExprTypeName(expr)) == nil {
+		if err := t.checkGoResultAgainst(expr, ft.Results[0], e.at()); err != nil {
+			return nil, err
+		}
+	}
 	if wrapped, ok := t.wrapExprAsThunkIfNeeded(expr, expectedType, s.tryThunk, t.exprMark(e), byName); ok {
 		if t.inoutTypesSeen {
 			if err := t.checkInoutThunk(expr, s.tryThunk, e.at()); err != nil {
