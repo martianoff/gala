@@ -37,6 +37,8 @@ go_test(
         "//formal:gocore_fixtures",
         "//internal/formal/difftest:stdlib_sources",
         "//std:immutable_go",
+        "//std:option_go",
+        "//std:tuple_go",
     ],
     embed = [":gocoreexport"],
     env = {
@@ -44,6 +46,8 @@ go_test(
         "STDLIB_SOURCES": "$(rlocationpaths //internal/formal/difftest:stdlib_sources)",
         "STD_EXCERPT_CHECK_LEAN": "$(rlocationpath //formal:Gala/M5/StdExcerptCheck.lean)",
         "STD_IMMUTABLE_GO": "$(rlocationpath //std:immutable_go)",
+        "STD_OPTION_GO": "$(rlocationpath //std:option_go)",
+        "STD_TUPLE_GO": "$(rlocationpath //std:tuple_go)",
     },
     deps = [
         "//internal/transpiler/fuzz/progrun",

@@ -724,8 +724,8 @@ column lists what each milestone's claim rests on beyond them.
   (`progS_one`). A slot read `s.F` is `s.F.Get()`, the slot's zero value where the case
   lacks the field, as galaspec's `getField` reads it (`getField_sealed`). `lowerProg`
   declares each sealed type's struct, tag constants, case types and `Apply` methods as the
-  transformer writes them (`shape_decls`); the transformer's `Unapply` and other generated
-  methods are left out, since no lowered function reaches them. No whole-program instance
+  transformer writes them (`shape_decls`); `Unapply` comes with step 4b2, and the other
+  generated methods are left out, since no lowered function reaches them. No whole-program instance
   with a sealed type is pinned, for step 4a's reason (`Apply` is a method, and its key is
   computed with `String.splitOn`); `lowerProg_funRel` and `lowerProg_gc` cover such
   programs in general. Refused: `match` (step
@@ -738,6 +738,36 @@ column lists what each milestone's claim rests on beyond them.
   most of the 34 functions step 4b1b brings into the lowered kinds have a `match`, and 4b
   exists so that step 4c can lower them. 27 of the 133 files with a function of the
   lowered kinds lower whole.
+  Step 4b2 (proved) adds each case's `Unapply`, which a `match` arm calls (step 4c).
+  `lowerProg` declares it after the case's `Apply`, as the transformer writes it
+  (`shape_decls` holds the CLI's text for `Shape`): for a case of no field `return
+  v._variant == _T_C`; for one or two fields `if v._variant == _T_C { return
+  std.Some[P]{}.Apply(..) }; return std.None[P]{}.Apply()`, `P` the field's type or the
+  pair `std.Tuple[K1, K2]`. A program with a sealed type now also holds `std`'s `Option`,
+  its tag constants, `Some` and `None` with their `Apply`, and `Tuple` (`stdExcerptS`,
+  kept equal to the `std` the CLI embeds by `TestStdExcerpt`). `unapply_correct`:
+  `C{}.Unapply(e)`, where `e`'s run gives the Go value of a galaspec value `sv` of the
+  sealed type, returns `sv == C` for a case of no field, else `Some` of its field (or of
+  the pair of its fields) when `sv` is of case `C` and `None` when not, exactly what
+  galaspec's `matchPat` branches on for the extractor `C(..)`; it takes exactly
+  `unapplyU` GoCore steps beyond `e`'s: 1 for a case of no field, 4 for one field and 7
+  for two on a hit, 2 on a miss. `e` is any expression with its own run, as a nested
+  extractor's subject is (`unapply_local` is the case of a local). `lowerProg_unapply`
+  discharges its hypotheses for every case of a lowered program. Pinned on `Shape`
+  (`shape_unapply_circle`, `_rect`, `_empty`, `_mismatch`, `_empty_miss`): `Circle(5)`
+  gives `Some(5)` in 4 steps, `Rect(2, 3)` `Some(Tuple(2, 3))` in 7, `Empty()` `true`
+  in 1, `Circle{}.Unapply` of `Rect(2, 3)` `None` in 2 and `Empty{}.Unapply` of
+  `Circle(5)` `false` in 1. The instances hold for any context `lowerProg` builds for the
+  `Shape` program (`shapeCtx_of_lowerProg`); that `lowerProg` succeeds on it is checked by
+  evaluation, not proved, for step 4a's reason (its fit check reads method keys computed
+  with `String.splitOn`, which Lean's kernel does not evaluate). galaspec's
+  `matchPat` takes no step, so step 4c must account for these steps (the step factor or a
+  charge elsewhere). Refused: a case of three fields or more (its `Unapply` builds
+  `std.Tuple3` and on, which the excerpt does not copy; one sealed type of `examples/`)
+  and two cases of one tag. `fitsAll` also checks each `Unapply` body and `std`'s
+  `Some.Apply` and `None.Apply` against gc's scope. Of `examples/`, 61 of the 277
+  functions of the lowered kinds lower, and 27 of the 132 files with such a function
+  lower whole.
   Of step 1, the uncapped run and the order parameter are in place: GoCore runs in
   gc's order of evaluation, and `runProgramAt` takes the order (see [Evaluation
   order](#evaluation-order)); fuel adequacy is step 3d's, above.
@@ -1406,10 +1436,11 @@ below; this is their order and where they stand.
   - Step 4: structs and sealed values on the flat layout; `match` re-proved against
     GoCore for whole programs; M3's fragment retired. 4a, structs with fields of `int`,
     `bool` or `string`: proved. 4b1, struct fields of a struct type and the step factor
-    `S`: proved. 4b1b, sealed values with base case fields and `S = 2`: proved. Of
-    `examples/`, 61 of 280 functions of the lowered kinds lower, and 27 of the 133 files with
-    a function of those kinds lower whole. Next: 4b2 (`Unapply`, with `Option` and tuples),
-    4c (`match`, 69 of the functions wait on it), 4d (M3's fragment retired).
+    `S`: proved. 4b1b, sealed values with base case fields and `S = 2`: proved. 4b2, each
+    case's `Unapply` with `std`'s `Option` and `Tuple`, and its exact step count: proved.
+    Of `examples/`, 61 of 277 functions of the lowered kinds lower, and 27 of the 132
+    files with a function of those kinds lower whole. Next: 4c (`match`, 66 of the
+    functions wait on it), 4d (M3's fragment retired).
   - Step 5: package-level initialization and printing, then the theorems for whole
     programs. It discharges `Inv3`'s hypotheses on the initial state: no galaspec
     package-level name is a lowered function's or (since 4a) a struct's (`Inv3.globals`),

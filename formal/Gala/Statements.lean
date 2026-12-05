@@ -794,12 +794,23 @@ theorem shape_decls : sealedDecls ("Shape", shapeCases) =
      .type [.mk "Circle" [] false (.structType [])],
      shapeApply "Circle" [.mk ["R"] (.ident "int")]
        [.keyValue (.ident "R") (.call newImmSel [.ident "R"] false), .keyValue (.ident "_variant") (.ident "_Shape_Circle")],
+     shapeUnapply "Circle" (.index (stdN "Option") [.ident "int"])
+       [.if_ none (shapeIs "Circle")
+          [.ret [.call (.selector (.composite (some (.index (stdN "Some") [.ident "int"])) []) "Apply") [shapeGet "R"] false]] none,
+        .ret [.call (.selector (.composite (some (.index (stdN "None") [.ident "int"])) []) "Apply") [] false]],
      .type [.mk "Rect" [] false (.structType [])],
      shapeApply "Rect" [.mk ["W"] (.ident "int"), .mk ["H"] (.ident "int")]
        [.keyValue (.ident "W") (.call newImmSel [.ident "W"] false), .keyValue (.ident "H") (.call newImmSel [.ident "H"] false),
         .keyValue (.ident "_variant") (.ident "_Shape_Rect")],
+     shapeUnapply "Rect" (.index (stdN "Option") [tupIntE])
+       [.if_ none (shapeIs "Rect")
+          [.ret [.call (.selector (.composite (some (.index (stdN "Some") [tupIntE])) []) "Apply")
+            [.composite (some tupIntE) [.keyValue (.ident "V1") (.call newImmSel [shapeGet "W"] false),
+              .keyValue (.ident "V2") (.call newImmSel [shapeGet "H"] false)]] false]] none,
+        .ret [.call (.selector (.composite (some (.index (stdN "None") [tupIntE])) []) "Apply") [] false]],
      .type [.mk "Empty" [] false (.structType [])],
-     shapeApply "Empty" [] [.keyValue (.ident "_variant") (.ident "_Shape_Empty")]] :=
+     shapeApply "Empty" [] [.keyValue (.ident "_variant") (.ident "_Shape_Empty")],
+     shapeUnapply "Empty" (.ident "bool") [.ret [shapeIs "Empty"]]] :=
   Gala.M5.shape_decls
 
 open Gala Gala.M5 GoCore.Full in
@@ -810,6 +821,88 @@ theorem circW_zero : ∀ (c : Spec.Core),
          .struct_ (immTy intTy) [.int intTy 0], .int (.int .uint8) 1] ∧
       KV .int (.int 0) (.int intTy 0) :=
   Gala.M5.circW_zero
+
+open Gala Gala.M5 GoCore.Full in
+theorem unapply_correct : ∀ {cx : Ctx} {p pm : PkgCtx}, StdOptOK cx p → ∀ {fi : Nat} {T : String} {cs : Cases},
+    SealedOK cx pm fi T cs → ((sealedTys cs).map (·.1)).Nodup → ∀ {C : String} {tag : Nat}
+    {fl : List (String × BKind)}, UnapplyOK cx pm T C cs tag fl →
+    ∀ (n : Nat) (env : Env), env.pkg = "main" → env.lookup C = none → env.tenv = [] →
+    ∀ (e : Expr) (sv : Spec.Val) (w : Val), KV (.sealed_ T cs) sv w → ∀ (g g1 : St),
+    (evalExpr cx (n + 67) env e).run.run
+      { g with cells := g.cells.push (.struct_ (.named "main" C []) []), types := g.types.push (.named "main" C []) } =
+        (.ok w, g1) →
+    GFrame { g with cells := g.cells.push (.struct_ (.named "main" C []) []), types := g.types.push (.named "main" C []) } g1 →
+    ∀ (j : Nat), g1.steps = j + unapplyU fl (caseMatch C sv).isSome →
+    ∃ g', (evalExpr cx (n + 70) env (.call (unapplyCallee C) [e] false)).run.run g =
+      (.ok (unapplyVal fl (caseMatch C sv)), g') ∧ GFrame g g' ∧ g'.steps = j :=
+  Gala.M5.unapply_correct
+
+open Gala Gala.M5 GoCore.Full in
+theorem unapply_local : ∀ {cx : Ctx} {p pm : PkgCtx}, StdOptOK cx p → ∀ {fi : Nat} {T : String} {cs : Cases},
+    SealedOK cx pm fi T cs → ((sealedTys cs).map (·.1)).Nodup → ∀ {C : String} {tag : Nat}
+    {fl : List (String × BKind)}, UnapplyOK cx pm T C cs tag fl →
+    ∀ (n : Nat) (env : Env), env.pkg = "main" → env.lookup C = none → env.tenv = [] →
+    ∀ (x : String) (cell : Nat), env.lookup x = some cell → x ≠ "_" →
+    ∀ (sv : Spec.Val) (w : Val), KV (.sealed_ T cs) sv w → ∀ (g : St), g.cells[cell]? = some w →
+    ∀ (j : Nat), g.steps = j + unapplyU fl (caseMatch C sv).isSome →
+    ∃ g', (evalExpr cx (n + 70) env (.call (unapplyCallee C) [.ident x] false)).run.run g =
+      (.ok (unapplyVal fl (caseMatch C sv)), g') ∧ GFrame g g' ∧ g'.steps = j :=
+  Gala.M5.unapply_local
+
+open Gala Gala.M5 GoCore.Full in
+theorem lowerProg_unapply : ∀ {K : Nat} {ds : Spec.Decls} {p : Program}, lowerProg K ds = some p →
+    ∀ {T : String} {cs : Cases}, sealedTable ds T = some cs → ∀ {C : String} {tag : Nat}
+    {fl : List (String × BKind)}, cs.lookup C = some (tag, fl) →
+    ∃ pstd pm fi, StdOptOK (buildCtx p) pstd ∧ SealedOK (buildCtx p) pm fi T cs ∧
+      ((sealedTys cs).map (·.1)).Nodup ∧ UnapplyOK (buildCtx p) pm T C cs tag fl :=
+  Gala.M5.lowerProg_unapply
+
+open Gala Gala.M5 GoCore.Full in
+theorem shape_unapply_circle : ∀ {cx : Ctx} {p pm : PkgCtx} {fi : Nat} {env : Env} {s : String} {cell : Nat},
+    ShapeCtx cx p pm fi env s cell → ∀ (n : Nat) (g : St), g.cells[cell]? = some circle5 → ∀ (j : Nat),
+    g.steps = j + 4 →
+    ∃ g', (evalExpr cx (n + 70) env (.call (unapplyCallee "Circle") [.ident s] false)).run.run g =
+      (.ok (optV intTy (.int intTy 5) 1), g') ∧ GFrame g g' ∧ g'.steps = j :=
+  Gala.M5.shape_unapply_circle
+
+open Gala Gala.M5 GoCore.Full in
+theorem shape_unapply_rect : ∀ {cx : Ctx} {p pm : PkgCtx} {fi : Nat} {env : Env} {s : String} {cell : Nat},
+    ShapeCtx cx p pm fi env s cell → ∀ (n : Nat) (g : St), g.cells[cell]? = some rect23 → ∀ (j : Nat),
+    g.steps = j + 7 →
+    ∃ g', (evalExpr cx (n + 70) env (.call (unapplyCallee "Rect") [.ident s] false)).run.run g =
+      (.ok (optV (stdTy "Tuple" [intTy, intTy])
+        (.struct_ (stdTy "Tuple" [intTy, intTy]) [.struct_ (immTy intTy) [.int intTy 2], .struct_ (immTy intTy) [.int intTy 3]]) 1),
+        g') ∧ GFrame g g' ∧ g'.steps = j :=
+  Gala.M5.shape_unapply_rect
+
+open Gala Gala.M5 GoCore.Full in
+theorem shape_unapply_empty : ∀ {cx : Ctx} {p pm : PkgCtx} {fi : Nat} {env : Env} {s : String} {cell : Nat},
+    ShapeCtx cx p pm fi env s cell → ∀ (n : Nat) (g : St), g.cells[cell]? = some emptyV → ∀ (j : Nat),
+    g.steps = j + 1 →
+    ∃ g', (evalExpr cx (n + 70) env (.call (unapplyCallee "Empty") [.ident s] false)).run.run g =
+      (.ok (.bool .bool true), g') ∧ GFrame g g' ∧ g'.steps = j :=
+  Gala.M5.shape_unapply_empty
+
+open Gala Gala.M5 GoCore.Full in
+theorem shape_unapply_mismatch : ∀ {cx : Ctx} {p pm : PkgCtx} {fi : Nat} {env : Env} {s : String} {cell : Nat},
+    ShapeCtx cx p pm fi env s cell → ∀ (n : Nat) (g : St), g.cells[cell]? = some rect23 → ∀ (j : Nat),
+    g.steps = j + 2 →
+    ∃ g', (evalExpr cx (n + 70) env (.call (unapplyCallee "Circle") [.ident s] false)).run.run g =
+      (.ok (optV intTy (.int intTy 0) 0), g') ∧ GFrame g g' ∧ g'.steps = j :=
+  Gala.M5.shape_unapply_mismatch
+
+open Gala Gala.M5 GoCore.Full in
+theorem shape_unapply_empty_miss : ∀ {cx : Ctx} {p pm : PkgCtx} {fi : Nat} {env : Env} {s : String} {cell : Nat},
+    ShapeCtx cx p pm fi env s cell → ∀ (n : Nat) (g : St), g.cells[cell]? = some circle5 → ∀ (j : Nat),
+    g.steps = j + 1 →
+    ∃ g', (evalExpr cx (n + 70) env (.call (unapplyCallee "Empty") [.ident s] false)).run.run g =
+      (.ok (.bool .bool false), g') ∧ GFrame g g' ∧ g'.steps = j :=
+  Gala.M5.shape_unapply_empty_miss
+
+open Gala Gala.M5 GoCore.Full in
+theorem shapeCtx_of_lowerProg : ∀ {K : Nat} {q : Program}, lowerProg K shapeDs = some q → ∀ (cell : Nat),
+    ∃ p pm fi, ShapeCtx (buildCtx q) p pm fi (shapeEnv cell) "s" cell :=
+  Gala.M5.shapeCtx_of_lowerProg
 
 open Gala Gala.M5 GoCore.Full in
 theorem one_spec_ok : (Spec.eval oneDs 3 oneCall).run.run { incCore with steps := 10 } =
