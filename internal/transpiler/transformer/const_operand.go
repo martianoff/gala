@@ -214,7 +214,7 @@ func (t *galaASTTransformer) lowerLambdaOverWeakConst(param transpiler.Type, wea
 	outerTypes := t.mismatchTypes
 	defer func() {
 		t.mismatchProbes--
-		t.mismatchTypes = append(outerTypes, t.mismatchTypes...)
+		t.mismatchTypes = slices.Concat(outerTypes, t.mismatchTypes)
 		if t.mismatchProbes == 0 {
 			t.mismatchTypes = nil
 		}
@@ -341,7 +341,8 @@ func (t *galaASTTransformer) weakConstCandidates(ft transpiler.FuncType, tps []s
 	_, defKind, _ := t.resolveScalar(def)
 	var out []transpiler.Type
 	for _, p := range slices.Concat(ft.Params, met) {
-		if typeMentionsTypeParam(p, tps) || p.String() == def.String() || slices.ContainsFunc(out, func(o transpiler.Type) bool { return o.String() == p.String() }) {
+		same := func(o transpiler.Type) bool { return canonicalScalar(o.String()) == canonicalScalar(p.String()) }
+		if typeMentionsTypeParam(p, tps) || same(def) || slices.ContainsFunc(out, same) {
 			continue
 		}
 		_, kind, via := t.resolveScalar(p)

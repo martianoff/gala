@@ -2,6 +2,7 @@ package transformer
 
 import (
 	"maps"
+	"slices"
 
 	"martianoff/gala/internal/transpiler"
 )
@@ -226,7 +227,7 @@ func (t *galaASTTransformer) captureScopedState() func() {
 	interpolation, frames := t.interpolationScope, t.callFrames
 	matchPos, localDecl, hoistedPre := t.matchInStatementPos, t.localDeclaration, t.hoistedPre
 	dots, owner, nameDepth, probes := t.signatureDots, t.equalOwner, t.typeNameDepth, t.mismatchProbes
-	calleeTypeParams, mismatchTypes := t.calleeTypeParams, t.mismatchTypes
+	calleeTypeParams, mismatchTypes := t.calleeTypeParams, slices.Clone(t.mismatchTypes)
 	return func() {
 		// Pop the scopes the failure left open, running what each puts
 		// back on pop (a local type's metadata, see lowerLocalTypeDecl).
