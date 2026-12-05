@@ -927,4 +927,137 @@ theorem someCall_go {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) (m : Nat) (env :
   refine gframe_trans (gframe_push g1 r r.ty) (gframe_trans (gframe_push _ w t) (gframe_trans (gframe_push _ w t) ?_))
   exact gframe_refl' _ j (by simp [hj])
 
+
+/-! ## `Unapply`'s body -/
+
+/-- **An environment `Unapply`'s body runs in**: `main`'s file `fi`, no generic parameter,
+    `v` the only local, in cell `cell`. -/
+structure UEnv (env : Env) (fi cell : Nat) : Prop where
+  pkg : env.pkg = "main"
+  file : env.file = fi
+  tenv : env.tenv = []
+  iota : env.iota = none
+  v : env.lookup "v" = some cell
+  other : ∀ x, x ≠ "v" → env.lookup x = none
+
+theorem uenv_push {env : Env} {fi cell : Nat} (h : UEnv env fi cell) : UEnv env.push fi cell :=
+  ⟨h.pkg, h.file, h.tenv, h.iota, by rw [Env.lookup_push]; exact h.v,
+    fun x hx => by rw [Env.lookup_push]; exact h.other x hx⟩
+
+theorem uenv_importOf {cx : Ctx} {env : Env} {fi cell : Nat} (h : UEnv env fi cell) (x : String) :
+    importOf cx env x = importOf cx (mainEnv fi) x := by
+  simp [importOf, h.pkg, h.file, mainEnv]
+
+theorem uenv_nameOwner {cx : Ctx} {env : Env} {fi cell : Nat} (h : UEnv env fi cell) (x : String) :
+    nameOwner cx env x = nameOwner cx (mainEnv fi) x := by
+  unfold nameOwner; simp [h.pkg, h.file, mainEnv]
+
+/-- A base kind's type named in `Unapply`'s body. -/
+theorem evalType_bk {cx : Ctx} {pm : PkgCtx} {fi cell : Nat} (hm : MainOK cx pm fi) {env : Env}
+    (hu : UEnv env fi cell) (n : Nat) (b : BKind) (g : St) :
+    (evalType cx (n + 2) env (bkE b)).run.run g = (.ok (bTy b), g) := by
+  have hb : b.kind.base = true := by cases b <;> rfl
+  exact evalType_kind cx n env b.kind g hb (hu.other _ (by cases b <;> decide)) hu.tenv
+    (by rw [uenv_nameOwner hu]; exact nameOwner_main hm hb)
+
+/-- **The payload's type** named in `Unapply`'s body: `K`, or `std.Tuple[K1, K2]`. -/
+theorem evalType_payload {cx : Ctx} {p pm : PkgCtx} (h : StdOptOK cx p) {fi cell : Nat} (hm : MainOK cx pm fi)
+    {env : Env} (hu : UEnv env fi cell) (n : Nat) (fl : List (String × BKind)) (hfl : PayloadOK fl) (g : St) :
+    (evalType cx (n + 4) env (payloadE fl)).run.run g = (.ok (payloadTy fl), g) := by
+  rcases hfl with hfl | hfl
+  · obtain ⟨⟨F, b⟩, rfl⟩ : ∃ x, fl = [x] := List.length_eq_one_iff.mp hfl
+    exact evalType_bk hm hu (n + 2) b g
+  · obtain ⟨⟨F1, b1⟩, ⟨F2, b2⟩, rfl⟩ : ∃ x y, fl = [x, y] := by
+      match fl, hfl with
+      | [x, y], _ => exact ⟨x, y, rfl⟩
+    exact evalType_std2 h.toStdOK "Tuple" 2 _ _ (by simp [tupleSpec]) h.tup n env _ _ _ _ g
+      (hu.other _ (by decide)) (by rw [uenv_importOf hu]; exact hm.imp) (evalType_bk hm hu n b1 g) (evalType_bk hm hu n b2 g)
+
+
+/-- A field value of a `BKind` is plain. -/
+theorem plain_baseGo {b : BKind} {v : Spec.Val} (hv : BVal b v) : Plain (baseGo v) (bTy b) := by
+  obtain ⟨hk, -⟩ := hv
+  cases b <;> cases v <;> simp [valKind, BKind.kind] at hk <;>
+    exact ⟨rfl, rfl, rfl, (fun _ h => by cases h), rfl⟩
+
+/-- The index of `F` among a list of distinct names holding it at `i`. -/
+theorem findIdx_name : ∀ {fl : List (String × BKind)}, (fl.map (·.1)).Nodup → ∀ {i : Nat} {F : String} {b : BKind},
+    fl[i]? = some (F, b) → fl.findIdx? (·.1 == F) = some i
+  | [], _, _, _, _, h => by simp at h
+  | (y, c) :: fl, hn, 0, F, b, h => by
+    simp only [List.getElem?_cons_zero, Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    simp [List.findIdx?_cons]
+  | (y, c) :: fl, hn, i + 1, F, b, h => by
+    simp only [List.getElem?_cons_succ] at h
+    simp only [List.map_cons, List.nodup_cons] at hn
+    have hyF : y ≠ F := fun e => hn.1 (by subst e; exact List.mem_map.mpr ⟨_, List.mem_of_getElem? h, rfl⟩)
+    have ih := findIdx_name hn.2 h
+    simp [List.findIdx?_cons, hyF, ih]
+
+/-- The state after `x.Get()` of an `Immutable[t]` value `iv`: its step, two cells. -/
+def getSt (g : St) (k : Nat) (iv : Val) (it : Ty) : St :=
+  { g with steps := k, cells := (g.cells.push iv).push iv, types := (g.types.push it).push it }
+
+/-- **`v.F.Get()`, `v` a value of case `C` (fields `fl`, values `vs`) and `F` its `i`-th
+    field**: the field's Go value, `Get`'s step and two cells. -/
+theorem vGet_go {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat} {T : String} {cs : Cases}
+    (h : SealedOK cx pm fi T cs) (hnd : ((sealedTys cs).map (·.1)).Nodup) (n : Nat) (env : Env) (cell : Nat)
+    (hl : env.lookup "v" = some cell) (fl : List (String × BKind)) (vs : List Spec.Val) (tag : Nat)
+    (hfn : (fl.map (·.1)).Nodup) (hag : ∀ y b, (y, b) ∈ fl → (slotsOf cs).lookup y = some b)
+    (i : Nat) (F : String) (b : BKind) (hF : fl[i]? = some (F, b)) (hbv : BVal b (vs.getD i .unit))
+    (g : St) (hc : g.cells[cell]? = some (.struct_ (.named "main" T []) (sealedWs cs fl vs tag))) (k : Nat)
+    (hk : g.steps = k + 1) :
+    (evalExpr cx (n + 17) env (vGet F)).run.run g =
+      (.ok (baseGo (vs.getD i .unit)), getSt g k (.struct_ (immTy (bTy b)) [baseGo (vs.getD i .unit)]) (immTy (bTy b))) := by
+  obtain ⟨i', hi', hws⟩ := sealedWs_slot hnd (hag F b (List.mem_of_getElem? hF))
+  have hp := plain_baseGo hbv
+  have hsel := (selValS_go hs h n env (.ident "v") F i' rfl g
+    (fun x hx => by cases hx; exact ⟨cell, _, hl, hc, (fun _ h => by cases h), by decide⟩) hi').1
+  refine hsel _ (bTy b) _ g k (evalExpr_local cx (n + 10) env "v" cell _ g hl hc (fun _ h => by cases h) (by decide)) ?_ hk
+    hp.ty hp.mat hp.res
+  rw [hws fl vs tag]
+  simp [slotGo, findIdx_name hfn hF, bTy]
+
+
+/-- The state after `std.NewImmutable(v.F.Get())`: `Get`'s and `NewImmutable`'s steps and cells. -/
+def newGetSt (g : St) (k : Nat) (w : Val) (t : Ty) : St :=
+  let g1 := getSt g k (.struct_ (immTy t) [w]) (immTy t)
+  { g1 with cells := g1.cells.push w, types := g1.types.push t }
+
+/-- **`std.NewImmutable(v.F.Get())`**: `Immutable[K]{value: w}` of the field's value `w`, two steps. -/
+theorem newImmGet_go {cx : Ctx} {p pm : PkgCtx} (hs : StdOK cx p) {fi : Nat} {T : String} {cs : Cases}
+    (h : SealedOK cx pm fi T cs) (hnd : ((sealedTys cs).map (·.1)).Nodup) (n : Nat) (env : Env) (cell : Nat)
+    (hl : env.lookup "v" = some cell) (hq : env.lookup "std" = none) (himp : importOf cx env "std" = some stdPath)
+    (fl : List (String × BKind)) (vs : List Spec.Val) (tag : Nat)
+    (hfn : (fl.map (·.1)).Nodup) (hag : ∀ y b, (y, b) ∈ fl → (slotsOf cs).lookup y = some b)
+    (i : Nat) (F : String) (b : BKind) (hF : fl[i]? = some (F, b)) (hbv : BVal b (vs.getD i .unit))
+    (g : St) (hc : g.cells[cell]? = some (.struct_ (.named "main" T []) (sealedWs cs fl vs tag))) (k : Nat)
+    (hk : g.steps = k + 2) :
+    (evalExpr cx (n + 22) env (.call newImmSel [vGet F] false)).run.run g =
+      (.ok (.struct_ (immTy (bTy b)) [baseGo (vs.getD i .unit)]), newGetSt g k (baseGo (vs.getD i .unit)) (bTy b)) := by
+  have hp := plain_baseGo hbv
+  have hgr : genericRef? cx env (vGet F) = none := rfl
+  rw [show n + 22 = (n + 21) + 1 from rfl, evalExpr.eq_def]
+  simp only
+  rw [grun_bind, show n + 21 = (n + 19) + 2 from rfl, evalCall_newImm hs (n + 19) env (vGet F) g hq himp hgr, grun_bind]
+  have hargs : (evalArgs cx (n + 19 + 1) env [vGet F]).run.run g =
+      (.ok [baseGo (vs.getD i .unit)], getSt g (k + 1) (.struct_ (immTy (bTy b)) [baseGo (vs.getD i .unit)]) (immTy (bTy b))) := by
+    rw [show n + 19 + 1 = (n + 18) + 2 - 1 + 1 from rfl]
+    rw [evalArgs.eq_2]
+    simp only [grun_bind]
+    rw [show n + 18 + 2 - 1 = (n + 2) + 17 from rfl,
+      vGet_go hs h hnd (n + 2) env cell hl fl vs tag hfn hag i F b hF hbv g hc (k + 1) (by omega)]
+    simp only [hp.res]
+    rfl
+  rw [hargs]
+  simp only []
+  have hz : ∀ g', (zero cx (n + 9 + 4) (bTy b)).run.run g' = (.ok b.zero, g') := fun g' => by
+    have := zero_base cx (n + 11) b.kind (by cases b <;> rfl) g'
+    simpa [zeroOf_bkind, bTy] using this
+  have hcv := callValue_newImm_plain hs (n + 9) (.func_ [] [] false) (bTy b) (baseGo (vs.getD i .unit)) b.zero hp hz
+    (getSt g (k + 1) (.struct_ (immTy (bTy b)) [baseGo (vs.getD i .unit)]) (immTy (bTy b))) k (by simp [getSt])
+  rw [show n + 19 + 1 = n + 9 + 11 from rfl, hcv]
+  rfl
+
 end Gala.M5
