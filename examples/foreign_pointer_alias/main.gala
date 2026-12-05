@@ -19,6 +19,9 @@ struct Own[T any](var R Mine[T])
 
 struct OwnLib[T any](var R lib.Id[T])
 
+// Held's field is a Node, whose Apply takes a pointer, under Mine.
+struct Held(R Mine[o.Node])
+
 func cellOf(c lib.Id[lib.Cell]) int = c(5)
 
 func main() {
@@ -39,5 +42,6 @@ func main() {
     val own = Own(R = &node)
     val ownLib = OwnLib(R = &node)
     val boxed = lib.Boxed(R = lib.Cell(V = 3))
-    Println(own.R(1), ownLib.R(2), boxed.R(4), cellOf(boxed.R))
+    val held = Held(R = o.Node(V = 1))
+    Println(own.R(1), ownLib.R(2), boxed.R(4), cellOf(boxed.R), held.R(2))
 }

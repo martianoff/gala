@@ -3604,9 +3604,11 @@ func (t *galaASTTransformer) addressedApplyCallee(callee ast.Expr, c callSrc, li
 	recvType := t.getExprTypeName(sel.X)
 	recv := sel.X
 	// A pointer alias (`type NodeRef *Node`) is checked as the pointer it
-	// names.
+	// names, and an alias of another type as that type (#1533).
 	if ptr, isPtr := t.pointerOf(recvType); isPtr {
 		recvType = ptr
+	} else if end := t.aliasEnd(unwrapValueMarkers(recvType)); end != nil {
+		recvType = t.ownNamesBare(end)
 	}
 	// A pointer that may be nil fills no Ptr receiver (GALA-E0080).
 	source := func() (srcNode, srcNode, string) {
@@ -3853,7 +3855,9 @@ func (t *galaASTTransformer) aliasEndIn(pkg string, typ transpiler.Type) transpi
 				}
 			}
 			return nil
-		case qual == "" || qual == pkg:
+		case qual == "" || qual == pkg && (pkg != t.packageName || t.isOwnPath(namedBase(cur).ImportPath)):
+			// pkg's own name; this package's only without another path
+			// (an import sharing its name is not it, #1469).
 		case written:
 			// A qualifier this file wrote may be one of its import aliases.
 			pkg = qual
