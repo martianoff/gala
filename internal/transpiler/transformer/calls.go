@@ -7901,7 +7901,7 @@ func (t *galaASTTransformer) inferFuncTypeSubstFromArgs(funcMeta *transpiler.Fun
 	}
 	inferred := t.inferTypeArgsFromNonLambdaArgs(funcMeta.TypeParams, funcMeta.ParamTypes, funcMeta.Variadic, callArgs, typed)
 	if hasLambda {
-		weak = weakConstTypeParams(funcMeta, callArgs, inferred, typed, preset, fromSlot)
+		weak = t.weakConstTypeParams(funcMeta, callArgs, inferred, typed, preset, fromSlot)
 	}
 	for tp, typ := range fromSlot {
 		_, bound := inferred[tp]
@@ -7978,11 +7978,12 @@ func (t *galaASTTransformer) lambdaParamsMention(funcMeta *transpiler.FunctionMe
 // weakConstTypeParams holds, with its binding, each type parameter of
 // funcMeta that inferred binds and typed (the bindings without untyped
 // constants) does not, that no written type argument (preset) or slot
-// (fromSlot) gives, and that every argument but a lambda binds only as a bare
-// `T` parameter: bound by untyped constants alone, which Go converts to
-// whatever the call's typed arguments bind (`fold(0, (n) => toFloat(n))`
-// binds U to float64, see lowerLambdaOverWeakConst).
-func weakConstTypeParams(funcMeta *transpiler.FunctionMetadata, args []callArg, inferred, typed map[string]transpiler.Type, preset, fromSlot typeSubstMap) map[string]transpiler.Type {
+// (fromSlot) gives, and that every argument but a lambda or placeholder
+// lambda binds only as a bare `T` parameter: bound by untyped constants
+// alone, which Go converts to whatever the call's typed arguments bind
+// (`fold(0, (n) => toFloat(n))` binds U to float64, see
+// lowerLambdaOverWeakConst).
+func (t *galaASTTransformer) weakConstTypeParams(funcMeta *transpiler.FunctionMetadata, args []callArg, inferred, typed map[string]transpiler.Type, preset, fromSlot typeSubstMap) map[string]transpiler.Type {
 	var weak map[string]transpiler.Type
 	for tp, typ := range inferred {
 		_, byTyped := typed[tp]
@@ -7994,6 +7995,11 @@ func weakConstTypeParams(funcMeta *transpiler.FunctionMetadata, args []callArg, 
 		bindsOtherwise := slices.ContainsFunc(args, func(a callArg) bool {
 			pi := paramIndex(a.slot, funcMeta.ParamTypes, funcMeta.Variadic)
 			if a.lambda.ok() || pi < 0 || !typeMentionsTypeParam(funcMeta.ParamTypes[pi], []string{tp}) {
+				return false
+			}
+			// A placeholder lambda (`_ * 2`) takes its slot's types, as a
+			// lambda does.
+			if param, _ := transpiler.UnwrapSendable(funcMeta.ParamTypes[pi]); !a.spread && t.isPlaceholderLambdaArg(a.expr, param) {
 				return false
 			}
 			return a.spread || funcMeta.ParamTypes[pi].String() != tp
@@ -8292,7 +8298,7 @@ func (t *galaASTTransformer) structCtorTypeSubst(
 		return explicit, nil
 	}
 	if slices.ContainsFunc(args, func(a callArg) bool { return a.lambda.ok() }) {
-		weak = weakConstTypeParams(&transpiler.FunctionMetadata{TypeParams: typeParams, ParamTypes: fieldTypes}, args, inferred, typed, explicit, nil)
+		weak = t.weakConstTypeParams(&transpiler.FunctionMetadata{TypeParams: typeParams, ParamTypes: fieldTypes}, args, inferred, typed, explicit, nil)
 	}
 	maps.Copy(inferred, explicit)
 	return inferred, weak

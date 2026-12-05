@@ -274,6 +274,29 @@ func (t *galaASTTransformer) lowerLambdaOverWeakConst(param transpiler.Type, wea
 		for _, candidate := range t.weakConstCandidates(*ft, tps, def, met) {
 			typeSubst[tp] = candidate
 			if probe, ok, _ := try(); ok {
+				// Its body may then give another its own type, as a clean
+				// lowering's may (`(x) => toFloat(2) + x` filling `func(V)
+				// U`: V float64 makes the body, and so U, float64).
+				others := slices.DeleteFunc(slices.Clone(tps), func(o string) bool { return o == tp })
+				if rebind := t.weakConstBodyBindings(probe, *ft, others, typeSubst); len(rebind) > 0 {
+					was := make(typeSubstMap, len(rebind))
+					for o := range rebind {
+						was[o] = typeSubst[o]
+					}
+					maps.Copy(typeSubst, rebind)
+					if again, ok, _ := try(); ok {
+						delete(weak, tp)
+						for o := range rebind {
+							delete(weak, o)
+						}
+						t.operandMismatches = start
+						return again, nil
+					}
+					maps.Copy(typeSubst, was)
+					if probe, ok, _ = try(); !ok {
+						continue
+					}
+				}
 				delete(weak, tp)
 				t.operandMismatches = start
 				return probe, nil
