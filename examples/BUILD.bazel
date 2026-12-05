@@ -198,18 +198,18 @@ gala_exec_test(
 
 # The same where the lambda's own type sits inside its result or meets an
 # operand of the type parameter's type.
+gala_exec_test(
+    name = "lambda_nested_over_weak_const",
+    src = "lambda_nested_over_weak_const.gala",
+    expected = "lambda_nested_over_weak_const.out",
+)
+
 # A lambda's parameter typed by a type parameter only the call's slot gives
 # takes the slot's type, not any (#1561).
 gala_exec_test(
     name = "lambda_param_from_slot",
     src = "lambda_param_from_slot.gala",
     expected = "lambda_param_from_slot.out",
-)
-
-gala_exec_test(
-    name = "lambda_nested_over_weak_const",
-    src = "lambda_nested_over_weak_const.gala",
-    expected = "lambda_nested_over_weak_const.out",
 )
 
 # The same for a generic struct or sealed case built with the lambda, and for

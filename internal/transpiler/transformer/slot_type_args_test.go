@@ -385,6 +385,10 @@ func TestSlotTypeArgsLambdaParameter(t *testing.T) {
 		{"placeholder lambda", "func f() int = apply(compose(_ + 1, twice), 3)", "func(__p0 int) int"},
 		{"lambda", "func f() int = apply(compose((x) => x + 1, twice), 3)", "func(x int) int"},
 		{"result slot", "func f() func(int) int = compose((x) => x + 1, twice)", "func(x int) int"},
+		// A written parameter type, or an interface slot, leaves the type
+		// parameter to Go, as before.
+		{"written parameter type", "func f() func(int64) int = compose((x int64) => int(x), twice)", "func(x int64) int"},
+		{"interface slot", "func f() any = compose((x) => 1, twice)", "func(x any) int"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

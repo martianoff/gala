@@ -7661,11 +7661,6 @@ func (t *galaASTTransformer) inferFuncTypeSubstFromArgs(funcMeta *transpiler.Fun
 		_, bound := inferred[tp]
 		if _, byTyped := typed[tp]; bound && !byTyped {
 			inferred[tp] = typ
-		} else if !bound && t.lambdaParamsMention(funcMeta, callArgs, tp) {
-			// No argument binds it, but a lambda's parameter is typed by
-			// it: the slot's type, not an `any` the call's value could not
-			// be (`apply(compose(_ + 1, twice), 3)`).
-			inferred[tp] = typ
 		}
 	}
 	// A type parameter only a constraint mentions comes from the methods of
@@ -7694,6 +7689,14 @@ func (t *galaASTTransformer) inferFuncTypeSubstFromArgs(funcMeta *transpiler.Fun
 			subst[tp] = v
 		} else {
 			subst[tp] = anyTypeArg
+			// No argument binds it, but an untyped lambda parameter is
+			// typed by it: the concrete type the slot gives it, not an
+			// `any` the call's value could not be (`apply(compose(_ + 1,
+			// twice), 3)`, #1561). It stays a placeholder: Go infers it
+			// from the arguments, and the call's slots stay open.
+			if typ, ok := fromSlot[tp]; ok && !t.isInterfaceType(typ) && !t.mentionsUnboundTypeParam(typ) && t.lambdaParamsMention(funcMeta, callArgs, tp) {
+				subst[tp] = typ
+			}
 			if placeholders == nil {
 				placeholders = make(map[string]bool)
 			}
@@ -7703,9 +7706,9 @@ func (t *galaASTTransformer) inferFuncTypeSubstFromArgs(funcMeta *transpiler.Fun
 	return subst, placeholders, weak
 }
 
-// lambdaParamsMention reports whether a lambda or placeholder lambda among
-// args fills a parameter of funcMeta whose function type takes a parameter
-// typed by the type parameter tp.
+// lambdaParamsMention reports whether a lambda with no parameter type
+// written, or a placeholder lambda, among args fills a parameter of funcMeta
+// whose function type takes a parameter typed by the type parameter tp.
 func (t *galaASTTransformer) lambdaParamsMention(funcMeta *transpiler.FunctionMetadata, args []callArg, tp string) bool {
 	return slices.ContainsFunc(args, func(a callArg) bool {
 		pi := paramIndex(a.slot, funcMeta.ParamTypes, funcMeta.Variadic)
@@ -7713,7 +7716,12 @@ func (t *galaASTTransformer) lambdaParamsMention(funcMeta *transpiler.FunctionMe
 			return false
 		}
 		param, _ := transpiler.UnwrapSendable(funcMeta.ParamTypes[pi])
-		if !a.lambda.ok() && !t.isPlaceholderLambdaArg(a.expr, param) {
+		switch {
+		case a.lambda.ok():
+			if slices.ContainsFunc(a.lambda.params(), func(p paramDecl) bool { return p.typ.ok() }) {
+				return false
+			}
+		case !t.isPlaceholderLambdaArg(a.expr, param):
 			return false
 		}
 		ft := t.resolveTranspilerTypeAsFuncType(param)
