@@ -219,44 +219,44 @@ def main (args : List String) : IO UInt32 := do
         counts := counts.insert r (counts.getD r 0 + 1)
         -- Step 4a's share: a lowered function with a struct in its signature or body.
         if r.startsWith "lowered" then
-          let sk := match sigOf (structTable ds) (sealedTable ds) F with
-            | some (xks, ρ) => (ρ :: xks.map (·.2)).any (!·.base)
-            | none => false
+          let ks : List Kind := match sigOf (structTable ds) (sealedTable ds) F with
+            | some (xks, ρ) => ρ :: xks.map (·.2)
+            | none => []
+          let sk := ks.any (!·.base)
           let sb := match lowerFun K sg f F with
             | some lb => lb.any hasStructS
             | none => false
           if sk || sb then counts := counts.insert "lowered-with-structs" (counts.getD "lowered-with-structs" 0 + 1)
-          let ss : Bool := match sigOf (structTable ds) (sealedTable ds) F with
-            | some (xks, ρ) => (ρ :: xks.map (·.2)).any (fun k => match k with | .sealed_ .. => true | _ => false)
-            | none => false
+          let ss := ks.any fun k => match k with | .sealed_ .. => true | _ => false
           if ss then counts := counts.insert "lowered-with-sealed" (counts.getD "lowered-with-sealed" 0 + 1)
       -- Step 4b: each sealed type in the table, or the first reason it is not.
       for (t, vs) in ds.sealeds do
         counts := counts.insert "sealed-types" (counts.getD "sealed-types" 0 + 1)
+        let inTable := (sealedTable ds t).isSome
         let ftys := vs.flatMap fun v => v.fields.map (·.type)
-        let r := if (sealedTable ds t).isSome then "sealed-in-table"
+        let r := if inTable then "sealed-in-table"
           else if ftys.any (fun ty => match ty with | some (.name m) => m == t | _ => false) then "sealed-recursive"
           else if ftys.any (fun t => match t with
               | some (.name m) => (ds.structs.lookup m).isSome || (ds.sealeds.lookup m).isSome
               | _ => false) then "sealed-with-struct-field"
           else if vs.any (fun v => v.fields.any (·.mutable)) then "sealed-var-field"
           else if ds.unsupported.contains "method" then "sealed-program-methods"
-          else if vs.any (fun v => v.fields.any fun fd => ["Copy", "Equal", "String", "Apply", "Unapply"].contains fd.name ||
-              vs.any fun w => fd.name == "is" ++ w.name || fd.name == "Is" ++ w.name) then "sealed-field-method-name"
+          else if vs.any (fun v => v.fields.any fun fd =>
+              (sealedMethodNames (vs.map fun w => (w.name, 0, []))).contains fd.name) then "sealed-field-method-name"
           else if (casesOf 1 vs).isSome then "sealed-slot-clash"
           else "sealed-field-type"
         counts := counts.insert r (counts.getD r 0 + 1)
         -- Case fields named so that `Apply`'s parameter shadows what its body reads (`sealedOK`).
-        if (sealedTable ds t).isSome && vs.any (fun v => v.fields.any fun fd =>
+        if inTable && vs.any (fun v => v.fields.any fun fd =>
             fd.name == "_" || fd.name == "std" || fd.name == t || fd.name == tagName t v.name || fd.name == "_variant") then
           counts := counts.insert "sealed-apply-param-name" (counts.getD "sealed-apply-param-name" 0 + 1)
   -- Every reason, a zero included.
   for r in ["unit-result", "signature", "nested-struct-field", "param-names", "reads-package-level",
       "named-args-or-defaults",
       "calls-outside", "match-expression", "return-in-iife", "tail-loop-refused", "var-struct-field-read",
-      "body-shape", "lowered-with-sealed",
+      "body-shape",
       "order-predicate", "order-predicate-struct", "not-fit", "changeable-param", "lowered-step3c",
-      "lowered-step3b", "lowered", "lowered-with-structs",
+      "lowered-step3b", "lowered", "lowered-with-structs", "lowered-with-sealed",
       "program-lowered", "program-refused-names", "program-refused-lowering", "program-refused-fit",
       "bare-nullary-case", "sealed-eq", "program-refused-sealed-names",
       "sealed-types", "sealed-in-table", "sealed-recursive", "sealed-with-struct-field", "sealed-var-field",
