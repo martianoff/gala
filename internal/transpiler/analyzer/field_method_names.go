@@ -42,9 +42,10 @@ func (a *galaAnalyzer) methodNames(richAST *transpiler.RichAST, meta *transpiler
 // ImmutFlags with the struct's fields, ending with the case tag.
 //
 // A field keeps its own name unless the cases give it different types
-// (fieldTypes holds the type texts each name is declared with) or methods has
+// (fieldTypes holds the type texts each name is declared with), methods has
 // its name, as in `case Epsilon(Target int)` beside
-// `func (t Transition) Target() int`. Such a field is stored once per case,
+// `func (t Transition) Target() int`, or it is named `_` (which Go cannot
+// read) or `_variant` (the case tag's slot). Such a field is stored once per case,
 // as "Epsilon" + "Target", with "_" appended until the name is no case
 // field's, method's or Go case predicate's. A field named like a Go case
 // predicate keeps its name, and the predicate is left out. byRef marks the
@@ -65,7 +66,10 @@ func layoutSealedFields(meta *transpiler.TypeMetadata, fieldTypes map[string]map
 		v.GoFieldNames = make([]string, len(v.FieldNames))
 		for fi, name := range v.FieldNames {
 			goName := name
-			if len(fieldTypes[name]) > 1 || methods[name] {
+			// A field named `_` has no Go name the generated methods could
+			// read, and one named `_variant` would take the tag's slot; both
+			// are stored under the case's name, as a clash is (#1535, #1542).
+			if len(fieldTypes[name]) > 1 || methods[name] || name == "_" || name == "_variant" {
 				goName = v.Name + name // e.g., "AddLeft", "SubLeft"
 				for taken[goName] {
 					goName += "_"

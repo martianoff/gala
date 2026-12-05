@@ -303,7 +303,11 @@ import (
 // exactly in signatures, struct fields and variables, so writing it is
 // GALA-E0090. A v64 payload holds the lossy spelling, which drops the
 // instance's type arguments.
-const CacheVersion = "v65"
+//
+// v66: a sealed case field named `_` or `_variant` is stored under a Go name
+// of its case (SealedVariant.GoFieldNames). A v65 payload names it as
+// written, which the generated Go cannot hold.
+const CacheVersion = "v66"
 
 // CompilerVersion is set by the CLI to include the compiler version and git commit
 // in the cache directory path. When the transpiler binary is upgraded, the cache path

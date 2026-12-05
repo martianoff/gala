@@ -227,6 +227,52 @@ func main() {
 	}
 }
 
+// TestSealedFieldNamedLikeGeneratedName: a case field may be named like a
+// name the generated Go uses for its sealed type. Its Apply parameter is
+// renamed where the name is the type the body builds, the case's tag
+// constant, one of the type's parameters or `_`; a field named `_` or
+// `_variant` is stored under a Go name of its case (#1535, #1542).
+func TestSealedFieldNamedLikeGeneratedName(t *testing.T) {
+	// shape is a program declaring decl as a case of Shape beside Empty.
+	shape := func(decl, use string) string {
+		return "package main\n\nsealed type Shape {\n    " + decl + "\n    case Empty\n}\n\n" +
+			"func main() {\n    Println(" + use + ", Empty)\n}\n"
+	}
+	tests := []struct {
+		name     string
+		src      string
+		contains []string
+	}{
+		{name: "the sealed type", src: shape("case Circle(Shape int)", "Circle(3)"),
+			contains: []string{"Apply(_gala_Shape int) Shape", "std.NewImmutable(_gala_Shape)"}},
+		{name: "the case's tag constant", src: shape("case Circle(_Shape_Circle int)", "Circle(3)"),
+			contains: []string{"Apply(_gala__Shape_Circle int) Shape"}},
+		{name: "the tag slot", src: shape("case Circle(_variant int)", "Circle(3)"),
+			contains: []string{"Circle_variant std.Immutable[int]", "Circle_variant: std.NewImmutable(_variant), _variant: _Shape_Circle"}},
+		{name: "the blank name", src: shape("case Pair(B int, _ int)", "Pair(1, 2)"),
+			contains: []string{"Pair_: std.NewImmutable(_gala_Pair_)", "Apply(B int, _gala_Pair_ int) Shape"}},
+		{name: "two blank names", src: shape("case Pair(_ int, _ string)", "Pair(1, \"a\")"),
+			contains: []string{"Apply(_gala_Pair_ int, _gala_Pair__ string) Shape"}},
+		{name: "a type parameter",
+			src: "package main\n\nsealed type Box[T any] {\n    case Full(T T)\n    case Blank()\n}\n\n" +
+				"func main() {\n    Println(Full(3))\n}\n",
+			contains: []string{"Apply(_gala_T T) Box[T]"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			p := transpiler.NewAntlrGalaParser()
+			a := analyzer.NewGalaAnalyzer(p, getStdSearchPath())
+			trans := newCheckedTranspiler(p, a, transformer.NewGalaASTTransformer(), generator.NewGoCodeGenerator())
+			out, err := trans.Transpile(tc.src, "main.gala")
+			require.NoError(t, err)
+			checkGeneratedGo(t, out)
+			for _, want := range tc.contains {
+				assert.Contains(t, out, want, "generated:\n%s", out)
+			}
+		})
+	}
+}
+
 // TestSealedFieldNamedLikeMethodAcrossFiles: the method and the type live in
 // different files of the package, in either order. Each file names the field
 // the same way, so the file holding the type and the file reading it agree.

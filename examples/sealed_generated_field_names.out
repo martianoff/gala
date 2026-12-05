@@ -1,0 +1,5 @@
+Circle(3) Tagged(4) Slot(5) Pair(1, 2) Empty()
+circle 3 tagged 4 slot 5 pair 1
+true false true
+Two(1, a) two true
+Full(7) Blank()
