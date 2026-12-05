@@ -35,7 +35,7 @@ func (t *galaASTTransformer) checkUnknownField(base ast.Expr, xType transpiler.T
 	// A predeclared basic type (`int`, `string`) has no fields or methods at
 	// all. A Go type defined over one (`time.Duration`) is a named type,
 	// with its own methods, and is not judged here.
-	if basic, ok := xType.(transpiler.BasicType); ok && transpiler.IsPrimitiveType(basic.Name) && basic.Name != "any" && basic.Name != "error" {
+	if basic, ok := xType.(transpiler.BasicType); ok && isPredeclaredValueType(basic) {
 		if t.basicReceiverIsCertain(base, name) {
 			at := m.identAt().rng()
 			return spanErrorAt(galaerr.CodeUnknownMethod, at, at, fmt.Sprintf("%s has no field or method %s", basic.Name, name),

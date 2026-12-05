@@ -7073,10 +7073,7 @@ func (t *galaASTTransformer) knownPlaceholderResult(s slot, r transpiler.Type) b
 	if r == nil || transpiler.ContainsUnusable(r) || t.mentionsUnboundTypeParam(r) {
 		return false
 	}
-	basic := transpiler.FirstType(r, func(x transpiler.Type) bool {
-		b, ok := x.(transpiler.BasicType)
-		return ok && transpiler.IsPrimitiveType(b.Name) && b.Name != "any" && b.Name != "error"
-	})
+	basic := transpiler.FirstType(r, isPredeclaredValueType)
 	if basic != nil && !s.settledResult {
 		return false
 	}
@@ -7318,21 +7315,16 @@ func (t *galaASTTransformer) transformArgument(e exprSrc, s slot, strict bool) (
 	// placeholder lambdas are handled by the earlier branches, so only bare
 	// expressions reach here.
 	// The thunk's body is led by e's line marker.
-	// A value it returns as its one result, of a Go predeclared basic type
-	// (`func() int`), is checked as a lambda body's is: a Go call that can
-	// fail gives a Try, GALA-E0049 there, never a GoTry Go cannot return as
-	// the plain value (#1555). Only a basic result: its name is its Go
-	// identity, and no Try or Tuple is one, where another result may be an
-	// alias of the very Try (`type R Try[int]`), which Go accepts. A Try
-	// thunk takes the Try, and a Go-results thunk spreads it.
-	if ft, isFunc := expectedType.(transpiler.FuncType); isFunc && len(ft.Params) == 0 && len(ft.Results) == 1 &&
-		isPredeclaredValueType(ft.Results[0]) &&
-		!s.tryThunk && byName == nil && t.resolveTranspilerTypeAsFuncType(t.getExprTypeName(expr)) == nil {
-		if err := t.checkGoResultAgainst(expr, ft.Results[0], e.at()); err != nil {
-			return nil, err
-		}
-	}
 	if wrapped, ok := t.wrapExprAsThunkIfNeeded(expr, expectedType, s.tryThunk, t.exprMark(e), byName); ok {
+		// A fallible Go call returned where `func() <basic>` is expected is
+		// GALA-E0049, as in a lambda's body (#1555). Only a predeclared basic
+		// result: checkGoResultAgainst compares names, which an alias of the
+		// very Try (`type R Try[int]`) defeats. A Try thunk takes the Try.
+		if ft, _ := expectedType.(transpiler.FuncType); !s.tryThunk && len(ft.Results) == 1 && isPredeclaredValueType(ft.Results[0]) {
+			if err := t.checkGoResultAgainst(expr, ft.Results[0], e.at()); err != nil {
+				return nil, err
+			}
+		}
 		if t.inoutTypesSeen {
 			if err := t.checkInoutThunk(expr, s.tryThunk, e.at()); err != nil {
 				return nil, err
