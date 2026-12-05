@@ -763,6 +763,9 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 	// takes the slot's (`0` in an `int64` slot). The slot's bindings are
 	// therefore kept apart (fromSlot) and only fill what the arguments leave.
 	var fromSlot map[string]transpiler.Type
+	// slotGiven names those the slot gives a binding, `any` included, which
+	// determines a lambda parameter as a written type does.
+	var slotGiven map[string]transpiler.Type
 	slotTyped := map[string]bool{} // bound from the slot over an untyped constant argument
 	slotConst := map[string]transpiler.Type{} // the widest default type the constants a slotTyped parameter takes give it
 	if methodMeta != nil && typeMeta != nil && len(methodMeta.TypeParams) > 0 && !transpiler.IsUnusableOrAny(pendingExpected) {
@@ -770,6 +773,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 		// unbound by another callee, no masked part (resultSlotTypeArgs).
 		substitutedReturn := t.substituteConcreteTypes(methodMeta.ReturnType, typeMeta.TypeParams, recvTypeArgTypes)
 		fromSlot = t.resultSlotTypeArgs(substitutedReturn, methodMeta.TypeParams, pendingExpected)
+		slotGiven = maps.Clone(fromSlot)
 		maps.DeleteFunc(fromSlot, func(tp string, inferred transpiler.Type) bool {
 			_, written := typeSubst[tp]
 			return written || inferred.IsAny()
@@ -1122,6 +1126,40 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 			return true, nil, err
 		}
 	}
+	// The method's type parameters nothing but unannotated lambda
+	// parameters takes, as for a generic function (untypedLambdaTypeParams):
+	// such a parameter is GALA-E0033, not `any`.
+	var untypedTPs []string
+	var methodParams []transpiler.Type
+	// A receiver type argument spelled like one of the method's type
+	// parameters (`U` of an enclosing `Box[U]`) would read as it once
+	// substituted, so such a call is left as it was.
+	spelledLikeOwn := slices.ContainsFunc(recvTypeArgTypes, func(r transpiler.Type) bool {
+		return methodMeta != nil && typeMentionsTypeParam(r, methodMeta.TypeParams)
+	})
+	if methodMeta != nil && typeMeta != nil && len(methodMeta.TypeParams) > 0 && !spelledLikeOwn {
+		methodParams = make([]transpiler.Type, len(methodMeta.ParamTypes))
+		for k, p := range methodMeta.ParamTypes {
+			methodParams[k] = t.substituteConcreteTypes(p, typeMeta.TypeParams, recvTypeArgTypes)
+		}
+		subst := maps.Clone(typeSubst)
+		placeholders := map[string]bool{}
+		for _, tp := range methodMeta.TypeParams {
+			if _, bound := subst[tp]; !bound {
+				subst[tp], placeholders[tp] = anyTypeArg, true
+			}
+		}
+		var args []callArg
+		for k, a := range slots {
+			if !a.ok() {
+				continue
+			}
+			if v, err := t.argContent(a); err == nil {
+				args = append(args, callArg{expr: v.expr, lambda: v.lambda, slot: k, spread: v.spread})
+			}
+		}
+		untypedTPs = t.untypedLambdaTypeParams(&transpiler.FunctionMetadata{TypeParams: methodMeta.TypeParams, ParamTypes: methodParams, Variadic: methodMeta.Variadic}, args, subst, placeholders, slotGiven)
+	}
 	// Harvest type params from earlier lambdas to refine later ones.
 	// We transform args in declaration order. Each lambda is transformed with
 	// a *view* of typeSubst in which still-unresolved method type params are
@@ -1355,7 +1393,14 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 		openWhenLowered[i] = unboundTypeParams(methodMeta.TypeParams, typeSubst)
 		lowerIn := func(ctx callContext) (ast.Expr, error) {
 			expectedType := t.expectedArgType(ctx, i, v.spread)
-			return t.lowerArg(v, slot{typ: expectedType, open: len(ctx.typeSubst) > len(typeSubst), settledResult: t.methodSettledResult(methodMeta, typeMetaParams(typeMeta), methodParamIndex(methodMeta, i))}, false)
+			strict := false
+			if pi := methodParamIndex(methodMeta, i); pi >= 0 && pi < len(methodParams) && (v.lambda.ok() || t.isPlaceholderLambdaArg(v.expr, expectedType) && !placeholderInCallArg(v.expr)) {
+				// Only those still unbound: an earlier lambda may have
+				// bound one since (the harvest below).
+				open := slices.DeleteFunc(slices.Clone(untypedTPs), func(tp string) bool { _, bound := typeSubst[tp]; return bound })
+				expectedType, strict = t.maskUntypedLambdaParams(methodParams[pi], expectedType, open)
+			}
+			return t.lowerArg(v, slot{typ: expectedType, open: len(ctx.typeSubst) > len(typeSubst), settledResult: t.methodSettledResult(methodMeta, typeMetaParams(typeMeta), methodParamIndex(methodMeta, i))}, strict)
 		}
 		var expr ast.Expr
 		var aerr error
@@ -8540,6 +8585,18 @@ func (t *galaASTTransformer) unboundParamLambdaExpectation(expected transpiler.T
 	if fm == nil || paramIdx < 0 || paramIdx >= len(fm.ParamTypes) || len(open) == 0 {
 		return expected, false
 	}
+	return t.maskUntypedLambdaParams(fm.ParamTypes[paramIdx], expected, open)
+}
+
+// maskUntypedLambdaParams masks out of expected, the type of a lambda
+// argument filling a parameter declared as declared, the parameters declared
+// with one of open, type parameters nothing but unannotated lambda parameters
+// takes (untypedLambdaTypeParams): an unannotated lambda parameter there is
+// GALA-E0033. ok is false when none is masked.
+func (t *galaASTTransformer) maskUntypedLambdaParams(declared, expected transpiler.Type, open []string) (transpiler.Type, bool) {
+	if len(open) == 0 {
+		return expected, false
+	}
 	// Inside a placeholder lambda's body, the call may be the one that takes
 	// a `_` written in an enclosing argument, which is lowered here before it
 	// is known whose it is (tryRewriteAsPlaceholderLambda); that lowering
@@ -8549,7 +8606,7 @@ func (t *galaASTTransformer) unboundParamLambdaExpectation(expected transpiler.T
 			return expected, false
 		}
 	}
-	declared, _ := transpiler.UnwrapSendable(fm.ParamTypes[paramIdx])
+	declared, _ = transpiler.UnwrapSendable(declared)
 	decl := t.resolveTranspilerTypeAsFuncType(declared)
 	// A Sendable slot's lambda is lowered against the function it wraps.
 	inner, _ := transpiler.UnwrapSendable(expected)
