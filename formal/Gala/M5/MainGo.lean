@@ -577,7 +577,7 @@ theorem declM (d : Nat) (ihE : ExprSim ds cx P K sg d) (hK : 3 ≤ K) (κ κ' : 
     | panic pc msg =>
       obtain ⟨pv, g', hg, hp, ho, hgf⟩ := hE
       rw [execStmt_decl_err cx n env x le g g' _ hg]
-      exact ⟨pv, g', rfl, hp, by rw [ho, gframe_out hgf]; exact hi.inv.out, gframeO_of hgf⟩
+      exact panOKO_of hi.inv.out ⟨pv, g', rfl, hp, ho, hgf⟩
     | ret => exact hE.elim
     | _ => trivial
   | ok v =>
@@ -626,7 +626,7 @@ theorem printM (d : Nat) (ihE : ExprSim ds cx P K sg d) (hK : 11 ≤ K) (hpd : P
     | panic pc msg =>
       obtain ⟨pv, g', hg, hp, ho, hgf⟩ := hA
       rw [hg]
-      exact ⟨pv, g', rfl, hp, by rw [ho, gframe_out hgf]; exact hi.inv.out, gframeO_of hgf⟩
+      exact panOKO_of hi.inv.out ⟨pv, g', rfl, hp, ho, hgf⟩
     | ret => exact hA.elim
     | _ => trivial
   | ok vs =>
@@ -682,7 +682,7 @@ theorem mif_succ (d : Nat) (ihE : ExprSim ds cx P K sg d) (ihB : MBlockSim ds cx
     | panic pc msg =>
       obtain ⟨pv, g', hg, hp, ho, hgf⟩ := hE
       rw [execStmt_if_err cx n env lc la le g g' _ hg]
-      exact ⟨pv, g', rfl, hp, by rw [ho, gframe_out hgf]; exact hi.inv.out, gframeO_of hgf⟩
+      exact panOKO_of hi.inv.out ⟨pv, g', rfl, hp, ho, hgf⟩
     | ret => exact hE.elim
     | _ => trivial
   | ok v =>

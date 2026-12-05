@@ -265,9 +265,6 @@ theorem fitsOS_sound (s : Scope) : ∀ els, fitsOS s els = true → FitsOS s els
   | none, _ => trivial
   | some st, h => by simp only [fitsOS, FitsOS] at h ⊢; exact fitsS_sound s st h
 theorem fitsX_sound (s : Scope) : ∀ e, fitsX s e = true → FitsX s e
-  | .call (.selector (.ident q) f) args false, h => by
-    simp only [fitsX, FitsX, Bool.and_eq_true] at h ⊢
-    exact ⟨h.1.1.1, h.1.1.2, isCallKind_eq h.1.2, fitsEs_sound s args h.2⟩
   | e, h => by
     unfold fitsX at h
     unfold FitsX

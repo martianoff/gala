@@ -301,13 +301,9 @@ def mainReason (ds : Decls) (sg : Sigs) (fs : List (String × GoCore.Full.Sig ×
 /-- A whole program step 5a2 is about: `main` lowered, every other function of the lowered
     kinds and lowered (`lowered` names them), no package-level variable, nothing outside the
     subset. -/
-def wholeProg (ds : Decls) (gs : List GlobalDecl) (sg : Sigs) (lowered : String → Bool)
-    (fs : List (String × GoCore.Full.Sig × List GoCore.Full.Stmt)) : Bool :=
-  gs.isEmpty && ds.unsupported.isEmpty &&
-  ds.funcs.all (fun (f, _) => f == "main" || lowered f) &&
-  match ds.funcs.lookup "main" with
-  | some M => mainReason ds sg fs M == "main-lowered"
-  | none => false
+def wholeProg (ds : Decls) (gs : List GlobalDecl) (lowered : String → Bool) (mainLowered : Bool) : Bool :=
+  gs.isEmpty && ds.unsupported.isEmpty && mainLowered &&
+  ds.funcs.all (fun (f, _) => f == "main" || lowered f)
 
 def main (args : List String) : IO UInt32 := do
   let mut counts : Std.HashMap String Nat := {}
@@ -344,8 +340,9 @@ def main (args : List String) : IO UInt32 := do
         (f, if f == "main" && F.result.isNone then mainReason ds sg fs F else reason ds globals sg0 sg fs f F)
       -- Whole programs (step 5a1), and the programs a deferred `match` row holds back.
       let lowered := fun (f : String) => (rs.lookup f).any (·.startsWith "lowered")
-      if (ds.funcs.lookup "main").isSome then
-        if wholeProg ds gs sg lowered fs then counts := counts.insert "program-whole" (counts.getD "program-whole" 0 + 1)
+      let bump := fun (c : Std.HashMap String Nat) (k : String) => c.insert k (c.getD k 0 + 1)
+      if let some M := ds.funcs.lookup "main" then
+        if wholeProg ds gs lowered ((rs.lookup "main") == some "main-lowered") then counts := bump counts "program-whole"
         for row in ["match-value", "match-statement"] do
           let extra := fun (f : String) => (rs.lookup f) == some row
           if ds.funcs.any (fun (f, _) => extra f) then
@@ -355,9 +352,8 @@ def main (args : List String) : IO UInt32 := do
             -- with their signatures and an empty body.
             let fsX := fs ++ ds.funcs.filterMap fun (f, F) => if extra f then
               (sigOf (structTable ds) (sealedTable ds) F).map fun (xks, ρ) => (f, lowerSigOf xks ρ, []) else none
-            if wholeProg ds gs sgX (fun f => lowered f || extra f) fsX then
-              let k := "program-whole-if-" ++ row
-              counts := counts.insert k (counts.getD k 0 + 1)
+            if wholeProg ds gs (fun f => lowered f || extra f) (mainReason ds sgX fsX M == "main-lowered") then
+              counts := bump counts ("program-whole-if-" ++ row)
       for (f, F) in ds.funcs do
         let r := ((rs.lookup f).getD "")
         counts := counts.insert r (counts.getD r 0 + 1)
