@@ -489,6 +489,13 @@ def canonArgs : List Expr → List Ev
   | a :: as => canon false a ++ canonArgs as
 end
 
+/-- **The events of a `fmt` call's arguments** (`scanFmtArgs`, step 5a1): each converted to
+    `any`; a comparison's `bool` is an O-node of its own (gc copies it at its place,
+    `addrTemp`), any other argument is read as `canon` reads it. -/
+def canonFmt : List Expr → List Ev
+  | [] => []
+  | a :: as => (if isBoolOp a then [mkNode false [] (canon false a)] else canon false a) ++ canonFmt as
+
 mutual
 /-- **An expression fits a scope**: no name it reads is one a call may change there, each
     name it calls is a call there (not a conversion or builtin) of a function with one
@@ -528,7 +535,7 @@ def FitsS (s : Scope) : Stmt → Prop
   | .if_ _ c b els => FitsE s c ∧ FitsSs s b ∧ FitsOS s els
   | .assign _ lhs rhs => FitsEs s lhs ∧ FitsEs s rhs
   | .for_ _ _ _ b => FitsSs s b
-  | .expr _ => isBuiltinPanic (callKind s (.ident "panic")) = true
+  | .expr e => FitsX s e
   | _ => True
 def FitsSs (s : Scope) : List Stmt → Prop
   | [] => True
@@ -536,6 +543,13 @@ def FitsSs (s : Scope) : List Stmt → Prop
 def FitsOS (s : Scope) : Option Stmt → Prop
   | none => True
   | some st => FitsS s st
+/-- **A call statement fits a scope**: a call `q.f(args)` of a `fmt` function GoCore models
+    (`main`'s `fmt.Println`, step 5a1), of a package the program does not hold, its
+    arguments fitting; any other, the builtin `panic` there. -/
+def FitsX (s : Scope) : Expr → Prop
+  | .call (.selector (.ident q) f) args false => isFmtFunc s (.selector (.ident q) f) = true ∧
+      isPkgFunc s (.selector (.ident q) f) = true ∧ callKind s (.selector (.ident q) f) = .call ∧ FitsEs s args
+  | _ => isBuiltinPanic (callKind s (.ident "panic")) = true
 end
 
 theorem readsChangeable_append (a b : List Ev) :
@@ -803,6 +817,27 @@ theorem scanOperands_eq (s : Scope) (top : Bool) (es : List Expr) (hc : CSs es) 
   | [], _, _ => simp [scanOperands, scanSlots, canonOps, canonArgs, noSlots]
   | a :: b :: es, hc, hf => simp only [scanOperands, canonOps]; exact scanSlots_eq s _ hc hf
 
+/-- **The bridge for a `fmt` call's arguments** (step 5a1): in a scope they fit, gc's model
+    reads `canonFmt`, slots dropped. -/
+theorem scanFmtArgs_eq (s : Scope) : ∀ (es : List Expr), CSs es → FitsEs s es →
+    noSlots (scanFmtArgs s es) = canonFmt es
+  | [], _, _ => by simp [scanFmtArgs, canonFmt, noSlots]
+  | e :: es, ⟨he, hes⟩, ⟨fe, fes⟩ => by
+    simp only [scanFmtArgs, canonFmt, noSlots_append, scanFmtArgs_eq s es hes fes]
+    split
+    · rw [noSlots_mkNode, canonS_eq s false e he fe]; simp [noSlots]
+    · simp only [noSlots_append, canonS_eq s false e he fe, noSlots_slotEv, List.append_nil]
+
+/-- A statement `q.f(args)` of a `fmt` function, fitting: gc's model reads `canonFmt` of its
+    arguments, nothing for the function (a package's, not a variable). -/
+theorem scanE_fmt (s : Scope) (q f : String) (args : List Expr) (hc : CSs args)
+    (hf : FitsX s (.call (.selector (.ident q) f) args false)) :
+    noSlots (scanE s true (.call (.selector (.ident q) f) args false)) = canonFmt args := by
+  obtain ⟨hfm, hpk, hk, hfs⟩ := hf
+  simp only [scanE, hk, hpk, ite_true, soleUnknown_fitsS s args hc hfs, hfm, Bool.false_eq_true, ite_false,
+    List.nil_append]
+  exact scanFmtArgs_eq s args hc hfs
+
 /-! ## The orders step 3a allows -/
 
 mutual
@@ -836,6 +871,7 @@ def body3S : Stmt → Bool
   | .branch b => b == "continue"
   | .for_ init c p b => init.isNone && c.isNone && p.isNone && body3Ss b
   | .expr (.call (.ident "panic") [.strLit _] false) => true
+  | .expr (.call (.selector (.ident "fmt") "Println") args false) => ccBs args && !triggers (canonFmt args)
   | _ => false
 def body3Ss : List Stmt → Bool
   | [] => true
@@ -927,6 +963,18 @@ theorem body3S_ret_shape {es : List Expr} (h : body3S (.ret es) = true) :
   | [e], h => exact ⟨e, rfl, h⟩
   | [], h => cases h
   | _ :: _ :: _, h => cases h
+
+/-- A `Body3` call statement: `fmt.Println(args)` or `panic("..")`. -/
+theorem body3S_expr_shape {e : Expr} (h : body3S (.expr e) = true) :
+    (∃ args, e = .call (.selector (.ident "fmt") "Println") args false ∧
+      (ccBs args && !triggers (canonFmt args)) = true) ∨ ∃ m, e = .call (.ident "panic") [.strLit m] false := by
+  rw [body3S.eq_def] at h
+  split at h
+  all_goals first
+    | (rename_i m heq; injection heq with heq; exact .inr ⟨m, heq⟩)
+    | (rename_i args heq; injection heq with heq; exact .inl ⟨args, heq, h⟩)
+    | (rename_i heq; cases heq; done)
+    | cases h
 
 mutual
 /-- **In a scope it fits, a `Body3` expression's IIFEs are left as they are**. -/
@@ -1024,14 +1072,14 @@ theorem noTrigS_of (s : Scope) : ∀ (st : Stmt), body3S st = true → FitsS s s
     obtain ⟨⟨⟨hi, hc⟩, hp⟩, hbb⟩ := hb
     exact ⟨hi, hc, hp, noTrigSs_of s b hbb hf⟩
   | .expr e, hb, hf => by
-    obtain ⟨m, rfl⟩ : ∃ m, e = .call (.ident "panic") [.strLit m] false := by
-      rw [body3S.eq_def] at hb
-      split at hb
-      all_goals first
-        | (rename_i m heq; injection heq with heq; exact ⟨m, heq⟩)
-        | (rename_i heq; cases heq; done)
-        | cases hb
-    simp only [FitsS, isBuiltinPanic] at hf
+    rcases body3S_expr_shape hb with ⟨args, rfl, hb'⟩ | ⟨m, rfl⟩
+    · simp only [FitsS] at hf
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at hb'
+      have hc := ccBs_sound args hb'.1
+      refine ⟨hc, ⟨trivial, litsQuietArgs_of s args hb'.1 hf.2.2.2⟩, ?_⟩
+      rw [← triggers_noSlots, scanE_fmt s _ _ args hc hf]
+      exact hb'.2
+    simp only [FitsS, FitsX, isBuiltinPanic] at hf
     refine ⟨by simp [CS, CSs], by simp [LitsQuiet, LitsQuietArgs], ?_⟩
     cases hk : callKind s (.ident "panic") with
     | builtin b =>

@@ -228,7 +228,16 @@ def requiredTheorems : List Name := [
   `Gala.M5.nestedBlock_not_lowered,
   `Gala.M5.paramShadow_not_lowered,
   `Gala.M5.scopeOK_redecl_in_arm,
-  `Gala.M5.scopeOK_sibling_arms
+  `Gala.M5.scopeOK_sibling_arms,
+  `Gala.M5.println_correct,
+  `Gala.M5.println_inst,
+  `Gala.M5.println_empty,
+  `Gala.M5.main_correct,
+  `Gala.M5.factMain_lowerMain,
+  `Gala.M5.factMain_body3,
+  `Gala.M5.factMain_gc,
+  `Gala.M5.print_div_call_not_body3,
+  `Gala.M5.scanFmtArgs_eq
 ]
 
 /-- The library's modules: `Gala` plus one module per `.lean` file under `Gala/`. -/

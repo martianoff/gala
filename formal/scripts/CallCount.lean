@@ -18,9 +18,10 @@
   match {..}` as the tail `match` it is), the first of:
   `match-literal-sub` (a literal sub-pattern: `case Rect(w, 3)`),
   `match-struct` (a struct's extractor), `match-nested` (an extractor inside an extractor),
-  `match-interp` (the body interpolates a string, `s"..."`), `match-non-tail` (a `match`
-  not at a tail: used as a value inside an expression, as a statement, or `return`ed from
-  inside a statement or a lambda), `match-guard-catchall` (a guard on a catch-all
+  `match-interp` (the body interpolates a string, `s"..."`), `match-statement` (a `match`
+  as a statement of a block), `match-value` (a `match` used as a value inside an expression:
+  the transformer's IIFE), `match-non-tail` (a `match` `return`ed from inside a statement or
+  a lambda), `match-guard-catchall` (a guard on a catch-all
   `_` or binder of a sealed parameter), `match-guard-binder` (a guard on a binder of a
   subject that is not a sealed parameter: `case n if n < 0`), `match-guard-unread` (a guarded extractor, on a parameter of a sealed type, with a
   binder its guard or its body does not read: the transformer binds, in each block, only the binders the block
@@ -42,11 +43,23 @@
   none): `program-lowered`, or refused for its names (`namesOK`), for a function that does
   not lower (`lowerFuns`), or for a body that does not fit gc's scope (`fitsAll`). A
   development tool for `formal/COVERAGE.md`.
+
+  Step 5a1: a function named `main` with no result is sorted on its own, not as
+  `unit-result`: `main-lowered` (`lowerMain` lowers it, `Body3`, and it fits gc's scope in
+  the file of the lowered functions with `main` and `import "fmt"` added), else
+  `main-order-predicate`, `main-not-fit` or `main-refused` (`lowerMain` does not lower it).
+  A whole program is counted `program-whole` when its `main` is `main-lowered`, `lowerProg`
+  lowers its other functions, every function is `main` or of the lowered kinds, and it
+  declares no package-level variable and nothing outside the subset (the programs step
+  5a2's theorems will be about). The rows `program-whole-if-match-value` and
+  `program-whole-if-match-statement` count the programs that would be whole if the
+  functions of that row lowered too (step 4's deferred rows, with a program column).
 -/
 import Gala.Json
 import Gala.Const
 import Gala.M5.CallOrder
 import Gala.M5.Prog
+import Gala.M5.MainGo
 
 open Gala Gala.Spec Gala.M5
 
@@ -78,6 +91,18 @@ partial def tailMatches (e : Expr) : Nat :=
   | .ret (some x@(.mtch ..)) => tailMatches x
   | _ => 0
 
+/-- The operands of an expression that are used as values: a call's arguments, an operator's
+    operands, a declaration's value, a field read's target, an `if`'s condition, a
+    `match`'s subject, the parts of a tuple or an interpolation. -/
+def valueSubs : Expr → List Expr
+  | .unary _ x | .select x _ | .paren x | .named _ x => [x]
+  | .binary _ l r => [l, r]
+  | .call _ as | .tuple as | .interp as => as
+  | .ifExpr c _ _ | .ifStmt c _ _ => [c]
+  | .mtch s _ => [s]
+  | .decl _ _ _ _ vs | .assign _ _ vs => vs
+  | _ => []
+
 /-- Every pattern, sub-patterns included. -/
 partial def subPats (p : Pat) : List Pat :=
   p :: match p with
@@ -96,7 +121,10 @@ def matchReason (ds : Decls) (sealedName : String → Bool) (body : Expr) (es : 
   else if (tops ++ inner).any (fun | .extract c _ => (ds.structs.lookup c).isSome | _ => false) then "match-struct"
   else if inner.any (fun | .extract .. => true | _ => false) then "match-nested"
   else if es.any (fun | .interp _ => true | _ => false) then "match-interp"
-  else if (es.filter fun | .mtch .. => true | _ => false).length > tailMatches body then "match-non-tail"
+  else if es.any (fun | .block ss => ss.dropLast.any (fun | .mtch .. => true | _ => false) | _ => false) then
+    "match-statement"
+  else if (es.filter fun | .mtch .. => true | _ => false).length > tailMatches body then
+    (if es.any (fun e => (valueSubs e).any fun | .mtch .. => true | _ => false) then "match-value" else "match-non-tail")
   else if sealedArms.any (fun a => a.2.1.isSome && match a.1 with
       | .wild => true
       | .name x => (ds.variant? x).isNone
@@ -247,6 +275,40 @@ def reason (ds : Decls) (globals : List String) (sg0 sg : Sigs) (fs : List (Stri
           | _ => false) then "sealed-eq"
       else "body-shape"
 
+/-- The lowered program with `main` added: its body declared in `main`'s file, which also
+    imports `fmt` (step 5a1; step 5a2's `lowerProgram`). -/
+def withMain (p : GoCore.Full.Program) (lb : List GoCore.Full.Stmt) : GoCore.Full.Program :=
+  match p.packages with
+  | pk :: rest => match pk.files with
+    | [f] =>
+      let f' : GoCore.Full.File := ⟨f.name, f.imports ++ [⟨"", "fmt"⟩],
+        f.decls ++ [.func "main" none [] (.mk [] [] false) (some lb)]⟩
+      ⟨{ pk with files := [f'] } :: rest⟩
+    | _ => p
+  | [] => p
+
+/-- `main`'s row (step 5a1). -/
+def mainReason (ds : Decls) (sg : Sigs) (fs : List (String × GoCore.Full.Sig × List GoCore.Full.Stmt))
+    (F : Func) : String :=
+  match lowerMain K ds sg F with
+  | none => "main-refused"
+  | some lb =>
+    if !body3Ss lb then "main-order-predicate"
+    else if !fitsSs (gcScope (withMain (progOf (progStructs ds) (progSealeds ds) fs) lb) "main" 0 none []
+        (.mk [] [] false) lb) lb then "main-not-fit"
+    else "main-lowered"
+
+/-- A whole program step 5a2 is about: `main` lowered, every other function of the lowered
+    kinds and lowered (`lowered` names them), no package-level variable, nothing outside the
+    subset. -/
+def wholeProg (ds : Decls) (gs : List GlobalDecl) (sg : Sigs) (lowered : String → Bool)
+    (fs : List (String × GoCore.Full.Sig × List GoCore.Full.Stmt)) : Bool :=
+  gs.isEmpty && ds.unsupported.isEmpty &&
+  ds.funcs.all (fun (f, _) => f == "main" || lowered f) &&
+  match ds.funcs.lookup "main" with
+  | some M => mainReason ds sg fs M == "main-lowered"
+  | none => false
+
 def main (args : List String) : IO UInt32 := do
   let mut counts : Std.HashMap String Nat := {}
   let mut paths : Array System.FilePath := #[]
@@ -278,8 +340,26 @@ def main (args : List String) : IO UInt32 := do
           | none => "program-refused-lowering"
           | some lfs => if fitsAll (progStructs ds) (progSealeds ds) lfs then "program-lowered" else "program-refused-fit"
         counts := counts.insert k (counts.getD k 0 + 1)
+      let rs := ds.funcs.map fun (f, F) =>
+        (f, if f == "main" && F.result.isNone then mainReason ds sg fs F else reason ds globals sg0 sg fs f F)
+      -- Whole programs (step 5a1), and the programs a deferred `match` row holds back.
+      let lowered := fun (f : String) => (rs.lookup f).any (·.startsWith "lowered")
+      if (ds.funcs.lookup "main").isSome then
+        if wholeProg ds gs sg lowered fs then counts := counts.insert "program-whole" (counts.getD "program-whole" 0 + 1)
+        for row in ["match-value", "match-statement"] do
+          let extra := fun (f : String) => (rs.lookup f) == some row
+          if ds.funcs.any (fun (f, _) => extra f) then
+            let sgX : Sigs := { sg with fn := fun g => if extra g then sg0 g else sg g }
+            -- The extra functions' bodies are not lowered here: `main`'s order and fit are
+            -- checked in the file of the functions that lower, the extra ones declared there
+            -- with their signatures and an empty body.
+            let fsX := fs ++ ds.funcs.filterMap fun (f, F) => if extra f then
+              (sigOf (structTable ds) (sealedTable ds) F).map fun (xks, ρ) => (f, lowerSigOf xks ρ, []) else none
+            if wholeProg ds gs sgX (fun f => lowered f || extra f) fsX then
+              let k := "program-whole-if-" ++ row
+              counts := counts.insert k (counts.getD k 0 + 1)
       for (f, F) in ds.funcs do
-        let r := reason ds globals sg0 sg fs f F
+        let r := ((rs.lookup f).getD "")
         counts := counts.insert r (counts.getD r 0 + 1)
         -- Step 4a's share: a lowered function with a struct in its signature or body.
         if r.startsWith "lowered" then
@@ -330,11 +410,13 @@ def main (args : List String) : IO UInt32 := do
   for r in ["unit-result", "signature", "nested-struct-field", "param-names", "reads-package-level",
       "named-args-or-defaults",
       "calls-outside", "match-literal-sub", "match-struct", "match-nested",
-      "match-interp", "match-non-tail", "match-guard-catchall", "match-guard-binder", "match-guard-unread", "match-expression", "return-in-iife", "tail-loop-refused", "var-struct-field-read",
+      "match-interp", "match-statement", "match-value", "match-non-tail", "match-guard-catchall", "match-guard-binder", "match-guard-unread", "match-expression", "return-in-iife", "tail-loop-refused", "var-struct-field-read",
       "body-shape",
       "order-predicate", "order-predicate-struct", "not-fit", "changeable-param", "lowered-step3c",
       "lowered-step3b", "lowered", "lowered-with-structs", "lowered-with-sealed", "lowered-with-match",
       "program-lowered", "program-refused-names", "program-refused-lowering", "program-refused-fit",
+      "main-lowered", "main-order-predicate", "main-not-fit", "main-refused", "program-whole",
+      "program-whole-if-match-value", "program-whole-if-match-statement",
       "bare-nullary-case", "sealed-eq", "program-refused-sealed-names",
       "sealed-types", "sealed-in-table", "sealed-recursive", "sealed-with-struct-field", "sealed-var-field",
       "sealed-program-methods", "sealed-field-method-name", "sealed-slot-clash", "sealed-field-type", "sealed-apply-param-name", "sealed-renamed-name", "sealed-case-arity", "sealed-tag-clash"] do

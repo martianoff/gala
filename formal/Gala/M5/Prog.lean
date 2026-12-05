@@ -94,7 +94,7 @@ def fitsS (s : Scope) : Stmt → Bool
   | .if_ _ c b els => fitsE s c && fitsSs s b && fitsOS s els
   | .assign _ lhs rhs => fitsEs s lhs && fitsEs s rhs
   | .for_ _ _ _ b => fitsSs s b
-  | .expr _ => isBuiltinPanic (callKind s (.ident "panic"))
+  | .expr e => fitsX s e
   | _ => true
 def fitsSs (s : Scope) : List Stmt → Bool
   | [] => true
@@ -102,6 +102,11 @@ def fitsSs (s : Scope) : List Stmt → Bool
 def fitsOS (s : Scope) : Option Stmt → Bool
   | none => true
   | some st => fitsS s st
+/-- `FitsX`, decided. -/
+def fitsX (s : Scope) : Expr → Bool
+  | .call (.selector (.ident q) f) args false => isFmtFunc s (.selector (.ident q) f) &&
+      isPkgFunc s (.selector (.ident q) f) && isCallKind (callKind s (.selector (.ident q) f)) && fitsEs s args
+  | _ => isBuiltinPanic (callKind s (.ident "panic"))
 end
 
 open Hoist in
@@ -230,7 +235,7 @@ theorem fitsS_sound (s : Scope) : ∀ st, fitsS s st = true → FitsS s st
     simp only [fitsS, FitsS, Bool.and_eq_true] at h ⊢
     exact ⟨fitsEs_sound s lhs h.1, fitsEs_sound s rhs h.2⟩
   | .for_ _ _ _ b, h => by simp only [fitsS, FitsS] at h ⊢; exact fitsSs_sound s b h
-  | .expr _, h => by simpa [fitsS, FitsS] using h
+  | .expr e, h => by simp only [fitsS, FitsS] at h ⊢; exact fitsX_sound s e h
   | .incDec .., _
   | .branch _, _
   | .switch .., _
@@ -259,6 +264,20 @@ theorem fitsSs_sound (s : Scope) : ∀ ss, fitsSs s ss = true → FitsSs s ss
 theorem fitsOS_sound (s : Scope) : ∀ els, fitsOS s els = true → FitsOS s els
   | none, _ => trivial
   | some st, h => by simp only [fitsOS, FitsOS] at h ⊢; exact fitsS_sound s st h
+theorem fitsX_sound (s : Scope) : ∀ e, fitsX s e = true → FitsX s e
+  | .call (.selector (.ident q) f) args false, h => by
+    simp only [fitsX, FitsX, Bool.and_eq_true] at h ⊢
+    exact ⟨h.1.1.1, h.1.1.2, isCallKind_eq h.1.2, fitsEs_sound s args h.2⟩
+  | e, h => by
+    unfold fitsX at h
+    unfold FitsX
+    split at h
+    · rename_i q f args
+      simp only [Bool.and_eq_true] at h
+      exact ⟨h.1.1.1, h.1.1.2, isCallKind_eq h.1.2, fitsEs_sound s args h.2⟩
+    · split
+      · simp_all
+      · exact h
 end
 
 /-- No struct: the table of a program lowered without its structs. -/
