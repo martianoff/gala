@@ -697,14 +697,21 @@ def slotsAgree (cs : Cases) : Bool :=
 def sealedMethodNames (cs : Cases) : List String :=
   ["Copy", "Equal", "String", "Apply", "Unapply"] ++ cs.flatMap fun c => ["is" ++ c.1, "Is" ++ c.1]
 
+/-- Each case has at most two fields: a case's `Unapply` returns its fields as one value,
+    the pair `std.Tuple` for two, `std.Tuple3` and on for more, which the standard library's
+    excerpt does not copy (step 4b2). -/
+def arityOK (cs : Cases) : Bool := cs.all fun c => decide (c.2.2.length ≤ 2)
+
 /-- **The program's sealed types the lowering holds values of**: each one's cases, where
     every case field is a `val` of a base type, the slots agree (`slotsAgree`), no field is
-    named like a method of the type, and the program declares no method (a method of the
-    type renames a field of its name, `layoutSealedFields`). -/
+    named like a method of the type, each case has at most two fields (`arityOK`), and the
+    program declares no method (a method of the type renames a field of its name,
+    `layoutSealedFields`). -/
 def sealedTable (ds : Spec.Decls) (T : String) : Option Cases :=
   (ds.sealeds.lookup T).bind fun vs => (casesOf 1 vs).bind fun cs =>
-    if (!ds.unsupported.contains "method" &&
-        cs.all (fun c => c.2.2.all fun f => !(sealedMethodNames cs).contains f.1)) && slotsAgree cs then some cs
+    if ((!ds.unsupported.contains "method" &&
+        cs.all (fun c => c.2.2.all fun f => !(sealedMethodNames cs).contains f.1)) && slotsAgree cs) && arityOK cs
+    then some cs
     else none
 
 /-- The kind of a field's type: `int`, `bool`, `string`, a struct of the program whose
@@ -4582,6 +4589,7 @@ theorem getField_sealed (ds : Spec.Decls) {T : String} {cs : Cases} (hT : sealed
   rename_i hok
   cases hT'
   simp only [Bool.and_eq_true, slotsAgree, List.all_eq_true, decide_eq_true_eq, beq_iff_eq] at hok
+  replace hok := hok.1
   obtain ⟨v, hv, hvf⟩ := casesOf_mem vsp 1 cs hcs c tag fl hlk
   have hcf : ds.caseFields T c = v.fields := by
     simp [Spec.Decls.caseFields, hvsp, hv]
