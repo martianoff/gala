@@ -17,7 +17,7 @@
   theorem) is step 3d's (`calls_diverge`, `Gala/M5/DivMain.lean`).
 -/
 import Std.Data.String.ToNat
-import Gala.M5.MatchGo
+import Gala.M5.LitGo
 namespace Gala.M5
 open Gala.GoCore.Full
 

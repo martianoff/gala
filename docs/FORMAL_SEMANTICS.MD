@@ -864,6 +864,39 @@ column lists what each milestone's claim rests on beyond them.
   extractors 5, nested extractors 1, interpolation 13, a `match` inside an expression 2,
   a guarded catch-all 2, a guarded extractor on a sealed parameter with a binder its guard
   or body does not read 0, other patterns 14.
+  Step 4c2b (proved) lowers a tail `match` on an `int`, `bool` or `string` subject
+  (`lowerLits`), as the transformer chains its arms (`chainMatchClauses`): each arm but a
+  last catch-all is a clause, a literal's `if _subj == lit { body }` (with a guard joined
+  by `&&`, a literal binding nothing) or a guarded `_`'s `if true && g { body }`; the next
+  clause hangs as `else if`, a last unguarded `_` or binder as the final `else { x :=
+  _subj; body }`, and a `match` of only a catch-all is its body inline. When no arm reads
+  the subject the transformer discards it, `_ = x`, still evaluating it, as galaspec
+  does. A `bool` subject whose arms include unguarded `true` and `false` needs no
+  catch-all; the CLI closes the chain with `panic("unreachable")`, which no run reaches
+  (galaspec always finds an arm, `LCov`), so `PanicRel` is unchanged. The test
+  `_subj == lit` is Go's `==` of the subject's cell and the literal's untyped constant
+  (a negative `int` is `-` of its magnitude): it is `true` exactly when galaspec's
+  `matchPat` matches (`litTest_go`, `matchPat_lit`). It makes no call, so a literal arm
+  costs GoCore no step and `matchCost` is unchanged; a guard is a lowered expression, its
+  steps paid as for any other. `lits_sim` is the arms' forward simulation and `lits_sf`
+  their bound and fuel claim; `calls_correct`, `body_correct` and the divergence theorems
+  are re-proved, statements unchanged. Refused, each in its own row: a guard on a binder
+  (`case n if n < 0`: the CLI binds `n` in the body only where the body reads it, and the
+  frame lemma for an unread binder is deferred), literal sub-patterns (none on the
+  corpus would lower), and a guarded catch-all on a sealed subject (one on the corpus,
+  which also compares sealed values, so none would lower).
+  Pinned: `name`, `size` (a guarded `_`), `bl` (a `bool`'s two literals) and `pz` (no
+  arm reads its subject `1 / z`) lower to the CLI's text (`*_lowerFun`); `pz(0, true)`
+  panics with Go's division text on both sides, the discarded subject still evaluated
+  (`pz_spec_panic`, `pz_gocore_panic`), and `pz(5, true)` gives `1` on both
+  (`pz_spec_1`, `pz_gocore_1`); the test of a negative literal and of a string with a
+  character outside ASCII is `true` and `false` where it should be (`litTest_neg`,
+  `litTest_str`). Of `examples/`, 80 of the 277 functions of the lowered kinds lower
+  (19 with a `match`), and 34 of the 132 files lower whole. The `match` rows: literal
+  sub-patterns 6, struct extractors 5, nested extractors 1, interpolation 17, a `match`
+  inside an expression 5, a guarded catch-all of a sealed parameter 1, a guarded binder
+  of another subject 1,
+  a guarded extractor with an unread binder 0, other patterns 14.
   Of step 1, the uncapped run and the order parameter are in place: GoCore runs in
   gc's order of evaluation, and `runProgramAt` takes the order (see [Evaluation
   order](#evaluation-order)); fuel adequacy is step 3d's, above.
@@ -1536,10 +1569,12 @@ below; this is their order and where they stand.
     case's `Unapply` with `std`'s `Option` and `Tuple`, and its exact step count: proved.
     4c1, a guard-free tail `match` on a sealed value with extractor, catch-all and binder
     arms (`pats_correct`): proved. 4c2a, a guard on an extractor arm, with #996's witness
-    program through the theorems: proved. Of `examples/`, 67 of 277 functions of the
-    lowered kinds lower, and 30 of the 132 files with a function of those kinds lower
-    whole. Next: 4c2b (literal patterns and sub-patterns, base subjects, guarded
-    catch-alls), 4c2c (a `match` inside an expression), 4d (M3's fragment retired).
+    program through the theorems: proved. 4c2b, a tail `match` on an `int`, `bool` or
+    `string` with literal patterns and guarded `_`s: proved. Of `examples/`, 80 of 277
+    functions of the lowered kinds lower, and 34 of the 132 files with a function of
+    those kinds lower whole. Next: 4c2c (a `match` inside an expression), 4d (M3's
+    fragment retired); deferred: guarded binders on base subjects, literal sub-patterns,
+    guarded catch-alls of sealed subjects.
   - Step 5: package-level initialization and printing, then the theorems for whole
     programs. It discharges `Inv3`'s hypotheses on the initial state: no galaspec
     package-level name is a lowered function's or (since 4a) a struct's (`Inv3.globals`),

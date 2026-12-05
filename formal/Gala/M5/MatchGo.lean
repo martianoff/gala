@@ -2590,8 +2590,12 @@ variable (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs)
 /-- **A tail `match`**, from its parts one level down: galaspec's step for the `match` pays
     for every arm's prefix GoCore runs before the arm that matches (`matchCost ≤ S`). -/
 theorem matchTSim_of' (d : Nat) (hF : FunRel K sg ds cx P) (ihE : ExprSim ds cx P K sg d)
-    (ihT : TailSim ds cx P K sg d) : MatchTSim ds cx P K sg d := by
-  intro r κ x arms T cs lx ch k hlx hse hok hcost hKm hch s g env hi hsg N hN
+    (ihT : TailSim ds cx P K sg d) (hL : LitsTSim ds cx P K sg d) : MatchTSim ds cx P K sg d := by
+  intro r κ x arms k ls hl s g env hi hsg N hN
+  rcases lowerT_mtch K sg hl with ⟨T, cs, lx, ch, hlx, hse, hok, hcost, hKm, hch, rfl⟩ |
+    ⟨kb, lx, ch, hlx, hkb, hκS, hKm, hch, rfl⟩
+  rotate_left
+  · exact hL r κ x arms kb lx ch k hlx hkb hκS hKm hch s g env hi hsg N hN
   cases hs : s.steps with
   | zero => rw [eval_fuel _ _ _ _ hs]; trivial
   | succ kk =>
@@ -2654,16 +2658,6 @@ theorem matchTSim_of' (d : Nat) (hF : FunRel K sg ds cx P) (ihE : ExprSim ds cx 
     rfl
 
 end MatchMain
-
-section Main
-variable (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs)
-
-/-- **A tail `match`**, from its parts one level down. -/
-theorem matchTSim_of (d : Nat) (hF : FunRel K sg ds cx P) (ihE : ExprSim ds cx P K sg d)
-    (ihT : TailSim ds cx P K sg d) : MatchTSim ds cx P K sg d :=
-  matchTSim_of' ds cx P K sg d hF ihE ihT
-
-end Main
 
 /-! ## `pats_correct` -/
 

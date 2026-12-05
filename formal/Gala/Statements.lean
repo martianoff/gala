@@ -33,6 +33,7 @@ import Gala.M5.StructInst
 import Gala.M5.SealedInst
 import Gala.M5.MatchInst
 import Gala.M5.GuardInst
+import Gala.M5.LitInst
 
 namespace Gala.Statements
 
@@ -1360,5 +1361,109 @@ theorem gz_gocore_2 : ∀ {q : Program}, lowerProg 200 gzDs = some q →
     ∀ (N : Nat), N ≥ 200 * 9 →
     ∃ g', (evalExpr (buildCtx q) N pick996Env gzCallG).run.run g = (.ok (.int intTy 2), g') :=
   Gala.M5.gz_gocore_2
+
+open Gala Gala.M5 GoCore.Full in
+theorem litTest_go : ∀ (cx : Ctx) (n : Nat) (env : Env) (g : St) {kb : Kind} {l : Spec.Lit}, litOK kb l = true →
+    Predeclared cx env → kb.base = true → ∀ {sv : Spec.Val} {w : Val}, KV kb sv w → ¬ UInt w →
+    ∀ {scell : Nat}, env.lookup subjName = some scell → g.cells[scell]? = some w →
+    ∃ t, (evalExpr cx (n + 4) env (litTest l)).run.run g = (.ok (.bool t (Spec.valEq sv (litVal l))), g) :=
+  Gala.M5.litTest_go
+
+open Gala Gala.M5 GoCore.Full in
+theorem lits_sim : ∀ (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs) (d : Nat),
+    ExprSim ds cx P K sg d → TailSim ds cx P K sg d →
+    ∀ (r : Option Kind) (κ : String → Option Kind) (kb : Kind) (cov : Bool), kb.base = true →
+    ∀ (s0 : Spec.St) (g0 : St), sg.S * s0.steps ≤ g0.steps →
+    ∀ (sv : Spec.Val) (w : Val), KV kb sv w → ¬ UInt w →
+    ∀ (arms : List (Spec.Pat × Option Spec.Expr × Spec.Expr)) (k : Kind) (ch : List Stmt),
+    lowerLits K sg r κ kb cov arms = some (k, ch) → LCov sv arms →
+    ∀ (t : Spec.St) (g : St) (env : Env), Inv3 cx P sg κ t.toCore g env →
+      (∀ y, binderOK y = true → (env.scopes.headD []).lookup y = none) →
+      (litUses arms = true → SubjAt env g w) →
+      t.locals = s0.locals → SFrame s0.toCore t.toCore → GFrame g0 g →
+      g0.steps + sg.S * t.steps ≤ g.steps + sg.S * s0.steps →
+      ∀ N, K * d + 4 * arms.length + 80 ≤ N →
+      ResT sg.S (· = ·) r k s0 g0 ((Spec.evalCases ds d sv arms).run.run t) ((execStmts cx N env ch).run.run g) :=
+  Gala.M5.lits_sim
+
+open Gala Gala.M5 GoCore.Full in
+theorem lits_sf : ∀ (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs) (Q : Nat) (d : Nat),
+    ExprSim ds cx P K sg d → ExprSF ds cx P K sg Q d → TailSF ds cx P K sg Q d →
+    ∀ (r : Option Kind) (κ : String → Option Kind) (kb : Kind) (cov : Bool), kb.base = true →
+    ∀ (sv : Spec.Val) (w : Val), KV kb sv w → ¬ UInt w →
+    ∀ (arms : List (Spec.Pat × Option Spec.Expr × Spec.Expr)) (k : Kind) (ch : List Stmt),
+    lowerLits K sg r κ kb cov arms = some (k, ch) →
+    ∀ (t : Spec.St) (g : St) (env : Env), Inv3 cx P sg κ t.toCore g env →
+      (∀ y, binderOK y = true → (env.scopes.headD []).lookup y = none) →
+      (litUses arms = true → SubjAt env g w) →
+      ∀ N, K * d + 4 * arms.length + 80 ≤ N →
+      SF sg Q (eszArms arms) d t g ((Spec.evalCases ds d sv arms).run.run t) ((execStmts cx N env ch).run.run g) :=
+  Gala.M5.lits_sf
+
+open Gala Gala.M5 GoCore.Full in
+theorem lcov_of_lowerLits : ∀ {K : Nat} {sg : Sigs} {r : Option Kind} {κ : String → Option Kind} {kb : Kind}
+    {arms : List (Spec.Pat × Option Spec.Expr × Spec.Expr)} {k : Kind} {ch : List Stmt},
+    lowerLits K sg r κ kb (litCov arms) arms = some (k, ch) → kb.base = true → ∀ {sv : Spec.Val},
+    valKind sv = some kb → LCov sv arms :=
+  Gala.M5.lcov_of_lowerLits
+
+open Gala Gala.M5 GoCore.Full in
+theorem name_lowerFun : lowerFun 200 (progSigs litDs) "name" nameF = some nameBody :=
+  Gala.M5.name_lowerFun
+
+open Gala Gala.M5 GoCore.Full in
+theorem size_lowerFun : lowerFun 200 (progSigs litDs) "size" sizeF = some sizeBody :=
+  Gala.M5.size_lowerFun
+
+open Gala Gala.M5 GoCore.Full in
+theorem bl_lowerFun : lowerFun 200 (progSigs litDs) "bl" blF = some blBody :=
+  Gala.M5.bl_lowerFun
+
+open Gala Gala.M5 GoCore.Full in
+theorem pz_lowerFun : lowerFun 200 (progSigs litDs) "pz" pzF = some pzBody :=
+  Gala.M5.pz_lowerFun
+
+open Gala Gala.M5 GoCore.Full in
+theorem pz_spec_1 : ∃ s', (Spec.eval litDs 9 (pzCall 5)).run.run { pick996Core with steps := 30 } =
+    (.ok (.int 1), s') :=
+  Gala.M5.pz_spec_1
+
+open Gala Gala.M5 GoCore.Full in
+theorem pz_spec_panic : ∃ s', (Spec.eval litDs 9 (pzCall 0)).run.run { pick996Core with steps := 30 } =
+    (.error (.panic .divide "runtime error: integer divide by zero"), s') :=
+  Gala.M5.pz_spec_panic
+
+open Gala Gala.M5 GoCore.Full in
+theorem pz_gocore_1 : ∀ {q : Program}, lowerProg 200 litDs = some q →
+    ∀ (g : St), g.cells = #[] → g.types = #[] → g.out = "" → (progSigs litDs).S * 30 ≤ g.steps →
+    ∀ (N : Nat), N ≥ 200 * 9 →
+    ∃ g', (evalExpr (buildCtx q) N pick996Env (pzCallG 5)).run.run g = (.ok (.int intTy 1), g') :=
+  Gala.M5.pz_gocore_1
+
+open Gala Gala.M5 GoCore.Full in
+theorem pz_gocore_panic : ∀ {q : Program}, lowerProg 200 litDs = some q →
+    ∀ (g : St), g.cells = #[] → g.types = #[] → g.out = "" → (progSigs litDs).S * 30 ≤ g.steps →
+    ∀ (N : Nat), N ≥ 200 * 9 →
+    ∃ g', (evalExpr (buildCtx q) N pick996Env (pzCallG 0)).run.run g =
+      (.error (.panic (.str .string "runtime error: integer divide by zero") true), g') :=
+  Gala.M5.pz_gocore_panic
+
+open Gala Gala.M5 GoCore.Full in
+theorem litTest_neg : ∀ (cx : Ctx) (n : Nat) (env : Env) (g : St), Predeclared cx env →
+    ∀ {scell : Nat}, env.lookup subjName = some scell →
+    (g.cells[scell]? = some (.int intTy (-5)) →
+      ∃ t, (evalExpr cx (n + 4) env (litTest (.int (-5)))).run.run g = (.ok (.bool t true), g)) ∧
+    (g.cells[scell]? = some (.int intTy 5) →
+      ∃ t, (evalExpr cx (n + 4) env (litTest (.int (-5)))).run.run g = (.ok (.bool t false), g)) :=
+  Gala.M5.litTest_neg
+
+open Gala Gala.M5 GoCore.Full in
+theorem litTest_str : ∀ (cx : Ctx) (n : Nat) (env : Env) (g : St), Predeclared cx env →
+    ∀ {scell : Nat}, env.lookup subjName = some scell →
+    (g.cells[scell]? = some (.str .string "é") →
+      ∃ t, (evalExpr cx (n + 4) env (litTest (.str "é"))).run.run g = (.ok (.bool t true), g)) ∧
+    (g.cells[scell]? = some (.str .string "e") →
+      ∃ t, (evalExpr cx (n + 4) env (litTest (.str "é"))).run.run g = (.ok (.bool t false), g)) :=
+  Gala.M5.litTest_str
 
 end Gala.Statements
