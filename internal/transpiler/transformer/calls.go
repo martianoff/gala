@@ -7125,10 +7125,7 @@ func (t *galaASTTransformer) knownPlaceholderResult(s slot, r transpiler.Type) b
 	if r == nil || transpiler.ContainsUnusable(r) || t.mentionsUnboundTypeParam(r) {
 		return false
 	}
-	basic := transpiler.FirstType(r, func(x transpiler.Type) bool {
-		b, ok := x.(transpiler.BasicType)
-		return ok && transpiler.IsPrimitiveType(b.Name) && b.Name != "any" && b.Name != "error"
-	})
+	basic := transpiler.FirstType(r, isPredeclaredValueType)
 	if basic != nil && !s.settledResult {
 		return false
 	}
@@ -7371,6 +7368,15 @@ func (t *galaASTTransformer) transformArgument(e exprSrc, s slot, strict bool) (
 	// expressions reach here.
 	// The thunk's body is led by e's line marker.
 	if wrapped, ok := t.wrapExprAsThunkIfNeeded(expr, expectedType, s.tryThunk, t.exprMark(e), byName); ok {
+		// A fallible Go call returned where `func() <basic>` is expected is
+		// GALA-E0049, as in a lambda's body (#1555). Only a predeclared basic
+		// result: checkGoResultAgainst compares names, which an alias of the
+		// very Try (`type R Try[int]`) defeats. A Try thunk takes the Try.
+		if ft, _ := expectedType.(transpiler.FuncType); !s.tryThunk && len(ft.Results) == 1 && isPredeclaredValueType(ft.Results[0]) {
+			if err := t.checkGoResultAgainst(expr, ft.Results[0], e.at()); err != nil {
+				return nil, err
+			}
+		}
 		if t.inoutTypesSeen {
 			if err := t.checkInoutThunk(expr, s.tryThunk, e.at()); err != nil {
 				return nil, err
@@ -7380,6 +7386,13 @@ func (t *galaASTTransformer) transformArgument(e exprSrc, s slot, strict bool) (
 	}
 
 	return expr, nil
+}
+
+// isPredeclaredValueType reports whether typ is one of Go's predeclared
+// basic types, `any` and `error` aside: a type whose name is its identity.
+func isPredeclaredValueType(typ transpiler.Type) bool {
+	b, ok := typ.(transpiler.BasicType)
+	return ok && transpiler.IsPrimitiveType(b.Name) && b.Name != "any" && b.Name != "error"
 }
 
 // wrapExprAsThunkIfNeeded implements by-name / thunk sugar. When the call-site
