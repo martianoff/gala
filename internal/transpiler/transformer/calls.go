@@ -3776,7 +3776,7 @@ func (t *galaASTTransformer) aliasEndIn(pkg string, typ transpiler.Type) transpi
 				}
 				pkg = actual
 			}
-		case qual == t.packageName && namedBase(cur).ImportPath == "":
+		case qual == t.packageName && t.isOwnPath(namedBase(cur).ImportPath):
 			// This package's, as a name this file wrote reads (qualifyIn).
 			pkg = ""
 		case !t.recordedPackage(cur, qual):
@@ -3895,7 +3895,7 @@ func (t *galaASTTransformer) ownNamesBare(typ transpiler.Type) transpiler.Type {
 		if qual == "" {
 			qual = v.Package
 		}
-		if v.ImportPath == "" && qual == t.packageName {
+		if qual == t.packageName && t.isOwnPath(v.ImportPath) {
 			return transpiler.NamedType{Name: bare}
 		}
 	case transpiler.PointerType:
@@ -3931,6 +3931,13 @@ func namedBase(typ transpiler.Type) transpiler.NamedType {
 	return named
 }
 
+// isOwnPath reports whether path, a type's import path, is none or this
+// package's own.
+func (t *galaASTTransformer) isOwnPath(path string) bool {
+	return path == "" || t.richAST != nil &&
+		(path == t.richAST.OwnImportPath || path == t.richAST.OwnGoModImportPath)
+}
+
 // recordedPackage reports whether qual, the qualifier of typ as another
 // package's metadata records it, names a GALA package this file knows: one
 // typ's import path names so (never a Go package's), or else the one package
@@ -3940,7 +3947,16 @@ func (t *galaASTTransformer) recordedPackage(typ transpiler.Type, qual string) b
 		return false
 	}
 	if path := namedBase(typ).ImportPath; path != "" {
-		return t.richAST.Packages[path] == qual
+		if name, isGala := t.richAST.Packages[path]; isGala {
+			return name == qual
+		}
+		// The Go module path a GALA package's import path maps to.
+		for galaPath, goPath := range t.richAST.ImportPathMap {
+			if goPath == path {
+				return t.richAST.Packages[galaPath] == qual
+			}
+		}
+		return false
 	}
 	n := 0
 	for _, name := range t.richAST.Packages {
