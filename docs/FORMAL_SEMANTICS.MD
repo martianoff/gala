@@ -807,14 +807,16 @@ column lists what each milestone's claim rests on beyond them.
   CLI's `std` by `TestStdExcerpt`); a program declaring methods stays refused, since a
   method renames a field of its name. The `std.Option` methods are read in gc's order like a local's
   field (`methodRecv`), and the `panic("..")` statement is accepted where `panic` is
-  Go's builtin. Pinned: `area` (a `Circle`, a `Rect` and a catch-all arm) lowers to the
+  Go's builtin. A binder the arm's body never reads is not checked: GALA rejects such a
+  program (an unused variable), so none reaches the lowering. Each `match` needs a depth
+  `K` of at least `16m + 100` for its `m` arms (`matchK`). Pinned: `area` (a `Circle`, a `Rect` and a catch-all arm) lowers to the
   CLI's text with `S = 37`, and `pick(Circle(3), 7)` gives `10` in galaspec
   (`pick_spec_10`) and in GoCore (`pick_gocore_10`), where `pick` is a guard-free form of
   #996's program: a `Rect(r, _)` arm that misses, then `Circle(side) => side + r` reading
   the parameter `r = 7`. A leaky lowering binding `r` before the test would read the
   zero pair's `0` and give `3`. That `lowerProg` succeeds on these programs is checked
-  by evaluation (step 4a's instance gap). The
-  CLI numbers the temporaries across the program; the lowering numbers each `match`'s
+  by evaluation (step 4a's instance gap). The CLI numbers the temporaries across the
+  program; the lowering numbers each `match`'s
   from `_tmp_1`, a renaming M6 owes. Of `examples/`, 67 of the 277 functions of the
   lowered kinds lower (6 with a `match`), and 30 of the 132 files lower whole. Left for
   4c2, each counted in its own row: guards (16 functions), literal patterns (11, and 2

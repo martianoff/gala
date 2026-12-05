@@ -196,7 +196,9 @@ theorem pick_resolve : Spec.resolve pick996Ds [] [] "pick" = .func pick996F := b
   simp [Spec.resolve, Spec.lookupVar, Spec.lookup, pick996Ds, shapeDs, List.lookup]
 
 /-- **galaspec's run of `pick(Circle(3), 7)` gives `10`**: the `Rect` arm misses, the `Circle`
-    arm binds `side = 3` and reads the parameter `r = 7`. -/
+    arm binds `side = 3` and reads the parameter `r = 7`. Proved through the unfolding lemmas,
+    not `rfl` or `decide`: galaspec's `eval` block is well-founded (lexicographic on depth), so
+    the kernel does not reduce it. -/
 theorem pick_spec_10 : ∃ s', (Spec.eval pick996Ds 9 pick996Call).run.run { pick996Core with steps := 30 } =
     (.ok (.int 10), s') := by
   rw [pick996Call, eval_call_run pick996Ds 8 29 "pick" _ pick996F _ rfl pick_resolve, Spec.run_bind_eq]
