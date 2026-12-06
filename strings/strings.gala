@@ -361,8 +361,8 @@ func (s Str) Concat(other Str) Str {
 // Plus is an alias for Concat.
 func (s Str) Plus(other Str) Str = s.Concat(other)
 
-// Equals compares for equality.
-func (s Str) Equals(other Str) bool = s.str == other.str
+// Equals compares for equality; it is the same as ==.
+func (s Str) Equals(other Str) bool = s.Equal(other)
 
 // Equal compares the text, so == on two Strs, and every collection lookup
 // built on it, holds for equal text, as it does for two equal strings.
@@ -428,13 +428,11 @@ func (s Str) LastIndexOf(substr string) Option[int] {
     return When(idx >= 0, byteIndexToRuneIndex(s.str, idx))
 }
 
-// byteIndexToRuneIndex converts a byte index to a rune index. It counts the
-// runes that range yields before byteIdx, reading each rune's start from range
-// itself: an invalid byte decodes to U+FFFD but spans one byte of the source,
-// so re-encoding the rune would overcount its width.
+// byteIndexToRuneIndex counts the runes that start before byteIdx, taking each
+// start from range so an invalid byte counts as the one rune it decodes to.
 func byteIndexToRuneIndex(str string, byteIdx int) int {
     var runeIdx = 0
-    for i, _ := range str {
+    for i := range str {
         if i >= byteIdx {
             return runeIdx
         }
