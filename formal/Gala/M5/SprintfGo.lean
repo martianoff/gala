@@ -146,8 +146,8 @@ def fmtLit (ps : List IPart) : String := String.ofList (fmtChars ps)
 /-- **GoCore's `fmt.Sprintf`** on the lowered format string and arguments returns the parts'
     text and leaves the state as it was (no output, no step). -/
 theorem fmtCall_sprintf (c : Ctx) (g : St) {ps : List IPart} {vs : List Spec.Val} {ws : List Val}
-    (h : IRel ps vs ws) (n : Nat) (hn : 6 + (fmtChars ps).length ≤ n) :
-    (fmtCall c (n + 1) "Sprintf" (.str .string (fmtLit ps) :: ws)).run.run g =
+    (h : IRel ps vs ws) (n : Nat) (hn : 6 + (fmtChars ps).length ≤ n) (t : Ty := .string) :
+    (fmtCall c (n + 1) "Sprintf" (.str t (fmtLit ps) :: ws)).run.run g =
       (.ok [.str .string (interpText vs)], g) := by
   have hs := sprintf_parts c g h n hn
   simp only [ExceptT.run, StateT.run] at hs
@@ -174,11 +174,22 @@ theorem interp_base (ds : Spec.Decls) : ∀ {ps : List IPart} {vs : List Spec.Va
     by kind), which returns it without output or step. Both are models: GoCore's `fmt` is
     trusted and tested against `go run`; this shows the two models agree, not that Go does. -/
 theorem sprintf_correct (ds : Spec.Decls) (c : Ctx) (g : St) {ps : List IPart} {vs : List Spec.Val}
-    {ws : List Val} (h : IRel ps vs ws) (n : Nat) (hn : 7 + (fmtChars ps).length ≤ n) :
+    {ws : List Val} (h : IRel ps vs ws) (n : Nat) (hn : 7 + (fmtChars ps).length ≤ n) (ft : Ty := .string) :
     ∃ t, Spec.Print.interp ds vs = .ok t ∧
-      (fmtCall c n "Sprintf" (.str .string (fmtLit ps) :: ws)).run.run g = (.ok [.str .string t], g) := by
+      (fmtCall c n "Sprintf" (.str ft (fmtLit ps) :: ws)).run.run g = (.ok [.str .string t], g) := by
   obtain ⟨n, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
-  exact ⟨_, interp_base ds h, fmtCall_sprintf c g h n (by omega)⟩
+  exact ⟨_, interp_base ds h, fmtCall_sprintf c g h n (by omega) ft⟩
+
+/-- `fmt.f`, `fmt` the file's import of the package `fmt` (which the program does not hold) and
+    no local: no type. -/
+theorem typeOf_fmt (cx : Ctx) (n : Nat) (env : Env) (f : String) (g : St)
+    (hl : env.lookup "fmt" = none) (hi : importOf cx env "fmt" = some "fmt") (hp : cx.pkgs.get? "fmt" = none)
+    (hf : f ≠ "Stringer") :
+    (typeOf? cx (n + 1) env (.selector (.ident "fmt") f)).run.run g = (.ok none, g) := by
+  rw [typeOf?]
+  have hp' : cx.pkgs["fmt"]? = none := by simpa [Std.HashMap.get?_eq_getElem?] using hp
+  simp [hl, hi, hp', libType?, hf]
+  rfl
 
 /-- `s"n=${a}% done ${b} ${s}"` with `a = -42`, `b = true`, `s = "héllo"`. -/
 def sprintfPs : List IPart := [.run "n=", .arg .int, .run "% done ", .arg .bool, .run " ", .arg .str]

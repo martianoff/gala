@@ -24,29 +24,38 @@ open Gala.GoCore.Full
 /-- `main`'s entry among the lowered functions. -/
 def mainEntry (lb : List Stmt) : String × Sig × List Stmt := ("main", mainSig, lb)
 
-/-- **The lowering of a whole program**: see the module docstring. -/
+/-- The functions of the lowered kinds and `main`, lowered with `fmt` allowed by `u`. -/
+def lowerAll (K : Nat) (ds : Spec.Decls) (F : Spec.Func) (u : Bool) :
+    Option (List (String × Sig × List Stmt) × List Stmt) := do
+  let fs ← lowerFuns K ds u
+  let lb ← lowerMain K ds (progSigs ds u) F
+  pure (fs, lb)
+
+/-- **The lowering of a whole program**: see the module docstring. The `fmt` flag is decided
+    as for `lowerProg` (`withFmt`), over every body, `main`'s included. -/
 def lowerProgram (K : Nat) (p : Spec.Program) : Option Program :=
   match Spec.collect (Spec.foldConstants p) with
   | (ds, gs) =>
     if gs.isEmpty && ds.unsupported.isEmpty && namesOK ds && sealedOK ds && !(declKeys ds).contains "main" then
-      match ds.funcs.lookup "main", lowerFuns K ds with
-      | some F, some fs =>
-        match lowerMain K ds (progSigs ds) F with
-        | some lb =>
-          if body3Ss lb && fitsAll (progStructs ds) (progSealeds ds) (fs ++ [mainEntry lb]) (mainPrints F) then
-            some (progOf (progStructs ds) (progSealeds ds) (fs ++ [mainEntry lb]) (mainPrints F))
+      match ds.funcs.lookup "main" with
+      | some F =>
+        match withFmt (fun r => usesFmt (r.1 ++ [mainEntry r.2])) (fmOK ds) (lowerAll K ds F) with
+        | some (u, fs, lb) =>
+          if body3Ss lb && fitsAll (progStructs ds) (progSealeds ds) (fs ++ [mainEntry lb]) u then
+            some (progOf (progStructs ds) (progSealeds ds) (fs ++ [mainEntry lb]) u)
           else none
         | none => none
-      | _, _ => none
+      | none => none
     else none
 
-/-- What a lowering that succeeds gives. -/
+/-- What a lowering that succeeds gives: the `fmt` flag `u` is whether some body calls `fmt`. -/
 theorem lowerProgram_some {K : Nat} {p : Spec.Program} {q : Program} (h : lowerProgram K p = some q) :
-    ∃ ds F fs lb, Spec.collect (Spec.foldConstants p) = (ds, []) ∧ ds.unsupported = [] ∧ namesOK ds = true ∧
+    ∃ ds F fs lb u, Spec.collect (Spec.foldConstants p) = (ds, []) ∧ ds.unsupported = [] ∧ namesOK ds = true ∧
       sealedOK ds = true ∧ (declKeys ds).contains "main" = false ∧ ds.funcs.lookup "main" = some F ∧
-      lowerFuns K ds = some fs ∧ lowerMain K ds (progSigs ds) F = some lb ∧ body3Ss lb = true ∧
-      fitsAll (progStructs ds) (progSealeds ds) (fs ++ [mainEntry lb]) (mainPrints F) = true ∧
-      q = progOf (progStructs ds) (progSealeds ds) (fs ++ [mainEntry lb]) (mainPrints F) := by
+      lowerFuns K ds u = some fs ∧ lowerMain K ds (progSigs ds u) F = some lb ∧ body3Ss lb = true ∧
+      usesFmt (fs ++ [mainEntry lb]) = u ∧
+      fitsAll (progStructs ds) (progSealeds ds) (fs ++ [mainEntry lb]) u = true ∧
+      q = progOf (progStructs ds) (progSealeds ds) (fs ++ [mainEntry lb]) u := by
   unfold lowerProgram at h
   rcases hc : Spec.collect (Spec.foldConstants p) with ⟨ds, gs⟩
   rw [hc] at h
@@ -59,16 +68,125 @@ theorem lowerProgram_some {K : Nat} {p : Spec.Program} {q : Program} (h : lowerP
   subst hg
   split at h
   case h_2 => cases h
-  rename_i F fs hF hfs
+  rename_i F hF
   split at h
   case h_2 => cases h
-  rename_i lb hlb
+  rename_i u fs lb hw
+  obtain ⟨hlow, huses⟩ := withFmt_some hw
+  simp only [lowerAll, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq,
+    Prod.mk.injEq] at hlow
+  obtain ⟨fs', hfs, lb', hlb, rfl, rfl⟩ := hlow
   split at h
   case isFalse => cases h
   rename_i hb
   simp only [Bool.and_eq_true] at hb
   cases h
-  exact ⟨ds, F, fs, lb, rfl, hu, hn, hs, hm, hF, hfs, hlb, hb.1, hb.2, rfl⟩
+  exact ⟨ds, F, fs', lb', u, rfl, hu, hn, hs, hm, hF, hfs, hlb, hb.1, huses, hb.2, rfl⟩
+
+/-- A program some lowered body of which calls `fmt` (a `main` that prints): the flag is
+    `true`, the bodies those of the lowering with `fmt` allowed. -/
+theorem withFmt_lowerAll {K : Nat} {ds : Spec.Decls} {F : Spec.Func} {fs : List (String × Sig × List Stmt)}
+    {lb : List Stmt} (hok : fmOK ds = true) (hl : lowerFuns K ds true = some fs)
+    (hm : lowerMain K ds (progSigs ds true) F = some lb) (hu : usesFmt (fs ++ [mainEntry lb]) = true) :
+    withFmt (fun r => usesFmt (r.1 ++ [mainEntry r.2])) (fmOK ds) (lowerAll K ds F) = some (true, fs, lb) := by
+  simp [withFmt, hok, lowerAll, hl, hm, hu]
+
+/-- **The `fmt` import of a whole program, pinned** (step 5b): the lowered file imports `fmt`
+    exactly when some lowered body, `main`'s included, calls it. -/
+theorem lowerProgram_fmt {K : Nat} {p : Spec.Program} {q : Program} (h : lowerProgram K p = some q) :
+    ∃ ds fs, q = progOf (progStructs ds) (progSealeds ds) fs (progFmt q) ∧
+      (progFmt q = true ↔ ∃ d ∈ fs, fmtSs d.2.2 = true) := by
+  obtain ⟨ds, F, fs, lb, u, -, -, -, -, -, -, -, -, -, hu, -, rfl⟩ := lowerProgram_some h
+  rw [progFmt_progOf]
+  exact ⟨ds, _, rfl, by rw [← hu]; simp [usesFmt]⟩
+
+mutual
+/-- A statement of `main` that prints is lowered to code that calls `fmt`. -/
+theorem lowerM_fmt {K : Nat} {sg : Sigs} : ∀ (e : Spec.Expr) (κ κ' : String → Option Kind) (l : Stmt),
+    lowerM K sg κ e = some (κ', l) → printsM e = true → fmtS l = true
+  | .call f args, κ, κ', l, h, hp => by
+    cases f with
+    | name f =>
+      simp only [lowerM] at h
+      split at h
+      · simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq,
+          Prod.mk.injEq] at h
+        obtain ⟨_, -, _, -, -, rfl⟩ := h
+        simp [printS, fmtS, fmtE]
+      · cases h
+    | _ => simp [printsM] at hp
+  | .block ss, κ, κ', l, h, hp => by
+    simp only [lowerM, Option.map_eq_some_iff, Prod.mk.injEq] at h
+    obtain ⟨⟨κ₁, lb⟩, hlb, -, rfl⟩ := h
+    simp only [fmtS]
+    exact lowerMs_fmt ss κ κ₁ lb hlb (by simpa [printsM] using hp)
+  | .ifStmt c a els, κ, κ', l, h, hp => by
+    cases a with
+    | block as =>
+      obtain ⟨-, as', lc, κ₁, la, le, ha', -, ha, he, rfl⟩ := lowerM_if K sg h
+      cases ha'
+      rw [printsM_ifBlock, Bool.or_eq_true] at hp
+      rcases hp with hp | hp
+      · have := lowerMs_fmt as κ κ₁ la ha hp
+        cases le <;> simp [fmtS, this]
+      · obtain ⟨l', rfl, hl'⟩ := lowerElseM_fmt els κ le he hp
+        simp [fmtS, hl']
+    | _ => simp [printsM] at hp
+  | .lit _, _, _, _, _, hp | .name _, _, _, _, _, hp | .unary .., _, _, _, _, hp | .binary .., _, _, _, _, hp
+  | .select .., _, _, _, _, hp | .paren _, _, _, _, _, hp | .tuple _, _, _, _, _, hp | .ifExpr .., _, _, _, _, hp
+  | .mtch .., _, _, _, _, hp | .ret _, _, _, _, _, hp | .assign .., _, _, _, _, hp | .incdec .., _, _, _, _, hp
+  | .decl .., _, _, _, _, hp | .interp _, _, _, _, _, hp | .lambda .., _, _, _, _, hp | .named .., _, _, _, _, hp
+  | .unsupported _, _, _, _, _, hp => by simp [printsM] at hp
+theorem lowerElseM_fmt {K : Nat} {sg : Sigs} : ∀ (els : Option Spec.Expr) (κ : String → Option Kind) (le : Option Stmt),
+    lowerElseM K sg κ els = some le → printsElseM els = true → ∃ l, le = some l ∧ fmtS l = true
+  | some (.block ss), κ, le, h, hp => by
+    simp only [lowerElseM, Option.map_eq_some_iff] at h
+    obtain ⟨⟨κ₁, lb⟩, hlb, rfl⟩ := h
+    exact ⟨_, rfl, by simp only [fmtS]; exact lowerMs_fmt ss κ κ₁ lb hlb (by simpa [printsElseM] using hp)⟩
+  | some (.ifStmt c a els), κ, le, h, hp => by
+    simp only [lowerElseM, Option.map_eq_some_iff] at h
+    obtain ⟨⟨κ₁, l⟩, hl, rfl⟩ := h
+    exact ⟨l, rfl, lowerM_fmt (.ifStmt c a els) κ κ₁ l hl (by rwa [printsElseM_if] at hp)⟩
+  | none, _, _, _, hp => by simp [printsElseM] at hp
+  | some (.lit _), _, _, _, hp | some (.name _), _, _, _, hp | some (.unary ..), _, _, _, hp
+  | some (.binary ..), _, _, _, hp | some (.select ..), _, _, _, hp | some (.paren _), _, _, _, hp
+  | some (.call ..), _, _, _, hp | some (.tuple _), _, _, _, hp | some (.ifExpr ..), _, _, _, hp
+  | some (.mtch ..), _, _, _, hp | some (.ret _), _, _, _, hp | some (.assign ..), _, _, _, hp
+  | some (.incdec ..), _, _, _, hp | some (.decl ..), _, _, _, hp | some (.interp _), _, _, _, hp
+  | some (.lambda ..), _, _, _, hp | some (.named ..), _, _, _, hp | some (.unsupported _), _, _, _, hp => by
+    simp [printsElseM] at hp
+theorem lowerMs_fmt {K : Nat} {sg : Sigs} : ∀ (ss : List Spec.Expr) (κ κ' : String → Option Kind) (ls : List Stmt),
+    lowerMs K sg κ ss = some (κ', ls) → printsMs ss = true → fmtSs ls = true
+  | [], _, _, _, _, hp => by simp [printsMs] at hp
+  | s :: ss, κ, κ', ls, h, hp => by
+    simp only [lowerMs, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq,
+      Prod.mk.injEq] at h
+    obtain ⟨⟨κ₁, l⟩, hl, ⟨κ₂, ls'⟩, hls, -, rfl⟩ := h
+    simp only [printsMs, Bool.or_eq_true] at hp
+    rcases hp with hp | hp
+    · simp [fmtSs, lowerM_fmt s κ κ₁ l hl hp]
+    · simp [fmtSs, lowerMs_fmt ss κ₁ κ₂ ls' hls hp]
+end
+
+/-- **A `main` that prints is lowered to a body that calls `fmt`**: its file imports `fmt`. -/
+theorem lowerMain_fmt {K : Nat} {ds : Spec.Decls} {sg : Sigs} {F : Spec.Func} {lb : List Stmt}
+    (h : lowerMain K ds sg F = some lb) (hp : mainPrints F = true) : fmtSs lb = true := by
+  unfold lowerMain at h
+  split at h
+  case isFalse => cases h
+  unfold mainPrints at hp
+  split at h
+  case h_2 => cases h
+  rename_i ss hb
+  rw [hb] at hp
+  simp only at hp
+  split at h
+  case h_2 => cases h
+  rename_i κ' lb' hl
+  split at h
+  case isFalse => cases h
+  cases h
+  exact lowerMs_fmt ss _ κ' _ hl hp
 
 theorem mainEntry_nodup {ds : Spec.Decls} (hsok : sealedOK ds = true) (hm : (declKeys ds).contains "main" = false)
     (lb : List Stmt) : (declKeys ds ++ [mainEntry lb].map (·.1)).Nodup := by
@@ -80,16 +198,17 @@ theorem mainEntry_nodup {ds : Spec.Decls} (hsok : sealedOK ds = true) (hm : (dec
 
 /-- **`FunRel` for a lowered program**, `main` and the `fmt` import added. -/
 theorem lowerProgram_funRel {K : Nat} {p : Spec.Program} {q : Program} (h : lowerProgram K p = some q) :
-    ∃ ds, Spec.collect (Spec.foldConstants p) = (ds, []) ∧ FunRel K (progSigs ds) ds (buildCtx q) "main" := by
-  obtain ⟨ds, F, fs, lb, hc, -, hok, hsok, hm, -, hfs, -, -, -, rfl⟩ := lowerProgram_some h
+    ∃ ds, Spec.collect (Spec.foldConstants p) = (ds, []) ∧ FunRel K (progSigs ds (progFmt q)) ds (buildCtx q) "main" := by
+  obtain ⟨ds, F, fs, lb, u, hc, -, hok, hsok, hm, -, hfs, -, -, -, -, rfl⟩ := lowerProgram_some h
+  rw [progFmt_progOf]
   exact ⟨ds, hc, progOf_funRel hok hsok hfs [mainEntry lb] (by simp [mainEntry, reservedNames])
-    (mainEntry_nodup hsok hm lb) (mainPrints F)⟩
+    (mainEntry_nodup hsok hm lb) u id⟩
 
 /-- **gc's model leaves a lowered whole program as written** (`lowerProg_gc`'s argument, with
     `main`'s body checked as the others). -/
 theorem lowerProgram_gc {K : Nat} {p : Spec.Program} {q : Program} (h : lowerProgram K p = some q) :
     Order.gc q = q := by
-  obtain ⟨ds, F, fs, lb, -, -, -, -, -, -, hfs, -, hb3, hfit, rfl⟩ := lowerProgram_some h
+  obtain ⟨ds, F, fs, lb, u, -, -, -, -, -, -, hfs, -, hb3, -, hfit, rfl⟩ := lowerProgram_some h
   simp only [fitsAll, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, List.isEmpty_iff] at hfit
   obtain ⟨⟨hf1, hf2⟩, hf3⟩ := hfit
   refine gc_progOf _ _ _ _ (fun d hd => ?_) (fun d hd => fitsSs_sound _ _ (hf1 d hd))
@@ -243,7 +362,7 @@ theorem callBody_main_zero (c : Ctx) (n : Nat) (env : Env) (lb : List Stmt) (g :
     one and declares `main` as lowered; no package has a package-level variable or an
     `init`; no package is `fmt`; and where `main` prints, its file imports `fmt`. -/
 theorem progOf_ctx {K : Nat} {ds : Spec.Decls} {fs0 : List (String × Sig × List Stmt)} (hok : namesOK ds = true)
-    (hsok : sealedOK ds = true) (hfs : lowerFuns K ds = some fs0) (hm : (declKeys ds).contains "main" = false)
+    (hsok : sealedOK ds = true) {fm : Bool} (hfs : lowerFuns K ds fm = some fs0) (hm : (declKeys ds).contains "main" = false)
     (lb : List Stmt) (fmt : Bool) :
     (buildCtx (progOf (progStructs ds) (progSealeds ds) (fs0 ++ [mainEntry lb]) fmt)).main = "main" ∧
     (∃ p, (buildCtx (progOf (progStructs ds) (progSealeds ds) (fs0 ++ [mainEntry lb]) fmt)).pkgs.get? "main" = some p ∧
@@ -402,7 +521,7 @@ def mainEnvB : Env := (calleeEnv "main" 0).push
     as `runGo_main` says, and relates the start of `main`'s body to galaspec's (`Inv3`). -/
 theorem program_setup {K : Nat} {p : Spec.Program} {q : Program} (hq : lowerProgram K p = some q) :
     ∃ ds F lb, Spec.collect (Spec.foldConstants p) = (ds, []) ∧
-      FunRel K (progSigs ds) ds (buildCtx q) "main" ∧ lowerMain K ds (progSigs ds) F = some lb ∧
+      FunRel K (progSigs ds (progFmt q)) ds (buildCtx q) "main" ∧ lowerMain K ds (progSigs ds (progFmt q)) F = some lb ∧
       (buildCtx q).pkgs.get? "fmt" = none ∧
       (∀ n, Spec.run p n = specOut ((Spec.eval ds n F.body).run.run { locals := [], globals := [], out := "", steps := n })) ∧
       (∀ N g, (runGo (buildCtx q) (N + 3)).run.run g = (tryCatch (do
@@ -412,21 +531,25 @@ theorem program_setup {K : Nat} {p : Spec.Program} {q : Program} (hq : lowerProg
             let text ← if runtime then asStr v else panicText (buildCtx q) (N + 3) v
             pure (some text)
           | e => throw e : GM (Option String)).run.run g) ∧
-      (∀ n k, Inv3 (buildCtx q) "main" (progSigs ds) (fun _ => none)
+      (∀ n k, Inv3 (buildCtx q) "main" (progSigs ds (progFmt q)) (fun _ => none)
         ({ locals := [], globals := [], out := "", steps := n } : Spec.St).toCore (mainSt k) mainEnvB) ∧
       (mainPrints F = true → importOf (buildCtx q) mainEnvB "fmt" = some "fmt") := by
-  obtain ⟨ds, F, fs, lb, hc, hu, hok, hsok, hm, hF, hfs, hlb, -, -, rfl⟩ := lowerProgram_some hq
+  obtain ⟨ds, F, fs, lb, u, hc, hu, hok, hsok, hm, hF, hfs, hlb, -, huses, -, rfl⟩ := lowerProgram_some hq
+  rw [progFmt_progOf]
   have hFR := progOf_funRel hok hsok hfs [mainEntry lb] (by simp [mainEntry, reservedNames])
-    (mainEntry_nodup hsok hm lb) (mainPrints F)
-  obtain ⟨hmainC, ⟨pm, hpk, hobj⟩, hnov, hfpk, hfimp⟩ := progOf_ctx hok hsok hfs hm lb (mainPrints F)
+    (mainEntry_nodup hsok hm lb) u id
+  obtain ⟨hmainC, ⟨pm, hpk, hobj⟩, hnov, hfpk, hfimp⟩ := progOf_ctx hok hsok hfs hm lb u
+  have hpu : mainPrints F = true → u = true := fun hp => by
+    rw [← huses]; simp [usesFmt, mainEntry, lowerMain_fmt hlb hp]
   obtain ⟨hpar, hres⟩ := lowerMain_sig hlb
   obtain ⟨p', hp', hobjs, -⟩ := hFR.pkg
   rw [hpk] at hp'; cases hp'
   refine ⟨ds, F, lb, hc, hFR, hlb, hfpk, spec_run_main hc hu hF hpar hres, runGo_main hmainC hpk hobj hnov,
-    fun n k => ?_, fun h => (importOf_push _ _ _).trans (hfimp h)⟩
+    fun n k => ?_, fun h => (importOf_push _ _ _).trans (hfimp (hpu h))⟩
   refine ⟨⟨(fun x k hk => by simp at hk), rfl, predeclared_callee _ "main" 0 pm hpk hobjs⟩, rfl, rfl, fun x _ =>
     ⟨by simp [Spec.lookup], fun _ => by simp [mainEnvB, calleeEnv, Env.push, Env.lookup, List.findSome?]⟩,
-    fun f _ => by simp [Spec.lookup], rfl, fun S fs hS => ?_⟩
+    fun f _ => by simp [Spec.lookup], rfl, fun S fs hS => ?_,
+    fun hm => (importOf_push _ _ _).trans ((hFR.fmt hm).2 pm "main" 0 [] mainSig (some lb) hpk hobj)⟩
   exact (importOf_push _ _ _).trans (hFR.std S fs hS pm "main" 0 [] mainSig (some lb) hpk hobj)
 
 /-- **M5: whole programs, forward.** A program `p` the reference lowering accepts
@@ -450,9 +573,9 @@ theorem program_correct {K : Nat} (hK : 11 ≤ K) {p : Spec.Program} {q : Progra
   obtain ⟨N, rfl⟩ : ∃ N, m = N + 3 := ⟨m - 3, by omega⟩
   rw [runProgramAt_eq, hord, hgo]
   rw [hrun] at hend ⊢
-  have hsg : (progSigs ds).S * n ≤ (mainSt (N + 2)).steps := by
-    rw [progSigs_S]; simp only [mainSt]; rw [Nat.add_mul] at hm; omega
-  have h := main_correct ds (buildCtx q) "main" K (progSigs ds) hFR hK hfpk F lb hlb _ (mainSt (N + 2)) mainEnvB
+  have hsg : (progSigs ds (progFmt q)).S * n ≤ (mainSt (N + 2)).steps := by
+    rw [progSigs_S ds (progFmt q)]; simp only [mainSt]; rw [Nat.add_mul] at hm; omega
+  have h := main_correct ds (buildCtx q) "main" K (progSigs ds (progFmt q)) hFR hK hfpk F lb hlb _ (mainSt (N + 2)) mainEnvB
     (hinv n (N + 2)) hfimp (by simp [Spec.lookup]) hsg n (N + 1) (by rw [Nat.add_mul] at hm; omega)
   rcases hr : (Spec.eval ds n F.body).run.run { locals := [], globals := [], out := "", steps := n } with ⟨r, s'⟩
   try rw [hr] at h
@@ -510,7 +633,7 @@ theorem program_diverge {K : Nat} (hK : 11 ≤ K) {p : Spec.Program} {q : Progra
           rcases r with e | v
           · cases e <;> simp [specOut]
           · simp [specOut]
-        have h := main_fuel ds (buildCtx q) "main" K (progSigs ds) (kszOf ds) hFR hK (kszOf_ok ds) hfpk F lb hlb _
+        have h := main_fuel ds (buildCtx q) "main" K (progSigs ds (progFmt q)) (kszOf ds) hFR hK (kszOf_ok ds) hfpk F lb hlb _
           (mainSt k) mainEnvB (hinv n k) hfimp (by simp [Spec.lookup]) n (Nat.le_refl _)
           (by show kszOf ds * (k + 1) + esz F.body ≤ n; rw [hn, Nat.mul_succ (kszOf ds) (k + 1)]; omega) hfu (N + 1) (by omega)
         rcases hx : (execStmts (buildCtx q) (N + 1) mainEnvB lb).run.run (mainSt k) with ⟨rx, g1⟩

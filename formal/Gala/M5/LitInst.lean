@@ -142,7 +142,7 @@ theorem lit_fitsAll : fitsAll [] [] litFs = true := by
 
 /-- **`lowerProg` lowers the program**: its four functions, no standard library. -/
 theorem lit_lowerProg : lowerProg 200 litDs = some (progOf [] [] litFs) := by
-  simp [lowerProg, show namesOK litDs = true by decide, show sealedOK litDs = true by decide, lit_lowerFuns,
+  simp [lowerProg, show namesOK litDs = true by decide, show sealedOK litDs = true by decide, withFmt_lowerFuns lit_lowerFuns (by decide),
     show progSealeds litDs = [] from rfl, show progStructs litDs = [] from rfl, lit_fitsAll]
 
 /-! ## `pz`: a subject no arm reads is still evaluated -/
@@ -261,7 +261,7 @@ theorem pz_spec_panic : ∃ s', (Spec.eval litDs 9 (pzCall 0)).run.run { pick996
 theorem pz_gocore_1 (g : St) (hc : g.cells = #[])
     (ht : g.types = #[]) (ho : g.out = "") (hg : (progSigs litDs).S * 30 ≤ g.steps) (N : Nat) (hN : N ≥ 200 * 9) :
     ∃ g', (evalExpr (buildCtx (progOf [] [] litFs)) N pick996Env (pzCallG 5)).run.run g = (.ok (.int intTy 1), g') := by
-  have hF := lowerProg_funRel lit_lowerProg
+  have hF := lowerProg_funRelF lit_lowerProg
   have h := calls_correct litDs (buildCtx (progOf [] [] litFs)) "main" 200 (progSigs litDs) hF (by omega) (fun _ => none) (pzCall 5) .int
     (pzCallG 5) pz_lowerC5 { pick996Core with steps := 30 } g pick996Env
     (empty_inv3 hF (fun S fs h => by simp [progSigs, structTable, litDs] at h) g hc ht ho) hg 9 N hN
@@ -282,7 +282,7 @@ theorem pz_gocore_panic (g : St) (hc : g.cells = #[])
     (ht : g.types = #[]) (ho : g.out = "") (hg : (progSigs litDs).S * 30 ≤ g.steps) (N : Nat) (hN : N ≥ 200 * 9) :
     ∃ g', (evalExpr (buildCtx (progOf [] [] litFs)) N pick996Env (pzCallG 0)).run.run g =
       (.error (.panic (.str .string "runtime error: integer divide by zero") true), g') := by
-  have hF := lowerProg_funRel lit_lowerProg
+  have hF := lowerProg_funRelF lit_lowerProg
   have h := calls_correct litDs (buildCtx (progOf [] [] litFs)) "main" 200 (progSigs litDs) hF (by omega) (fun _ => none) (pzCall 0) .int
     (pzCallG 0) pz_lowerC0 { pick996Core with steps := 30 } g pick996Env
     (empty_inv3 hF (fun S fs h => by simp [progSigs, structTable, litDs] at h) g hc ht ho) hg 9 N hN

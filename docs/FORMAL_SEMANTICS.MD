@@ -1266,6 +1266,12 @@ Each step is its own pull request with a theorem.
      numbers a self-tail-call loop's temporaries across the program (`_tmp_5`, `_tmp_6`
      in the program's third loop, and on through each later step of the same loop); M5's
      lowering numbers each step's from `_tmp_1` (step 3c).
+  2. *An embedded string literal as text (step 5b).* Core marks an interpolation's
+     literal run and an embedded string literal (`s"a${"b"}c"`) the same way, a string
+     literal part, so M5's lowering writes `"b"` into the format string as text (`%`
+     doubled), while the transformer writes `%s` with `"b"` as an argument. Both print the
+     same text; the lemma is that `fmt.Sprintf` reads `%s` of a string constant as the
+     string. Marking embedded literals apart in the Core export would remove it instead.
 - **What it removes:** the transformer from the trusted base, for each validated program.
 - **Risk:** the transformer's output must be normalized before comparison; a validator
   that is too strict rejects correct output and stalls coverage.

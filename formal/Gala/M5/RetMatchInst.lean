@@ -65,7 +65,7 @@ theorem env_fitsAll : fitsAll [] [] envFs = true := by
 
 /-- **`lowerProg` lowers the program.** -/
 theorem env_lowerProg : lowerProg 200 envDs = some (progOf [] [] envFs) := by
-  simp [lowerProg, show namesOK envDs = true by decide, show sealedOK envDs = true by decide, env_lowerFuns,
+  simp [lowerProg, show namesOK envDs = true by decide, show sealedOK envDs = true by decide, withFmt_lowerFuns env_lowerFuns (by decide),
     show progSealeds envDs = [] from rfl, show progStructs envDs = [] from rfl, env_fitsAll]
 
 def envCall (s : String) : Spec.Expr := .call (.name "describeEnv") [.lit (.str s)]
@@ -143,7 +143,7 @@ theorem env_gocore_home (g : St) (hc : g.cells = #[])
     (ht : g.types = #[]) (ho : g.out = "") (hg : (progSigs envDs).S * 30 ≤ g.steps) (N : Nat) (hN : N ≥ 200 * 9) :
     ∃ ty g', (evalExpr (buildCtx (progOf [] [] envFs)) N pick996Env (envCallG "HOME")).run.run g =
       (.ok (.str ty "home directory"), g') := by
-  have hF := lowerProg_funRel env_lowerProg
+  have hF := lowerProg_funRelF env_lowerProg
   have h := calls_correct envDs (buildCtx (progOf [] [] envFs)) "main" 200 (progSigs envDs) hF (by omega) (fun _ => none) (envCall "HOME")
     .str (envCallG "HOME") env_lowerC { pick996Core with steps := 30 } g pick996Env
     (empty_inv3 hF (fun S fs h => by simp [progSigs, structTable, envDs] at h) g hc ht ho) hg 9 N hN

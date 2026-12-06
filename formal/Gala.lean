@@ -67,6 +67,7 @@ import Gala.M5.MainInst
 import Gala.M5.MainDiv
 import Gala.M5.Program
 import Gala.M5.ProgramInst
+import Gala.M5.InterpInst
 import Gala.Gala2Lean.Prelude
 import Gala.Gala2Lean.Examples.Match
 import Gala.Gala2Lean.Theorems

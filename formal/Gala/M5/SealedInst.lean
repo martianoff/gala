@@ -310,7 +310,7 @@ theorem shape_fitsAll : fitsAll [] shapeSes shapeFs = true := by
 /-- **`lowerProg` lowers the program**: `Shape`'s declarations, `mkCircle` and `circW`,
     beside the standard library's excerpt with `Option` and `Tuple`. -/
 theorem shape_lowerProg : lowerProg 24 shapeDs = some (progOf [] shapeSes shapeFs) := by
-  simp [lowerProg, show namesOK shapeDs = true by decide, shape_sealedOK, shape_lowerFuns, shape_progSealeds,
+  simp [lowerProg, show namesOK shapeDs = true by decide, shape_sealedOK, withFmt_lowerFuns shape_lowerFuns (by decide), shape_progSealeds,
     show progStructs shapeDs = [] from rfl, shape_fitsAll]
 
 /-- **The instances' hypothesis holds of the lowered program's context.** -/
@@ -320,7 +320,7 @@ theorem shape_ctx (cell : Nat) :
 
 /-- **`FunRel` for the program**, sealed type included. -/
 theorem shape_funRel : FunRel 24 (progSigs shapeDs) shapeDs (buildCtx (progOf [] shapeSes shapeFs)) "main" :=
-  lowerProg_funRel shape_lowerProg
+  lowerProg_funRelF shape_lowerProg
 
 /-- **gc's model leaves the program as written**: `Apply`, `Unapply` and `std`'s `Option`
     methods included. -/

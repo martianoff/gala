@@ -36,6 +36,7 @@
     written.
 -/
 import Gala.M5.UnapplyDecl
+import Gala.M5.SprintfGo
 
 namespace Gala.M5
 open Gala.GoCore.Full
@@ -645,6 +646,9 @@ structure Sigs where
   ce : String → Option (String × Cases) := fun _ => none
   S : Nat := 1
   S_pos : 1 ≤ S := by omega
+  /-- Whether the lowered code may call `fmt` (step 5b: an interpolation with an embedded
+      expression is `fmt.Sprintf`): the file imports `fmt` under its own name. -/
+  fm : Bool := false
 
 instance : CoeFun Sigs (fun _ => String → Option (List Kind × Kind)) := ⟨Sigs.fn⟩
 
@@ -1173,6 +1177,23 @@ def litUses (arms : List (Spec.Pat × Option Spec.Expr × Spec.Expr)) : Bool :=
 def bindSubj (u : Bool) (lx : Expr) : Stmt :=
   if u then defineS subjName lx else .assign "=" [.ident "_"] [lx]
 
+/-- A literal run of an interpolation: a string literal part (a `${"lit"}` embedded
+    string literal reads the same in Core, and is lowered as text too: the same output). -/
+def strRun : Spec.Expr → Option String
+  | .lit (.str s) => some s
+  | _ => none
+
+/-- The text of an interpolation's literal runs, joined (no embedded expression). -/
+def runText : List IPart → String
+  | [] => ""
+  | .run s :: ps => s ++ runText ps
+  | .arg _ :: ps => runText ps
+
+/-- GoCore's `fmt.Sprintf(format, args)`, the lowering of an interpolation with embedded
+    expressions (`buildSprintfCall`). -/
+def sprintfE (ps : List IPart) (las : List Expr) : Expr :=
+  .call (.selector (.ident "fmt") "Sprintf") (.strLit (fmtLit ps) :: las) false
+
 mutual
 /-- **The lowering of an expression with calls**: a call-free part is step 2a's (at most `K`
     deep in GoCore); an operator over a call, the same operator; `f(args)` of a function the
@@ -1243,7 +1264,25 @@ def lowerC (K : Nat) (sg : Sigs) (κ : String → Option Kind) : Spec.Expr → O
         ((slotsOf cs).lookup F).map fun b => (b.kind, .call (.selector (.selector le F) "Get") [] false)
       else none
     | _ => none
+  | .interp parts => do
+    let (ps, las) ← lowerParts K sg κ parts
+    if las.isEmpty then pure (.str, .strLit (runText ps))
+    else if sg.fm = true ∧ κ "fmt" = none ∧ (fmtChars ps).length + 9 ≤ K then pure (.str, sprintfE ps las)
+    else none
   | _ => none
+/-- **An interpolation's parts** (step 5b), as `buildSprintfCall` writes them: a literal run
+    is text of the format string, an embedded expression of a base kind `k` its argument. -/
+def lowerParts (K : Nat) (sg : Sigs) (κ : String → Option Kind) : List Spec.Expr → Option (List IPart × List Expr)
+  | [] => some ([], [])
+  | e :: es =>
+    match strRun e with
+    | some s => (lowerParts K sg κ es).map fun (ps, las) => (.run s :: ps, las)
+    | none => do
+      let (k, l) ← lowerC K sg κ e
+      if k.base then
+        let (ps, las) ← lowerParts K sg κ es
+        pure (.arg k :: ps, l :: las)
+      else none
 /-- A call's arguments, by position, each of its parameter's kind. -/
 def lowerArgs (K : Nat) (sg : Sigs) (κ : String → Option Kind) : List Kind → List Spec.Expr → Option (List Expr)
   | [], [] => some []
@@ -1629,6 +1668,8 @@ structure Inv3 (cx : Ctx) (P : String) (sg : Sigs) (κ : String → Option Kind)
   /-- Where the lowering knows of a struct, the code's file imports the standard library
       (the transformer's `std.NewImmutable`, `std.Immutable`). -/
   std : ∀ S fs, sg.st S = some fs → importOf cx env "std" = some stdPath
+  /-- Where the lowered code may call `fmt` (step 5b), the code's file imports it. -/
+  fmt : sg.fm = true → importOf cx env "fmt" = some "fmt"
 
 theorem importOf_push (cx : Ctx) (env : Env) (x : String) : importOf cx env.push x = importOf cx env x := rfl
 
@@ -1761,6 +1802,10 @@ structure FunRel0 (K : Nat) (sg : Sigs) (ds : Spec.Decls) (cx : Ctx) (P : String
       the standard library. -/
   std : ∀ S fs, sg.st S = some fs → ∀ p f fi tps sig b, cx.pkgs.get? P = some p →
     p.objs.get? f = some (.func fi tps sig b) → importOf cx (calleeEnv P fi) "std" = some stdPath
+  /-- Where the lowered code may call `fmt` (step 5b), no package is `fmt` (GoCore models
+      it) and each file of `P` declaring a function imports it. -/
+  fmt : sg.fm = true → cx.pkgs.get? "fmt" = none ∧ ∀ p f fi tps sig b, cx.pkgs.get? P = some p →
+    p.objs.get? f = some (.func fi tps sig b) → importOf cx (calleeEnv P fi) "fmt" = some "fmt"
 
 /-- **`FunRel0`, and each case's `Unapply`** (step 4c: a `match` arm calls it): for each case
     of each sealed type of the table, `main` declares its `Unapply` as the transformer writes
@@ -2040,7 +2085,7 @@ theorem inv3_frame {cx : Ctx} {P : String} {sg : Sigs} {κ : String → Option K
     {g g' : St} {env : Env} (hi : Inv3 cx P sg κ c g env) (hs : SFrame c c') (hg : GFrame g g') :
     Inv3 cx P sg κ c' g' env := by
   obtain ⟨hl, hgl, ho⟩ := sframe_parts hs
-  refine ⟨⟨locRel_mono hi.inv.loc hs.1 hl hg.1, ?_, hi.inv.pre⟩, hi.pkg, hi.tenv, ?_, ?_, ?_, hi.std⟩
+  refine ⟨⟨locRel_mono hi.inv.loc hs.1 hl hg.1, ?_, hi.inv.pre⟩, hi.pkg, hi.tenv, ?_, ?_, ?_, hi.std, hi.fmt⟩
   · rw [ho, gframe_out hg]; exact hi.inv.out
   · intro x hx; rw [hl]; exact hi.closed x hx
   · intro f hf; rw [hgl]; exact hi.globals f hf
@@ -2120,6 +2165,25 @@ theorem lowerC_name {K : Nat} {sg : Sigs} {κ : String → Option Kind} {x : Str
     · cases h
     · rename_i hx; cases h; exact Or.inl ⟨hκ, hx, rfl, rfl⟩
   · exact Or.inr h
+
+/-- An interpolation, lowered (step 5b): a `string`, its parts lowered; with no embedded
+    expression the literal of its runs' text, else `fmt.Sprintf` of the format string and
+    the parts' arguments, where the code may call `fmt` and no local is named `fmt`. -/
+theorem lowerC_interp {K : Nat} {sg : Sigs} {κ : String → Option Kind} {parts : List Spec.Expr} {k : Kind}
+    {le : Expr} (h : lowerC K sg κ (.interp parts) = some (k, le)) :
+    k = .str ∧ ∃ ps las, lowerParts K sg κ parts = some (ps, las) ∧
+      ((las = [] ∧ le = .strLit (runText ps)) ∨
+        (las ≠ [] ∧ sg.fm = true ∧ κ "fmt" = none ∧ (fmtChars ps).length + 9 ≤ K ∧ le = sprintfE ps las)) := by
+  simp only [lowerC, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+  obtain ⟨⟨ps, las⟩, hp, h⟩ := h
+  simp only at h
+  split at h
+  · rename_i he; cases h; exact ⟨rfl, ps, las, hp, .inl ⟨List.isEmpty_iff.mp he, rfl⟩⟩
+  · rename_i he
+    split at h
+    · rename_i hc; cases h
+      exact ⟨rfl, ps, las, hp, .inr ⟨fun h' => by simp [h'] at he, hc.1, hc.2.1, hc.2.2, rfl⟩⟩
+    · cases h
 
 /-- A field read, lowered: the target's struct kind, from the table, the target lowered to a
     local, a call or a composite literal, and field `F` of the struct, read as a `var`
@@ -2741,6 +2805,293 @@ theorem args_sim (d : Nat) (ih : ExprSim ds cx P K sg d) (κ : String → Option
 
 end Args
 
+/-! ## An interpolation (step 5b) -/
+
+section Interp
+open Gala.GoCore.Full
+
+variable (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs)
+
+/-- **An interpolation's parts' results agree**: the parts' values and GoCore's arguments
+    related part by part (`IRel`), both states framed, GoCore spending no more; or the
+    same panic. -/
+def PRes (sf : Nat) (ps : List IPart) (s : Spec.St) (g : St) :
+    Except Spec.Stop (List Spec.Val) × Spec.St → Except Stop (List Val) × St → Prop
+  | (.ok vs, s'), r => ∃ ws g', r = (.ok ws, g') ∧ IRel ps vs ws ∧ SFrame s.toCore s'.toCore ∧
+      GFrame g g' ∧ Spent sf s s' g g'
+  | (.error (.panic pc m), s'), r => PanOK s g pc m s' r
+  | (.error (.ret _), _), _ => False
+  | _, _ => True
+
+theorem kval_of_kv {k : Kind} {v : Spec.Val} {w : Val} (hb : k.base = true) (h : KV k v w) :
+    VRel v w ∧ KVal v k := by
+  obtain ⟨hv, hk⟩ := kv_vrel hb h
+  refine ⟨hv, ?_⟩
+  cases hv <;> simp only [valKind, Option.some.injEq] at hk <;> subst hk <;> trivial
+
+theorem eval_strLit_run (d k : Nat) (x : String) (s : Spec.St) (hs : s.steps = k + 1) :
+    (Spec.eval ds (d + 1) (.lit (.str x))).run.run s = (.ok (.str x), { s with steps := k }) := by
+  rw [Spec.eval.eq_def ds (d + 1) _]
+  simp only [Spec.run_bind_eq, tick_succ s k hs]
+  rfl
+
+theorem strRun_some {e : Spec.Expr} {x : String} (h : strRun e = some x) : e = .lit (.str x) := by
+  match e, h with
+  | .lit (.str _), h => cases h; rfl
+
+/-- **An interpolation's parts**, left to right on both sides: a literal run galaspec
+    evaluates (a step) and GoCore holds in the format string; an embedded expression is a
+    call's argument (`ExprSim`). -/
+theorem parts_sim (d : Nat) (ih : ExprSim ds cx P K sg d) (κ : String → Option Kind) :
+    ∀ (parts : List Spec.Expr) (ps : List IPart) (las : List Expr), lowerParts K sg κ parts = some (ps, las) →
+    ∀ (s : Spec.St) (g : St) (env : Env), Inv3 cx P sg κ s.toCore g env → sg.S * s.steps ≤ g.steps →
+    ∀ M, K * d ≤ M → PRes sg.S ps s g ((Spec.evalList ds d parts).run.run s) ((las.mapM (evalExpr cx M env)).run.run g)
+  | [], ps, las, h, s, g, env, _, _, M, _ => by
+    simp only [lowerParts, Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    rw [evalList_nil_run]
+    exact ⟨[], g, rfl, .nil, sframe_refl _, gframe_refl g, by simp [Spent]⟩
+  | e :: es, ps, las, h, s, g, env, hi, hsg, M, hM => by
+    simp only [lowerParts] at h
+    split at h
+    · rename_i x hx
+      obtain rfl := strRun_some hx
+      simp only [Option.map_eq_some_iff, Prod.mk.injEq] at h
+      obtain ⟨⟨ps', las'⟩, hr, rfl, rfl⟩ := h
+      have ihR := fun (s' : Spec.St) (hi' : Inv3 cx P sg κ s'.toCore g env) (hsg' : sg.S * s'.steps ≤ g.steps) =>
+        parts_sim d ih κ es ps' las' hr s' g env hi' hsg' M hM
+      rw [evalList_cons_run]
+      cases d with
+      | zero => rw [eval_zero]; trivial
+      | succ d' =>
+      cases hs : s.steps with
+      | zero => rw [eval_fuel _ _ _ _ hs]; trivial
+      | succ k =>
+      rw [eval_strLit_run ds d' k x s hs]
+      simp only
+      have hR := ihR { s with steps := k } hi (by
+        show sg.S * k ≤ g.steps
+        rw [hs, Nat.mul_succ] at hsg; omega)
+      rcases hrr : (Spec.evalList ds (d' + 1) es).run.run { s with steps := k } with ⟨rr, sr⟩
+      rw [hrr] at hR
+      cases rr with
+      | error er =>
+        cases er with
+        | panic pc m => obtain ⟨pv, g', hg, hp, ho, hgf⟩ := hR; exact ⟨pv, g', hg, hp, ho, hgf⟩
+        | ret => exact hR.elim
+        | _ => trivial
+      | ok vs =>
+        obtain ⟨ws, g', hg, hir, hsf, hgf, hsp⟩ := hR
+        refine ⟨ws, g', hg, .run x hir, hsf, hgf, ?_⟩
+        simp only [Spent] at hsp ⊢
+        rw [hs, Nat.mul_succ]
+        omega
+    · simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+      obtain ⟨⟨k, l⟩, hl, h⟩ := h
+      simp only at h
+      split at h
+      · rename_i hb
+        simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq,
+          Prod.mk.injEq] at h
+        obtain ⟨⟨ps', las'⟩, hr, rfl, rfl⟩ := h
+        have hA := ih κ e k l hl s g env hi hsg M hM
+        rw [evalList_cons_run, List.mapM_cons, grun_bind]
+        rcases hra : (Spec.eval ds d e).run.run s with ⟨ra, sa⟩
+        rw [hra] at hA
+        cases ra with
+        | error er =>
+          cases er with
+          | panic pc m => obtain ⟨pv, g', hg, hp, ho, hgf⟩ := hA; rw [hg]; exact ⟨pv, g', rfl, hp, ho, hgf⟩
+          | ret => exact hA.elim
+          | _ => trivial
+        | ok v =>
+        obtain ⟨w, ga, hg, hkv, -, hsfa, hgfa, hspa⟩ := hA
+        rw [hg]
+        simp only
+        have hR := parts_sim d ih κ es ps' las' hr sa ga env (inv3_frame hi hsfa hgfa) (spent_le hspa.weak hsg) M hM
+        rw [grun_bind]
+        rcases hrr : (Spec.evalList ds d es).run.run sa with ⟨rr, sr⟩
+        rw [hrr] at hR
+        cases rr with
+        | error er =>
+          cases er with
+          | panic pc m =>
+            obtain ⟨pv, g', hg, hp, ho, hgf⟩ := hR; rw [hg]
+            exact ⟨pv, g', rfl, hp, by rw [ho, (sframe_parts hsfa).2.2], gframe_trans hgfa hgf⟩
+          | ret => exact hR.elim
+          | _ => trivial
+        | ok vs =>
+        obtain ⟨ws, gr, hg, hir, hsfr, hgfr, hspr⟩ := hR
+        rw [hg]
+        obtain ⟨hv, hkv'⟩ := kval_of_kv hb hkv
+        exact ⟨w :: ws, gr, rfl, .arg k hv hkv' hir, sframe_trans hsfa hsfr, gframe_trans hgfa hgfr,
+          spent_trans hspa.weak hspr⟩
+      · cases h
+
+/-- galaspec's interpolation: one step, the parts left to right, then their text. -/
+theorem eval_interp_run (d k : Nat) (parts : List Spec.Expr) (s : Spec.St) (hs : s.steps = k + 1) :
+    (Spec.eval ds (d + 1) (.interp parts)).run.run s =
+      match (Spec.evalList ds d parts).run.run { s with steps := k } with
+      | (.ok vs, t) => (do Spec.printable ds vs; pure (Spec.Val.str (← Spec.printed (Spec.Print.interp ds vs) ds)) :
+          Spec.M Spec.Val).run.run t
+      | (.error e, t) => (.error e, t) := by
+  rw [Spec.eval.eq_def ds (d + 1) _]
+  simp only [Spec.run_bind_eq, tick_succ s k hs]
+  rcases (Spec.evalList ds d parts).run.run { s with steps := k } with ⟨r, t⟩
+  cases r <;> rfl
+
+/-- The values of related parts are base values. -/
+theorem irel_mem : ∀ {ps : List IPart} {vs : List Spec.Val} {ws : List Val}, IRel ps vs ws → ∀ v ∈ vs,
+    (∃ n, v = .int n) ∨ (∃ b, v = .bool b) ∨ ∃ x, v = .str x
+  | _, _, _, .nil, _, h => by simp at h
+  | _, _, _, .run x h, v, hv => by
+    simp only [List.mem_cons] at hv
+    rcases hv with rfl | hv
+    · exact .inr (.inr ⟨x, rfl⟩)
+    · exact irel_mem h v hv
+  | _, _, _, .arg _ hw _ h, v, hv => by
+    simp only [List.mem_cons] at hv
+    rcases hv with rfl | hv
+    · cases hw
+      all_goals first | exact .inl ⟨_, rfl⟩ | exact .inr (.inl ⟨_, rfl⟩) | exact .inr (.inr ⟨_, rfl⟩)
+    · exact irel_mem h v hv
+
+/-- galaspec's interpolation of related parts: their text, no state change. -/
+theorem interp_tail_run {ps : List IPart} {vs : List Spec.Val} {ws : List Val} (h : IRel ps vs ws) (t : Spec.St) :
+    (do Spec.printable ds vs; pure (Spec.Val.str (← Spec.printed (Spec.Print.interp ds vs) ds)) :
+      Spec.M Spec.Val).run.run t = (.ok (.str (interpText vs)), t) := by
+  have hp : (Spec.printable ds vs).run.run t.toCore = (.ok (), t.toCore) := by
+    unfold Spec.printable
+    split
+    · rename_i hc
+      simp only [Bool.and_eq_true, List.any_eq_true] at hc
+      obtain ⟨-, v, hv, hn⟩ := hc
+      rcases irel_mem h v hv with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> simp at hn
+    · rfl
+  simp only [Spec.run_bind_eq, Spec.run_liftM, hp, interp_base ds h, Spec.printed]
+  rfl
+
+/-- With no argument, the parts are runs: their text is the runs'. -/
+theorem irel_nil_text : ∀ {ps : List IPart} {vs : List Spec.Val}, IRel ps vs [] → interpText vs = runText ps
+  | _, _, .nil => rfl
+  | _, _, .run x h => by simp [interpText, String.join_cons, baseText, runText, ← irel_nil_text h]
+
+theorem evalExpr_call (c : Ctx) (n : Nat) (env : Env) (fn : Expr) (args : List Expr) :
+    evalExpr c (n + 1) env (.call fn args false) = (do Val.single (← evalCall c n env fn args false)) := by
+  rw [evalExpr]
+
+/-- GoCore's `fmt.Sprintf(args)` in an expression, `fmt` the file's import of the package
+    `fmt` (which the program does not hold) and no local: the arguments, then `fmtCall`. -/
+theorem evalExpr_sprintf_run (n : Nat) (env : Env) (ps : List IPart) (las : List Expr) (g : St)
+    (hl : env.lookup "fmt" = none) (hi : importOf cx env "fmt" = some "fmt") (hp : cx.pkgs.get? "fmt" = none) :
+    (evalExpr cx (n + 4) env (sprintfE ps las)).run.run g =
+      match (evalArgs cx (n + 2) env (.strLit (fmtLit ps) :: las)).run.run g with
+      | (.ok ws, g1) => (do Val.single (← fmtCall cx (n + 2) "Sprintf" ws)).run.run g1
+      | (.error e, g1) => (.error e, g1) := by
+  unfold sprintfE
+  rw [show n + 4 = (n + 3) + 1 from rfl, evalExpr_call]
+  rw [show n + 3 = (n + 2) + 1 from rfl, evalCall]
+  simp only [grun_bind, typeOf_fmt cx (n + 1) env "Sprintf" g hl hi hp (by decide)]
+  simp [hl, hi, fmtFuncs, spreadArgs, grun_bind]
+  rcases (evalArgs cx (n + 2) env (.strLit (fmtLit ps) :: las)).run.run g with ⟨r, g1⟩
+  cases r <;> rfl
+
+/-- The format string and the arguments: the literal, then each argument. -/
+theorem evalArgs_fmt (M : Nat) (env : Env) (f : String) (las : List Expr) (hne : las ≠ []) (g : St) :
+    (evalArgs cx (M + 2) env (.strLit f :: las)).run.run g =
+      match (las.mapM (evalExpr cx (M + 1) env)).run.run g with
+      | (.ok ws, g1) => (.ok (.str (.untyped .string) f :: ws), g1)
+      | (.error e, g1) => (.error e, g1) := by
+  match las, hne with
+  | a :: as, _ =>
+    simp only [evalArgs, List.mapM_cons, grun_bind]
+    rw [show (evalExpr cx (M + 1) env (.strLit f)).run.run g = (.ok (.str (.untyped .string) f), g) by
+      rw [evalExpr]; rfl]
+    simp only
+    rcases (evalExpr cx (M + 1) env a).run.run g with ⟨r, g1⟩
+    cases r with
+    | error => rfl
+    | ok w =>
+      simp only [grun_bind]
+      rcases (as.mapM (evalExpr cx (M + 1) env)).run.run g1 with ⟨r2, g2⟩
+      cases r2 <;> rfl
+
+/-- **An interpolation** (step 5b), its parts one level down: galaspec's text is GoCore's,
+    the literal of the runs' text with no embedded expression, `fmt.Sprintf` of the format
+    string the lowering writes otherwise (`sprintf_correct`). -/
+theorem interp_sim3 (d : Nat) (hF : FunRel K sg ds cx P) (hK : 3 ≤ K) (ih : ExprSim ds cx P K sg d)
+    (κ : String → Option Kind) (parts : List Spec.Expr) (k : Kind) (le : Expr)
+    (hl : lowerC K sg κ (.interp parts) = some (k, le)) (s : Spec.St) (g : St) (env : Env)
+    (hi : Inv3 cx P sg κ s.toCore g env) (hsg : sg.S * s.steps ≤ g.steps) (N : Nat) (hN : K * (d + 1) ≤ N) :
+    ERes3 sg.S k (isLitE (.interp parts)) s g ((Spec.eval ds (d + 1) (.interp parts)).run.run s)
+      ((evalExpr cx N env le).run.run g) := by
+  obtain ⟨rfl, ps, las, hp, hc⟩ := lowerC_interp hl
+  cases hs : s.steps with
+  | zero => rw [eval_fuel _ _ _ _ hs]; trivial
+  | succ k0 =>
+  rw [eval_interp_run ds d k0 parts s hs]
+  have hsg' : sg.S * ({ s with steps := k0 } : Spec.St).steps ≤ g.steps := by
+    show sg.S * k0 ≤ g.steps
+    rw [hs, Nat.mul_succ] at hsg; omega
+  rcases hc with ⟨rfl, rfl⟩ | ⟨hne, hfm, hκf, hlen, rfl⟩
+  · -- no embedded expression: the runs' text, as a literal
+    have hP := parts_sim ds cx P K sg d ih κ parts ps [] hp { s with steps := k0 } g env hi hsg' (K * d) (Nat.le_refl _)
+    rcases hr : (Spec.evalList ds d parts).run.run { s with steps := k0 } with ⟨r, t⟩
+    rw [hr] at hP
+    obtain ⟨n, rfl⟩ : ∃ n, N = n + 1 := ⟨N - 1, by rw [Nat.mul_succ] at hN; omega⟩
+    have hgo : (evalExpr cx (n + 1) env (.strLit (runText ps))).run.run g =
+        (.ok (.str (.untyped .string) (runText ps)), g) := by
+      rw [evalExpr]; rfl
+    rw [hgo]
+    cases r with
+    | error er =>
+      cases er with
+      | panic pc m => obtain ⟨pv, g', hg, -⟩ := hP; cases hg
+      | ret => exact hP.elim
+      | _ => trivial
+    | ok vs =>
+      obtain ⟨ws, g', hg, hir, hsf, -, hsp⟩ := hP
+      simp only [List.mapM_nil, run_pureM, Prod.mk.injEq, Except.ok.injEq] at hg
+      obtain ⟨rfl, rfl⟩ := hg
+      simp only
+      rw [interp_tail_run ds hir t, irel_nil_text hir]
+      refine ⟨_, g, rfl, ⟨.strU _, rfl⟩, fun _ h => h, hsf, gframe_refl g, ?_⟩
+      simp only [Spent, SpentN] at hsp ⊢
+      rw [hs, Nat.mul_succ]
+      have := sg.S_pos
+      omega
+  · -- `fmt.Sprintf(format, args)`
+    obtain ⟨n, rfl⟩ : ∃ n, N = n + 4 := ⟨N - 4, by rw [Nat.mul_succ] at hN; omega⟩
+    have hP := parts_sim ds cx P K sg d ih κ parts ps las hp { s with steps := k0 } g env hi hsg' (n + 1)
+      (by rw [Nat.mul_succ] at hN; omega)
+    rw [evalExpr_sprintf_run cx n env ps las g ((hi.closed "fmt" hκf).2 (by decide)) (hi.fmt hfm) (hF.fmt hfm).1,
+      evalArgs_fmt cx n env _ las hne g]
+    rcases hr : (Spec.evalList ds d parts).run.run { s with steps := k0 } with ⟨r, t⟩
+    rw [hr] at hP
+    cases r with
+    | error er =>
+      cases er with
+      | panic pc m =>
+        obtain ⟨pv, g', hg, hpv, ho, hgf⟩ := hP
+        rw [hg]
+        exact ⟨pv, g', rfl, hpv, ho, hgf⟩
+      | ret => exact hP.elim
+      | _ => trivial
+    | ok vs =>
+      obtain ⟨ws, g1, hg, hir, hsf, hgf, hsp⟩ := hP
+      rw [hg]
+      simp only
+      rw [interp_tail_run ds hir t]
+      have hfc := fmtCall_sprintf cx g1 hir (n + 1) (by rw [Nat.mul_succ] at hN; omega) (.untyped .string)
+      rw [grun_bind, hfc]
+      refine ⟨_, g1, rfl, ⟨.str _, rfl⟩, fun _ h => h, hsf, hgf, ?_⟩
+      simp only [Spent, SpentN] at hsp ⊢
+      rw [hs, Nat.mul_succ]
+      have := sg.S_pos
+      omega
+
+end Interp
+
 /-! ## The callee's frame -/
 
 section Frame
@@ -3312,9 +3663,6 @@ theorem sframe_mk {c c' : Spec.Core} (hh : Pre c.heap c'.heap) (hl : c'.locals =
   refine ⟨hh, ?_⟩
   cases c; cases c'; simp_all
 
-theorem evalExpr_call (c : Ctx) (n : Nat) (env : Env) (fn : Expr) (args : List Expr) :
-    evalExpr c (n + 1) env (.call fn args false) = (do Val.single (← evalCall c n env fn args false)) := by
-  rw [evalExpr]
 
 /-! ### An IIFE, called -/
 
@@ -3478,7 +3826,9 @@ theorem call_sim3 (d : Nat) (hF : FunRel K sg ds cx P) (hK : 7 ≤ K) (ihE : Exp
     refine ⟨⟨hfr.1, ?_, hepre⟩, hepkg, hetenv, fun x hx => ⟨(hfr.2 x hx).1, fun _ => (hfr.2 x hx).2⟩, ?_,
       by have := hpst'.2.2.2.1; have := hia.sync; simp only [paramsBound] at this ⊢; omega,
       fun S fs h => (params_importOf cx "std" _ _).trans ((importOf_push cx _ "std").trans
-        (hF.std S fs h p f fi _ _ _ hpk hobj))⟩
+        (hF.std S fs h p f fi _ _ _ hpk hobj)),
+      fun hm => (params_importOf cx "fmt" _ _).trans ((importOf_push cx _ "fmt").trans
+        ((hF.fmt hm).2 p f fi _ _ _ hpk hobj))⟩
     · show sa.out = (paramsBound xks ws (calleeEnv P fi).push { ga with steps := k2 }).2.out
       rw [paramsBound, gframe_out hpst']; exact hia.inv.out
     · intro x hx; exact hia.globals x hx
@@ -3586,7 +3936,8 @@ def BlockSim3 (d : Nat) : Prop :=
 theorem inv3_push {κ : String → Option Kind} {c : Spec.Core} {g : St} {env : Env}
     (h : Inv3 cx P sg κ c g env) : Inv3 cx P sg κ c g env.push :=
   ⟨inv_push h.inv, h.pkg, h.tenv, fun x hx => by rw [Env.lookup_push]; exact h.closed x hx, h.globals, h.sync,
-  fun S fs hs => (importOf_push cx env "std").trans (h.std S fs hs)⟩
+  fun S fs hs => (importOf_push cx env "std").trans (h.std S fs hs),
+  fun hm => (importOf_push cx env "fmt").trans (h.fmt hm)⟩
 
 theorem retOK_trans {ρ : Option Kind} {s s₁ : Spec.St} {g g₁ : St} (hh : Pre s.heap s₁.heap) (hgl : s₁.globals = s.globals)
     (ho : s₁.out = s.out) (hg : GFrame g g₁) (hsp : Spent sf s s₁ g g₁) {v s' r}
@@ -3737,7 +4088,8 @@ theorem inv3_decl {κ : String → Option Kind} {t : Spec.St} {g : St} {env : En
   have hglob : (declSt m x v t).globals = t.globals := by cases m <;> rfl
   refine ⟨⟨?_, ?_, predeclared_bind hi.inv.pre x _ hx_ hxt hxf⟩, (env_bind_parts env x _).1.trans hi.pkg,
     (env_bind_parts env x _).2.trans hi.tenv, ?_, ?_, by simp [declG, hi.sync],
-    fun S fs hs => (importOf_bind cx env x _ "std").trans (hi.std S fs hs)⟩
+    fun S fs hs => (importOf_bind cx env x _ "std").trans (hi.std S fs hs),
+    fun hm => (importOf_bind cx env x _ "fmt").trans (hi.fmt hm)⟩
   · intro y k' hk'
     unfold upd at hk'
     by_cases hyx : y = x
@@ -4541,7 +4893,7 @@ theorem lowerC_ifExpr {κ : String → Option Kind} {c a b : Spec.Expr} {k : Kin
 theorem inv3_same {κ : String → Option Kind} {c : Spec.Core} {g g' : St} {env : Env}
     (hi : Inv3 cx P sg κ c g env) (hc : g'.cells = g.cells) (ht : g'.types = g.types) (ho : g'.out = g.out) :
     Inv3 cx P sg κ c g' env :=
-  ⟨⟨hc ▸ hi.inv.loc, ho ▸ hi.inv.out, hi.inv.pre⟩, hi.pkg, hi.tenv, hi.closed, hi.globals, by rw [hc, ht]; exact hi.sync, hi.std⟩
+  ⟨⟨hc ▸ hi.inv.loc, ho ▸ hi.inv.out, hi.inv.pre⟩, hi.pkg, hi.tenv, hi.closed, hi.globals, by rw [hc, ht]; exact hi.sync, hi.std, hi.fmt⟩
 
 /-- An IIFE's frame: a closure added, its body run with a list of deferred calls of its own,
     the list popped: cells and closures added, nothing else changed but the steps. -/
@@ -4929,8 +5281,10 @@ theorem lowerC_ident {κ : String → Option Kind} {e : Spec.Expr} {k : Kind} {x
   | .call (.interp _) _, h | .call (.lambda ..) _, h | .call (.named ..) _, h
   | .call (.unsupported _) _, h
   | .tuple _, h | .mtch .., h | .block _, h | .ifStmt .., h | .ret _, h | .assign .., h
-  | .incdec .., h | .decl .., h | .interp _, h | .lambda .., h | .named .., h
+  | .incdec .., h | .decl .., h | .lambda .., h | .named .., h
   | .unsupported _, h => simp [lowerC] at h
+  | .interp _, h =>
+    obtain ⟨-, _, _, -, ⟨-, he⟩ | ⟨-, -, -, -, he⟩⟩ := lowerC_interp h <;> cases he
 
 /-- A typed value of a base kind: of the kind's type, and no typed float to materialize. -/
 theorem kv_typedB {k : Kind} {v : Spec.Val} {w : Val} (hb : k.base = true) (h : KV k v w) (ht : Typed w) :
@@ -5466,8 +5820,10 @@ theorem lowerC_idName {κ : String → Option Kind} {e : Spec.Expr} {k : Kind} {
     | .call (.interp _) _, h | .call (.lambda ..) _, h | .call (.named ..) _, h
     | .call (.unsupported _) _, h
     | .tuple _, h | .mtch .., h | .block _, h | .ifStmt .., h | .ret _, h | .assign .., h
-    | .incdec .., h | .decl .., h | .interp _, h | .lambda .., h | .named .., h
+    | .incdec .., h | .decl .., h | .lambda .., h | .named .., h
     | .unsupported _, h => simp [lowerC] at h
+    | .interp _, h =>
+      obtain ⟨-, _, _, -, ⟨-, he⟩ | ⟨-, -, -, -, he⟩⟩ := lowerC_interp h <;> cases he
   · simp [hκ]
 
 /-- **An expression lowered to a selector `a.F`**: a field read, its target, if a name, a
@@ -5527,8 +5883,10 @@ theorem lowerC_selName {κ : String → Option Kind} {e : Spec.Expr} {k : Kind} 
   | .call (.interp _) _, h | .call (.lambda ..) _, h | .call (.named ..) _, h
   | .call (.unsupported _) _, h
   | .tuple _, h | .mtch .., h | .block _, h | .ifStmt .., h | .ret _, h | .assign .., h
-  | .incdec .., h | .decl .., h | .interp _, h | .lambda .., h | .named .., h
+  | .incdec .., h | .decl .., h | .lambda .., h | .named .., h
   | .unsupported _, h => simp [lowerC] at h
+  | .interp _, h =>
+    obtain ⟨-, _, _, -, ⟨-, he⟩ | ⟨-, -, -, -, he⟩⟩ := lowerC_interp h <;> cases he
 
 /-- **A lowered expression names no generic function** (`std.NewImmutable`'s argument needs
     no type argument inferred from it): its names are locals or `true`/`false`. -/
@@ -6124,13 +6482,14 @@ theorem exprSim_succ (d : Nat) (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (ihE :
       | none => exact sctor_sim3 ds cx P K sg d hF (by omega) ihE κ f args k le hsf hst hl s g env hi hsg N hN
   | .ifExpr c a b, hl => exact iife_sim3 ds cx P K sg d hF hK ihI κ c a b k le hl s g env hi hsg N hN
   | .select x F, hl => exact select_sim3 ds cx P K sg d hF (by omega) ihE κ x F k le hl s g env hi hsg N hN
+  | .interp parts, hl => exact interp_sim3 ds cx P K sg d hF (by omega) ihE κ parts k le hl s g env hi hsg N hN
   | .call (.lit _) _, hl | .call (.paren _) _, hl | .call (.unary ..) _, hl | .call (.binary ..) _, hl
   | .call (.call ..) _, hl | .call (.select ..) _, hl | .call (.tuple _) _, hl | .call (.ifExpr ..) _, hl
   | .call (.mtch ..) _, hl | .call (.block _) _, hl | .call (.ifStmt ..) _, hl | .call (.ret _) _, hl
   | .call (.assign ..) _, hl | .call (.incdec ..) _, hl | .call (.decl ..) _, hl | .call (.interp _) _, hl
   | .call (.lambda ..) _, hl | .call (.named ..) _, hl | .call (.unsupported _) _, hl
   | .tuple _, hl | .mtch .., hl | .block _, hl | .ifStmt .., hl
-  | .ret _, hl | .assign .., hl | .incdec .., hl | .decl .., hl | .interp _, hl | .lambda .., hl
+  | .ret _, hl | .assign .., hl | .incdec .., hl | .decl .., hl | .lambda .., hl
   | .named .., hl | .unsupported _, hl => simp [lowerC] at hl
 
 end ExprAll
@@ -6170,8 +6529,10 @@ structure SigsLe (sg sg' : Sigs) : Prop where
   se : sg'.se = sg.se
   ce : sg'.ce = sg.ce
   S : sg.S ≤ sg'.S
+  /-- Where `sg`'s code may call `fmt`, `sg'`'s may. -/
+  fm : sg.fm = true → sg'.fm = true
 
-theorem SigsLe.refl (sg : Sigs) : SigsLe sg sg := ⟨rfl, rfl, rfl, rfl, Nat.le_refl _⟩
+theorem SigsLe.refl (sg : Sigs) : SigsLe sg sg := ⟨rfl, rfl, rfl, rfl, Nat.le_refl _, id⟩
 
 section MonoK
 
@@ -6303,14 +6664,44 @@ theorem lowerC_monoKS (hKK : K ≤ K') (hS : SigsLe sg sg') (κ : String → Opt
     cases hx : lowerC K sg κ x with
     | none => rw [hx] at h; cases h
     | some p => rw [hx] at h; rw [lowerC_monoKS hKK hS κ x p hx]; exact h
+  | .interp parts, r, h => by
+    obtain ⟨k, le⟩ := r
+    obtain ⟨rfl, ps, las, hp, hc⟩ := lowerC_interp h
+    have hp' := lowerParts_monoKS hKK hS κ parts (ps, las) hp
+    simp only [lowerC, Option.bind_eq_bind, hp', Option.bind_some]
+    rcases hc with ⟨rfl, rfl⟩ | ⟨hne, hfm, hκf, hlen, rfl⟩
+    · simp
+    · simp [hne, hS.fm hfm, hκf, show (fmtChars ps).length + 9 ≤ K' by omega]
   | .call (.lit _) _, _, h | .call (.paren _) _, _, h | .call (.unary ..) _, _, h | .call (.binary ..) _, _, h
   | .call (.call ..) _, _, h | .call (.select ..) _, _, h | .call (.tuple _) _, _, h | .call (.ifExpr ..) _, _, h
   | .call (.mtch ..) _, _, h | .call (.block _) _, _, h | .call (.ifStmt ..) _, _, h | .call (.ret _) _, _, h
   | .call (.assign ..) _, _, h | .call (.incdec ..) _, _, h | .call (.decl ..) _, _, h | .call (.interp _) _, _, h
   | .call (.lambda ..) _, _, h | .call (.named ..) _, _, h | .call (.unsupported _) _, _, h
   | .tuple _, _, h | .mtch .., _, h | .block _, _, h | .ifStmt .., _, h
-  | .ret _, _, h | .assign .., _, h | .incdec .., _, h | .decl .., _, h | .interp _, _, h | .lambda .., _, h
+  | .ret _, _, h | .assign .., _, h | .incdec .., _, h | .decl .., _, h | .lambda .., _, h
   | .named .., _, h | .unsupported _, _, h => by simp [lowerC] at h
+theorem lowerParts_monoKS (hKK : K ≤ K') (hS : SigsLe sg sg') (κ : String → Option Kind) :
+    ∀ (parts : List Spec.Expr) (r : List IPart × List GoCore.Full.Expr),
+    lowerParts K sg κ parts = some r → lowerParts K' sg' κ parts = some r
+  | [], r, h => h
+  | e :: es, r, h => by
+    simp only [lowerParts] at h ⊢
+    split at h
+    · rename_i x hx
+      simp only [hx, Option.map_eq_some_iff] at h ⊢
+      obtain ⟨q, hq, rfl⟩ := h
+      exact ⟨q, lowerParts_monoKS hKK hS κ es q hq, rfl⟩
+    · rename_i hx
+      simp only [hx, Option.bind_eq_bind, Option.bind_eq_some_iff] at h ⊢
+      obtain ⟨p, hp, h⟩ := h
+      refine ⟨p, lowerC_monoKS hKK hS κ e p hp, ?_⟩
+      split at h
+      · rename_i hb
+        simp only [hb, ite_true]
+        simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h ⊢
+        obtain ⟨q, hq, h⟩ := h
+        exact ⟨q, lowerParts_monoKS hKK hS κ es q hq, h⟩
+      · cases h
 theorem lowerArgs_monoKS (hKK : K ≤ K') (hS : SigsLe sg sg') (κ : String → Option Kind) : ∀ (ks : List Kind) (args : List Spec.Expr) (las : List GoCore.Full.Expr),
     lowerArgs K sg κ ks args = some las → lowerArgs K' sg' κ ks args = some las
   | [], [], las, h => h

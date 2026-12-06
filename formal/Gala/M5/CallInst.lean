@@ -66,12 +66,12 @@ theorem inc_lowerProg : lowerProg 11 incDs = some (progOf [] [] incFs) := by
       Scope.enter, Scope.withIfaces, Scope.bind, sigNames, lowerSigOf, kindName, chSs, chS, chE,
       chEs, buildCtx, buildPkg, progOf, mainPkg, mainDecls, usesStd, funDecl, Id.run, List.forIn_cons,
       List.forIn_nil, List.foldl_cons, List.foldl_nil, id_pure, idb]
-  simp [lowerProg, hn, hl, hfit, show progStructs incDs = [] from rfl, show progSealeds incDs = [] from rfl, show sealedOK incDs = true by decide]
+  simp [lowerProg, hn, withFmt_lowerFuns hl (by decide), hfit, show progStructs incDs = [] from rfl, show progSealeds incDs = [] from rfl, show sealedOK incDs = true by decide]
 
 /-- `inc`'s `FunRel`, from the context of the lowered program (`lowerProg_funRel`), which is
     the context above (`inc_buildCtx`). -/
 theorem inc_funRel : FunRel 11 incSg incDs incCtx "main" := by
-  have h := lowerProg_funRel inc_lowerProg
+  have h := lowerProg_funRelF inc_lowerProg
   rwa [inc_buildCtx, inc_progSigs] at h
 
 def incEnv : Env := { pkg := "main", file := 0 }
@@ -84,7 +84,7 @@ theorem inc_lowerC : lowerC 11 incSg (fun _ => none) incCall = some (.int, incCa
 
 theorem inc_inv3 : Inv3 incCtx "main" incSg (fun _ => none) incCore incSt incEnv := by
   refine ⟨⟨(fun _ _ h => by cases h), rfl, ?_⟩, rfl, rfl, fun x _ => ⟨rfl, fun _ => by simp [incEnv, Env.lookup]⟩,
-    fun _ _ => rfl, rfl, fun _ _ h => nomatch h⟩
+    fun _ _ => rfl, rfl, (fun _ _ h => nomatch h), fun h => nomatch h⟩
   refine ⟨rfl, fun x hx => ?_⟩
   have ho : incPkg.objs.get? x = none := by
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
@@ -207,10 +207,10 @@ theorem one_lowerProg : lowerProg 11 oneDs = some (progOf [] [] oneFs) := by
       Scope.enter, Scope.withIfaces, Scope.bind, sigNames, lowerSigOf, kindName,
       buildCtx, buildPkg, progOf, mainPkg, mainDecls, usesStd, funDecl, Id.run, List.forIn_cons,
       List.forIn_nil, List.foldl_cons, List.foldl_nil, id_pure, idb]
-  simp [lowerProg, hn, hl, hfit, show progStructs oneDs = [] from rfl, show progSealeds oneDs = [] from rfl, show sealedOK oneDs = true by decide]
+  simp [lowerProg, hn, withFmt_lowerFuns hl (by decide), hfit, show progStructs oneDs = [] from rfl, show progSealeds oneDs = [] from rfl, show sealedOK oneDs = true by decide]
 
 theorem one_funRel : FunRel 11 oneSg oneDs oneCtx "main" := by
-  have h := lowerProg_funRel one_lowerProg
+  have h := lowerProg_funRelF one_lowerProg
   rwa [one_buildCtx, one_progSigs] at h
 
 def oneCall : Spec.Expr := .call (.name "one") []
@@ -220,7 +220,7 @@ theorem one_lowerC : lowerC 11 oneSg (fun _ => none) oneCall = some (.int, oneCa
 
 theorem one_inv3 : Inv3 oneCtx "main" oneSg (fun _ => none) incCore incSt incEnv := by
   refine ⟨⟨(fun _ _ h => by cases h), rfl, ?_⟩, rfl, rfl, fun x _ => ⟨rfl, fun _ => by simp [incEnv, Env.lookup]⟩,
-    fun _ _ => rfl, rfl, fun _ _ h => nomatch h⟩
+    fun _ _ => rfl, rfl, (fun _ _ h => nomatch h), fun h => nomatch h⟩
   refine ⟨rfl, fun x hx => ?_⟩
   have ho : onePkg.objs.get? x = none := by
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hx

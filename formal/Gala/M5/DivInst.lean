@@ -151,10 +151,10 @@ theorem spin_lowerProg : lowerProg 11 spinDs = some (progOf [] [] spinFs) := by
       chEs, chOS, chOE, isVarObj, buildCtx, buildPkg, progOf, mainPkg, mainDecls, usesStd, funDecl, Id.run, List.forIn_cons,
       List.forIn_nil, List.foldl_cons, List.foldl_nil, id_pure, idb,
       Std.HashMap.getElem?_insert, declaredBy, sw_tmps.1]
-  simp [lowerProg, hn, spin_lowerFuns, hfit, show progStructs spinDs = [] from rfl, show progSealeds spinDs = [] from rfl, show sealedOK spinDs = true by decide]
+  simp [lowerProg, hn, withFmt_lowerFuns spin_lowerFuns (by decide), hfit, show progStructs spinDs = [] from rfl, show progSealeds spinDs = [] from rfl, show sealedOK spinDs = true by decide]
 
 theorem spin_funRel : FunRel 11 spinSg spinDs spinCtx "main" := by
-  have h := lowerProg_funRel spin_lowerProg
+  have h := lowerProg_funRelF spin_lowerProg
   rwa [spin_buildCtx, spin_progSigs] at h
 
 def spinCall : Spec.Expr := .call (.name "spin") [.lit (.int 0)]
@@ -164,7 +164,7 @@ theorem spin_lowerC : lowerC 11 spinSg (fun _ => none) spinCall = some (.int, sp
 
 theorem spin_inv3 : Inv3 spinCtx "main" spinSg (fun _ => none) incCore incSt incEnv := by
   refine ⟨⟨(fun _ _ h => by cases h), rfl, ?_⟩, rfl, rfl, fun x _ => ⟨rfl, fun _ => by simp [incEnv, Env.lookup]⟩,
-    fun _ _ => rfl, rfl, fun _ _ h => nomatch h⟩
+    fun _ _ => rfl, rfl, (fun _ _ h => nomatch h), fun h => nomatch h⟩
   refine ⟨rfl, fun x hx => ?_⟩
   have ho : spinPkg.objs.get? x = none := by
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hx

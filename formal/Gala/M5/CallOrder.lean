@@ -473,8 +473,8 @@ def canon (top : Bool) : Expr → List Ev
   | .call (.funcLit _ _) args _ =>
     if top then canonArgs args else [mkNode true [.text] (canonArgs args)]
   | .call (.selector (.ident q) _) args _ =>
-    let ef := methodRecv q
-    if top then ef ++ canonArgs args else [mkNode true [.text] (ef ++ canonArgs args)]
+    let inner := if q = "fmt" then canonFmt args else methodRecv q ++ canonArgs args
+    if top then inner else [mkNode true [.text] inner]
   | .call (.selector (.composite _ elts) _) args _ =>
     if top then canonArgs elts ++ canonArgs args else [mkNode true [.text] (canonArgs elts ++ canonArgs args)]
   | .call (.selector y _) args _ =>
@@ -487,14 +487,14 @@ def canon (top : Bool) : Expr → List Ev
 def canonArgs : List Expr → List Ev
   | [] => []
   | a :: as => canon false a ++ canonArgs as
-end
-
-/-- **The events of a `fmt` call's arguments** (`scanFmtArgs`, step 5a1): each converted to
-    `any`; a comparison's or a negation's `bool` is an O-node of its own (gc copies it at its place,
-    `addrTemp`), any other argument is read as `canon` reads it. -/
+/-- **The events of a `fmt` call's arguments** (`scanFmtArgs`, step 5a1; step 5b's
+    `fmt.Sprintf` too): each converted to `any`; a comparison's or a negation's `bool` is an
+    O-node of its own (gc copies it at its place, `addrTemp`, when the statement's rewrite is
+    on), any other argument is read as `canon` reads it. -/
 def canonFmt : List Expr → List Ev
   | [] => []
   | a :: as => (if isBoolOp a then [mkNode false [] (canon false a)] else canon false a) ++ canonFmt as
+end
 
 mutual
 /-- **An expression fits a scope**: no name it reads is one a call may change there, each
@@ -509,8 +509,9 @@ def FitsE (s : Scope) : Expr → Prop
       singleResult s (.ident f) = true ∧ FitsEs s args
   | .call (.funcLit sig b) args _ => resultCount sig = 1 ∧ FitsSs (litScope s sig) b ∧ FitsEs s args
   | .call (.selector (.ident q) m) args _ => callKind s (.selector (.ident q) m) = .call ∧
-      singleResult s (.selector (.ident q) m) = true ∧ isFmtFunc s (.selector (.ident q) m) = false ∧
+      singleResult s (.selector (.ident q) m) = true ∧ isFmtFunc s (.selector (.ident q) m) = (q == "fmt") ∧
       (if q = "std" then isPkgFunc s (.selector (.ident q) m) = true
+        else if q = "fmt" then m = "Sprintf" ∧ isPkgFunc s (.selector (.ident q) m) = true
         else s.import? q = none ∧ changeableName s q = false) ∧ FitsEs s args
   | .call (.selector (.composite t elts) m) args _ => callKind s (.selector (.composite t elts) m) = .call ∧
       singleResult s (.selector (.composite t elts) m) = true ∧ isMethodSel s (.selector (.composite t elts) m) = true ∧
@@ -739,15 +740,25 @@ theorem canonS_eq (s : Scope) (top : Bool) : ∀ (e : Expr), CS e → FitsE s e 
     by_cases hq : q = "std"
     · simp only [hq, ite_true] at hpk
       subst hq
-      simp only [scanE, hk, hpk, ite_true, soleUnknown_fitsS s args hc hfs, hfmt, Bool.false_eq_true, ite_false,
+      have hfmt' : isFmtFunc s (.selector (.ident "std") m) = false := by simpa using hfmt
+      simp only [scanE, hk, hpk, ite_true, soleUnknown_fitsS s args hc hfs, hfmt', Bool.false_eq_true, ite_false,
         List.nil_append]
       cases top <;> simp [canon, methodRecv, noSlots_mkNode, ha, noSlots]
-    · simp only [hq, ite_false] at hpk
-      obtain ⟨himp, hch⟩ := hpk
-      have hnp : isPkgFunc s (.selector (.ident q) m) = false := by simp [isPkgFunc, himp]
-      simp only [scanE, hk, hnp, Bool.false_eq_true, ite_false, isMethodSel, soleUnknown_fitsS s args hc hfs, hfmt, himp,
-        hch]
-      cases top <;> simp [canon, methodRecv, hq, noSlots_mkNode, ha, noSlots]
+    · by_cases hqf : q = "fmt"
+      · subst hqf
+        have hpk' : isPkgFunc s (.selector (.ident "fmt") m) = true := by simpa using hpk.2
+        have hfmt' : isFmtFunc s (.selector (.ident "fmt") m) = true := by simpa using hfmt
+        have hf2 := scanFmtArgs_eq s args hc hfs
+        simp only [scanE, hk, hpk', ite_true, soleUnknown_fitsS s args hc hfs, hfmt', Bool.false_eq_true, ite_false,
+          List.nil_append]
+        cases top <;> simp [canon, noSlots_mkNode, hf2, noSlots]
+      · simp only [hq, hqf, ite_false] at hpk
+        obtain ⟨himp, hch⟩ := hpk
+        have hfmt' : isFmtFunc s (.selector (.ident q) m) = false := by rw [hfmt]; exact beq_false_of_ne hqf
+        have hnp : isPkgFunc s (.selector (.ident q) m) = false := by simp [isPkgFunc, himp]
+        simp only [scanE, hk, hnp, Bool.false_eq_true, ite_false, isMethodSel, soleUnknown_fitsS s args hc hfs, hfmt',
+          himp, hch]
+        cases top <;> simp [canon, methodRecv, hq, hqf, noSlots_mkNode, ha, noSlots]
   | .call (.selector (.composite t elts) m) args false, ⟨hy, hca⟩, hf => by
     simp only [FitsE] at hf
     obtain ⟨hk, -, hms, hfy, hfs⟩ := hf
@@ -791,6 +802,16 @@ theorem scanArgsS_eq (s : Scope) (conv : List Bool) : ∀ (es : List Expr), CSs 
   | e :: es, ⟨he, hes⟩, ⟨fe, fes⟩ => by
     simp only [scanArgs, canonArgs, noSlots_append, canonS_eq s false e he fe, noSlots_ite_slotEv,
       scanArgsS_eq s conv.tail es hes fes, List.append_nil]
+/-- **The bridge for a `fmt` call's arguments** (step 5a1; 5b's `fmt.Sprintf`): in a scope they fit, gc's model
+    reads `canonFmt`, slots dropped. -/
+theorem scanFmtArgs_eq (s : Scope) : ∀ (es : List Expr), CSs es → FitsEs s es →
+    noSlots (scanFmtArgs s es) = canonFmt es
+  | [], _, _ => by simp [scanFmtArgs, canonFmt, noSlots]
+  | e :: es, ⟨he, hes⟩, ⟨fe, fes⟩ => by
+    simp only [scanFmtArgs, canonFmt, noSlots_append, scanFmtArgs_eq s es hes fes]
+    split
+    · rw [noSlots_mkNode, canonS_eq s false e he fe]; simp [noSlots]
+    · simp only [noSlots_append, canonS_eq s false e he fe, noSlots_slotEv, List.append_nil]
 theorem scanElemsS_eq (s : Scope) (conv : Nat → String → Bool) (i : Nat) : ∀ (es : List Expr), CSs es →
     FitsEs s es → noSlots (scanElems s conv i es) = canonArgs es
   | [], _, _ => by simp [scanElems, canonArgs, noSlots]
@@ -817,16 +838,6 @@ theorem scanOperands_eq (s : Scope) (top : Bool) (es : List Expr) (hc : CSs es) 
   | [], _, _ => simp [scanOperands, scanSlots, canonOps, canonArgs, noSlots]
   | a :: b :: es, hc, hf => simp only [scanOperands, canonOps]; exact scanSlots_eq s _ hc hf
 
-/-- **The bridge for a `fmt` call's arguments** (step 5a1): in a scope they fit, gc's model
-    reads `canonFmt`, slots dropped. -/
-theorem scanFmtArgs_eq (s : Scope) : ∀ (es : List Expr), CSs es → FitsEs s es →
-    noSlots (scanFmtArgs s es) = canonFmt es
-  | [], _, _ => by simp [scanFmtArgs, canonFmt, noSlots]
-  | e :: es, ⟨he, hes⟩, ⟨fe, fes⟩ => by
-    simp only [scanFmtArgs, canonFmt, noSlots_append, scanFmtArgs_eq s es hes fes]
-    split
-    · rw [noSlots_mkNode, canonS_eq s false e he fe]; simp [noSlots]
-    · simp only [noSlots_append, canonS_eq s false e he fe, noSlots_slotEv, List.append_nil]
 
 /-- A statement `q.f(args)` of a `fmt` function, fitting: gc's model reads `canonFmt` of its
     arguments, nothing for the function (a package's, not a variable). -/
