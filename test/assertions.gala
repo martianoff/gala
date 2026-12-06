@@ -2,6 +2,7 @@ package test
 
 import (
     "math"
+    "reflect"
     "strings"
 )
 
@@ -73,15 +74,15 @@ func IsFalse(t T, condition bool) T {
 // Comparison Assertions
 // ============================================================================
 
-// unordered reports whether a or b is a float NaN. Sorting puts a NaN first,
-// but no NaN is <, >, <= or >= anything, so every ordering assertion fails on
-// one, as the operators do.
+// unordered reports whether a or b is a float NaN, also of a named or opaque
+// float type. Sorting puts a NaN first, but no NaN is <, >, <= or >= anything,
+// so every ordering assertion fails on one, as the operators do.
 func unordered[V any](a V, b V) bool = isNaN(a) || isNaN(b)
 
-func isNaN(v any) bool = v match {
-    case f: float64 => math.IsNaN(f)
-    case f: float32 => math.IsNaN(float64(f))
-    case _ => false
+func isNaN(v any) bool {
+    val rv = reflect.ValueOf(v)
+    val kind = rv.Kind()
+    (kind == reflect.Float64 || kind == reflect.Float32) && math.IsNaN(rv.Float())
 }
 
 // Greater asserts that a > b.

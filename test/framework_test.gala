@@ -51,6 +51,9 @@ func TestLess(t T) T {
     return Less(t1, "a", "b")
 }
 
+// Celsius is a named float; its generated Compare orders like CompareFloat.
+type Celsius float64
+
 // A NaN is unordered: every ordering assertion on one fails, as the operators
 // do, though sorting puts a NaN first.
 func TestOrderingAssertionsFailOnNaN(t T) T {
@@ -60,7 +63,8 @@ func TestOrderingAssertionsFailOnNaN(t T) T {
     val t2 = IsTrue(t1, LessOrEq(t, nan, nan).Failed())
     val t3 = IsTrue(t2, Greater(t, 1.0, nan).Failed())
     val t4 = IsTrue(t3, GreaterOrEq(t, nan, nan).Failed())
-    IsTrue(t4, Less(t, float32(nan), float32(1)).Failed())
+    val t5 = IsTrue(t4, Less(t, float32(nan), float32(1)).Failed())
+    IsTrue(t5, Less(t, Celsius(nan), Celsius(1)).Failed())
 }
 
 func TestLessOrEq(t T) T {
