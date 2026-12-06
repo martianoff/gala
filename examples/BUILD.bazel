@@ -2125,6 +2125,17 @@ gala_exec_test(
     deps = ["//collection_immutable"],
 )
 
+# Float ordering is Go's cmp.Compare: NaN sorts first and is a tree key of its own
+gala_exec_test(
+    name = "float_nan_ordering",
+    src = "float_nan_ordering.gala",
+    expected = "float_nan_ordering.out",
+    deps = [
+        "//collection_immutable",
+        "//collection_mutable",
+    ],
+)
+
 # Named sub-patterns `Field = p` in variant and struct patterns
 gala_exec_test(
     name = "named_sub_patterns",
