@@ -9,9 +9,10 @@ import (
 // Stream is a lazy, potentially infinite sequence.
 // Elements are computed on demand using thunks (functions).
 // Transformation operations (Map, Filter, Take, etc.) are lazy past their first
-// element: most compute the head when called, and the ones that skip elements
-// (Filter, FilterNot, Collect, Distinct, Drop, DropWhile, and Slice, SplitAt,
-// Span and Partition, which use them) also force the skipped elements before it.
+// element: most compute the head when called (Intersperse also the next one),
+// and the ones that skip elements (Filter, FilterNot, Collect, Distinct, Drop,
+// DropWhile, and Slice, SplitAt, Span and Partition, which use them) also force
+// the skipped elements before it.
 // Terminal operations (ToArray, ForEach, Fold, etc.) force evaluation.
 type Stream[T any] struct {
     headThunk func() Option[T]
@@ -269,6 +270,7 @@ func (s Stream[T]) Drop(n int) Stream[T] {
 
 // DropWhile skips elements while predicate holds. The call itself forces them,
 // in a loop.
+// WARNING: Does not return on an infinite stream with no element the predicate fails for.
 func (s Stream[T]) DropWhile(p func(T) bool) Stream[T] {
     val (rest, head) = skipWhile(s, p)
     if (head.IsDefined()) rest else empty[T]()
@@ -563,6 +565,8 @@ func scanHelper[T any, U any](s Stream[T], acc U, f func(U, T) U) Stream[U] {
 func (s Stream[T]) SplitAt(n int) Tuple[Stream[T], Stream[T]] = (s.Take(n), s.Drop(n))
 
 // Span splits at first element not satisfying predicate.
+// WARNING: Does not return on an infinite stream whose elements all satisfy the
+// predicate, as DropWhile finds the split when called.
 func (s Stream[T]) Span(p func(T) bool) Tuple[Stream[T], Stream[T]] = (s.TakeWhile(p), s.DropWhile(p))
 
 // Partition splits into elements satisfying and not satisfying predicate.
