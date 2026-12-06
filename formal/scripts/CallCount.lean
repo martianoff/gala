@@ -333,8 +333,9 @@ def main (args : List String) : IO UInt32 := do
       if (lowerProgram K p).isSome then
         counts := counts.insert "program-lowered-whole" (counts.getD "program-lowered-whole" 0 + 1)
         IO.eprintln s!"program-lowered-whole: {path}"
-      if (lowerProgram 11 p).isSome then
-        counts := counts.insert "program-lowered-whole-11" (counts.getD "program-lowered-whole-11" 0 + 1)
+        -- A smaller `K` only bounds the call-free expressions more tightly (`lowerLeaf`).
+        if (lowerProgram 11 p).isSome then
+          counts := counts.insert "program-lowered-whole-11" (counts.getD "program-lowered-whole-11" 0 + 1)
       let p := foldConstants p
       let (ds, gs) := collect p
       let globals := gs.flatMap (·.names)
