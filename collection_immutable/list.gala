@@ -73,8 +73,9 @@ func (n Nil[T]) Unapply(l List[T]) Option[bool] {
 val shortListLength = 512
 
 // mapPrefix returns f applied to the first n elements of l, in order, followed
-// by rest, which is shared. n must be between 1 and l's length. It allocates
-// one node per new element and no other storage.
+// by rest, which is shared. n must be between 1 and l's length. Like consing
+// n elements onto rest, it makes n heap allocations (n-1 nodes and a copy of
+// rest's first node; the first node is returned by value) and no other storage.
 func mapPrefix[T any, U any](l List[T], n int, f func(T) U, var rest List[U]) List[U] {
     var result = List[U](head = f(l.head), tail = EmptyOptionPtr[List[U]](), length = n + rest.length)
     var last = &result
@@ -94,7 +95,7 @@ func mapPrefix[T any, U any](l List[T], n int, f func(T) U, var rest List[U]) Li
 func prependSlice[T any](elements []T, rest List[T]) List[T] {
     var result = rest
     for i := elements.Size() - 1; i >= 0; i-- {
-        result = consList[T](elements[i], result)
+        result = consList(elements[i], result)
     }
     result
 }
@@ -254,7 +255,7 @@ func (l List[T]) Updated(index int, elem T) List[T] {
         go_builtins.Panic(f"List.Updated: index $index out of bounds [0, ${l.length})")
     }
     // The elements before index are copied; the ones after it are shared.
-    val updated = consList[T](elem, *l.Drop(index).tail.Get())
+    val updated = consList(elem, *l.Drop(index).tail.Get())
     if (index == 0) updated else mapPrefix(l, index, (x) => x, updated)
 }
 
@@ -751,7 +752,7 @@ func filterRec[T any](l List[T], p func(T) bool) List[T] {
         return l
     }
     val tail = *l.tail.Get()
-    if (p(l.head)) consList[T](l.head, filterRec(tail, p)) else filterRec(tail, p)
+    if (p(l.head)) consList(l.head, filterRec(tail, p)) else filterRec(tail, p)
 }
 
 // collectRec is Collect for a list of at most shortListLength elements.
@@ -761,7 +762,7 @@ func collectRec[T any, U any](l List[T], pf func(T) Option[U]) List[U] {
     }
     val tail = *l.tail.Get()
     pf(l.head) match {
-        case Some(v) => consList[U](v, collectRec(tail, pf))
+        case Some(v) => consList(v, collectRec(tail, pf))
         case None() => collectRec(tail, pf)
     }
 }

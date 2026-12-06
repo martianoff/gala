@@ -218,13 +218,13 @@ func skipWhile[T any](s Stream[T], skip func(T) bool) Tuple[Stream[T], Option[T]
     (current, head)
 }
 
-// Filter keeps only elements satisfying the predicate (lazy).
-// Forcing the head skips non-matching elements in a loop, so a long run of them
-// does not grow the stack.
+// Filter keeps only elements satisfying the predicate (lazy past the first
+// match). The call itself finds the first match, skipping non-matching elements
+// in a loop, so a long run of them does not grow the stack.
 func (s Stream[T]) Filter(p func(T) bool) Stream[T] {
     val (rest, head) = skipWhile(s, (x) => !p(x))
     head match {
-        case Some(h) => cons[T](h, () => rest.Tail().Filter(p))
+        case Some(h) => cons(h, () => rest.Tail().Filter(p))
         case None() => empty[T]()
     }
 }
@@ -251,7 +251,7 @@ func (s Stream[T]) TakeWhile(p func(T) bool) Stream[T] {
     }
 }
 
-// Drop skips the first n elements (lazy).
+// Drop skips the first n elements. The call itself forces them, in a loop.
 func (s Stream[T]) Drop(n int) Stream[T] {
     var current = s
     var remaining = n
@@ -262,7 +262,8 @@ func (s Stream[T]) Drop(n int) Stream[T] {
     if (remaining > 0) empty[T]() else current
 }
 
-// DropWhile skips elements while predicate holds (lazy).
+// DropWhile skips elements while predicate holds. The call itself forces them,
+// in a loop.
 func (s Stream[T]) DropWhile(p func(T) bool) Stream[T] {
     val (rest, head) = skipWhile(s, p)
     if (head.IsDefined()) rest else empty[T]()
@@ -330,7 +331,7 @@ func distinctHelper[T any](s Stream[T], seen HashSet[any]) Stream[T] {
         val key any = head.Get()
         if !seen.Contains(key) {
             val rest = current
-            return cons[T](head.Get(), () => distinctHelper[T](rest.Tail(), seen.Add(key)))
+            return cons(head.Get(), () => distinctHelper(rest.Tail(), seen.Add(key)))
         }
         current = current.Tail()
         head = current.Head()
@@ -511,9 +512,10 @@ func (s Stream[T]) Get(n int) Option[T] {
 // Slice returns elements from start (inclusive) to end (exclusive).
 func (s Stream[T]) Slice(start int, end int) Stream[T] = s.Drop(start).Take(end - start)
 
-// Collect applies a partial function and keeps defined results (lazy).
-// Forcing the head skips elements pf is None for in a loop, so a long run of
-// them does not grow the stack.
+// Collect applies a partial function and keeps defined results (lazy past the
+// first defined result). The call itself finds the first one, skipping
+// elements pf is None for in a loop, so a long run of them does not grow the
+// stack.
 func (s Stream[T]) Collect[U any](pf func(T) Option[U]) Stream[U] {
     var current = s
     var head = current.Head()
@@ -528,7 +530,7 @@ func (s Stream[T]) Collect[U any](pf func(T) Option[U]) Stream[U] {
     }
     val rest = current
     collected match {
-        case Some(v) => cons[U](v, () => rest.Tail().Collect[U](pf))
+        case Some(v) => cons(v, () => rest.Tail().Collect(pf))
         case None() => empty[U]()
     }
 }
