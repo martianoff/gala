@@ -1050,7 +1050,8 @@ theorem program_diverge_gc {K : Nat} (hK : 11 ≤ K) {p : Spec.Program} {q : Pro
   lowers it and `import "fmt"` where `main` prints. It refuses a package-level variable
   and any declaration outside the subset, an import included, so the theorems are about
   programs without package-level state. `K ≥ 11` is the lowering's constant: GoCore's
-  depth per galaspec level, and the depth of the call-free expressions it takes.
+  depth per galaspec level, which also bounds what it takes (the depth of call-free
+  expressions and struct literals; a `match` of `m` arms needs `16 * m + 100 ≤ K`).
 - The forward `m` is explicit: every depth and fuel from `(K + S) * n + 3` on, `S` the
   program's step factor (`progS`, 1 without a sealed type). `ProgOut` says both runs end
   normally, or both panic with GoCore printing galaspec's message (a runtime panic).
@@ -1065,7 +1066,7 @@ theorem program_diverge_gc {K : Nat} (hK : 11 ≤ K) {p : Spec.Program} {q : Pro
   is M6. Each instance compares it with the CLI's Go: `factQ_eq` shows `tco_factorial`'s
   lowered file is the transpiler's, by `rfl`.
 - The 5 programs `lowerProgram` accepts: `hex_literals`, `match_nested_subject_unread`,
-  `tco_deep_sum`, `tco_factorial` and `tco_match_self_call`. 3 of them lower at `K = 11`.
+  `tco_deep_sum`, `tco_factorial` and `tco_match_self_call`. The 3 without a `match` lower at `K = 11`.
   47 programs declare a package-level variable. Instances: `fact_program` (`tco_factorial`:
   GoCore's run, from depth and fuel 1443 on, ends normally printing `3628800`, from
   galaspec's run computed through ten iterations) and `spin_program_diverges` (a `main`
@@ -1659,7 +1660,7 @@ below; this is their order and where they stand.
     5a1, `main` and `Println`: proved. `lowerMain` lowers `main`'s body (step 3's
     statements, calls of the lowered functions in their expressions, and `Println` of
     `int`, `bool` and `string` values as the CLI's `fmt.Println(..)`, in a file that
-    imports `fmt`); `main_correct` relates galaspec's run of the body to GoCore's: both
+    imports `fmt` where `main` prints); `main_correct` relates galaspec's run of the body to GoCore's: both
     end normally or with the same panic, with equal outputs, GoCore spending no more
     steps. The text printed is the same on both sides by `println_correct`, which relates
     two models (GoCore's `fmt`, trusted and tested against `go run`, and galaspec's

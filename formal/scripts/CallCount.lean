@@ -55,8 +55,8 @@
   `program-whole-if-match-statement` count the programs that would be whole if the
   functions of that row lowered too (step 4's deferred rows, with a program column).
   Step 5a2: `program-lowered-whole` counts the programs `lowerProgram` accepts (the
-  whole-program theorems' hypothesis; `program-lowered-whole-11` at `K = 11`, the headline
-  `program_correct_gc`'s), each named on stderr; `program-package-vars` the programs with a
+  whole-program theorems' hypothesis; `program-lowered-whole-11` at `K = 11`, the smallest
+  `K` the theorems allow and the instances' one), each named on stderr; `program-package-vars` the programs with a
   `main` that declare a package-level variable, which `lowerProgram` refuses.
 -/
 import Gala.Json

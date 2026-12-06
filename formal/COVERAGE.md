@@ -223,8 +223,8 @@ it out. The examples export 576 files, with 1,613 functions:
 | lowered whole by `lowerProgram` (the theorems' hypothesis, some `K ≥ 11`) | 5 |
 | of them, lowered at `K = 11` | 3 |
 | refused: a package-level variable (the theorems are for programs without package-level state) | 47 |
-| would be whole if a `match` as a statement lowered (deferred) | 1 |
-| would be whole if a `match` used as a value lowered (deferred) | 0 |
+| would be whole if a `match` as a statement lowered (deferred; step 5a1's whole-program predicate, without the final file's fit check) | 1 |
+| would be whole if a `match` used as a value lowered (deferred; same predicate) | 0 |
 
 Of the 277 functions with signatures of the lowered kinds (280 before step 4b2, which
 refuses a sealed type with a case of three fields; 246 before step 4b1b, which adds sealed
@@ -263,7 +263,7 @@ lower yet, and none is refused for its names, its sealed types' names or for a b
 not fit (since step 4b2 the fit check covers each `Unapply` and `std`'s `Some.Apply` and
 `None.Apply` too).
 
-Step 5a1 sorts `main` on its own: 7 of the 573 `main`s lower (`hex_literals`, `match_nested_subject_unread`, `tco_deep_sum`, `tco_factorial`, `tco_match_self_call` and two whose programs have another function that does not lower), so 88 functions lower in all. Step 5a2's `lowerProgram` accepts 5 programs, the theorems' scope: `hex_literals`, `match_nested_subject_unread`, `tco_deep_sum`, `tco_factorial` and `tco_match_self_call` (3 of them at `K = 11`, the depth of their call-free expressions bounding the rest). 47 programs declare a package-level variable and are refused. With a program column, the deferred `match` rows hold back: as a statement 1 program, used as a value none.
+Step 5a1 sorts `main` on its own: 7 of the 573 `main`s lower (`hex_literals`, `match_nested_subject_unread`, `tco_deep_sum`, `tco_factorial`, `tco_match_self_call` and two whose programs have another function that does not lower), so 88 functions lower in all. Step 5a2's `lowerProgram` accepts 5 programs, the theorems' scope: `hex_literals`, `match_nested_subject_unread`, `tco_deep_sum`, `tco_factorial` and `tco_match_self_call` (the 3 without a `match` at `K = 11`: a `match` of `m` arms lowers from `K = 16 * m + 100` on). 47 programs declare a package-level variable and are refused. With a program column, the deferred `match` rows hold back: as a statement 1 program, used as a value none.
 
 Before step 4b1, 5 functions were left out only for a struct field of a struct type. Of
 the examples' 90 sealed types, 40 are in the sealed table (41 before step 4b2); the

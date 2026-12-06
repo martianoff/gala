@@ -534,8 +534,9 @@ theorem program_diverge {K : Nat} (hK : 11 ≤ K) {p : Spec.Program} {q : Progra
 /-- **The M5 statement, forward, in gc's order of evaluation**: its only hypothesis is the
     lowering (`program_correct` with gc's order, which leaves the lowered program as written,
     `lowerProgram_gc`). `K ≥ 11` is the lowering's constant: GoCore's depth per galaspec level,
-    and the depth of the call-free expressions it takes (`lowerLeaf`); a larger `K` lowers
-    more programs and asks GoCore for more depth. -/
+    which also bounds what it lowers (call-free expressions' depth, `lowerLeaf`; a `match`
+    of `m` arms from `matchK m ≤ K` on); a larger `K` lowers more programs and asks GoCore
+    for more depth. -/
 theorem program_correct_gc {K : Nat} (hK : 11 ≤ K) {p : Spec.Program} {q : Program} (hq : lowerProgram K p = some q)
     (n : Nat) (hend : (Spec.run p n).1 = .ok ∨ ∃ c t, (Spec.run p n).1 = .panic c t) :
     ∀ m, (K + progS (Spec.collect (Spec.foldConstants p)).1) * n + 3 ≤ m →

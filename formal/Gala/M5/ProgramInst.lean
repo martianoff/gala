@@ -8,7 +8,7 @@
   depth and fuel from `12 * 120 + 3` on (`fact_program`, from `program_correct_gc`).
 
   `spin`, whole: `func main() { Println(spin(0)) }` beside `spin(n) = if (false) 0 else
-  spin(n)`: galaspec runs out of fuel with every budget (`spinMain_spec_diverges`, step 3d's
+  spin(n)`: galaspec runs out of fuel with every budget (`spinM_spec_diverges`, step 3d's
   `spin_spec_diverges` lifted to `main`), so GoCore's run of the lowered program runs out of
   fuel at every depth and fuel (`spin_program_diverges`, from `program_diverge_gc`).
 -/
