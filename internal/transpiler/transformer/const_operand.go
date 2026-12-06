@@ -267,8 +267,12 @@ func (t *galaASTTransformer) lowerLambdaOverWeakConst(param transpiler.Type, wea
 		return expr, err
 	}
 	// The number types the mixes met are candidates too: the lambda's body
-	// may bring one (`acc + toFloat(n)`, `Some(toFloat(n))`).
+	// may bring one (`acc + toFloat(n)`, `Some(toFloat(n))`). A constant the
+	// default type cannot hold (GALA-E0091, `x * 2.5`) brings float64.
 	met := t.mismatchTypes
+	if isConstMisfit(err) {
+		met = append(slices.Clone(met), transpiler.BasicType{Name: "float64"})
+	}
 	for _, tp := range tps {
 		def := weak[tp]
 		for _, candidate := range t.weakConstCandidates(*ft, tps, def, met) {

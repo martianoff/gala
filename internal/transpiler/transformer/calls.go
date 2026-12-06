@@ -1434,7 +1434,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 		}
 		var expr ast.Expr
 		var aerr error
-		if pi := methodParamIndex(methodMeta, i); v.lambda.ok() && len(weakConst) > 0 && typeMeta != nil && pi >= 0 {
+		if pi := methodParamIndex(methodMeta, i); (v.lambda.ok() || t.isPlaceholderLambdaArg(v.expr, t.expectedArgType(genMethodCtx, i, v.spread)) && !placeholderInCallArg(v.expr)) && len(weakConst) > 0 && typeMeta != nil && pi >= 0 {
 			// A probe changes typeSubst between lowerings, so each one
 			// reads the context afresh.
 			paramType := t.substituteConcreteTypes(methodMeta.ParamTypes[pi], typeMeta.TypeParams, recvTypeArgTypes)
@@ -3154,10 +3154,11 @@ func (t *galaASTTransformer) lowerFunctionArg(
 	lower := func() (ast.Expr, error) {
 		return t.lowerArg(v, s, strict)
 	}
-	if v.lambda.ok() {
+	if v.lambda.ok() || t.isPlaceholderLambdaArg(v.expr, expected) && !placeholderInCallArg(v.expr) {
 		// The parameter of a generic function, or the field of a generic
-		// struct or sealed case, the lambda fills, with the call's bindings
-		// and those only untyped constants make.
+		// struct or sealed case, the lambda (or placeholder lambda, `_ *
+		// 2.5`) fills, with the call's bindings and those only untyped
+		// constants make.
 		var declared transpiler.Type
 		var weak map[string]transpiler.Type
 		var subst typeSubstMap
@@ -8068,7 +8069,14 @@ func (t *galaASTTransformer) lambdaActualFuncType(expr ast.Expr) transpiler.Type
 // for a lambda argument to rebind (see weakConstTypeParams).
 func (t *galaASTTransformer) inferFuncTypeSubstFromArgs(funcMeta *transpiler.FunctionMetadata, args argsSrc, preset, fromSlot typeSubstMap) (subst typeSubstMap, placeholders map[string]bool, weak map[string]transpiler.Type) {
 	callArgs := t.callArgs(args, funcMeta.ParamNames)
-	hasLambda := slices.ContainsFunc(callArgs, func(a callArg) bool { return a.lambda.ok() })
+	// A placeholder lambda (`_ * 2.5`) may rebind a constant's binding too.
+	hasLambda := slices.ContainsFunc(callArgs, func(a callArg) bool {
+		if a.lambda.ok() {
+			return true
+		}
+		pi := paramIndex(a.slot, funcMeta.ParamTypes, funcMeta.Variadic)
+		return pi >= 0 && !a.spread && t.isPlaceholderLambdaArg(a.expr, funcMeta.ParamTypes[pi]) && !placeholderInCallArg(a.expr)
+	})
 	var typed map[string]transpiler.Type
 	if len(fromSlot) > 0 || hasLambda {
 		typed = make(map[string]transpiler.Type)

@@ -4,9 +4,13 @@ package main
 // takes the type a later lambda gives it, as a lambda does
 // (lambda_pair_over_weak_const). A lambda that mixes number types until
 // another constant-bound type parameter takes the type it meets (`x`, a `V`,
-// beside `toFloat(2)`) gives its result that type too.
+// beside `toFloat(2)`) gives its result that type too. A lambda or
+// placeholder whose own constant the constant's type cannot hold (`_ * 2.5`
+// over an `int`) takes float64.
 
 func g[U any](zero U, h func(U) U, f func(int) U) U = h(f(2))
+
+func g1[U any](zero U, h func(U) U) U = h(zero)
 
 func g5[U any, V any](u U, v V, h func(V) U, k func(int) V) U = h(k(2))
 
@@ -20,9 +24,12 @@ struct Acc(N int)
 
 func (a Acc) G[U any](zero U, h func(U) U, f func(int) U) U = h(f(a.N))
 
+func (a Acc) G1[U any](zero U, h func(U) U) U = h(zero)
+
 func toFloat(n int) float64 = float64(n) * 1.5
 
 func main() {
+    Println(g1(2, _ * 2.5), g1(2, (x) => x * 2.5), Acc(1).G1(2, _ * 2.5), g(0, _ * 2.5, (n) => toFloat(n)))
     Println(g(0, _ * 2, (n) => toFloat(n)))
     Println(Acc(4).G(0, _ / 2, (n) => toFloat(n)))
     Println(g5(0, 0, (x) => toFloat(2) + x, (n) => toFloat(n)))
