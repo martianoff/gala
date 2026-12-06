@@ -1,0 +1,26 @@
+package main
+
+import (
+    . "martianoff/gala/collection_immutable"
+    . "martianoff/gala/strings"
+)
+
+// A Str is a value: two Strs with the same text are equal, hash alike and
+// print as their text, like two equal strings.
+func main() {
+    val a = S("ab")
+    val b = S("ab")
+    Println(a == b, a != S("ba"), a.Equals(b))
+    Println(ArrayOf(a).Contains(b), ListOf(a).Contains(b), ArrayOf(S("x"), a).IndexOf(b))
+    Println(Some(a) == Some(b))
+    Println(S("x y x").Words().Distinct().Size())
+    Println(HashSetOf(a, b, S("cd")).Size(), HashMapOf((a, 1)).Get(b))
+    Println(a, s"[$a]", ArrayOf(a, S("cd")))
+
+    // IndexOf and LastIndexOf count runes the way CharAt and ToChars do,
+    // also after an invalid UTF-8 byte, which decodes to one U+FFFD.
+    val bad = S("\xffab\xffb")
+    Println(bad.IndexOf("b"), bad.LastIndexOf("b"), bad.IndexOfChar('b'))
+    Println(bad.CharAt(bad.IndexOf("b").Get()), bad.CharAt(bad.LastIndexOf("b").Get()))
+    Println(S("héllo").IndexOf("llo"), S("héllo").LastIndexOf("l"))
+}
