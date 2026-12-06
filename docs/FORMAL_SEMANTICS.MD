@@ -1616,8 +1616,26 @@ below; this is their order and where they stand.
     M3 had proved and M5 does not lower yet are tested only
     ([COVERAGE.md](../formal/COVERAGE.md)). Re-measure the value-position `match` and the
     typed `val` after step 5, which lifts printing and calls.
-  - Step 5, **next**: package-level initialization and printing, then the theorems for
-    whole programs. It discharges `Inv3`'s hypotheses on the initial state: no galaspec
+  - Step 5, **in progress**: `main` and printing, then the theorems for whole programs.
+    5a1, `main` and `Println`: proved. `lowerMain` lowers `main`'s body (step 3's
+    statements, calls of the lowered functions in their expressions, and `Println` of
+    `int`, `bool` and `string` values as the CLI's `fmt.Println(..)`, in a file that
+    imports `fmt`); `main_correct` relates galaspec's run of the body to GoCore's: both
+    end normally or with the same panic, with equal outputs, GoCore spending no more
+    steps. The text printed is the same on both sides by `println_correct`, which relates
+    two models (GoCore's `fmt`, trusted and tested against `go run`, and galaspec's
+    `Println`), not either to Go; it is pinned on a negative `int`, a `bool`, a string with
+    a non-ASCII character and `Println()`. gc's order: a `fmt.Println` statement is
+    `Body3` when its arguments, each converted to `any` (a comparison or a negation an
+    O-node of its own, `canonFmt`), fire no trigger; Hoist rewrites only statements that do, so the
+    order result (`gc_runs3`) widens unchanged (`fmt.Println(x / z, f(x))` is refused).
+    Of `examples/`, 7 of 573 `main`s lower (88 functions in all), and 5 programs would
+    be whole for 5a2's theorems. Re-measured: a `match` used as a value (2 functions, 0
+    programs held back) and a `match` as a statement (2 functions, 1 program). Next,
+    5a2: the whole-program theorems (`program_correct`, `program_diverge`), with `main`'s
+    step bound; then 5b, interpolation. Package-level variables stay out of the theorems
+    (no lowered program declares one; refusing them costs no program of the corpus).
+    Step 5 discharges `Inv3`'s hypotheses on the initial state: no galaspec
     package-level name is a lowered function's or (since 4a) a struct's (`Inv3.globals`),
     and the code's file imports `std` where the lowering knows a struct (`Inv3.std`, 4a).
 - **M6:** per-program translation validation, with the six normalization lemmas M3 left (for the pattern forms M5 does not lower),

@@ -34,6 +34,7 @@ import Gala.M5.MatchInst
 import Gala.M5.GuardInst
 import Gala.M5.LitInst
 import Gala.M5.RetMatchInst
+import Gala.M5.MainInst
 
 namespace Gala.Statements
 
@@ -1426,5 +1427,56 @@ theorem env_gocore_home : ∀ {q : Program}, lowerProg 200 envDs = some q →
     ∀ (N : Nat), N ≥ 200 * 9 →
     ∃ ty g', (evalExpr (buildCtx q) N pick996Env (envCallG "HOME")).run.run g = (.ok (.str ty "home directory"), g') :=
   Gala.M5.env_gocore_home
+
+open Gala Gala.M5 GoCore.Full in
+theorem println_correct : ∀ (ds : Spec.Decls) (c : Ctx) (n : Nat), 5 ≤ n → ∀ (g : St) {vs : List Spec.Val}
+    {ws : List Val}, BRel vs ws →
+    ∃ t r, Spec.Print.println ds vs = .ok t ∧
+      (fmtCall c n "Println" ws).run.run g = (.ok r, { g with out := g.out ++ t }) :=
+  Gala.M5.println_correct
+
+open Gala Gala.M5 GoCore.Full in
+theorem println_inst : ∀ (c : Ctx) (g : St),
+    Spec.Print.println printDs [.int (-42), .bool true, .str "héllo"] = .ok "-42 true héllo\n" ∧
+    ∃ r, (fmtCall c 5 "Println" [.int intTy (-42), .bool .bool true, .str .string "héllo"]).run.run g =
+      (.ok r, { g with out := g.out ++ "-42 true héllo\n" }) :=
+  Gala.M5.println_inst
+
+open Gala Gala.M5 GoCore.Full in
+theorem println_empty : ∀ (c : Ctx) (g : St),
+    Spec.Print.println printDs [] = .ok "\n" ∧
+    ∃ r, (fmtCall c 5 "Println" []).run.run g = (.ok r, { g with out := g.out ++ "\n" }) :=
+  Gala.M5.println_empty
+
+open Gala Gala.M5 GoCore.Full in
+theorem main_correct : ∀ (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs),
+    FunRel K sg ds cx P → 11 ≤ K → cx.pkgs.get? "fmt" = none →
+    ∀ (F : Spec.Func) (lb : List Stmt), lowerMain K ds sg F = some lb → ∀ (s : Spec.St) (g : St) (env : Env),
+    Inv3 cx P sg (fun _ => none) s.toCore g env → importOf cx env "fmt" = some "fmt" →
+    Spec.lookup s.globals "Println" = none → sg.S * s.steps ≤ g.steps → ∀ (d : Nat),
+    ∀ N ≥ K * d + 1, MainRes sg.S s g ((Spec.eval ds d F.body).run.run s) ((execStmts cx N env lb).run.run g) :=
+  Gala.M5.main_correct
+
+open Gala Gala.M5 GoCore.Full in
+theorem factMain_lowerMain : lowerMain 11 factDs factSg factMainF = some factMainGo :=
+  Gala.M5.factMain_lowerMain
+
+open Gala Gala.M5 GoCore.Full in
+theorem factMain_body3 : Body3 factMainGo :=
+  Gala.M5.factMain_body3
+
+open Gala Gala.M5 GoCore.Full in
+theorem factMain_gc : declAt (Order.gc factProgGo) 0 0 1 = some (.func "main" none [] mainSig (some factMainGo)) :=
+  Gala.M5.factMain_gc
+
+open Gala Gala.M5 GoCore.Full in
+theorem print_div_call_not_body3 :
+    body3S (printS [.binary "/" (.ident "x") (.ident "z"), .call (.ident "f") [.ident "x"] false]) = false :=
+  Gala.M5.print_div_call_not_body3
+
+open Gala Gala.M5 GoCore.Full Hoist in
+theorem scanFmtArgs_eq : ∀ (s : Scope) (es : List Expr), CSs es → FitsEs s es →
+    noSlots (scanFmtArgs s es) = canonFmt es :=
+  Gala.M5.scanFmtArgs_eq
 
 end Gala.Statements
