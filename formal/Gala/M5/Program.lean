@@ -296,7 +296,7 @@ theorem progOf_ctx {K : Nat} {ds : Spec.Decls} {fs0 : List (String × Sig × Lis
       · simp [mainPkg]
       · split at hpk
         · simp only [List.mem_singleton] at hpk; subst hpk
-          unfold stdOf; split <;> simp [stdExcerpt, stdExcerptS, stdPath]
+          unfold stdOf; split <;> simp [stdExcerpt, stdExcerptS]
         · simp at hpk
   · intro hf; subst hf
     have hmain' := hmain
@@ -533,17 +533,19 @@ theorem program_diverge {K : Nat} (hK : 11 ≤ K) {p : Spec.Program} {q : Progra
 
 /-- **The M5 statement, forward, in gc's order of evaluation**: its only hypothesis is the
     lowering (`program_correct` with gc's order, which leaves the lowered program as written,
-    `lowerProgram_gc`). -/
-theorem program_correct_gc {p : Spec.Program} {q : Program} (hq : lowerProgram 11 p = some q) (n : Nat)
-    (hend : (Spec.run p n).1 = .ok ∨ ∃ c t, (Spec.run p n).1 = .panic c t) :
-    ∀ m, (11 + progS (Spec.collect (Spec.foldConstants p)).1) * n + 3 ≤ m →
+    `lowerProgram_gc`). `K ≥ 11` is the lowering's constant: GoCore's depth per galaspec level,
+    and the depth of the call-free expressions it takes (`lowerLeaf`); a larger `K` lowers
+    more programs and asks GoCore for more depth. -/
+theorem program_correct_gc {K : Nat} (hK : 11 ≤ K) {p : Spec.Program} {q : Program} (hq : lowerProgram K p = some q)
+    (n : Nat) (hend : (Spec.run p n).1 = .ok ∨ ∃ c t, (Spec.run p n).1 = .panic c t) :
+    ∀ m, (K + progS (Spec.collect (Spec.foldConstants p)).1) * n + 3 ≤ m →
       (runProgramAt .gc q m m).2 = (Spec.run p n).2 ∧ ProgOut (Spec.run p n).1 (runProgramAt .gc q m m).1 :=
-  program_correct (Nat.le_refl _) hq (lowerProgram_gc hq) hend
+  program_correct hK hq (lowerProgram_gc hq) hend
 
 /-- **The M5 statement, divergence, in gc's order of evaluation**: its only hypothesis is the
     lowering. -/
-theorem program_diverge_gc {p : Spec.Program} {q : Program} (hq : lowerProgram 11 p = some q)
+theorem program_diverge_gc {K : Nat} (hK : 11 ≤ K) {p : Spec.Program} {q : Program} (hq : lowerProgram K p = some q)
     (hdiv : ∀ n, (Spec.run p n).1 = .fuel) : ∀ m, (runProgramAt .gc q m m).1 = .fuel :=
-  program_diverge (Nat.le_refl _) hq (lowerProgram_gc hq) hdiv
+  program_diverge hK hq (lowerProgram_gc hq) hdiv
 
 end Gala.M5

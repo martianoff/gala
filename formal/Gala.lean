@@ -62,6 +62,9 @@ import Gala.M5.RetMatchInst
 import Gala.M5.PrintGo
 import Gala.M5.MainGo
 import Gala.M5.MainInst
+import Gala.M5.MainDiv
+import Gala.M5.Program
+import Gala.M5.ProgramInst
 import Gala.Gala2Lean.Prelude
 import Gala.Gala2Lean.Examples.Match
 import Gala.Gala2Lean.Theorems

@@ -35,6 +35,7 @@ import Gala.M5.GuardInst
 import Gala.M5.LitInst
 import Gala.M5.RetMatchInst
 import Gala.M5.MainInst
+import Gala.M5.ProgramInst
 
 namespace Gala.Statements
 
@@ -1478,5 +1479,83 @@ open Gala Gala.M5 GoCore.Full Hoist in
 theorem scanFmtArgs_eq : ∀ (s : Scope) (es : List Expr), CSs es → FitsEs s es →
     noSlots (scanFmtArgs s es) = canonFmt es :=
   Gala.M5.scanFmtArgs_eq
+
+open Gala Gala.M5 GoCore.Full in
+theorem main_sf : ∀ (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs) (Q : Nat) (pr : Bool),
+    FunRel K sg ds cx P → 11 ≤ K → KszOK ds Q → PrintlnDs ds → cx.pkgs.get? "fmt" = none → ∀ d,
+    MStmtSF ds cx P K sg Q pr d ∧ MListSF ds cx P K sg Q pr d ∧ MBlockSF ds cx P K sg Q pr d ∧ MIfSF ds cx P K sg Q pr d :=
+  Gala.M5.main_sf
+
+open Gala Gala.M5 GoCore.Full in
+theorem main_fuel : ∀ (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs) (Q : Nat),
+    FunRel K sg ds cx P → 11 ≤ K → KszOK ds Q → cx.pkgs.get? "fmt" = none →
+    ∀ (F : Spec.Func) (lb : List Stmt), lowerMain K ds sg F = some lb → ∀ (s : Spec.St) (g : St) (env : Env),
+    Inv3 cx P sg (fun _ => none) s.toCore g env → (mainPrints F = true → importOf cx env "fmt" = some "fmt") →
+    Spec.lookup s.globals "Println" = none → ∀ (d : Nat), s.steps ≤ d → Q * (g.steps + 1) + esz F.body ≤ s.steps →
+    ((Spec.eval ds d F.body).run.run s).1 = .error .fuel →
+    ∀ N ≥ K * d + 1, ((execStmts cx N env lb).run.run g).1 = .error .fuel :=
+  Gala.M5.main_fuel
+
+open Gala Gala.M5 GoCore.Full in
+theorem lowerProgram_funRel : ∀ {K : Nat} {p : Spec.Program} {q : Program}, lowerProgram K p = some q →
+    ∃ ds, Spec.collect (Spec.foldConstants p) = (ds, []) ∧ FunRel K (progSigs ds) ds (buildCtx q) "main" :=
+  Gala.M5.lowerProgram_funRel
+
+open Gala Gala.M5 GoCore.Full in
+theorem lowerProgram_gc : ∀ {K : Nat} {p : Spec.Program} {q : Program}, lowerProgram K p = some q →
+    Order.gc q = q :=
+  Gala.M5.lowerProgram_gc
+
+open Gala Gala.M5 GoCore.Full in
+theorem program_correct : ∀ {K : Nat}, 11 ≤ K → ∀ {p : Spec.Program} {q : Program}, lowerProgram K p = some q →
+    ∀ {ord : Order}, ord q = q → ∀ {n : Nat}, ((Spec.run p n).1 = .ok ∨ ∃ c t, (Spec.run p n).1 = .panic c t) →
+    ∀ m, (K + progS (Spec.collect (Spec.foldConstants p)).1) * n + 3 ≤ m →
+      (runProgramAt ord q m m).2 = (Spec.run p n).2 ∧ ProgOut (Spec.run p n).1 (runProgramAt ord q m m).1 :=
+  Gala.M5.program_correct
+
+open Gala Gala.M5 GoCore.Full in
+theorem program_diverge : ∀ {K : Nat}, 11 ≤ K → ∀ {p : Spec.Program} {q : Program}, lowerProgram K p = some q →
+    ∀ {ord : Order}, ord q = q → (∀ n, (Spec.run p n).1 = .fuel) → ∀ m, (runProgramAt ord q m m).1 = .fuel :=
+  Gala.M5.program_diverge
+
+open Gala Gala.M5 GoCore.Full in
+theorem program_correct_gc : ∀ {K : Nat}, 11 ≤ K → ∀ {p : Spec.Program} {q : Program}, lowerProgram K p = some q →
+    ∀ (n : Nat), ((Spec.run p n).1 = .ok ∨ ∃ c t, (Spec.run p n).1 = .panic c t) →
+    ∀ m, (K + progS (Spec.collect (Spec.foldConstants p)).1) * n + 3 ≤ m →
+      (runProgramAt .gc q m m).2 = (Spec.run p n).2 ∧ ProgOut (Spec.run p n).1 (runProgramAt .gc q m m).1 :=
+  Gala.M5.program_correct_gc
+
+open Gala Gala.M5 GoCore.Full in
+theorem program_diverge_gc : ∀ {K : Nat}, 11 ≤ K → ∀ {p : Spec.Program} {q : Program}, lowerProgram K p = some q →
+    (∀ n, (Spec.run p n).1 = .fuel) → ∀ m, (runProgramAt .gc q m m).1 = .fuel :=
+  Gala.M5.program_diverge_gc
+
+open Gala Gala.M5 GoCore.Full in
+theorem factQ_eq : factQ = factProgGo :=
+  Gala.M5.factQ_eq
+
+open Gala Gala.M5 GoCore.Full in
+theorem fact_lowerProgram : lowerProgram 11 factProg = some factQ :=
+  Gala.M5.fact_lowerProgram
+
+open Gala Gala.M5 GoCore.Full in
+theorem fact_spec_run : Spec.run factProg 120 = (.ok, "3628800\n") :=
+  Gala.M5.fact_spec_run
+
+open Gala Gala.M5 GoCore.Full in
+theorem fact_program : ∀ m, 12 * 120 + 3 ≤ m → runProgramAt .gc factQ m m = (.ok, "3628800\n") :=
+  Gala.M5.fact_program
+
+open Gala Gala.M5 GoCore.Full in
+theorem spinM_lowerProgram : lowerProgram 11 spinProg = some spinQ :=
+  Gala.M5.spinM_lowerProgram
+
+open Gala Gala.M5 GoCore.Full in
+theorem spinM_spec_diverges : ∀ n, (Spec.run spinProg n).1 = .fuel :=
+  Gala.M5.spinM_spec_diverges
+
+open Gala Gala.M5 GoCore.Full in
+theorem spin_program_diverges : ∀ m, (runProgramAt .gc spinQ m m).1 = .fuel :=
+  Gala.M5.spin_program_diverges
 
 end Gala.Statements

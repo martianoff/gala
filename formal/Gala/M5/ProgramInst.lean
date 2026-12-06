@@ -63,7 +63,7 @@ theorem fact_progSigs : progSigs factDs = factSg := by
     · subst hm; rfl
     · have h' : (f == "factorial") = false := by simp [h]
       have hm' : (f == "main") = false := by simp [hm]
-      simp [h, h', hm', factDs, List.lookup, factSg]
+      simp [h, h', hm', factDs, List.lookup]
 
 def factFs : List (String × Sig × List Stmt) := [("factorial", lowerSigOf [("n", .int), ("acc", .int)] .int, factGo)]
 
@@ -104,7 +104,7 @@ theorem fact_lowerProgram : lowerProgram 11 factProg = some factQ := by
       Std.HashMap.getElem?_insert, Std.HashMap.getElem_insert, declaredBy, sw_tmps.1, sw_tmps.2.1]
   have hp : mainPrints factMainF = true := rfl
   simp [lowerProgram, fact_collect, show namesOK factDs = true by decide, show sealedOK factDs = true by decide,
-    show (declKeys factDs).contains "main" = false by decide, fact_lowerFuns, fact_progSigs, factMain_lowerMain,
+    fact_lowerFuns, fact_progSigs, factMain_lowerMain,
     hb, hfit, hp, show progStructs factDs = [] from rfl, show progSealeds factDs = [] from rfl,
     show factDs.funcs.lookup "main" = some factMainF from rfl, factQ, show factDs.unsupported = [] from rfl]
   decide
@@ -282,7 +282,7 @@ theorem fact_spec_run : Spec.run factProg 120 = (.ok, "3628800\n") := by
     `3628800`. Only the galaspec side is computed; GoCore's run comes from the theorem. -/
 theorem fact_program : ∀ m, 12 * 120 + 3 ≤ m → runProgramAt .gc factQ m m = (.ok, "3628800\n") := by
   intro m hm
-  have h := program_correct_gc fact_lowerProgram 120 (.inl (by rw [fact_spec_run])) m
+  have h := program_correct_gc (Nat.le_refl _) fact_lowerProgram 120 (.inl (by rw [fact_spec_run])) m
     (by rw [fact_collect, show progS factDs = 1 from rfl]; omega)
   rw [fact_spec_run] at h
   obtain ⟨h2, h1⟩ := h
@@ -326,7 +326,7 @@ theorem spinM_progSigs : progSigs spinMDs = spinSg := by
     · subst hm; rfl
     · have h' : (f == "spin") = false := by simp [h]
       have hm' : (f == "main") = false := by simp [hm]
-      simp [h, h', hm', spinMDs, List.lookup, spinSg]
+      simp [h, h', hm', spinMDs, List.lookup]
 
 theorem spinM_lowerFuns : lowerFuns 11 spinMDs = some spinFs := by
   have hf : spinMDs.funcs = [("spin", spinF), ("main", spinMainF)] := rfl
@@ -355,7 +355,7 @@ theorem spinM_lowerProgram : lowerProgram 11 spinProg = some spinQ := by
       Std.HashMap.getElem?_insert, Std.HashMap.getElem_insert, declaredBy, sw_tmps.1]
   have hp : mainPrints spinMainF = true := rfl
   simp [lowerProgram, spinM_collect, show namesOK spinMDs = true by decide, show sealedOK spinMDs = true by decide,
-    show (declKeys spinMDs).contains "main" = false by decide, spinM_lowerFuns, spinM_progSigs, spinMain_lowerMain,
+    spinM_lowerFuns, spinM_progSigs, spinMain_lowerMain,
     hb, hfit, hp, show progStructs spinMDs = [] from rfl, show progSealeds spinMDs = [] from rfl,
     show spinMDs.funcs.lookup "main" = some spinMainF from rfl, spinQ, show spinMDs.unsupported = [] from rfl]
   decide
@@ -398,6 +398,6 @@ theorem spinM_spec_diverges : ∀ n, (Spec.run spinProg n).1 = .fuel := by
 /-- **`program_diverge_gc` on the program**: GoCore's run of the lowered file, in gc's order,
     runs out of fuel at every depth and fuel. -/
 theorem spin_program_diverges : ∀ m, (runProgramAt .gc spinQ m m).1 = .fuel :=
-  program_diverge_gc spinM_lowerProgram spinM_spec_diverges
+  program_diverge_gc (Nat.le_refl _) spinM_lowerProgram spinM_spec_diverges
 
 end Gala.M5
