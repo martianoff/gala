@@ -17,7 +17,7 @@
   `{ _subj := key; if _subj == "HOME" { return "home directory" } else { return "unknown" } }`,
   and the lowering does the same (`env_lowerFun`, by `rfl`). `describeEnv("HOME")` gives
   `"home directory"` in galaspec (`env_spec_home`) and in GoCore (`env_gocore_home`), the latter
-  from `calls_correct` in any context `lowerProg` builds (a string value; `KV` leaves its Go
+  from `calls_correct` in the context of the lowered program (`env_lowerProg`; a string value; `KV` leaves its Go
   type, typed or untyped `string`, open).
 -/
 import Gala.M5.LitInst
@@ -44,8 +44,29 @@ set_option maxRecDepth 20000 in
 set_option exponentiation.threshold 1024 in
 theorem env_lowerFun : lowerFun 200 (progSigs envDs) "describeEnv" envF = some envBody := rfl
 
--- Evaluation, not proof: `lowerProg` lowers the whole program (`env_gocore_home`'s hypothesis).
-#guard (lowerProg 200 envDs).isSome
+def envFs : List (String × Sig × List Stmt) := [("describeEnv", lowerSigOf [("key", .str)] .str, envBody)]
+
+set_option maxRecDepth 20000 in
+open Hoist in
+theorem env_lowerFuns : lowerFuns 200 envDs = some envFs := by
+  have h1 : sigOf (structTable envDs) (sealedTable envDs) envF = some ([("key", .str)], .str) := by decide
+  have hb : body3Ss envBody = true := by
+    simp [body3Ss, body3S, body3OS, ccB, ccBs, canon, canonArgs, canonOps, triggers,
+      isNonzeroLit, isLit, isIdentE, asgE, eqSubj, subjName, envBody]
+  have hf : envDs.funcs = [("describeEnv", envF)] := rfl
+  unfold lowerFuns
+  rw [hf]
+  simp [h1, show (progSigs envDs).st = structTable envDs from rfl,
+    show (progSigs envDs).se = sealedTable envDs from rfl, lowerOne, env_lowerFun, hb, envFs]
+
+theorem env_fitsAll : fitsAll [] [] envFs = true := by
+  refine fitsAll_of (by simp [envFs]) (by decide) fun M F hC hE hA hT _ => ?_
+  fits_eval [envFs, envBody, asgE, eqSubj, subjName, hC, hE, hA, hT]
+
+/-- **`lowerProg` lowers the program.** -/
+theorem env_lowerProg : lowerProg 200 envDs = some (progOf [] [] envFs) := by
+  simp [lowerProg, show namesOK envDs = true by decide, show sealedOK envDs = true by decide, env_lowerFuns,
+    show progSealeds envDs = [] from rfl, show progStructs envDs = [] from rfl, env_fitsAll]
 
 def envCall (s : String) : Spec.Expr := .call (.name "describeEnv") [.lit (.str s)]
 
@@ -117,13 +138,13 @@ theorem env_spec_home : ∃ s', (Spec.eval envDs 9 (envCall "HOME")).run.run { p
   rw [h8]
 
 /-- **`describeEnv("HOME")` gives `"home directory"` in GoCore**, as in galaspec
-    (`env_spec_home`), in any context `lowerProg` builds. -/
-theorem env_gocore_home {q : Program} (hq : lowerProg 200 envDs = some q) (g : St) (hc : g.cells = #[])
+    (`env_spec_home`), in the context of the lowered program (`env_lowerProg`). -/
+theorem env_gocore_home (g : St) (hc : g.cells = #[])
     (ht : g.types = #[]) (ho : g.out = "") (hg : (progSigs envDs).S * 30 ≤ g.steps) (N : Nat) (hN : N ≥ 200 * 9) :
-    ∃ ty g', (evalExpr (buildCtx q) N pick996Env (envCallG "HOME")).run.run g =
+    ∃ ty g', (evalExpr (buildCtx (progOf [] [] envFs)) N pick996Env (envCallG "HOME")).run.run g =
       (.ok (.str ty "home directory"), g') := by
-  have hF := lowerProg_funRel hq
-  have h := calls_correct envDs (buildCtx q) "main" 200 (progSigs envDs) hF (by omega) (fun _ => none) (envCall "HOME")
+  have hF := lowerProg_funRel env_lowerProg
+  have h := calls_correct envDs (buildCtx (progOf [] [] envFs)) "main" 200 (progSigs envDs) hF (by omega) (fun _ => none) (envCall "HOME")
     .str (envCallG "HOME") env_lowerC { pick996Core with steps := 30 } g pick996Env
     (empty_inv3 hF (fun S fs h => by simp [progSigs, structTable, envDs] at h) g hc ht ho) hg 9 N hN
   obtain ⟨s', hspec⟩ := env_spec_home

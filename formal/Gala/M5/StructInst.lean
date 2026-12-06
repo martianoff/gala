@@ -154,7 +154,6 @@ theorem tw_lowerProg : lowerProg 11 twDs = some (progOf twSts [] twFs) := by
       isPkgFunc, isFmtFunc, importOf, importName,
       stdImport, takesAddress, ptFields, tallyFields, Fields.specs, fieldTyE, rootName, newImmSig, getSig,
       stdPath, Std.HashMap.getD_insert, Std.HashMap.getElem_insert, immSelE, getMethod]
-    by_cases hk : getKey = "N" <;> simp [hk]
   simp [lowerProg, hn, tw_lowerFuns, tw_progStructs, hfit, show progSealeds twDs = [] from rfl, show sealedOK twDs = true by decide]
 
 /-- **`FunRel` with a struct table that is not empty**: from the context of the lowered
@@ -166,6 +165,51 @@ theorem tw_funRel : FunRel 11 (progSigs twDs) twDs (buildCtx (progOf twSts [] tw
 
 /-- **gc's model leaves the program as written**, the standard library's excerpt included. -/
 theorem tw_gc : Order.gc (progOf twSts [] twFs) = progOf twSts [] twFs := lowerProg_gc tw_lowerProg
+
+/-! ## The whole program: `mk` and a `val` field's read
+
+`mk` and `px` as a whole program. `px`'s `p.X.Get()` is a method call: its fit check reads
+the methods named `Get` in the program, which `buildPkg` files under the name after the
+last dot of `Immutable.Get` (`get_split`). -/
+
+def ptSts : List (String × Fields) := [("Point", ptFields)]
+
+open Hoist in
+/-- **`lowerProg` lowers `mk` and `px` as a whole program**: `Point` declared as the
+    transformer writes it, `std` imported and its excerpt beside `main`. -/
+theorem pt_lowerProg : lowerProg 11 ptDs = some (progOf ptSts [] ptFs) := by
+  have hl1 : isLocalTypeName "Point" = false := by
+    have hs : "Point".contains '·' = false := by simp [String.contains]
+    unfold isLocalTypeName localTypeSep; exact hs
+  have hps : progStructs ptDs = ptSts := rfl
+  have hn : namesOK ptDs = true := by
+    unfold namesOK; rw [hps]
+    simp [ptSts, ptFields, Fields.tys, kindNames, ptDs, mkF, pxF, sigOf, tyKindT, tyKindS, intT,
+      structTable, kindFields, reservedNames, isTmp, hl1]
+  have hm := allMethods_progOf ptSts ptFs (by simp [ptFs]) rfl
+  have hfit : fitsAll ptSts [] ptFs = true := by
+    simp only [fitsAll, List.all_nil, List.isEmpty_nil, Bool.true_or, Bool.and_true, gcScope]
+    rw [hm]
+    simp [ptFs, ptSts, mkBody, pxBody, fitsSs, fitsS, fitsE, fitsEs, isCallKind, fieldListNames,
+      funcScope, changeableName, Hoist.callKind, Hoist.isType, Hoist.singleResult, Hoist.methodsSingle,
+      Scope.isLocal, Scope.isLType, Scope.ltype?, Scope.env, Scope.import?, Scope.qualified?,
+      Scope.enter, Scope.withIfaces, Scope.bind, sigNames, lowerSigOf, kindName, chSs, chS, chE,
+      chEs, isVarObj, buildCtx, buildPkg, progOf, mainPkg, mainDecls, usesStd, funDecl, typeDecl, Id.run,
+      List.forIn_cons, List.forIn_nil, List.foldl_cons, List.foldl_nil, id_pure, idb,
+      Std.HashMap.getElem?_insert, isTypeObj, resultCount, beq_iff_eq,
+      Std.HashMap.get?_eq_getElem?, Std.HashMap.contains_insert, Option.bind_some,
+      stdOf, stdExcerpt, stdImmFile, stdImmutableDecl, stdGetDecl, stdNewImmutableDecl, immSpec, recvBase, immE, newImmSel,
+      isPkgFunc, isFmtFunc, importOf, importName, takesAddress,
+      stdImport, ptFields, Fields.specs, fieldTyE, rootName, newImmSig, getSig,
+      stdPath, Std.HashMap.getD_insert, Std.HashMap.getElem_insert, immSelE, getMethod]
+  simp [lowerProg, hn, pt_lowerFuns, hps, hfit, show progSealeds ptDs = [] from rfl, show sealedOK ptDs = true by decide]
+
+/-- **`FunRel` for `mk` and `px`'s program**, from the context of the lowered program. -/
+theorem pt_funRel : FunRel 11 (progSigs ptDs) ptDs (buildCtx (progOf ptSts [] ptFs)) "main" :=
+  lowerProg_funRel pt_lowerProg
+
+/-- **gc's model leaves `mk` and `px`'s program as written**, `px`'s `Get` call included. -/
+theorem pt_gc : Order.gc (progOf ptSts [] ptFs) = progOf ptSts [] ptFs := lowerProg_gc pt_lowerProg
 
 /-! ## A struct field of a struct type (step 4b1)
 

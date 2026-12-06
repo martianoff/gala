@@ -68,9 +68,56 @@ set_option exponentiation.threshold 1024 in
 /-- **`area` lowers to the CLI's Go.** -/
 theorem area_lowerFun : lowerFun 200 (progSigs areaDs) "area" areaF = some areaBody := rfl
 
--- Evaluation, not proof: `lowerProg` lowers the whole program (its fit check reads method
--- keys `buildPkg` computes with `String.splitOn`, which the kernel does not evaluate).
-#guard (lowerProg 200 areaDs).isSome
+/-! ### `lowerProg` lowers the program -/
+
+def areaFs : List (String × Sig × List Stmt) :=
+  shapeFs ++ [("area", lowerSigOf [("s", .sealed_ "Shape" shapeCases)] .int, areaBody)]
+
+set_option maxRecDepth 20000 in
+set_option exponentiation.threshold 1024 in
+open Hoist in
+theorem area_lowerFuns : lowerFuns 200 areaDs = some areaFs := by
+  have h1 : sigOf (structTable areaDs) (sealedTable areaDs) mkCircleF = some ([("r", .int)], .sealed_ "Shape" shapeCases) := by
+    decide
+  have h2 : sigOf (structTable areaDs) (sealedTable areaDs) circWF = some ([("s", .sealed_ "Shape" shapeCases)], .int) := by
+    decide
+  have h3 : sigOf (structTable areaDs) (sealedTable areaDs) areaF = some ([("s", .sealed_ "Shape" shapeCases)], .int) := by decide
+  have hl1 : lowerFun 200 (progSigs areaDs) "mkCircle" mkCircleF = some mkCircleBody := rfl
+  have hl2 : lowerFun 200 (progSigs areaDs) "circW" circWF = some circWBody := rfl
+  have hb : body3Ss areaBody = true := by
+    simp [body3Ss, body3S, body3OS, ccB, ccBs, canon, canonArgs, canonOps, triggers, isNonzeroLit, isLit, selT, isIdentE,
+      methodRecv, areaBody, asgE, unapE, mcallE, fgetE]
+  have hf : areaDs.funcs = [("mkCircle", mkCircleF), ("circW", circWF), ("area", areaF)] := rfl
+  unfold lowerFuns
+  rw [hf]
+  simp [h1, h2, h3, show (progSigs areaDs).st = structTable areaDs from rfl,
+    show (progSigs areaDs).se = sealedTable areaDs from rfl, lowerOne, hl1, hl2, area_lowerFun, mkCircle_body3, circW_body3,
+    hb, areaFs, shapeFs]
+
+theorem area_sealedOK : sealedOK areaDs = true := by
+  have hS := isLocalTypeName_lit (n := "Shape") (by simp [String.contains])
+  have hC := isLocalTypeName_lit (n := "Circle") (by simp [String.contains])
+  have hR := isLocalTypeName_lit (n := "Rect") (by simp [String.contains])
+  have hE := isLocalTypeName_lit (n := "Empty") (by simp [String.contains])
+  unfold sealedOK
+  rw [show progSealeds areaDs = shapeSes from rfl]
+  simp (config := { decide := true }) [shapeSes, shapeCases, hS, hC, hR, hE, declKeys, sealedKeys, tagName, kindNames,
+    areaDs, shapeDs, mkCircleF, circWF, areaF, progStructs, slotsOf, addSlots, reservedNames, goPredeclared]
+
+set_option maxHeartbeats 1000000 in
+theorem area_fitsAll : fitsAll [] shapeSes areaFs = true := by
+  refine fitsAll_of (by simp [areaFs, shapeFs]) (by decide) fun M F hC hE hA hT hF => ?_
+  have hFA := hF "Apply" (by decide)
+  have hFU := hF "Unapply" (by decide)
+  obtain ⟨k1, k2, k3, k4, k5, k6⟩ := shape_keys
+  fits_eval [areaFs, shapeFs, shapeSes, shapeCases, mkCircleBody, circWBody, areaBody, asgE, unapE, mcallE, fgetE, hC, hE, hA, hT,
+    hFA, hFU, k1, k2, k3, k4, k5, k6]
+
+/-- **`lowerProg` lowers the program**: `Shape`'s declarations, `mkCircle`, `circW` and
+    `area`, beside the standard library's excerpt. -/
+theorem area_lowerProg : lowerProg 200 areaDs = some (progOf [] shapeSes areaFs) := by
+  simp [lowerProg, show namesOK areaDs = true by decide, area_sealedOK, area_lowerFuns,
+    show progSealeds areaDs = shapeSes from rfl, show progStructs areaDs = [] from rfl, area_fitsAll]
 
 /-! ## #996's scoping, through the theorems
 
@@ -233,14 +280,90 @@ theorem pick_spec_10 : ∃ s', (Spec.eval pick996Ds 9 pick996Call).run.run { pic
         (.ok (.int 10), t) := ht
     rw [h8]
 
+/-- **`pick` as the gala CLI writes it**: the `Rect` arm reads its binder's field, `V1`,
+    into `_tmp_r` before its test, and binds `r` only inside its `if`. -/
+def pickBody : List Stmt :=
+  [.block [asgE "_subj" (.ident "s"),
+    .block [asgE "_tmp_1" (unapE "Rect"),
+      asgE "_tmp_2" (mcallE "_tmp_1" "IsDefined"),
+      asgE "_tmp_3" (fgetE "_tmp_1" "Value"),
+      .assign "=" [.ident "_"] [.ident "_tmp_3"],
+      asgE "_tmp_r" (fgetE "_tmp_3" "V1"),
+      .if_ none (.ident "_tmp_2") [asgE "r" (.ident "_tmp_r"), .ret [.ident "r"]]
+        (some (.block [
+          asgE "_tmp_4" (unapE "Circle"),
+          asgE "_tmp_5" (mcallE "_tmp_4" "IsDefined"),
+          asgE "_tmp_6" (fgetE "_tmp_4" "Value"),
+          .assign "=" [.ident "_"] [.ident "_tmp_6"],
+          asgE "_tmp_side" (.ident "_tmp_6"),
+          .if_ none (.ident "_tmp_5") [asgE "side" (.ident "_tmp_side"),
+              .ret [.binary "+" (.ident "side") (.ident "r")]]
+            (some (.block [.ret [.intLit 0]]))]))]]]
+
+set_option maxRecDepth 20000 in
+set_option exponentiation.threshold 1024 in
+/-- **`pick` lowers to the CLI's Go.** -/
+theorem pick_lowerFun : lowerFun 200 (progSigs pick996Ds) "pick" pick996F = some pickBody := rfl
+
+/-! ### `lowerProg` lowers the program -/
+
+def pickFs : List (String × Sig × List Stmt) :=
+  shapeFs ++ [("pick", lowerSigOf [("s", .sealed_ "Shape" shapeCases), ("r", .int)] .int, pickBody)]
+
+set_option maxRecDepth 20000 in
+set_option exponentiation.threshold 1024 in
+open Hoist in
+theorem pick_lowerFuns : lowerFuns 200 pick996Ds = some pickFs := by
+  have h1 : sigOf (structTable pick996Ds) (sealedTable pick996Ds) mkCircleF = some ([("r", .int)], .sealed_ "Shape" shapeCases) := by
+    decide
+  have h2 : sigOf (structTable pick996Ds) (sealedTable pick996Ds) circWF = some ([("s", .sealed_ "Shape" shapeCases)], .int) := by
+    decide
+  have h3 : sigOf (structTable pick996Ds) (sealedTable pick996Ds) pick996F = some ([("s", .sealed_ "Shape" shapeCases), ("r", .int)], .int) := by decide
+  have hl1 : lowerFun 200 (progSigs pick996Ds) "mkCircle" mkCircleF = some mkCircleBody := rfl
+  have hl2 : lowerFun 200 (progSigs pick996Ds) "circW" circWF = some circWBody := rfl
+  have hb : body3Ss pickBody = true := by
+    simp [body3Ss, body3S, body3OS, ccB, ccBs, canon, canonArgs, canonOps, triggers, isNonzeroLit, isLit, selT, isIdentE,
+      methodRecv, pickBody, asgE, unapE, mcallE, fgetE]
+  have hf : pick996Ds.funcs = [("mkCircle", mkCircleF), ("circW", circWF), ("pick", pick996F)] := rfl
+  unfold lowerFuns
+  rw [hf]
+  simp [h1, h2, h3, show (progSigs pick996Ds).st = structTable pick996Ds from rfl,
+    show (progSigs pick996Ds).se = sealedTable pick996Ds from rfl, lowerOne, hl1, hl2, pick_lowerFun, mkCircle_body3, circW_body3,
+    hb, pickFs, shapeFs]
+
+theorem pick_sealedOK : sealedOK pick996Ds = true := by
+  have hS := isLocalTypeName_lit (n := "Shape") (by simp [String.contains])
+  have hC := isLocalTypeName_lit (n := "Circle") (by simp [String.contains])
+  have hR := isLocalTypeName_lit (n := "Rect") (by simp [String.contains])
+  have hE := isLocalTypeName_lit (n := "Empty") (by simp [String.contains])
+  unfold sealedOK
+  rw [show progSealeds pick996Ds = shapeSes from rfl]
+  simp (config := { decide := true }) [shapeSes, shapeCases, hS, hC, hR, hE, declKeys, sealedKeys, tagName, kindNames,
+    pick996Ds, shapeDs, mkCircleF, circWF, pick996F, progStructs, slotsOf, addSlots, reservedNames, goPredeclared]
+
+set_option maxHeartbeats 1000000 in
+theorem pick_fitsAll : fitsAll [] shapeSes pickFs = true := by
+  refine fitsAll_of (by simp [pickFs, shapeFs]) (by decide) fun M F hC hE hA hT hF => ?_
+  have hFA := hF "Apply" (by decide)
+  have hFU := hF "Unapply" (by decide)
+  obtain ⟨k1, k2, k3, k4, k5, k6⟩ := shape_keys
+  fits_eval [pickFs, shapeFs, shapeSes, shapeCases, mkCircleBody, circWBody, pickBody, asgE, unapE, mcallE, fgetE, hC, hE, hA, hT,
+    hFA, hFU, k1, k2, k3, k4, k5, k6]
+
+/-- **`lowerProg` lowers the program**: `Shape`'s declarations, `mkCircle`, `circW` and
+    `pick`, beside the standard library's excerpt. -/
+theorem pick_lowerProg : lowerProg 200 pick996Ds = some (progOf [] shapeSes pickFs) := by
+  simp [lowerProg, show namesOK pick996Ds = true by decide, pick_sealedOK, pick_lowerFuns,
+    show progSealeds pick996Ds = shapeSes from rfl, show progStructs pick996Ds = [] from rfl, pick_fitsAll]
+
 /-- **`pick(Circle(3), 7)` gives `10` in GoCore**, as in galaspec (`pick_spec_10`):
-    `calls_correct`, in any context `lowerProg` builds for the program, from any state with
-    no cells and the step budget the factor asks for. -/
-theorem pick_gocore_10 {q : Program} (hq : lowerProg 200 pick996Ds = some q) (g : St) (hc : g.cells = #[])
+    `calls_correct`, in the context of the lowered program (`pick_lowerProg`), from any state
+    with no cells and the step budget the factor asks for. -/
+theorem pick_gocore_10 (g : St) (hc : g.cells = #[])
     (ht : g.types = #[]) (ho : g.out = "") (hg : (progSigs pick996Ds).S * 30 ≤ g.steps) (N : Nat) (hN : N ≥ 200 * 9) :
-    ∃ g', (evalExpr (buildCtx q) N pick996Env pick996CallG).run.run g = (.ok (.int intTy 10), g') := by
-  have hF := lowerProg_funRel hq
-  have h := calls_correct pick996Ds (buildCtx q) "main" 200 (progSigs pick996Ds) hF (by omega) (fun _ => none) pick996Call .int
+    ∃ g', (evalExpr (buildCtx (progOf [] shapeSes pickFs)) N pick996Env pick996CallG).run.run g = (.ok (.int intTy 10), g') := by
+  have hF := lowerProg_funRel pick_lowerProg
+  have h := calls_correct pick996Ds (buildCtx (progOf [] shapeSes pickFs)) "main" 200 (progSigs pick996Ds) hF (by omega) (fun _ => none) pick996Call .int
     pick996CallG pick996_lowerC { pick996Core with steps := 30 } g pick996Env (empty_inv3 hF (fun S fs h => by simp [progSigs, structTable, pick996Ds, shapeDs] at h) g hc ht ho) hg 9 N hN
   obtain ⟨s', hspec⟩ := pick_spec_10
   rw [hspec] at h
@@ -251,9 +374,5 @@ theorem pick_gocore_10 {q : Program} (hq : lowerProg 200 pick996Ds = some q) (g 
   cases hv with
   | int _ _ => rfl
   | intU _ _ => exact absurd trivial (hu rfl)
-
--- Evaluation, not proof: `lowerProg` lowers the program (`pick_gocore_10`'s hypothesis; its
--- fit check reads method keys computed with `String.splitOn`, which the kernel does not evaluate).
-#guard (lowerProg 200 pick996Ds).isSome
 
 end Gala.M5

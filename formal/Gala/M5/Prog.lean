@@ -776,17 +776,16 @@ theorem toList_singleton {β : Type} (k : String) (v : β) :
     ((∅ : Std.HashMap String β).insert k v).toList = [(k, v)] :=
   List.perm_singleton.mp (Std.HashMap.toList_insert_perm.trans (by simp [Std.HashMap.toList_empty]))
 
-/-- The key GoCore's `buildPkg` files `Immutable.Get` under in `methodsByName` (the name
-    after the last dot, `String.splitOn`, which Lean's kernel does not evaluate). -/
-def getKey : String := ("Immutable.Get".splitOn ".").getLast?.getD ""
+/-- `buildPkg` files `Immutable.Get` under `Get` in `methodsByName` (the name after the last
+    dot). -/
+theorem get_split : "Immutable.Get".splitOn "." = ["Immutable", "Get"] := by split_lit
 
 /-- The standard library's excerpt declares one method, `Get`. -/
 theorem buildPkg_std_methods (names : Std.HashMap String String) :
-    (buildPkg names stdExcerpt).methodsByName = (∅ : Std.HashMap String (List Method)).insert getKey [getMethod] := by
+    (buildPkg names stdExcerpt).methodsByName = (∅ : Std.HashMap String (List Method)).insert "Get" [getMethod] := by
   simp [buildPkg, stdExcerpt, stdImmFile, stdImmutableDecl, stdGetDecl, stdNewImmutableDecl, immSpec, recvBase, immE,
     Std.HashMap.fold_eq_foldl_toList, toList_singleton, getMethod,
-    show (toString "Immutable" ++ toString "." ++ toString "Get") = "Immutable.Get" from rfl,
-    getKey]
+    show (toString "Immutable" ++ toString "." ++ toString "Get") = "Immutable.Get" from rfl, get_split]
 
 /-! ## Lookups in the tables -/
 
@@ -1298,7 +1297,7 @@ theorem buildPkg_main_methods (names : Std.HashMap String String) (sts : List (S
 theorem allMethods_progOf (sts : List (String × Fields)) (fs : List (String × Sig × List Stmt))
     (h : ∀ d ∈ fs, d.1 ≠ "init") (hs : sts.isEmpty = false) :
     Hoist.allMethods (buildCtx (progOf sts [] fs)) =
-      (∅ : Std.HashMap String (List Method)).insert getKey ([getMethod] ++ []) := by
+      (∅ : Std.HashMap String (List Method)).insert "Get" ([getMethod] ++ []) := by
   have hu : usesStd sts [] = true := by simp [usesStd, hs]
   let N : Std.HashMap String String := ((∅ : Std.HashMap String String).insert "main" "main").insert stdPath "std"
   have hpk : (buildCtx (progOf sts [] fs)).pkgs =

@@ -3,8 +3,8 @@
 
   #996's witness program, with its guard, through the step-4 theorems: its lowering is the
   gala CLI's Go (`w996_lowerFun`), galaspec's run of `area(Circle(3), 7)` gives `10`
-  (`w996_spec_10`), and so does GoCore's in any context `lowerProg` builds
-  (`w996_gocore_10`). The leaky shape #996 reported (binders bound before the arm's `if`)
+  (`w996_spec_10`), and so does GoCore's in the context of the lowered program
+  (`w996_lowerProg`, `w996_gocore_10`). The leaky shape #996 reported (binders bound before the arm's `if`)
   gives `6` under `go run`: the GoCore fixture `tests/gocore/src/match_leaky.go`, which runs
   it beside the scoped shape.
 
@@ -74,9 +74,49 @@ set_option exponentiation.threshold 1024 in
 /-- **`area` lowers to the CLI's Go.** -/
 theorem w996_lowerFun : lowerFun 200 (progSigs w996Ds) "area" w996F = some w996Body := rfl
 
--- Evaluation, not proof: `lowerProg` lowers the whole program (`w996_gocore_10`'s hypothesis;
--- its fit check reads method keys computed with `String.splitOn`, which the kernel does not evaluate).
-#guard (lowerProg 200 w996Ds).isSome
+/-! ### `lowerProg` lowers the program -/
+
+/-- `Shape` with its one case, as this program declares it. -/
+def circCases : Cases := [("Circle", 1, [("R", .int)])]
+
+def w996Fs : List (String × Sig × List Stmt) :=
+  [("area", lowerSigOf [("s", .sealed_ "Shape" circCases), ("r", .int)] .int, w996Body)]
+
+set_option maxRecDepth 20000 in
+open Hoist in
+theorem w996_lowerFuns : lowerFuns 200 w996Ds = some w996Fs := by
+  have h1 : sigOf (structTable w996Ds) (sealedTable w996Ds) w996F =
+      some ([("s", .sealed_ "Shape" circCases), ("r", .int)], .int) := by decide
+  have hb : body3Ss w996Body = true := by
+    simp [body3Ss, body3S, body3OS, ccB, ccBs, canon, canonArgs, canonOps, triggers, isNonzeroLit, isLit, selT, isIdentE,
+      methodRecv, w996Body, asgE, unapE, mcallE, fgetE]
+  have hf : w996Ds.funcs = [("area", w996F)] := rfl
+  unfold lowerFuns
+  rw [hf]
+  simp [h1, show (progSigs w996Ds).st = structTable w996Ds from rfl,
+    show (progSigs w996Ds).se = sealedTable w996Ds from rfl, lowerOne, w996_lowerFun, hb, w996Fs]
+
+theorem w996_sealedOK : sealedOK w996Ds = true := by
+  have hS := isLocalTypeName_lit (n := "Shape") (by simp [String.contains])
+  have hC := isLocalTypeName_lit (n := "Circle") (by simp [String.contains])
+  unfold sealedOK
+  rw [show progSealeds w996Ds = [("Shape", circCases)] from rfl]
+  simp (config := { decide := true }) [circCases, hS, hC, declKeys, sealedKeys, tagName, kindNames,
+    w996Ds, w996Ds0, w996F, progStructs, slotsOf, addSlots, reservedNames, goPredeclared]
+
+set_option maxHeartbeats 1000000 in
+theorem w996_fitsAll : fitsAll [] [("Shape", circCases)] w996Fs = true := by
+  refine fitsAll_of (by simp [w996Fs]) (by decide) fun M F hC hE hA hT hF => ?_
+  have hFA := hF "Apply" (by decide)
+  have hFU := hF "Unapply" (by decide)
+  obtain ⟨k1, k2, -, -, -, -⟩ := shape_keys
+  fits_eval [w996Fs, circCases, w996Body, asgE, unapE, mcallE, fgetE, hC, hE, hA, hT, hFA, hFU, k1, k2]
+
+/-- **`lowerProg` lowers the program**: `Shape` with its one case and `area`, beside the
+    standard library's excerpt. -/
+theorem w996_lowerProg : lowerProg 200 w996Ds = some (progOf [] [("Shape", circCases)] w996Fs) := by
+  simp [lowerProg, show namesOK w996Ds = true by decide, w996_sealedOK, w996_lowerFuns,
+    show progSealeds w996Ds = [("Shape", circCases)] from rfl, show progStructs w996Ds = [] from rfl, w996_fitsAll]
 
 def w996Call : Spec.Expr := .call (.name "area") [.call (.name "Circle") [.lit (.int 3)], .lit (.int 7)]
 
@@ -169,14 +209,14 @@ theorem w996_spec_10 : ∃ s', (Spec.eval w996Ds 9 w996Call).run.run { pick996Co
     rw [h8]
 
 /-- **`area(Circle(3), 7)` gives `10` in GoCore**, as in galaspec (`w996_spec_10`):
-    `calls_correct`, in any context `lowerProg` builds for the program, from any state with
-    no cells and the step budget the factor asks for. The leaky shape #996 reported gives
+    `calls_correct`, in the context of the lowered program (`w996_lowerProg`), from any state
+    with no cells and the step budget the factor asks for. The leaky shape #996 reported gives
     `6` on this program under `go run` (the GoCore fixture `match_leaky`). -/
-theorem w996_gocore_10 {q : Program} (hq : lowerProg 200 w996Ds = some q) (g : St) (hc : g.cells = #[])
+theorem w996_gocore_10 (g : St) (hc : g.cells = #[])
     (ht : g.types = #[]) (ho : g.out = "") (hg : (progSigs w996Ds).S * 32 ≤ g.steps) (N : Nat) (hN : N ≥ 200 * 9) :
-    ∃ g', (evalExpr (buildCtx q) N pick996Env w996CallG).run.run g = (.ok (.int intTy 10), g') := by
-  have hF := lowerProg_funRel hq
-  have h := calls_correct w996Ds (buildCtx q) "main" 200 (progSigs w996Ds) hF (by omega) (fun _ => none) w996Call .int
+    ∃ g', (evalExpr (buildCtx (progOf [] [("Shape", circCases)] w996Fs)) N pick996Env w996CallG).run.run g = (.ok (.int intTy 10), g') := by
+  have hF := lowerProg_funRel w996_lowerProg
+  have h := calls_correct w996Ds (buildCtx (progOf [] [("Shape", circCases)] w996Fs)) "main" 200 (progSigs w996Ds) hF (by omega) (fun _ => none) w996Call .int
     w996CallG w996_lowerC { pick996Core with steps := 32 } g pick996Env (empty_inv3 hF (fun S fs h => by simp [progSigs, structTable, w996Ds, w996Ds0] at h) g hc ht ho) hg 9 N hN
   obtain ⟨s', hspec⟩ := w996_spec_10
   rw [hspec] at h
@@ -224,8 +264,56 @@ set_option exponentiation.threshold 1024 in
 /-- **`gz` lowers to the CLI's Go.** -/
 theorem gz_lowerFun : lowerFun 200 (progSigs gzDs) "gz" gzF = some gzBody := rfl
 
--- Evaluation, not proof: `lowerProg` lowers the whole program (`gz_gocore_2`'s hypothesis).
-#guard (lowerProg 200 gzDs).isSome
+/-! ### `lowerProg` lowers the program -/
+
+def gzFs : List (String × Sig × List Stmt) :=
+  shapeFs ++ [("gz", lowerSigOf [("s", .sealed_ "Shape" shapeCases), ("z", .int)] .int, gzBody)]
+
+set_option maxRecDepth 20000 in
+set_option exponentiation.threshold 1024 in
+open Hoist in
+theorem gz_lowerFuns : lowerFuns 200 gzDs = some gzFs := by
+  have h1 : sigOf (structTable gzDs) (sealedTable gzDs) mkCircleF = some ([("r", .int)], .sealed_ "Shape" shapeCases) := by
+    decide
+  have h2 : sigOf (structTable gzDs) (sealedTable gzDs) circWF = some ([("s", .sealed_ "Shape" shapeCases)], .int) := by
+    decide
+  have h3 : sigOf (structTable gzDs) (sealedTable gzDs) gzF = some ([("s", .sealed_ "Shape" shapeCases), ("z", .int)], .int) := by decide
+  have hl1 : lowerFun 200 (progSigs gzDs) "mkCircle" mkCircleF = some mkCircleBody := rfl
+  have hl2 : lowerFun 200 (progSigs gzDs) "circW" circWF = some circWBody := rfl
+  have hb : body3Ss gzBody = true := by
+    simp [body3Ss, body3S, body3OS, ccB, ccBs, canon, canonArgs, canonOps, triggers, mkNode, innerEffect, innerPanics,
+      isNonzeroLit, isLit, isIdentE, gzBody, asgE, unapE]
+  have hf : gzDs.funcs = [("mkCircle", mkCircleF), ("circW", circWF), ("gz", gzF)] := rfl
+  unfold lowerFuns
+  rw [hf]
+  simp [h1, h2, h3, show (progSigs gzDs).st = structTable gzDs from rfl,
+    show (progSigs gzDs).se = sealedTable gzDs from rfl, lowerOne, hl1, hl2, gz_lowerFun, mkCircle_body3, circW_body3,
+    hb, gzFs, shapeFs]
+
+theorem gz_sealedOK : sealedOK gzDs = true := by
+  have hS := isLocalTypeName_lit (n := "Shape") (by simp [String.contains])
+  have hC := isLocalTypeName_lit (n := "Circle") (by simp [String.contains])
+  have hR := isLocalTypeName_lit (n := "Rect") (by simp [String.contains])
+  have hE := isLocalTypeName_lit (n := "Empty") (by simp [String.contains])
+  unfold sealedOK
+  rw [show progSealeds gzDs = shapeSes from rfl]
+  simp (config := { decide := true }) [shapeSes, shapeCases, hS, hC, hR, hE, declKeys, sealedKeys, tagName, kindNames,
+    gzDs, shapeDs, mkCircleF, circWF, gzF, progStructs, slotsOf, addSlots, reservedNames, goPredeclared]
+
+set_option maxHeartbeats 1000000 in
+theorem gz_fitsAll : fitsAll [] shapeSes gzFs = true := by
+  refine fitsAll_of (by simp [gzFs, shapeFs]) (by decide) fun M F hC hE hA hT hF => ?_
+  have hFA := hF "Apply" (by decide)
+  have hFU := hF "Unapply" (by decide)
+  obtain ⟨k1, k2, k3, k4, k5, k6⟩ := shape_keys
+  fits_eval [gzFs, shapeFs, shapeSes, shapeCases, mkCircleBody, circWBody, gzBody, asgE, unapE, mcallE, fgetE, hC, hE, hA, hT,
+    hFA, hFU, k1, k2, k3, k4, k5, k6]
+
+/-- **`lowerProg` lowers the program**: `Shape`'s declarations, `mkCircle`, `circW` and
+    `gz`, beside the standard library's excerpt. -/
+theorem gz_lowerProg : lowerProg 200 gzDs = some (progOf [] shapeSes gzFs) := by
+  simp [lowerProg, show namesOK gzDs = true by decide, gz_sealedOK, gz_lowerFuns,
+    show progSealeds gzDs = shapeSes from rfl, show progStructs gzDs = [] from rfl, gz_fitsAll]
 
 def gzCall : Spec.Expr := .call (.name "gz") [.call (.name "Circle") [.lit (.int 3)], .lit (.int 0)]
 
@@ -285,13 +373,13 @@ theorem gz_spec_2 : ∃ s', (Spec.eval gzDs 9 gzCall).run.run { pick996Core with
         (.ok (.int 2), t) := ht
     rw [h8]
 
-/-- **`gz(Circle(3), 0)` gives `2` in GoCore**, as in galaspec (`gz_spec_2`), in any context
-    `lowerProg` builds: GoCore's `&&` leaves the guard's division unevaluated, so no panic. -/
-theorem gz_gocore_2 {q : Program} (hq : lowerProg 200 gzDs = some q) (g : St) (hc : g.cells = #[])
+/-- **`gz(Circle(3), 0)` gives `2` in GoCore**, as in galaspec (`gz_spec_2`), in the context of
+    the lowered program (`gz_lowerProg`): GoCore's `&&` leaves the guard's division unevaluated, so no panic. -/
+theorem gz_gocore_2 (g : St) (hc : g.cells = #[])
     (ht : g.types = #[]) (ho : g.out = "") (hg : (progSigs gzDs).S * 30 ≤ g.steps) (N : Nat) (hN : N ≥ 200 * 9) :
-    ∃ g', (evalExpr (buildCtx q) N pick996Env gzCallG).run.run g = (.ok (.int intTy 2), g') := by
-  have hF := lowerProg_funRel hq
-  have h := calls_correct gzDs (buildCtx q) "main" 200 (progSigs gzDs) hF (by omega) (fun _ => none) gzCall .int
+    ∃ g', (evalExpr (buildCtx (progOf [] shapeSes gzFs)) N pick996Env gzCallG).run.run g = (.ok (.int intTy 2), g') := by
+  have hF := lowerProg_funRel gz_lowerProg
+  have h := calls_correct gzDs (buildCtx (progOf [] shapeSes gzFs)) "main" 200 (progSigs gzDs) hF (by omega) (fun _ => none) gzCall .int
     gzCallG gz_lowerC { pick996Core with steps := 30 } g pick996Env
     (empty_inv3 hF (fun S fs h => by simp [progSigs, structTable, gzDs, shapeDs] at h) g hc ht ho) hg 9 N hN
   obtain ⟨s', hspec⟩ := gz_spec_2

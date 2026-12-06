@@ -145,32 +145,16 @@ theorem exec_print_run (cx : Ctx) (n : Nat) (env : Env) (las : List Expr) (g : S
 
 end GoPrint
 
-/-- The name GoCore gives `import "fmt"` (`importName`: the path's last element). The kernel
-    does not evaluate `String.splitOn`, so it is unfolded here. -/
-theorem fmt_split : "fmt".splitOn "/" = ["fmt"] := by
-  have g0 : String.Pos.Raw.get "fmt" 0 = 'f' := by decide
-  have g1 : String.Pos.Raw.get "fmt" ⟨1⟩ = 'm' := by decide
-  have g2 : String.Pos.Raw.get "fmt" ⟨2⟩ = 't' := by decide
-  have s0 : String.Pos.Raw.get "/" 0 = '/' := by decide
-  have n0 : String.Pos.Raw.next "fmt" 0 = ⟨1⟩ := by decide
-  have n1 : String.Pos.Raw.next "fmt" ⟨1⟩ = ⟨2⟩ := by decide
-  have n2 : String.Pos.Raw.next "fmt" ⟨2⟩ = ⟨3⟩ := by decide
-  have e1 : String.Pos.Raw.atEnd "fmt" ⟨1⟩ = false := by decide
-  have e2 : String.Pos.Raw.atEnd "fmt" ⟨2⟩ = false := by decide
-  have e3 : String.Pos.Raw.atEnd "fmt" ⟨3⟩ = true := by decide
-  have x3 : String.Pos.Raw.extract "fmt" 0 ⟨3⟩ = "fmt" := by decide
-  unfold String.splitOn
-  simp
-  rw [String.splitOnAux]
-  simp [String.Pos.Raw.atEnd, g0, s0, n0]
-  rw [String.splitOnAux]
-  simp only [e1, g1, s0, Bool.false_eq_true, ite_false]
-  simp [String.Pos.Raw.unoffsetBy, n1]
-  rw [String.splitOnAux]
-  simp only [e2, g2, s0, Bool.false_eq_true, ite_false]
-  simp [String.Pos.Raw.unoffsetBy, n2]
-  rw [String.splitOnAux]
-  simp [e3, x3]
+/-- `String.splitOn` of two string literals, evaluated: the kernel does not evaluate it
+    (`String.splitOnAux` is defined by well-founded recursion), so each step is unfolded and
+    its conditions on the literals decided. -/
+macro "split_lit" : tactic =>
+  `(tactic| (unfold String.splitOn
+             simp (config := { decide := true }) only [ite_true, ite_false]
+             repeat (rw [String.splitOnAux]; simp (config := { decide := true }) only [ite_true, ite_false])))
+
+/-- The name GoCore gives `import "fmt"` (`importName`: the path's last element). -/
+theorem fmt_split : "fmt".splitOn "/" = ["fmt"] := by split_lit
 
 /-! ## The lowering of `main` -/
 

@@ -703,9 +703,8 @@ column lists what each milestone's claim rests on beyond them.
   function is refused for a field read before a call). A Go test keeps `stdExcerpt` equal to the `std` the
   CLI embeds. `mk` and `px` lower to the CLI's Go; `mk` with a `var` field read lowers as a
   whole program meeting `FunRel` with a table of two structs and gc's order (`tw_funRel`,
-  `tw_gc`). A whole-program instance with a `val` field read is not pinned: its fit check
-  reads the method key GoCore's `buildPkg` computes with `String.splitOn`, which Lean's
-  kernel does not evaluate. Of `examples/`, 59 of the 241 functions of the lowered kinds
+  `tw_gc`), and `mk` with `px`'s `val` field read likewise (`pt_lowerProg`, `pt_funRel`,
+  `pt_gc`). Of `examples/`, 59 of the 241 functions of the lowered kinds
   lower (50 of 202 before), 9 of them with structs, and 27 of the 116 files with such a
   function lower whole (22 of 98 before).
   Step 4b1 (proved) takes struct fields of a struct type that is not recursive: the
@@ -732,10 +731,8 @@ column lists what each milestone's claim rests on beyond them.
   lacks the field, as galaspec's `getField` reads it (`getField_sealed`). `lowerProg`
   declares each sealed type's struct, tag constants, case types and `Apply` methods as the
   transformer writes them (`shape_decls`); `Unapply` comes with step 4b2, and the other
-  generated methods are left out, since no lowered function reaches them. No whole-program instance
-  with a sealed type is pinned, for step 4a's reason (`Apply` is a method, and its key is
-  computed with `String.splitOn`); `lowerProg_funRel` and `lowerProg_gc` cover such
-  programs in general. Refused: `match` (step
+  generated methods are left out, since no lowered function reaches them. The program of `mkCircle` and
+  `circW` lowers whole (`shape_lowerProg`, `shape_funRel`, `shape_gc`). Refused: `match` (step
   4c), `==` of sealed values, a bare nullary case (lowered by the CLI since #1519, not yet by the lowering), recursive sealed types, case
   fields of other types, a slot name at two kinds, a program declaring methods, names the transformer rewrites (a case field named like a Go
   predeclared identifier, a type or case name holding `_`), and case
@@ -765,9 +762,7 @@ column lists what each milestone's claim rests on beyond them.
   gives `Some(5)` in 4 steps, `Rect(2, 3)` `Some(Tuple(2, 3))` in 7, `Empty()` `true`
   in 1, `Circle{}.Unapply` of `Rect(2, 3)` `None` in 2 and `Empty{}.Unapply` of
   `Circle(5)` `false` in 1. The instances hold for any context `lowerProg` builds for the
-  `Shape` program (`shapeCtx_of_lowerProg`); that `lowerProg` succeeds on it is checked by
-  evaluation, not proved, for step 4a's reason (its fit check reads method keys computed
-  with `String.splitOn`, which Lean's kernel does not evaluate). galaspec's
+  `Shape` program (`shapeCtx_of_lowerProg`), so for the lowered program's (`shape_ctx`). galaspec's
   `matchPat` takes no step, so step 4c must account for these steps (the step factor or a
   charge elsewhere). Refused: a case of three fields or more (its `Unapply` builds
   `std.Tuple3` and on, which the excerpt does not copy; one sealed type of `examples/`)
@@ -821,8 +816,8 @@ column lists what each milestone's claim rests on beyond them.
   (`pick_spec_10`) and in GoCore (`pick_gocore_10`), where `pick` is a guard-free form of
   #996's program: a `Rect(r, _)` arm that misses, then `Circle(side) => side + r` reading
   the parameter `r = 7`. A leaky lowering binding `r` before the test would read the
-  zero pair's `0` and give `3`. That `lowerProg` succeeds on these programs is checked
-  by evaluation (step 4a's instance gap). The CLI numbers the temporaries across the
+  zero pair's `0` and give `3`. Both programs lower whole (`area_lowerProg`,
+  `pick_lowerProg`). The CLI numbers the temporaries across the
   program; the lowering numbers each `match`'s
   from `_tmp_1`, a renaming M6 owes. Of `examples/`, 67 of the 277 functions of the
   lowered kinds lower (6 with a `match`), and 30 of the 132 files lower whole. Left for
@@ -858,7 +853,7 @@ column lists what each milestone's claim rests on beyond them.
   case Circle(r) if r > 100 => r;
   case Circle(side) => side + r }`), lowers to the CLI's text (`w996_lowerFun`, `S =
   25`), and `area(Circle(3), 7)` gives `10` in galaspec (`w996_spec_10`) and in GoCore
-  in any context `lowerProg` builds (`w996_gocore_10`), where the leaky shape gives `6`
+  in the lowered program's context (`w996_lowerProg`, `w996_gocore_10`), where the leaky shape gives `6`
   under `go run` (the GoCore fixture `match_leaky`). A guard runs only after its pattern matched: on `gz(s, z) = s
   match { case Empty() if 1 / z == 0 => 1; case _ => 2 }`, `gz(Circle(3), 0)` gives `2`
   on both sides and neither panics (`gz_spec_2`, `gz_gocore_2`), since Go's `&&` in `if

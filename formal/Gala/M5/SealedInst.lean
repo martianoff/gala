@@ -21,6 +21,7 @@
   `getField` and the slot GoCore's `Circle` value holds.
 -/
 import Gala.M5.StructInst
+import Gala.M5.ProgMethods
 
 namespace Gala.M5
 
@@ -219,10 +220,9 @@ theorem circW_zero (c : Spec.Core) :
 
 /-! ### The hypothesis `ShapeCtx` follows from lowering
 
-The instances above hold for any context `lowerProg` builds for `shapeDs`. That `lowerProg`
-succeeds on `shapeDs` is checked by evaluation (`#guard` below), not proved: its fit check
-reads method keys GoCore's `buildPkg` computes with `String.splitOn`, and the program's
-tables are hash maps keyed by strings, which Lean's kernel does not evaluate. -/
+The instances above hold for any context `lowerProg` builds for `shapeDs`, and `lowerProg`
+lowers `shapeDs` (`shape_lowerProg`), so they hold of the lowered program's context
+(`shape_ctx`). -/
 
 /-- The environment of the instances: `main`'s file `0`, the local `s` in cell `cell`. -/
 def shapeEnv (cell : Nat) : Env := ({ pkg := "main", file := 0 } : Env).bind "s" cell
@@ -247,7 +247,86 @@ theorem shapeCtx_of_lowerProg {K : Nat} {q : Program} (h : lowerProg K shapeDs =
     rcases hC' with rfl | rfl | rfl <;> (rw [shapeEnv, Env.lookup_bind _ _ _ _ hs]; simp [Env.lookup])
   · simp [shapeEnv, Env.lookup_bind _ _ _ _ hs]
 
--- Evaluation, not proof: `lowerProg` succeeds on `shapeDs` (see the section's note).
-#guard (lowerProg 24 shapeDs).isSome
+/-! ### `lowerProg` lowers the program
+
+Its fit check reads the program's methods by name and its struct fields, through tables
+the kernel does not compute (hash maps keyed by strings): `fitsAll_of` reads them through
+the program instead, and each method key's last segment is evaluated (`split_lit`). -/
+
+def shapeSes : List (String × Cases) := [("Shape", shapeCases)]
+
+def shapeFs : List (String × Sig × List Stmt) :=
+  [("mkCircle", lowerSigOf [("r", .int)] (.sealed_ "Shape" shapeCases), mkCircleBody),
+   ("circW", lowerSigOf [("s", .sealed_ "Shape" shapeCases)] .int, circWBody)]
+
+theorem shape_progSealeds : progSealeds shapeDs = shapeSes := rfl
+
+open Hoist in
+theorem mkCircle_body3 : body3Ss mkCircleBody = true := by
+  simp [body3Ss, body3S, ccB, ccBs, canon, canonArgs, triggers, mkCircleBody, applyCallee]
+
+open Hoist in
+theorem circW_body3 : body3Ss circWBody = true := by
+  simp [body3Ss, body3S, ccB, ccBs, canon, canonArgs, triggers, circWBody, selT]
+
+theorem shape_lowerFuns : lowerFuns 24 shapeDs = some shapeFs := by
+  have h1 : sigOf (structTable shapeDs) (sealedTable shapeDs) mkCircleF = some ([("r", .int)], .sealed_ "Shape" shapeCases) := by
+    decide
+  have h2 : sigOf (structTable shapeDs) (sealedTable shapeDs) circWF = some ([("s", .sealed_ "Shape" shapeCases)], .int) := by
+    decide
+  have hb1 := mkCircle_body3
+  have hb2 := circW_body3
+  have hf : shapeDs.funcs = [("mkCircle", mkCircleF), ("circW", circWF)] := rfl
+  unfold lowerFuns
+  rw [hf]
+  simp [h1, h2, show (progSigs shapeDs).st = structTable shapeDs from rfl,
+    show (progSigs shapeDs).se = sealedTable shapeDs from rfl, lowerOne, mkCircle_lowerFun, circW_lowerFun, hb1, hb2, shapeFs]
+
+theorem isLocalTypeName_lit {n : String} (h : n.contains '·' = false) : isLocalTypeName n = false := by
+  unfold isLocalTypeName localTypeSep; exact h
+
+theorem shape_sealedOK : sealedOK shapeDs = true := by
+  have hS := isLocalTypeName_lit (n := "Shape") (by simp [String.contains])
+  have hC := isLocalTypeName_lit (n := "Circle") (by simp [String.contains])
+  have hR := isLocalTypeName_lit (n := "Rect") (by simp [String.contains])
+  have hE := isLocalTypeName_lit (n := "Empty") (by simp [String.contains])
+  unfold sealedOK
+  rw [shape_progSealeds]
+  simp (config := { decide := true }) [shapeSes, shapeCases, hS, hC, hR, hE, declKeys, sealedKeys, tagName, kindNames,
+    shapeDs, mkCircleF, circWF, progStructs, slotsOf, addSlots, reservedNames, goPredeclared]
+
+/-- `Shape`'s method keys, by name: each key's last segment. -/
+theorem shape_keys : methName "Circle.Apply" = "Apply" ∧ methName "Circle.Unapply" = "Unapply" ∧
+    methName "Rect.Apply" = "Apply" ∧ methName "Rect.Unapply" = "Unapply" ∧
+    methName "Empty.Apply" = "Apply" ∧ methName "Empty.Unapply" = "Unapply" := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> (unfold methName; split_lit)
+
+/-- The fit check: `mkCircle`'s `Circle{}.Apply(r)` and every `Apply` and `Unapply` body
+    reach methods named `Apply`, `Unapply` and `Get`, and no struct field has those names. -/
+theorem shape_fitsAll : fitsAll [] shapeSes shapeFs = true := by
+  refine fitsAll_of (by simp [shapeFs]) (by decide) fun M F hC hE hA hT hF => ?_
+  have hFA := hF "Apply" (by decide)
+  have hFU := hF "Unapply" (by decide)
+  obtain ⟨k1, k2, k3, k4, k5, k6⟩ := shape_keys
+  fits_eval [shapeFs, shapeSes, shapeCases, mkCircleBody, circWBody, hC, hE, hA, hT, hFA, hFU, k1, k2, k3, k4, k5, k6]
+
+/-- **`lowerProg` lowers the program**: `Shape`'s declarations, `mkCircle` and `circW`,
+    beside the standard library's excerpt with `Option` and `Tuple`. -/
+theorem shape_lowerProg : lowerProg 24 shapeDs = some (progOf [] shapeSes shapeFs) := by
+  simp [lowerProg, show namesOK shapeDs = true by decide, shape_sealedOK, shape_lowerFuns, shape_progSealeds,
+    show progStructs shapeDs = [] from rfl, shape_fitsAll]
+
+/-- **The instances' hypothesis holds of the lowered program's context.** -/
+theorem shape_ctx (cell : Nat) :
+    ∃ p pm fi, ShapeCtx (buildCtx (progOf [] shapeSes shapeFs)) p pm fi (shapeEnv cell) "s" cell :=
+  shapeCtx_of_lowerProg shape_lowerProg cell
+
+/-- **`FunRel` for the program**, sealed type included. -/
+theorem shape_funRel : FunRel 24 (progSigs shapeDs) shapeDs (buildCtx (progOf [] shapeSes shapeFs)) "main" :=
+  lowerProg_funRel shape_lowerProg
+
+/-- **gc's model leaves the program as written**: `Apply`, `Unapply` and `std`'s `Option`
+    methods included. -/
+theorem shape_gc : Order.gc (progOf [] shapeSes shapeFs) = progOf [] shapeSes shapeFs := lowerProg_gc shape_lowerProg
 
 end Gala.M5
