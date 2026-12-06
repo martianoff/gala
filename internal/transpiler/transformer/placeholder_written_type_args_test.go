@@ -31,6 +31,14 @@ sealed type GM[T any] {
     case GNone()
 }
 
+struct Mk[T any](G func(int) T)
+
+func (m Mk[T]) Apply(g func(int) T) Mk[T] = Mk[T](G = g)
+
+struct Wr[T any](Z T, G func(int) T)
+
+func (m Wr[T]) Apply(z T) Wr[T] = Wr[T](Z = z, G = (x) => z)
+
 func main() {
     `
 	tests := []struct{ name, body, want string }{
@@ -41,6 +49,8 @@ func main() {
 		{"a generic function's default, a named argument passed", "Println(wd[float64](zero = 0))", "func(__p0 int) float64"},
 		{"a generic struct's field", "Println(Mapper[float64](0, if (_ > 0) 1 else 0).G(3))", "func(__p0 int) float64"},
 		{"a generic struct's field by name", "Println(Mapper[float64](Z = 0, G = if (_ > 0) 1 else 0).G(3))", "func(__p0 int) float64"},
+		{"a generic struct's only field, named, with an Apply of its own", "Println(Mk[float64](G = if (_ > 0) 1 else 0).G(3))", "func(__p0 int) float64"},
+		{"a generic struct's field by name, with an Apply of its own", "Println(Wr[float64](Z = 1, G = if (_ > 0) 1 else 0).G(3))", "func(__p0 int) float64"},
 		{"a generic sealed variant's field", "Println(GMap[float64](0, if (_ > 0) 1 else 0))", "func(__p0 int) float64"},
 		{"an inferred method type argument", "Println(Acc(6).Fold(0, if (_ > 0) 1 else 0))", "func(__p0 int) int"},
 		{"an inferred default's type argument", "Println(wd(0))", "func(__p0 int) int"},

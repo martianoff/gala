@@ -22,6 +22,11 @@ sealed type GM[T any] {
     case GNone()
 }
 
+// A generic struct with an Apply of its own: a literal's named field is the field's.
+struct Mk[T any](G func(int) T)
+
+func (m Mk[T]) Apply(g func(int) T) Mk[T] = Mk[T](G = g)
+
 func apply(g GM[float64], n int) float64 = g match {
     case GMap(_, f) => f(n)
     case GNone() => -1.0
@@ -33,5 +38,6 @@ func main() {
     Println(wd[float64](0) / 4)
     Println(Mapper[float64](0, if (_ > 0) 1 else 0).G(3) / 4)
     Println(apply(GMap[float64](0, if (_ > 0) 1 else 0), 3) / 4)
+    Println(Mk[float64](G = if (_ > 0) 1 else 0).G(3) / 4)
     Println(Acc(6).Fold(0, if (_ > 0) 3 else 0) / 2)
 }

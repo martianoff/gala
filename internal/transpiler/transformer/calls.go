@@ -7091,7 +7091,7 @@ func (t *galaASTTransformer) settledFuncResult(callCtx functionCallContext, para
 		if i < 0 || i >= len(callCtx.structFieldDeclared) {
 			return false
 		}
-		return t.declaredOwnResult(callCtx.structFieldDeclared[i], callCtx.structTypeParams)
+		return t.declaredOwnResult(callCtx.structFieldDeclared[i], unwrittenTypeParams(callCtx.structTypeParams, callCtx.settledTypeParams))
 	case callCtx.applyMethodMeta != nil && !callCtx.applyViaAlias && len(callCtx.structFieldDeclared) > 0 && !callCtx.structLiteral && at.name == "" &&
 		len(callCtx.applyTypeParams) == 0 && len(callCtx.applyMethodMeta.TypeParams) == 0:
 		// A positional argument of a call going through the non-generic
