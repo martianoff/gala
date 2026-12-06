@@ -221,4 +221,73 @@ theorem fact_body_run (m k : Nat) :
   have h9 := fact_step (m + 17) (k + 93) k 9 10 8 90 (by decide) (by decide) (by decide) _ (by simp) h8
   exact fact_step (m + 19) (k + 104) k 10 1 9 10 (by decide) (by decide) (by decide) _ (by simp) h9
 
+theorem fact_lit (d k : Nat) (c : Int) (hc : -9223372036854775808 ≤ c ∧ c ≤ 9223372036854775807) :
+    (Spec.eval factDs (d + 1) (.lit (.int c))).run.run { incCore with steps := k + 1 } =
+      (.ok (.int c), { incCore with steps := k }) := by
+  rw [Spec.eval.eq_def]
+  simp [Spec.run_bind_eq, tick_run, Spec.run_liftM, Spec.intLit, minInt_eq, maxInt_eq, hc]
+  rfl
+
+/-- `factorial(10, 1)`, `main`'s call. -/
+def factCall : Spec.Expr := .call (.name "factorial") [.lit (.int 10), .lit (.int 1)]
+
+theorem fact_call_args : (Spec.funcArgs factDs 117 factorialF [.lit (.int 10), .lit (.int 1)]).run.run
+      { incCore with steps := 117 } = (.ok [.int 10, .int 1], { incCore with steps := 115 }) := by
+  rw [Spec.funcArgs.eq_def]
+  rw [bindArgs_pos factDs 117 _ _ _ _ (by intro x hx; simp at hx; rcases hx with rfl | rfl <;> rfl) rfl
+    (by intro j hj; simp [factorialF] at hj; rcases (by omega : j = 0 ∨ j = 1) with rfl | rfl <;>
+      exact ⟨"int", rfl⟩)]
+  rw [evalList_cons_run, fact_lit 116 116 10 (by decide)]
+  simp only
+  rw [evalList_cons_run, fact_lit 116 115 1 (by decide)]
+  simp only
+  rw [evalList_nil_run]
+
+/-- **galaspec's `factorial(10, 1)`** from `main`: `3628800`. -/
+theorem fact_call_run : (Spec.eval factDs 118 factCall).run.run { incCore with steps := 118 } =
+    (.ok (.int 3628800), { incCore with steps := 0 }) := by
+  rw [factCall, eval_call_run factDs 117 117 "factorial" _ factorialF _ rfl (fact_resolve [] rfl), Spec.run_bind_eq,
+    fact_call_args]
+  simp only
+  rw [callFunc_run factDs 117 factorialF _ _ (by simp [factorialF, iParam]; exact ⟨.int, Or.inl rfl, rfl⟩) .int
+    (Or.inl rfl) rfl rfl (.ok (.int 3628800)) _ (by rw [runIn_res]; erw [fact_body_run 94 0]) (by simp)]
+
+/-- **galaspec's run of `main`'s body**: `Println(factorial(10, 1))` prints `3628800`. -/
+theorem fact_main_run : (Spec.eval factDs 120 factMainF.body).run.run { incCore with steps := 120 } =
+    (.ok .unit, { incCore with steps := 0, out := "3628800\n" }) := by
+  rw [show factMainF.body = .block [.call (.name "Println") [factCall]] from rfl, eval_block_run factDs 119,
+    tick_succ _ 119 rfl]
+  simp only
+  rw [evalBlock_one, eval_println_run factDs 118 118 [factCall] _ rfl
+    (resolve_println (by decide) rfl rfl) (by simp [factCall, Spec.isNamed])]
+  rw [evalList_cons_run, fact_call_run]
+  simp only
+  rw [evalList_nil_run]
+  simp only
+  rw [print_tail_run factDs (vs := [.int 3628800]) (ws := [.int intTy 3628800])
+    (show VRel _ _ ∧ True from ⟨.int 3628800 (by decide), trivial⟩) (by rfl)]
+  simp only [Spec.exitScope, incCore]
+  rfl
+
+/-- **galaspec's run of `tco_factorial`** with 120 steps: it ends normally, printing
+    `3628800` (the corpus' expected output, `formal/tests/ex_tco_factorial.out`). -/
+theorem fact_spec_run : Spec.run factProg 120 = (.ok, "3628800\n") := by
+  rw [spec_run_main fact_collect rfl rfl rfl rfl 120]
+  rw [show ({ locals := [], globals := [], out := "", steps := 120 } : Spec.St) = { incCore with steps := 120 } from rfl,
+    fact_main_run]
+  rfl
+
+/-- **`program_correct_gc` on `tco_factorial`**: GoCore's run of the lowered file, in gc's
+    order, with every depth and fuel from `(11 + 1) * 120 + 3` on, ends normally and prints
+    `3628800`. Only the galaspec side is computed; GoCore's run comes from the theorem. -/
+theorem fact_program : ∀ m, 12 * 120 + 3 ≤ m → runProgramAt .gc factQ m m = (.ok, "3628800\n") := by
+  intro m hm
+  have h := program_correct_gc fact_lowerProgram 120 (.inl (by rw [fact_spec_run])) m
+    (by rw [fact_collect, show progS factDs = 1 from rfl]; omega)
+  rw [fact_spec_run] at h
+  obtain ⟨h2, h1⟩ := h
+  revert h1 h2
+  rcases runProgramAt .gc factQ m m with ⟨o, out⟩
+  cases o <;> simp [ProgOut]
+
 end Gala.M5
