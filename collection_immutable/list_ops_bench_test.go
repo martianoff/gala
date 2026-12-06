@@ -13,7 +13,7 @@ import (
 	. "martianoff/gala/std"
 )
 
-var listOpsSizes = []int{8, 100, 10000}
+var listBenchSizes = []int{8, 100, 10000}
 
 func listOfSize(n int) List[int] {
 	l := EmptyList[int]()
@@ -24,7 +24,7 @@ func listOfSize(n int) List[int] {
 }
 
 func benchListOp(b *testing.B, op func(l List[int]) int) {
-	for _, n := range listOpsSizes {
+	for _, n := range listBenchSizes {
 		l := listOfSize(n)
 		b.Run(fmt.Sprintf("n=%d", n), func(b *testing.B) {
 			b.ReportAllocs()

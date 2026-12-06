@@ -8,9 +8,10 @@ import (
 
 // Stream is a lazy, potentially infinite sequence.
 // Elements are computed on demand using thunks (functions).
-// All transformation operations (Map, Filter, Take, etc.) are lazy, except that
-// Filter, Collect, Distinct, Drop and DropWhile force the elements they skip
-// before their first result when they are called.
+// Transformation operations (Map, Filter, Take, etc.) are lazy past their first
+// element: most compute the head when called, and the ones that skip elements
+// (Filter, FilterNot, Collect, Distinct, Drop, DropWhile, and Slice and Get
+// through Drop) also force the skipped elements before it.
 // Terminal operations (ToArray, ForEach, Fold, etc.) force evaluation.
 type Stream[T any] struct {
     headThunk func() Option[T]
