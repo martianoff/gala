@@ -25,6 +25,9 @@ type tailCtx struct {
 	paramNames []string
 	paramTypes []ast.Expr
 	retType    ast.Expr
+	// closureInCond: a condition on the way to a loop step holds a closure
+	// (see buildTailIfStmt), so the function keeps its real recursion.
+	closureInCond bool
 }
 
 // tailResultSlot is the slot a terminal branch fills: the declared return
@@ -134,7 +137,7 @@ func (t *galaASTTransformer) tryTransformSelfTailRecursion(
 	}
 	// Defensive: the syntactic gate said a tail self-call exists, but the full
 	// pass can still reject it (e.g. named/spread args) — fall back cleanly.
-	if !found {
+	if !found || tc.closureInCond {
 		return nil, false, nil
 	}
 
@@ -208,6 +211,16 @@ func (t *galaASTTransformer) buildTailIfStmt(
 	elseBody, elseFound, err := t.buildTailBranch(branches[1], tc)
 	if err != nil {
 		return nil, false, err
+	}
+
+	// A closure in the condition of an if that leads to a loop step captures
+	// the loop-carried parameters, which that step reassigns: a closure kept
+	// past the iteration (registered, or run by a Future) would then see a
+	// later call's values, not those of its own call, as it does under the
+	// real recursion. A condition only on the way to returns is evaluated in
+	// the last iteration, so its closures are safe.
+	if (thenFound || elseFound) && containsFuncLit(cond) {
+		tc.closureInCond = true
 	}
 
 	return &ast.IfStmt{

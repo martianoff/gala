@@ -199,6 +199,40 @@ func main() {
 			},
 		},
 		{
+			// Negative: a closure in the condition of an if that leads to a
+			// tail call captures the parameter the loop would reassign, so a
+			// closure kept past the iteration would see a later call's value.
+			name: "closure in a condition leading to a tail call falls back",
+			input: `package main
+
+func check(f func() int) bool = f() < 0
+
+func loop(n int) int = if (n == 0) 0 else if (check(() => n)) 1 else loop(n - 1)
+
+func main() {
+    Println(loop(3))
+}
+`,
+			mustHave: []string{"return loop(n - 1)"},
+			mustMiss: []string{"for {"},
+		},
+		{
+			// A closure in a condition only on the way to returns runs in the
+			// last iteration, after which nothing is reassigned: still a loop.
+			name: "closure in a condition on a return path keeps the loop",
+			input: `package main
+
+func check(f func() int) bool = f() < 0
+
+func loop(n int) int = if (n > 0) loop(n - 1) else if (check(() => n)) 1 else 2
+
+func main() {
+    Println(loop(3))
+}
+`,
+			mustHave: []string{"for {", "check(func() int"},
+		},
+		{
 			// A match applied to the self-call's result keeps the call out of
 			// tail position: the self-call and its match survive, no loop.
 			name: "self-call with a match on its result is not a tail call",
