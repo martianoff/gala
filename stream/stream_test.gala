@@ -207,6 +207,15 @@ func TestSlice(t T) T {
     return Eq(t2, arr.Get(2), 3)
 }
 
+// Test Slice with a negative start: it counts as 0, as in Array.Slice and
+// List.Slice, so nothing past end comes back, also on an infinite stream.
+func TestSliceNegativeStart(t T) T {
+    val t1 = Eq(t, Range(0, 6).Slice(-2, 3).ToArray(), ArrayOf(0, 1, 2))
+    val t2 = Eq(t1, Range(0, 6).Slice(-2, 3).ToArray(), ArrayOf(0, 1, 2, 3, 4, 5).Slice(-2, 3))
+    val t3 = Eq(t2, From(0).Slice(-5, 2).ToArray(), ArrayOf(0, 1))
+    return Eq(t3, Range(0, 6).Slice(-5, -1).ToArray(), EmptyArray[int]())
+}
+
 // Test Unfold (Fibonacci)
 func TestUnfold(t T) T {
     val fibs = Unfold[int, Tuple[int, int]](
