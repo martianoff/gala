@@ -97,6 +97,9 @@ theorem print_tail_run (ds : Spec.Decls) {vs : List Spec.Val} {ws : List Val} (h
 
 end PrintRun
 
+/-- `main`'s signature: no parameter, no result. -/
+def mainSig : Sig := .mk [] [] false
+
 /-- `main`'s `fmt.Println(args)`. -/
 def printS (las : List Expr) : Stmt := .expr (.call (.selector (.ident "fmt") "Println") las false)
 

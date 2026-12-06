@@ -62,7 +62,6 @@ section OrderInstance
 open Hoist
 
 def factorialSig : Sig := lowerSigOf [("n", .int), ("acc", .int)] .int
-def mainSig : Sig := .mk [] [] false
 
 /-- The file: `import "fmt"`, `factorial` (its loop, as `lowerFun` writes it) and `main`. -/
 def factProgGo : Program :=
