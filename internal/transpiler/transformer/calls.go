@@ -8266,10 +8266,15 @@ func (t *galaASTTransformer) inferTypeArgsFromNonLambdaArgs(typeParams []string,
 	// The type parameters an argument this pass does not bind from (a
 	// lambda, one that fails to lower) may yet bind: no thunk binds them.
 	unseen := map[string]bool{}
+	// Those a lambda alone blocks: its parameters' types are the call's to
+	// give (see byNameBindings).
+	lambdaOnly := map[string]bool{}
+	otherBlocked := map[string]bool{}
 	for _, a := range args {
 		pi := paramIndex(a.slot, paramTypes, variadic)
 		if pi >= 0 && (a.lambda.ok() || t.isPlaceholderLambdaArg(a.expr, paramTypes[pi])) {
 			t.collectReferencedParams(paramTypes[pi], typeParams, unseen)
+			t.collectReferencedParams(paramTypes[pi], typeParams, lambdaOnly)
 		}
 		if a.lambda.ok() || pi < 0 || t.isPlaceholderLambdaArg(a.expr, paramTypes[pi]) {
 			continue
@@ -8283,11 +8288,13 @@ func (t *galaASTTransformer) inferTypeArgsFromNonLambdaArgs(typeParams []string,
 		// byNameGoResults); lowered on its own, its value types nothing.
 		if isGoResultsThunkSlot(paramType) && t.needsExpectedType(a.expr) {
 			t.collectReferencedParams(paramType, typeParams, unseen)
+			t.collectReferencedParams(paramType, typeParams, otherBlocked)
 			continue
 		}
 		expr, err := t.lowerExpr(a.expr)
 		if err != nil {
 			t.collectReferencedParams(paramType, typeParams, unseen)
+			t.collectReferencedParams(paramType, typeParams, otherBlocked)
 			continue
 		}
 		// A value passed by name (`func() U`, through Sendable or an
@@ -8343,7 +8350,10 @@ func (t *galaASTTransformer) inferTypeArgsFromNonLambdaArgs(typeParams []string,
 	if bound == nil {
 		bound = maps.Clone(inferredMap)
 	}
-	return t.byNameBindings(typeParams, thunks, inferredMap, bound, unseen, typed)
+	for tp := range otherBlocked {
+		delete(lambdaOnly, tp)
+	}
+	return t.byNameBindings(typeParams, constraints, thunks, inferredMap, bound, unseen, lambdaOnly, typed)
 }
 
 // byNameThunk is a value passed by name to a `func() R` parameter: its
@@ -8372,12 +8382,19 @@ type byNameThunk struct {
 // `firstOf(x64, x64)`, nothing is bound here and Go infers the call); in a
 // call the others bound nothing of, that binding is recorded in typed, as a
 // bare typed argument's is, so the call's own slot does not replace it. A binding over the constants' stays replaceable, as
-// theirs was (`orO(0, n)` in an Option[any] slot).
-func (t *galaASTTransformer) byNameBindings(typeParams []string, thunks []byNameThunk, inferred, strong map[string]transpiler.Type, blocked map[string]bool, typed map[string]transpiler.Type) map[string]transpiler.Type {
+// theirs was (`orO(0, n)` in an Option[any] slot). A value binding a type
+// parameter the others left unbound whose constraint (constraints) has a core
+// type naming one only constants bound binds it, and the constraint then
+// binds that one, as Go reads a typed argument's constraint before untyped
+// constants (`byName(floats(), 1, f)` with `s func() S`, `S SliceOf[E]`
+// binds S []float64 and E float64, #1557).
+func (t *galaASTTransformer) byNameBindings(typeParams []string, constraints map[string]transpiler.Type, thunks []byNameThunk, inferred, strong map[string]transpiler.Type, blocked, lambdaBlocked map[string]bool, typed map[string]transpiler.Type) map[string]transpiler.Type {
 	if len(thunks) == 0 {
 		return inferred
 	}
 	var consts, values []byNameThunk
+	// Those a Go call, if or match thunk blocks: its value types them.
+	thunkBlocked := map[string]bool{}
 	for _, th := range thunks {
 		var argType transpiler.Type = transpiler.NilType{}
 		if th.expr != nil {
@@ -8389,6 +8406,7 @@ func (t *galaASTTransformer) byNameBindings(typeParams []string, thunks []byName
 		switch {
 		case th.expr == nil || goCall || transpiler.ContainsUnusable(argType) || argType.IsAny() || t.mentionsUnboundTypeParam(argType) || t.mentionsGalaGoUntypedConst(th.expr):
 			t.collectReferencedParams(th.result, typeParams, blocked)
+			t.collectReferencedParams(th.result, typeParams, thunkBlocked)
 		case t.isUntypedConstArg(th.expr):
 			consts = append(consts, th)
 		default:
@@ -8415,6 +8433,85 @@ func (t *galaASTTransformer) byNameBindings(typeParams []string, thunks []byName
 	}
 	strong = maps.Clone(strong)
 	byValue := map[string]transpiler.Type{}
+	// Bound here through a constraint, though the others left them unbound,
+	// and what that binding makes typed.
+	byConstraint := map[string]bool{}
+	constraintTyped := map[string]transpiler.Type{}
+	// A type parameter a value thunk binds itself is that value's (see
+	// below), whatever its position.
+	valueBound := map[string]bool{}
+	// The step runs only where it can bind: a constraint names another type
+	// parameter, and constants alone bound one. Each value's own-type trial
+	// (a lowering of it) is made once.
+	coreStep := len(constraintOwners(typeParams, constraints)) > 0 && slices.ContainsFunc(slices.Collect(maps.Keys(out)), func(tp string) bool {
+		_, isStrong := strong[tp]
+		return !isStrong
+	})
+	ownTyped := make([]bool, len(values))
+	if coreStep {
+		for i, th := range values {
+			weakSlot := transpiler.FuncType{Results: []transpiler.Type{t.substituteTranspilerTypeParams(th.result, typeSubstMap(out))}}
+			ownTyped[i] = free(th.result) && t.hasOwnLoweredByNameType(th.src, th.expr, weakSlot)
+		}
+	}
+	for i, th := range values {
+		if !ownTyped[i] {
+			continue
+		}
+		own := make(map[string]transpiler.Type)
+		t.unifyGoParam(th.result, t.getExprTypeNameManual(th.expr), typeParams, own)
+		for tp := range own {
+			valueBound[tp] = true
+		}
+	}
+	for i, th := range values {
+		// Only a value of a type of its own (not one its constants give
+		// it), binding nothing else the others left unbound.
+		if !ownTyped[i] {
+			continue
+		}
+		own := make(map[string]transpiler.Type)
+		t.unifyGoParam(th.result, t.getExprTypeNameManual(th.expr), typeParams, own)
+		unbound := slices.DeleteFunc(slices.Sorted(maps.Keys(own)), func(tp string) bool { _, bound := out[tp]; return bound })
+		if len(unbound) != 1 {
+			continue
+		}
+		for _, tp := range unbound {
+			if c := constraints[tp]; !transpiler.IsInterfaceConstraint(c) || !typeMentionsTypeParam(c, typeParams) {
+				continue
+			}
+			// Through the constraint's core type only (`S SliceOf[E]`).
+			view := map[string]transpiler.Type{tp: own[tp]}
+			if !t.unifyCoreType(t.instanceCoreType(constraints[tp]), own[tp], typeParams, view) {
+				continue
+			}
+			// Only over a binding constants alone made, which no value
+			// thunk binds and nothing but a lambda may type; one
+			// the others bound by type stays theirs, and a constraint
+			// contradicting it binds nothing.
+			var tied []string
+			conflict := false
+			for other, typ := range view {
+				if other == tp {
+					continue
+				}
+				if was, isStrong := strong[other]; isStrong {
+					conflict = conflict || t.followAliasChain(was).String() != t.followAliasChain(typ).String()
+					continue
+				}
+				if _, isBound := out[other]; isBound && !valueBound[other] && !thunkBlocked[other] && (!blocked[other] || lambdaBlocked[other]) {
+					tied = append(tied, other)
+				}
+			}
+			if conflict || len(tied) == 0 {
+				continue
+			}
+			out[tp], strong[tp], byConstraint[tp], constraintTyped[tp] = own[tp], own[tp], true, own[tp]
+			for _, other := range tied {
+				out[other], strong[other], byConstraint[other], constraintTyped[other] = view[other], view[other], true, view[other]
+			}
+		}
+	}
 	for _, th := range values {
 		if !free(th.result) {
 			continue
@@ -8455,13 +8552,17 @@ func (t *galaASTTransformer) byNameBindings(typeParams []string, thunks []byName
 		// firstOf(5, x64)` keeps int64).
 		if typed != nil {
 			maps.Copy(typed, byValue)
+			maps.Copy(typed, constraintTyped)
 		}
 		return out
 	}
 	for tp := range out {
-		if _, ok := inferred[tp]; !ok {
+		if _, ok := inferred[tp]; !ok && !byConstraint[tp] {
 			delete(out, tp)
 		}
+	}
+	if typed != nil {
+		maps.Copy(typed, constraintTyped)
 	}
 	return out
 }
