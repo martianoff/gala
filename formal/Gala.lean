@@ -61,6 +61,7 @@ import Gala.M5.GuardInst
 import Gala.M5.LitInst
 import Gala.M5.RetMatchInst
 import Gala.M5.PrintGo
+import Gala.M5.SprintfGo
 import Gala.M5.MainGo
 import Gala.M5.MainInst
 import Gala.M5.MainDiv

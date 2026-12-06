@@ -349,6 +349,7 @@ GALA_SRCS = [
     "Gala/M5/Loop.lean",
     "Gala/M5/CallOrder.lean",
     "Gala/M5/PrintGo.lean",
+    "Gala/M5/SprintfGo.lean",
     "Gala/M5/MainGo.lean",
     "Gala/M5/Prog.lean",
     "Gala/M5/ProgMethods.lean",
