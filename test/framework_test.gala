@@ -51,6 +51,18 @@ func TestLess(t T) T {
     return Less(t1, "a", "b")
 }
 
+// A NaN is unordered: every ordering assertion on one fails, as the operators
+// do, though sorting puts a NaN first.
+func TestOrderingAssertionsFailOnNaN(t T) T {
+    val zero = 0.0
+    val nan = zero / zero
+    val t1 = IsTrue(t, Less(t, nan, 1.0).Failed())
+    val t2 = IsTrue(t1, LessOrEq(t, nan, nan).Failed())
+    val t3 = IsTrue(t2, Greater(t, 1.0, nan).Failed())
+    val t4 = IsTrue(t3, GreaterOrEq(t, nan, nan).Failed())
+    IsTrue(t4, Less(t, float32(nan), float32(1)).Failed())
+}
+
 func TestLessOrEq(t T) T {
     val t1 = LessOrEq(t, 5, 10)
     return LessOrEq(t1, 5, 5)

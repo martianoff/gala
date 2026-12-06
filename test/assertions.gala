@@ -1,6 +1,7 @@
 package test
 
 import (
+    "math"
     "strings"
 )
 
@@ -72,9 +73,20 @@ func IsFalse(t T, condition bool) T {
 // Comparison Assertions
 // ============================================================================
 
+// unordered reports whether a or b is a float NaN. Sorting puts a NaN first,
+// but no NaN is <, >, <= or >= anything, so every ordering assertion fails on
+// one, as the operators do.
+func unordered[V any](a V, b V) bool = isNaN(a) || isNaN(b)
+
+func isNaN(v any) bool = v match {
+    case f: float64 => math.IsNaN(f)
+    case f: float32 => math.IsNaN(float64(f))
+    case _ => false
+}
+
 // Greater asserts that a > b.
 func Greater[V any](t T, a V, b V) T {
-    if std.CompareValues(a, b) <= 0 {
+    if unordered(a, b) || std.CompareValues(a, b) <= 0 {
         return t.Error(s"expected ${a} > ${b}")
     }
     return t
@@ -82,7 +94,7 @@ func Greater[V any](t T, a V, b V) T {
 
 // GreaterOrEq asserts that a >= b.
 func GreaterOrEq[V any](t T, a V, b V) T {
-    if std.CompareValues(a, b) < 0 {
+    if unordered(a, b) || std.CompareValues(a, b) < 0 {
         return t.Error(s"expected ${a} >= ${b}")
     }
     return t
@@ -90,7 +102,7 @@ func GreaterOrEq[V any](t T, a V, b V) T {
 
 // Less asserts that a < b.
 func Less[V any](t T, a V, b V) T {
-    if std.CompareValues(a, b) >= 0 {
+    if unordered(a, b) || std.CompareValues(a, b) >= 0 {
         return t.Error(s"expected ${a} < ${b}")
     }
     return t
@@ -98,7 +110,7 @@ func Less[V any](t T, a V, b V) T {
 
 // LessOrEq asserts that a <= b.
 func LessOrEq[V any](t T, a V, b V) T {
-    if std.CompareValues(a, b) > 0 {
+    if unordered(a, b) || std.CompareValues(a, b) > 0 {
         return t.Error(s"expected ${a} <= ${b}")
     }
     return t
