@@ -43,10 +43,9 @@ func (t *galaASTTransformer) tryTransformSizeSugar(sel *ast.SelectorExpr) (ast.E
 		return nil, false
 	case "Size":
 		if isString {
-			t.needsUtf8Import = true
 			return &ast.CallExpr{
 				Fun: &ast.SelectorExpr{
-					X:   ast.NewIdent("utf8"),
+					X:   t.utf8Package(),
 					Sel: ast.NewIdent("RuneCountInString"),
 				},
 				Args: []ast.Expr{sel.X},
