@@ -54,6 +54,10 @@ func g4[U any, V any](u U, v V, h func(V) U, k func(int) V) U = h(k(2))
 
 func g1[U any](zero U, h func(U) U) U = h(zero)
 
+func gs1[U any](zero U, h Sendable[func(U) U]) U = zero
+
+struct Pair1[U any](zero U, h func(U) U)
+
 func g5[U any, V any](u U, v V, h func(V) U, k func(int) V) U = h(k(2))
 
 struct Pipe[U any](zero U, f func(int) U, show func(U) string)
@@ -98,6 +102,8 @@ func toFloat(n int) float64 = float64(n) * 1.5
 		{"function, a placeholder's constant the binding cannot hold", "g1(2, _ * 2.5)", "func(__p0 float64) float64"},
 		{"method, a placeholder's constant the binding cannot hold", "Acc(2).G1(2, _ * 2.5)", "func(__p0 float64) float64"},
 		{"function, a placeholder keeping the binding", "g1(2, _ * 2)", "func(__p0 int) int"},
+		{"function, a placeholder in a Sendable slot", "gs1(2, _ * 2.5)", "func(__p0 float64) float64"},
+		{"generic struct, a placeholder's constant the binding cannot hold", "Pair1(2, _ * 2.5).zero", "func(__p0 float64) float64"},
 		{"function, lambdas keeping the binding", "g(0, (u) => u, (n) => n + 1)", "func(u int) int"},
 		{"generic struct, lambda first", "Back((n) => toFloat(n), 0).zero", "Back[float64]{f: std.NewImmutable(func(n int) float64"},
 		{"generic struct, body of the bound type keeps it", "Holder(0, (n) => n * 2).f(2)", "Holder[int]{zero: std.NewImmutable(0), f: std.NewImmutable(func(n int) int"},

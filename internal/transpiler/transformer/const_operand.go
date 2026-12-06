@@ -1,7 +1,6 @@
 package transformer
 
 import (
-	"strings"
 	"errors"
 	"fmt"
 	"go/ast"
@@ -10,6 +9,7 @@ import (
 	"go/types"
 	"maps"
 	"slices"
+	"strings"
 
 	"martianoff/gala/galaerr"
 	"martianoff/gala/internal/transpiler"
@@ -272,7 +272,7 @@ func (t *galaASTTransformer) lowerLambdaOverWeakConst(param transpiler.Type, wea
 	// default type cannot hold for its fraction (GALA-E0091, `x * 2.5`)
 	// brings float64; one out of the integer's range is left an error.
 	met := t.mismatchTypes
-	if isConstMisfit(err) && strings.Contains(err.Error(), "is not a whole number") {
+	if isConstMisfit(err) && strings.Contains(err.Error(), notWholeNumber) {
 		met = append(slices.Clone(met), transpiler.BasicType{Name: "float64"})
 	}
 	for _, tp := range tps {
@@ -436,10 +436,14 @@ func constValue(expr ast.Expr) constant.Value {
 
 // intConstMisfit says why the integer type name cannot hold the constant v,
 // as Go requires of an untyped constant; "" when it can.
+// notWholeNumber is intConstMisfit's reason for a constant with a fraction,
+// which lowerLambdaOverWeakConst reads to try float64.
+const notWholeNumber = "it is not a whole number"
+
 func intConstMisfit(v constant.Value, name string) string {
 	i := constant.ToInt(v)
 	if i.Kind() != constant.Int {
-		return "it is not a whole number"
+		return notWholeNumber
 	}
 	lo, hi, ok := intRange(name)
 	if ok && (constant.Compare(i, token.LSS, lo) || constant.Compare(i, token.GTR, hi)) {
