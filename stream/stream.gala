@@ -224,6 +224,7 @@ func skipWhile[T any](s Stream[T], skip func(T) bool) Tuple[Stream[T], Option[T]
 // Filter keeps only elements satisfying the predicate (lazy past the first
 // match). The call itself finds the first match, skipping non-matching elements
 // in a loop, so a long run of them does not grow the stack.
+// WARNING: Does not return on an infinite stream with no matching element.
 func (s Stream[T]) Filter(p func(T) bool) Stream[T] {
     val (rest, head) = skipWhile(s, (x) => !p(x))
     head match {
@@ -324,6 +325,7 @@ func (s Stream[T]) Intersperse(sep T) Stream[T] {
 
 // Distinct removes duplicates (lazy past each kept element; uses O(n) memory for
 // seen elements). Each step skips a run of seen elements in a loop.
+// WARNING: Does not return on an infinite stream with no new element left.
 func (s Stream[T]) Distinct() Stream[T] = distinctHelper[T](s, EmptyHashSet[any]())
 
 // distinctHelper yields the elements of s not in seen, skipping a run of seen
@@ -521,6 +523,7 @@ func (s Stream[T]) Slice(start int, end int) Stream[T] = s.Drop(start).Take(end 
 // first defined result). The call itself finds the first one, skipping
 // elements pf is None for in a loop, so a long run of them does not grow the
 // stack.
+// WARNING: Does not return on an infinite stream with no element pf is defined for.
 func (s Stream[T]) Collect[U any](pf func(T) Option[U]) Stream[U] {
     var current = s
     var head = current.Head()
@@ -563,6 +566,8 @@ func (s Stream[T]) SplitAt(n int) Tuple[Stream[T], Stream[T]] = (s.Take(n), s.Dr
 func (s Stream[T]) Span(p func(T) bool) Tuple[Stream[T], Stream[T]] = (s.TakeWhile(p), s.DropWhile(p))
 
 // Partition splits into elements satisfying and not satisfying predicate.
+// WARNING: Does not return on an infinite stream whose elements all fall on one
+// side, as Filter and FilterNot find their first elements when called.
 func (s Stream[T]) Partition(p func(T) bool) Tuple[Stream[T], Stream[T]] = (s.Filter(p), s.FilterNot(p))
 
 // Contains checks if element is in the stream.

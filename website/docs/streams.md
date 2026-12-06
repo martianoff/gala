@@ -28,7 +28,7 @@ All transformation operations (`Map`, `Filter`, `Take`, etc.) are **lazy** past 
 A function you pass in runs once per element on each traversal, in element order, when that element is reached. A stream does not cache its elements: traversing the same stream again runs the functions again, and so does traversing both streams that `Partition` or `Span` return.
 
 ### Terminal vs Transformation Operations
-- **Transformation operations** return new streams without forcing evaluation
+- **Transformation operations** return new streams, forcing at most the elements up to their first (see Laziness above)
 - **Terminal operations** (`ToArray`, `ForEach`, `Fold`, etc.) force evaluation
 
 ### Infinite Streams
@@ -128,7 +128,7 @@ val s = Suspend[int](() => expensiveComputation())
 
 ## Transformation Operations (Lazy)
 
-All transformation operations return new streams without forcing evaluation.
+Transformation operations return new streams and force at most the elements up to their first, as described under Laziness above.
 
 ### Map
 
