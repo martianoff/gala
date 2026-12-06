@@ -1,0 +1,22 @@
+package main
+
+import "archive/zip"
+import "bytes"
+
+// A field a Go struct gets through an embedded struct (zip.File's Name, from
+// its embedded FileHeader) has the type it has there.
+
+func main() {
+    var buf bytes.Buffer
+    val w = zip.NewWriter(&buf)
+    w.Create("héllo.txt")
+    w.Close()
+    zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len())) match {
+        case Success(r) => {
+            val f = r.File[0]
+            val promoted = f.Name
+            Println(promoted, promoted.Size(), f.FileHeader.Name.Size(), f.Name.ByteSize())
+        }
+        case Failure(err) => Println(s"not a zip: $err")
+    }
+}

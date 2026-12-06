@@ -2301,7 +2301,12 @@ func (t *galaASTTransformer) getGoFieldType(typ transpiler.Type, fieldName strin
 		}
 	}
 	if td, _ := t.goTypeDataThroughAliases(typ); td != nil {
-		if fType := td.Fields[fieldName]; fType != nil {
+		fType := td.Fields[fieldName]
+		if fType == nil {
+			// A field of an embedded struct, read through the outer one.
+			fType = td.PromotedFields[fieldName]
+		}
+		if fType != nil {
 			if isGeneric && len(td.TypeParams) > 0 {
 				if inst := t.instantiateGoType(fType, td.TypeParams, gen.Params); inst != nil {
 					return inst

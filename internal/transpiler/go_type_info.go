@@ -118,6 +118,11 @@ type GoTypeData struct {
 	Kind       string                    // "struct", "interface", "alias", "named", GoKindMethodsOnly
 	Fields     map[string]Type           // struct fields (exported only)
 	FieldOrder []string                  // exported struct fields in declaration order (parallel keys to Fields)
+	// PromotedFields are the fields a struct gets through its embedded fields
+	// (`zip.File.Name`, from the embedded FileHeader), by Go's promotion
+	// rules: the shallowest, and none of a name two fields at that depth
+	// have. They are not in Fields, which a positional literal is built from.
+	PromotedFields map[string]Type
 	Methods    map[string]*GoFuncSignature // method set (exported only)
 	Underlying Type                      // underlying type for aliases and named types
 	TypeParams []string                  // type parameter names for generic types (empty for non-generic)

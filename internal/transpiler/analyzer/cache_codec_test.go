@@ -129,6 +129,7 @@ func buildSyntheticCache() *CachedRichAST {
 		Kind:           "struct",
 		Fields:         map[string]transpiler.Type{"a": transpiler.BasicType{Name: "int"}},
 		FieldOrder:     []string{"a"},
+		PromotedFields: map[string]transpiler.Type{"Name": transpiler.BasicType{Name: "string"}},
 		PointerMethods: map[string]bool{"Reset": true},
 		NoCopy:         "sync.Mutex",
 	}
