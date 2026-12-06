@@ -39,12 +39,12 @@
   # and all four hashes together; the asset names match .github/workflows/
   # release.yml. A release can lag the tree (codegen/grammar changes), in
   # which case `gala-local` is the escape hatch.
-  galaReleaseVersion ? "0.105.0",
+  galaReleaseVersion ? "0.106.0",
   galaReleaseHashes ? {
-    x86_64-linux = "sha256-rGZMAgk5zWwZaQAjJ23gls6cdqAZlDujl38Ww8tuLKk=";
-    aarch64-linux = "sha256-2j00At2PfoGGK1yuDZtbLSn/HklnhG7WQqBeBvb/pIM=";
-    x86_64-darwin = "sha256-V79HYHzk16OeV/tJOGZsP75OKCmWFwH3gQfGrJnoCNw=";
-    aarch64-darwin = "sha256-3GiPx28wHqDFarGUKZz7+vKb3c/PT6Pn49tkJGhFoQE=";
+    x86_64-linux = "sha256-54tbnjvT+/7sxU4BrHrdCZi+zJ1EufCuXc0EJbNt9ZQ=";
+    aarch64-linux = "sha256-87ABjF1cVLoIOxobcllgmBSyB66ZSNq0zQJpFn64TbU=";
+    x86_64-darwin = "sha256-f1RR8ff/QkzWO2VvUXhMom6jSuZYmJiTOexlWLszv3s=";
+    aarch64-darwin = "sha256-tkuEXeo/xu1naUc5Y7C47/KYXrBBWPkTwOPH+YQukdA=";
   },
   # Hash of the vendored Go dependencies in the current go.mod. Run
   # `nix build` once and copy the hash it suggests if this goes stale.
