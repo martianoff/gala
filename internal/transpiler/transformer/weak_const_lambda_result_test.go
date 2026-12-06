@@ -40,6 +40,8 @@ struct Acc(N int)
 
 func (a Acc) Fold[U any](zero U, f func(int) U) U = f(a.N)
 
+func (a Acc) G1[U any](zero U, h func(U) U) U = h(zero)
+
 func (a Acc) G[U any](zero U, h func(U) U, f func(int) U) U = h(f(a.N))
 
 func g[U any](zero U, h func(U) U, f func(int) U) U = h(f(2))
@@ -94,6 +96,8 @@ func toFloat(n int) float64 = float64(n) * 1.5
 		{"function, a mix the other type parameter resolves", "g5(0, 0, (x) => toFloat(2) + x, (n) => toFloat(n))", "func(x float64) float64"},
 		{"function, a constant the binding cannot hold", "g1(2, (x) => x * 2.5)", "func(x float64) float64"},
 		{"function, a placeholder's constant the binding cannot hold", "g1(2, _ * 2.5)", "func(__p0 float64) float64"},
+		{"method, a placeholder's constant the binding cannot hold", "Acc(2).G1(2, _ * 2.5)", "func(__p0 float64) float64"},
+		{"function, a placeholder keeping the binding", "g1(2, _ * 2)", "func(__p0 int) int"},
 		{"function, lambdas keeping the binding", "g(0, (u) => u, (n) => n + 1)", "func(u int) int"},
 		{"generic struct, lambda first", "Back((n) => toFloat(n), 0).zero", "Back[float64]{f: std.NewImmutable(func(n int) float64"},
 		{"generic struct, body of the bound type keeps it", "Holder(0, (n) => n * 2).f(2)", "Holder[int]{zero: std.NewImmutable(0), f: std.NewImmutable(func(n int) int"},
@@ -109,4 +113,10 @@ func toFloat(n int) float64 = float64(n) * 1.5
 			assert.Contains(t, got, tt.contains)
 		})
 	}
+
+	// A constant out of the integer's range is not a fraction float64
+	// would hold: it stays GALA-E0091.
+	_, err := trans.Transpile("package main\n"+decls+"\nfunc main() {\n    Println(g1(2, (x) => x * 10000000000000000000))\n}\n", "")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "GALA-E0091")
 }

@@ -1,6 +1,7 @@
 package transformer
 
 import (
+	"strings"
 	"errors"
 	"fmt"
 	"go/ast"
@@ -268,9 +269,10 @@ func (t *galaASTTransformer) lowerLambdaOverWeakConst(param transpiler.Type, wea
 	}
 	// The number types the mixes met are candidates too: the lambda's body
 	// may bring one (`acc + toFloat(n)`, `Some(toFloat(n))`). A constant the
-	// default type cannot hold (GALA-E0091, `x * 2.5`) brings float64.
+	// default type cannot hold for its fraction (GALA-E0091, `x * 2.5`)
+	// brings float64; one out of the integer's range is left an error.
 	met := t.mismatchTypes
-	if isConstMisfit(err) {
+	if isConstMisfit(err) && strings.Contains(err.Error(), "is not a whole number") {
 		met = append(slices.Clone(met), transpiler.BasicType{Name: "float64"})
 	}
 	for _, tp := range tps {
