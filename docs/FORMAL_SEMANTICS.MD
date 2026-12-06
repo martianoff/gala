@@ -1032,8 +1032,9 @@ outside every claim already. For every `p` and `q` with `lower p = some q`, rela
    `fuel` for every `m`, galaspec never ends `ok` or in a panic (it may end `stuck` or
    `unsupported`, where nothing is claimed).
 
-**The M5 statement, proved for 5 programs of the corpus** (step 5a2,
-`formal/Gala/M5/Program.lean`):
+**The M5 statement**, proved for every program `lowerProgram` accepts; on the corpus
+that is 5 programs, measured by CallCount; `tco_factorial` is pinned as an instance
+(step 5a2, `formal/Gala/M5/Program.lean`):
 
 ```lean
 theorem program_correct_gc {K : Nat} (hK : 11 ≤ K) {p : Spec.Program} {q : Program} (hq : lowerProgram K p = some q)
