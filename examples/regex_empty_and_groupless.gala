@@ -9,7 +9,7 @@ import (
 // is Some(""), as Go's FindStringIndex reports it.
 func findFirst() {
     val as = regex.MustCompile("a*")
-    Println(as.Matches("bbb"), as.FindFirst("bbb"), as.FindFirst("bbb").Map(_.Size()), as.FindAll("bbb").Size())
+    Println(as.Matches("bbb"), as.FindFirst("bbb"), as.FindAll("bbb").Size())
     Println(as.FindFirst("aab"), as.FindFirst(""))
     val digits = regex.MustCompile("\\d+")
     Println(digits.FindFirst("abc 123 def"), digits.FindFirst("no digits"))

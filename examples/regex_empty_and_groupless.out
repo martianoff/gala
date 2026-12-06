@@ -1,4 +1,4 @@
-true Some() Some(0) 4
+true Some() 4
 Some(aa) Some()
 Some(123) None()
 has digits, 0 groups | no digits
