@@ -156,6 +156,7 @@ rather than inventing an example — trust the notice at the top of the page.
 | `GALA-E0142` | `range` over a type parameter whose constraint has no core type | [GALA-E0142.md](GALA-E0142.md) |
 | `GALA-E0143` | A Go type of an internal package that the generated Go would have to write | [GALA-E0143.md](GALA-E0143.md) |
 | `GALA-E0144` | A constructor (a case with fields, `Some`, a companion) read as a value without being called | [GALA-E0144.md](GALA-E0144.md) |
+| `GALA-E0145` | A local val or var declared again in the scope that already declares its name | [GALA-E0145.md](GALA-E0145.md) |
 
 ### Retired codes
 

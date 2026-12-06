@@ -675,6 +675,14 @@ func (t *galaASTTransformer) lowerPatternEquality(pat patExpr, pattern, subject 
 	if transpiler.IsUnusable(subjectType) {
 		subjectType = t.probeExprType(subject)
 	}
+	// A constant the matched value's type cannot hold (`case 300` on a
+	// byte) is GALA-E0091, as it is beside == (see checkConstOperand).
+	if why := t.constMisfit(pattern, subjectType); why != "" {
+		at := pat.at().rng()
+		return nil, spanErrorAt(galaerr.CodeConstantMisfit, at, at,
+			fmt.Sprintf("the constant %s cannot be %s, the type of the matched value: %s", pat.sourceText(), withArticle(displayType(subjectType)), why),
+			"write a constant of the matched value's type; GALA converts no constant implicitly")
+	}
 	eq, badType, _ := t.operandsEquality(subjectType, t.probeExprType(pattern), false)
 	switch eq.mode {
 	case eqIncomparable:

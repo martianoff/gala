@@ -83,7 +83,7 @@ func (t *galaASTTransformer) checkUnknownMethod(
 	// metadata was not found, which includes every Go-interop receiver, so the
 	// parse-tree walk below should not run in the common non-error case.
 	if typeMeta == nil {
-		return nil
+		return t.unknownGoMethodError(recvType, method, c)
 	}
 	line, col, exact := callAnchorPos(c)
 	return t.unknownMethodError(typeMeta, method, recvType, line, col, exact)
@@ -115,7 +115,7 @@ func (t *galaASTTransformer) checkUnknownMethodZeroArg(
 
 	typeMeta := t.getTypeMeta(lookupBaseName)
 	if typeMeta == nil {
-		return nil
+		return t.unknownGoMethodError(recvType, sel.Sel.Name, c)
 	}
 
 	line, col, exact := callAnchorPos(c)

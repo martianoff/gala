@@ -1229,6 +1229,14 @@ const (
 	// `go build`. A zero-field case read bare is its value (`Empty` is
 	// `Empty()`).
 	CodeBareConstructorValue ErrorCode = "GALA-E0144"
+
+	// E0145: a local val or var declared again in the scope that already
+	// declares the name: twice in one block, or at the top of a function's
+	// or lambda's body over one of its parameters, which Go puts in the same
+	// scope. Go rejects it ("x redeclared in this block"); such code used to
+	// pass every GALA check and fail `go build`. A declaration in an inner
+	// block, a lambda or a match arm shadows the outer one and stays legal.
+	CodeRedeclaredBinding ErrorCode = "GALA-E0145"
 )
 
 // InternalTransformerPanicHint is the hint attached to every GALA-E0017.
