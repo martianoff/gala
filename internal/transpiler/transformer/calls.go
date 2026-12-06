@@ -450,14 +450,15 @@ func (t *galaASTTransformer) lowerCallSuffix(base ast.Expr, c callSrc) (ast.Expr
 				// arguments (`describe[int]()`) and, for the rest, by the
 				// slot (`val p Option[int] = pick()`).
 				typeSubst := maps.Clone(t.resultSlotTypeArgs(funcMeta.ReturnType, funcMeta.TypeParams, pending))
-				if explicit := explicitTypeArgSubst(funcMeta.TypeParams, t.extractFuncCallTypeArgs(base)); explicit != nil {
+				writtenArgs := t.extractFuncCallTypeArgs(base)
+				if explicit := explicitTypeArgSubst(funcMeta.TypeParams, writtenArgs); explicit != nil {
 					if typeSubst == nil {
 						typeSubst = explicit
 					} else {
 						maps.Copy(typeSubst, explicit)
 					}
 				}
-				filled, err := t.fillDefaultArgs(nil, funcMeta, typeSubst, writtenTypeParamSet(funcMeta.TypeParams, len(t.extractFuncCallTypeArgs(base))), sl, sc)
+				filled, err := t.fillDefaultArgs(nil, funcMeta, typeSubst, writtenTypeParamSet(funcMeta.TypeParams, len(writtenArgs)), sl, sc)
 				if err != nil {
 					return nil, err
 				}
@@ -742,6 +743,12 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 			}
 			// Don't default to "any" — will try to infer from non-lambda args below.
 		}
+	}
+	// The method's type parameters the call writes type arguments for: Go
+	// takes those as written (see methodSettledResult).
+	var writtenTPs map[string]bool
+	if methodMeta != nil {
+		writtenTPs = writtenTypeParamSet(methodMeta.TypeParams, len(typeArgs))
 	}
 
 	// Drive method-level type-param inference from the call's expected return
@@ -1356,7 +1363,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 			if err := flushDeferred(); err != nil {
 				return true, nil, err
 			}
-			expr, derr := t.methodDefaultArg(methodMeta, i, mArgs, receiver, recvType, typeSubst, writtenTypeParamSet(methodMeta.TypeParams, len(typeArgs)), argListLine, argListCol)
+			expr, derr := t.methodDefaultArg(methodMeta, i, mArgs, receiver, recvType, typeSubst, writtenTPs, argListLine, argListCol)
 			if derr != nil {
 				return true, nil, derr
 			}
@@ -1430,7 +1437,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 					}
 				}
 			}
-			return t.lowerArg(v, slot{typ: expectedType, open: len(ctx.typeSubst) > len(typeSubst), settledResult: t.methodSettledResult(methodMeta, typeMetaParams(typeMeta), writtenTypeParamSet(methodMeta.TypeParams, len(typeArgs)), methodParamIndex(methodMeta, i))}, strict)
+			return t.lowerArg(v, slot{typ: expectedType, open: len(ctx.typeSubst) > len(typeSubst), settledResult: t.methodSettledResult(methodMeta, typeMetaParams(typeMeta), writtenTPs, methodParamIndex(methodMeta, i))}, strict)
 		}
 		var expr ast.Expr
 		var aerr error
@@ -1678,9 +1685,11 @@ func (t *galaASTTransformer) lowerMethodDefault(methodMeta *transpiler.MethodMet
 		src.typeParams = append(slices.Clone(recvMeta.TypeParams), src.typeParams...)
 		// written names method type parameters: one spelled like a
 		// receiver's is the receiver's in the declared type too.
-		written = maps.Clone(written)
-		for _, tp := range recvMeta.TypeParams {
-			delete(written, tp)
+		if len(written) > 0 {
+			written = maps.Clone(written)
+			for _, tp := range recvMeta.TypeParams {
+				delete(written, tp)
+			}
 		}
 	}
 	src.written = written
@@ -3503,11 +3512,12 @@ type functionCallContext struct {
 	// weakConstTypeParams): a lambda argument may give one another type (see
 	// lowerLambdaOverWeakConst).
 	weakTypeParams map[string]transpiler.Type
-	// settledTypeParams names the type parameters of funcMeta, or of the
-	// generic struct or sealed type the call constructs (not through an
-	// alias), the call writes type arguments for: an inferred one may be an
-	// untyped constant's binding, or rest on one (a value an earlier such
-	// call returned), which the transformer may type otherwise than Go does.
+	// settledTypeParams names the type parameters the call writes type
+	// arguments for, of funcMeta or of the generic struct or sealed type it
+	// constructs. A construction through an alias names none.
+	// An inferred type argument may be an untyped constant's binding, or rest
+	// on one (a value an earlier such call returned), which the transformer
+	// may type otherwise than Go does.
 	settledTypeParams map[string]bool
 	// The fields of the struct the call constructs, by name and with their
 	// declared types, type parameters unsubstituted (settledFuncResult).
@@ -3660,10 +3670,7 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 	// type params so that lambda params get concrete types.
 	if ctx.funcMeta != nil && len(ctx.funcMeta.TypeParams) > 0 {
 		explicit := explicitTypeArgSubst(ctx.funcMeta.TypeParams, t.extractFuncCallTypeArgs(fun))
-		ctx.settledTypeParams = make(map[string]bool, len(explicit))
-		for tp := range explicit {
-			ctx.settledTypeParams[tp] = true
-		}
+		ctx.settledTypeParams = writtenTypeParamSet(ctx.funcMeta.TypeParams, len(explicit))
 		if len(explicit) == len(ctx.funcMeta.TypeParams) {
 			ctx.inferredTypeSubst = explicit
 		} else {
@@ -7061,9 +7068,9 @@ func (c functionCallContext) ctorField(at argPlace) (declared transpiler.Type, t
 // (settledTypeParams); a struct literal's field, a sealed variant
 // constructor's Apply parameter, or the parameter of the non-generic Apply
 // of a non-generic struct the call goes through, names none of the type's or
-// Apply's type parameters but those the call writes; or the callee is a Go function with none of its
-// own. A call through a generic type's or a generic Apply, and a generic Go
-// function, are not known to settle it.
+// Apply's type parameters but those the call writes; or the callee is a Go
+// function with none of its own. A call through a generic type's or a
+// generic Apply, and a generic Go function, are not known to settle it.
 func (t *galaASTTransformer) settledFuncResult(callCtx functionCallContext, paramIdx int, at argPlace) bool {
 	// A struct literal of a type with no Apply, or a sealed variant's
 	// constructor (ctorField); a type with an Apply of its own is read by the

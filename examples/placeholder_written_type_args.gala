@@ -24,7 +24,7 @@ sealed type GM[T any] {
 
 func apply(g GM[float64], n int) float64 = g match {
     case GMap(_, f) => f(n)
-    case _ => -1.0
+    case GNone() => -1.0
 }
 
 func main() {
