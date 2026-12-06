@@ -104,7 +104,7 @@ func (t *galaASTTransformer) generateOpaquePattern(
 	chain := siblingChain{t: t}
 	base := objExpr
 	assertSubject := func(subject ast.Expr) {
-		var stmt ast.Stmt
+		var stmt *ast.AssignStmt
 		var ok ast.Expr
 		base, stmt, ok = t.assertPatternSubject(subject, assertType)
 		// Read first: the sub-pattern below runs once it holds (see siblingChain).
@@ -251,7 +251,7 @@ func (t *galaASTTransformer) hasOpenTypeArg(typ transpiler.Type, meta *transpile
 // assertion held. std.As is the Go assertion plus a look through std's own
 // transparent wrappers (Immutable, a recovered panic's error), as for a type
 // pattern `case x: T`.
-func (t *galaASTTransformer) assertPatternSubject(objExpr, assertType ast.Expr) (*ast.Ident, ast.Stmt, *ast.Ident) {
+func (t *galaASTTransformer) assertPatternSubject(objExpr, assertType ast.Expr) (*ast.Ident, *ast.AssignStmt, *ast.Ident) {
 	castName := t.nextTempVar()
 	okName := t.nextTempVar()
 	stmt := t.patternDefine([]string{castName, okName}, []patternType{exprType(assertType), boolPatternType},
