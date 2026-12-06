@@ -55,7 +55,9 @@ func TestLess(t T) T {
 type Celsius float64
 
 // A NaN is unordered: every ordering assertion on one fails, as the operators
-// do, though sorting puts a NaN first.
+// do, though sorting puts a NaN first. Each probe fails on a copy of t, so the
+// "ERROR: expected NaN < 1"-style lines it prints are expected; only the
+// IsTrue checks decide the result.
 func TestOrderingAssertionsFailOnNaN(t T) T {
     val zero = 0.0
     val nan = zero / zero
