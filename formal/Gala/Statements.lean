@@ -833,6 +833,62 @@ theorem shapeCtx_of_lowerProg : ∀ {K : Nat} {q : Program}, lowerProg K shapeDs
   Gala.M5.shapeCtx_of_lowerProg
 
 open Gala Gala.M5 GoCore.Full in
+theorem mem_allMethods_progOf : ∀ {sts : List (String × Fields)} {ses : List (String × Cases)}
+    {fs : List (String × Sig × List Stmt)} {fmt : Bool}, (∀ d ∈ fs, d.1 ≠ "init") →
+    (ses.flatMap fun x => x.2.map (·.1)).Nodup → ∀ (k : String) (me : Method),
+    me ∈ (Hoist.allMethods (buildCtx (progOf sts ses fs fmt))).getD k [] ↔ me ∈ methsNamed sts ses k :=
+  Gala.M5.mem_allMethods_progOf
+
+open Gala Gala.M5 GoCore.Full in
+theorem allMethods_progOf_reads : ∀ {sts : List (String × Fields)} {ses : List (String × Cases)}
+    {fs : List (String × Sig × List Stmt)} {fmt : Bool}, (∀ d ∈ fs, d.1 ≠ "init") →
+    (ses.flatMap fun x => x.2.map (·.1)).Nodup →
+    (∀ k, (Hoist.allMethods (buildCtx (progOf sts ses fs fmt))).contains k = !(methsNamed sts ses k).isEmpty) ∧
+    (∀ k, ((Hoist.allMethods (buildCtx (progOf sts ses fs fmt))).getD k []).isEmpty = (methsNamed sts ses k).isEmpty) ∧
+    (∀ k f, ((Hoist.allMethods (buildCtx (progOf sts ses fs fmt))).getD k []).all f = (methsNamed sts ses k).all f) ∧
+    Hoist.takesAddress (Hoist.allMethods (buildCtx (progOf sts ses fs fmt))) =
+      fun called m => (methsNamed sts ses m).any (·.ptr) || (called && (methsNamed sts ses m).isEmpty) :=
+  Gala.M5.allMethods_progOf_reads
+
+open Gala Gala.M5 GoCore.Full in
+theorem structFields_progOf : ∀ {sts : List (String × Fields)} {ses : List (String × Cases)}
+    {fs : List (String × Sig × List Stmt)} {fmt : Bool}, (∀ d ∈ fs, d.1 ≠ "init") → ∀ {x : String},
+    x ∈ Hoist.structFields (buildCtx (progOf sts ses fs fmt)) →
+    x ∈ ((mainDecls sts ses fs).flatMap dEntries).flatMap (fun e => objFields e.2) ∨ x ∈ stdFieldNames :=
+  Gala.M5.structFields_progOf
+
+open Gala Gala.M5 GoCore.Full in
+theorem fitsAll_of : ∀ {sts : List (String × Fields)} {ses : List (String × Cases)}
+    {fs : List (String × Sig × List Stmt)} {fmt : Bool}, (∀ d ∈ fs, d.1 ≠ "init") →
+    (ses.flatMap fun x => x.2.map (·.1)).Nodup →
+    (∀ (M : Std.HashMap String (List Method)) (F : Std.HashSet String),
+      (∀ k, M.contains k = !(methsNamed sts ses k).isEmpty) →
+      (∀ k, (M.getD k []).isEmpty = (methsNamed sts ses k).isEmpty) →
+      (∀ k f, (M.getD k []).all f = (methsNamed sts ses k).all f) →
+      Hoist.takesAddress M = (fun called m => (methsNamed sts ses m).any (·.ptr) || (called && (methsNamed sts ses m).isEmpty)) →
+      (∀ x, x ∉ progFields ses fs sts → x ∉ F) →
+      fitsAllIn M F sts ses fs fmt = true) →
+    fitsAll sts ses fs fmt = true :=
+  Gala.M5.fitsAll_of
+
+open Gala Gala.M5 GoCore.Full in
+theorem shape_lowerProg : lowerProg 24 shapeDs = some (progOf [] shapeSes shapeFs) :=
+  Gala.M5.shape_lowerProg
+
+open Gala Gala.M5 GoCore.Full in
+theorem shape_ctx : ∀ (cell : Nat),
+    ∃ p pm fi, ShapeCtx (buildCtx (progOf [] shapeSes shapeFs)) p pm fi (shapeEnv cell) "s" cell :=
+  Gala.M5.shape_ctx
+
+open Gala Gala.M5 GoCore.Full in
+theorem shape_funRel : FunRel 24 (progSigs shapeDs) shapeDs (buildCtx (progOf [] shapeSes shapeFs)) "main" :=
+  Gala.M5.shape_funRel
+
+open Gala Gala.M5 GoCore.Full in
+theorem shape_gc : Order.gc (progOf [] shapeSes shapeFs) = progOf [] shapeSes shapeFs :=
+  Gala.M5.shape_gc
+
+open Gala Gala.M5 GoCore.Full in
 theorem one_spec_ok : (Spec.eval oneDs 3 oneCall).run.run { incCore with steps := 10 } =
     (.ok (.int 1), { incCore with steps := 8 }) :=
   Gala.M5.one_spec_ok
@@ -1081,6 +1137,18 @@ theorem tw_gc : Order.gc (progOf twSts [] twFs) = progOf twSts [] twFs :=
   Gala.M5.tw_gc
 
 open Gala Gala.M5 GoCore.Full in
+theorem pt_lowerProg : lowerProg 11 ptDs = some (progOf ptSts [] ptFs) :=
+  Gala.M5.pt_lowerProg
+
+open Gala Gala.M5 GoCore.Full in
+theorem pt_funRel : FunRel 11 (progSigs ptDs) ptDs (buildCtx (progOf ptSts [] ptFs)) "main" :=
+  Gala.M5.pt_funRel
+
+open Gala Gala.M5 GoCore.Full in
+theorem pt_gc : Order.gc (progOf ptSts [] ptFs) = progOf ptSts [] ptFs :=
+  Gala.M5.pt_gc
+
+open Gala Gala.M5 GoCore.Full in
 theorem changeable_not_fits : fitsSs chScope [.ret [.binary "+" (.ident "x") (.intLit 1)]] = false :=
   Gala.M5.changeable_not_fits
 
@@ -1209,11 +1277,22 @@ theorem pick_spec_10 : ∃ s', (Spec.eval pick996Ds 9 pick996Call).run.run { pic
   Gala.M5.pick_spec_10
 
 open Gala Gala.M5 GoCore.Full in
-theorem pick_gocore_10 : ∀ {q : Program}, lowerProg 200 pick996Ds = some q →
-    ∀ (g : St), g.cells = #[] → g.types = #[] → g.out = "" → (progSigs pick996Ds).S * 30 ≤ g.steps →
+theorem pick_gocore_10 : ∀ (g : St), g.cells = #[] → g.types = #[] → g.out = "" → (progSigs pick996Ds).S * 30 ≤ g.steps →
     ∀ (N : Nat), N ≥ 200 * 9 →
-    ∃ g', (evalExpr (buildCtx q) N pick996Env pick996CallG).run.run g = (.ok (.int intTy 10), g') :=
+    ∃ g', (evalExpr (buildCtx (progOf [] shapeSes pickFs)) N pick996Env pick996CallG).run.run g = (.ok (.int intTy 10), g') :=
   Gala.M5.pick_gocore_10
+
+open Gala Gala.M5 GoCore.Full in
+theorem area_lowerProg : lowerProg 200 areaDs = some (progOf [] shapeSes areaFs) :=
+  Gala.M5.area_lowerProg
+
+open Gala Gala.M5 GoCore.Full in
+theorem pick_lowerFun : lowerFun 200 (progSigs pick996Ds) "pick" pick996F = some pickBody :=
+  Gala.M5.pick_lowerFun
+
+open Gala Gala.M5 GoCore.Full in
+theorem pick_lowerProg : lowerProg 200 pick996Ds = some (progOf [] shapeSes pickFs) :=
+  Gala.M5.pick_lowerProg
 
 open Gala Gala.M5 GoCore.Full in
 theorem guardArm_sim : ∀ (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs) (d : Nat),
@@ -1265,10 +1344,9 @@ theorem w996_spec_10 : ∃ s', (Spec.eval w996Ds 9 w996Call).run.run { pick996Co
   Gala.M5.w996_spec_10
 
 open Gala Gala.M5 GoCore.Full in
-theorem w996_gocore_10 : ∀ {q : Program}, lowerProg 200 w996Ds = some q →
-    ∀ (g : St), g.cells = #[] → g.types = #[] → g.out = "" → (progSigs w996Ds).S * 32 ≤ g.steps →
+theorem w996_gocore_10 : ∀ (g : St), g.cells = #[] → g.types = #[] → g.out = "" → (progSigs w996Ds).S * 32 ≤ g.steps →
     ∀ (N : Nat), N ≥ 200 * 9 →
-    ∃ g', (evalExpr (buildCtx q) N pick996Env w996CallG).run.run g = (.ok (.int intTy 10), g') :=
+    ∃ g', (evalExpr (buildCtx (progOf [] [("Shape", circCases)] w996Fs)) N pick996Env w996CallG).run.run g = (.ok (.int intTy 10), g') :=
   Gala.M5.w996_gocore_10
 
 open Gala Gala.M5 GoCore.Full in
@@ -1281,11 +1359,18 @@ theorem gz_spec_2 : ∃ s', (Spec.eval gzDs 9 gzCall).run.run { pick996Core with
   Gala.M5.gz_spec_2
 
 open Gala Gala.M5 GoCore.Full in
-theorem gz_gocore_2 : ∀ {q : Program}, lowerProg 200 gzDs = some q →
-    ∀ (g : St), g.cells = #[] → g.types = #[] → g.out = "" → (progSigs gzDs).S * 30 ≤ g.steps →
+theorem gz_gocore_2 : ∀ (g : St), g.cells = #[] → g.types = #[] → g.out = "" → (progSigs gzDs).S * 30 ≤ g.steps →
     ∀ (N : Nat), N ≥ 200 * 9 →
-    ∃ g', (evalExpr (buildCtx q) N pick996Env gzCallG).run.run g = (.ok (.int intTy 2), g') :=
+    ∃ g', (evalExpr (buildCtx (progOf [] shapeSes gzFs)) N pick996Env gzCallG).run.run g = (.ok (.int intTy 2), g') :=
   Gala.M5.gz_gocore_2
+
+open Gala Gala.M5 GoCore.Full in
+theorem w996_lowerProg : lowerProg 200 w996Ds = some (progOf [] [("Shape", circCases)] w996Fs) :=
+  Gala.M5.w996_lowerProg
+
+open Gala Gala.M5 GoCore.Full in
+theorem gz_lowerProg : lowerProg 200 gzDs = some (progOf [] shapeSes gzFs) :=
+  Gala.M5.gz_lowerProg
 
 open Gala Gala.M5 GoCore.Full in
 theorem litTest_go : ∀ (cx : Ctx) (n : Nat) (env : Env) (g : St) {kb : Kind} {l : Spec.Lit}, litOK kb l = true →
@@ -1359,19 +1444,21 @@ theorem pz_spec_panic : ∃ s', (Spec.eval litDs 9 (pzCall 0)).run.run { pick996
   Gala.M5.pz_spec_panic
 
 open Gala Gala.M5 GoCore.Full in
-theorem pz_gocore_1 : ∀ {q : Program}, lowerProg 200 litDs = some q →
-    ∀ (g : St), g.cells = #[] → g.types = #[] → g.out = "" → (progSigs litDs).S * 30 ≤ g.steps →
+theorem pz_gocore_1 : ∀ (g : St), g.cells = #[] → g.types = #[] → g.out = "" → (progSigs litDs).S * 30 ≤ g.steps →
     ∀ (N : Nat), N ≥ 200 * 9 →
-    ∃ g', (evalExpr (buildCtx q) N pick996Env (pzCallG 5)).run.run g = (.ok (.int intTy 1), g') :=
+    ∃ g', (evalExpr (buildCtx (progOf [] [] litFs)) N pick996Env (pzCallG 5)).run.run g = (.ok (.int intTy 1), g') :=
   Gala.M5.pz_gocore_1
 
 open Gala Gala.M5 GoCore.Full in
-theorem pz_gocore_panic : ∀ {q : Program}, lowerProg 200 litDs = some q →
-    ∀ (g : St), g.cells = #[] → g.types = #[] → g.out = "" → (progSigs litDs).S * 30 ≤ g.steps →
+theorem pz_gocore_panic : ∀ (g : St), g.cells = #[] → g.types = #[] → g.out = "" → (progSigs litDs).S * 30 ≤ g.steps →
     ∀ (N : Nat), N ≥ 200 * 9 →
-    ∃ g', (evalExpr (buildCtx q) N pick996Env (pzCallG 0)).run.run g =
+    ∃ g', (evalExpr (buildCtx (progOf [] [] litFs)) N pick996Env (pzCallG 0)).run.run g =
       (.error (.panic (.str .string "runtime error: integer divide by zero") true), g') :=
   Gala.M5.pz_gocore_panic
+
+open Gala Gala.M5 GoCore.Full in
+theorem lit_lowerProg : lowerProg 200 litDs = some (progOf [] [] litFs) :=
+  Gala.M5.lit_lowerProg
 
 open Gala Gala.M5 GoCore.Full in
 theorem litTest_neg : ∀ (cx : Ctx) (n : Nat) (env : Env) (g : St), Predeclared cx env →
@@ -1423,11 +1510,14 @@ theorem env_spec_home : ∃ s', (Spec.eval envDs 9 (envCall "HOME")).run.run { p
   Gala.M5.env_spec_home
 
 open Gala Gala.M5 GoCore.Full in
-theorem env_gocore_home : ∀ {q : Program}, lowerProg 200 envDs = some q →
-    ∀ (g : St), g.cells = #[] → g.types = #[] → g.out = "" → (progSigs envDs).S * 30 ≤ g.steps →
+theorem env_gocore_home : ∀ (g : St), g.cells = #[] → g.types = #[] → g.out = "" → (progSigs envDs).S * 30 ≤ g.steps →
     ∀ (N : Nat), N ≥ 200 * 9 →
-    ∃ ty g', (evalExpr (buildCtx q) N pick996Env (envCallG "HOME")).run.run g = (.ok (.str ty "home directory"), g') :=
+    ∃ ty g', (evalExpr (buildCtx (progOf [] [] envFs)) N pick996Env (envCallG "HOME")).run.run g = (.ok (.str ty "home directory"), g') :=
   Gala.M5.env_gocore_home
+
+open Gala Gala.M5 GoCore.Full in
+theorem env_lowerProg : lowerProg 200 envDs = some (progOf [] [] envFs) :=
+  Gala.M5.env_lowerProg
 
 open Gala Gala.M5 GoCore.Full in
 theorem println_correct : ∀ (ds : Spec.Decls) (c : Ctx) (n : Nat), 5 ≤ n → ∀ (g : St) {vs : List Spec.Val}

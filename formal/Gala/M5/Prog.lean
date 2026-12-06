@@ -545,7 +545,8 @@ def optSelf (r : String) : Option Field := some (.mk [r] (optE (.ident "T")))
 
 /-- Every lowered body fits the scope gc's rewrite gives it in the program, and so do each
     case's `Apply` and `Unapply` and, with a sealed type, the standard library's `Some.Apply`
-    and `None.Apply`, which are `Body3`. -/
+    and `None.Apply`, which are `Body3`. `ProgMethods.lean`'s `fitsAllIn` restates it over
+    given tables; keep the two in step (`fitsAll_of` relies on their agreement). -/
 def fitsAll (sts : List (String × Fields)) (ses : List (String × Cases)) (fs : List (String × Sig × List Stmt))
     (fmt : Bool := false) : Bool :=
   (fs.all fun d => fitsSs (gcScope (progOf sts ses fs fmt) "main" 0 none [] d.2.1 d.2.2) d.2.2) &&
@@ -771,22 +772,6 @@ theorem buildPkg_main (names : Std.HashMap String String) (sts : List (String ×
     · simp [applyDecl, declStep, dEntries, dMeths, insAll, recvBase]
     · simp [unapplyDecl, declStep, dEntries, dMeths, insAll, recvBase]
     · simp [funDecl, declStep, dEntries, dMeths, insAll, h y hy]
-
-theorem toList_singleton {β : Type} (k : String) (v : β) :
-    ((∅ : Std.HashMap String β).insert k v).toList = [(k, v)] :=
-  List.perm_singleton.mp (Std.HashMap.toList_insert_perm.trans (by simp [Std.HashMap.toList_empty]))
-
-/-- The key GoCore's `buildPkg` files `Immutable.Get` under in `methodsByName` (the name
-    after the last dot, `String.splitOn`, which Lean's kernel does not evaluate). -/
-def getKey : String := ("Immutable.Get".splitOn ".").getLast?.getD ""
-
-/-- The standard library's excerpt declares one method, `Get`. -/
-theorem buildPkg_std_methods (names : Std.HashMap String String) :
-    (buildPkg names stdExcerpt).methodsByName = (∅ : Std.HashMap String (List Method)).insert getKey [getMethod] := by
-  simp [buildPkg, stdExcerpt, stdImmFile, stdImmutableDecl, stdGetDecl, stdNewImmutableDecl, immSpec, recvBase, immE,
-    Std.HashMap.fold_eq_foldl_toList, toList_singleton, getMethod,
-    show (toString "Immutable" ++ toString "." ++ toString "Get") = "Immutable.Get" from rfl,
-    getKey]
 
 /-! ## Lookups in the tables -/
 
@@ -1279,48 +1264,6 @@ theorem meths_nodup {ses : List (String × Cases)} (h : (ses.flatMap fun x => x.
       rcases hD' with he | he
       · exact applyKey_ne D C he.symm
       · exact h.1 (unapplyKey_inj he ▸ hD)
-
-/-- Package `main` of a lowered program without sealed types declares no method. -/
-theorem buildPkg_main_methods (names : Std.HashMap String String) (sts : List (String × Fields))
-    (fs : List (String × Sig × List Stmt)) (h : ∀ d ∈ fs, d.1 ≠ "init") :
-    (buildPkg names (mainPkg sts [] fs)).methodsByName = ∅ := by
-  have hm := (buildPkg_main names sts [] fs h).2.1
-  have h0 : (mainDecls sts [] fs).flatMap dMeths = [] := by rw [meths_eq]; rfl
-  rw [h0] at hm
-  have hdef : (buildPkg names (mainPkg sts [] fs)).methodsByName =
-      (buildPkg names (mainPkg sts [] fs)).methods.fold (fun m k me =>
-        m.insert ((k.splitOn ".").getLast!) (me :: m.getD ((k.splitOn ".").getLast!) [])) {} := rfl
-  rw [hdef, hm]
-  simp [insAll, Std.HashMap.fold_eq_foldl_toList, Std.HashMap.toList_empty]
-
-/-- **The methods of a lowered program with structs and no sealed type**, by name: `std`'s
-    `Get` only. -/
-theorem allMethods_progOf (sts : List (String × Fields)) (fs : List (String × Sig × List Stmt))
-    (h : ∀ d ∈ fs, d.1 ≠ "init") (hs : sts.isEmpty = false) :
-    Hoist.allMethods (buildCtx (progOf sts [] fs)) =
-      (∅ : Std.HashMap String (List Method)).insert getKey ([getMethod] ++ []) := by
-  have hu : usesStd sts [] = true := by simp [usesStd, hs]
-  let N : Std.HashMap String String := ((∅ : Std.HashMap String String).insert "main" "main").insert stdPath "std"
-  have hpk : (buildCtx (progOf sts [] fs)).pkgs =
-      ((∅ : Std.HashMap String PkgCtx).insert "main" (buildPkg N (mainPkg sts [] fs))).insert stdPath
-        (buildPkg N stdExcerpt) := by
-    simp [buildCtx, progOf, hu, mainPkg, stdExcerpt, stdOf, N, stdPath]
-  have hp : (buildCtx (progOf sts [] fs)).pkgs.toList.Perm
-      [(stdPath, buildPkg N stdExcerpt), ("main", buildPkg N (mainPkg sts [] fs))] := by
-    rw [hpk]
-    refine Std.HashMap.toList_insert_perm.trans ?_
-    rw [toList_singleton]
-    simp [stdPath]
-  have hA := buildPkg_main_methods N sts fs h
-  have hB := buildPkg_std_methods N
-  unfold Hoist.allMethods
-  rw [Std.HashMap.fold_eq_foldl_toList, hp.foldl_eq' ?_]
-  · simp [hA, hB, Std.HashMap.fold_eq_foldl_toList, toList_singleton, Std.HashMap.toList_empty]
-  · intro x hx y hy z
-    rw [hp.mem_iff] at hx hy
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hx hy
-    rcases hx with rfl | rfl <;> rcases hy with rfl | rfl <;>
-      simp [hA, Std.HashMap.fold_eq_foldl_toList, Std.HashMap.toList_empty]
 
 theorem progSealeds_table {ds : Spec.Decls} {x : String × Cases} (h : x ∈ progSealeds ds) :
     sealedTable ds x.1 = some x.2 := by

@@ -38,6 +38,7 @@ import Gala.M5.LitGo
 import Gala.M5.Loop
 import Gala.M5.CallOrder
 import Gala.M5.Prog
+import Gala.M5.ProgMethods
 import Gala.M5.CallInst
 import Gala.M5.IifeInst
 import Gala.M5.LoopInst

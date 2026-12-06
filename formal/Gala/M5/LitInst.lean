@@ -112,8 +112,38 @@ set_option maxRecDepth 20000 in
 set_option exponentiation.threshold 1024 in
 theorem pz_lowerFun : lowerFun 200 (progSigs litDs) "pz" pzF = some pzBody := rfl
 
--- Evaluation, not proof: `lowerProg` lowers the whole program (`pz_gocore_*`'s hypothesis).
-#guard (lowerProg 200 litDs).isSome
+/-! ### `lowerProg` lowers the program -/
+
+def litFs : List (String × Sig × List Stmt) :=
+  [("name", lowerSigOf [("n", .int)] .str, nameBody), ("size", lowerSigOf [("n", .int)] .str, sizeBody),
+   ("bl", lowerSigOf [("b", .bool)] .int, blBody), ("pz", lowerSigOf [("z", .int), ("flag", .bool)] .int, pzBody)]
+
+set_option maxRecDepth 20000 in
+open Hoist in
+theorem lit_lowerFuns : lowerFuns 200 litDs = some litFs := by
+  have h1 : sigOf (structTable litDs) (sealedTable litDs) nameF = some ([("n", .int)], .str) := by decide
+  have h2 : sigOf (structTable litDs) (sealedTable litDs) sizeF = some ([("n", .int)], .str) := by decide
+  have h3 : sigOf (structTable litDs) (sealedTable litDs) blF = some ([("b", .bool)], .int) := by decide
+  have h4 : sigOf (structTable litDs) (sealedTable litDs) pzF = some ([("z", .int), ("flag", .bool)], .int) := by decide
+  have hb : body3Ss nameBody = true ∧ body3Ss sizeBody = true ∧ body3Ss blBody = true ∧ body3Ss pzBody = true := by
+    simp [body3Ss, body3S, body3OS, ccB, ccBs, canon, canonArgs, canonOps, triggers, mkNode, innerEffect, innerPanics,
+      isNonzeroLit, isLit, isIdentE, asgE, eqSubj, subjName, nameBody, sizeBody, blBody, pzBody]
+  have hf : litDs.funcs = [("name", nameF), ("size", sizeF), ("bl", blF), ("pz", pzF)] := rfl
+  unfold lowerFuns
+  rw [hf]
+  simp [h1, h2, h3, h4, show (progSigs litDs).st = structTable litDs from rfl,
+    show (progSigs litDs).se = sealedTable litDs from rfl, lowerOne, name_lowerFun, size_lowerFun, bl_lowerFun,
+    pz_lowerFun, hb, litFs]
+
+set_option maxHeartbeats 1000000 in
+theorem lit_fitsAll : fitsAll [] [] litFs = true := by
+  refine fitsAll_of (by simp [litFs]) (by decide) fun M F hC hE hA hT _ => ?_
+  fits_eval [litFs, nameBody, sizeBody, blBody, pzBody, asgE, eqSubj, subjName, hC, hE, hA, hT]
+
+/-- **`lowerProg` lowers the program**: its four functions, no standard library. -/
+theorem lit_lowerProg : lowerProg 200 litDs = some (progOf [] [] litFs) := by
+  simp [lowerProg, show namesOK litDs = true by decide, show sealedOK litDs = true by decide, lit_lowerFuns,
+    show progSealeds litDs = [] from rfl, show progStructs litDs = [] from rfl, lit_fitsAll]
 
 /-! ## `pz`: a subject no arm reads is still evaluated -/
 
@@ -226,13 +256,13 @@ theorem pz_spec_panic : ∃ s', (Spec.eval litDs 9 (pzCall 0)).run.run { pick996
       (.error (.panic .divide "runtime error: integer divide by zero"), t) := ht
   rw [h8]
 
-/-- **`pz(5, true)` gives `1` in GoCore**, as in galaspec (`pz_spec_1`), in any context
-    `lowerProg` builds. -/
-theorem pz_gocore_1 {q : Program} (hq : lowerProg 200 litDs = some q) (g : St) (hc : g.cells = #[])
+/-- **`pz(5, true)` gives `1` in GoCore**, as in galaspec (`pz_spec_1`), in the context of
+    the lowered program (`lit_lowerProg`). -/
+theorem pz_gocore_1 (g : St) (hc : g.cells = #[])
     (ht : g.types = #[]) (ho : g.out = "") (hg : (progSigs litDs).S * 30 ≤ g.steps) (N : Nat) (hN : N ≥ 200 * 9) :
-    ∃ g', (evalExpr (buildCtx q) N pick996Env (pzCallG 5)).run.run g = (.ok (.int intTy 1), g') := by
-  have hF := lowerProg_funRel hq
-  have h := calls_correct litDs (buildCtx q) "main" 200 (progSigs litDs) hF (by omega) (fun _ => none) (pzCall 5) .int
+    ∃ g', (evalExpr (buildCtx (progOf [] [] litFs)) N pick996Env (pzCallG 5)).run.run g = (.ok (.int intTy 1), g') := by
+  have hF := lowerProg_funRel lit_lowerProg
+  have h := calls_correct litDs (buildCtx (progOf [] [] litFs)) "main" 200 (progSigs litDs) hF (by omega) (fun _ => none) (pzCall 5) .int
     (pzCallG 5) pz_lowerC5 { pick996Core with steps := 30 } g pick996Env
     (empty_inv3 hF (fun S fs h => by simp [progSigs, structTable, litDs] at h) g hc ht ho) hg 9 N hN
   obtain ⟨s', hspec⟩ := pz_spec_1
@@ -246,13 +276,14 @@ theorem pz_gocore_1 {q : Program} (hq : lowerProg 200 litDs = some q) (g : St) (
   | intU _ _ => exact absurd trivial (hu rfl)
 
 /-- **`pz(0, true)` panics in GoCore with Go's division text**, as galaspec does
-    (`pz_spec_panic`): the discarded subject `_ = (1 / z)` is still evaluated. -/
-theorem pz_gocore_panic {q : Program} (hq : lowerProg 200 litDs = some q) (g : St) (hc : g.cells = #[])
+    (`pz_spec_panic`), in the context of the lowered program (`lit_lowerProg`): the discarded
+    subject `_ = (1 / z)` is still evaluated. -/
+theorem pz_gocore_panic (g : St) (hc : g.cells = #[])
     (ht : g.types = #[]) (ho : g.out = "") (hg : (progSigs litDs).S * 30 ≤ g.steps) (N : Nat) (hN : N ≥ 200 * 9) :
-    ∃ g', (evalExpr (buildCtx q) N pick996Env (pzCallG 0)).run.run g =
+    ∃ g', (evalExpr (buildCtx (progOf [] [] litFs)) N pick996Env (pzCallG 0)).run.run g =
       (.error (.panic (.str .string "runtime error: integer divide by zero") true), g') := by
-  have hF := lowerProg_funRel hq
-  have h := calls_correct litDs (buildCtx q) "main" 200 (progSigs litDs) hF (by omega) (fun _ => none) (pzCall 0) .int
+  have hF := lowerProg_funRel lit_lowerProg
+  have h := calls_correct litDs (buildCtx (progOf [] [] litFs)) "main" 200 (progSigs litDs) hF (by omega) (fun _ => none) (pzCall 0) .int
     (pzCallG 0) pz_lowerC0 { pick996Core with steps := 30 } g pick996Env
     (empty_inv3 hF (fun S fs h => by simp [progSigs, structTable, litDs] at h) g hc ht ho) hg 9 N hN
   obtain ⟨s', hspec⟩ := pz_spec_panic
