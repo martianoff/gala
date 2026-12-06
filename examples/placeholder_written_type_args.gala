@@ -27,6 +27,10 @@ struct Mk[T any](G func(int) T)
 
 func (m Mk[T]) Apply(g func(int) T) Mk[T] = Mk[T](G = g)
 
+struct Wr[T any](Z T, G func(int) T)
+
+func (w Wr[T]) Apply(z T) Wr[T] = Wr[T](Z = z, G = (x) => z)
+
 func apply(g GM[float64], n int) float64 = g match {
     case GMap(_, f) => f(n)
     case GNone() => -1.0
@@ -39,5 +43,6 @@ func main() {
     Println(Mapper[float64](0, if (_ > 0) 1 else 0).G(3) / 4)
     Println(apply(GMap[float64](0, if (_ > 0) 1 else 0), 3) / 4)
     Println(Mk[float64](G = if (_ > 0) 1 else 0).G(3) / 4)
+    Println(Wr[float64](Z = 1, G = if (_ > 0) 1 else 0).G(3) / 4)
     Println(Acc(6).Fold(0, if (_ > 0) 3 else 0) / 2)
 }
