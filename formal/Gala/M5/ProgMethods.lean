@@ -20,6 +20,8 @@ open Gala.GoCore.Full
 /-- The name `buildPkg` files a method key `T.m` under in `methodsByName`: after the last dot. -/
 def methName (k : String) : String := (k.splitOn ".").getLast!
 
+theorem or_swap3 {a b c : Prop} : a ∨ b ∨ c ↔ (b ∨ a) ∨ c := or_left_comm.trans or_assoc.symm
+
 theorem ex_cons {α : Type} {x : α} {l : List α} {p : α → Prop} :
     (∃ y, y ∈ x :: l ∧ p y) ↔ p x ∨ ∃ y, y ∈ l ∧ p y := by
   simp only [List.mem_cons, or_and_right, exists_or, exists_eq_left]
@@ -69,15 +71,7 @@ theorem mem_foldl_merge (l : List (String × List Method)) (acc : Std.HashMap St
     by_cases hx : x.1 = k
     · subst hx
       simp only [beq_self_eq_true, ite_true, List.mem_append, true_and]
-      constructor
-      · rintro (h | h | h)
-        · exact Or.inl (Or.inr h)
-        · exact Or.inl (Or.inl h)
-        · exact Or.inr h
-      · rintro ((h | h) | h)
-        · exact Or.inr (Or.inl h)
-        · exact Or.inl h
-        · exact Or.inr (Or.inr h)
+      exact or_swap3
     · simp only [beq_iff_eq, hx, ite_false, false_and, false_or]
 
 theorem contains_foldl_merge (l : List (String × List Method)) (acc : Std.HashMap String (List Method)) (k : String) :
@@ -115,15 +109,18 @@ theorem any_toList_contains {β : Type} (M : Std.HashMap String β) (k : String)
     simp only [Option.isSome_some, List.any_eq_true, beq_iff_eq]
     exact ⟨(k, v), (Std.HashMap.mem_toList_iff_getElem?_eq_some).2 hk, rfl⟩
 
+theorem methodsByName_eq (names : Std.HashMap String String) (P : Package) :
+    (buildPkg names P).methodsByName =
+      (buildPkg names P).methods.toList.foldl (fun m x => m.insert (methName x.1) (x.2 :: m.getD (methName x.1) [])) {} := by
+  rw [show (buildPkg names P).methodsByName = (buildPkg names P).methods.fold
+    (fun m k me => m.insert (methName k) (me :: m.getD (methName k) [])) {} from rfl, Std.HashMap.fold_eq_foldl_toList]
+
 /-- **A method of a package, by name**: what `buildPkg` files under `k` in `methodsByName`
     are the methods whose key's last segment is `k`. -/
 theorem mem_methodsByName (names : Std.HashMap String String) (P : Package) (k : String) (me : Method) :
     me ∈ (buildPkg names P).methodsByName.getD k [] ↔
       ∃ key, methName key = k ∧ (buildPkg names P).methods[key]? = some me := by
-  have hd : (buildPkg names P).methodsByName =
-      (buildPkg names P).methods.toList.foldl (fun m x => m.insert (methName x.1) (x.2 :: m.getD (methName x.1) [])) {} := by
-    rw [show (buildPkg names P).methodsByName = (buildPkg names P).methods.fold
-      (fun m k me => m.insert (methName k) (me :: m.getD (methName k) [])) {} from rfl, Std.HashMap.fold_eq_foldl_toList]
+  have hd := methodsByName_eq names P
   rw [hd, mem_foldl_group]
   simp only [Std.HashMap.getD_empty, List.not_mem_nil, or_false]
   constructor
@@ -134,10 +131,7 @@ theorem mem_methodsByName (names : Std.HashMap String String) (P : Package) (k :
 
 theorem contains_methodsByName (names : Std.HashMap String String) (P : Package) (k : String) :
     (buildPkg names P).methodsByName.contains k = true ↔ ∃ me, me ∈ (buildPkg names P).methodsByName.getD k [] := by
-  have hd : (buildPkg names P).methodsByName =
-      (buildPkg names P).methods.toList.foldl (fun m x => m.insert (methName x.1) (x.2 :: m.getD (methName x.1) [])) {} := by
-    rw [show (buildPkg names P).methodsByName = (buildPkg names P).methods.fold
-      (fun m k me => m.insert (methName k) (me :: m.getD (methName k) [])) {} from rfl, Std.HashMap.fold_eq_foldl_toList]
+  have hd := methodsByName_eq names P
   rw [hd, contains_foldl_group]
   simp only [Std.HashMap.contains_empty, Bool.or_false, List.any_eq_true, beq_iff_eq]
   constructor
@@ -172,15 +166,7 @@ theorem mem_allMethods (c : Ctx) (k : String) (me : Method) :
     | cons x l ih =>
       intro acc
       rw [List.foldl_cons, ih, mem_foldl_merge, mem_toList_getD, ex_cons]
-      constructor
-      · rintro (h | h | h)
-        · exact Or.inl (Or.inr h)
-        · exact Or.inl (Or.inl h)
-        · exact Or.inr h
-      · rintro ((h | h) | h)
-        · exact Or.inr (Or.inl h)
-        · exact Or.inl h
-        · exact Or.inr (Or.inr h)
+      exact or_swap3
   rw [key]
   simp only [Std.HashMap.getD_empty, List.not_mem_nil, or_false]
   constructor
@@ -419,15 +405,7 @@ theorem mem_fieldStep (acc : Std.HashSet String) (o : Obj) (x : String) :
       intro a
       obtain ⟨ns, t⟩ := f
       rw [List.foldl_cons, ih, mem_foldl_insertSet, List.flatMap_cons, List.mem_append]
-      constructor
-      · rintro (h | h | h)
-        · exact Or.inl (Or.inr h)
-        · exact Or.inl (Or.inl h)
-        · exact Or.inr h
-      · rintro ((h | h) | h)
-        · exact Or.inr (Or.inl h)
-        · exact Or.inl h
-        · exact Or.inr (Or.inr h)
+      exact or_swap3
   unfold fieldStep objFields
   split
   · exact key _ _
@@ -456,15 +434,7 @@ theorem mem_structFields (c : Ctx) (x : String) :
     | cons e l ih =>
       intro acc
       rw [List.foldl_cons, ih, mem_fieldStep, ex_cons]
-      constructor
-      · rintro (h | h | h)
-        · exact Or.inl (Or.inr h)
-        · exact Or.inl (Or.inl h)
-        · exact Or.inr h
-      · rintro ((h | h) | h)
-        · exact Or.inr (Or.inl h)
-        · exact Or.inl h
-        · exact Or.inr (Or.inr h)
+      exact or_swap3
   have outer : ∀ (l : List (String × PkgCtx)) (acc : Std.HashSet String),
       x ∈ l.foldl (fun acc (p : String × PkgCtx) => p.2.objs.toList.foldl (fun acc b => fieldStep acc b.2) acc) acc ↔
         (∃ q ∈ l, ∃ e ∈ q.2.objs.toList, x ∈ objFields e.2) ∨ x ∈ acc := by
@@ -474,15 +444,7 @@ theorem mem_structFields (c : Ctx) (x : String) :
     | cons q l ih =>
       intro acc
       rw [List.foldl_cons, ih, inner, ex_cons]
-      constructor
-      · rintro (h | h | h)
-        · exact Or.inl (Or.inr h)
-        · exact Or.inl (Or.inl h)
-        · exact Or.inr h
-      · rintro ((h | h) | h)
-        · exact Or.inr (Or.inl h)
-        · exact Or.inl h
-        · exact Or.inr (Or.inr h)
+      exact or_swap3
   rw [structFields_eq, outer]
   simp only [Std.HashSet.not_mem_empty, or_false]
   constructor

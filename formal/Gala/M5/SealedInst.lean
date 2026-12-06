@@ -282,14 +282,11 @@ theorem shape_lowerFuns : lowerFuns 24 shapeDs = some shapeFs := by
   simp [h1, h2, show (progSigs shapeDs).st = structTable shapeDs from rfl,
     show (progSigs shapeDs).se = sealedTable shapeDs from rfl, lowerOne, mkCircle_lowerFun, circW_lowerFun, hb1, hb2, shapeFs]
 
-theorem isLocalTypeName_lit {n : String} (h : n.contains '·' = false) : isLocalTypeName n = false := by
-  unfold isLocalTypeName localTypeSep; exact h
-
 theorem shape_sealedOK : sealedOK shapeDs = true := by
-  have hS := isLocalTypeName_lit (n := "Shape") (by simp [String.contains])
-  have hC := isLocalTypeName_lit (n := "Circle") (by simp [String.contains])
-  have hR := isLocalTypeName_lit (n := "Rect") (by simp [String.contains])
-  have hE := isLocalTypeName_lit (n := "Empty") (by simp [String.contains])
+  have hS := isLocal_false "Shape" (by simp [String.contains])
+  have hC := isLocal_false "Circle" (by simp [String.contains])
+  have hR := isLocal_false "Rect" (by simp [String.contains])
+  have hE := isLocal_false "Empty" (by simp [String.contains])
   unfold sealedOK
   rw [shape_progSealeds]
   simp (config := { decide := true }) [shapeSes, shapeCases, hS, hC, hR, hE, declKeys, sealedKeys, tagName, kindNames,

@@ -95,10 +95,10 @@ theorem area_lowerFuns : lowerFuns 200 areaDs = some areaFs := by
     hb, areaFs, shapeFs]
 
 theorem area_sealedOK : sealedOK areaDs = true := by
-  have hS := isLocalTypeName_lit (n := "Shape") (by simp [String.contains])
-  have hC := isLocalTypeName_lit (n := "Circle") (by simp [String.contains])
-  have hR := isLocalTypeName_lit (n := "Rect") (by simp [String.contains])
-  have hE := isLocalTypeName_lit (n := "Empty") (by simp [String.contains])
+  have hS := isLocal_false "Shape" (by simp [String.contains])
+  have hC := isLocal_false "Circle" (by simp [String.contains])
+  have hR := isLocal_false "Rect" (by simp [String.contains])
+  have hE := isLocal_false "Empty" (by simp [String.contains])
   unfold sealedOK
   rw [show progSealeds areaDs = shapeSes from rfl]
   simp (config := { decide := true }) [shapeSes, shapeCases, hS, hC, hR, hE, declKeys, sealedKeys, tagName, kindNames,
@@ -332,10 +332,10 @@ theorem pick_lowerFuns : lowerFuns 200 pick996Ds = some pickFs := by
     hb, pickFs, shapeFs]
 
 theorem pick_sealedOK : sealedOK pick996Ds = true := by
-  have hS := isLocalTypeName_lit (n := "Shape") (by simp [String.contains])
-  have hC := isLocalTypeName_lit (n := "Circle") (by simp [String.contains])
-  have hR := isLocalTypeName_lit (n := "Rect") (by simp [String.contains])
-  have hE := isLocalTypeName_lit (n := "Empty") (by simp [String.contains])
+  have hS := isLocal_false "Shape" (by simp [String.contains])
+  have hC := isLocal_false "Circle" (by simp [String.contains])
+  have hR := isLocal_false "Rect" (by simp [String.contains])
+  have hE := isLocal_false "Empty" (by simp [String.contains])
   unfold sealedOK
   rw [show progSealeds pick996Ds = shapeSes from rfl]
   simp (config := { decide := true }) [shapeSes, shapeCases, hS, hC, hR, hE, declKeys, sealedKeys, tagName, kindNames,

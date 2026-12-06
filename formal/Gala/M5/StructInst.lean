@@ -16,8 +16,10 @@
   std.Immutable[int]; Y std.Immutable[int] }` and `type Tally struct { N int }`, beside the
   standard library's excerpt. The context GoCore builds from it meets `FunRel` with a struct
   table that is not empty (`tw_funRel`), and gc's model leaves it as written (`tw_gc`).
+  `mk` and `px` lower as a whole program too (`pt_lowerProg`, `pt_funRel`, `pt_gc`).
 -/
 import Gala.M5.ProgInst
+import Gala.M5.ProgMethods
 
 namespace Gala.M5
 
@@ -80,13 +82,7 @@ struct Point(X int, Y int)
 struct Tally(var N int)
 func mk(a int, b int) Point = Point(a, b)
 func tn(t Tally) int = t.N
-```
-
-A whole-program instance with a `val` field's read (`px`) is not pinned: `lowerProg`'s fit
-check reads the method key GoCore's `buildPkg` computes for `Immutable.Get` with
-`String.splitOn` (`getKey`), which Lean's kernel does not evaluate. `px`'s lowering is
-pinned above (`px_lowerFun`), and the read itself is covered by `select_sim3` in the
-general theorems. -/
+``` -/
 
 def tnF : Spec.Func :=
   { name := "tn", params := [⟨"t", some (.name "Tally")⟩], defaults := [none],
@@ -128,32 +124,15 @@ open Hoist in
 /-- **`lowerProg` lowers the program**: both structs declared as the transformer writes
     them, `std` imported and its excerpt beside `main`. -/
 theorem tw_lowerProg : lowerProg 11 twDs = some (progOf twSts [] twFs) := by
-  have hl1 : isLocalTypeName "Point" = false := by
-    have hs : "Point".contains '·' = false := by simp [String.contains]
-    unfold isLocalTypeName localTypeSep; exact hs
-  have hl2 : isLocalTypeName "Tally" = false := by
-    have hs : "Tally".contains '·' = false := by simp [String.contains]
-    unfold isLocalTypeName localTypeSep; exact hs
+  have hl1 : isLocalTypeName "Point" = false := isLocal_false _ (by simp [String.contains])
+  have hl2 : isLocalTypeName "Tally" = false := isLocal_false _ (by simp [String.contains])
   have hn : namesOK twDs = true := by
     unfold namesOK; rw [tw_progStructs]
     simp [twSts, ptFields, tallyFields, Fields.tys, kindNames, twDs, mkF, tnF, sigOf, tyKindT, tyKindS, intT,
       structTable, kindFields, reservedNames, isTmp, hl1, hl2]
-  have hm := allMethods_progOf twSts twFs (by simp [twFs]) rfl
-  have hfit : fitsAll twSts [] twFs = true := by
-    simp only [fitsAll, List.all_nil, List.isEmpty_nil, Bool.true_or, Bool.and_true, gcScope]
-    rw [hm]
-    simp [twFs, twSts, mkBody, tnBody, fitsSs, fitsS, fitsE, fitsEs, isCallKind, fieldListNames,
-      funcScope, changeableName, Hoist.callKind, Hoist.isType, Hoist.singleResult,
-      Scope.isLocal, Scope.isLType, Scope.ltype?, Scope.env, Scope.import?, Scope.qualified?,
-      Scope.enter, Scope.withIfaces, Scope.bind, sigNames, lowerSigOf, kindName, chSs, chS, chE,
-      chEs, isVarObj, buildCtx, buildPkg, progOf, mainPkg, mainDecls, usesStd, funDecl, typeDecl, Id.run,
-      List.forIn_cons, List.forIn_nil, List.foldl_cons, List.foldl_nil, id_pure, idb,
-      Std.HashMap.getElem?_insert, isTypeObj, resultCount, beq_iff_eq,
-      Std.HashMap.get?_eq_getElem?, Std.HashMap.contains_insert, Option.bind_some,
-      stdOf, stdExcerpt, stdImmFile, stdImmutableDecl, stdGetDecl, stdNewImmutableDecl, immSpec, recvBase, immE, newImmSel,
-      isPkgFunc, isFmtFunc, importOf, importName,
-      stdImport, takesAddress, ptFields, tallyFields, Fields.specs, fieldTyE, rootName, newImmSig, getSig,
-      stdPath, Std.HashMap.getD_insert, Std.HashMap.getElem_insert, immSelE, getMethod]
+  have hfit : fitsAll twSts [] twFs = true :=
+    fitsAll_of (by simp [twFs]) (by decide) fun M F hC hE hA hT _ => by
+      fits_eval [twFs, twSts, mkBody, tnBody, ptFields, tallyFields, Fields.specs, fieldTyE, typeDecl, hC, hE, hA, hT]
   simp [lowerProg, hn, tw_lowerFuns, tw_progStructs, hfit, show progSealeds twDs = [] from rfl, show sealedOK twDs = true by decide]
 
 /-- **`FunRel` with a struct table that is not empty**: from the context of the lowered
@@ -170,7 +149,7 @@ theorem tw_gc : Order.gc (progOf twSts [] twFs) = progOf twSts [] twFs := lowerP
 
 `mk` and `px` as a whole program. `px`'s `p.X.Get()` is a method call: its fit check reads
 the methods named `Get` in the program, which `buildPkg` files under the name after the
-last dot of `Immutable.Get` (`get_split`). -/
+last dot of `Immutable.Get` (`methName_get`). -/
 
 def ptSts : List (String × Fields) := [("Point", ptFields)]
 
@@ -178,30 +157,15 @@ open Hoist in
 /-- **`lowerProg` lowers `mk` and `px` as a whole program**: `Point` declared as the
     transformer writes it, `std` imported and its excerpt beside `main`. -/
 theorem pt_lowerProg : lowerProg 11 ptDs = some (progOf ptSts [] ptFs) := by
-  have hl1 : isLocalTypeName "Point" = false := by
-    have hs : "Point".contains '·' = false := by simp [String.contains]
-    unfold isLocalTypeName localTypeSep; exact hs
+  have hl1 : isLocalTypeName "Point" = false := isLocal_false _ (by simp [String.contains])
   have hps : progStructs ptDs = ptSts := rfl
   have hn : namesOK ptDs = true := by
     unfold namesOK; rw [hps]
     simp [ptSts, ptFields, Fields.tys, kindNames, ptDs, mkF, pxF, sigOf, tyKindT, tyKindS, intT,
       structTable, kindFields, reservedNames, isTmp, hl1]
-  have hm := allMethods_progOf ptSts ptFs (by simp [ptFs]) rfl
-  have hfit : fitsAll ptSts [] ptFs = true := by
-    simp only [fitsAll, List.all_nil, List.isEmpty_nil, Bool.true_or, Bool.and_true, gcScope]
-    rw [hm]
-    simp [ptFs, ptSts, mkBody, pxBody, fitsSs, fitsS, fitsE, fitsEs, isCallKind, fieldListNames,
-      funcScope, changeableName, Hoist.callKind, Hoist.isType, Hoist.singleResult, Hoist.methodsSingle,
-      Scope.isLocal, Scope.isLType, Scope.ltype?, Scope.env, Scope.import?, Scope.qualified?,
-      Scope.enter, Scope.withIfaces, Scope.bind, sigNames, lowerSigOf, kindName, chSs, chS, chE,
-      chEs, isVarObj, buildCtx, buildPkg, progOf, mainPkg, mainDecls, usesStd, funDecl, typeDecl, Id.run,
-      List.forIn_cons, List.forIn_nil, List.foldl_cons, List.foldl_nil, id_pure, idb,
-      Std.HashMap.getElem?_insert, isTypeObj, resultCount, beq_iff_eq,
-      Std.HashMap.get?_eq_getElem?, Std.HashMap.contains_insert, Option.bind_some,
-      stdOf, stdExcerpt, stdImmFile, stdImmutableDecl, stdGetDecl, stdNewImmutableDecl, immSpec, recvBase, immE, newImmSel,
-      isPkgFunc, isFmtFunc, importOf, importName, takesAddress,
-      stdImport, ptFields, Fields.specs, fieldTyE, rootName, newImmSig, getSig,
-      stdPath, Std.HashMap.getD_insert, Std.HashMap.getElem_insert, immSelE, getMethod]
+  have hfit : fitsAll ptSts [] ptFs = true :=
+    fitsAll_of (by simp [ptFs]) (by decide) fun M F hC hE hA hT _ => by
+      fits_eval [ptFs, ptSts, mkBody, pxBody, ptFields, tallyFields, Fields.specs, fieldTyE, typeDecl, hC, hE, hA, hT]
   simp [lowerProg, hn, pt_lowerFuns, hps, hfit, show progSealeds ptDs = [] from rfl, show sealedOK ptDs = true by decide]
 
 /-- **`FunRel` for `mk` and `px`'s program**, from the context of the lowered program. -/

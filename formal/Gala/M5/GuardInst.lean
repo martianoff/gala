@@ -97,8 +97,8 @@ theorem w996_lowerFuns : lowerFuns 200 w996Ds = some w996Fs := by
     show (progSigs w996Ds).se = sealedTable w996Ds from rfl, lowerOne, w996_lowerFun, hb, w996Fs]
 
 theorem w996_sealedOK : sealedOK w996Ds = true := by
-  have hS := isLocalTypeName_lit (n := "Shape") (by simp [String.contains])
-  have hC := isLocalTypeName_lit (n := "Circle") (by simp [String.contains])
+  have hS := isLocal_false "Shape" (by simp [String.contains])
+  have hC := isLocal_false "Circle" (by simp [String.contains])
   unfold sealedOK
   rw [show progSealeds w996Ds = [("Shape", circCases)] from rfl]
   simp (config := { decide := true }) [circCases, hS, hC, declKeys, sealedKeys, tagName, kindNames,
@@ -291,10 +291,10 @@ theorem gz_lowerFuns : lowerFuns 200 gzDs = some gzFs := by
     hb, gzFs, shapeFs]
 
 theorem gz_sealedOK : sealedOK gzDs = true := by
-  have hS := isLocalTypeName_lit (n := "Shape") (by simp [String.contains])
-  have hC := isLocalTypeName_lit (n := "Circle") (by simp [String.contains])
-  have hR := isLocalTypeName_lit (n := "Rect") (by simp [String.contains])
-  have hE := isLocalTypeName_lit (n := "Empty") (by simp [String.contains])
+  have hS := isLocal_false "Shape" (by simp [String.contains])
+  have hC := isLocal_false "Circle" (by simp [String.contains])
+  have hR := isLocal_false "Rect" (by simp [String.contains])
+  have hE := isLocal_false "Empty" (by simp [String.contains])
   unfold sealedOK
   rw [show progSealeds gzDs = shapeSes from rfl]
   simp (config := { decide := true }) [shapeSes, shapeCases, hS, hC, hR, hE, declKeys, sealedKeys, tagName, kindNames,
