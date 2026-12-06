@@ -205,9 +205,18 @@ func Suspend[T any](thunk func() Stream[T]) Stream[T] {
 }
 
 // Filter keeps only elements satisfying the predicate (lazy).
+// Forcing the head skips non-matching elements in a loop, so a long run of them
+// does not grow the stack.
 func (s Stream[T]) Filter(p func(T) bool) Stream[T] {
-    return s.Head() match {
-        case Some(h) => if (p(h)) cons[T](h, () => s.Tail().Filter(p)) else s.Tail().Filter(p)
+    var current = s
+    var head = current.Head()
+    for head.IsDefined() && !p(head.Get()) {
+        current = current.Tail()
+        head = current.Head()
+    }
+    val rest = current
+    head match {
+        case Some(h) => cons[T](h, () => rest.Tail().Filter(p))
         case None() => empty[T]()
     }
 }
@@ -236,21 +245,24 @@ func (s Stream[T]) TakeWhile(p func(T) bool) Stream[T] {
 
 // Drop skips the first n elements (lazy).
 func (s Stream[T]) Drop(n int) Stream[T] {
-    if n <= 0 {
-        return s
+    var current = s
+    var remaining = n
+    for remaining > 0 && current.NonEmpty() {
+        current = current.Tail()
+        remaining = remaining - 1
     }
-    return s.Head() match {
-        case Some(_) => s.Tail().Drop(n - 1)
-        case None() => empty[T]()
-    }
+    if (remaining > 0) empty[T]() else current
 }
 
 // DropWhile skips elements while predicate holds (lazy).
 func (s Stream[T]) DropWhile(p func(T) bool) Stream[T] {
-    return s.Head() match {
-        case Some(h) => if (p(h)) s.Tail().DropWhile(p) else s
-        case None() => empty[T]()
+    var current = s
+    var head = current.Head()
+    for head.IsDefined() && p(head.Get()) {
+        current = current.Tail()
+        head = current.Head()
     }
+    if (head.IsDefined()) current else empty[T]()
 }
 
 // Zip combines two streams into a stream of tuples (lazy).
@@ -305,14 +317,20 @@ func (s Stream[T]) Intersperse(sep T) Stream[T] {
 // Distinct removes duplicates (lazy, uses O(n) memory for seen elements).
 func (s Stream[T]) Distinct() Stream[T] = distinctHelper[T](s, EmptyHashSet[any]())
 
+// distinctHelper yields the elements of s not in seen, skipping a run of seen
+// ones in a loop rather than by recursion.
 func distinctHelper[T any](s Stream[T], seen HashSet[any]) Stream[T] {
-    return s.Head() match {
+    var current = s
+    var head = current.Head()
+    for head.IsDefined() && seen.Contains(head.Get()) {
+        current = current.Tail()
+        head = current.Head()
+    }
+    val rest = current
+    head match {
         case Some(h) => {
             val key any = h
-            if seen.Contains(key) {
-                return distinctHelper[T](s.Tail(), seen)
-            }
-            return cons[T](h, () => distinctHelper[T](s.Tail(), seen.Add(key)))
+            cons[T](h, () => distinctHelper[T](rest.Tail(), seen.Add(key)))
         }
         case None() => empty[T]()
     }
@@ -492,12 +510,23 @@ func (s Stream[T]) Get(n int) Option[T] {
 func (s Stream[T]) Slice(start int, end int) Stream[T] = s.Drop(start).Take(end - start)
 
 // Collect applies a partial function and keeps defined results (lazy).
+// Forcing the head skips elements pf is None for in a loop, so a long run of
+// them does not grow the stack.
 func (s Stream[T]) Collect[U any](pf func(T) Option[U]) Stream[U] {
-    return s.Head() match {
-        case Some(h) => pf(h) match {
-            case Some(v) => cons[U](v, () => s.Tail().Collect[U](pf))
-            case None() => s.Tail().Collect[U](pf)
+    var current = s
+    var head = current.Head()
+    var collected = None[U]()
+    for head.IsDefined() {
+        collected = pf(head.Get())
+        if collected.IsDefined() {
+            break
         }
+        current = current.Tail()
+        head = current.Head()
+    }
+    val rest = current
+    collected match {
+        case Some(v) => cons[U](v, () => rest.Tail().Collect[U](pf))
         case None() => empty[U]()
     }
 }

@@ -19,9 +19,10 @@ import (
 // Every List is either Cons (non-empty) or Nil (empty).
 // A List is empty exactly when its length is 0; only then is tail empty.
 //
-// tail is never reassigned. It is `var` so the generated Go holds the
-// OptionPtr itself rather than an Immutable of it, whose methods Go would
-// otherwise compile once more for every element type.
+// tail is `var` so the generated Go holds the OptionPtr itself rather than an
+// Immutable of it, whose methods Go would otherwise compile once more for every
+// element type. It is assigned only by mapPrefix, on a node mapPrefix has just
+// made and before any other code can see it; a list never changes once built.
 type List[T any] struct {
     head    T
     var tail OptionPtr[List[T]]
@@ -59,24 +60,51 @@ func (n Nil[T]) Unapply(l List[T]) Option[bool] {
     return None[bool]()
 }
 
-// ListOf creates a List from variadic arguments.
-// Example: ListOf[int](1, 2, 3) creates List(1, 2, 3)
-func ListOf[T any](elements ...T) List[T] {
-    var result = emptyList[T]()
-    for i := elements.Size() - 1; i >= 0; i-- {
-        result = consList[T](elements[i], result)
+// No List operation recurses once per element of an unbounded list, so none
+// overflows the stack on a long one. An operation that builds a list whose
+// length it knows up front (Map, Take, Zip, ...) links the new nodes front to
+// back with mapPrefix. One that learns the length only at the end (Filter,
+// Collect, FlatMap) gathers the elements in a slice and builds back to front
+// with prependSlice.
+
+// shortListLength is the longest list Filter, Collect and FoldRight handle by
+// recursion, which needs no slice and so is faster on a short list. Their
+// recursion is therefore at most this deep; a longer list takes the loop.
+val shortListLength = 512
+
+// mapPrefix returns f applied to the first n elements of l, in order, followed
+// by rest, which is shared. n must be between 1 and l's length. It allocates
+// one node per new element and no other storage.
+func mapPrefix[T any, U any](l List[T], n int, f func(T) U, var rest List[U]) List[U] {
+    var result = List[U](head = f(l.head), tail = EmptyOptionPtr[List[U]](), length = n + rest.length)
+    var last = &result
+    var current = *l.tail.Get()
+    for i := 1; i < n; i++ {
+        var node = List[U](head = f(current.head), tail = EmptyOptionPtr[List[U]](), length = n - i + rest.length)
+        last.tail = SomePtr(&node)
+        last = &node
+        current = *current.tail.Get()
     }
-    return result
+    last.tail = SomePtr(&rest)
+    result
 }
 
-// ListFromSlice creates a List from a slice.
-func ListFromSlice[T any](elements []T) List[T] {
-    var result = emptyList[T]()
+// prependSlice returns rest with elements in front of it, in their order. O(m)
+// for m elements; rest is shared, not copied.
+func prependSlice[T any](elements []T, rest List[T]) List[T] {
+    var result = rest
     for i := elements.Size() - 1; i >= 0; i-- {
         result = consList[T](elements[i], result)
     }
-    return result
+    result
 }
+
+// ListOf creates a List from variadic arguments.
+// Example: ListOf[int](1, 2, 3) creates List(1, 2, 3)
+func ListOf[T any](elements ...T) List[T] = prependSlice(elements, emptyList[T]())
+
+// ListFromSlice creates a List from a slice.
+func ListFromSlice[T any](elements []T) List[T] = prependSlice(elements, emptyList[T]())
 
 // EmptyList returns an empty list.
 func EmptyList[T any]() List[T] = emptyList[T]()
@@ -225,10 +253,9 @@ func (l List[T]) Updated(index int, elem T) List[T] {
     if (index < 0) || (index >= l.length) {
         go_builtins.Panic(f"List.Updated: index $index out of bounds [0, ${l.length})")
     }
-    if index == 0 {
-        return consList[T](elem, *l.tail.Get())
-    }
-    return consList[T](l.head, l.tail.Get().Updated(index - 1, elem))
+    // The elements before index are copied; the ones after it are shared.
+    val updated = consList[T](elem, *l.Drop(index).tail.Get())
+    if (index == 0) updated else mapPrefix(l, index, (x) => x, updated)
 }
 
 // Last returns the last element of the list. O(n).
@@ -260,55 +287,55 @@ func (l List[T]) Init() List[T] {
     if l.length == 0 {
         go_builtins.Panic("List.Init on empty list")
     }
-    var tail = *l.tail.Get()
-    if tail.length == 0 {
-        return emptyList[T]()
-    }
-    return consList[T](l.head, tail.Init())
+    if (l.length == 1) emptyList[T]() else mapPrefix(l, l.length - 1, (x) => x, emptyList[T]())
 }
 
 // Take returns the first n elements. O(n).
 func (l List[T]) Take(n int) List[T] {
-    if n <= 0 || l.length == 0 {
+    if n <= 0 {
         return emptyList[T]()
     }
-    return consList[T](l.head, l.tail.Get().Take(n - 1))
+    if n >= l.length {
+        return l
+    }
+    mapPrefix(l, n, (x) => x, emptyList[T]())
 }
 
 // Drop returns all elements except the first n. O(n).
 func (l List[T]) Drop(n int) List[T] {
-    if n <= 0 || l.length == 0 {
-        return l
+    var current = l
+    for i := 0; i < n && current.length > 0; i++ {
+        current = *current.tail.Get()
     }
-    return l.tail.Get().Drop(n - 1)
+    current
 }
 
 // TakeWhile returns the longest prefix of elements that satisfy the predicate.
 func (l List[T]) TakeWhile(p func(T) bool) List[T] {
-    if l.length == 0 || !p(l.head) {
+    // Count the prefix first, so mapPrefix can copy it.
+    var n = 0
+    var current = l
+    for current.length > 0 && p(current.head) {
+        n = n + 1
+        current = *current.tail.Get()
+    }
+    if (n == 0) {
         return emptyList[T]()
     }
-    return consList[T](l.head, l.tail.Get().TakeWhile(p))
+    if (n == l.length) l else mapPrefix(l, n, (x) => x, emptyList[T]())
 }
 
 // DropWhile drops the longest prefix of elements that satisfy the predicate.
 func (l List[T]) DropWhile(p func(T) bool) List[T] {
-    if l.length == 0 || !p(l.head) {
-        return l
+    var current = l
+    for current.length > 0 && p(current.head) {
+        current = *current.tail.Get()
     }
-    return l.tail.Get().DropWhile(p)
+    current
 }
 
 // Contains checks if the list contains the given element. O(n).
-func (l List[T]) Contains(elem T) bool {
-    if l.length == 0 {
-        return false
-    }
-    if Equal(l.head, elem) {
-        return true
-    }
-    return l.tail.Get().Contains(elem)
-}
+func (l List[T]) Contains(elem T) bool = l.IndexOf(elem) >= 0
 
 // IndexOf returns the index of the first occurrence of elem, or -1 if not found. O(n).
 func (l List[T]) IndexOf(elem T) int {
@@ -341,34 +368,40 @@ func (l List[T]) Reverse() List[T] {
 }
 
 // Map applies a function to each element and returns a new list.
-func (l List[T]) Map[U any](f func(T) U) List[U] {
-    if l.length == 0 {
-        return emptyList[U]()
-    }
-    var tail = *l.tail.Get()
-    return consList[U](f(l.head), tail.Map[U](f))
-}
+func (l List[T]) Map[U any](f func(T) U) List[U] =
+    if (l.length == 0) emptyList[U]() else mapPrefix(l, l.length, f, emptyList[U]())
 
 // FlatMap applies a function that returns a list to each element and flattens the result.
 func (l List[T]) FlatMap[U any](f func(T) List[U]) List[U] {
-    if l.length == 0 {
-        return emptyList[U]()
+    var flat []U
+    var current = l
+    for current.length > 0 {
+        var inner = f(current.head)
+        for inner.length > 0 {
+            flat = go_interop.SliceAppend(flat, inner.head)
+            inner = *inner.tail.Get()
+        }
+        current = *current.tail.Get()
     }
-    var tail = *l.tail.Get()
-    return f(l.head).AppendAll(tail.FlatMap[U](f))
+    prependSlice(flat, emptyList[U]())
 }
 
 // Collect applies a partial function to each element and collects the results.
 // Elements for which the function returns None are filtered out.
 func (l List[T]) Collect[U any](pf func(T) Option[U]) List[U] {
-    if l.length == 0 {
-        return emptyList[U]()
+    if l.length <= shortListLength {
+        return collectRec(l, pf)
     }
-    val tail = *l.tail.Get()
-    return pf(l.head) match {
-        case Some(v) => consList[U](v, tail.Collect[U](pf))
-        case None() => tail.Collect[U](pf)
+    var collected []U
+    var current = l
+    for current.length > 0 {
+        pf(current.head) match {
+            case Some(v) => collected = go_interop.SliceAppend(collected, v)
+            case None() => {}
+        }
+        current = *current.tail.Get()
     }
+    prependSlice(collected, emptyList[U]())
 }
 
 // Concat returns a new list containing all elements of this list followed by
@@ -378,13 +411,18 @@ func (l List[T]) Concat(other List[T]) List[T] = l.AppendAll(other)
 
 // Filter returns a new list with only elements that satisfy the predicate.
 func (l List[T]) Filter(p func(T) bool) List[T] {
-    if l.length == 0 {
-        return emptyList[T]()
+    if l.length <= shortListLength {
+        return filterRec(l, p)
     }
-    if p(l.head) {
-        return consList[T](l.head, l.tail.Get().Filter(p))
+    var kept []T
+    var current = l
+    for current.length > 0 {
+        if p(current.head) {
+            kept = go_interop.SliceAppend(kept, current.head)
+        }
+        current = *current.tail.Get()
     }
-    return l.tail.Get().Filter(p)
+    prependSlice(kept, emptyList[T]())
 }
 
 // FilterNot returns a new list with elements that do not satisfy the predicate.
@@ -424,12 +462,25 @@ func (l List[T]) FoldLeft[U any](initial U, f func(U, T) U) U {
 
 // FoldRight applies a binary operator from right to left.
 func (l List[T]) FoldRight[U any](initial U, f func(T, U) U) U {
-    if l.length == 0 {
-        return initial
+    if l.length <= shortListLength {
+        return foldRightRec(l, initial, f)
     }
-    var tail = *l.tail.Get()
-    return f(l.head, tail.FoldRight[U](initial, f))
+    val elements = go_interop.SliceWithSize[T](l.length)
+    var current = l
+    for i := 0; current.length > 0; i++ {
+        elements[i] = current.head
+        current = *current.tail.Get()
+    }
+    var acc = initial
+    for i := elements.Size() - 1; i >= 0; i-- {
+        acc = f(elements[i], acc)
+    }
+    acc
 }
+
+// foldRightRec is FoldRight for a list of at most shortListLength elements.
+func foldRightRec[T any, U any](l List[T], initial U, f func(T, U) U) U =
+    if (l.length == 0) initial else f(l.head, foldRightRec(*l.tail.Get(), initial, f))
 
 // Reduce applies a binary operator from left to right, starting with the first element.
 // Panics if the list is empty.
@@ -506,13 +557,16 @@ func (l List[T]) Count(p func(T) bool) int {
 
 // Zip combines two lists into a list of tuples. Result length is the minimum of both.
 func (l List[T]) Zip[U any](other List[U]) List[Tuple[T, U]] {
-    if l.length == 0 || other.length == 0 {
+    val n = if (l.length < other.length) l.length else other.length
+    if n == 0 {
         return emptyList[Tuple[T, U]]()
     }
-    val pair = (l.head, other.head)
-    val lTail = *l.tail.Get()
-    val otherTail = *other.tail.Get()
-    return consList[Tuple[T, U]](pair, lTail.Zip[U](otherTail))
+    var b = other
+    mapPrefix(l, n, (a) => {
+        val pair = (a, b.head)
+        b = *b.tail.Get()
+        pair
+    }, emptyList[Tuple[T, U]]())
 }
 
 // ZipWithIndex pairs each element with its index.
@@ -530,20 +584,7 @@ func (l List[T]) ZipWithIndex() List[Tuple[T, int]] {
 // occurrence of each element in its original position (like Array.Distinct).
 // Elements are compared with Equal: through a HashSet when T is a primitive
 // type (a number, string or bool), and against each kept element otherwise.
-func (l List[T]) Distinct() List[T] {
-    // A loop rather than Filter, whose recursion is as deep as the list.
-    val isFirst = firstOccurrence[T]()
-    // kept holds the kept elements in reverse order: O(1) prepends, one final Reverse.
-    var kept = emptyList[T]()
-    var current = l
-    for current.length > 0 {
-        if isFirst(current.head) {
-            kept = consList[T](current.head, kept)
-        }
-        current = *current.tail.Get()
-    }
-    kept.Reverse()
-}
+func (l List[T]) Distinct() List[T] = l.Filter(firstOccurrence[T]())
 
 // SplitAt splits the list at the given index.
 func (l List[T]) SplitAt(n int) Tuple[List[T], List[T]] = (l.Take(n), l.Drop(n))
@@ -630,12 +671,7 @@ func (l List[T]) GroupMapReduce[K comparable, V any](key func(T) K, value func(T
 }
 
 // Flatten flattens a list of lists.
-func Flatten[T any](ll List[List[T]]) List[T] {
-    if ll.length == 0 {
-        return emptyList[T]()
-    }
-    return ll.head.AppendAll(Flatten[T](*ll.tail.Get()))
-}
+func Flatten[T any](ll List[List[T]]) List[T] = ll.FlatMap((inner) => inner)
 
 // ToGoSlice converts the list to a Go slice.
 func (l List[T]) ToGoSlice() []T {
@@ -711,3 +747,24 @@ func (l List[T]) SortBy[K comparable](f func(T) K) List[T] = l.ToArray().SortBy(
 // SeqDrop implements the Seq interface for sequence pattern matching.
 // Returns the list with the first n elements removed.
 func (l List[T]) SeqDrop(n int) any = l.Drop(n)
+
+// filterRec is Filter for a list of at most shortListLength elements.
+func filterRec[T any](l List[T], p func(T) bool) List[T] {
+    if l.length == 0 {
+        return l
+    }
+    val tail = *l.tail.Get()
+    if (p(l.head)) consList[T](l.head, filterRec(tail, p)) else filterRec(tail, p)
+}
+
+// collectRec is Collect for a list of at most shortListLength elements.
+func collectRec[T any, U any](l List[T], pf func(T) Option[U]) List[U] {
+    if l.length == 0 {
+        return emptyList[U]()
+    }
+    val tail = *l.tail.Get()
+    pf(l.head) match {
+        case Some(v) => consList[U](v, collectRec(tail, pf))
+        case None() => collectRec(tail, pf)
+    }
+}

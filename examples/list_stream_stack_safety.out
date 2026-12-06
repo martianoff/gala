@@ -1,0 +1,20 @@
+Contains false true
+Map 500000 500000
+Filter 250000
+FlatMap 1000000
+Collect 250000
+Take 499998
+TakeWhile 499999
+DropWhile 499999
+Drop 499999
+Init 499998
+Updated -1
+FoldRight 124999750000
+Zip (499999, 499999)
+Flatten 500000
+Distinct List(0, 1, 2)
+Stream.Filter Some(500001)
+Stream.Collect Some(500001)
+Stream.Drop Some(500000)
+Stream.DropWhile Some(500000)
+Stream.Distinct List(7)

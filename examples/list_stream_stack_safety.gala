@@ -1,0 +1,48 @@
+package main
+
+import (
+    "runtime/debug"
+    . "martianoff/gala/collection_immutable"
+    st "martianoff/gala/stream"
+)
+
+// The List and Stream operations below run in a loop, so their stack use does
+// not grow with the input. The stack is capped at 4 MB to keep the input
+// small: one recursive call per element overflowed that cap with half a million
+// elements, aborting the process with a fatal stack overflow.
+val n = 500000
+
+func evenOnly(x int) Option[int] = if (x % 2 == 0) Some(x) else None[int]()
+
+func lists() {
+    val l = ListFromSlice(ArrayTabulate(n, (i) => i).ToGoSlice())
+    Println("Contains", l.Contains(-1), l.Contains(n - 1))
+    Println("Map", l.Map(_ + 1).Size(), l.Map(_ + 1).Last())
+    Println("Filter", l.Filter(_ % 2 == 0).Size())
+    Println("FlatMap", l.FlatMap((x) => ListOf(x, x)).Size())
+    Println("Collect", l.Collect(evenOnly).Size())
+    Println("Take", l.Take(n - 1).Last())
+    Println("TakeWhile", l.TakeWhile(_ < n - 1).Size())
+    Println("DropWhile", l.DropWhile(_ < n - 1).Head())
+    Println("Drop", l.Drop(n - 1).Head())
+    Println("Init", l.Init().Last())
+    Println("Updated", l.Updated(n - 1, -1).Last())
+    Println("FoldRight", l.FoldRight(0, (x, acc) => acc + x))
+    Println("Zip", l.Zip(l).Last())
+    Println("Flatten", Flatten(l.Map((x) => ListOf(x))).Size())
+    Println("Distinct", l.Map(_ % 3).Distinct())
+}
+
+func streams() {
+    Println("Stream.Filter", st.From(0).Filter(_ > n).Head())
+    Println("Stream.Collect", st.From(0).Collect((x) => if (x > n) Some(x) else None[int]()).Head())
+    Println("Stream.Drop", st.From(0).Drop(n).Head())
+    Println("Stream.DropWhile", st.From(0).DropWhile(_ < n).Head())
+    Println("Stream.Distinct", st.Range(0, n).Map((_) => 7).Distinct().ToList())
+}
+
+func main() {
+    debug.SetMaxStack(4 << 20)
+    lists()
+    streams()
+}

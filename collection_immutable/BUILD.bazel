@@ -162,6 +162,7 @@ go_test(
         "collections_bench_test.go",
         "hashkey_bench_test.go",
         "key_bench_test.go",
+        "list_ops_bench_test.go",
     ],
     embed = [":collection_immutable"],
     deps = ["//std"],
