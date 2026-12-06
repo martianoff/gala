@@ -54,12 +54,16 @@
   5a2's theorems will be about). The rows `program-whole-if-match-value` and
   `program-whole-if-match-statement` count the programs that would be whole if the
   functions of that row lowered too (step 4's deferred rows, with a program column).
+  Step 5a2: `program-lowered-whole` counts the programs `lowerProgram` accepts (the
+  whole-program theorems' hypothesis; `program-lowered-whole-11` at `K = 11`, the smallest
+  `K` the theorems allow and the instances' one), each named on stderr; `program-package-vars` the programs with a
+  `main` that declare a package-level variable, which `lowerProgram` refuses.
 -/
 import Gala.Json
 import Gala.Const
 import Gala.M5.CallOrder
 import Gala.M5.Prog
-import Gala.M5.MainGo
+import Gala.M5.Program
 
 open Gala Gala.Spec Gala.M5
 
@@ -326,6 +330,12 @@ def main (args : List String) : IO UInt32 := do
     match Spec.Json.parse text with
     | .error e => IO.eprintln s!"{path}: {e}"
     | .ok p =>
+      if (lowerProgram K p).isSome then
+        counts := counts.insert "program-lowered-whole" (counts.getD "program-lowered-whole" 0 + 1)
+        IO.eprintln s!"program-lowered-whole: {path}"
+        -- A smaller `K` only bounds the call-free expressions more tightly (`lowerLeaf`).
+        if (lowerProgram 11 p).isSome then
+          counts := counts.insert "program-lowered-whole-11" (counts.getD "program-lowered-whole-11" 0 + 1)
       let p := foldConstants p
       let (ds, gs) := collect p
       let globals := gs.flatMap (·.names)
@@ -350,6 +360,7 @@ def main (args : List String) : IO UInt32 := do
       let lowered := fun (f : String) => (rs.lookup f).any (·.startsWith "lowered")
       let bump := fun (c : Std.HashMap String Nat) (k : String) => c.insert k (c.getD k 0 + 1)
       if let some M := ds.funcs.lookup "main" then
+        if !gs.isEmpty then counts := bump counts "program-package-vars"
         if wholeProg ds gs lowered ((rs.lookup "main") == some "main-lowered") then counts := bump counts "program-whole"
         for row in ["match-value", "match-statement"] do
           let extra := fun (f : String) => (rs.lookup f) == some row
@@ -422,6 +433,7 @@ def main (args : List String) : IO UInt32 := do
       "program-lowered", "program-refused-names", "program-refused-lowering", "program-refused-fit",
       "main-lowered", "main-order-predicate", "main-not-fit", "main-refused", "program-whole",
       "program-whole-if-match-value", "program-whole-if-match-statement",
+      "program-lowered-whole", "program-lowered-whole-11", "program-package-vars",
       "bare-nullary-case", "sealed-eq", "program-refused-sealed-names",
       "sealed-types", "sealed-in-table", "sealed-recursive", "sealed-with-struct-field", "sealed-var-field",
       "sealed-program-methods", "sealed-field-method-name", "sealed-slot-clash", "sealed-field-type", "sealed-apply-param-name", "sealed-renamed-name", "sealed-case-arity", "sealed-tag-clash"] do

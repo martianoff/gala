@@ -1032,6 +1032,47 @@ outside every claim already. For every `p` and `q` with `lower p = some q`, rela
    `fuel` for every `m`, galaspec never ends `ok` or in a panic (it may end `stuck` or
    `unsupported`, where nothing is claimed).
 
+**The M5 statement**, proved for every program `lowerProgram` accepts; on the corpus
+that is 5 programs, measured by CallCount; `tco_factorial` is pinned as an instance
+(step 5a2, `formal/Gala/M5/Program.lean`):
+
+```lean
+theorem program_correct_gc {K : Nat} (hK : 11 ≤ K) {p : Spec.Program} {q : Program} (hq : lowerProgram K p = some q)
+    (n : Nat) (hend : (Spec.run p n).1 = .ok ∨ ∃ c t, (Spec.run p n).1 = .panic c t) :
+    ∀ m, (K + progS (Spec.collect (Spec.foldConstants p)).1) * n + 3 ≤ m →
+      (runProgramAt .gc q m m).2 = (Spec.run p n).2 ∧ ProgOut (Spec.run p n).1 (runProgramAt .gc q m m).1
+
+theorem program_diverge_gc {K : Nat} (hK : 11 ≤ K) {p : Spec.Program} {q : Program} (hq : lowerProgram K p = some q)
+    (hdiv : ∀ n, (Spec.run p n).1 = .fuel) : ∀ m, (runProgramAt .gc q m m).1 = .fuel
+```
+
+- `lower` is `lowerProgram K`: `lowerProg`'s file (the functions of the lowered kinds, the
+  structs and sealed types, the standard library's excerpt) with `main` as `lowerMain`
+  lowers it and `import "fmt"` where `main` prints. It refuses a package-level variable
+  and any declaration outside the subset, an import included, so the theorems are about
+  programs without package-level state. `K ≥ 11` is the lowering's constant: GoCore's
+  depth per galaspec level, which also bounds what it takes (the depth of call-free
+  expressions and struct literals; a `match` of `m` arms needs `16 * m + 100 ≤ K`).
+- The forward `m` is explicit: every depth and fuel from `(K + S) * n + 3` on, `S` the
+  program's step factor (`progS`, 1 without a sealed type). `ProgOut` says both runs end
+  normally, or both panic with GoCore printing galaspec's message (a runtime panic).
+  Nothing is claimed where galaspec stops `stuck` or `unsupported`.
+- The order is gc's: `lowerProgram_gc` shows `Order.gc` leaves the lowered program as
+  written. `program_correct` and `program_diverge` hold for every order that does
+  (`ord q = q`, left to right too). The converse in item 2 is the contrapositive of the
+  forward direction with fuel adequacy. It is stated here, not pinned as a theorem.
+- What it rests on: GoCore's fidelity to `go run` is tested (the differential run), not
+  proved. GoCore's model of `fmt` is trusted: `println_correct` shows it agrees with
+  galaspec's `Println`, not with Go. That `lowerProgram` is what the transformer writes
+  is M6. Each instance compares it with the CLI's Go: `factQ_eq` shows `tco_factorial`'s
+  lowered file is the transpiler's, by `rfl`.
+- The 5 programs `lowerProgram` accepts: `hex_literals`, `match_nested_subject_unread`,
+  `tco_deep_sum`, `tco_factorial` and `tco_match_self_call`. The 3 without a `match` lower at `K = 11`.
+  47 programs declare a package-level variable. Instances: `fact_program` (`tco_factorial`:
+  GoCore's run, from depth and fuel 1443 on, ends normally printing `3628800`, from
+  galaspec's run computed through ten iterations) and `spin_program_diverges` (a `main`
+  calling a diverging `spin`: GoCore runs out of fuel at every depth and fuel).
+
 The forward direction composes sub-runs, which needs GoCore's version of M1: a run that
 does not run out of steps or depth gives the same result, with the extra budget left,
 under any larger budget. It is proved first, for GoCore's whole mutual block, as M1 was
@@ -1620,7 +1661,7 @@ below; this is their order and where they stand.
     5a1, `main` and `Println`: proved. `lowerMain` lowers `main`'s body (step 3's
     statements, calls of the lowered functions in their expressions, and `Println` of
     `int`, `bool` and `string` values as the CLI's `fmt.Println(..)`, in a file that
-    imports `fmt`); `main_correct` relates galaspec's run of the body to GoCore's: both
+    imports `fmt` where `main` prints); `main_correct` relates galaspec's run of the body to GoCore's: both
     end normally or with the same panic, with equal outputs, GoCore spending no more
     steps. The text printed is the same on both sides by `println_correct`, which relates
     two models (GoCore's `fmt`, trusted and tested against `go run`, and galaspec's
@@ -1629,15 +1670,20 @@ below; this is their order and where they stand.
     `Body3` when its arguments, each converted to `any` (a comparison or a negation an
     O-node of its own, `canonFmt`), fire no trigger; Hoist rewrites only statements that do, so the
     order result (`gc_runs3`) widens unchanged (`fmt.Println(x / z, f(x))` is refused).
-    Of `examples/`, 7 of 573 `main`s lower (88 functions in all), and 5 programs would
-    be whole for 5a2's theorems. Re-measured: a `match` used as a value (2 functions, 0
-    programs held back) and a `match` as a statement (2 functions, 1 program). Next,
-    5a2: the whole-program theorems (`program_correct`, `program_diverge`), with `main`'s
-    step bound; then 5b, interpolation. Package-level variables stay out of the theorems
-    (no lowered program declares one; refusing them costs no program of the corpus).
-    Step 5 discharges `Inv3`'s hypotheses on the initial state: no galaspec
-    package-level name is a lowered function's or (since 4a) a struct's (`Inv3.globals`),
-    and the code's file imports `std` where the lowering knows a struct (`Inv3.std`, 4a).
+    Of `examples/`, 7 of 573 `main`s lower (88 functions in all).
+    5a2, the whole-program theorems: proved. They are [the statement](#the-statement):
+    `program_correct_gc` and `program_diverge_gc`, with `lowerProgram` (`main` and the
+    `fmt` import added to `lowerProg`'s file) the only hypothesis. They rest on `main`'s
+    step bound (`main_sf`, step 3d's `SF` for `main`'s statements; GoCore's `fmt.Println`
+    takes no step) and `main_fuel`. GoCore's start is discharged: package initialization
+    does nothing with no package-level variable and no `init`, and `main`'s call is one
+    step. So are `main_correct`'s and `Inv3`'s hypotheses on the initial state: the
+    program holds no package `fmt`, the file imports `fmt` where `main` prints, no local
+    or global yet, so no galaspec package-level name is a lowered function's, a struct's
+    or a case's (`Inv3.globals`), and the file imports `std` where the lowering knows a
+    struct (`Inv3.std`). 5 programs lower whole. Re-measured: a `match` used as a value
+    (2 functions, 0 programs held back) and a `match` as a statement (2 functions, 1
+    program). Next, 5b, interpolation.
 - **M6:** per-program translation validation, with the six normalization lemmas M3 left (for the pattern forms M5 does not lower),
   the temporaries' renaming M5 step 3c adds, and the order obligations M5 leaves (real
   gc's copying, below).

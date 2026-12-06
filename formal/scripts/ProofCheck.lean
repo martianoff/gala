@@ -237,6 +237,21 @@ def requiredTheorems : List Name := [
   `Gala.M5.factMain_body3,
   `Gala.M5.factMain_gc,
   `Gala.M5.print_div_call_not_body3,
+  `Gala.M5.main_sf,
+  `Gala.M5.main_fuel,
+  `Gala.M5.lowerProgram_funRel,
+  `Gala.M5.lowerProgram_gc,
+  `Gala.M5.program_correct,
+  `Gala.M5.program_diverge,
+  `Gala.M5.program_correct_gc,
+  `Gala.M5.program_diverge_gc,
+  `Gala.M5.factQ_eq,
+  `Gala.M5.fact_lowerProgram,
+  `Gala.M5.fact_spec_run,
+  `Gala.M5.fact_program,
+  `Gala.M5.spinM_lowerProgram,
+  `Gala.M5.spinM_spec_diverges,
+  `Gala.M5.spin_program_diverges,
   `Gala.M5.scanFmtArgs_eq
 ]
 
