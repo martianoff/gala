@@ -25,7 +25,8 @@ func main() {
     // A NaN key keeps its own entry and every other key keeps its value.
     val m = TreeMapOf((1.0, "a"), (nan, "b"), (2.0, "c"))
     Println(m.Size(), m, m.Get(1.0), m.Get(nan))
-    Println(m.Put(nan, "d").Size(), m.Put(nan, "d").Get(nan))
+    val replaced = m.Put(nan, "d")
+    Println(replaced.Size(), replaced.Get(nan))
     val s = TreeSetOf(1.0, nan, 2.0, 3.0)
     Println(s.Size(), s, s.Contains(nan), s.Add(nan).Size())
 
