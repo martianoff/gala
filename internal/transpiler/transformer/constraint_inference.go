@@ -2,6 +2,7 @@ package transformer
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -17,7 +18,11 @@ import (
 // type of nums implement Iterable[T, C]. As Go does, inference then matches
 // each method the constraint requires against the same method of C's type
 // argument: `Filter(p func(T) bool) C` against `Filter(p func(int) bool)
-// Nums` binds T to int.
+// Nums` binds T to int. And as Go's constraint type inference does, it
+// unifies the constraint's core type with C's type argument: for
+// `fold[S SliceOf[E], E any](s S, ...)` with `type SliceOf[X any]
+// interface{ ~[]X }` and S bound to []float64, []E against []float64 binds E
+// to float64 (inferFromGoCoreTypes does the same for a Go callee).
 
 // inferFromConstraints adds to bound the type parameters of typeParams that
 // the constraints of the bound ones determine (see above), until no more are
@@ -26,12 +31,9 @@ func (t *galaASTTransformer) inferFromConstraints(typeParams []string, constrain
 	if len(bound) == 0 || len(bound) == len(typeParams) {
 		return
 	}
-	// Only a constraint that names another parameter of the list can bind it.
-	var owners []string
-	for _, tp := range typeParams {
-		if c := constraints[tp]; transpiler.IsInterfaceConstraint(c) && typeMentionsTypeParam(c, typeParams) {
-			owners = append(owners, tp)
-		}
+	owners := constraintOwners(typeParams, constraints)
+	if len(owners) == 0 {
+		return
 	}
 	// Each owner is read once its type argument is known.
 	done := make(map[string]bool, len(owners))
@@ -43,9 +45,75 @@ func (t *galaASTTransformer) inferFromConstraints(typeParams []string, constrain
 				if t.inferFromConstraint(constraints[tp], arg, typeParams, bound) {
 					grew = true
 				}
+				if t.unifyCoreType(t.instanceCoreType(constraints[tp]), arg, typeParams, bound) {
+					grew = true
+				}
 			}
 		}
 	}
+}
+
+// constraintOwners lists the type parameters of typeParams whose constraint
+// names another of them: only such a constraint can bind it.
+func constraintOwners(typeParams []string, constraints map[string]transpiler.Type) []string {
+	var owners []string
+	for _, tp := range typeParams {
+		if c := constraints[tp]; transpiler.IsInterfaceConstraint(c) && typeMentionsTypeParam(c, typeParams) {
+			owners = append(owners, tp)
+		}
+	}
+	return owners
+}
+
+// inferFromConstraintsSeeded is inferFromConstraints over bound together
+// with seed, the type arguments written at the call (or given by its slot),
+// which the caller keeps apart from bound: only what the constraints newly
+// bind is added to bound. `mk[Floats](0, f)` with `S SliceOf[E]` binds E to
+// float64 from the written Floats before the constant can bind it.
+func (t *galaASTTransformer) inferFromConstraintsSeeded(typeParams []string, constraints, seed, bound map[string]transpiler.Type) {
+	if len(seed) == 0 {
+		t.inferFromConstraints(typeParams, constraints, bound)
+		return
+	}
+	if len(constraintOwners(typeParams, constraints)) == 0 {
+		return
+	}
+	view := maps.Clone(bound)
+	maps.Copy(view, seed) // the written type arguments win, as in the call
+	t.inferFromConstraints(typeParams, constraints, view)
+	for tp, typ := range view {
+		_, inBound := bound[tp]
+		_, inSeed := seed[tp]
+		if !inBound && !inSeed {
+			bound[tp] = typ
+		}
+	}
+}
+
+// instanceCoreType is the core type of the constraint c (coreTypeOfConstraint)
+// with c's type arguments for the type parameters of the Go interface it
+// instantiates: []E of `SliceOf[E]` for `type SliceOf[X any] interface{ ~[]X }`.
+// nil when c has none or it is not known.
+func (t *galaASTTransformer) instanceCoreType(c transpiler.Type) transpiler.Type {
+	if c == nil {
+		return nil
+	}
+	// Through a GALA alias (`type SOf[X any] SliceOf[X]`), the Go
+	// interface it names, with the alias's type arguments in place.
+	c = t.followAliasChain(c)
+	core, _ := t.coreTypeOfConstraint(c)
+	if core == nil {
+		return nil
+	}
+	g, generic := c.(transpiler.GenericType)
+	if !generic {
+		return core
+	}
+	data := t.goConstraintData(c)
+	if data == nil {
+		return nil
+	}
+	return t.instantiateGoType(core, data.TypeParams, g.Params)
 }
 
 // inferMethodFromConstraints adds to bound the type parameters of the generic

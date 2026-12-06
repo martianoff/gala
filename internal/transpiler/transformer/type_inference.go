@@ -681,6 +681,8 @@ func (t *galaASTTransformer) inferMethodTypeParamsFromArgs(methodMeta *transpile
 	var typed map[string]transpiler.Type
 	for n, i := range order {
 		if n == firstConst {
+			// The constraints before the first untyped constant, as argTypeArgs.
+			t.inferMethodFromConstraints(methodMeta, freshParamNames, structTypeParams, structTypeArgs, inferredMap)
 			typed = maps.Clone(inferredMap)
 		}
 		arg := args[i]
@@ -1098,10 +1100,14 @@ func (t *galaASTTransformer) widenConstBinding(arg ast.Expr, paramType transpile
 // argument determines appear in the result. A nil argument binds nothing.
 func (t *galaASTTransformer) argTypeArgs(fMeta *transpiler.FunctionMetadata, args []ast.Expr, hasEllipsis bool) map[string]transpiler.Type {
 	inferredMap := make(map[string]transpiler.Type)
+	// As for a Go callee (inferGoTypeArgs), the constraints have their say
+	// before the first untyped constant: `fold(floats, 0, f)` with
+	// `S SliceOf[E]` takes E from floats, not from 0.
 	order, firstConst := constantsLast(args, t.isUntypedConstArg)
 	var typed map[string]transpiler.Type
 	for n, i := range order {
 		if n == firstConst {
+			t.inferFromConstraints(fMeta.TypeParams, fMeta.TypeParamConstraints, inferredMap)
 			typed = maps.Clone(inferredMap)
 		}
 		arg := args[i]
@@ -1757,12 +1763,22 @@ func (t *galaASTTransformer) inferFromGoCoreTypes(sig *transpiler.GoFuncSignatur
 				continue
 			}
 			done[tp] = true
-			under, _ := t.goUnderlying(unwrapValueMarkers(arg))
-			before := len(inferred)
-			t.unifyForInference(core, under, sig.TypeParams, inferred)
-			grew = grew || len(inferred) > before
+			grew = t.unifyCoreType(core, arg, sig.TypeParams, inferred) || grew
 		}
 	}
+}
+
+// unifyCoreType unifies core, the core type of the constraint of a type
+// parameter bound to arg, with arg's underlying type, binding in bound the
+// typeParams it names. It reports whether that bound any.
+func (t *galaASTTransformer) unifyCoreType(core, arg transpiler.Type, typeParams []string, bound map[string]transpiler.Type) bool {
+	if core == nil {
+		return false
+	}
+	under, _ := t.goUnderlying(unwrapValueMarkers(arg))
+	before := len(bound)
+	t.unifyForInference(core, under, typeParams, bound)
+	return len(bound) > before
 }
 
 // goFuncValueType is the type of name as a value when it is a Go function the

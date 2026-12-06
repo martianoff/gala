@@ -1,0 +1,71 @@
+package main
+
+import (
+    "martianoff/gala/go_interop"
+    "martianoff/gala/examples/go_tilde_constraint_bridge"
+)
+
+// The core type of a constraint on a GALA function's, method's, struct's or
+// sealed type's type parameter binds the type parameters it names before an
+// untyped constant does, as Go infers them (#1362): with `S SliceOf[E]` and a
+// []float64, E is float64 even where a constant fills an E parameter, so the
+// lambda and the result work on float64.
+
+func fold[S go_tilde_constraint_bridge.SliceOf[E], E any](s S, z E, f func(E, E) E) E = f(z, z)
+
+func seed[S go_tilde_constraint_bridge.SliceOf[E], E any](z E, s S) E = z
+
+struct Ops()
+
+func (o Ops) Fold[S go_tilde_constraint_bridge.SliceOf[E], E any](s S, z E, f func(E, E) E) E = f(z, z)
+
+struct Acc[S go_tilde_constraint_bridge.SliceOf[E], E any](s S, z E, f func(E, E) E)
+
+sealed type Job[S go_tilde_constraint_bridge.SliceOf[E], E any] {
+    case Reduce(s S, z E, f func(E, E) E)
+}
+
+func run[S go_tilde_constraint_bridge.SliceOf[E], E any](j Job[S, E]) E = j match {
+    case Reduce(_, z, f) => f(z, z)
+}
+
+struct Pair[S go_tilde_constraint_bridge.SliceOf[E], E any](s S, z E)
+
+sealed type Choice[S go_tilde_constraint_bridge.SliceOf[E], E any] {
+    case Pick(s S, z E)
+}
+
+func picked[S go_tilde_constraint_bridge.SliceOf[E], E any](c Choice[S, E]) E = c match {
+    case Pick(_, z) => z
+}
+
+func mk[S go_tilde_constraint_bridge.SliceOf[E], E any](z E, f func(E, E) E) E = f(z, z)
+
+func foldBy[S go_tilde_constraint_bridge.SliceOf[E], E any](s S, dflt func() E, f func(E, E) E) E = f(dflt(), dflt())
+
+func build[S go_tilde_constraint_bridge.SliceOf[E], E any](z E, f func(E) E) S =
+    go_tilde_constraint_bridge.MakeS[S, E](f(z))
+
+type SOf[X any] go_tilde_constraint_bridge.SliceOf[X]
+
+func foldA[S SOf[E], E any](s S, z E, f func(E, E) E) E = f(z, z)
+
+func main() {
+    val floats = go_interop.SliceOf(1.5, 2.5)
+    Println(fold(floats, 1, (a, b) => a / 2 + b / 4))
+    Println(seed(1, floats) / 4)
+    Println(Ops().Fold(floats, 3, (a, b) => a / b / 2))
+    val acc = Acc(floats, 1, (a, b) => a / 4 + b / 4)
+    Println(acc.f(acc.z, acc.z))
+    Println(run(Reduce(floats, 1, (a, b) => a / 8 + b / 8)))
+    // Without a lambda, and with S written as a type argument.
+    Println(Pair(floats, 1).z / 8)
+    Println(picked(Pick(floats, 1)) / 16)
+    Println(mk[go_tilde_constraint_bridge.Floats](1, (a, b) => a / 32 + b / 32))
+    // A constant passed by name binds after the constraint too.
+    Println(foldBy(floats, 1, (a, b) => a / 64 + b / 64))
+    // S given by the slot, and a constraint written through a GALA alias.
+    val built go_tilde_constraint_bridge.Floats = build(1, (x) => x / 2)
+    Println(built)
+    Println(foldA(floats, 1, (a, b) => a / 128 + b / 128))
+}

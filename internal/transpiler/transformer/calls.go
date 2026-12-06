@@ -523,7 +523,7 @@ func (t *galaASTTransformer) lowerCallSuffix(base ast.Expr, c callSrc) (ast.Expr
 					return nil, err
 				}
 				typed, err := t.structLiteralType(base, typeName, resolved, t.expectedArgTypes.peek(), line, col,
-					func([]string, map[string]transpiler.Type) {})
+					func([]string, map[string]transpiler.Type, map[string]transpiler.Type) {})
 				if err != nil {
 					return nil, err
 				}
@@ -1120,6 +1120,21 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 	// A type parameter only a constraint mentions comes from the methods of
 	// the one it constrains (constraint_inference.go).
 	if methodMeta != nil && typeMeta != nil && len(methodMeta.TypeParams) > 0 {
+		// As in Go, the constraints of the type parameters typed arguments
+		// bound have their say before untyped constants: `o.Fold(floats, 0,
+		// f)` with `S SliceOf[E]` takes E from floats, not from 0.
+		if len(weakConst) > 0 {
+			strong := withoutKeys(typeSubst, weakConst)
+			t.inferMethodFromConstraints(methodMeta, methodMeta.TypeParams, typeMeta.TypeParams, recvTypeArgTypes, strong)
+			// A binding the constraints make is typed: no longer the
+			// constants' to widen or a lambda's to rebind.
+			for tp := range weakConst {
+				if typ := strong[tp]; typ != nil {
+					typeSubst[tp] = typ
+					delete(weakConst, tp)
+				}
+			}
+		}
 		t.inferMethodFromConstraints(methodMeta, methodMeta.TypeParams, typeMeta.TypeParams, recvTypeArgTypes, typeSubst)
 		// One they do not determine either would reach a lambda as `any`.
 		if err := t.checkMethodConstraintInference(c, typeMeta.Name, methodMeta, typeMeta.TypeParams, recvTypeArgTypes, typeSubst); err != nil {
@@ -2474,6 +2489,8 @@ func (t *galaASTTransformer) tryTransformCompanionApplyOrStructCtor(
 		var typed map[string]transpiler.Type
 		for n, i := range order {
 			if n == firstConst {
+				// The constraints first, as for a function (argTypeArgs).
+				t.inferFromConstraints(typeMeta.TypeParams, typeMeta.TypeParamConstraints, inferredMap)
 				typed = maps.Clone(inferredMap)
 			}
 			arg := args[i]
@@ -3610,7 +3627,7 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 					if structMeta := t.getTypeMeta(resolved); structMeta != nil && len(structMeta.TypeParams) > 0 {
 						typeParams, ctorFun, fromSlot := t.structCtorSlotArgs(fun, funcName, resolved, typeMeta.TypeParams, slotType)
 						ctx.structTypeParams = typeParams
-						ctx.structTypeSubst, ctx.structWeakTypeParams = t.structCtorTypeSubst(ctorFun, typeParams, fields, ctx.structFieldExpectedTypes, args, fromSlot)
+						ctx.structTypeSubst, ctx.structWeakTypeParams = t.structCtorTypeSubst(ctorFun, typeParams, fields, ctx.structFieldExpectedTypes, structMeta.TypeParamConstraints, args, fromSlot)
 						t.inferFromConstraints(typeParams, structMeta.TypeParamConstraints, ctx.structTypeSubst)
 						ctx.structFieldExpectedTypes = t.structFieldSlots(ctx.structFieldDeclared, ctx.structTypeSubst, typeParams)
 					}
@@ -3700,7 +3717,7 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 	}
 	if sv, parent := ctx.variant, ctx.variantParent; sv != nil && parent != nil && len(parent.TypeParams) > 0 {
 		ctx.structTypeParams = parent.TypeParams
-		ctx.structTypeSubst, ctx.structWeakTypeParams = t.structCtorTypeSubst(fun, parent.TypeParams, sv.FieldNames, sv.FieldTypes, args, nil)
+		ctx.structTypeSubst, ctx.structWeakTypeParams = t.structCtorTypeSubst(fun, parent.TypeParams, sv.FieldNames, sv.FieldTypes, parent.TypeParamConstraints, args, nil)
 		if len(ctx.applyTypeSubst) == 0 {
 			ctx.applyTypeSubst = ctx.structTypeSubst
 		}
@@ -5396,7 +5413,7 @@ func (t *galaASTTransformer) inferVariantTypeArgs(fun ast.Expr, sv *transpiler.S
 			types, vals = append(types, sv.FieldTypes[i]), append(vals, val)
 		}
 	}
-	t.unifyFieldArgsForInference(types, vals, parent.TypeParams, inferred)
+	t.unifyFieldArgsForInference(types, vals, parent.TypeParams, parent.TypeParamConstraints, inferred)
 	instantiated, missing := t.completeTypeArgs(base, parent.TypeParams, written, inferred)
 	switch {
 	case missing == nil:
@@ -5547,7 +5564,7 @@ func (t *galaASTTransformer) inferTypeArgsFromPositionalArgs(
 ) (ast.Expr, error) {
 	fieldTypes := t.structFieldTypes[resolvedTypeName]
 	return t.structLiteralType(fun, typeName, resolvedTypeName, slotType, line, col,
-		func(typeParams []string, inferred map[string]transpiler.Type) {
+		func(typeParams []string, constraints, inferred map[string]transpiler.Type) {
 			var types []transpiler.Type
 			var vals []ast.Expr
 			for i, fieldName := range fields {
@@ -5558,7 +5575,7 @@ func (t *galaASTTransformer) inferTypeArgsFromPositionalArgs(
 					types, vals = append(types, fieldType), append(vals, args[i])
 				}
 			}
-			t.unifyFieldArgsForInference(types, vals, typeParams, inferred)
+			t.unifyFieldArgsForInference(types, vals, typeParams, constraints, inferred)
 		})
 }
 
@@ -5574,7 +5591,7 @@ func (t *galaASTTransformer) inferTypeArgsFromNamedArgs(
 ) (ast.Expr, error) {
 	fieldTypes := t.structFieldTypes[resolvedTypeName]
 	return t.structLiteralType(fun, typeName, resolvedTypeName, slotType, line, col,
-		func(typeParams []string, inferred map[string]transpiler.Type) {
+		func(typeParams []string, constraints, inferred map[string]transpiler.Type) {
 			var types []transpiler.Type
 			var vals []ast.Expr
 			for _, fieldName := range fields {
@@ -5584,7 +5601,7 @@ func (t *galaASTTransformer) inferTypeArgsFromNamedArgs(
 					}
 				}
 			}
-			t.unifyFieldArgsForInference(types, vals, typeParams, inferred)
+			t.unifyFieldArgsForInference(types, vals, typeParams, constraints, inferred)
 		})
 }
 
@@ -5617,7 +5634,7 @@ func (t *galaASTTransformer) structLiteralType(
 	typeName, resolvedTypeName string,
 	slotType transpiler.Type,
 	line, col int,
-	bind func(typeParams []string, inferred map[string]transpiler.Type),
+	bind func(typeParams []string, constraints, inferred map[string]transpiler.Type),
 ) (ast.Expr, error) {
 	base, written := splitCallFunTypeArgs(fun)
 	switch base.(type) {
@@ -5637,13 +5654,13 @@ func (t *galaASTTransformer) structLiteralType(
 		return fun, nil
 	}
 	if isAlias && typeName != resolvedTypeName {
-		return t.aliasLiteralType(fun, typeName, target, resolvedTypeName, typeMeta.TypeParams, slotType, line, col, bind)
+		return t.aliasLiteralType(fun, typeName, target, resolvedTypeName, typeMeta.TypeParams, typeMeta.TypeParamConstraints, slotType, line, col, bind)
 	}
 	if len(written) >= len(typeMeta.TypeParams) {
 		return fun, nil
 	}
 
-	inferred := t.structTypeArgs(typeMeta.TypeParams, t.writtenTypeArgs(typeMeta.TypeParams, written), resolvedTypeName, slotType, bind)
+	inferred := t.structTypeArgs(typeMeta.TypeParams, typeMeta.TypeParamConstraints, t.writtenTypeArgs(typeMeta.TypeParams, written), resolvedTypeName, slotType, bind)
 	t.inferFromConstraints(typeMeta.TypeParams, typeMeta.TypeParamConstraints, inferred)
 	instantiated, missing := t.completeTypeArgs(base, typeMeta.TypeParams, written, inferred)
 	if missing != nil {
@@ -5658,20 +5675,22 @@ func (t *galaASTTransformer) structLiteralType(
 // B]`), then the expected type's, then the fields' (bind). The expected type
 // binds before the fields do, so an untyped constant takes the slot's type
 // (`Box(1)` as a `Box[int64]` is a `Box[int64]`, not a `Box[int]`). seed is
-// extended in place and returned.
+// extended in place and returned. constraints are the type parameters'
+// constraints, which bind reads.
 func (t *galaASTTransformer) structTypeArgs(
 	typeParams []string,
+	constraints map[string]transpiler.Type,
 	seed map[string]transpiler.Type,
 	resolvedTypeName string,
 	slotType transpiler.Type,
-	bind func(typeParams []string, inferred map[string]transpiler.Type),
+	bind func(typeParams []string, constraints, inferred map[string]transpiler.Type),
 ) map[string]transpiler.Type {
 	for tp, typ := range t.slotTypeArgs(slotType, resolvedTypeName, typeParams) {
 		if _, bound := seed[tp]; !bound {
 			seed[tp] = typ
 		}
 	}
-	bind(typeParams, seed)
+	bind(typeParams, constraints, seed)
 	return seed
 }
 
@@ -5691,9 +5710,10 @@ func (t *galaASTTransformer) aliasLiteralType(
 	target transpiler.Type,
 	resolvedTypeName string,
 	structParams []string,
+	structConstraints map[string]transpiler.Type,
 	slotType transpiler.Type,
 	line, col int,
-	bind func(typeParams []string, inferred map[string]transpiler.Type),
+	bind func(typeParams []string, constraints, inferred map[string]transpiler.Type),
 ) (ast.Expr, error) {
 	base, written := splitCallFunTypeArgs(fun)
 	aliasMeta := t.getTypeMeta(typeName)
@@ -5709,7 +5729,7 @@ func (t *galaASTTransformer) aliasLiteralType(
 	named, isGeneric := t.aliasedStructType(target, aliasParams)
 	if isGeneric && len(named.Params) == len(structParams) {
 		fixed := t.aliasFixedStructArgs(named, structParams, aliasParams, inferred)
-		structArgs := t.structTypeArgs(structParams, fixed, resolvedTypeName, t.followAliasChain(slotType), bind)
+		structArgs := t.structTypeArgs(structParams, structConstraints, fixed, resolvedTypeName, t.followAliasChain(slotType), bind)
 		// The first binding wins, as for the struct's own type parameters: a
 		// later one that disagrees is left to Go's type check of the literal.
 		for i, tp := range structParams {
@@ -6117,12 +6137,14 @@ func (t *galaASTTransformer) writtenTypeArgs(typeParams []string, written []ast.
 // vals supplied for fields of types fieldTypes determine (see
 // unifyFieldArgForInference), untyped constants last and widened as Go
 // binds them (constantsLast, widenConstBinding): `Two(0, 2.5)` is a
-// Two[float64], and `Two(0, x)` for a float32 x a Two[float32].
-func (t *galaASTTransformer) unifyFieldArgsForInference(fieldTypes []transpiler.Type, vals []ast.Expr, typeParams []string, inferred map[string]transpiler.Type) {
+// Two[float64], and `Two(0, x)` for a float32 x a Two[float32]. The type
+// parameters' constraints bind before the constants do (inferFromConstraints).
+func (t *galaASTTransformer) unifyFieldArgsForInference(fieldTypes []transpiler.Type, vals []ast.Expr, typeParams []string, constraints map[string]transpiler.Type, inferred map[string]transpiler.Type) {
 	order, firstConst := constantsLast(vals, t.isUntypedConstArg)
 	var typed map[string]transpiler.Type
 	for n, i := range order {
 		if n == firstConst {
+			t.inferFromConstraints(typeParams, constraints, inferred)
 			typed = maps.Clone(inferred)
 		}
 		t.unifyFieldArgForInference(fieldTypes[i], vals[i], typeParams, inferred)
@@ -8051,7 +8073,15 @@ func (t *galaASTTransformer) inferFuncTypeSubstFromArgs(funcMeta *transpiler.Fun
 	if len(fromSlot) > 0 || hasLambda {
 		typed = make(map[string]transpiler.Type)
 	}
-	inferred := t.inferTypeArgsFromNonLambdaArgs(funcMeta.TypeParams, funcMeta.ParamTypes, funcMeta.Variadic, callArgs, typed)
+	// The constraints read the written type arguments and, under them, those
+	// the call's slot gives (`val xs Floats = build(1, f)` binds S, and S
+	// binds E, before the constant can).
+	seed := preset
+	if len(fromSlot) > 0 {
+		seed = maps.Clone(fromSlot)
+		maps.Copy(seed, preset)
+	}
+	inferred := t.inferTypeArgsFromNonLambdaArgs(funcMeta.TypeParams, funcMeta.ParamTypes, funcMeta.TypeParamConstraints, seed, funcMeta.Variadic, callArgs, typed)
 	if hasLambda {
 		weak = t.weakConstTypeParams(funcMeta, callArgs, inferred, typed, preset, fromSlot)
 	}
@@ -8225,8 +8255,10 @@ func (t *galaASTTransformer) callArgs(list argsSrc, paramNames []string) []callA
 // others leave it to constants (see byNameBindings). Only type parameters an
 // argument determines appear in the result. typed, when not nil, receives the
 // bindings the bare arguments make without their untyped constants (see
-// typedPartType).
-func (t *galaASTTransformer) inferTypeArgsFromNonLambdaArgs(typeParams []string, paramTypes []transpiler.Type, variadic bool, args []callArg, typed map[string]transpiler.Type) map[string]transpiler.Type {
+// typedPartType). constraints are the type parameters' constraints, which
+// bind before the untyped constants do, read with preset, the type arguments
+// written at the call (see inferFromConstraintsSeeded).
+func (t *galaASTTransformer) inferTypeArgsFromNonLambdaArgs(typeParams []string, paramTypes []transpiler.Type, constraints, preset map[string]transpiler.Type, variadic bool, args []callArg, typed map[string]transpiler.Type) map[string]transpiler.Type {
 	inferredMap := make(map[string]transpiler.Type)
 	var lowered []ast.Expr
 	var slotTypes []transpiler.Type
@@ -8273,12 +8305,22 @@ func (t *galaASTTransformer) inferTypeArgsFromNonLambdaArgs(typeParams []string,
 		lowered = append(lowered, expr)
 		slotTypes = append(slotTypes, paramType)
 	}
-	// Untyped constants bind last, as in Go (constantsLast).
-	order, firstConst := constantsLast(lowered, t.isUntypedConstArg)
+	// Untyped constants bind last, as in Go (constantsLast), after the
+	// constraints of the type parameters the typed arguments bound: `fold(
+	// floats, 0, f)` with `S SliceOf[E]` takes E from floats, not from 0.
+	// bound holds what binds before the constants do.
 	var bound map[string]transpiler.Type
+	beforeConsts := func() {
+		t.inferFromConstraintsSeeded(typeParams, constraints, preset, inferredMap)
+		if typed != nil {
+			t.inferFromConstraintsSeeded(typeParams, constraints, preset, typed)
+		}
+		bound = maps.Clone(inferredMap)
+	}
+	order, firstConst := constantsLast(lowered, t.isUntypedConstArg)
 	for n, i := range order {
 		if n == firstConst {
-			bound = maps.Clone(inferredMap)
+			beforeConsts()
 		}
 		expr, paramType := lowered[i], slotTypes[i]
 		argType := t.getExprTypeNameManual(expr)
@@ -8292,6 +8334,11 @@ func (t *galaASTTransformer) inferTypeArgsFromNonLambdaArgs(typeParams []string,
 		if typed != nil {
 			t.unifyGoParam(paramType, t.typedPartType(expr, argType), typeParams, typed)
 		}
+	}
+	// A constant passed by name binds after the constraints too
+	// (`foldBy(floats, 0, f)` with `dflt func() E`).
+	if bound == nil && len(thunks) > 0 {
+		beforeConsts()
 	}
 	if bound == nil {
 		bound = maps.Clone(inferredMap)
@@ -8426,11 +8473,13 @@ func (t *galaASTTransformer) byNameBindings(typeParams []string, thunks []byName
 // structLiteralType binds them in. An undetermined type parameter is left out,
 // not defaulted to `any`; see genericCtorLambdaExpectation. weak holds those
 // only bare untyped constant arguments bind, for a lambda argument to rebind
-// (`Holder(0, (n) => toFloat(n))`, see weakConstTypeParams).
+// (`Holder(0, (n) => toFloat(n))`, see weakConstTypeParams). constraints
+// are the type parameters' constraints, which bind before the constants do.
 func (t *galaASTTransformer) structCtorTypeSubst(
 	fun ast.Expr,
 	typeParams, fields []string,
 	fieldTypes []transpiler.Type,
+	constraints map[string]transpiler.Type,
 	list argsSrc,
 	fromSlot map[string]transpiler.Type,
 ) (subst typeSubstMap, weak map[string]transpiler.Type) {
@@ -8458,7 +8507,7 @@ func (t *galaASTTransformer) structCtorTypeSubst(
 	// A partial explicit list binds its leading type parameters; the
 	// arguments determine the rest.
 	typed := make(map[string]transpiler.Type)
-	inferred := t.inferTypeArgsFromNonLambdaArgs(typeParams, fieldTypes, false, args, typed)
+	inferred := t.inferTypeArgsFromNonLambdaArgs(typeParams, fieldTypes, constraints, explicit, false, args, typed)
 	if inferred == nil {
 		return explicit, nil
 	}
