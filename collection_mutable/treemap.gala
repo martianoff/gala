@@ -159,12 +159,12 @@ func mutableTreeMapCompareInt8sAny(a int8, vb any) int {
 
 func mutableTreeMapCompareFloat64sAny(a float64, vb any) int {
     val b = vb match { case bf: float64 => bf case _ => float64(0) }
-    return CompareFloat(a, b)
+    CompareFloat(a, b)
 }
 
 func mutableTreeMapCompareFloat32sAny(a float32, vb any) int {
     val b = vb match { case bf: float32 => bf case _ => float32(0) }
-    return CompareFloat(float64(a), float64(b))
+    CompareFloat(float64(a), float64(b))
 }
 
 func mutableTreeMapCompareUintsAny(a uint, vb any) int {
