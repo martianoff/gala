@@ -78,11 +78,19 @@ val shortListLength = 512
 // n elements onto rest, it makes n heap allocations (n-1 nodes and a copy of
 // rest's first node; the first node is returned by value) and no other storage.
 func mapPrefix[T any, U any](l List[T], n int, f func(T) U, var rest List[U]) List[U] {
-    var result = List[U](head = f(l.head), tail = EmptyOptionPtr[List[U]](), length = n + rest.length)
+    var result = List[U](
+        head = f(l.head),
+        tail = EmptyOptionPtr[List[U]](),
+        length = n + rest.length,
+    )
     var last = &result
     var current = *l.tail.Get()
     for i := 1; i < n; i++ {
-        var node = List[U](head = f(current.head), tail = EmptyOptionPtr[List[U]](), length = n - i + rest.length)
+        var node = List[U](
+            head = f(current.head),
+            tail = EmptyOptionPtr[List[U]](),
+            length = n - i + rest.length,
+        )
         last.tail = SomePtr(&node)
         last = &node
         current = *current.tail.Get()
@@ -372,17 +380,24 @@ func (l List[T]) Map[U any](f func(T) U) List[U] =
 
 // FlatMap applies a function that returns a list to each element and flattens the result.
 func (l List[T]) FlatMap[U any](f func(T) List[U]) List[U] {
+    // The last non-empty f(x) is shared as the result's tail; the elements of
+    // the ones before it are copied.
     var flat []U
+    var last = emptyList[U]()
     var current = l
     for current.length > 0 {
-        var inner = f(current.head)
-        for inner.length > 0 {
-            flat = go_interop.SliceAppend(flat, inner.head)
-            inner = *inner.tail.Get()
+        val next = f(current.head)
+        if next.length > 0 {
+            var inner = last
+            for inner.length > 0 {
+                flat = go_interop.SliceAppend(flat, inner.head)
+                inner = *inner.tail.Get()
+            }
+            last = next
         }
         current = *current.tail.Get()
     }
-    prependSlice(flat, emptyList[U]())
+    prependSlice(flat, last)
 }
 
 // Collect applies a partial function to each element and collects the results.

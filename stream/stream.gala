@@ -10,8 +10,8 @@ import (
 // Elements are computed on demand using thunks (functions).
 // Transformation operations (Map, Filter, Take, etc.) are lazy past their first
 // element: most compute the head when called, and the ones that skip elements
-// (Filter, FilterNot, Collect, Distinct, Drop, DropWhile, and Slice and Get
-// through Drop) also force the skipped elements before it.
+// (Filter, FilterNot, Collect, Distinct, Drop, DropWhile, and Slice, SplitAt,
+// Span and Partition, which use them) also force the skipped elements before it.
 // Terminal operations (ToArray, ForEach, Fold, etc.) force evaluation.
 type Stream[T any] struct {
     headThunk func() Option[T]

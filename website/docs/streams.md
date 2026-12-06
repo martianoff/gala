@@ -23,7 +23,7 @@ import . "martianoff/gala/stream"
 ## Key Concepts
 
 ### Laziness
-All transformation operations (`Map`, `Filter`, `Take`, etc.) are **lazy** - they don't compute elements until forced by a terminal operation.
+All transformation operations (`Map`, `Filter`, `Take`, etc.) are **lazy** past their first element: most compute the head of the stream they return when called, and the rest only when a terminal operation forces it. The operations that skip elements — `Filter`, `FilterNot`, `Collect`, `Distinct`, `Drop`, `DropWhile`, and `Slice`, `SplitAt`, `Span` and `Partition`, which use them — also force the elements they skip before that first one. They skip in a loop, so a long run does not grow the stack, but on an infinite stream with no match the call does not return.
 
 A function you pass in runs once per element on each traversal, in element order, when that element is reached. A stream does not cache its elements: traversing the same stream again runs the functions again, and so does traversing both streams that `Partition` or `Span` return.
 
