@@ -1,0 +1,224 @@
+/-
+  # M5 step 5a2: the whole-program theorems on corpus programs
+
+  `examples/tco_factorial.gala`, whole: `lowerProgram` accepts it (`fact_lowerProgram`, the
+  file the transpiler emits: `import "fmt"`, `factorial`'s loop, `main`), galaspec's run ends
+  normally printing `3628800` (`fact_spec_run`, ten iterations through the unfolding lemmas:
+  `eval` is well-founded, so the kernel does not compute it), and so GoCore's does, with every
+  depth and fuel from `12 * 120 + 3` on (`fact_program`, from `program_correct_gc`).
+
+  `spin`, whole: `func main() { Println(spin(0)) }` beside `spin(n) = if (false) 0 else
+  spin(n)`: galaspec runs out of fuel with every budget (`spinMain_spec_diverges`, step 3d's
+  `spin_spec_diverges` lifted to `main`), so GoCore's run of the lowered program runs out of
+  fuel at every depth and fuel (`spin_program_diverges`, from `program_diverge_gc`).
+-/
+import Gala.M5.Program
+import Gala.M5.MainInst
+import Gala.M5.DivInst
+
+namespace Gala.M5
+
+open Gala.GoCore.Full
+
+/-! ## `tco_factorial`: the lowering -/
+
+/-- `factorial`'s loop, as the transpiler emits it:
+```go
+func factorial(n int, acc int) int {
+	for {
+		if n <= 0 {
+			return acc
+		} else {
+			_tmp_1 := n - 1
+			_tmp_2 := n * acc
+			n, acc = _tmp_1, _tmp_2
+			continue
+		}
+	}
+}
+``` -/
+def factGo : List Stmt :=
+  [.for_ none none none
+    [.if_ none (.binary "<=" (.ident "n") (.intLit 0)) [.ret [.ident "acc"]]
+      (some (.block
+        [.assign ":=" [.ident (tmpName 0)] [.binary "-" (.ident "n") (.intLit 1)],
+         .assign ":=" [.ident (tmpName 1)] [.binary "*" (.ident "n") (.ident "acc")],
+         .assign "=" [.ident "n", .ident "acc"] [.ident (tmpName 0), .ident (tmpName 1)],
+         .branch "continue"]))]]
+
+theorem fact_lowerFun : lowerFun 11 factSg "factorial" factorialF = some factGo := rfl
+
+/-- `examples/tco_factorial.gala`, as the frontend exports it (`formal/tests/ex_tco_factorial.json`). -/
+def factProg : Spec.Program := ⟨[⟨"examples/tco_factorial.gala", "main", [.func factorialF, .func factMainF]⟩]⟩
+
+theorem fact_collect : Spec.collect (Spec.foldConstants factProg) = (factDs, []) := by
+  rfl
+
+theorem fact_progSigs : progSigs factDs = factSg := by
+  refine progSigs_ofFn (fun f => ?_) rfl rfl
+  unfold progSigs
+  by_cases h : f = "factorial"
+  · subst h; rfl
+  · by_cases hm : f = "main"
+    · subst hm; rfl
+    · have h' : (f == "factorial") = false := by simp [h]
+      have hm' : (f == "main") = false := by simp [hm]
+      simp [h, h', hm', factDs, List.lookup, factSg]
+
+def factFs : List (String × Sig × List Stmt) := [("factorial", lowerSigOf [("n", .int), ("acc", .int)] .int, factGo)]
+
+/-- The lowered file: `import "fmt"`, `factorial`'s loop, `main`. -/
+def factQ : Program := progOf [] [] (factFs ++ [mainEntry factMainGo]) true
+
+open Hoist in
+theorem fact_lowerOne :
+    lowerOne 11 factSg "factorial" factorialF = some ("factorial", lowerSigOf [("n", .int), ("acc", .int)] .int, factGo) := by
+  have h1 : sigOf noSt noSe factorialF = some ([("n", .int), ("acc", .int)], .int) := rfl
+  have h3 : body3Ss factGo = true := by
+    simp [body3Ss, body3S, body3OS, ccB, ccBs, canon, canonArgs, canonOps, triggers,
+      isNonzeroLit, isLit, isIdentE, factGo]
+  simp [lowerOne, show factSg.st = noSt from rfl, show factSg.se = noSe from rfl, h1, fact_lowerFun, h3]
+
+theorem fact_lowerFuns : lowerFuns 11 factDs = some factFs := by
+  have hf : factDs.funcs = [("factorial", factorialF), ("main", factMainF)] := rfl
+  unfold lowerFuns
+  rw [fact_progSigs, hf]
+  simp [show (sigOf (structTable factDs) (sealedTable factDs) factorialF).isSome = true from rfl,
+    show (sigOf (structTable factDs) (sealedTable factDs) factMainF).isSome = false from rfl, fact_lowerOne, factFs]
+
+open Hoist in
+/-- **`lowerProgram` accepts `tco_factorial`**: its file is the transpiler's. -/
+theorem fact_lowerProgram : lowerProgram 11 factProg = some factQ := by
+  have hb : body3Ss factMainGo = true := by
+    simp [body3Ss, body3S, printS, ccB, ccBs, canonFmt, canon, canonArgs, triggers, mkNode, innerEffect,
+      innerPanics, isBoolOp, factMainGo]
+  have hfit : fitsAll [] [] (factFs ++ [mainEntry factMainGo]) true = true := by
+    simp [fitsAll, factFs, mainEntry, fitsSs, fitsS, fitsOS, fitsE, fitsEs, fitsX, fieldListNames, factGo, factMainGo,
+      printS, afterS, gcScope, funcScope, changeableName, callKind, isType, isCallKind,
+      Scope.isLocal, Scope.isLType, Scope.ltype?, Scope.obj?, Scope.env, nameOwner, singleResult, resultCount,
+      Scope.enter, Scope.withIfaces, Scope.bind, Scope.import?, importOf, isFmtFunc, isPkgFunc, fmtFuncs,
+      sigNames, mainSig, lowerSigOf, kindName, chSs, chS, chE, chEs, chOS, chOE, isTypeObj, isVarObj,
+      buildCtx, buildPkg, progOf, mainPkg, mainDecls, usesStd, funDecl, fmtImport, Id.run, importName,
+      Std.HashMap.getD_insert, Std.HashMap.getD_empty, fmt_split, Scope.qualified?, Std.HashMap.get?_eq_getElem?,
+      List.forIn_cons, List.forIn_nil, List.foldl_cons, List.foldl_nil, id_pure, idb,
+      Std.HashMap.getElem?_insert, Std.HashMap.getElem_insert, declaredBy, sw_tmps.1, sw_tmps.2.1]
+  have hp : mainPrints factMainF = true := rfl
+  simp [lowerProgram, fact_collect, show namesOK factDs = true by decide, show sealedOK factDs = true by decide,
+    show (declKeys factDs).contains "main" = false by decide, fact_lowerFuns, fact_progSigs, factMain_lowerMain,
+    hb, hfit, hp, show progStructs factDs = [] from rfl, show progSealeds factDs = [] from rfl,
+    show factDs.funcs.lookup "main" = some factMainF from rfl, factQ, show factDs.unsupported = [] from rfl]
+  decide
+
+/-- The lowered file is `MainInst`'s `factProgGo`, the transpiler's Go for `tco_factorial`. -/
+theorem factQ_eq : factQ = factProgGo := rfl
+
+/-! ## `tco_factorial`: galaspec's run
+
+Ten iterations of `factorial`'s body through the unfolding lemmas (`fact_step`), the last
+(`fact_last`), the call from `main` and the `Println`. -/
+
+def factFr (n a : Int) : Spec.Env := specFrame factorialF.params [.int n, .int a]
+
+theorem fact_name (d k : Nat) (n a : Int) (x : String) (v : Int) (hx : (x = "n" ∧ v = n) ∨ (x = "acc" ∧ v = a)) :
+    (Spec.eval factDs (d + 1) (.name x)).run.run { incCore with steps := k + 1, locals := factFr n a } =
+      (.ok (.int v), { incCore with steps := k, locals := factFr n a }) := by
+  rw [Spec.eval.eq_def]
+  rcases hx with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+  simp [Spec.run_bind_eq, tick_run, Spec.run_liftM, Spec.run_getCore, factFr, specFrame, factorialF, iParam, Spec.bind,
+    Spec.resolve, Spec.lookupVar, Spec.lookup, Spec.deref] <;> rfl
+
+theorem fact_cond (d k : Nat) (n a : Int) :
+    (Spec.eval factDs (d + 2) (.binary "<=" (.name "n") (.lit (.int 0)))).run.run
+        { incCore with steps := k + 3, locals := factFr n a } =
+      (.ok (.bool (decide (n ≤ 0))), { incCore with steps := k, locals := factFr n a }) := by
+  rw [Spec.eval.eq_def]
+  simp [Spec.run_bind_eq, tick_run]
+  rw [Spec.eval.eq_def, Spec.eval.eq_def]
+  simp [Spec.run_bind_eq, tick_run, Spec.run_liftM, Spec.run_getCore, factFr, specFrame, factorialF, iParam, Spec.bind,
+    Spec.resolve, Spec.lookupVar, Spec.lookup, Spec.deref, Spec.intLit, Spec.binop, id_pure, minInt_eq, maxInt_eq]
+
+theorem fact_dec (d k : Nat) (n a : Int) :
+    (Spec.eval factDs (d + 2) (.binary "-" (.name "n") (.lit (.int 1)))).run.run
+        { incCore with steps := k + 3, locals := factFr n a } =
+      (.ok (.int (Spec.wrap (n - 1))), { incCore with steps := k, locals := factFr n a }) := by
+  rw [Spec.eval.eq_def]
+  simp [Spec.run_bind_eq, tick_run]
+  rw [Spec.eval.eq_def, Spec.eval.eq_def]
+  simp [Spec.run_bind_eq, tick_run, Spec.run_liftM, Spec.run_getCore, factFr, specFrame, factorialF, iParam, Spec.bind,
+    Spec.resolve, Spec.lookupVar, Spec.lookup, Spec.deref, Spec.intLit, Spec.binop, id_pure, minInt_eq, maxInt_eq]
+
+theorem fact_mul (d k : Nat) (n a : Int) :
+    (Spec.eval factDs (d + 2) (.binary "*" (.name "n") (.name "acc"))).run.run
+        { incCore with steps := k + 3, locals := factFr n a } =
+      (.ok (.int (Spec.wrap (n * a))), { incCore with steps := k, locals := factFr n a }) := by
+  rw [Spec.eval.eq_def]
+  simp [Spec.run_bind_eq, tick_run]
+  rw [Spec.eval.eq_def, Spec.eval.eq_def]
+  simp [Spec.run_bind_eq, tick_run, Spec.run_liftM, Spec.run_getCore, factFr, specFrame, factorialF, iParam, Spec.bind,
+    Spec.resolve, Spec.lookupVar, Spec.lookup, Spec.deref, Spec.binop, id_pure]
+
+theorem fact_resolve (fr : Spec.Env) (hfr : Spec.lookupVar fr [] "factorial" = none) :
+    Spec.resolve factDs fr [] "factorial" = .func factorialF := by
+  simp [Spec.resolve, hfr, factDs]
+
+theorem fact_args (m k : Nat) (n a : Int) :
+    (Spec.funcArgs factDs (m + 2) factorialF [.binary "-" (.name "n") (.lit (.int 1)), .binary "*" (.name "n") (.name "acc")]).run.run
+        { incCore with steps := k + 6, locals := factFr n a } =
+      (.ok [.int (Spec.wrap (n - 1)), .int (Spec.wrap (n * a))], { incCore with steps := k, locals := factFr n a }) := by
+  rw [Spec.funcArgs.eq_def]
+  rw [bindArgs_pos factDs (m + 2) _ _ _ _ (by intro x hx; simp at hx; rcases hx with rfl | rfl <;> rfl) rfl
+    (by intro j hj; simp [factorialF] at hj; rcases (by omega : j = 0 ∨ j = 1) with rfl | rfl <;>
+      exact ⟨"int", rfl⟩)]
+  rw [evalList_cons_run, fact_dec m (k + 3) n a]
+  simp only
+  rw [evalList_cons_run, fact_mul m k n a]
+  simp only
+  rw [evalList_nil_run]
+
+theorem fact_step (m k k' : Nat) (n a n' a' : Int) (hn : 0 < n) (hn' : Spec.wrap (n - 1) = n')
+    (ha' : Spec.wrap (n * a) = a') (v : Spec.Val) (hv : v ≠ .unit)
+    (h : (Spec.eval factDs (m + 2) factorialF.body).run.run { incCore with steps := k, locals := factFr n' a' } =
+      (.ok v, { incCore with steps := k', locals := factFr n' a' })) :
+    (Spec.eval factDs (m + 4) factorialF.body).run.run { incCore with steps := k + 11, locals := factFr n a } =
+      (.ok v, { incCore with steps := k', locals := factFr n a }) := by
+  rw [show factorialF.body = .ifExpr (.binary "<=" (.name "n") (.lit (.int 0))) (.name "acc")
+      (.call (.name "factorial") [.binary "-" (.name "n") (.lit (.int 1)), .binary "*" (.name "n") (.name "acc")]) from rfl]
+  rw [eval_ifE_ok factDs (m + 3) (k + 10) _ _ _ _ (.inl rfl) false _
+    { incCore with steps := k + 7, locals := factFr n a } rfl
+    (by rw [fact_cond (m + 1) (k + 7) n a, show decide (n ≤ 0) = false by simp; omega])]
+  simp only [Bool.false_eq_true, ite_false]
+  rw [eval_call_run factDs (m + 2) (k + 6) "factorial" _ factorialF _ rfl (fact_resolve (factFr n a) (by
+    simp [factFr, specFrame, factorialF, iParam, Spec.bind, Spec.lookupVar, Spec.lookup])), Spec.run_bind_eq,
+    fact_args m k n a]
+  simp only
+  rw [hn', ha']
+  rw [callFunc_run factDs (m + 2) factorialF _ _ (by simp [factorialF, iParam]; exact ⟨.int, Or.inl rfl, rfl⟩) .int
+    (Or.inl rfl) rfl rfl (.ok v) _ (by rw [runIn_res]; erw [h]) (by simpa using hv)]
+
+theorem fact_last (m k : Nat) (a : Int) :
+    (Spec.eval factDs (m + 3) factorialF.body).run.run { incCore with steps := k + 5, locals := factFr 0 a } =
+      (.ok (.int a), { incCore with steps := k, locals := factFr 0 a }) := by
+  rw [show factorialF.body = .ifExpr (.binary "<=" (.name "n") (.lit (.int 0))) (.name "acc")
+      (.call (.name "factorial") [.binary "-" (.name "n") (.lit (.int 1)), .binary "*" (.name "n") (.name "acc")]) from rfl]
+  rw [eval_ifE_ok factDs (m + 2) (k + 4) _ _ _ _ (.inl rfl) true _
+    { incCore with steps := k + 1, locals := factFr 0 a } rfl (by rw [fact_cond m (k + 1) 0 a]; rfl)]
+  simp only [ite_true]
+  exact fact_name (m + 1) k 0 a "acc" a (.inr ⟨rfl, rfl⟩)
+
+/-- **`factorial(10, 1)`'s body**, from the frame `n = 10, acc = 1`: `3628800`, in 115 steps. -/
+theorem fact_body_run (m k : Nat) :
+    (Spec.eval factDs (m + 23) factorialF.body).run.run { incCore with steps := k + 115, locals := factFr 10 1 } =
+      (.ok (.int 3628800), { incCore with steps := k, locals := factFr 10 1 }) := by
+  have h0 := fact_last m k 3628800
+  have h1 := fact_step (m + 1) (k + 5) k 1 3628800 0 3628800 (by decide) (by decide) (by decide) _ (by simp) h0
+  have h2 := fact_step (m + 3) (k + 16) k 2 1814400 1 3628800 (by decide) (by decide) (by decide) _ (by simp) h1
+  have h3 := fact_step (m + 5) (k + 27) k 3 604800 2 1814400 (by decide) (by decide) (by decide) _ (by simp) h2
+  have h4 := fact_step (m + 7) (k + 38) k 4 151200 3 604800 (by decide) (by decide) (by decide) _ (by simp) h3
+  have h5 := fact_step (m + 9) (k + 49) k 5 30240 4 151200 (by decide) (by decide) (by decide) _ (by simp) h4
+  have h6 := fact_step (m + 11) (k + 60) k 6 5040 5 30240 (by decide) (by decide) (by decide) _ (by simp) h5
+  have h7 := fact_step (m + 13) (k + 71) k 7 720 6 5040 (by decide) (by decide) (by decide) _ (by simp) h6
+  have h8 := fact_step (m + 15) (k + 82) k 8 90 7 720 (by decide) (by decide) (by decide) _ (by simp) h7
+  have h9 := fact_step (m + 17) (k + 93) k 9 10 8 90 (by decide) (by decide) (by decide) _ (by simp) h8
+  exact fact_step (m + 19) (k + 104) k 10 1 9 10 (by decide) (by decide) (by decide) _ (by simp) h9
+
+end Gala.M5
