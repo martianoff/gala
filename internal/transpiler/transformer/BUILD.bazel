@@ -348,6 +348,7 @@ go_test(
         "underscore_binding_read_test.go",
         "unreachable_case_test.go",
         "placeholder_void_context_test.go",
+        "placeholder_written_type_args_test.go",
         "pointer_receiver_generic_method_val_test.go",
         "pointer_receiver_test.go",
         "pointer_receiver_val_test.go",
