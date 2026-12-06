@@ -895,7 +895,7 @@ column lists what each milestone's claim rests on beyond them.
   arm reads its subject `1 / z`) lower to the CLI's text (`*_lowerFun`); `pz(0, true)`
   panics with Go's division text on both sides, the discarded subject still evaluated
   (`pz_spec_panic`, `pz_gocore_panic`), and `pz(5, true)` gives `1` on both
-  (`pz_spec_1`, `pz_gocore_1`); the test of a negative literal and of a string with a
+  (`pz_spec_1`, `pz_gocore_1`), in the lowered program's context (`lit_lowerProg`); the test of a negative literal and of a string with a
   character outside ASCII is `true` and `false` where it should be (`litTest_neg`,
   `litTest_str`). Of `examples/`, 80 of the 277 functions of the lowered kinds lower
   (19 with a `match`), and 34 of the 132 files lower whole. The `match` rows: literal
@@ -911,7 +911,7 @@ column lists what each milestone's claim rests on beyond them.
   the tail `match`'s simulation one level down). Pinned: `describeEnv(key) { return key
   match { case "HOME" => "home directory"; case _ => "unknown" } }` (a two-arm reduction
   of the corpus's three-arm function) lowers to the CLI's text (`env_lowerFun`), and `describeEnv("HOME")` gives `"home directory"` on both
-  sides (`env_spec_home`, `env_gocore_home`). Of `examples/`, 81 of the 277 functions
+  sides (`env_spec_home`, `env_gocore_home`, in the lowered program's context, `env_lowerProg`). Of `examples/`, 81 of the 277 functions
   lower (20 with a `match`), 34 of the 132 files lower whole; the row of a `match`
   not at a tail is 4. Deferred, each counted: a `match` used as a value (the
   transformer's IIFE `func() T { _subj := x; .. }()`, 2 functions on the corpus, one of

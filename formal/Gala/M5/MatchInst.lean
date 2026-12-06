@@ -280,7 +280,7 @@ theorem pick_spec_10 : ∃ s', (Spec.eval pick996Ds 9 pick996Call).run.run { pic
         (.ok (.int 10), t) := ht
     rw [h8]
 
-/-- **`pick` as the gala CLI writes it**: the `Rect` arm reads its binder's field, `V1`,
+/-- **`pick`'s lowering**, in the shape the gala CLI writes (`area`'s): the `Rect` arm reads its binder's field, `V1`,
     into `_tmp_r` before its test, and binds `r` only inside its `if`. -/
 def pickBody : List Stmt :=
   [.block [asgE "_subj" (.ident "s"),
@@ -302,7 +302,7 @@ def pickBody : List Stmt :=
 
 set_option maxRecDepth 20000 in
 set_option exponentiation.threshold 1024 in
-/-- **`pick` lowers to the CLI's Go.** -/
+/-- **`pick` lowers to `pickBody`.** -/
 theorem pick_lowerFun : lowerFun 200 (progSigs pick996Ds) "pick" pick996F = some pickBody := rfl
 
 /-! ### `lowerProg` lowers the program -/

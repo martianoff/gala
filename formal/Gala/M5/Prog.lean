@@ -545,7 +545,8 @@ def optSelf (r : String) : Option Field := some (.mk [r] (optE (.ident "T")))
 
 /-- Every lowered body fits the scope gc's rewrite gives it in the program, and so do each
     case's `Apply` and `Unapply` and, with a sealed type, the standard library's `Some.Apply`
-    and `None.Apply`, which are `Body3`. -/
+    and `None.Apply`, which are `Body3`. `ProgMethods.lean`'s `fitsAllIn` restates it over
+    given tables; keep the two in step (`fitsAll_of` relies on their agreement). -/
 def fitsAll (sts : List (String × Fields)) (ses : List (String × Cases)) (fs : List (String × Sig × List Stmt))
     (fmt : Bool := false) : Bool :=
   (fs.all fun d => fitsSs (gcScope (progOf sts ses fs fmt) "main" 0 none [] d.2.1 d.2.2) d.2.2) &&
