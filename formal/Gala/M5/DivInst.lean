@@ -180,21 +180,21 @@ theorem spin_inv3 : Inv3 spinCtx "main" spinSg (fun _ => none) incCore incSt inc
 
 def spinFr (v : Int) : Spec.Env := specFrame spinF.params [.int v]
 
-theorem spin_name (d k : Nat) (v : Int) (s : Spec.St) (hs : s.steps = k + 1) (hl : s.locals = spinFr v) :
-    (Spec.eval spinDs (d + 1) (.name "n")).run.run s = (.ok (.int v), { s with steps := k }) := by
+theorem spin_name (ds : Spec.Decls) (d k : Nat) (v : Int) (s : Spec.St) (hs : s.steps = k + 1) (hl : s.locals = spinFr v) :
+    (Spec.eval ds (d + 1) (.name "n")).run.run s = (.ok (.int v), { s with steps := k }) := by
   rw [Spec.eval.eq_def]
   simp [Spec.run_bind_eq, tick_run, hs, Spec.run_liftM, Spec.run_getCore, hl, spinFr, specFrame, spinF, iParam,
     Spec.bind, Spec.resolve, Spec.lookupVar, Spec.lookup, Spec.deref]
   rfl
 
-theorem spin_false (d k : Nat) (s : Spec.St) (hs : s.steps = k + 1) :
-    (Spec.eval spinDs (d + 1) (.lit (.bool false))).run.run s = (.ok (.bool false), { s with steps := k }) := by
+theorem spin_false (ds : Spec.Decls) (d k : Nat) (s : Spec.St) (hs : s.steps = k + 1) :
+    (Spec.eval ds (d + 1) (.lit (.bool false))).run.run s = (.ok (.bool false), { s with steps := k }) := by
   rw [Spec.eval.eq_def]
   simp [tick_run, hs]
   rfl
 
-theorem spin_lit0 (d k : Nat) (s : Spec.St) (hs : s.steps = k + 1) :
-    (Spec.eval spinDs (d + 1) (.lit (.int 0))).run.run s = (.ok (.int 0), { s with steps := k }) := by
+theorem spin_lit0 (ds : Spec.Decls) (d k : Nat) (s : Spec.St) (hs : s.steps = k + 1) :
+    (Spec.eval ds (d + 1) (.lit (.int 0))).run.run s = (.ok (.int 0), { s with steps := k }) := by
   rw [Spec.eval.eq_def]
   simp [Spec.run_bind_eq, tick_run, hs, Spec.run_liftM, Spec.intLit, minInt_eq, maxInt_eq]
   rfl
@@ -203,32 +203,32 @@ theorem spin_resolve (fr : Spec.Env) (hfr : Spec.lookupVar fr [] "spin" = none) 
     Spec.resolve spinDs fr [] "spin" = .func spinF := by
   simp [Spec.resolve, hfr, spinDs]
 
-theorem spin_funcArgs (d : Nat) (a : Spec.Expr) (ha : Spec.isNamed a = false) (s : Spec.St) :
-    (Spec.funcArgs spinDs d spinF [a]).run.run s = (Spec.evalList spinDs d [a]).run.run s := by
+theorem spin_funcArgs (ds : Spec.Decls) (d : Nat) (a : Spec.Expr) (ha : Spec.isNamed a = false) (s : Spec.St) :
+    (Spec.funcArgs ds d spinF [a]).run.run s = (Spec.evalList ds d [a]).run.run s := by
   rw [Spec.funcArgs.eq_def]
-  exact bindArgs_pos spinDs d _ _ _ _ (by intro x hx; simp at hx; subst hx; exact ha) rfl
+  exact bindArgs_pos ds d _ _ _ _ (by intro x hx; simp at hx; subst hx; exact ha) rfl
     (by intro j hj; simp [spinF] at hj; subst hj; exact ⟨"int", rfl⟩) s
 
 /-- A call of `spin` whose body runs out of fuel runs out of fuel. -/
-theorem spin_callFunc (d : Nat) (v : Int) (t : Spec.St)
-    (h : ((Spec.eval spinDs d spinBodyS).run.run { t with locals := spinFr v }).1 = .error .fuel) :
-    ((Spec.callFunc spinDs d spinF [.int v]).run.run t).1 = .error .fuel := by
-  rcases hb : (Spec.eval spinDs d spinBodyS).run.run { t with locals := spinFr v } with ⟨r, t'⟩
+theorem spin_callFunc (ds : Spec.Decls) (d : Nat) (v : Int) (t : Spec.St)
+    (h : ((Spec.eval ds d spinBodyS).run.run { t with locals := spinFr v }).1 = .error .fuel) :
+    ((Spec.callFunc ds d spinF [.int v]).run.run t).1 = .error .fuel := by
+  rcases hb : (Spec.eval ds d spinBodyS).run.run { t with locals := spinFr v } with ⟨r, t'⟩
   rw [hb] at h
   simp only at h
   subst h
-  rw [callFunc_run spinDs d spinF [.int v] t (by simp [spinF, iParam]; exact ⟨.int, Or.inl rfl, rfl⟩) .int (Or.inl rfl) rfl rfl
+  rw [callFunc_run ds d spinF [.int v] t (by simp [spinF, iParam]; exact ⟨.int, Or.inl rfl, rfl⟩) .int (Or.inl rfl) rfl rfl
     (.error .fuel) t' (by rw [runIn_res]; erw [hb]) (fun h => nomatch h)]
 
-theorem spin_resolve' (s : Spec.St) (v : Int) (hl : s.locals = spinFr v) (hg : s.globals = []) :
-    Spec.resolve spinDs s.locals s.globals "spin" = .func spinF := by
+theorem spin_resolve' (ds : Spec.Decls) (hds : ∀ fr, Spec.lookupVar fr [] "spin" = none → Spec.resolve ds fr [] "spin" = .func spinF) (s : Spec.St) (v : Int) (hl : s.locals = spinFr v) (hg : s.globals = []) :
+    Spec.resolve ds s.locals s.globals "spin" = .func spinF := by
   rw [hl, hg]
-  exact spin_resolve _ (by simp [spinFr, specFrame, spinF, iParam, Spec.bind, Spec.lookupVar, Spec.lookup])
+  exact hds _ (by simp [spinFr, specFrame, spinF, iParam, Spec.bind, Spec.lookupVar, Spec.lookup])
 
 /-- **Every run of `spin`'s body runs out of fuel**, by induction on the depth: an iteration
     is a call one level deeper. -/
-theorem spin_body_fuel (d : Nat) (s : Spec.St) (v : Int) (hl : s.locals = spinFr v) (hg : s.globals = []) :
-    ((Spec.eval spinDs d spinBodyS).run.run s).1 = .error .fuel := by
+theorem spin_body_fuel (ds : Spec.Decls) (hds : ∀ fr, Spec.lookupVar fr [] "spin" = none → Spec.resolve ds fr [] "spin" = .func spinF) (d : Nat) (s : Spec.St) (v : Int) (hl : s.locals = spinFr v) (hg : s.globals = []) :
+    ((Spec.eval ds d spinBodyS).run.run s).1 = .error .fuel := by
   match d with
   | 0 => rw [eval_zero]
   | d1 + 1 =>
@@ -236,51 +236,57 @@ theorem spin_body_fuel (d : Nat) (s : Spec.St) (v : Int) (hl : s.locals = spinFr
     | zero => rw [eval_fuel _ _ _ _ hs]
     | succ k1 =>
     match d1 with
-    | 0 => rw [spinBodyS, eval_ifE_err spinDs 0 k1 _ _ _ _ (.inl rfl) _ _ .fuel hs (by rw [eval_zero])]
+    | 0 => rw [spinBodyS, eval_ifE_err ds 0 k1 _ _ _ _ (.inl rfl) _ _ .fuel hs (by rw [eval_zero])]
     | d2 + 1 =>
     cases k1 with
-    | zero => rw [spinBodyS, eval_ifE_err spinDs (d2 + 1) 0 _ _ _ _ (.inl rfl) _ _ .fuel hs (by rw [eval_fuel _ _ _ _ rfl])]
+    | zero => rw [spinBodyS, eval_ifE_err ds (d2 + 1) 0 _ _ _ _ (.inl rfl) _ _ .fuel hs (by rw [eval_fuel _ _ _ _ rfl])]
     | succ k2 =>
-    rw [spinBodyS, eval_ifE_ok spinDs (d2 + 1) (k2 + 1) _ _ _ _ (.inl rfl) false _ _ hs
-      (spin_false d2 k2 { s with steps := k2 + 1 } rfl)]
+    rw [spinBodyS, eval_ifE_ok ds (d2 + 1) (k2 + 1) _ _ _ _ (.inl rfl) false _ _ hs
+      (spin_false ds d2 k2 { s with steps := k2 + 1 } rfl)]
     simp only [Bool.false_eq_true, ite_false]
     cases k2 with
     | zero => rw [eval_fuel _ _ _ _ rfl]
     | succ k3 =>
-    rw [eval_call_run spinDs d2 k3 "spin" _ spinF { s with steps := k3 + 1 } rfl
-      (spin_resolve' { s with steps := k3 + 1 } v hl hg), Spec.run_bind_eq,
-      spin_funcArgs d2 _ rfl]
+    rw [eval_call_run ds d2 k3 "spin" _ spinF { s with steps := k3 + 1 } rfl
+      (spin_resolve' ds hds { s with steps := k3 + 1 } v hl hg), Spec.run_bind_eq,
+      spin_funcArgs ds d2 _ rfl]
     match d2 with
     | 0 => rw [evalList_cons_run, eval_zero]
     | d4 + 1 =>
     cases k3 with
     | zero => rw [evalList_cons_run, eval_fuel _ _ _ _ rfl]
     | succ k4 =>
-    have hn := spin_name d4 k4 v ⟨({ toCore := s.toCore, steps := k4 + 1 + 1 } : Spec.St).toCore, k4 + 1⟩ rfl hl
+    have hn := spin_name ds d4 k4 v ⟨({ toCore := s.toCore, steps := k4 + 1 + 1 } : Spec.St).toCore, k4 + 1⟩ rfl hl
     rw [evalList_cons_run, hn]
     simp only
     rw [evalList_nil_run]
     simp only
-    exact spin_callFunc (d4 + 1) v _ (spin_body_fuel (d4 + 1) _ v rfl hg)
+    exact spin_callFunc ds (d4 + 1) v _ (spin_body_fuel ds hds (d4 + 1) _ v rfl hg)
   termination_by d
 
 /-- **galaspec diverges on `spin(0)`**: it runs out of fuel with every budget `n`, at
     depth `n`. -/
-theorem spin_spec_diverges : ∀ n, ((Spec.eval spinDs n spinCall).run.run { incCore with steps := n }).1 = .error .fuel := by
+theorem spin_spec_diverges_in (ds : Spec.Decls) (hds : ∀ fr, Spec.lookupVar fr [] "spin" = none → Spec.resolve ds fr [] "spin" = .func spinF) :
+    ∀ n, ((Spec.eval ds n spinCall).run.run { incCore with steps := n }).1 = .error .fuel := by
   intro n
   match n with
   | 0 => rw [eval_zero]
   | d + 1 =>
-    rw [spinCall, eval_call_run spinDs d d "spin" _ spinF _ rfl (spin_resolve [] rfl), Spec.run_bind_eq,
-      spin_funcArgs d _ rfl]
+    rw [spinCall, eval_call_run ds d d "spin" _ spinF _ rfl (hds [] rfl), Spec.run_bind_eq,
+      spin_funcArgs ds d _ rfl]
     match d with
     | 0 => rw [evalList_cons_run, eval_zero]
     | d1 + 1 =>
-      rw [evalList_cons_run, spin_lit0 d1 d1 _ rfl]
+      rw [evalList_cons_run, spin_lit0 ds d1 d1 _ rfl]
       simp only
       rw [evalList_nil_run]
       simp only
-      exact spin_callFunc (d1 + 1) 0 _ (spin_body_fuel (d1 + 1) _ 0 rfl rfl)
+      exact spin_callFunc ds (d1 + 1) 0 _ (spin_body_fuel ds hds (d1 + 1) _ 0 rfl rfl)
+
+/-- **galaspec diverges on `spin(0)`**: it runs out of fuel with every budget `n`, at
+    depth `n`. -/
+theorem spin_spec_diverges : ∀ n, ((Spec.eval spinDs n spinCall).run.run { incCore with steps := n }).1 = .error .fuel :=
+  spin_spec_diverges_in spinDs spin_resolve
 
 /-- **`calls_diverge` on `spin(0)`**: GoCore's run of the lowering's loop never
     ends normally: it runs out of fuel at every depth and with every step budget. -/

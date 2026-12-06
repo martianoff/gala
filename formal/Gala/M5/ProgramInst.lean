@@ -290,4 +290,114 @@ theorem fact_program : ∀ m, 12 * 120 + 3 ≤ m → runProgramAt .gc factQ m m 
   rcases runProgramAt .gc factQ m m with ⟨o, out⟩
   cases o <;> simp [ProgOut]
 
+/-! ## `spin`, whole: a program that diverges
+
+```gala
+func spin(n int) int = if (false) 0 else spin(n)
+
+func main() {
+    Println(spin(0))
+}
+```
+-/
+
+def spinMainF : Spec.Func :=
+  { name := "main", params := [], defaults := [], result := none,
+    body := .block [.call (.name "Println") [spinCall]] }
+
+def spinMDs : Spec.Decls :=
+  { funcs := [("spin", spinF), ("main", spinMainF)], structs := [], shorthands := [], sealeds := [], unsupported := [] }
+
+def spinProg : Spec.Program := ⟨[⟨"spin.gala", "main", [.func spinF, .func spinMainF]⟩]⟩
+
+theorem spinM_collect : Spec.collect (Spec.foldConstants spinProg) = (spinMDs, []) := rfl
+
+def spinMainGo : List Stmt := [printS [.call (.ident "spin") [.intLit 0] false]]
+
+/-- The lowered file: `import "fmt"`, `spin`'s loop, `main`. -/
+def spinQ : Program := progOf [] [] (spinFs ++ [mainEntry spinMainGo]) true
+
+theorem spinM_progSigs : progSigs spinMDs = spinSg := by
+  refine progSigs_ofFn (fun f => ?_) rfl rfl
+  unfold progSigs
+  by_cases h : f = "spin"
+  · subst h; rfl
+  · by_cases hm : f = "main"
+    · subst hm; rfl
+    · have h' : (f == "spin") = false := by simp [h]
+      have hm' : (f == "main") = false := by simp [hm]
+      simp [h, h', hm', spinMDs, List.lookup, spinSg]
+
+theorem spinM_lowerFuns : lowerFuns 11 spinMDs = some spinFs := by
+  have hf : spinMDs.funcs = [("spin", spinF), ("main", spinMainF)] := rfl
+  unfold lowerFuns
+  rw [spinM_progSigs, hf]
+  simp [show (sigOf (structTable spinMDs) (sealedTable spinMDs) spinF).isSome = true from rfl,
+    show (sigOf (structTable spinMDs) (sealedTable spinMDs) spinMainF).isSome = false from rfl, spin_lowerOne, spinFs]
+
+theorem spinMain_lowerMain : lowerMain 11 spinMDs spinSg spinMainF = some spinMainGo := rfl
+
+open Hoist in
+/-- **`lowerProgram` accepts the program.** -/
+theorem spinM_lowerProgram : lowerProgram 11 spinProg = some spinQ := by
+  have hb : body3Ss spinMainGo = true := by
+    simp [body3Ss, body3S, printS, ccB, ccBs, canonFmt, canon, canonArgs, triggers, mkNode, innerEffect,
+      innerPanics, isBoolOp, spinMainGo]
+  have hfit : fitsAll [] [] (spinFs ++ [mainEntry spinMainGo]) true = true := by
+    simp [fitsAll, spinFs, mainEntry, fitsSs, fitsS, fitsOS, fitsE, fitsEs, fitsX, fieldListNames, spinGo, spinMainGo,
+      printS, afterS, gcScope, funcScope, changeableName, callKind, isType, isCallKind,
+      Scope.isLocal, Scope.isLType, Scope.ltype?, Scope.obj?, Scope.env, nameOwner, singleResult, resultCount,
+      Scope.enter, Scope.withIfaces, Scope.bind, Scope.import?, importOf, isFmtFunc, isPkgFunc, fmtFuncs,
+      sigNames, mainSig, lowerSigOf, kindName, chSs, chS, chE, chEs, chOS, chOE, isTypeObj, isVarObj,
+      buildCtx, buildPkg, progOf, mainPkg, mainDecls, usesStd, funDecl, fmtImport, Id.run, importName,
+      Std.HashMap.getD_insert, Std.HashMap.getD_empty, fmt_split, Scope.qualified?, Std.HashMap.get?_eq_getElem?,
+      List.forIn_cons, List.forIn_nil, List.foldl_cons, List.foldl_nil, id_pure, idb,
+      Std.HashMap.getElem?_insert, Std.HashMap.getElem_insert, declaredBy, sw_tmps.1]
+  have hp : mainPrints spinMainF = true := rfl
+  simp [lowerProgram, spinM_collect, show namesOK spinMDs = true by decide, show sealedOK spinMDs = true by decide,
+    show (declKeys spinMDs).contains "main" = false by decide, spinM_lowerFuns, spinM_progSigs, spinMain_lowerMain,
+    hb, hfit, hp, show progStructs spinMDs = [] from rfl, show progSealeds spinMDs = [] from rfl,
+    show spinMDs.funcs.lookup "main" = some spinMainF from rfl, spinQ, show spinMDs.unsupported = [] from rfl]
+  decide
+
+/-- **galaspec diverges on the program**: `main`'s `spin(0)` runs out of fuel with every
+    budget (`spin_spec_diverges_in`, step 3d's argument lifted to `main`). -/
+theorem spinM_spec_diverges : ∀ n, (Spec.run spinProg n).1 = .fuel := by
+  intro n
+  rw [spec_run_main spinM_collect rfl rfl rfl rfl n,
+    show ({ locals := [], globals := [], out := "", steps := n } : Spec.St) = { incCore with steps := n } from rfl]
+  have hres : ∀ fr, Spec.lookupVar fr [] "spin" = none → Spec.resolve spinMDs fr [] "spin" = .func spinF := by
+    intro fr hfr; simp [Spec.resolve, hfr, spinMDs]
+  have hbody : ((Spec.eval spinMDs n spinMainF.body).run.run { incCore with steps := n }).1 = .error .fuel := by
+    match n with
+    | 0 => rw [eval_zero]
+    | 1 =>
+      rw [show spinMainF.body = .block [.call (.name "Println") [spinCall]] from rfl, eval_block_run spinMDs 0,
+        tick_succ _ 0 rfl]
+      simp only
+      rw [evalBlock_one, eval_zero]
+    | d + 2 =>
+      rw [show spinMainF.body = .block [.call (.name "Println") [spinCall]] from rfl, eval_block_run spinMDs (d + 1),
+        tick_succ _ (d + 1) rfl]
+      simp only
+      rw [evalBlock_one, eval_println_run spinMDs d d [spinCall] _ rfl (resolve_println (by decide) rfl rfl)
+        (by simp [spinCall, Spec.isNamed]), evalList_cons_run]
+      have h := spin_spec_diverges_in spinMDs hres d
+      rcases hr : (Spec.eval spinMDs d spinCall).run.run { incCore with steps := d } with ⟨r, t⟩
+      rw [hr] at h
+      simp only at h
+      subst h
+      rfl
+  revert hbody
+  rcases (Spec.eval spinMDs n spinMainF.body).run.run { incCore with steps := n } with ⟨r, t⟩
+  intro h
+  simp only at h
+  subst h
+  rfl
+
+/-- **`program_diverge_gc` on the program**: GoCore's run of the lowered file, in gc's order,
+    runs out of fuel at every depth and fuel. -/
+theorem spin_program_diverges : ∀ m, (runProgramAt .gc spinQ m m).1 = .fuel :=
+  program_diverge_gc spinM_lowerProgram spinM_spec_diverges
+
 end Gala.M5
