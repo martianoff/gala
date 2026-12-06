@@ -2951,6 +2951,18 @@ gala_exec_test(
     deps = ["//time_utils"],
 )
 
+# time_utils: Parse is None outside Instant's range, and UnixSeconds/UnixMillis
+# round down like Go's Unix/UnixMilli.
+gala_exec_test(
+    name = "time_utils_range",
+    src = "time_utils_range.gala",
+    expected = "time_utils_range.out",
+    deps = [
+        "//collection_immutable",
+        "//time_utils",
+    ],
+)
+
 # Verification example for the `path` stdlib package.
 gala_exec_test(
     name = "path_basics",

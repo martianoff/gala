@@ -13,6 +13,9 @@ type Duration struct {
 
 // Instant represents an instant in time stored as nanoseconds since Unix epoch.
 // All operations return new Instant values (immutable).
+// An int64 nanosecond count spans about 1677-09-21 to 2262-04-11 UTC, the range
+// of Go's time.Time.UnixNano. Parse gives None for a time outside it; FromGoTime
+// and the arithmetic wrap there, as Go's UnixNano and Duration arithmetic do.
 type Instant struct {
     nanos int64
 }
@@ -139,16 +142,22 @@ func FromUnixMillis(millis int64) Instant = Instant(nanos = millis * 1000000)
 func FromUnixNanos(nanos int64) Instant = Instant(nanos = nanos)
 
 // FromGoTime creates an Instant from Go time.Time.
+// Like Go's UnixNano, it wraps for a time outside about 1677-09-21 to
+// 2262-04-11 UTC; use Parse, or check the range first, when that can happen.
 func FromGoTime(t time.Time) Instant = Instant(nanos = t.UnixNano())
 
 // UnixEpoch returns the Unix epoch (January 1, 1970 UTC).
 func UnixEpoch() Instant = Instant(nanos = int64(0))
 
 // Parse parses a time string with the given layout.
-func Parse(layout string, value string) Option[Instant] {
-    val result, err = time.Parse(layout, value)
-    return When(err == nil, FromGoTime(result))
-}
+// It is None when value does not parse, or when the time is outside the range
+// an Instant holds (about 1677-09-21 to 2262-04-11 UTC).
+func Parse(layout string, value string) Option[Instant] =
+    time.Parse(layout, value).ToOption().Filter(fitsInstant).Map(FromGoTime)
+
+// fitsInstant reports whether t survives the round trip through an int64
+// nanosecond count, which wraps outside the range an Instant holds.
+func fitsInstant(t time.Time) bool = time.Unix(0, t.UnixNano()).Equal(t)
 
 // ParseISO parses an ISO 8601 time string.
 func ParseISO(value string) Option[Instant] = Parse(time.RFC3339, value)
@@ -202,11 +211,14 @@ func (i Instant) Max(other Instant) Instant = if (i.nanos > other.nanos) i else 
 
 // Instant accessors
 
-// UnixSeconds returns the Unix timestamp in seconds.
-func (i Instant) UnixSeconds() int64 = i.nanos / 1000000000
+// UnixSeconds returns the Unix timestamp in whole seconds, rounded down like
+// Go's time.Time.Unix: an instant before 1970 that is not on a whole second
+// gives the second it falls in, not the one after it.
+func (i Instant) UnixSeconds() int64 = i.ToGoTime().Unix()
 
-// UnixMillis returns the Unix timestamp in milliseconds.
-func (i Instant) UnixMillis() int64 = i.nanos / 1000000
+// UnixMillis returns the Unix timestamp in whole milliseconds, rounded down
+// like Go's time.Time.UnixMilli.
+func (i Instant) UnixMillis() int64 = i.ToGoTime().UnixMilli()
 
 // UnixNanos returns the Unix timestamp in nanoseconds.
 func (i Instant) UnixNanos() int64 = i.nanos
