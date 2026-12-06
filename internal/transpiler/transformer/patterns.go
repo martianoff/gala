@@ -96,7 +96,7 @@ func (t *galaASTTransformer) transformExpressionPatternWithType(pat patExpr, obj
 	// Tuple pattern with parentheses syntax: (a, b, c) => Tuple3(a, b, c)
 	if elems, ok := pat.tupleElems(); ok && len(elems) >= 2 {
 		// This is a tuple pattern (a, b, c) - transform to TupleN pattern
-		return t.transformTuplePattern(elems, objExpr, matchedType)
+		return t.transformTuplePattern(pat, elems, objExpr, matchedType)
 	}
 
 	// Package-qualified constructor pattern: pkg.Ctor(args) or pkg.Ctor[T](args) — e.g. `case acp.Acked()`
@@ -974,6 +974,13 @@ func (t *galaASTTransformer) generateDirectTupleStructMatch(objExpr ast.Expr, ar
 	return chain.result()
 }
 
+// readsField reports whether arg, an argument of a struct pattern, reads its
+// field: anything but `_`.
+func readsField(arg argSrc) bool {
+	p := arg.pattern()
+	return p.ok() && !isWildcard(p.text())
+}
+
 // generateDirectStructFieldMatch generates direct field access code for struct patterns.
 // For example, Person(name, age) matching against Person{Name: "Alice", Age: 25}
 // generates: name := obj.Name.Get(); age := obj.Age.Get() — `.Get()` only for
@@ -1003,9 +1010,14 @@ func (t *galaASTTransformer) generateDirectStructFieldMatch(objExpr ast.Expr, ar
 		if instantiated != nil {
 			matchedType = instantiated
 		}
-		var stmt ast.Stmt
+		var stmt *ast.AssignStmt
 		var ok ast.Expr
 		baseExpr, stmt, ok = t.assertPatternSubject(assertFrom, assertType)
+		// A pattern that reads no field (`case NotFound(_)`) only tests the
+		// type: the asserted value is discarded, as Go rejects an unused one.
+		if !slices.ContainsFunc(args.list, readsField) {
+			stmt.Lhs[0] = ast.NewIdent("_")
+		}
 		if err := chain.add(ok, []ast.Stmt{stmt}, "", nil); err != nil {
 			return nil, nil, err
 		}
@@ -1492,13 +1504,31 @@ func seqVarDecl(name string, typeExpr ast.Expr, value ...ast.Expr) ast.Stmt {
 
 // transformTuplePattern transforms a tuple pattern like (a, b, c) into direct field access.
 // Instead of using reflection-based UnapplyTupleN, this generates direct access to V1, V2, etc.
-func (t *galaASTTransformer) transformTuplePattern(patternExprs []patExpr, objExpr ast.Expr, matchedType transpiler.Type) (ast.Expr, []ast.Stmt, error) {
+func (t *galaASTTransformer) transformTuplePattern(pat patExpr, patternExprs []patExpr, objExpr ast.Expr, matchedType transpiler.Type) (ast.Expr, []ast.Stmt, error) {
 	n := len(patternExprs)
 	if n < 2 || n > 10 {
 		if n > 0 {
 			return nil, nil, galaerr.NewSemanticErrorAt(patternExprs[0].line(), patternExprs[0].col(), fmt.Sprintf("tuple patterns must have 2-10 elements, got %d", n))
 		}
 		return nil, nil, galaerr.NewSemanticErrorAt(t.lastLine, t.lastCol, fmt.Sprintf("tuple patterns must have 2-10 elements, got %d", n))
+	}
+
+	// A value of an interface or type-parameter type has no V1..Vn to read:
+	// Go has to assert it to a tuple type first, and the pattern alone does
+	// not say which instantiation, as it does not for a generic struct (see
+	// structPatternAssertType). A pattern of wildcards only reads nothing.
+	if matchedType != nil && t.holdsAnyType(matchedType) && slices.ContainsFunc(patternExprs, func(e patExpr) bool { return !isWildcard(e.text()) }) {
+		tuple := "Tuple"
+		if n > 2 {
+			tuple = fmt.Sprintf("Tuple%d", n)
+		}
+		params := make([]string, n)
+		for i := range params {
+			params[i] = string(rune('A' + i))
+		}
+		return nil, nil, galaerr.NewSemanticErrorAt(pat.line(), pat.col(),
+			fmt.Sprintf("cannot match a tuple pattern against a value of type %s without its element types: Go can only type-assert to an instantiated tuple type. Write them in the pattern, e.g. `case %s[%s](...)`",
+				matchedType.String(), tuple, strings.Join(params, ", ")))
 	}
 
 	chain := siblingChain{t: t}
