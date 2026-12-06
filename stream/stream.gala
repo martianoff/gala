@@ -8,7 +8,9 @@ import (
 
 // Stream is a lazy, potentially infinite sequence.
 // Elements are computed on demand using thunks (functions).
-// All transformation operations (Map, Filter, Take, etc.) are lazy.
+// All transformation operations (Map, Filter, Take, etc.) are lazy, except that
+// Filter, Collect, Distinct, Drop and DropWhile force the elements they skip
+// before their first result when they are called.
 // Terminal operations (ToArray, ForEach, Fold, etc.) force evaluation.
 type Stream[T any] struct {
     headThunk func() Option[T]
@@ -229,7 +231,8 @@ func (s Stream[T]) Filter(p func(T) bool) Stream[T] {
     }
 }
 
-// FilterNot keeps only elements not satisfying the predicate (lazy).
+// FilterNot keeps only elements not satisfying the predicate (lazy past the
+// first match, as Filter).
 func (s Stream[T]) FilterNot(p func(T) bool) Stream[T] = s.Filter((x T) => !p(x))
 
 // Take returns a stream of the first n elements (lazy).
@@ -318,7 +321,8 @@ func (s Stream[T]) Intersperse(sep T) Stream[T] {
     }
 }
 
-// Distinct removes duplicates (lazy, uses O(n) memory for seen elements).
+// Distinct removes duplicates (lazy past each kept element; uses O(n) memory for
+// seen elements). Each step skips a run of seen elements in a loop.
 func (s Stream[T]) Distinct() Stream[T] = distinctHelper[T](s, EmptyHashSet[any]())
 
 // distinctHelper yields the elements of s not in seen, skipping a run of seen

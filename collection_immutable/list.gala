@@ -65,7 +65,8 @@ func (n Nil[T]) Unapply(l List[T]) Option[bool] {
 // length it knows up front (Map, Take, Zip, ...) links the new nodes front to
 // back with mapPrefix. One that learns the length only at the end (FlatMap, and
 // Filter and Collect above shortListLength elements) gathers the elements in a
-// slice and builds back to front with prependSlice.
+// Go slice, the cheapest buffer, internal to the call, and builds back to front
+// with prependSlice.
 
 // shortListLength is the longest list Filter, Collect and FoldRight handle by
 // recursion, which needs no slice and so is faster on a short list. Their

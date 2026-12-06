@@ -82,7 +82,7 @@ func BenchmarkListOpsDrop(b *testing.B) {
 }
 
 func BenchmarkListOpsDropWhile(b *testing.B) {
-	benchListOp(b, func(l List[int]) int { return l.DropWhile(func(x int) bool { return x >= 1 }).Size() })
+	benchListOp(b, func(l List[int]) int { return l.DropWhile(func(x int) bool { return x < l.Size()-1 }).Size() })
 }
 
 func BenchmarkListOpsInit(b *testing.B) {

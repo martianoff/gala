@@ -80,9 +80,13 @@ func TestListConstructionDifferential(t *testing.T) {
 	}
 }
 
+// listOpsSizes adds the lengths around shortListLength, where Filter, Collect
+// and FoldRight switch from recursion to a loop, to the shared boundary sizes.
+var listOpsSizes = append(slices.Clone(BoundarySizes), 511, 512, 513)
+
 func TestListOpsDifferential(t *testing.T) {
 	isEven := func(x int) bool { return x%2 == 0 }
-	for _, n := range BoundarySizes {
+	for _, n := range listOpsSizes {
 		t.Run(fmt.Sprint(n), func(t *testing.T) {
 			p := NewProp(t, n)
 			ref := p.Ints(n, n/4+2)
