@@ -212,6 +212,36 @@ def lowerMs (K : Nat) (sg : Sigs) (κ : String → Option Kind) : List Spec.Expr
     pure (κ₂, l :: ls)
 end
 
+mutual
+/-- Whether a statement of `main` prints: a `Println` call, in it or in a nested block or
+    branch. The lowered file imports `fmt` exactly when `main` prints (as the CLI writes it:
+    Go rejects an unused import). -/
+def printsM : Spec.Expr → Bool
+  | .call (.name f) _ => f == "Println"
+  | .block ss => printsMs ss
+  | .ifStmt _ (.block a) els => printsMs a || printsElseM els
+  | _ => false
+def printsElseM : Option Spec.Expr → Bool
+  | some (.block ss) => printsMs ss
+  | some (.ifStmt c a els) => printsM (.ifStmt c a els)
+  | _ => false
+def printsMs : List Spec.Expr → Bool
+  | [] => false
+  | s :: ss => printsM s || printsMs ss
+end
+
+theorem printsM_ifBlock (c : Spec.Expr) (as : List Spec.Expr) (els : Option Spec.Expr) :
+    printsM (.ifStmt c (.block as) els) = (printsMs as || printsElseM els) := by simp [printsM]
+
+theorem printsElseM_if (c a : Spec.Expr) (els : Option Spec.Expr) :
+    printsElseM (some (.ifStmt c a els)) = printsM (.ifStmt c a els) := by simp [printsElseM]
+
+/-- Whether `main` prints. -/
+def mainPrints (F : Spec.Func) : Bool :=
+  match F.body with
+  | .block ss => printsMs ss
+  | _ => false
+
 /-- **The lowering of `main`**: no parameter, no result, a block body of `main`'s statements
     (`lowerMs`, no local yet) in which no Go scope declares a name twice; `Println` names
     galaspec's builtin (`PrintlnDs`). -/
@@ -321,12 +351,13 @@ variable (cx : Ctx) (P : String) (sg : Sigs)
 
 /-- **`main`'s statements' results agree**: ending normally, related states with the kinds
     `κ'` the list declared (`Inv3`, so equal outputs) and the file's `fmt` import in scope;
-    a panic, the same panic with equal outputs. No `return`: `main` has none, and an
+    a panic, the same panic with equal outputs. The `fmt` import is in scope where `main`
+    prints (`pr`). No `return`: `main` has none, and an
     expression never ends with one. -/
-def ResM (κ' : String → Option Kind) (s : Spec.St) (g : St) :
+def ResM (pr : Bool) (κ' : String → Option Kind) (s : Spec.St) (g : St) :
     Except Spec.Stop Spec.Val × Spec.St → Except Stop Env × St → Prop
   | (.ok _, s'), r => ∃ env' g', r = (.ok env', g') ∧ Inv3 cx P sg κ' s'.toCore g' env' ∧
-      importOf cx env' "fmt" = some "fmt" ∧ Pre s.heap s'.heap ∧ s'.globals = s.globals ∧
+      (pr = true → importOf cx env' "fmt" = some "fmt") ∧ Pre s.heap s'.heap ∧ s'.globals = s.globals ∧
       (∃ pre, s'.locals = pre ++ s.locals) ∧ GFrameO g g' ∧ Spent sg.S s s' g g'
   | (.error (.panic pc m), s'), r => PanOKO g pc m s' r
   | (.error (.ret _), _), _ => False
@@ -357,11 +388,11 @@ theorem panOKO_of {s s' : Spec.St} {g : St} (hso : s.out = g.out) {pc m} {r : Ex
   exact ⟨pv, g', hr, hp, by rw [ho, hso, gframe_out hg], gframeO_of hg⟩
 
 /-- A list, from its first statement. -/
-theorem resM_after {κ' : String → Option Kind} {s t : Spec.St} {g g₁ : St}
+theorem resM_after {pr : Bool} {κ' : String → Option Kind} {s t : Spec.St} {g g₁ : St}
     (hh : Pre s.heap t.heap) (hgl : t.globals = s.globals) (hg : GFrameO g g₁)
     (hsp : Spent sg.S s t g g₁) {pre : List (String × Spec.Binding)} (hl : t.locals = pre ++ s.locals)
     {sr : Except Spec.Stop Spec.Val × Spec.St} {r : Except Stop Env × St}
-    (h : ResM cx P sg κ' t g₁ sr r) : ResM cx P sg κ' s g sr r := by
+    (h : ResM cx P sg pr κ' t g₁ sr r) : ResM cx P sg pr κ' s g sr r := by
   rcases sr with ⟨_ | v, s'⟩
   · rename_i e
     cases e with
@@ -395,10 +426,10 @@ theorem resMU_withEnv {Q : α → Prop} {s : Spec.St} {g : St} {sr : Except Spec
   · obtain ⟨a, g', rfl, -, rest⟩ := h
     exact ⟨env, g', rfl, rfl, rest⟩
 
-theorem resM_of_resMU {κ : String → Option Kind} {s : Spec.St} {g : St} {env : Env}
-    (hi : Inv3 cx P sg κ s.toCore g env) (hf : importOf cx env "fmt" = some "fmt")
+theorem resM_of_resMU {pr : Bool} {κ : String → Option Kind} {s : Spec.St} {g : St} {env : Env}
+    (hi : Inv3 cx P sg κ s.toCore g env) (hf : pr = true → importOf cx env "fmt" = some "fmt")
     {sr : Except Spec.Stop Spec.Val × Spec.St} {r : Except Stop Env × St}
-    (h : ResMU sg.S (· = env) s g sr r) : ResM cx P sg κ s g sr r := by
+    (h : ResMU sg.S (· = env) s g sr r) : ResM cx P sg pr κ s g sr r := by
   rcases sr with ⟨_ | v, s'⟩
   · rename_i e
     cases e <;> first | trivial | exact h
@@ -412,51 +443,53 @@ end ResLemmas
 
 section MainSim
 
-variable (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs)
+variable (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs) (pr : Bool)
 
-/-- A statement of `main`, at galaspec depth `d` and GoCore depth from `K * d` on. -/
+/-- A statement of `main`, at galaspec depth `d` and GoCore depth from `K * d` on, where
+    `pr` holds if it prints and the file imports `fmt` if `pr` holds. -/
 def MStmtSim (d : Nat) : Prop :=
   ∀ κ st κ' l, lowerM K sg κ st = some (κ', l) → ∀ (s : Spec.St) (g : St) (env : Env),
-    Inv3 cx P sg κ s.toCore g env → importOf cx env "fmt" = some "fmt" → Spec.lookup s.globals "Println" = none →
-    sg.S * s.steps ≤ g.steps → ∀ N, K * d ≤ N →
-      ResM cx P sg κ' s g ((Spec.eval ds d st).run.run s) ((execStmt cx N env l).run.run g)
+    Inv3 cx P sg κ s.toCore g env → (printsM st = true → pr = true) → (pr = true → importOf cx env "fmt" = some "fmt") →
+    Spec.lookup s.globals "Println" = none → sg.S * s.steps ≤ g.steps → ∀ N, K * d ≤ N →
+      ResM cx P sg pr κ' s g ((Spec.eval ds d st).run.run s) ((execStmt cx N env l).run.run g)
 
 /-- A list of `main`'s statements, from `K * d + 1` on. -/
 def MListSim (d : Nat) : Prop :=
   ∀ κ ss κ' ls, lowerMs K sg κ ss = some (κ', ls) → ∀ (s : Spec.St) (g : St) (env : Env),
-    Inv3 cx P sg κ s.toCore g env → importOf cx env "fmt" = some "fmt" → Spec.lookup s.globals "Println" = none →
-    sg.S * s.steps ≤ g.steps → ∀ N, K * d + 1 ≤ N →
-      ResM cx P sg κ' s g ((Spec.evalBlock ds d ss).run.run s) ((execStmts cx N env ls).run.run g)
+    Inv3 cx P sg κ s.toCore g env → (printsMs ss = true → pr = true) → (pr = true → importOf cx env "fmt" = some "fmt") →
+    Spec.lookup s.globals "Println" = none → sg.S * s.steps ≤ g.steps → ∀ N, K * d + 1 ≤ N →
+      ResM cx P sg pr κ' s g ((Spec.evalBlock ds d ss).run.run s) ((execStmts cx N env ls).run.run g)
 
 /-- A block of `main`, from `K * (d - 1) + 2` on. -/
 def MBlockSim (d : Nat) : Prop :=
   ∀ κ ss κ' ls, lowerMs K sg κ ss = some (κ', ls) → ∀ (s : Spec.St) (g : St) (env : Env),
-    Inv3 cx P sg κ s.toCore g env → importOf cx env "fmt" = some "fmt" → Spec.lookup s.globals "Println" = none →
-    sg.S * s.steps ≤ g.steps → ∀ N, K * d + 2 ≤ N + K →
+    Inv3 cx P sg κ s.toCore g env → (printsMs ss = true → pr = true) → (pr = true → importOf cx env "fmt" = some "fmt") →
+    Spec.lookup s.globals "Println" = none → sg.S * s.steps ≤ g.steps → ∀ N, K * d + 2 ≤ N + K →
       ResMU sg.S (fun _ => True) s g ((Spec.eval ds d (.block ss)).run.run s) ((execBlock cx N env ls).run.run g)
 
 /-- An `if` of `main`. -/
 def MIfSim (d : Nat) : Prop :=
   ∀ κ c a els κ' l, lowerM K sg κ (.ifStmt c a els) = some (κ', l) → ∀ (s : Spec.St) (g : St) (env : Env),
-    Inv3 cx P sg κ s.toCore g env → importOf cx env "fmt" = some "fmt" → Spec.lookup s.globals "Println" = none →
+    Inv3 cx P sg κ s.toCore g env → (printsM (.ifStmt c a els) = true → pr = true) →
+    (pr = true → importOf cx env "fmt" = some "fmt") → Spec.lookup s.globals "Println" = none →
     sg.S * s.steps ≤ g.steps → ∀ N, K * d ≤ N →
       ResMU sg.S (· = env) s g ((Spec.eval ds d (.ifStmt c a els)).run.run s) ((execStmt cx N env l).run.run g)
 
-theorem mstmt_zero : MStmtSim ds cx P K sg 0 := by
-  intro κ st κ' l _ s g env _ _ _ _ N _
+theorem mstmt_zero : MStmtSim ds cx P K sg pr 0 := by
+  intro κ st κ' l _ s g env _ _ _ _ _ N _
   rw [eval_zero]; trivial
 
-theorem mblock_zero : MBlockSim ds cx P K sg 0 := by
-  intro κ ss κ' ls _ s g env _ _ _ _ N _
+theorem mblock_zero : MBlockSim ds cx P K sg pr 0 := by
+  intro κ ss κ' ls _ s g env _ _ _ _ _ N _
   rw [eval_zero]; trivial
 
-theorem mif_zero : MIfSim ds cx P K sg 0 := by
-  intro κ c a els κ' l _ s g env _ _ _ _ N _
+theorem mif_zero : MIfSim ds cx P K sg pr 0 := by
+  intro κ c a els κ' l _ s g env _ _ _ _ _ N _
   rw [eval_zero]; trivial
 
 /-- **A block of `main`**, from the statement lists one level down. -/
-theorem mblock_succ (d : Nat) (ihL : MListSim ds cx P K sg d) : MBlockSim ds cx P K sg (d + 1) := by
-  intro κ ss κ' ls hl s g env hi hf hG hsg N hN
+theorem mblock_succ (d : Nat) (ihL : MListSim ds cx P K sg pr d) : MBlockSim ds cx P K sg pr (d + 1) := by
+  intro κ ss κ' ls hl s g env hi hp hf hG hsg N hN
   obtain ⟨n, rfl⟩ : ∃ n, N = n + 1 := ⟨N - 1, by rw [Nat.mul_succ] at hN; omega⟩
   cases hs : s.steps with
   | zero => rw [eval_fuel _ _ _ _ hs]; trivial
@@ -464,8 +497,8 @@ theorem mblock_succ (d : Nat) (ihL : MListSim ds cx P K sg d) : MBlockSim ds cx 
   rw [eval_block_run, tick_succ s k hs]
   simp only
   rw [execBlock_run]
-  have h := ihL κ ss κ' ls hl { s with steps := k } g env.push (inv3_push cx P sg hi)
-    ((importOf_push cx env "fmt").trans hf) hG (by show sg.S * k ≤ g.steps; spent_omega) n
+  have h := ihL κ ss κ' ls hl { s with steps := k } g env.push (inv3_push cx P sg hi) hp
+    (fun h => (importOf_push cx env "fmt").trans (hf h)) hG (by show sg.S * k ≤ g.steps; spent_omega) n
     (by rw [Nat.mul_succ] at hN; omega)
   rcases hr : (Spec.evalBlock ds d ss).run.run { s with steps := k } with ⟨r, t⟩
   rw [hr] at h
@@ -484,27 +517,27 @@ theorem mblock_succ (d : Nat) (ihL : MListSim ds cx P K sg d) : MBlockSim ds cx 
     · spent_omega
 
 /-- A list of `main`'s statements, from its statements. -/
-theorem mlist_of (d : Nat) (ihS : MStmtSim ds cx P K sg d) : MListSim ds cx P K sg d := by
+theorem mlist_of (d : Nat) (ihS : MStmtSim ds cx P K sg pr d) : MListSim ds cx P K sg pr d := by
   intro κ ss
   induction ss generalizing κ with
   | nil =>
-    intro κ' ls hl s g env hi hf _ hsg N hN
+    intro κ' ls hl s g env hi _ hf _ hsg N hN
     simp only [lowerMs, Option.some.injEq, Prod.mk.injEq] at hl
     obtain ⟨rfl, rfl⟩ := hl
     obtain ⟨n, rfl⟩ : ∃ n, N = n + 1 := ⟨N - 1, by omega⟩
     rw [evalBlock_nil, execStmts_nil]
     exact ⟨env, g, rfl, hi, hf, pre_refl _, rfl, ⟨[], rfl⟩, gframeO_of (gframe_refl g), by simp only [Spent]; omega⟩
   | cons st rest ihl =>
-    intro κ' ls hl s g env hi hf hG hsg N hN
+    intro κ' ls hl s g env hi hp hf hG hsg N hN
     simp only [lowerMs, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
       Option.some.injEq, Prod.mk.injEq] at hl
     obtain ⟨⟨κ₁, l⟩, hst, ⟨κ₂, ls'⟩, hrest, rfl, rfl⟩ := hl
     obtain ⟨n, rfl⟩ : ∃ n, N = n + 1 := ⟨N - 1, by omega⟩
-    have hs := ihS κ st κ₁ l hst s g env hi hf hG hsg n (by omega)
+    have hs := ihS κ st κ₁ l hst s g env hi (fun h => hp (by simp [printsMs, h])) hf hG hsg n (by omega)
     rw [execStmts_cons]
     have hstep : ∀ t, (Spec.eval ds d st).run.run s = t → ∀ (r' : Except Stop Env × St),
         (execStmt cx n env l).run.run g = r' →
-        ResM cx P sg κ₂ s g (match t with
+        ResM cx P sg pr κ₂ s g (match t with
           | (.ok _, t') => (Spec.evalBlock ds d rest).run.run t'
           | (.error er, t') => (.error er, t'))
           (match r' with
@@ -523,7 +556,7 @@ theorem mlist_of (d : Nat) (ihS : MStmtSim ds cx P K sg d) : MListSim ds cx P K 
         obtain ⟨env', g', hg, hinv, hf', hh, hgl, ⟨pre, hl'⟩, hgf, hsp⟩ := hs
         subst hg
         exact resM_after hh hgl hgf hsp hl'
-          (ihl κ₁ κ₂ ls' hrest t g' env' hinv hf' (by rw [hgl]; exact hG) (spent_le hsp hsg) (n + 1) hN)
+          (ihl κ₁ κ₂ ls' hrest t g' env' hinv (fun h => hp (by simp [printsMs, h])) hf' (by rw [hgl]; exact hG) (spent_le hsp hsg) (n + 1) hN)
     cases rest with
     | nil =>
       simp only [lowerMs, Option.some.injEq, Prod.mk.injEq] at hrest
@@ -555,9 +588,9 @@ theorem mlist_of (d : Nat) (ihS : MStmtSim ds cx P K sg d) : MListSim ds cx P K 
 theorem declM (d : Nat) (ihE : ExprSim ds cx P K sg d) (hK : 3 ≤ K) (κ κ' : String → Option Kind)
     (m : Spec.Mut) (x : String) (e : Spec.Expr) (l : Stmt)
     (hl : lowerS3 K sg none κ (.decl m [x] false none [e]) = some (κ', l)) (s : Spec.St) (g : St) (env : Env)
-    (hi : Inv3 cx P sg κ s.toCore g env) (hf : importOf cx env "fmt" = some "fmt") (hsg : sg.S * s.steps ≤ g.steps)
-    (N : Nat) (hN : K * (d + 1) ≤ N) :
-    ResM cx P sg κ' s g ((Spec.eval ds (d + 1) (.decl m [x] false none [e])).run.run s)
+    (hi : Inv3 cx P sg κ s.toCore g env) (hf : pr = true → importOf cx env "fmt" = some "fmt")
+    (hsg : sg.S * s.steps ≤ g.steps) (N : Nat) (hN : K * (d + 1) ≤ N) :
+    ResM cx P sg pr κ' s g ((Spec.eval ds (d + 1) (.decl m [x] false none [e])).run.run s)
       ((execStmt cx N env l).run.run g) := by
   simp only [lowerS3] at hl
   split at hl
@@ -591,7 +624,7 @@ theorem declM (d : Nat) (ihE : ExprSim ds cx P K sg d) (hK : 3 ≤ K) (κ κ' : 
     have hit := inv3_frame hi hsf hgf
     obtain ⟨b, hloc, -, hout, hheap⟩ := declSt_facts m x v t hx_ (kv_not_ref hvw)
     obtain ⟨hl1, hg1, -⟩ := sframe_parts hsf
-    refine ⟨_, _, rfl, inv3_decl cx P sg hit m x hx_ hxt hxf v w k hvw, (importOf_bind cx env x _ "fmt").trans hf,
+    refine ⟨_, _, rfl, inv3_decl cx P sg hit m x hx_ hxt hxf v w k hvw, fun h => (importOf_bind cx env x _ "fmt").trans (hf h),
       pre_trans hsf.1 hheap, ?_, ⟨[(x, b)], by rw [hloc]; exact congrArg _ hl1⟩,
       gframeO_of (gframe_trans hgf (gframe_push _ _ _)), ?_⟩
     · show (declSt m x v t).globals = s.globals
@@ -604,9 +637,10 @@ theorem declM (d : Nat) (ihE : ExprSim ds cx P K sg d) (hK : 3 ≤ K) (κ κ' : 
 theorem printM (d : Nat) (ihE : ExprSim ds cx P K sg d) (hK : 11 ≤ K) (hpd : PrintlnDs ds)
     (hpk : cx.pkgs.get? "fmt" = none) (κ κ' : String → Option Kind) (f : String) (args : List Spec.Expr) (l : Stmt)
     (hl : lowerM K sg κ (.call (.name f) args) = some (κ', l)) (s : Spec.St) (g : St) (env : Env)
-    (hi : Inv3 cx P sg κ s.toCore g env) (hf : importOf cx env "fmt" = some "fmt")
+    (hi : Inv3 cx P sg κ s.toCore g env) (hp : printsM (.call (.name f) args) = true → pr = true)
+    (hf : pr = true → importOf cx env "fmt" = some "fmt")
     (hG : Spec.lookup s.globals "Println" = none) (hsg : sg.S * s.steps ≤ g.steps) (N : Nat) (hN : K * (d + 1) ≤ N) :
-    ResM cx P sg κ' s g ((Spec.eval ds (d + 1) (.call (.name f) args)).run.run s) ((execStmt cx N env l).run.run g) := by
+    ResM cx P sg pr κ' s g ((Spec.eval ds (d + 1) (.call (.name f) args)).run.run s) ((execStmt cx N env l).run.run g) := by
   simp only [lowerM] at hl
   split at hl
   case isFalse => cases hl
@@ -614,13 +648,14 @@ theorem printM (d : Nat) (ihE : ExprSim ds cx P K sg d) (hK : 11 ≤ K) (hpd : P
   obtain ⟨rfl, hκp, hκf⟩ := hc
   simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq, Prod.mk.injEq] at hl
   obtain ⟨ks, hks, las, hlas, rfl, rfl⟩ := hl
+  have hf' := hf (hp (by simp [printsM]))
   obtain ⟨n, rfl⟩ : ∃ n, N = n + 5 := ⟨N - 5, by rw [Nat.mul_succ] at hN; omega⟩
   cases hs : s.steps with
   | zero => rw [eval_fuel _ _ _ _ hs]; trivial
   | succ k =>
   have hres := resolve_println hpd (hi.closed "Println" hκp).1 hG
   rw [eval_println_run ds d k args s hs hres (lowerArgs_facts K sg κ ks args las hlas).1]
-  rw [exec_print_run cx n env las g ((hi.closed "fmt" hκf).2 (by decide)) hf hpk]
+  rw [exec_print_run cx n env las g ((hi.closed "fmt" hκf).2 (by decide)) hf' hpk]
   have hA := args_sim ds cx P K sg d ihE κ ks args las hlas { s with steps := k } g env hi
     (by show sg.S * k ≤ g.steps; spent_omega) (n + 1) (by rw [Nat.mul_succ] at hN; omega)
   rcases hr : (Spec.evalList ds d args).run.run { s with steps := k } with ⟨r, t⟩
@@ -666,16 +701,17 @@ theorem lowerM_if {κ κ' : String → Option Kind} {c a : Spec.Expr} {els : Opt
   | _ => simp [lowerM] at h
 
 /-- **An `if` of `main`**, its condition and branches one level down. -/
-theorem mif_succ (d : Nat) (ihE : ExprSim ds cx P K sg d) (ihB : MBlockSim ds cx P K sg d)
-    (ihI : MIfSim ds cx P K sg d) (hK : 3 ≤ K) : MIfSim ds cx P K sg (d + 1) := by
-  intro κ c a els κ' l hl s g env hi hf hG hsg N hN
+theorem mif_succ (d : Nat) (ihE : ExprSim ds cx P K sg d) (ihB : MBlockSim ds cx P K sg pr d)
+    (ihI : MIfSim ds cx P K sg pr d) (hK : 3 ≤ K) : MIfSim ds cx P K sg pr (d + 1) := by
+  intro κ c a els κ' l hl s g env hi hp hf hG hsg N hN
   obtain ⟨rfl, as, lc, κ₁, la, le, rfl, hlc, hla, hle, rfl⟩ := lowerM_if K sg hl
   obtain ⟨n, rfl⟩ : ∃ n, N = n + 2 := ⟨N - 2, by rw [Nat.mul_succ] at hN; omega⟩
   cases hs : s.steps with
   | zero => rw [eval_fuel _ _ _ _ hs]; trivial
   | succ k =>
   have hip := inv3_push cx P sg hi
-  have hfp : importOf cx env.push "fmt" = some "fmt" := (importOf_push cx env "fmt").trans hf
+  have hfp : pr = true → importOf cx env.push "fmt" = some "fmt" := fun h => (importOf_push cx env "fmt").trans (hf h)
+  have hpa : printsMs as = true → pr = true := fun h => hp (by simp [printsM, h])
   have hE := ihE κ' c .bool lc hlc { s with steps := k } g env.push hip (by show sg.S * k ≤ g.steps; spent_omega) (n + 1)
     (by rw [Nat.mul_succ] at hN; omega)
   rcases hr : (Spec.eval ds d c).run.run { s with steps := k } with ⟨r, t⟩
@@ -709,7 +745,7 @@ theorem mif_succ (d : Nat) (ihE : ExprSim ds cx P K sg d) (ihB : MBlockSim ds cx
     | true =>
       rw [execStmt_if_true cx n env lc la none g g' ty hg]
       simp only [ite_true]
-      have hb := ihB κ' as κ₁ la hla t g' env.push hit hfp hGt hstg (n + 1) (by rw [Nat.mul_succ] at hN; omega)
+      have hb := ihB κ' as κ₁ la hla t g' env.push hit hpa hfp hGt hstg (n + 1) (by rw [Nat.mul_succ] at hN; omega)
       refine resMU_after hsf' hgf' hsp' ?_
       rcases hrb : (Spec.eval ds d (.block as)).run.run t with ⟨rb, tb⟩
       rw [hrb] at hb
@@ -727,7 +763,7 @@ theorem mif_succ (d : Nat) (ihE : ExprSim ds cx P K sg d) (ihB : MBlockSim ds cx
     cases b with
     | true =>
       rw [execStmt_if_true cx n env lc la _ g g' ty hg]
-      exact resMU_withEnv env (ihB κ' as κ₁ la hla t g' env.push hit hfp hGt hstg (n + 1)
+      exact resMU_withEnv env (ihB κ' as κ₁ la hla t g' env.push hit hpa hfp hGt hstg (n + 1)
         (by rw [Nat.mul_succ] at hN; omega))
     | false =>
       rw [execStmt_if_false cx n env lc la _ g g' ty hg]
@@ -738,13 +774,14 @@ theorem mif_succ (d : Nat) (ihE : ExprSim ds cx P K sg d) (ihB : MBlockSim ds cx
         obtain ⟨⟨κ₂, lb⟩, hlb, rfl⟩ := hle
         simp only
         rw [execStmt_block, withEnv_withEnv]
-        exact resMU_withEnv env (ihB κ' bs κ₂ lb hlb t g' env.push hit hfp hGt hstg n
+        exact resMU_withEnv env (ihB κ' bs κ₂ lb hlb t g' env.push hit (fun h => hp (by simp [printsM, printsElseM, h])) hfp hGt hstg n
           (by rw [Nat.mul_succ] at hN; omega))
       | .ifStmt c₂ a₂ els₂, hle =>
         simp only [lowerElseM, Option.map_eq_some_iff] at hle
         obtain ⟨⟨κ₂, l₂⟩, hl₂, rfl⟩ := hle
         simp only
-        exact resMU_withEnv env (ihI κ' c₂ a₂ els₂ κ₂ l₂ hl₂ t g' env.push hit hfp hGt hstg (n + 1)
+        exact resMU_withEnv env (ihI κ' c₂ a₂ els₂ κ₂ l₂ hl₂ t g' env.push hit
+          (fun h => hp (by rw [printsM_ifBlock, printsElseM_if, h, Bool.or_true])) hfp hGt hstg (n + 1)
           (by rw [Nat.mul_succ] at hN; omega))
       | .lit _, hle | .name _, hle | .unary .., hle | .binary .., hle | .call .., hle
       | .select .., hle | .paren _, hle | .tuple _, hle | .ifExpr .., hle | .mtch .., hle
@@ -752,25 +789,25 @@ theorem mif_succ (d : Nat) (ihE : ExprSim ds cx P K sg d) (ihB : MBlockSim ds cx
       | .lambda .., hle | .named .., hle | .unsupported _, hle => simp [lowerElseM] at hle
 
 /-- **A statement of `main`** at depth `d + 1`. -/
-theorem mstmt_succ (d : Nat) (ihE : ExprSim ds cx P K sg d) (ihB : MBlockSim ds cx P K sg (d + 1))
-    (ihI : MIfSim ds cx P K sg (d + 1)) (hK : 11 ≤ K) (hpd : PrintlnDs ds) (hpk : cx.pkgs.get? "fmt" = none) :
-    MStmtSim ds cx P K sg (d + 1) := by
-  intro κ st κ' l hl s g env hi hf hG hsg N hN
+theorem mstmt_succ (d : Nat) (ihE : ExprSim ds cx P K sg d) (ihB : MBlockSim ds cx P K sg pr (d + 1))
+    (ihI : MIfSim ds cx P K sg pr (d + 1)) (hK : 11 ≤ K) (hpd : PrintlnDs ds) (hpk : cx.pkgs.get? "fmt" = none) :
+    MStmtSim ds cx P K sg pr (d + 1) := by
+  intro κ st κ' l hl s g env hi hp hf hG hsg N hN
   match st, hl with
   | .decl m [x] false none [e], hl =>
-    exact declM ds cx P K sg d ihE (by omega) κ κ' m x e l hl s g env hi hf hsg N hN
-  | .call (.name f) args, hl => exact printM ds cx P K sg d ihE hK hpd hpk κ κ' f args l hl s g env hi hf hG hsg N hN
+    exact declM ds cx P K sg pr d ihE (by omega) κ κ' m x e l hl s g env hi hf hsg N hN
+  | .call (.name f) args, hl => exact printM ds cx P K sg pr d ihE hK hpd hpk κ κ' f args l hl s g env hi hp hf hG hsg N hN
   | .block ss, hl =>
     simp only [lowerM, Option.map_eq_some_iff, Prod.mk.injEq] at hl
     obtain ⟨⟨κ₁, lb⟩, hlb, rfl, rfl⟩ := hl
     obtain ⟨n, rfl⟩ : ∃ n, N = n + 1 := ⟨N - 1, by rw [Nat.mul_succ] at hN; omega⟩
     rw [execStmt_block]
     exact resM_of_resMU hi hf (resMU_withEnv env
-      (ihB κ ss κ₁ lb hlb s g env hi hf hG hsg n (by rw [Nat.mul_succ] at hN ⊢; omega)))
+      (ihB κ ss κ₁ lb hlb s g env hi (fun h => hp (by simp [printsM, h])) hf hG hsg n (by rw [Nat.mul_succ] at hN ⊢; omega)))
   | .ifStmt c a els, hl =>
     have hκ : κ' = κ := (lowerM_if K sg hl).1
     subst hκ
-    exact resM_of_resMU hi hf (ihI κ' c a els _ l hl s g env hi hf hG hsg N hN)
+    exact resM_of_resMU hi hf (ihI κ' c a els _ l hl s g env hi hp hf hG hsg N hN)
   | .call (.lit _) _, hl | .call (.unary ..) _, hl | .call (.binary ..) _, hl | .call (.call ..) _, hl
   | .call (.select ..) _, hl | .call (.paren _) _, hl | .call (.tuple _) _, hl | .call (.ifExpr ..) _, hl
   | .call (.mtch ..) _, hl | .call (.ret _) _, hl | .call (.assign ..) _, hl | .call (.incdec ..) _, hl
@@ -786,16 +823,17 @@ theorem mstmt_succ (d : Nat) (ihE : ExprSim ds cx P K sg d) (ihB : MBlockSim ds 
 
 /-- **`main`'s statements at every depth.** -/
 theorem mainSim_all (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (hpd : PrintlnDs ds) (hpk : cx.pkgs.get? "fmt" = none) :
-    ∀ d, MStmtSim ds cx P K sg d ∧ MListSim ds cx P K sg d ∧ MBlockSim ds cx P K sg d ∧ MIfSim ds cx P K sg d
-  | 0 => ⟨mstmt_zero ds cx P K sg, mlist_of ds cx P K sg 0 (mstmt_zero ds cx P K sg), mblock_zero ds cx P K sg,
-      mif_zero ds cx P K sg⟩
+    ∀ d, MStmtSim ds cx P K sg pr d ∧ MListSim ds cx P K sg pr d ∧ MBlockSim ds cx P K sg pr d ∧
+      MIfSim ds cx P K sg pr d
+  | 0 => ⟨mstmt_zero ds cx P K sg pr, mlist_of ds cx P K sg pr 0 (mstmt_zero ds cx P K sg pr),
+      mblock_zero ds cx P K sg pr, mif_zero ds cx P K sg pr⟩
   | d + 1 => by
     obtain ⟨_, hL, hB, hI⟩ := mainSim_all hF hK hpd hpk d
     have hE := (sim3_all ds cx P K sg hF hK d).1 d (Nat.le_refl _)
-    have hB1 := mblock_succ ds cx P K sg d hL
-    have hI1 := mif_succ ds cx P K sg d hE hB hI (by omega)
-    have hS1 := mstmt_succ ds cx P K sg d hE hB1 hI1 hK hpd hpk
-    exact ⟨hS1, mlist_of ds cx P K sg (d + 1) hS1, hB1, hI1⟩
+    have hB1 := mblock_succ ds cx P K sg pr d hL
+    have hI1 := mif_succ ds cx P K sg pr d hE hB hI (by omega)
+    have hS1 := mstmt_succ ds cx P K sg pr d hE hB1 hI1 hK hpd hpk
+    exact ⟨hS1, mlist_of ds cx P K sg pr (d + 1) hS1, hB1, hI1⟩
 
 end MainSim
 
@@ -822,7 +860,7 @@ variable (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs)
     `string` values as `fmt.Println`), run by galaspec from a state related to GoCore's
     (`Inv3`, no local) with no more steps than GoCore has, and by GoCore at every depth
     from `K * d + 1` on, in a file that imports `fmt` (a package the program does not
-    hold): wherever galaspec's run ends normally, GoCore's does, with equal outputs;
+    hold) if `main` prints: wherever galaspec's run ends normally, GoCore's does, with equal outputs;
     wherever galaspec panics, GoCore panics the same way (`PanicRel`), with equal outputs;
     GoCore spends no more steps. The text each `Println` prints is the same on both sides
     by `println_correct`, which relates GoCore's model of `fmt` (trusted, tested against
@@ -830,7 +868,7 @@ variable (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs)
     struct or case (`lowerMain` checks) and no package-level variable is named so. -/
 theorem main_correct (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (hpk : cx.pkgs.get? "fmt" = none)
     (F : Spec.Func) (lb : List Stmt) (hl : lowerMain K ds sg F = some lb) (s : Spec.St) (g : St) (env : Env)
-    (hi : Inv3 cx P sg (fun _ => none) s.toCore g env) (hf : importOf cx env "fmt" = some "fmt")
+    (hi : Inv3 cx P sg (fun _ => none) s.toCore g env) (hf : mainPrints F = true → importOf cx env "fmt" = some "fmt")
     (hG : Spec.lookup s.globals "Println" = none) (hsg : sg.S * s.steps ≤ g.steps) (d : Nat) :
     ∀ N ≥ K * d + 1, MainRes sg.S s g ((Spec.eval ds d F.body).run.run s) ((execStmts cx N env lb).run.run g) := by
   intro N hN
@@ -857,7 +895,8 @@ theorem main_correct (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (hpk : cx.pkgs.g
   | succ k =>
   rw [eval_block_run, tick_succ s k hs]
   simp only
-  have h := (mainSim_all ds cx P K sg hF hK hpd hpk d).2.1 _ ss κ' lb hss { s with steps := k } g env hi hf hG
+  have h := (mainSim_all ds cx P K sg (mainPrints F) hF hK hpd hpk d).2.1 _ ss κ' lb hss { s with steps := k } g env hi
+    (fun h => by simp [mainPrints, hb, h]) hf hG
     (by show sg.S * k ≤ g.steps; spent_omega) N (by rw [Nat.mul_succ] at hN; omega)
   rcases hr : (Spec.evalBlock ds d ss).run.run { s with steps := k } with ⟨r, t⟩
   rw [hr] at h

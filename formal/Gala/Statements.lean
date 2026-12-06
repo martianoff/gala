@@ -1452,7 +1452,7 @@ open Gala Gala.M5 GoCore.Full in
 theorem main_correct : ∀ (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs),
     FunRel K sg ds cx P → 11 ≤ K → cx.pkgs.get? "fmt" = none →
     ∀ (F : Spec.Func) (lb : List Stmt), lowerMain K ds sg F = some lb → ∀ (s : Spec.St) (g : St) (env : Env),
-    Inv3 cx P sg (fun _ => none) s.toCore g env → importOf cx env "fmt" = some "fmt" →
+    Inv3 cx P sg (fun _ => none) s.toCore g env → (mainPrints F = true → importOf cx env "fmt" = some "fmt") →
     Spec.lookup s.globals "Println" = none → sg.S * s.steps ≤ g.steps → ∀ (d : Nat),
     ∀ N ≥ K * d + 1, MainRes sg.S s g ((Spec.eval ds d F.body).run.run s) ((execStmts cx N env lb).run.run g) :=
   Gala.M5.main_correct

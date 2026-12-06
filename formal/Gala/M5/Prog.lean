@@ -39,6 +39,7 @@
 import Gala.M5.CallOrder
 import Gala.M5.Loop
 import Gala.M5.UnapplyGo
+import Gala.M5.MainGo
 
 namespace Gala.M5
 
@@ -458,11 +459,16 @@ def mainDecls (sts : List (String × Fields)) (ses : List (String × Cases)) (fs
     List Decl :=
   sts.map typeDecl ++ ses.flatMap sealedDecls ++ fs.map funDecl
 
-/-- Package `main` of a lowered program: one file, which imports the standard library when
-    it declares a struct or a sealed type. -/
-def mainPkg (sts : List (String × Fields)) (ses : List (String × Cases)) (fs : List (String × Sig × List Stmt)) :
-    Package :=
-  ⟨"main", "main", false, [⟨"main.go", if usesStd sts ses then [stdImport] else [], mainDecls sts ses fs⟩]⟩
+/-- `import "fmt"`. -/
+def fmtImport : Import := ⟨"", "fmt"⟩
+
+/-- Package `main` of a lowered program: one file, which imports `fmt` when `fmt` is set (a
+    lowered `main` that prints, step 5a) and the standard library when it declares a struct
+    or a sealed type, in gofmt's order. -/
+def mainPkg (sts : List (String × Fields)) (ses : List (String × Cases)) (fs : List (String × Sig × List Stmt))
+    (fmt : Bool := false) : Package :=
+  ⟨"main", "main", false, [⟨"main.go", (if fmt then [fmtImport] else []) ++ if usesStd sts ses then [stdImport] else [],
+    mainDecls sts ses fs⟩]⟩
 
 /-- The part of the standard library a lowered file reaches: `Immutable` (`stdExcerpt`),
     and with a sealed type also `Option` and `Tuple`, which its `Unapply` builds
@@ -471,9 +477,9 @@ def stdOf (ses : List (String × Cases)) : Package := if ses.isEmpty then stdExc
 
 /-- The program of lowered structs, sealed types and functions: package `main` and, when it
     uses it, the part of the standard library lowered code reaches (`stdOf`). -/
-def progOf (sts : List (String × Fields)) (ses : List (String × Cases)) (fs : List (String × Sig × List Stmt)) :
-    Program :=
-  ⟨mainPkg sts ses fs :: if usesStd sts ses then [stdOf ses] else []⟩
+def progOf (sts : List (String × Fields)) (ses : List (String × Cases)) (fs : List (String × Sig × List Stmt))
+    (fmt : Bool := false) : Program :=
+  ⟨mainPkg sts ses fs fmt :: if usesStd sts ses then [stdOf ses] else []⟩
 
 /-- The names of the functions of the lowered kinds: those `lowerProg` declares. -/
 def kindNames (ds : Spec.Decls) : List String :=
@@ -540,18 +546,18 @@ def optSelf (r : String) : Option Field := some (.mk [r] (optE (.ident "T")))
 /-- Every lowered body fits the scope gc's rewrite gives it in the program, and so do each
     case's `Apply` and `Unapply` and, with a sealed type, the standard library's `Some.Apply`
     and `None.Apply`, which are `Body3`. -/
-def fitsAll (sts : List (String × Fields)) (ses : List (String × Cases)) (fs : List (String × Sig × List Stmt)) :
-    Bool :=
-  (fs.all fun d => fitsSs (gcScope (progOf sts ses fs) "main" 0 none [] d.2.1 d.2.2) d.2.2) &&
+def fitsAll (sts : List (String × Fields)) (ses : List (String × Cases)) (fs : List (String × Sig × List Stmt))
+    (fmt : Bool := false) : Bool :=
+  (fs.all fun d => fitsSs (gcScope (progOf sts ses fs fmt) "main" 0 none [] d.2.1 d.2.2) d.2.2) &&
     (ses.all fun x => x.2.all fun c =>
-      bodyFits (progOf sts ses fs) "main" 0 (some (.mk ["_"] (.ident c.1))) (applyMethod 0 x.1 c.1 x.2 c.2.2).sig
+      bodyFits (progOf sts ses fs fmt) "main" 0 (some (.mk ["_"] (.ident c.1))) (applyMethod 0 x.1 c.1 x.2 c.2.2).sig
         (applyBody x.1 c.1 c.2.2) &&
-      bodyFits (progOf sts ses fs) "main" 0 (some (.mk ["_"] (.ident c.1))) (unapplySig x.1 c.2.2)
+      bodyFits (progOf sts ses fs fmt) "main" 0 (some (.mk ["_"] (.ident c.1))) (unapplySig x.1 c.2.2)
         (unapplyBody x.1 c.1 c.2.2)) &&
-    (ses.isEmpty || bodyFits (progOf sts ses fs) stdPath 1 (optRecv "Some") someApplySig someApplyBody &&
-      bodyFits (progOf sts ses fs) stdPath 1 (optRecv "None") noneApplySig noneApplyBody &&
-      bodyFits (progOf sts ses fs) stdPath 1 (optSelf "s") boolSig isSomeBody &&
-      bodyFits (progOf sts ses fs) stdPath 1 (optSelf "o") boolSig isDefinedBody)
+    (ses.isEmpty || bodyFits (progOf sts ses fs fmt) stdPath 1 (optRecv "Some") someApplySig someApplyBody &&
+      bodyFits (progOf sts ses fs fmt) stdPath 1 (optRecv "None") noneApplySig noneApplyBody &&
+      bodyFits (progOf sts ses fs fmt) stdPath 1 (optSelf "s") boolSig isSomeBody &&
+      bodyFits (progOf sts ses fs fmt) stdPath 1 (optSelf "o") boolSig isDefinedBody)
 
 /-- The program's lowering: see the module docstring. -/
 def lowerProg (K : Nat) (ds : Spec.Decls) : Option Program :=
@@ -677,18 +683,21 @@ theorem mem_mainDecls {sts : List (String × Fields)} {ses : List (String × Cas
 /-- **Package `main`'s tables**: each declaration's objects and methods under their names,
     and the file's imports. -/
 theorem buildPkg_main (names : Std.HashMap String String) (sts : List (String × Fields))
-    (ses : List (String × Cases)) (fs : List (String × Sig × List Stmt)) (h : ∀ d ∈ fs, d.1 ≠ "init") :
-    (buildPkg names (mainPkg sts ses fs)).objs = insAll ∅ ((mainDecls sts ses fs).flatMap dEntries) ∧
-    (buildPkg names (mainPkg sts ses fs)).methods = insAll ∅ ((mainDecls sts ses fs).flatMap dMeths) ∧
-    (buildPkg names (mainPkg sts ses fs)).imports[0]? =
-      some (if usesStd sts ses then [(importName names stdImport, stdPath)] else []) := by
+    (ses : List (String × Cases)) (fs : List (String × Sig × List Stmt)) (h : ∀ d ∈ fs, d.1 ≠ "init")
+    (fmt : Bool := false) :
+    (buildPkg names (mainPkg sts ses fs fmt)).objs = insAll ∅ ((mainDecls sts ses fs).flatMap dEntries) ∧
+    (buildPkg names (mainPkg sts ses fs fmt)).methods = insAll ∅ ((mainDecls sts ses fs).flatMap dMeths) ∧
+    (buildPkg names (mainPkg sts ses fs fmt)).imports[0]? =
+      some ((if fmt then [(importName names fmtImport, "fmt")] else []) ++
+        if usesStd sts ses then [(importName names stdImport, stdPath)] else []) ∧
+    (buildPkg names (mainPkg sts ses fs fmt)).vars = #[] ∧ (buildPkg names (mainPkg sts ses fs fmt)).inits = #[] := by
   have key : ∀ (body : Decl → PkgSt → Id (ForInStep PkgSt)),
       (∀ d ∈ mainDecls sts ses fs, ∀ s, body d s = pure (ForInStep.yield (declStep d s))) →
       (forIn (mainDecls sts ses fs) ((∅, ∅, #[], #[]) : PkgSt) body).run =
         (insAll ∅ ((mainDecls sts ses fs).flatMap dEntries), insAll ∅ ((mainDecls sts ses fs).flatMap dMeths), #[], #[]) := by
     intro body hb
     rw [forIn_yield _ _ declStep body hb, declStep_fold]
-  refine ⟨?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · simp [buildPkg, mainPkg]
     rw [key]
     intro d hd s
@@ -725,7 +734,43 @@ theorem buildPkg_main (names : Std.HashMap String String) (sts : List (String ×
     · simp [applyDecl, declStep, dEntries, dMeths, insAll, recvBase]
     · simp [unapplyDecl, declStep, dEntries, dMeths, insAll, recvBase]
     · simp [funDecl, declStep, dEntries, dMeths, insAll, h y hy]
-  · cases hs : usesStd sts ses <;> simp [buildPkg, mainPkg, hs, stdImport]
+  · cases hs : usesStd sts ses <;> cases fmt <;> simp [buildPkg, mainPkg, hs, stdImport, fmtImport]
+  · simp [buildPkg, mainPkg]
+    rw [key]
+    intro d hd s
+    rcases mem_mainDecls hd with ⟨t, rfl⟩ | ⟨x, rfl⟩ | ⟨x, rfl⟩ | ⟨C, rfl⟩ | ⟨x', -, c, -, rfl⟩ | ⟨x', -, c, -, rfl⟩ |
+      ⟨y, hy, rfl⟩
+    · simp [typeDecl, declStep, dEntries, dMeths, insAll]
+    · simp [sealedTypeDecl, declStep, dEntries, dMeths, insAll]
+    · simp only [tagsDecl, declStep, dEntries, dMeths]
+      rw [show ∀ (y : Id (Std.HashMap String Obj × (Option Expr × Option Expr × List Expr) × Nat)),
+          (fun a => ForInStep.yield (a.1, s.2.1, s.2.2.1, s.2.2.2)) <$> y =
+            pure (ForInStep.yield (y.run.1, s.2.1, s.2.2.1, s.2.2.2)) from fun y => rfl]
+      rw [tags_forIn x.1 _ ?_ x.2 (s.1, (none, none, []), 0)]
+      · rfl
+      · intro c st; simp [tagSpec]
+    · simp [caseTypeDecl, declStep, dEntries, dMeths, insAll]
+    · simp [applyDecl, declStep, dEntries, dMeths, insAll, recvBase]
+    · simp [unapplyDecl, declStep, dEntries, dMeths, insAll, recvBase]
+    · simp [funDecl, declStep, dEntries, dMeths, insAll, h y hy]
+  · simp [buildPkg, mainPkg]
+    rw [key]
+    intro d hd s
+    rcases mem_mainDecls hd with ⟨t, rfl⟩ | ⟨x, rfl⟩ | ⟨x, rfl⟩ | ⟨C, rfl⟩ | ⟨x', -, c, -, rfl⟩ | ⟨x', -, c, -, rfl⟩ |
+      ⟨y, hy, rfl⟩
+    · simp [typeDecl, declStep, dEntries, dMeths, insAll]
+    · simp [sealedTypeDecl, declStep, dEntries, dMeths, insAll]
+    · simp only [tagsDecl, declStep, dEntries, dMeths]
+      rw [show ∀ (y : Id (Std.HashMap String Obj × (Option Expr × Option Expr × List Expr) × Nat)),
+          (fun a => ForInStep.yield (a.1, s.2.1, s.2.2.1, s.2.2.2)) <$> y =
+            pure (ForInStep.yield (y.run.1, s.2.1, s.2.2.1, s.2.2.2)) from fun y => rfl]
+      rw [tags_forIn x.1 _ ?_ x.2 (s.1, (none, none, []), 0)]
+      · rfl
+      · intro c st; simp [tagSpec]
+    · simp [caseTypeDecl, declStep, dEntries, dMeths, insAll]
+    · simp [applyDecl, declStep, dEntries, dMeths, insAll, recvBase]
+    · simp [unapplyDecl, declStep, dEntries, dMeths, insAll, recvBase]
+    · simp [funDecl, declStep, dEntries, dMeths, insAll, h y hy]
 
 theorem toList_singleton {β : Type} (k : String) (v : β) :
     ((∅ : Std.HashMap String β).insert k v).toList = [(k, v)] :=
@@ -856,18 +901,21 @@ theorem stdOptOK_buildPkg (cx : Ctx) (names : Std.HashMap String String)
     excerpt when `main` declares a struct, both read with the program's package names,
     under which `main`'s import of the standard library is named `std`. -/
 theorem buildCtx_progOf (sts : List (String × Fields)) (ses : List (String × Cases))
-    (fs : List (String × Sig × List Stmt)) :
+    (fs : List (String × Sig × List Stmt)) (fmt : Bool := false) :
     ∃ names : Std.HashMap String String, (usesStd sts ses = true → importName names stdImport = "std") ∧
-      (buildCtx (progOf sts ses fs)).pkgs.get? "main" = some (buildPkg names (mainPkg sts ses fs)) ∧
+      (buildCtx (progOf sts ses fs fmt)).pkgs.get? "main" = some (buildPkg names (mainPkg sts ses fs fmt)) ∧
       (usesStd sts ses = true →
-        (buildCtx (progOf sts ses fs)).pkgs.get? stdPath = some (buildPkg names (stdOf ses))) := by
+        (buildCtx (progOf sts ses fs fmt)).pkgs.get? stdPath = some (buildPkg names (stdOf ses))) ∧
+      importName names fmtImport = "fmt" := by
   have hpath : (stdOf ses).path = stdPath := by unfold stdOf; split <;> rfl
   have hname : (stdOf ses).name = "std" := by unfold stdOf; split <;> rfl
-  refine ⟨(progOf sts ses fs).packages.foldl (fun m p => m.insert p.path p.name) {}, ?_, ?_, ?_⟩
+  refine ⟨(progOf sts ses fs fmt).packages.foldl (fun m p => m.insert p.path p.name) {}, ?_, ?_, ?_, ?_⟩
   · intro hs; simp [progOf, hs, mainPkg, importName, stdImport, hpath, hname, stdPath]
   · cases hs : usesStd sts ses <;> simp [buildCtx, progOf, hs, mainPkg, hpath, Std.HashMap.getElem_insert, stdPath]
   · intro hs
     simp [buildCtx, progOf, hs, mainPkg, hpath, stdPath]
+  · cases hs : usesStd sts ses <;>
+      simp [progOf, hs, mainPkg, importName, fmtImport, hpath, stdPath, Std.HashMap.getD_insert, fmt_split]
 
 /-- **The standard library's excerpt, built, is what `StdOK` asks**, with or without
     `Option` and `Tuple`. -/
@@ -1382,9 +1430,11 @@ theorem variant_of {L : List (String × List Spec.Variant)} (hn : (L.flatMap (fu
     struct and sealed type of the tables is declared in `main` as the transformer writes it,
     with each case's type, tag constant and `Apply`, beside the standard library's excerpt,
     and `main`'s file imports it. -/
-theorem lowerProg_funRel0 {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerProg K ds = some p) :
-    FunRel0 K (progSigs ds) ds (buildCtx p) "main" := by
-  obtain ⟨fs, hok, hsok, hfs, -, rfl⟩ := lowerProg_some h
+theorem progOf_funRel0 {K : Nat} {ds : Spec.Decls} {fs0 : List (String × Sig × List Stmt)} (hok : namesOK ds = true)
+    (hsok : sealedOK ds = true) (hfs : lowerFuns K ds = some fs0) (ex : List (String × Sig × List Stmt))
+    (hex : ∀ y ∈ ex, reservedNames.contains y.1 = false) (hexnd : (declKeys ds ++ ex.map (·.1)).Nodup) (fmt : Bool) :
+    FunRel0 K (progSigs ds) ds (buildCtx (progOf (progStructs ds) (progSealeds ds) (fs0 ++ ex) fmt)) "main" := by
+  generalize hfsdef : fs0 ++ ex = fs
   simp only [namesOK, Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq, List.any_eq_false,
     List.all_eq_true] at hok
   obtain ⟨⟨⟨⟨hnd, hres⟩, htmp⟩, hst⟩, -⟩ := hok
@@ -1393,44 +1443,48 @@ theorem lowerProg_funRel0 {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerPr
   obtain ⟨⟨⟨⟨⟨⟨⟨hndK, hresS⟩, hstdS⟩, hndC⟩, hndC'⟩, hCfs⟩, hses⟩, -⟩ := hsok
   obtain ⟨hndF, hndS, hdis⟩ := List.nodup_append.mp hnd
   -- the lowered functions' names are the kinds-filtered functions' names
-  have hkeys : fs.map (·.1) = kindNames ds :=
+  have hkeys0 : fs0.map (·.1) = kindNames ds :=
     mapM_some_map hfs _ _ fun x y hy => lowerOne_fst hy
-  have hkSub : (kindNames ds).Sublist (ds.funcs.map (·.1)) := List.Sublist.map _ List.filter_sublist
-  have hnames : ∀ d ∈ fs, d.1 ∈ kindNames ds := by
+  have hkeys : fs.map (·.1) = kindNames ds ++ ex.map (·.1) := by rw [← hfsdef, List.map_append, hkeys0]
+  have hnames : ∀ d ∈ fs0, d.1 ∈ kindNames ds := by
     intro d hd
-    rw [← hkeys]; exact List.mem_map_of_mem hd
+    rw [← hkeys0]; exact List.mem_map_of_mem hd
   have hresF : ∀ d ∈ fs, reservedNames.contains d.1 = false := fun d hd => by
-    simpa using hres _ (List.mem_append_left _ (hnames d hd))
+    rw [← hfsdef] at hd
+    rcases List.mem_append.mp hd with hd | hd
+    · simpa using hres _ (List.mem_append_left _ (hnames d hd))
+    · exact hex d hd
   have hinit : ∀ d ∈ fs, d.1 ≠ "init" := fun d hd he => by
     have := hresF d hd; rw [he] at this; exact absurd this (by decide)
-  have hdK : declKeys ds = (progStructs ds).map (·.1) ++ (progSealeds ds).flatMap sealedKeys ++ fs.map (·.1) := by
-    rw [hkeys]; rfl
+  have hdK : declKeys ds ++ ex.map (·.1) =
+      (progStructs ds).map (·.1) ++ (progSealeds ds).flatMap sealedKeys ++ fs.map (·.1) := by
+    rw [hkeys]; simp [declKeys]
   generalize hsts : progStructs ds = sts at hst hndS hdis hres hdK ⊢
   generalize hses' : progSealeds ds = ses at hdK hresS hstdS hndC' hses ⊢
-  obtain ⟨names, hin, hmain, hstd⟩ := buildCtx_progOf sts ses fs
-  obtain ⟨hobjs, hmeths, himps⟩ := buildPkg_main names sts ses fs hinit
+  obtain ⟨names, hin, hmain, hstd, hfmtN⟩ := buildCtx_progOf sts ses fs fmt
+  obtain ⟨hobjs, hmeths, himps, -, -⟩ := buildPkg_main names sts ses fs hinit fmt
   have hmain' := hmain
   rw [Std.HashMap.get?_eq_getElem?] at hmain'
   let E := (mainDecls sts ses fs).flatMap dEntries
-  have hEk : E.map (·.1) = declKeys ds := by rw [entries_keys, hdK]
-  have hndE : (E.map (·.1)).Nodup := by rw [hEk]; exact hndK
-  have hlook : ∀ x, (buildPkg names (mainPkg sts ses fs)).objs.get? x = (insAll ∅ E)[x]? := by
+  have hEk : E.map (·.1) = declKeys ds ++ ex.map (·.1) := by rw [entries_keys, hdK]
+  have hndE : (E.map (·.1)).Nodup := by rw [hEk]; exact hexnd
+  have hlook : ∀ x, (buildPkg names (mainPkg sts ses fs fmt)).objs.get? x = (insAll ∅ E)[x]? := by
     intro x; rw [Std.HashMap.get?_eq_getElem?, hobjs]
   have hresK : ∀ e ∈ E, reservedNames.contains e.1 = false := by
     intro e he
-    have hm : e.1 ∈ declKeys ds := by rw [← hEk]; exact List.mem_map_of_mem he
+    have hm : e.1 ∈ declKeys ds ++ ex.map (·.1) := by rw [← hEk]; exact List.mem_map_of_mem he
     rw [hdK] at hm
     rcases List.mem_append.mp hm with hm | hm
     · rcases List.mem_append.mp hm with hm | hm
       · simpa using hres _ (List.mem_append_right _ hm)
       · simpa using hresS _ hm
-    · rw [hkeys] at hm; simpa using hres _ (List.mem_append_left _ hm)
-  have hnone : ∀ x, reservedNames.contains x = true → (buildPkg names (mainPkg sts ses fs)).objs.get? x = none := by
+    · obtain ⟨d, hd, hde⟩ := List.mem_map.mp hm; rw [← hde]; exact hresF d hd
+  have hnone : ∀ x, reservedNames.contains x = true → (buildPkg names (mainPkg sts ses fs fmt)).objs.get? x = none := by
     intro x hx
     rw [hlook, insAll_not_mem fun e he heq => by
       have := hresK e he; rw [heq, hx] at this; cases this]
     simp
-  have hnames3 : ∀ x ∈ ["int", "bool", "string"], (buildPkg names (mainPkg sts ses fs)).objs.contains x = false := by
+  have hnames3 : ∀ x ∈ ["int", "bool", "string"], (buildPkg names (mainPkg sts ses fs fmt)).objs.contains x = false := by
     intro x hx
     have hx' : reservedNames.contains x = true := by
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
@@ -1439,17 +1493,17 @@ theorem lowerProg_funRel0 {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerPr
     rw [Std.HashMap.get?_eq_getElem?] at this
     simp [Std.HashMap.contains_eq_isSome_getElem?, this]
   -- every object of `main` is in file 0, which imports `std` when the file uses it
-  have hfile0 : ∀ x fi s, (buildPkg names (mainPkg sts ses fs)).objs.get? x = some (.type fi s) → fi = 0 := by
+  have hfile0 : ∀ x fi s, (buildPkg names (mainPkg sts ses fs fmt)).objs.get? x = some (.type fi s) → fi = 0 := by
     intro x fi s hx
     rw [hlook] at hx
     rcases insAll_val _ hx with h0 | ⟨e, he, hdo⟩
     · simp at h0
     · rcases entries_file0 he with ⟨s', hs'⟩ | ⟨_, _, _, hs'⟩ | ⟨_, _, _, hs'⟩ <;> rw [hs'] at hdo <;> cases hdo
       rfl
-  have himp0 : usesStd sts ses = true → importOf (buildCtx (progOf sts ses fs)) (mainEnv 0) "std" = some stdPath := by
+  have himp0 : usesStd sts ses = true → importOf (buildCtx (progOf sts ses fs fmt)) (mainEnv 0) "std" = some stdPath := by
     intro hu
-    simp [importOf, mainEnv, hmain', himps, hu, hin hu]
-  have hmainOK : usesStd sts ses = true → MainOK (buildCtx (progOf sts ses fs)) (buildPkg names (mainPkg sts ses fs)) 0 :=
+    cases fmt <;> simp [importOf, mainEnv, hmain', himps, hu, hin hu, hfmtN, List.lookup]
+  have hmainOK : usesStd sts ses = true → MainOK (buildCtx (progOf sts ses fs fmt)) (buildPkg names (mainPkg sts ses fs fmt)) 0 :=
     fun hu => ⟨hmain, himp0 hu, hnames3⟩
   -- the struct table's structs are the declared ones
   have hsts' : ∀ S fs', (progSigs ds).st S = some fs' → (S, fs') ∈ sts ∧ usesStd sts ses = true := by
@@ -1462,11 +1516,11 @@ theorem lowerProg_funRel0 {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerPr
     refine ⟨hm, ?_⟩
     simp only [usesStd, Bool.not_eq_true', Bool.and_eq_false_iff]
     right; cases ses with | nil => cases hm | cons _ _ => rfl
-  have hentry : ∀ e ∈ E, (buildPkg names (mainPkg sts ses fs)).objs.get? e.1 = some e.2 := by
+  have hentry : ∀ e ∈ E, (buildPkg names (mainPkg sts ses fs fmt)).objs.get? e.1 = some e.2 := by
     intro e he
     rw [hlook]; exact insAll_mem hndE (by simpa using he) ∅
   have hdeclT : ∀ P fsP, structTable ds P = some fsP → isLocalTypeName P = false ∧
-      ∃ fi, (buildPkg names (mainPkg sts ses fs)).objs.get? P =
+      ∃ fi, (buildPkg names (mainPkg sts ses fs fmt)).objs.get? P =
         some (.type fi (.mk P [] false (.structType fsP.specs))) := by
     intro P fsP hP
     obtain ⟨hm, -⟩ := hsts' P fsP hP
@@ -1476,7 +1530,7 @@ theorem lowerProg_funRel0 {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerPr
       List.mem_flatMap.mpr ⟨typeDecl (P, fsP), by simp [mainDecls, List.mem_map_of_mem hm], by simp [typeDecl, dEntries]⟩
     exact hentry _ he
   have hdeclS : ∀ T cs, sealedTable ds T = some cs → isLocalTypeName T = false ∧
-      ∃ fi, (buildPkg names (mainPkg sts ses fs)).objs.get? T =
+      ∃ fi, (buildPkg names (mainPkg sts ses fs fmt)).objs.get? T =
         some (.type fi (.mk T [] false (.structType (sealedSpecs cs)))) := by
     intro T cs hT
     obtain ⟨hm, -⟩ := hses'' T cs hT
@@ -1488,7 +1542,7 @@ theorem lowerProg_funRel0 {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerPr
         by simp [sealedTypeDecl, dEntries]⟩
     exact hentry _ he
   have hSOK : ∀ T cs, sealedTable ds T = some cs →
-      SealedOK (buildCtx (progOf sts ses fs)) (buildPkg names (mainPkg sts ses fs)) 0 T cs := by
+      SealedOK (buildCtx (progOf sts ses fs fmt)) (buildPkg names (mainPkg sts ses fs fmt)) 0 T cs := by
     intro T cs hT
     obtain ⟨-, hu⟩ := hses'' T cs hT
     obtain ⟨hloc, fi, hd⟩ := hdeclS T cs hT
@@ -1497,18 +1551,18 @@ theorem lowerProg_funRel0 {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerPr
     rw [Std.HashMap.get?_eq_getElem?] at hu8
     exact { toMainOK := hmainOK hu, decl := hd, local_ := hloc,
             u8 := by simp [Std.HashMap.contains_eq_isSome_getElem?, hu8] }
-  have hKT : ∀ T cs, sealedTable ds T = some cs → KindOK (buildCtx (progOf sts ses fs)) (.sealed_ T cs) := by
+  have hKT : ∀ T cs, sealedTable ds T = some cs → KindOK (buildCtx (progOf sts ses fs fmt)) (.sealed_ T cs) := by
     intro T cs hT
     obtain ⟨hm, -⟩ := hses'' T cs hT
     exact ⟨⟨_, 0, hSOK T cs hT⟩, sealedTys_nodup (by simpa using (hses (T, cs) hm).1.2)⟩
   have hOK : ∀ P fsP, structTable ds P = some fsP →
-      (∃ pm fi, StructOK (buildCtx (progOf sts ses fs)) pm fi P fsP) ∧ (fsP.tys.map (·.1)).Nodup := by
+      (∃ pm fi, StructOK (buildCtx (progOf sts ses fs fmt)) pm fi P fsP) ∧ (fsP.tys.map (·.1)).Nodup := by
     intro P fsP hP
     obtain ⟨hm, hne⟩ := hsts' P fsP hP
     obtain ⟨-, hnd'⟩ := hst (P, fsP) hm
     obtain ⟨hloc, fi, hdP⟩ := hdeclT P fsP hP
     have hfi := hfile0 _ _ _ hdP; subst hfi
-    refine ⟨⟨buildPkg names (mainPkg sts ses fs), 0,
+    refine ⟨⟨buildPkg names (mainPkg sts ses fs fmt), 0,
       { toMainOK := hmainOK hne, decl := hdP, local_ := hloc,
         fields := fields_decl hdeclT hdeclS fsP (structTable_closed hP) }⟩, by simpa using hnd'⟩
   refine ⟨by decide, ?_, ⟨_, hmain, ?_, ?_⟩, ?_, ?_, ?_, ?_⟩
@@ -1533,7 +1587,8 @@ theorem lowerProg_funRel0 {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerPr
     obtain ⟨F, hF, ⟨xks, ρ⟩, hs, rfl⟩ := hsig
     have hmem : (f, F) ∈ ds.funcs.filter fun x => (sigOf (structTable ds) (sealedTable ds) x.2).isSome :=
       List.mem_filter.mpr ⟨lookup_mem hF, by simp [hs]⟩
-    obtain ⟨y, hy, hly⟩ := mapM_some_mem hfs hmem
+    obtain ⟨y, hy0, hly⟩ := mapM_some_mem hfs hmem
+    have hy : y ∈ fs := by rw [← hfsdef]; exact List.mem_append_left _ hy0
     obtain ⟨xks', ρ', hs', hsig', hl, -⟩ := lowerOne_some hly
     rw [show (progSigs ds).st = structTable ds from rfl, show (progSigs ds).se = sealedTable ds from rfl,
       show (f, F).snd = F from rfl, hs] at hs'
@@ -1598,7 +1653,7 @@ theorem lowerProg_funRel0 {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerPr
       List.mem_flatMap.mpr ⟨tagsDecl (T, cs'), hdm _ (by simp [sealedDecls]), hj⟩
     obtain ⟨hpn, hag⟩ := sealedTable_agree hT hc
     refine ⟨hT, _, tag, fl, v, hmain, ?_, hCf.1, hCf.2, hvar, hvn, hvf⟩
-    have hmeth : methodOf (buildCtx (progOf sts ses fs)) "main" C "Apply" = some (applyMethod 0 T C cs' fl) := by
+    have hmeth : methodOf (buildCtx (progOf sts ses fs fmt)) "main" C "Apply" = some (applyMethod 0 T C cs' fl) := by
       unfold methodOf
       rw [hmain]
       simp only [Option.bind_some]
@@ -1606,7 +1661,7 @@ theorem lowerProg_funRel0 {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerPr
       exact insAll_mem (meths_nodup hndC') (List.mem_flatMap.mpr ⟨(T, cs'), hm, List.mem_flatMap.mpr ⟨(C, tag, fl), hc,
         by simp [caseMeths, applyKey]⟩⟩) ∅
     obtain ⟨⟨⟨hlocC, h256⟩, htn⟩, hpar⟩ := hsc
-    have hCOK : StructOK (buildCtx (progOf sts ses fs)) (buildPkg names (mainPkg sts ses fs)) 0 C .nil :=
+    have hCOK : StructOK (buildCtx (progOf sts ses fs fmt)) (buildPkg names (mainPkg sts ses fs fmt)) 0 C .nil :=
       ⟨hmainOK hu, hentry _ hEC, hlocC, trivial⟩
     have htn' : tagName T C ≠ "_" := by simpa using htn
     refine ⟨hlk, ⟨0, hCOK⟩, ⟨0, hmainOK hu, hmeth⟩, ⟨0, j, hentry _ hEK⟩, h256, htn', hpn, ?_, hag⟩
@@ -1627,7 +1682,17 @@ theorem lowerProg_funRel0 {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerPr
         rcases entries_file0 he with ⟨s', hs'⟩ | ⟨_, _, _, hs'⟩ | ⟨_, _, _, hs'⟩ <;> rw [hs'] at hdo <;> cases hdo
         rfl
       subst hfi
-      simp [importOf, calleeEnv, hmain', himps, hne, hin hne]
+      cases fmt <;> simp [importOf, calleeEnv, hmain', himps, hne, hin hne, hfmtN, List.lookup]
+
+theorem declKeys_nodup {ds : Spec.Decls} (hsok : sealedOK ds = true) : (declKeys ds).Nodup := by
+  simp only [sealedOK, Bool.and_eq_true, decide_eq_true_eq] at hsok
+  exact hsok.1.1.1.1.1.1.1
+
+theorem lowerProg_funRel0 {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerProg K ds = some p) :
+    FunRel0 K (progSigs ds) ds (buildCtx p) "main" := by
+  obtain ⟨fs, hok, hsok, hfs, -, rfl⟩ := lowerProg_some h
+  have := progOf_funRel0 hok hsok hfs [] (by simp) (by simpa using declKeys_nodup hsok) false
+  simpa using this
 
 theorem tagName_ne_v (T C : String) : tagName T C ≠ "v" := by
   intro h
@@ -1672,14 +1737,18 @@ theorem find_case : ∀ {L : List (String × Cases)}, (L.flatMap fun x => x.2.ma
     sealed type of its table: the standard library holds `Option` and `Tuple`
     (`StdOptOK`), `main` declares the type (`SealedOK`) and the case with its `Unapply`
     as the transformer writes them, and no other case has its tag (`UnapplyOK`). -/
-theorem lowerProg_unapply {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerProg K ds = some p) {T : String}
-    {cs : Cases} (hT : sealedTable ds T = some cs) {C : String} {tag : Nat} {fl : List (String × BKind)}
+theorem progOf_unapply {K : Nat} {ds : Spec.Decls} {fs0 : List (String × Sig × List Stmt)} (hok : namesOK ds = true)
+    (hsok : sealedOK ds = true) (hfs : lowerFuns K ds = some fs0) (ex : List (String × Sig × List Stmt))
+    (hex : ∀ y ∈ ex, reservedNames.contains y.1 = false) (hexnd : (declKeys ds ++ ex.map (·.1)).Nodup) (fmt : Bool)
+    {T : String} {cs : Cases} (hT : sealedTable ds T = some cs) {C : String} {tag : Nat} {fl : List (String × BKind)}
     (hlk : cs.lookup C = some (tag, fl)) :
-    ∃ pstd pm fi, StdOptOK (buildCtx p) pstd ∧ SealedOK (buildCtx p) pm fi T cs ∧
-      ((sealedTys cs).map (·.1)).Nodup ∧ UnapplyOK (buildCtx p) pm T C cs tag fl := by
-  have hFR := lowerProg_funRel0 h
+    ∃ pstd pm fi, StdOptOK (buildCtx (progOf (progStructs ds) (progSealeds ds) (fs0 ++ ex) fmt)) pstd ∧
+      SealedOK (buildCtx (progOf (progStructs ds) (progSealeds ds) (fs0 ++ ex) fmt)) pm fi T cs ∧
+      ((sealedTys cs).map (·.1)).Nodup ∧
+      UnapplyOK (buildCtx (progOf (progStructs ds) (progSealeds ds) (fs0 ++ ex) fmt)) pm T C cs tag fl := by
+  have hFR := progOf_funRel0 hok hsok hfs ex hex hexnd fmt
   obtain ⟨-, ⟨⟨pm0, fi, hSOK⟩, hndT⟩, -, -⟩ := hFR.sealeds T cs hT
-  obtain ⟨fs, hok, hsok, hfs, -, rfl⟩ := lowerProg_some h
+  generalize hfsdef : fs0 ++ ex = fs at hFR hSOK ⊢
   simp only [namesOK, Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq, List.any_eq_false,
     List.all_eq_true] at hok
   obtain ⟨⟨⟨⟨-, hres⟩, -⟩, -⟩, -⟩ := hok
@@ -1701,19 +1770,22 @@ theorem lowerProg_unapply {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerPr
   rw [hlk] at hlk'
   cases hlk'
   -- `main`'s package, its methods
-  have hkeys : fs.map (·.1) = kindNames ds :=
+  have hkeys : fs0.map (·.1) = kindNames ds :=
     mapM_some_map hfs _ _ fun x y hy => lowerOne_fst hy
   have hinit : ∀ d ∈ fs, d.1 ≠ "init" := by
     intro d hd he
-    have hm' : d.1 ∈ kindNames ds := by rw [← hkeys]; exact List.mem_map_of_mem hd
-    have := hres _ (List.mem_append_left _ hm')
-    rw [he] at this; exact absurd (by decide) this
-  obtain ⟨names, hin, hmain, hstd⟩ := buildCtx_progOf (progStructs ds) (progSealeds ds) fs
-  obtain ⟨-, hmeths, -⟩ := buildPkg_main names (progStructs ds) (progSealeds ds) fs hinit
-  have hpm : pm = buildPkg names (mainPkg (progStructs ds) (progSealeds ds) fs) := by
+    rw [← hfsdef] at hd
+    rcases List.mem_append.mp hd with hd | hd
+    · have hm' : d.1 ∈ kindNames ds := by rw [← hkeys]; exact List.mem_map_of_mem hd
+      have := hres _ (List.mem_append_left _ hm')
+      rw [he] at this; exact absurd (by decide) this
+    · have := hex d hd; rw [he] at this; exact absurd this (by decide)
+  obtain ⟨names, hin, hmain, hstd, -⟩ := buildCtx_progOf (progStructs ds) (progSealeds ds) fs fmt
+  obtain ⟨-, hmeths, -, -, -⟩ := buildPkg_main names (progStructs ds) (progSealeds ds) fs hinit fmt
+  have hpm : pm = buildPkg names (mainPkg (progStructs ds) (progSealeds ds) fs fmt) := by
     rw [hmain] at hpmain; exact (Option.some.inj hpmain).symm
   subst hpm
-  have hpm0 : pm0 = buildPkg names (mainPkg (progStructs ds) (progSealeds ds) fs) := by
+  have hpm0 : pm0 = buildPkg names (mainPkg (progStructs ds) (progSealeds ds) fs fmt) := by
     have := hSOK.pkg; rw [hmain] at this; exact (Option.some.inj this).symm
   subst hpm0
   have hstdS : stdOf (progSealeds ds) = stdExcerptS := by
@@ -1722,7 +1794,7 @@ theorem lowerProg_unapply {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerPr
     | cons _ _ => rfl
   have hstd' := hstd hu
   rw [hstdS] at hstd'
-  have hmeth : methodOf (buildCtx (progOf (progStructs ds) (progSealeds ds) fs)) "main" C "Unapply" =
+  have hmeth : methodOf (buildCtx (progOf (progStructs ds) (progSealeds ds) fs fmt)) "main" C "Unapply" =
       some (unapplyMethod 0 T C fl) := by
     unfold methodOf
     rw [hmain]
@@ -1758,7 +1830,7 @@ theorem lowerProg_unapply {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerPr
     exact this.1
   -- `main`'s file is `0`: `Apply` is declared there
   obtain ⟨fiA, hmA, hmeA⟩ := hcase.method
-  have hmethA : methodOf (buildCtx (progOf (progStructs ds) (progSealeds ds) fs)) "main" C "Apply" =
+  have hmethA : methodOf (buildCtx (progOf (progStructs ds) (progSealeds ds) fs fmt)) "main" C "Apply" =
       some (applyMethod 0 T C cs fl) := by
     unfold methodOf
     rw [hmain]
@@ -1776,9 +1848,28 @@ theorem lowerProg_unapply {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerPr
 
 /-- **The context GoCore builds for a lowered program meets `FunRel`**: `FunRel0`
     (`lowerProg_funRel0`), and each case's `Unapply` (`lowerProg_unapply`). -/
+theorem lowerProg_unapply {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerProg K ds = some p) {T : String}
+    {cs : Cases} (hT : sealedTable ds T = some cs) {C : String} {tag : Nat} {fl : List (String × BKind)}
+    (hlk : cs.lookup C = some (tag, fl)) :
+    ∃ pstd pm fi, StdOptOK (buildCtx p) pstd ∧ SealedOK (buildCtx p) pm fi T cs ∧
+      ((sealedTys cs).map (·.1)).Nodup ∧ UnapplyOK (buildCtx p) pm T C cs tag fl := by
+  obtain ⟨fs, hok, hsok, hfs, -, rfl⟩ := lowerProg_some h
+  have := progOf_unapply hok hsok hfs [] (by simp) (by simpa using declKeys_nodup hsok) false hT hlk
+  rw [List.append_nil] at this
+  exact this
+
+theorem progOf_funRel {K : Nat} {ds : Spec.Decls} {fs0 : List (String × Sig × List Stmt)} (hok : namesOK ds = true)
+    (hsok : sealedOK ds = true) (hfs : lowerFuns K ds = some fs0) (ex : List (String × Sig × List Stmt))
+    (hex : ∀ y ∈ ex, reservedNames.contains y.1 = false) (hexnd : (declKeys ds ++ ex.map (·.1)).Nodup) (fmt : Bool) :
+    FunRel K (progSigs ds) ds (buildCtx (progOf (progStructs ds) (progSealeds ds) (fs0 ++ ex) fmt)) "main" :=
+  { progOf_funRel0 hok hsok hfs ex hex hexnd fmt with
+    unapply := fun _ _ _ _ _ hT hlk => progOf_unapply hok hsok hfs ex hex hexnd fmt hT hlk }
+
 theorem lowerProg_funRel {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerProg K ds = some p) :
-    FunRel K (progSigs ds) ds (buildCtx p) "main" :=
-  { lowerProg_funRel0 h with unapply := fun _ _ _ _ _ hT hlk => lowerProg_unapply h hT hlk }
+    FunRel K (progSigs ds) ds (buildCtx p) "main" := by
+  obtain ⟨fs, hok, hsok, hfs, -, rfl⟩ := lowerProg_some h
+  have := progOf_funRel hok hsok hfs [] (by simp) (by simpa using declKeys_nodup hsok) false
+  simpa using this
 
 /-! ## gc's order leaves a lowered program as written -/
 
@@ -1856,17 +1947,17 @@ theorem hDecl_method (prog : Program) (pkg : String) (fi : Nat) (name : String) 
     `Apply` and `Unapply` too), and so the standard library's excerpt, the type and the
     constant declarations. -/
 theorem gc_progOf (sts : List (String × Fields)) (ses : List (String × Cases)) (fs : List (String × Sig × List Stmt))
-    (hb : ∀ d ∈ fs, Body3 d.2.2)
-    (hf : ∀ d ∈ fs, FitsSs (gcScope (progOf sts ses fs) "main" 0 none [] d.2.1 d.2.2) d.2.2)
-    (ha : ∀ x ∈ ses, ∀ c ∈ x.2, BodyOK (progOf sts ses fs) "main" 0 (some (.mk ["_"] (.ident c.1)))
+    (fmt : Bool) (hb : ∀ d ∈ fs, Body3 d.2.2)
+    (hf : ∀ d ∈ fs, FitsSs (gcScope (progOf sts ses fs fmt) "main" 0 none [] d.2.1 d.2.2) d.2.2)
+    (ha : ∀ x ∈ ses, ∀ c ∈ x.2, BodyOK (progOf sts ses fs fmt) "main" 0 (some (.mk ["_"] (.ident c.1)))
       (applyMethod 0 x.1 c.1 x.2 c.2.2).sig (applyBody x.1 c.1 c.2.2))
-    (hu : ∀ x ∈ ses, ∀ c ∈ x.2, BodyOK (progOf sts ses fs) "main" 0 (some (.mk ["_"] (.ident c.1)))
+    (hu : ∀ x ∈ ses, ∀ c ∈ x.2, BodyOK (progOf sts ses fs fmt) "main" 0 (some (.mk ["_"] (.ident c.1)))
       (unapplySig x.1 c.2.2) (unapplyBody x.1 c.1 c.2.2))
-    (hstd : ses ≠ [] → BodyOK (progOf sts ses fs) stdPath 1 (optRecv "Some") someApplySig someApplyBody ∧
-      BodyOK (progOf sts ses fs) stdPath 1 (optRecv "None") noneApplySig noneApplyBody ∧
-      BodyOK (progOf sts ses fs) stdPath 1 (optSelf "s") boolSig isSomeBody ∧
-      BodyOK (progOf sts ses fs) stdPath 1 (optSelf "o") boolSig isDefinedBody) :
-    Order.gc (progOf sts ses fs) = progOf sts ses fs := by
+    (hstd : ses ≠ [] → BodyOK (progOf sts ses fs fmt) stdPath 1 (optRecv "Some") someApplySig someApplyBody ∧
+      BodyOK (progOf sts ses fs fmt) stdPath 1 (optRecv "None") noneApplySig noneApplyBody ∧
+      BodyOK (progOf sts ses fs fmt) stdPath 1 (optSelf "s") boolSig isSomeBody ∧
+      BodyOK (progOf sts ses fs fmt) stdPath 1 (optSelf "o") boolSig isDefinedBody) :
+    Order.gc (progOf sts ses fs fmt) = progOf sts ses fs fmt := by
   refine gcOrder_id _ fun pk hpk x hx hs => mapM_run_id _ _ (fun d hd h => ?_) hs
   simp only [progOf, List.mem_cons] at hpk
   rcases hpk with rfl | hpk
@@ -1881,7 +1972,7 @@ theorem gc_progOf (sts : List (String × Fields)) (ses : List (String × Cases))
     · exact hDecl_method _ _ 0 "Apply" _ _ _ (ha x hx c hc) h
     · exact hDecl_method _ _ 0 "Unapply" _ _ _ (hu x hx c hc) h
     · simp only [funDecl, Hoist.hDecl, StateT.run_bind, StateT.run_pure]
-      rw [show (mainPkg sts ses fs).path = "main" from rfl]
+      rw [show (mainPkg sts ses fs fmt).path = "main" from rfl]
       erw [hSs_noTrig _ y.2.2 (noTrigSs_of _ y.2.2 (hb y hy) (hf y hy)) h]
       rfl
   · cases hs' : usesStd sts ses
@@ -1889,8 +1980,8 @@ theorem gc_progOf (sts : List (String × Fields)) (ses : List (String × Cases))
     · simp only [hs', ite_true, List.mem_singleton] at hpk
       subst hpk
       rw [show (stdOf ses).path = stdPath by unfold stdOf; split <;> rfl]
-      have himm : ∀ d ∈ stdImmFile.decls, ((Hoist.hDecl (buildCtx (progOf sts ses fs))
-          (Hoist.structFields (buildCtx (progOf sts ses fs))) (Hoist.allMethods (buildCtx (progOf sts ses fs)))
+      have himm : ∀ d ∈ stdImmFile.decls, ((Hoist.hDecl (buildCtx (progOf sts ses fs fmt))
+          (Hoist.structFields (buildCtx (progOf sts ses fs fmt))) (Hoist.allMethods (buildCtx (progOf sts ses fs fmt)))
           stdPath 0 d).run h).1 = d := by
         intro d hd
         simp only [stdImmFile, List.mem_cons, List.not_mem_nil, or_false] at hd
@@ -1937,7 +2028,7 @@ theorem lowerProg_gc {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerProg K 
   obtain ⟨fs, -, -, hfs, hfit, rfl⟩ := lowerProg_some h
   simp only [fitsAll, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, List.isEmpty_iff] at hfit
   obtain ⟨⟨hf1, hf2⟩, hf3⟩ := hfit
-  refine gc_progOf _ _ fs (fun d hd => ?_) (fun d hd => fitsSs_sound _ _ (hf1 d hd))
+  refine gc_progOf _ _ fs false (fun d hd => ?_) (fun d hd => fitsSs_sound _ _ (hf1 d hd))
     (fun x hx c hc => bodyFits_sound (hf2 x hx c hc).1) (fun x hx c hc => bodyFits_sound (hf2 x hx c hc).2)
     (fun hne => by
       rcases hf3 with he | ⟨⟨⟨hS, hN⟩, hI⟩, hD⟩
