@@ -21,6 +21,6 @@ func main() {
     // also after an invalid UTF-8 byte, which decodes to one U+FFFD.
     val bad = S("\xffab\xffb")
     Println(bad.IndexOf("b"), bad.LastIndexOf("b"), bad.IndexOfChar('b'))
-    Println(bad.CharAt(bad.IndexOf("b").Get()), bad.CharAt(bad.LastIndexOf("b").Get()))
+    Println(bad.IndexOf("b").FlatMap(bad.CharAt), bad.LastIndexOf("b").FlatMap(bad.CharAt))
     Println(S("héllo").IndexOf("llo"), S("héllo").LastIndexOf("l"))
 }

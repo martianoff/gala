@@ -440,7 +440,7 @@ func byteIndexToRuneIndex(str string, byteIdx int) int {
         }
         runeIdx = runeIdx + 1
     }
-    return runeIdx
+    runeIdx
 }
 
 // IndexOfChar returns index of rune.
