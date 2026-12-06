@@ -1,0 +1,7 @@
+true Some() Some(0) 4
+Some(aa) Some()
+Some(123) None()
+has digits, 0 groups | no digits
+has digits
+Some(Array()) None()
+x -> 42 | no pair

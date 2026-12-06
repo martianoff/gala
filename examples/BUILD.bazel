@@ -4706,6 +4706,18 @@ gala_exec_test(
     ],
 )
 
+# regex: FindFirst is Some("") for an empty match, and a pattern without
+# capture groups matches as an extractor.
+gala_exec_test(
+    name = "regex_empty_and_groupless",
+    src = "regex_empty_and_groupless.gala",
+    expected = "regex_empty_and_groupless.out",
+    deps = [
+        "//collection_immutable",
+        "//regex",
+    ],
+)
+
 # Doc verification: IO effect patterns from website/docs/io.md
 gala_exec_test(
     name = "doc_io_verify",
