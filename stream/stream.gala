@@ -493,7 +493,7 @@ func (s Stream[T]) Get(n int) Option[T] {
 // reaches past end.
 func (s Stream[T]) Slice(start int, end int) Stream[T] {
     val from = if (start < 0) 0 else start
-    return s.Drop(from).Take(end - from)
+    s.Drop(from).Take(end - from)
 }
 
 // Collect applies a partial function and keeps defined results (lazy).
