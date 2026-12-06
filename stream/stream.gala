@@ -204,17 +204,25 @@ func Suspend[T any](thunk func() Stream[T]) Stream[T] {
     )
 }
 
+// skipWhile drops the leading elements of s for which skip holds, in a loop
+// rather than by recursion, so a long run of them does not grow the stack. It
+// returns the rest of s with the rest's head (None when s runs out), so the
+// caller does not force that head again.
+func skipWhile[T any](s Stream[T], skip func(T) bool) Tuple[Stream[T], Option[T]] {
+    var current = s
+    var head = current.Head()
+    for head.IsDefined() && skip(head.Get()) {
+        current = current.Tail()
+        head = current.Head()
+    }
+    (current, head)
+}
+
 // Filter keeps only elements satisfying the predicate (lazy).
 // Forcing the head skips non-matching elements in a loop, so a long run of them
 // does not grow the stack.
 func (s Stream[T]) Filter(p func(T) bool) Stream[T] {
-    var current = s
-    var head = current.Head()
-    for head.IsDefined() && !p(head.Get()) {
-        current = current.Tail()
-        head = current.Head()
-    }
-    val rest = current
+    val (rest, head) = skipWhile(s, (x) => !p(x))
     head match {
         case Some(h) => cons[T](h, () => rest.Tail().Filter(p))
         case None() => empty[T]()
@@ -256,13 +264,8 @@ func (s Stream[T]) Drop(n int) Stream[T] {
 
 // DropWhile skips elements while predicate holds (lazy).
 func (s Stream[T]) DropWhile(p func(T) bool) Stream[T] {
-    var current = s
-    var head = current.Head()
-    for head.IsDefined() && p(head.Get()) {
-        current = current.Tail()
-        head = current.Head()
-    }
-    if (head.IsDefined()) current else empty[T]()
+    val (rest, head) = skipWhile(s, p)
+    if (head.IsDefined()) rest else empty[T]()
 }
 
 // Zip combines two streams into a stream of tuples (lazy).
@@ -322,18 +325,17 @@ func (s Stream[T]) Distinct() Stream[T] = distinctHelper[T](s, EmptyHashSet[any]
 func distinctHelper[T any](s Stream[T], seen HashSet[any]) Stream[T] {
     var current = s
     var head = current.Head()
-    for head.IsDefined() && seen.Contains(head.Get()) {
+    for head.IsDefined() {
+        // One conversion to any per element, shared by Contains and Add.
+        val key any = head.Get()
+        if !seen.Contains(key) {
+            val rest = current
+            return cons[T](head.Get(), () => distinctHelper[T](rest.Tail(), seen.Add(key)))
+        }
         current = current.Tail()
         head = current.Head()
     }
-    val rest = current
-    head match {
-        case Some(h) => {
-            val key any = h
-            cons[T](h, () => distinctHelper[T](rest.Tail(), seen.Add(key)))
-        }
-        case None() => empty[T]()
-    }
+    empty[T]()
 }
 
 // ToArray forces evaluation and collects elements into an Array.

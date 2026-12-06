@@ -63,9 +63,9 @@ func (n Nil[T]) Unapply(l List[T]) Option[bool] {
 // No List operation recurses once per element of an unbounded list, so none
 // overflows the stack on a long one. An operation that builds a list whose
 // length it knows up front (Map, Take, Zip, ...) links the new nodes front to
-// back with mapPrefix. One that learns the length only at the end (Filter,
-// Collect, FlatMap) gathers the elements in a slice and builds back to front
-// with prependSlice.
+// back with mapPrefix. One that learns the length only at the end (FlatMap, and
+// Filter and Collect above shortListLength elements) gathers the elements in a
+// slice and builds back to front with prependSlice.
 
 // shortListLength is the longest list Filter, Collect and FoldRight handle by
 // recursion, which needs no slice and so is faster on a short list. Their
@@ -287,7 +287,7 @@ func (l List[T]) Init() List[T] {
     if l.length == 0 {
         go_builtins.Panic("List.Init on empty list")
     }
-    if (l.length == 1) emptyList[T]() else mapPrefix(l, l.length - 1, (x) => x, emptyList[T]())
+    l.Take(l.length - 1)
 }
 
 // Take returns the first n elements. O(n).
@@ -312,17 +312,14 @@ func (l List[T]) Drop(n int) List[T] {
 
 // TakeWhile returns the longest prefix of elements that satisfy the predicate.
 func (l List[T]) TakeWhile(p func(T) bool) List[T] {
-    // Count the prefix first, so mapPrefix can copy it.
+    // Count the prefix first, so Take can copy it.
     var n = 0
     var current = l
     for current.length > 0 && p(current.head) {
         n = n + 1
         current = *current.tail.Get()
     }
-    if (n == 0) {
-        return emptyList[T]()
-    }
-    if (n == l.length) l else mapPrefix(l, n, (x) => x, emptyList[T]())
+    l.Take(n)
 }
 
 // DropWhile drops the longest prefix of elements that satisfy the predicate.
