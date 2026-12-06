@@ -48,6 +48,29 @@ func (t *galaASTTransformer) fmtPackage() *ast.Ident {
 	return ast.NewIdent(name)
 }
 
+// utf8Alias is the name generated code imports Go's unicode/utf8 under when
+// its own name is taken here, as fmtAlias is for fmt.
+const utf8Alias = localNamePrefix + "utf8"
+
+// utf8Package names Go's unicode/utf8 package where generated code calls it
+// (a string's Size), and makes the file import it under that name, as
+// fmtPackage does for fmt.
+func (t *galaASTTransformer) utf8Package() *ast.Ident {
+	name := "utf8"
+	imported := false
+	if e, ok := t.importManager.GetByPath("unicode/utf8"); ok && e != nil && !e.IsDot && !e.Implicit() {
+		name, imported = e.QualifierFor("utf8"), true
+	}
+	if t.nameTaken(name) {
+		t.needsUtf8AliasImport = true
+		return ast.NewIdent(utf8Alias)
+	}
+	if !imported {
+		t.needsUtf8Import = true
+	}
+	return ast.NewIdent(name)
+}
+
 // nameTaken reports whether name, at this point of the file, means something
 // other than a package: a binding in scope, a type parameter, or a function
 // or type of the package.

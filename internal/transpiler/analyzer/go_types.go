@@ -2018,6 +2018,53 @@ func (s typeSet) intersect(o typeSet) typeSet {
 	return typeSet{types: both}
 }
 
+// promotedFields returns the visible fields the struct s, the underlying type
+// of typ, gets through its embedded fields, typed as spelled in home, or nil
+// when there are none. Which field a name selects is go/types' answer
+// (LookupFieldOrMethod): the shallowest one, none when two at that depth
+// tie, and none when a method of that depth or shallower has the name.
+func promotedFields(typ types.Type, s *types.Struct, pkg *types.Package, visible func(types.Object) bool, home *types.Package) map[string]transpiler.Type {
+	// The names of every field reachable through an embedded struct; a
+	// struct already walked (an embedded *T that embeds T) is skipped.
+	var names []string
+	seen := map[types.Type]bool{}
+	var walk func(st *types.Struct, depth int)
+	walk = func(st *types.Struct, depth int) {
+		for f := range st.Fields() {
+			if depth > 0 && visible(f) {
+				names = append(names, f.Name())
+			}
+			if !f.Embedded() {
+				continue
+			}
+			ft := types.Unalias(f.Type())
+			if p, ok := ft.(*types.Pointer); ok {
+				ft = types.Unalias(p.Elem())
+			}
+			inner, ok := ft.Underlying().(*types.Struct)
+			if !ok || seen[ft] {
+				continue
+			}
+			seen[ft] = true
+			walk(inner, depth+1)
+		}
+	}
+	walk(s, 0)
+	var out map[string]transpiler.Type
+	for _, name := range names {
+		obj, index, _ := types.LookupFieldOrMethod(typ, false, pkg, name)
+		v, isVar := obj.(*types.Var)
+		if !isVar || !v.IsField() || len(index) < 2 {
+			continue
+		}
+		if out == nil {
+			out = make(map[string]transpiler.Type)
+		}
+		out[name] = spelledGoTypeIn(v.Type(), home)
+	}
+	return out
+}
+
 // extractTypeData creates GoTypeData for a types.TypeName. Its exported fields
 // and methods are recorded and, when own (the type belongs to the package being
 // compiled), the unexported ones that package declares as well.
@@ -2110,6 +2157,7 @@ func extractTypeData(tn *types.TypeName, forceKind string, own bool) *transpiler
 				data.FieldOrder = append(data.FieldOrder, f.Name())
 			}
 		}
+		data.PromotedFields = promotedFields(typ, s, tn.Pkg(), visible, ownPackage(tn.Pkg(), own))
 	}
 
 	// Extract type parameter names for generic types so downstream consumers

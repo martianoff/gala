@@ -79,3 +79,56 @@ func main() { Println(fmt()) }`,
 		})
 	}
 }
+
+// TestUtf8ShadowedByName is TestFmtShadowedByBinding for unicode/utf8, which
+// a string's Size lowers to: where the name utf8 is taken, the package is
+// imported and called under another name.
+func TestUtf8ShadowedByName(t *testing.T) {
+	cases := []struct {
+		name     string
+		body     string
+		contains []string
+		absent   []string
+	}{
+		{
+			name:     "a local val named utf8",
+			body:     "func main() {\n    val utf8 = \"héllo\"\n    Println(utf8.Size())\n}",
+			contains: []string{`_gala_utf8 "unicode/utf8"`, "_gala_utf8.RuneCountInString(utf8)"},
+		},
+		{
+			name:     "a parameter named utf8",
+			body:     "func size(utf8 string) int = utf8.Size()\nfunc main() { Println(size(\"ab\")) }",
+			contains: []string{"_gala_utf8.RuneCountInString(utf8)"},
+		},
+		{
+			name:     "a function named utf8",
+			body:     "func utf8(s string) int = s.Size()\nfunc main() { Println(utf8(\"ab\")) }",
+			contains: []string{"_gala_utf8.RuneCountInString(s)"},
+			absent:   []string{"\t\"unicode/utf8\""},
+		},
+		{
+			name:     "unicode/utf8 imported under another name",
+			body:     "import u \"unicode/utf8\"\n\nfunc main() { Println(\"ab\".Size(), u.RuneLen('a')) }",
+			contains: []string{`u.RuneCountInString("ab")`},
+			absent:   []string{"_gala_utf8"},
+		},
+		{
+			name:     "no name utf8",
+			body:     "func main() { Println(\"ab\".Size()) }",
+			contains: []string{`utf8.RuneCountInString("ab")`, `"unicode/utf8"`},
+			absent:   []string{"_gala_utf8"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := transpileBareVariant(t, "package main\n\n"+tc.body+"\n")
+			require.NoError(t, err)
+			for _, want := range tc.contains {
+				require.Contains(t, out, want)
+			}
+			for _, not := range tc.absent {
+				require.NotContains(t, out, not)
+			}
+		})
+	}
+}
