@@ -27,17 +27,22 @@ open Gala.GoCore.Full
 section PrintRun
 open Gala.Spec (eval)
 
-/-- `Println` names galaspec's builtin: no package-level variable, function, struct or case
-    of the program is named so (with no local of that name, `resolve` reaches the builtin). -/
+/-- `Println` names galaspec's builtin: no function, struct or case of the program is named
+    so (with no local or package-level variable of that name, `resolve` reaches the builtin);
+    and no function, struct, sealed type or case is named `fmt`, so the file can import `fmt`
+    under its own name (the CLI aliases the import otherwise, and Go rejects `import "fmt"`
+    beside a package-level `fmt`). -/
 def PrintlnDs (ds : Spec.Decls) : Prop :=
-  ds.funcs.lookup "Println" = none ∧ ds.structs.lookup "Println" = none ∧ ds.variant? "Println" = none
+  ds.funcs.lookup "Println" = none ∧ ds.structs.lookup "Println" = none ∧ ds.variant? "Println" = none ∧
+    ds.funcs.lookup "fmt" = none ∧ ds.structs.lookup "fmt" = none ∧ ds.sealeds.lookup "fmt" = none ∧
+    ds.variant? "fmt" = none
 
 instance (ds : Spec.Decls) : Decidable (PrintlnDs ds) := by unfold PrintlnDs; infer_instance
 
 theorem resolve_println {ds : Spec.Decls} (hd : PrintlnDs ds) {locals globals : Spec.Env}
     (hl : Spec.lookup locals "Println" = none) (hg : Spec.lookup globals "Println" = none) :
     Spec.resolve ds locals globals "Println" = .print true := by
-  obtain ⟨h1, h2, h3⟩ := hd
+  obtain ⟨h1, h2, h3, -⟩ := hd
   simp [Spec.resolve, Spec.lookupVar, hl, hg, h1, h2, h3]
 
 /-- galaspec's `Println(args)`: one step, the arguments left to right, then the text

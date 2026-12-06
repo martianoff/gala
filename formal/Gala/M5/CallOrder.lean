@@ -490,7 +490,7 @@ def canonArgs : List Expr → List Ev
 end
 
 /-- **The events of a `fmt` call's arguments** (`scanFmtArgs`, step 5a1): each converted to
-    `any`; a comparison's `bool` is an O-node of its own (gc copies it at its place,
+    `any`; a comparison's or a negation's `bool` is an O-node of its own (gc copies it at its place,
     `addrTemp`), any other argument is read as `canon` reads it. -/
 def canonFmt : List Expr → List Ev
   | [] => []

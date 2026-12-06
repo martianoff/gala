@@ -1626,8 +1626,8 @@ below; this is their order and where they stand.
     two models (GoCore's `fmt`, trusted and tested against `go run`, and galaspec's
     `Println`), not either to Go; it is pinned on a negative `int`, a `bool`, a string with
     a non-ASCII character and `Println()`. gc's order: a `fmt.Println` statement is
-    `Body3` when its arguments, each converted to `any` (a comparison an O-node of its
-    own, `canonFmt`), fire no trigger; Hoist rewrites only statements that do, so the
+    `Body3` when its arguments, each converted to `any` (a comparison or a negation an
+    O-node of its own, `canonFmt`), fire no trigger; Hoist rewrites only statements that do, so the
     order result (`gc_runs3`) widens unchanged (`fmt.Println(x / z, f(x))` is refused).
     Of `examples/`, 7 of 573 `main`s lower (88 functions in all), and 5 programs would
     be whole for 5a2's theorems. Re-measured: a `match` used as a value (2 functions, 0

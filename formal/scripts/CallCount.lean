@@ -46,7 +46,7 @@
 
   Step 5a1: a function named `main` with no result is sorted on its own, not as
   `unit-result`: `main-lowered` (`lowerMain` lowers it, `Body3`, and it fits gc's scope in
-  the file of the lowered functions with `main` and `import "fmt"` added), else
+  the file of the lowered functions with `main` added, and `import "fmt"` where it prints), else
   `main-order-predicate`, `main-not-fit` or `main-refused` (`lowerMain` does not lower it).
   A whole program is counted `program-whole` when its `main` is `main-lowered`, `lowerProg`
   lowers its other functions, every function is `main` or of the lowered kinds, and it
@@ -98,7 +98,8 @@ def valueSubs : Expr → List Expr
   | .unary _ x | .select x _ | .paren x | .named _ x => [x]
   | .binary _ l r => [l, r]
   | .call _ as | .tuple as | .interp as => as
-  | .ifExpr c _ _ | .ifStmt c _ _ => [c]
+  | .ifExpr c a b => [c, a, b]
+  | .ifStmt c _ _ => [c]
   | .mtch s _ => [s]
   | .decl _ _ _ _ vs | .assign _ _ vs => vs
   | _ => []
@@ -277,11 +278,18 @@ def reason (ds : Decls) (globals : List String) (sg0 sg : Sigs) (fs : List (Stri
 
 /-- The lowered program with `main` added: its body declared in `main`'s file, which also
     imports `fmt` (step 5a1; step 5a2's `lowerProgram`). -/
+partial def printsS : GoCore.Full.Stmt → Bool
+  | .expr (.call (.selector (.ident "fmt") _) _ _) => true
+  | .block ss => ss.any printsS
+  | .if_ _ _ b els => b.any printsS || (els.map printsS).getD false
+  | _ => false
+
 def withMain (p : GoCore.Full.Program) (lb : List GoCore.Full.Stmt) : GoCore.Full.Program :=
   match p.packages with
   | pk :: rest => match pk.files with
     | [f] =>
-      let f' : GoCore.Full.File := ⟨f.name, f.imports ++ [⟨"", "fmt"⟩],
+      -- The CLI imports `fmt` only where it calls it (Go rejects an unused import).
+      let f' : GoCore.Full.File := ⟨f.name, f.imports ++ (if lb.any printsS then [⟨"", "fmt"⟩] else []),
         f.decls ++ [.func "main" none [] (.mk [] [] false) (some lb)]⟩
       ⟨{ pk with files := [f'] } :: rest⟩
     | _ => p
@@ -302,7 +310,7 @@ def mainReason (ds : Decls) (sg : Sigs) (fs : List (String × GoCore.Full.Sig ×
     kinds and lowered (`lowered` names them), no package-level variable, nothing outside the
     subset. -/
 def wholeProg (ds : Decls) (gs : List GlobalDecl) (lowered : String → Bool) (mainLowered : Bool) : Bool :=
-  gs.isEmpty && ds.unsupported.isEmpty && mainLowered &&
+  gs.isEmpty && ds.unsupported.isEmpty && namesOK ds && sealedOK ds && mainLowered &&
   ds.funcs.all (fun (f, _) => f == "main" || lowered f)
 
 def main (args : List String) : IO UInt32 := do
@@ -347,6 +355,7 @@ def main (args : List String) : IO UInt32 := do
           let extra := fun (f : String) => (rs.lookup f) == some row
           if ds.funcs.any (fun (f, _) => extra f) then
             let sgX : Sigs := { sg with fn := fun g => if extra g then sg0 g else sg g }
+            -- A lower bound: a function calling one of the extra ones stays `calls-outside`.
             -- The extra functions' bodies are not lowered here: `main`'s order and fit are
             -- checked in the file of the functions that lower, the extra ones declared there
             -- with their signatures and an empty body.
