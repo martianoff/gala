@@ -104,10 +104,11 @@ the check only fires when the judgement is safe. It says nothing when:
   methods a hand-written `.go` file of that package declares on it.
 
 **Scope.** This code covers a method call on a known GALA type, and on a
-value of a Go type whose method set is known: a Go named type
-(`time.Now().Foo()`, with its promoted and pointer-receiver methods and its
-fields counted), a Go slice or map (`SliceOf(1).Head()`), or a basic type
-(`n.Foo()` for an `int`); a string's `Size`/`ByteSize` and a slice's or
+value of a Go type whose method set is known: a Go named type that embeds
+nothing (`time.Now().Foo()`, with its pointer-receiver methods and its fields
+counted; an exported method name only), a Go slice or map
+(`SliceOf(1).Head()`), or a basic type where it is certain, a literal or a
+declared field of a GALA struct (`p.X.Foo()` for an `int` field); a string's `Size`/`ByteSize` and a slice's or
 map's `Size` are GALA's and are accepted. It applies in generic
 code too: a type's methods do not depend on its type arguments, so `Node[T]`
 inside `func walk[T any]` is checked exactly as `Node[int]` is. It does not

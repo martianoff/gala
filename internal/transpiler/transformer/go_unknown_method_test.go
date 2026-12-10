@@ -79,6 +79,12 @@ func main() {
 func main() {
     Println((2 * time.Second).Seconds())
 }`},
+		{"a val holding an operation's result", `import "time"
+
+func main() {
+    val d = 2 * time.Second
+    Println(d.Seconds())
+}`},
 		{"a struct that embeds a field", `import "bufio"
 import "strings"
 

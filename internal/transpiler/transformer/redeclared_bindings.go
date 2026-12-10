@@ -89,7 +89,14 @@ func (t *galaASTTransformer) checkRedeclaredBindings(file *ast.File) error {
 		case *ast.CaseClause:
 			found = t.appendRedeclared(found, s.Body, nil, nil, clauses[s])
 		case *ast.CommClause:
-			found = t.appendRedeclared(found, s.Body, nil, nil, "")
+			// `case v := <-ch:` declares v in the clause's scope.
+			received := ""
+			if a, ok := s.Comm.(*ast.AssignStmt); ok && a.Tok == token.DEFINE && len(a.Lhs) > 0 {
+				if id, ok := a.Lhs[0].(*ast.Ident); ok {
+					received = id.Name
+				}
+			}
+			found = t.appendRedeclared(found, s.Body, nil, nil, received)
 		}
 		return true
 	})
@@ -109,8 +116,8 @@ func (t *galaASTTransformer) checkRedeclaredBindings(file *ast.File) error {
 // appendRedeclared appends to found the tracked bindings that the statements
 // of list declare again, in a scope that starts with the receiver and
 // parameters of fn when list is its body (recv and fn nil otherwise), or with
-// switchVar when list is a clause of a type switch that declares it ("" for
-// none). A list that declares no tracked binding is not walked.
+// switchVar when list is a clause that declares it, of a type switch or a
+// select ("" for none). A list that declares no tracked binding is not walked.
 func (t *galaASTTransformer) appendRedeclared(found []redeclaredBinding, list []ast.Stmt, recv *ast.FieldList, fn *ast.FuncType, switchVar string) []redeclaredBinding {
 	if !slices.ContainsFunc(list, func(s ast.Stmt) bool { return t.trackedSpecs(s) != nil }) {
 		return found

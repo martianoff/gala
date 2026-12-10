@@ -891,8 +891,8 @@ func (t *galaASTTransformer) transform(richAST *transpiler.RichAST, collectLSPMe
 		w.Flush()
 	}
 
-	// So are a local val or var declared again in its scope, and one nothing
-	// reads.
+	// A local val or var declared again in its scope, or one nothing reads,
+	// is GALA's error, not Go's.
 	if err := t.checkRedeclaredBindings(file); err != nil {
 		return nil, nil, err
 	}
