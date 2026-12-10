@@ -181,7 +181,10 @@ All functions live at package level. Names mirror Go's `strings.X` exactly so a 
 |---|---|
 | `Concat(other Str) Str` | Concatenate two strings |
 | `Plus(other Str) Str` | Alias for `Concat` |
-| `Equals(other Str) bool` | Exact equality |
+| `Equal(other Str) bool` | Exact equality of the text, byte for byte as `==` on `string`; `==` on two `Str`s calls it |
+| `Equals(other Str) bool` | Same as `Equal` |
+| `Hash() uint32` | Hash of the text, consistent with `Equal`, so a `Str` can key a `HashMap` or `HashSet` |
+| `String() string` | The text, so printing or interpolating a `Str` shows it |
 | `EqualsIgnoreCase(other Str) bool` | Case-insensitive equality |
 | `Compare(other Str) int` | Lexicographic comparison (-1, 0, 1) |
 

@@ -361,8 +361,20 @@ func (s Str) Concat(other Str) Str {
 // Plus is an alias for Concat.
 func (s Str) Plus(other Str) Str = s.Concat(other)
 
-// Equals compares for equality.
-func (s Str) Equals(other Str) bool = s.str == other.str
+// Equals compares for equality; it is the same as ==.
+func (s Str) Equals(other Str) bool = s.Equal(other)
+
+// Equal compares the text byte for byte, as == does for two strings, so == on
+// two Strs, and every collection lookup built on it, holds for equal text.
+func (s Str) Equal(other Str) bool = s.str == other.str
+
+// Hash hashes the text, consistent with Equal, so a Str can key a HashMap or
+// HashSet.
+func (s Str) Hash() uint32 = HashString(s.str)
+
+// String returns the text, so printing a Str or interpolating it shows the
+// text.
+func (s Str) String() string = s.str
 
 // EqualsIgnoreCase compares ignoring case.
 func (s Str) EqualsIgnoreCase(other Str) bool = gostrings.EqualFold(s.str, other.str)
@@ -416,18 +428,17 @@ func (s Str) LastIndexOf(substr string) Option[int] {
     return When(idx >= 0, byteIndexToRuneIndex(s.str, idx))
 }
 
-// byteIndexToRuneIndex converts a byte index to a rune index.
+// byteIndexToRuneIndex counts the runes that start before byteIdx, taking each
+// start from range so an invalid byte counts as the one rune it decodes to.
 func byteIndexToRuneIndex(str string, byteIdx int) int {
     var runeIdx = 0
-    var bytePos = 0
-    for _, r := range str {
-        if bytePos >= byteIdx {
+    for i := range str {
+        if i >= byteIdx {
             return runeIdx
         }
-        bytePos = bytePos + string(r).ByteSize()
         runeIdx = runeIdx + 1
     }
-    return runeIdx
+    runeIdx
 }
 
 // IndexOfChar returns index of rune.

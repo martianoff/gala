@@ -3698,6 +3698,18 @@ gala_exec_test(
     ],
 )
 
+# A Str is a value: equal text is ==, hashes alike and prints as text; IndexOf
+# counts runes like CharAt, also after an invalid UTF-8 byte
+gala_exec_test(
+    name = "str_value_semantics",
+    src = "str_value_semantics.gala",
+    expected = "str_value_semantics.out",
+    deps = [
+        "//collection_immutable",
+        "//strings",
+    ],
+)
+
 # A type argument that reaches a lambda keeps what it is: a function type stays
 # callable with its result type, and a Go type under an aliased import (beside
 # the same-name GALA package) keeps its methods' result types.
