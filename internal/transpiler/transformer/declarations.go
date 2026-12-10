@@ -1091,7 +1091,8 @@ func (t *galaASTTransformer) lowerFuncDecl(d funcDecl) (ast.Decl, error) {
 			// Guaranteed self-tail-call optimization: rewrite direct self-tail
 			// recursion in an if-expression body into a `for {}` loop so deep
 			// recursion runs in constant stack space. Restricted to plain
-			// functions (no receiver, so `name` is the un-mangled call target);
+			// functions (no receiver, so `name` is the un-mangled call target)
+			// whose tail calls and conditions keep no closure over a parameter;
 			// receiver/generic-method forms fall through to the normal lowering.
 			loopBody, ok, tcoErr := t.tryTransformSelfTailRecursion(d.expr, name, funcType)
 			if tcoErr != nil {

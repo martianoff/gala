@@ -28,11 +28,13 @@ type tailCtx struct {
 	retType    ast.Expr
 }
 
-// errKeepRecursion stops the rewrite of a function that must keep its real
-// recursion: a condition on the way to a loop step holds a closure (see
-// buildTailIfStmt). It never reaches the caller of
+// keepRecursion stops the rewrite of a function that must keep its real
+// recursion: a condition on the way to a loop step holds a closure over a
+// parameter (see buildTailIfStmt). It never reaches the caller of
 // tryTransformSelfTailRecursion.
-var errKeepRecursion = errors.New("tail-call rewrite declined")
+type keepRecursion struct{}
+
+func (keepRecursion) Error() string { return "tail-call rewrite declined" }
 
 // tailResultSlot is the slot a terminal branch fills: the declared return
 // type, as for transformExpressionBodiedFunction.
@@ -136,7 +138,7 @@ func (t *galaASTTransformer) tryTransformSelfTailRecursion(
 	tc := &tailCtx{funcName: funcName, paramNames: paramNames, paramTypes: paramTypes, retType: retType}
 
 	ifStmt, found, err := t.buildTailIfStmt(ifExpr, tc)
-	if errors.Is(err, errKeepRecursion) {
+	if errors.As(err, new(keepRecursion)) {
 		return nil, false, nil
 	}
 	if err != nil {
@@ -220,15 +222,16 @@ func (t *galaASTTransformer) buildTailIfStmt(
 		return nil, false, err
 	}
 
-	// A closure in the condition of an if that leads to a loop step captures
-	// the loop-carried parameters, which that step reassigns: a closure kept
-	// past the iteration (registered, or run by a Future) would then see a
-	// later call's values, not those of its own call, as it does under the
-	// real recursion. A condition only on the way to returns is evaluated in
-	// the last iteration, so its closures are safe.
+	// A closure over a parameter in the condition of an if that leads to a
+	// loop step captures the loop-carried variable, which that step
+	// reassigns: a closure kept past the iteration (registered, or run by a
+	// Future) would then see a later call's values, not those of its own
+	// call, as it does under the real recursion. A condition only on the way
+	// to returns is evaluated in the last iteration, so its closures are
+	// safe.
 	found := thenFound || elseFound
-	if found && containsEscapingFuncLit(cond) {
-		return nil, false, errKeepRecursion
+	if found && capturesAny(cond, tc.paramNames) {
+		return nil, false, keepRecursion{}
 	}
 
 	return &ast.IfStmt{
@@ -457,11 +460,12 @@ func namesAny(typ ast.Expr, names []string) bool {
 	return found
 }
 
-// containsEscapingFuncLit reports whether e contains a function literal that
-// can outlive its evaluation: any but one called on the spot, as an
-// if-expression or match lowers to, whose body and arguments are searched in
-// turn. A goroutine started anywhere in e counts as one.
-func containsEscapingFuncLit(e ast.Expr) bool {
+// capturesAny reports whether e contains a function literal that can outlive
+// its evaluation and names any of names: any literal but one called on the
+// spot, as an if-expression or match lowers to, whose body and arguments are
+// searched in turn, and any goroutine. A name shadowed inside the literal
+// still counts.
+func capturesAny(e ast.Expr, names []string) bool {
 	found := false
 	var walk func(ast.Node) bool
 	walk = func(n ast.Node) bool {
@@ -469,8 +473,11 @@ func containsEscapingFuncLit(e ast.Expr) bool {
 			return false
 		}
 		switch n := n.(type) {
-		case *ast.FuncLit, *ast.GoStmt:
-			found = true
+		case *ast.FuncLit:
+			found = mentionsAny(n, names)
+			return false
+		case *ast.GoStmt:
+			found = mentionsAny(n, names)
 			return false
 		case *ast.CallExpr:
 			if lit, ok := ast.Unparen(n.Fun).(*ast.FuncLit); ok {
@@ -484,6 +491,18 @@ func containsEscapingFuncLit(e ast.Expr) bool {
 		return true
 	}
 	ast.Inspect(e, walk)
+	return found
+}
+
+// mentionsAny reports whether an identifier in n is one of names.
+func mentionsAny(n ast.Node, names []string) bool {
+	found := false
+	ast.Inspect(n, func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok && slices.Contains(names, id.Name) {
+			found = true
+		}
+		return !found
+	})
 	return found
 }
 

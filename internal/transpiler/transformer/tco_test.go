@@ -247,6 +247,38 @@ func main() {
 			mustHave: []string{"for {", "continue"},
 		},
 		{
+			// The match in the condition is called on the spot, but its arm
+			// passes on a closure over the parameter: no loop.
+			name: "closure over a parameter inside a match in a condition falls back",
+			input: `package main
+
+func keep(f func() int) bool = f() < 0
+
+func loop(n int) int = if (n match { case 0 => true case _ => keep(() => n) }) 0 else loop(n - 1)
+
+func main() {
+    Println(loop(3))
+}
+`,
+			mustHave: []string{"return loop(n - 1)"},
+			mustMiss: []string{"for {"},
+		},
+		{
+			// A closure over no parameter sees nothing the loop reassigns.
+			name: "closure over no parameter in a condition keeps the loop",
+			input: `package main
+
+func keep(f func() int) bool = f() < 0
+
+func loop(n int) int = if (n == 0 || keep(() => 1)) 0 else loop(n - 1)
+
+func main() {
+    Println(loop(3))
+}
+`,
+			mustHave: []string{"for {", "continue"},
+		},
+		{
 			// A match applied to the self-call's result keeps the call out of
 			// tail position: the self-call and its match survive, no loop.
 			name: "self-call with a match on its result is not a tail call",
