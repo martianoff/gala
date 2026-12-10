@@ -35,10 +35,10 @@ func (r Regex) Matches(s string) bool = r.Re.MatchString(s)
 // FindFirst returns the leftmost match as Option[string]. It is None when the
 // regex does not match, and Some("") when the leftmost match is empty.
 func (r Regex) FindFirst(s string) Option[string] {
-    // FindString gives "" both for no match and for an empty match, so only
-    // then does MatchString have to tell the two apart.
-    val first = r.Re.FindString(s)
-    if (first != "") Some(first) else if (r.Re.MatchString(s)) Some("") else None()
+    // FindString gives "" both for no match and for an empty match; the index
+    // form tells them apart in the same single scan (nil means no match).
+    val loc = r.Re.FindStringIndex(s)
+    if (loc == nil) None() else Some(go_interop.StringSlice(s, loc[0], loc[1]))
 }
 
 // FindAll returns all non-overlapping matches as an Array.
