@@ -7646,8 +7646,12 @@ func (t *galaASTTransformer) transformArgument(e exprSrc, s slot, strict bool) (
 	// `Future(doSomething())` means `Future(() => doSomething())`. Lambdas and
 	// placeholder lambdas are handled by the earlier branches, so only bare
 	// expressions reach here.
-	// The thunk's body is led by e's line marker.
-	if wrapped, ok := t.wrapExprAsThunkIfNeeded(expr, expectedType, s.tryThunk, t.exprMark(e), byName); ok && !t.ofDeclaredFuncType(expr, declared) {
+	// The thunk's body is led by e's line marker. A value of the parameter's
+	// own named function type is passed as itself.
+	if t.ofDeclaredFuncType(expr, declared) {
+		return expr, nil
+	}
+	if wrapped, ok := t.wrapExprAsThunkIfNeeded(expr, expectedType, s.tryThunk, t.exprMark(e), byName); ok {
 		// A fallible Go call returned where `func() <basic>` is expected is
 		// GALA-E0049, as in a lambda's body (#1555). Only a predeclared basic
 		// result: checkGoResultAgainst compares names, which an alias of the
