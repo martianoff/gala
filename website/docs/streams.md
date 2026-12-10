@@ -23,12 +23,12 @@ import . "martianoff/gala/stream"
 ## Key Concepts
 
 ### Laziness
-All transformation operations (`Map`, `Filter`, `Take`, etc.) are **lazy** - they don't compute elements until forced by a terminal operation.
+All transformation operations (`Map`, `Filter`, `Take`, etc.) are **lazy** past their first element: most compute the head of the stream they return when called (`Intersperse` also the next element), and the rest only when a terminal operation forces it. The operations that skip elements — `Filter`, `FilterNot`, `Collect`, `Drop`, `DropWhile`, and `Slice`, `SplitAt`, `Span` and `Partition`, which use them — also force the elements they skip before that first one; `Distinct` skips repeats in the same way each time its tail is forced. They skip in a loop, so a long run does not grow the stack. `Take(n)` forces nothing past its n-th element, so `From(0).Filter(_ % 7 == 0).Take(3)` ends after three matches.
 
 A function you pass in runs once per element on each traversal, in element order, when that element is reached. A stream does not cache its elements: traversing the same stream again runs the functions again, and so does traversing both streams that `Partition` or `Span` return.
 
 ### Terminal vs Transformation Operations
-- **Transformation operations** return new streams without forcing evaluation
+- **Transformation operations** return new streams, forcing only their first element or two, or the elements they skip before it (see Laziness above)
 - **Terminal operations** (`ToArray`, `ForEach`, `Fold`, etc.) force evaluation
 
 ### Infinite Streams
@@ -128,7 +128,7 @@ val s = Suspend[int](() => expensiveComputation())
 
 ## Transformation Operations (Lazy)
 
-All transformation operations return new streams without forcing evaluation.
+Transformation operations return new streams and force only their first element or two (`Intersperse` looks one element ahead), or the elements they skip before it, as described under Laziness above.
 
 ### Map
 
@@ -465,6 +465,8 @@ val first10 = fibs.Take(10).ToArray()
 | `Suspend[T](thunk)` | Fully lazy stream |
 
 ### Transformation (Lazy)
+
+Lazy past their first element; see [Laziness](#laziness) for the ones that skip elements when called.
 
 | Method | Description |
 |--------|-------------|

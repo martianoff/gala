@@ -4,7 +4,12 @@ package stream
 //
 //	bazel run //stream:stream_bench -- -test.bench=. -test.benchmem -test.run='^$'
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+
+	. "martianoff/gala/std"
+)
 
 var sinkInt int
 
@@ -30,4 +35,52 @@ func BenchmarkStreamForEach(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		s.ForEach(func(x int) { sinkInt += x })
 	}
+}
+
+// The operations below skip elements when the head is forced. Each runs over
+// Range(0, n) at a small, a medium and a large n.
+var streamSkipSizes = []int{8, 100, 10000}
+
+func benchStreamSkip(b *testing.B, op func(s Stream[int], n int) int) {
+	for _, n := range streamSkipSizes {
+		b.Run(fmt.Sprintf("n=%d", n), func(b *testing.B) {
+			b.ReportAllocs()
+			for i := 0; i < b.N; i++ {
+				sinkInt = op(Range(0, n), n)
+			}
+		})
+	}
+}
+
+func BenchmarkStreamSkipFilter(b *testing.B) {
+	benchStreamSkip(b, func(s Stream[int], n int) int {
+		return s.Filter(func(x int) bool { return x == n-1 }).HeadOrElse(-1)
+	})
+}
+
+func BenchmarkStreamSkipCollect(b *testing.B) {
+	benchStreamSkip(b, func(s Stream[int], n int) int {
+		return Stream_Collect(s, func(x int) Option[int] {
+			if x == n-1 {
+				return Some[int]{}.Apply(x)
+			}
+			return None[int]{}.Apply()
+		}).HeadOrElse(-1)
+	})
+}
+
+func BenchmarkStreamSkipDrop(b *testing.B) {
+	benchStreamSkip(b, func(s Stream[int], n int) int { return s.Drop(n - 1).HeadOrElse(-1) })
+}
+
+func BenchmarkStreamSkipDropWhile(b *testing.B) {
+	benchStreamSkip(b, func(s Stream[int], n int) int {
+		return s.DropWhile(func(x int) bool { return x < n-1 }).HeadOrElse(-1)
+	})
+}
+
+func BenchmarkStreamSkipFilterAll(b *testing.B) {
+	benchStreamSkip(b, func(s Stream[int], n int) int {
+		return s.Filter(func(x int) bool { return x%2 == 0 }).Count()
+	})
 }

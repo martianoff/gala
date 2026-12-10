@@ -8,7 +8,11 @@ import (
 
 // Stream is a lazy, potentially infinite sequence.
 // Elements are computed on demand using thunks (functions).
-// All transformation operations (Map, Filter, Take, etc.) are lazy.
+// Transformation operations (Map, Filter, Take, etc.) are lazy past their first
+// element: most compute the head when called (Intersperse also the next one),
+// and the ones that skip elements (Filter, FilterNot, Collect, Drop, DropWhile,
+// and Slice, SplitAt, Span and Partition, which use them) also force the skipped
+// elements before it. Distinct skips repeats each time its tail is forced.
 // Terminal operations (ToArray, ForEach, Fold, etc.) force evaluation.
 type Stream[T any] struct {
     headThunk func() Option[T]
@@ -204,24 +208,49 @@ func Suspend[T any](thunk func() Stream[T]) Stream[T] {
     )
 }
 
-// Filter keeps only elements satisfying the predicate (lazy).
-func (s Stream[T]) Filter(p func(T) bool) Stream[T] {
-    return s.Head() match {
-        case Some(h) => if (p(h)) cons[T](h, () => s.Tail().Filter(p)) else s.Tail().Filter(p)
+// skipWhile drops the leading elements of s for which p gives skipOn, in a
+// loop rather than by recursion, so a long run of them does not grow the stack.
+// It returns the rest of s with the rest's head (None when s runs out), so the
+// caller does not force that head again. skipOn saves FilterNot and Filter a
+// negating closure.
+func skipWhile[T any](s Stream[T], p func(T) bool, skipOn bool) Tuple[Stream[T], Option[T]] {
+    var current = s
+    var head = current.Head()
+    for head.IsDefined() && p(head.Get()) == skipOn {
+        current = current.Tail()
+        head = current.Head()
+    }
+    (current, head)
+}
+
+// Filter keeps only elements satisfying the predicate (lazy past the first
+// match). The call itself finds the first match, skipping non-matching elements
+// in a loop, so a long run of them does not grow the stack.
+func (s Stream[T]) Filter(p func(T) bool) Stream[T] = filterBy(s, p, true)
+
+// FilterNot keeps only elements not satisfying the predicate (lazy past the
+// first match, as Filter).
+func (s Stream[T]) FilterNot(p func(T) bool) Stream[T] = filterBy(s, p, false)
+
+// filterBy keeps the elements for which p gives keep: Filter and FilterNot
+// without a negating closure.
+func filterBy[T any](s Stream[T], p func(T) bool, keep bool) Stream[T] {
+    val (rest, head) = skipWhile(s, p, !keep)
+    head match {
+        case Some(h) => cons(h, () => filterBy(rest.Tail(), p, keep))
         case None() => empty[T]()
     }
 }
 
-// FilterNot keeps only elements not satisfying the predicate (lazy).
-func (s Stream[T]) FilterNot(p func(T) bool) Stream[T] = s.Filter((x T) => !p(x))
-
-// Take returns a stream of the first n elements (lazy).
+// Take returns a stream of the first n elements (lazy). It forces nothing past
+// the n-th element, so s.Filter(p).Take(n) ends after n matches even when s is
+// infinite.
 func (s Stream[T]) Take(n int) Stream[T] {
     if n <= 0 {
         return empty[T]()
     }
     return s.Head() match {
-        case Some(h) => cons[T](h, () => s.Tail().Take(n - 1))
+        case Some(h) => cons(h, () => if (n == 1) empty[T]() else s.Tail().Take(n - 1))
         case None() => empty[T]()
     }
 }
@@ -234,23 +263,22 @@ func (s Stream[T]) TakeWhile(p func(T) bool) Stream[T] {
     }
 }
 
-// Drop skips the first n elements (lazy).
+// Drop skips the first n elements. The call itself forces them, in a loop.
 func (s Stream[T]) Drop(n int) Stream[T] {
-    if n <= 0 {
-        return s
+    var current = s
+    var remaining = n
+    for remaining > 0 && current.NonEmpty() {
+        current = current.Tail()
+        remaining = remaining - 1
     }
-    return s.Head() match {
-        case Some(_) => s.Tail().Drop(n - 1)
-        case None() => empty[T]()
-    }
+    if (remaining > 0) empty[T]() else current
 }
 
-// DropWhile skips elements while predicate holds (lazy).
+// DropWhile skips elements while predicate holds. The call itself forces them,
+// in a loop.
 func (s Stream[T]) DropWhile(p func(T) bool) Stream[T] {
-    return s.Head() match {
-        case Some(h) => if (p(h)) s.Tail().DropWhile(p) else s
-        case None() => empty[T]()
-    }
+    val (rest, head) = skipWhile(s, p, true)
+    if (head.IsDefined()) rest else empty[T]()
 }
 
 // Zip combines two streams into a stream of tuples (lazy).
@@ -302,20 +330,26 @@ func (s Stream[T]) Intersperse(sep T) Stream[T] {
     }
 }
 
-// Distinct removes duplicates (lazy, uses O(n) memory for seen elements).
+// Distinct removes duplicates (lazy past each kept element; uses O(n) memory for
+// seen elements). Each step skips a run of seen elements in a loop.
 func (s Stream[T]) Distinct() Stream[T] = distinctHelper[T](s, EmptyHashSet[any]())
 
+// distinctHelper yields the elements of s not in seen, skipping a run of seen
+// ones in a loop rather than by recursion.
 func distinctHelper[T any](s Stream[T], seen HashSet[any]) Stream[T] {
-    return s.Head() match {
-        case Some(h) => {
-            val key any = h
-            if seen.Contains(key) {
-                return distinctHelper[T](s.Tail(), seen)
-            }
-            return cons[T](h, () => distinctHelper[T](s.Tail(), seen.Add(key)))
+    var current = s
+    var head = current.Head()
+    for head.IsDefined() {
+        // One conversion to any per element, shared by Contains and Add.
+        val key any = head.Get()
+        if !seen.Contains(key) {
+            val rest = current
+            return cons(head.Get(), () => distinctHelper(rest.Tail(), seen.Add(key)))
         }
-        case None() => empty[T]()
+        current = current.Tail()
+        head = current.Head()
     }
+    empty[T]()
 }
 
 // ToArray forces evaluation and collects elements into an Array.
@@ -491,13 +525,25 @@ func (s Stream[T]) Get(n int) Option[T] {
 // Slice returns elements from start (inclusive) to end (exclusive).
 func (s Stream[T]) Slice(start int, end int) Stream[T] = s.Drop(start).Take(end - start)
 
-// Collect applies a partial function and keeps defined results (lazy).
+// Collect applies a partial function and keeps defined results (lazy past the
+// first defined result). The call itself finds the first one, skipping
+// elements pf is None for in a loop, so a long run of them does not grow the
+// stack.
 func (s Stream[T]) Collect[U any](pf func(T) Option[U]) Stream[U] {
-    return s.Head() match {
-        case Some(h) => pf(h) match {
-            case Some(v) => cons[U](v, () => s.Tail().Collect[U](pf))
-            case None() => s.Tail().Collect[U](pf)
+    var current = s
+    var head = current.Head()
+    var collected = None[U]()
+    for head.IsDefined() {
+        collected = pf(head.Get())
+        if collected.IsDefined() {
+            break
         }
+        current = current.Tail()
+        head = current.Head()
+    }
+    val rest = current
+    collected match {
+        case Some(v) => cons(v, () => rest.Tail().Collect(pf))
         case None() => empty[U]()
     }
 }

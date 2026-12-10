@@ -1273,6 +1273,18 @@ gala_exec_test(
     deps = ["//collection_immutable"],
 )
 
+# List and Stream operations stay within a 4 MB stack on half a million
+# elements: none recurses once per element.
+gala_exec_test(
+    name = "list_stream_stack_safety",
+    src = "list_stream_stack_safety.gala",
+    expected = "list_stream_stack_safety.out",
+    deps = [
+        "//collection_immutable",
+        "//stream",
+    ],
+)
+
 gala_exec_test(
     name = "list_concat_partition_order",
     src = "list_concat_partition_order.gala",
