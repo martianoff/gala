@@ -1,0 +1,18 @@
+package main
+
+type GThunk[T any] func() T
+
+func run[T any](f GThunk[T]) T = f()
+
+// pass hands f on to a parameter declared GThunk[T]: f is that function
+// itself, not a value a thunk should return.
+func pass[T any](f GThunk[T]) T = run(f)
+
+// force takes a func() T written out; a bare value is lifted into the thunk.
+func force[T any](f func() T) T = f()
+
+func main() {
+    Println(pass(() => "x"))
+    Println(pass(() => 3))
+    Println(force(5))
+}
