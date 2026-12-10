@@ -23,7 +23,7 @@ import . "martianoff/gala/stream"
 ## Key Concepts
 
 ### Laziness
-All transformation operations (`Map`, `Filter`, `Take`, etc.) are **lazy** past their first element: most compute the head of the stream they return when called (`Intersperse` also the next element), and the rest only when a terminal operation forces it. The operations that skip elements — `Filter`, `FilterNot`, `Collect`, `Distinct`, `Drop`, `DropWhile`, and `Slice`, `SplitAt`, `Span` and `Partition`, which use them — also force the elements they skip before that first one. They skip in a loop, so a long run does not grow the stack. On an infinite stream, though, a `Filter`, `Collect`, `Distinct` or `DropWhile` that waits for an element that never comes does not return, whether in the call itself or when the result's tail is forced after its last match.
+All transformation operations (`Map`, `Filter`, `Take`, etc.) are **lazy** past their first element: most compute the head of the stream they return when called (`Intersperse` also the next element), and the rest only when a terminal operation forces it. The operations that skip elements — `Filter`, `FilterNot`, `Collect`, `Distinct`, `Drop`, `DropWhile`, and `Slice`, `SplitAt`, `Span` and `Partition`, which use them — also force the elements they skip before that first one. They skip in a loop, so a long run does not grow the stack. `Take(n)` forces nothing past its n-th element, so `From(0).Filter(_ % 7 == 0).Take(3)` ends after three matches.
 
 A function you pass in runs once per element on each traversal, in element order, when that element is reached. A stream does not cache its elements: traversing the same stream again runs the functions again, and so does traversing both streams that `Partition` or `Span` return.
 
@@ -465,6 +465,8 @@ val first10 = fibs.Take(10).ToArray()
 | `Suspend[T](thunk)` | Fully lazy stream |
 
 ### Transformation (Lazy)
+
+Lazy past their first element; see [Laziness](#laziness) for the ones that skip elements when called.
 
 | Method | Description |
 |--------|-------------|

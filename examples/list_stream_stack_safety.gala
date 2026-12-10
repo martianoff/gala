@@ -39,6 +39,9 @@ func streams() {
     Println("Stream.Drop", st.From(0).Drop(n).Head())
     Println("Stream.DropWhile", st.From(0).DropWhile(_ < n).Head())
     Println("Stream.Distinct", st.Range(0, n).Map((_) => 7).Distinct().ToList())
+    // Take stops at its last element, so Filter is not asked for a fourth
+    // match that never comes.
+    Println("Stream.Filter.Take", st.From(0).Filter(_ < 3).Take(3).ToList())
 }
 
 func main() {
