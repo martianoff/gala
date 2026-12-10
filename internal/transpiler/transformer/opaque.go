@@ -141,7 +141,9 @@ func (t *galaASTTransformer) diagQualifier(pkg string) string {
 	if entry, ok := t.importManager.Qualifier(pkg); ok && entry.Alias != "" && !entry.implicit {
 		return entry.Alias + "."
 	}
-	return pkg + "."
+	// A package keyed apart from another of its name (see
+	// transpiler.PackageKey) is spelled by its name.
+	return transpiler.PackageDisplayName(pkg) + "."
 }
 
 // opaqueName is how diagnostics spell the opaque type meta describes.

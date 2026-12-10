@@ -325,12 +325,15 @@ func (t *galaASTTransformer) unimportableType(typ transpiler.Type) (transpiler.N
 		}
 		path := nt.ImportPath
 		if path == "" {
-			path = t.galaTypeImportPath(nt)
+			path = t.galaTypePackagePath(nt)
 		}
 		if path == "" || slices.ContainsFunc(owns, func(own string) bool { return transpiler.ImportVisible(path, own) }) {
 			return false
 		}
 		if nt.ImportPath == "" {
+			if !t.galaTypeLayoutViolates(nt) {
+				return false
+			}
 			galaPath = path
 		}
 		return true
@@ -338,33 +341,30 @@ func (t *galaASTTransformer) unimportableType(typ transpiler.Type) (transpiler.N
 	named, ok := found.(transpiler.NamedType)
 	if ok && named.ImportPath == "" {
 		named.ImportPath = galaPath
-		named.Package = transpiler.PackageDisplayName(named.Package)
 	}
 	return named, ok
 }
 
-// galaTypeImportPath is the import path of the internal GALA package that
-// declares nt, a type that carries only its package's name, when this file
-// may not import it: the one GALA package of that name the build loaded
-// (richAST.Packages), confirmed by the layout, as GALA-E0041 confirms an
-// import (module.DirContainsInternalViolation), since a package's import
-// path need not be its directory's (a Bazel importpath). It is "" for a type
-// of this package, where no GALA package or more than one has the name, and
-// where the type's file or the layout does not show the violation.
-func (t *galaASTTransformer) galaTypeImportPath(nt transpiler.NamedType) string {
-	if nt.Package == "" || nt.Package == t.packageName || t.filePath == "" {
+// galaTypePackagePath is the import path of the GALA package that declares
+// nt, a type that carries only its package's name: the one GALA package of
+// that name the build loaded (richAST.Packages). It is "" for a type of this
+// package and where no GALA package or more than one has the name.
+func (t *galaASTTransformer) galaTypePackagePath(nt transpiler.NamedType) string {
+	if nt.Package == "" || nt.Package == t.packageName {
 		return ""
 	}
-	path := t.galaPackagePath(nt.Package)
-	if path == "" {
-		return ""
-	}
+	return t.galaPackagePath(nt.Package)
+}
+
+// galaTypeLayoutViolates confirms by the layout that this file may not
+// import the package that declares nt, as GALA-E0041 confirms an import
+// (module.DirContainsInternalViolation): a package's import path need not be
+// its directory's (a Bazel importpath). It is false where nt's file is not
+// known.
+func (t *galaASTTransformer) galaTypeLayoutViolates(nt transpiler.NamedType) bool {
 	meta := t.getTypeMeta(nt.Package + "." + nt.Name)
-	if meta == nil || meta.DefinedIn == "" ||
-		!module.DirContainsInternalViolation(filepath.Dir(t.filePath), filepath.Dir(meta.DefinedIn)) {
-		return ""
-	}
-	return path
+	return t.filePath != "" && meta != nil && meta.DefinedIn != "" &&
+		module.DirContainsInternalViolation(filepath.Dir(t.filePath), filepath.Dir(meta.DefinedIn))
 }
 
 // galaPackagePath is the import path of the one GALA package named name the

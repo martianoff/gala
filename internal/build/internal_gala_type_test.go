@@ -17,23 +17,39 @@ import (
 // internal package ... not allowed"); code that only passes the value
 // between calls builds as before.
 func TestBuild_InternalGalaPackageType(t *testing.T) {
+	// A package named like the internal one, outside its tree: the build
+	// keys the two apart, and the report names the type as written.
+	sameName := map[string]string{
+		"cmd/opts/opts.gala": "package opts\n\nimport \"example.com/galainternal/lib\"\n\n" +
+			"func Has() bool = Some(lib.New(5)).IsDefined()\n",
+	}
 	tests := []struct {
 		name, main, wantOut string
+		extra               map[string]string
 		wantErr             bool
 	}{
 		{name: "a type argument outside the internal package's tree", main: "Println(Some(lib.New(5)).IsDefined())", wantErr: true},
 		{name: "a lambda's parameter outside the internal package's tree", main: "Println(Some(5).Map((n) => lib.New(n)).IsDefined())", wantErr: true},
+		{name: "a type argument in a package named like the internal one", main: "Println(opts.Has(), lib.Size(lib.New(1)))", extra: sameName, wantErr: true},
 		{name: "a value passed between calls", main: "Println(lib.Size(lib.New(2)))", wantOut: "2"},
 		{name: "a field read from a value passed along", main: "Println(lib.New(3).N)", wantOut: "3"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			projectDir := newForeignGenGoProject(t, "example.com/galainternal", map[string]string{
+			imports := "import \"example.com/galainternal/lib\"\n"
+			if tt.extra != nil {
+				imports = "import (\n    \"example.com/galainternal/cmd/opts\"\n    \"example.com/galainternal/lib\"\n)\n"
+			}
+			files := map[string]string{
 				"lib/internal/opts/opts.gala": "package opts\n\nstruct Options(N int)\n",
 				"lib/lib.gala": "package lib\n\nimport \"example.com/galainternal/lib/internal/opts\"\n\n" +
 					"func New(n int) opts.Options = opts.Options(n)\n\nfunc Size(o opts.Options) int = o.N\n",
-				"main.gala": "package main\n\nimport \"example.com/galainternal/lib\"\n\nfunc main() {\n    " + tt.main + "\n}\n",
-			})
+				"main.gala": "package main\n\n" + imports + "\nfunc main() {\n    " + tt.main + "\n}\n",
+			}
+			for name, content := range tt.extra {
+				files[name] = content
+			}
+			projectDir := newForeignGenGoProject(t, "example.com/galainternal", files)
 			if !tt.wantErr {
 				assert.Equal(t, tt.wantOut, buildAndRun(t, projectDir))
 				return
