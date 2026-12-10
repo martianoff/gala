@@ -22,6 +22,8 @@ func parseRange() {
     Println(tu.ParseRFC3339Nano("2262-04-11T23:47:16.854775808Z"))
     // A zone offset that moves an in-range wall time out of range.
     Println(tu.ParseISO("2262-04-11T23:47:16-01:00"))
+    // A layout without a year parses to year 0, outside the range.
+    Println(tu.Parse(time.Kitchen, "3:04PM"))
 }
 
 // UnixSeconds and UnixMillis round down like Go's Unix and UnixMilli, so an
