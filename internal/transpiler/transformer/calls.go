@@ -1434,7 +1434,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 		}
 		var expr ast.Expr
 		var aerr error
-		if pi := methodParamIndex(methodMeta, i); v.lambda.ok() && len(weakConst) > 0 && typeMeta != nil && pi >= 0 {
+		if pi := methodParamIndex(methodMeta, i); len(weakConst) > 0 && typeMeta != nil && pi >= 0 && (v.lambda.ok() || t.probesAsLambda(callArg{expr: v.expr, spread: v.spread}, methodMeta.ParamTypes[pi])) {
 			// A probe changes typeSubst between lowerings, so each one
 			// reads the context afresh.
 			paramType := t.substituteConcreteTypes(methodMeta.ParamTypes[pi], typeMeta.TypeParams, recvTypeArgTypes)
@@ -3154,10 +3154,11 @@ func (t *galaASTTransformer) lowerFunctionArg(
 	lower := func() (ast.Expr, error) {
 		return t.lowerArg(v, s, strict)
 	}
-	if v.lambda.ok() {
+	if v.lambda.ok() || t.probesAsLambda(callArg{expr: v.expr, spread: v.spread}, expected) {
 		// The parameter of a generic function, or the field of a generic
-		// struct or sealed case, the lambda fills, with the call's bindings
-		// and those only untyped constants make.
+		// struct or sealed case, the lambda (or placeholder lambda, `_ *
+		// 2.5`) fills, with the call's bindings and those only untyped
+		// constants make.
 		var declared transpiler.Type
 		var weak map[string]transpiler.Type
 		var subst typeSubstMap
@@ -8068,7 +8069,14 @@ func (t *galaASTTransformer) lambdaActualFuncType(expr ast.Expr) transpiler.Type
 // for a lambda argument to rebind (see weakConstTypeParams).
 func (t *galaASTTransformer) inferFuncTypeSubstFromArgs(funcMeta *transpiler.FunctionMetadata, args argsSrc, preset, fromSlot typeSubstMap) (subst typeSubstMap, placeholders map[string]bool, weak map[string]transpiler.Type) {
 	callArgs := t.callArgs(args, funcMeta.ParamNames)
-	hasLambda := slices.ContainsFunc(callArgs, func(a callArg) bool { return a.lambda.ok() })
+	// A placeholder lambda (`_ * 2.5`) may rebind a constant's binding too.
+	hasLambda := slices.ContainsFunc(callArgs, func(a callArg) bool {
+		if a.lambda.ok() {
+			return true
+		}
+		pi := paramIndex(a.slot, funcMeta.ParamTypes, funcMeta.Variadic)
+		return pi >= 0 && t.probesAsLambda(a, funcMeta.ParamTypes[pi])
+	})
 	var typed map[string]transpiler.Type
 	if len(fromSlot) > 0 || hasLambda {
 		typed = make(map[string]transpiler.Type)
@@ -8207,6 +8215,18 @@ func (t *galaASTTransformer) weakConstTypeParams(funcMeta *transpiler.FunctionMe
 		}
 	}
 	return weak
+}
+
+// probesAsLambda reports whether a, an argument filling a parameter of type
+// param, is a lambda, or a placeholder lambda (`_ * 2.5`) whose `_` is no
+// nested call's, so it may rebind a type parameter only untyped constants
+// bind as a lambda does (lowerLambdaOverWeakConst).
+func (t *galaASTTransformer) probesAsLambda(a callArg, param transpiler.Type) bool {
+	if a.lambda.ok() {
+		return true
+	}
+	param, _ = transpiler.UnwrapSendable(param)
+	return !a.spread && t.isPlaceholderLambdaArg(a.expr, param) && !placeholderInCallArg(a.expr)
 }
 
 // callArg is one argument of a call: its expression (the zero exprSrc for a
@@ -8612,7 +8632,9 @@ func (t *galaASTTransformer) structCtorTypeSubst(
 	if inferred == nil {
 		return explicit, nil
 	}
-	if slices.ContainsFunc(args, func(a callArg) bool { return a.lambda.ok() }) {
+	if slices.ContainsFunc(args, func(a callArg) bool {
+		return a.lambda.ok() || a.slot >= 0 && a.slot < len(fieldTypes) && t.probesAsLambda(a, fieldTypes[a.slot])
+	}) {
 		weak = t.weakConstTypeParams(&transpiler.FunctionMetadata{TypeParams: typeParams, ParamTypes: fieldTypes}, args, inferred, typed, explicit, nil)
 	}
 	maps.Copy(inferred, explicit)
