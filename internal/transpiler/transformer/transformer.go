@@ -1131,7 +1131,7 @@ func (t *galaASTTransformer) declaredAlias(key string) (transpiler.Type, bool) {
 		return nil, false
 	}
 	target, ok := t.fileTypeDeclTargets[key]
-	if !ok || target == nil || !t.spelledInThisPackage(target) {
+	if !ok || target == nil || !t.spelledInThisPackage(target, t.aliasHops()) {
 		return nil, false
 	}
 	return target, true
@@ -1139,19 +1139,34 @@ func (t *galaASTTransformer) declaredAlias(key string) (transpiler.Type, bool) {
 
 // spelledInThisPackage reports whether typ, a type parsed as written, names
 // only predeclared types and this package's own: spelled as written it is
-// already what resolving it would give, with no import qualifier to add.
-func (t *galaASTTransformer) spelledInThisPackage(typ transpiler.Type) bool {
+// already what resolving it would give, with no import qualifier to add. A
+// name of an alias this file declares further down counts only when its own
+// target does, within hops steps, so a chain resolves whole or not at all.
+func (t *galaASTTransformer) spelledInThisPackage(typ transpiler.Type, hops int) bool {
+	if hops < 0 {
+		return false
+	}
+	spelled := func(p transpiler.Type) bool { return t.spelledInThisPackage(p, hops) }
 	switch v := typ.(type) {
 	case transpiler.BasicType:
-		return transpiler.IsPrimitiveType(v.Name) || t.packageDeclaresType(v.Name)
+		if transpiler.IsPrimitiveType(v.Name) {
+			return true
+		}
+		if !t.packageDeclaresType(v.Name) {
+			return false
+		}
+		if next, forward := t.fileTypeDeclTargets[v.Name]; forward && next != nil && !t.walkedTypeDecls[v.Name] && t.typeAliases[v.Name] == nil {
+			return t.spelledInThisPackage(next, hops-1)
+		}
+		return true
 	case transpiler.GenericType:
-		return t.spelledInThisPackage(v.Base) && !slices.ContainsFunc(v.Params, func(p transpiler.Type) bool { return !t.spelledInThisPackage(p) })
+		return spelled(v.Base) && !slices.ContainsFunc(v.Params, func(p transpiler.Type) bool { return !spelled(p) })
 	case transpiler.PointerType:
-		return t.spelledInThisPackage(v.Elem)
+		return spelled(v.Elem)
 	case transpiler.ArrayType:
-		return t.spelledInThisPackage(v.Elem)
+		return spelled(v.Elem)
 	case transpiler.MapType:
-		return t.spelledInThisPackage(v.Key) && t.spelledInThisPackage(v.Elem)
+		return spelled(v.Key) && spelled(v.Elem)
 	}
 	return false
 }

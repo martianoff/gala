@@ -81,7 +81,24 @@ func (t *galaASTTransformer) scopeLocalTypeName(name string) {
 		saveEntry(t.structImmutFields, name),
 		saveEntry(t.typeMetas, name),
 		saveEntry(t.typeAliases, name),
+		hideForwardAlias(t.walkedTypeDecls, name),
 	)
+}
+
+// hideForwardAlias marks name walked in walked until the returned func puts
+// it back, so a top-level alias of that name declared further down the file
+// does not answer for the local type while its scope lasts (see
+// declaredAlias).
+func hideForwardAlias(walked map[string]bool, name string) func() {
+	old, had := walked[name]
+	walked[name] = true
+	return func() {
+		if had {
+			walked[name] = old
+		} else {
+			delete(walked, name)
+		}
+	}
 }
 
 // saveEntry deletes m[key] and returns a func that puts m[key] back to what it
