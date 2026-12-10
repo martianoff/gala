@@ -25,8 +25,9 @@ type tailCtx struct {
 	paramNames []string
 	paramTypes []ast.Expr
 	retType    ast.Expr
-	// carried: the parameters a condition on the way to a loop step captures
-	// (see buildTailIfStmt), which get a variable per iteration.
+	// carried: the parameters a condition on the way to a loop step or a
+	// tail-call argument captures (see carryCaptured), which get a variable
+	// per iteration.
 	carried map[string]bool
 	// steps: the parameter reassignments of the loop steps, which assign a
 	// carried parameter's carrier instead (see carryCapturedParams).

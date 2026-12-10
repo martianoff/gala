@@ -136,7 +136,7 @@ func main() {
 500000500000
 ```
 
-The generated Go is the obvious loop: the condition becomes an `if`, the terminal branch a `return`, and the tail call evaluates every argument into temporaries **using the old parameter values** before reassigning all parameters simultaneously and hitting `continue`. So `sumTo(n - 1, acc + n)` reads the original `n` for both arguments, exactly as the recursion would.
+The generated Go is the obvious loop: the condition becomes an `if`, the terminal branch a `return`, and the tail call evaluates every argument into temporaries **using the old parameter values** before reassigning all parameters simultaneously and hitting `continue`. So `sumTo(n - 1, acc + n)` reads the original `n` for both arguments, exactly as the recursion would. A parameter that something in the condition or the arguments can keep (a lambda over it, a method value, its address) gets a fresh variable in each iteration, just as each recursive call has its own, so what was kept still sees its own call's value.
 
 ### What is and is not rewritten
 

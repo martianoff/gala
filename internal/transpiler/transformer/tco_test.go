@@ -230,6 +230,7 @@ func main() {
 }
 `,
 			mustHave: []string{"for {", "check(func() int"},
+			mustMiss: []string{":= _tmp_"}, // nothing carried
 		},
 		{
 			// A match in the condition lowers to a closure called on the
@@ -244,6 +245,7 @@ func main() {
 }
 `,
 			mustHave: []string{"for {", "continue"},
+			mustMiss: []string{":= _tmp_"}, // nothing carried
 		},
 		{
 			// The match in the condition is called on the spot; the closure
@@ -326,6 +328,7 @@ func main() {
 }
 `,
 			mustHave: []string{"for {", "continue"},
+			mustMiss: []string{":= _tmp_"}, // nothing carried
 		},
 		{
 			// A blank parameter is no variable a closure can keep.
@@ -357,6 +360,7 @@ func main() {
 }
 `,
 			mustHave: []string{"for {", "continue"},
+			mustMiss: []string{":= _tmp_"}, // nothing carried
 		},
 		{
 			// A match applied to the self-call's result keeps the call out of
