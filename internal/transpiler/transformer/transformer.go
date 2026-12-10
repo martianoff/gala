@@ -1111,6 +1111,21 @@ func (t *galaASTTransformer) lookupTypeAlias(name string) (transpiler.Type, bool
 	return transpiler.NilType{}, false
 }
 
+// lookupDeclaredTypeAlias is lookupTypeAlias, also for an alias this file
+// declares further down, which t.typeAliases holds only once its declaration
+// is walked: the target as written (see fileTypeDeclTargets).
+func (t *galaASTTransformer) lookupDeclaredTypeAlias(name string) (transpiler.Type, bool) {
+	if underlying, ok := t.lookupTypeAlias(name); ok {
+		return underlying, true
+	}
+	if qualifier, bare := splitPackageQualifier(name); qualifier == "" || qualifier == t.packageName {
+		if target, ok := t.fileTypeDeclTargets[bare]; ok && target != nil && !target.IsNil() {
+			return target, true
+		}
+	}
+	return transpiler.NilType{}, false
+}
+
 // followAliasChain walks typ through successive alias declarations and returns
 // the type the chain ends at. `type A int64; type B A` resolves B to int64,
 // which is the type Go sees as the base of any receiver or literal naming B.

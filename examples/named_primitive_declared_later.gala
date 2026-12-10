@@ -1,0 +1,15 @@
+package main
+
+// A conversion to a named primitive type works wherever the type is declared
+// in the file, below its first use too.
+
+func warmer(c Celsius) Celsius = c + Celsius(1.5)
+
+func main() {
+    val x = 2.5
+    Println(Celsius(x), Celsius(1), warmer(Celsius(x)), Id(7))
+}
+
+type Celsius float64
+
+type Id int64

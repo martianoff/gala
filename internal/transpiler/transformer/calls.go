@@ -2376,13 +2376,13 @@ func (t *galaASTTransformer) tryTransformCompanionApplyOrStructCtor(
 	// conversion `Millis(v)`, the same form as `int64(v)`. An alias naming a
 	// struct falls through to the construction paths below, since its resolved
 	// name carries the struct's fields.
-	if _, isAlias := t.lookupTypeAlias(typeName); isAlias && len(args) == 1 && len(t.structFields[resolvedTypeName]) == 0 {
+	if _, isAlias := t.lookupDeclaredTypeAlias(typeName); isAlias && len(args) == 1 && len(t.structFields[resolvedTypeName]) == 0 {
 		return true, &ast.CallExpr{Fun: fun, Args: args}, nil
 	}
 	// An alias called on a value of the type it names is a conversion too,
 	// whatever that type is: `Figure(Dot())` for `type Figure Shape`. Read as
 	// a construction it would map the value onto the struct's first field.
-	if target, isAlias := t.lookupTypeAlias(origTypeName); isAlias && len(args) == 1 {
+	if target, isAlias := t.lookupDeclaredTypeAlias(origTypeName); isAlias && len(args) == 1 {
 		want := stripPackagePrefix(t.followAliasChain(target).BaseName())
 		if got := t.getExprTypeName(args[0]); !got.IsNil() && want != "" && stripPackagePrefix(got.BaseName()) == want {
 			return true, &ast.CallExpr{Fun: fun, Args: args}, nil
