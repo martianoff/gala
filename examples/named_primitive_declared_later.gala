@@ -1,9 +1,9 @@
 package main
 
-// A type declared over another works wherever it is declared in the file,
-// below its first use too: a conversion to a named primitive type, a
-// construction through an alias of a struct, and a conversion of a value of
-// the sealed type an alias names.
+// A type declared over a predeclared type or a type of this package works
+// wherever it is declared in the file, below its first use too: a conversion
+// to a named primitive type, a construction through an alias of a struct, and
+// a conversion of a value of the sealed type an alias names.
 
 struct Box(V int)
 
