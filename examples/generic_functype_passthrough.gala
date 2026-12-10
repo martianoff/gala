@@ -15,6 +15,10 @@ func force[T any](f func() T) T = f()
 // thunk's value, lifted as any by-name value.
 func unwrap(f GThunk[GThunk[int]]) GThunk[int] = f()
 
+// keep returns run's result as a GThunk[U]: that binds run's T to GThunk[U],
+// so l is run's thunk value, lifted.
+func keep[U any](l GThunk[U]) GThunk[U] = run(l)
+
 func main() {
     Println(pass(() => "x"))
     Println(pass(() => 3))
@@ -22,4 +26,5 @@ func main() {
     val g GThunk[int] = () => 7
     Println(run[GThunk[int]](g)())
     Println(unwrap(g)())
+    Println(keep(g)())
 }
