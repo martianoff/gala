@@ -767,8 +767,8 @@ func goroutineID() uint64 {
 	return id
 }
 
-// stdTuple is implemented by the std tuple types and nothing else: its method
-// is unexported, so no type of another package can have it.
+// stdTuple is implemented by the std tuple types, and by what embeds one: Go
+// promotes an embedded field's methods, unexported ones included.
 type stdTuple interface{ stdTupleArity() int }
 
 func (Tuple[A, B]) stdTupleArity() int                           { return 2 }
@@ -781,33 +781,24 @@ func (Tuple8[A, B, C, D, E, F, G, H]) stdTupleArity() int        { return 8 }
 func (Tuple9[A, B, C, D, E, F, G, H, I]) stdTupleArity() int     { return 9 }
 func (Tuple10[A, B, C, D, E, F, G, H, I, J]) stdTupleArity() int { return 10 }
 
-// stdTuplePointer is implemented by pointers to the std tuple types only: the
-// method set of a pointer holds its element's methods too, so a pointer to a
-// tuple also has stdTupleArity.
-type stdTuplePointer interface{ stdTuplePointer() }
+// stdPackagePath is the import path of this package, which the tuple types
+// are declared in.
+var stdPackagePath = reflect.TypeOf(Tuple[int, int]{}).PkgPath()
 
-func (*Tuple[A, B]) stdTuplePointer()                           {}
-func (*Tuple3[A, B, C]) stdTuplePointer()                       {}
-func (*Tuple4[A, B, C, D]) stdTuplePointer()                    {}
-func (*Tuple5[A, B, C, D, E]) stdTuplePointer()                 {}
-func (*Tuple6[A, B, C, D, E, F]) stdTuplePointer()              {}
-func (*Tuple7[A, B, C, D, E, F, G]) stdTuplePointer()           {}
-func (*Tuple8[A, B, C, D, E, F, G, H]) stdTuplePointer()        {}
-func (*Tuple9[A, B, C, D, E, F, G, H, I]) stdTuplePointer()     {}
-func (*Tuple10[A, B, C, D, E, F, G, H, I, J]) stdTuplePointer() {}
-
-// TupleArity is the number of elements of v when v holds a std tuple (Tuple,
+// TupleArity is for generated code: a tuple pattern of wildcards only,
+// `case (_, _)`, on a value of an interface or type-parameter type lowers to
+// it. It is the number of elements of v when v holds a std tuple (Tuple,
 // Tuple3, ..., Tuple10) of any element types, read through std's transparent
-// wrappers as As reads it; 0 for any other value, a pointer to a tuple
-// included, as a typed tuple pattern does not match one either. A tuple
-// pattern of wildcards only, `case (_, _)`, on a value of an interface or
-// type-parameter type lowers to it.
+// wrappers as As reads it, and 0 for any other value: a pointer to a tuple or
+// a struct embedding one included, as a typed tuple pattern matches neither.
 func TupleArity(v any) int {
-	if _, isPointer := As[stdTuplePointer](v); isPointer {
+	t, ok := As[stdTuple](v)
+	if !ok {
 		return 0
 	}
-	if t, ok := As[stdTuple](v); ok {
-		return t.stdTupleArity()
+	rt := reflect.TypeOf(t)
+	if rt.Kind() != reflect.Struct || rt.PkgPath() != stdPackagePath || !strings.HasPrefix(rt.Name(), "Tuple") {
+		return 0
 	}
-	return 0
+	return t.stdTupleArity()
 }

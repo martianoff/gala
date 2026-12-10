@@ -835,7 +835,7 @@ val desc = flag match {
 }
 ```
 
-A tuple arm made only of wildcards and bindings (or nested such tuples) matches every value, so it closes a match too:
+A tuple arm made only of wildcards and bindings (or nested such tuples) matches every value of a tuple subject of its arity, so it closes a match too:
 
 ```gala
 func divmod(a int, b int) Tuple3[int, int, string] =
