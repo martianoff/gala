@@ -233,6 +233,20 @@ func main() {
 			mustHave: []string{"for {", "check(func() int"},
 		},
 		{
+			// A match in the condition lowers to a closure called on the
+			// spot, which keeps nothing past the iteration: still a loop.
+			name: "match in a condition leading to a tail call keeps the loop",
+			input: `package main
+
+func loop(n int) int = if (n match { case 0 => true case _ => false }) 0 else loop(n - 1)
+
+func main() {
+    Println(loop(3))
+}
+`,
+			mustHave: []string{"for {", "continue"},
+		},
+		{
 			// A match applied to the self-call's result keeps the call out of
 			// tail position: the self-call and its match survive, no loop.
 			name: "self-call with a match on its result is not a tail call",

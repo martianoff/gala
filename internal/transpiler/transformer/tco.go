@@ -1,6 +1,7 @@
 package transformer
 
 import (
+	"errors"
 	"go/ast"
 	"go/token"
 	"slices"
@@ -25,10 +26,13 @@ type tailCtx struct {
 	paramNames []string
 	paramTypes []ast.Expr
 	retType    ast.Expr
-	// closureInCond: a condition on the way to a loop step holds a closure
-	// (see buildTailIfStmt), so the function keeps its real recursion.
-	closureInCond bool
 }
+
+// errKeepRecursion stops the rewrite of a function that must keep its real
+// recursion: a condition on the way to a loop step holds a closure (see
+// buildTailIfStmt). It never reaches the caller of
+// tryTransformSelfTailRecursion.
+var errKeepRecursion = errors.New("tail-call rewrite declined")
 
 // tailResultSlot is the slot a terminal branch fills: the declared return
 // type, as for transformExpressionBodiedFunction.
@@ -132,12 +136,15 @@ func (t *galaASTTransformer) tryTransformSelfTailRecursion(
 	tc := &tailCtx{funcName: funcName, paramNames: paramNames, paramTypes: paramTypes, retType: retType}
 
 	ifStmt, found, err := t.buildTailIfStmt(ifExpr, tc)
+	if errors.Is(err, errKeepRecursion) {
+		return nil, false, nil
+	}
 	if err != nil {
 		return nil, false, err
 	}
 	// Defensive: the syntactic gate said a tail self-call exists, but the full
 	// pass can still reject it (e.g. named/spread args) — fall back cleanly.
-	if !found || tc.closureInCond {
+	if !found {
 		return nil, false, nil
 	}
 
@@ -219,15 +226,16 @@ func (t *galaASTTransformer) buildTailIfStmt(
 	// later call's values, not those of its own call, as it does under the
 	// real recursion. A condition only on the way to returns is evaluated in
 	// the last iteration, so its closures are safe.
-	if (thenFound || elseFound) && containsFuncLit(cond) {
-		tc.closureInCond = true
+	found := thenFound || elseFound
+	if found && containsEscapingFuncLit(cond) {
+		return nil, false, errKeepRecursion
 	}
 
 	return &ast.IfStmt{
 		Cond: cond,
 		Body: &ast.BlockStmt{List: thenBody},
 		Else: &ast.BlockStmt{List: elseBody},
-	}, thenFound || elseFound, nil
+	}, found, nil
 }
 
 // buildTailBranch lowers a single if-expression branch. A single-expression
@@ -446,6 +454,36 @@ func namesAny(typ ast.Expr, names []string) bool {
 		return !found
 	}
 	ast.Inspect(typ, walk)
+	return found
+}
+
+// containsEscapingFuncLit reports whether e contains a function literal that
+// can outlive its evaluation: any but one called on the spot, as an
+// if-expression or match lowers to, whose body and arguments are searched in
+// turn. A goroutine started anywhere in e counts as one.
+func containsEscapingFuncLit(e ast.Expr) bool {
+	found := false
+	var walk func(ast.Node) bool
+	walk = func(n ast.Node) bool {
+		if found {
+			return false
+		}
+		switch n := n.(type) {
+		case *ast.FuncLit, *ast.GoStmt:
+			found = true
+			return false
+		case *ast.CallExpr:
+			if lit, ok := ast.Unparen(n.Fun).(*ast.FuncLit); ok {
+				ast.Inspect(lit.Body, walk)
+				for _, a := range n.Args {
+					ast.Inspect(a, walk)
+				}
+				return false
+			}
+		}
+		return true
+	}
+	ast.Inspect(e, walk)
 	return found
 }
 

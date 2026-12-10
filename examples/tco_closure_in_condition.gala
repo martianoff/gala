@@ -25,6 +25,10 @@ func isZero(f func() int) bool = f() == 0
 // levels run in constant stack.
 func atZero(n int) int = if (n > 0) atZero(n - 1) else if (isZero(n)) 1 else 2
 
+// isOdd's condition is a match, which runs where it stands and keeps nothing,
+// so it stays a loop too.
+func isOdd(n int, odd bool) bool = if (n match { case 0 => true case _ => false }) odd else isOdd(n - 1, !odd)
+
 func main() {
     loop(3)
     Println(regs.Map((f) => f()))
@@ -32,4 +36,5 @@ func main() {
     byName(2)
     Println(regs.Map((f) => f()))
     Println(atZero(100000000))
+    Println(isOdd(100000001, false))
 }
