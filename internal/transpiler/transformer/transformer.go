@@ -1121,10 +1121,11 @@ func (t *galaASTTransformer) conversionAliasTarget(name string) (transpiler.Type
 	if underlying, ok := t.lookupTypeAlias(name); ok {
 		return underlying, true
 	}
-	if t.loweringForeignDefault() || t.activeTypeParams[name] {
+	qualifier, bare := splitPackageQualifier(name)
+	if t.loweringForeignDefault() || t.activeTypeParams[bare] {
 		return transpiler.NilType{}, false
 	}
-	if qualifier, bare := splitPackageQualifier(name); qualifier == "" || qualifier == t.packageName {
+	if qualifier == "" || qualifier == t.packageName {
 		if target, ok := t.fileTypeDeclTargets[bare]; ok && target != nil {
 			if b, isBasic := target.(transpiler.BasicType); isBasic && transpiler.IsPrimitiveType(b.Name) {
 				return target, true
