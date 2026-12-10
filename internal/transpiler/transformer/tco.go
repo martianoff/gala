@@ -489,10 +489,15 @@ func (t *galaASTTransformer) lowerTailArg(e exprSrc, paramType transpiler.Type, 
 		return t.transformArgument(e, slot{typ: paramType}, false)
 	}
 	if t.isParenthesizedNil(e) {
+		// The thunk, when dropped, takes back what spelling it recorded: the
+		// imports its type named among them.
+		undoImports, undo := t.snapshotCodecImports(), t.snapshotTrialLowering()
 		arg, err := t.transformArgument(e, slot{typ: paramType}, false)
 		if err != nil || !namesAny(arg, hiding) {
 			return arg, err
 		}
+		undoImports()
+		undo()
 		return t.lowerExpr(e)
 	}
 	arg, err := t.lowerExpr(e)
