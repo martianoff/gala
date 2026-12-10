@@ -15,6 +15,7 @@ import (
 // elements before it. Distinct skips repeats each time its tail is forced.
 // Terminal operations (ToArray, ForEach, Fold, etc.) force evaluation.
 type Stream[T any] struct {
+    // headThunk computes the head; Head calls it only while cachedHead is None.
     headThunk func() Option[T]
     tailThunk func() Stream[T]
     evaluated bool
@@ -345,17 +346,18 @@ func concatFrom[T any](front Stream[T], queue List[Stream[T]], back List[Stream[
         if ahead.IsEmpty() && behind.IsEmpty() {
             return current
         }
-        if current.concat.IsDefined() {
-            val st = *current.concat.Get()
-            current = st.front
-            ahead = st.queue.AppendAll(st.back.Reverse()).AppendAll(ahead)
-        }
         head = current.Head()
     }
-    val rest = ahead
-    val later = behind
+    // A segment made by Concat, reached here or as the rest of the front
+    // segment, has its segments taken into this queue instead of being read
+    // through, so nothing nests.
+    for head.IsDefined() && current.concat.IsDefined() {
+        val st = *current.concat.Get()
+        current = st.front
+        ahead = st.queue.AppendAll(st.back.Reverse()).AppendAll(ahead)
+    }
     head match {
-        case Some(h) => concatCell(h, current, rest, later)
+        case Some(h) => concatCell(h, current, ahead, behind)
         case None() => empty[T]()
     }
 }
@@ -366,8 +368,9 @@ func concatFrom[T any](front Stream[T], queue List[Stream[T]], back List[Stream[
 func concatCell[T any](h T, front Stream[T], queue List[Stream[T]], back List[Stream[T]]) Stream[T] {
     var state = concatState(front = front, queue = queue, back = back)
     Stream[T](
-        // Never called: Head reads cachedHead, which holds h.
-        headThunk = () => None[T](),
+        // front's own thunk gives the same head, h, and reusing it costs no
+        // allocation; Head reads cachedHead anyway.
+        headThunk = front.headThunk,
         tailThunk = () => concatFrom(state.front.Tail(), state.queue, state.back),
         evaluated = false,
         cachedHead = Some(h),
@@ -375,7 +378,8 @@ func concatCell[T any](h T, front Stream[T], queue List[Stream[T]], back List[St
     )
 }
 
-// Append adds an element at the end (lazy, but must traverse to end).
+// Append adds an element at the end (lazy). On a stream made by Concat or
+// Append it is O(1): it adds a segment to that stream's queue.
 func (s Stream[T]) Append(elem T) Stream[T] = s.Concat(Of[T](elem))
 
 // Prepend adds an element at the beginning (lazy, O(1)).

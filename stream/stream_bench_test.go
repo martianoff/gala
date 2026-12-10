@@ -112,3 +112,16 @@ func BenchmarkStreamAppendBuilt(b *testing.B) {
 		})
 	}
 }
+
+// Reading Range(0, n).Concat(Of(-1)): every element of the first segment passes
+// through Concat.
+func BenchmarkStreamConcatRead(b *testing.B) {
+	for _, n := range streamSkipSizes {
+		b.Run(fmt.Sprintf("n=%d", n), func(b *testing.B) {
+			b.ReportAllocs()
+			for i := 0; i < b.N; i++ {
+				sinkInt = Range(0, n).Concat(Of(-1)).Count()
+			}
+		})
+	}
+}

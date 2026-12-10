@@ -25,6 +25,15 @@ func deepNested() {
     Println(s.Take(3).MkString(","), s.Drop(199999).Take(2).MkString(","), s.Count())
 }
 
+// Prepend and Append alternated: p(k) = k :: p(k-1) ++ [k].
+func prependAppend() {
+    var s = st.Empty[int]()
+    for i := 0; i < 200000; i++ {
+        s = s.Prepend(i).Append(i)
+    }
+    Println(s.Take(2).MkString(","), s.Drop(199999).Take(2).MkString(","), s.Count())
+}
+
 // Concat keeps the order of its segments, skips empty ones, and still leaves
 // the last segment unforced until it is reached.
 func semantics() {
@@ -47,5 +56,6 @@ func main() {
     debug.SetMaxStack(4 << 20)
     deepAppend()
     deepNested()
+    prependAppend()
     semantics()
 }
