@@ -593,7 +593,9 @@ column lists what each milestone's claim rests on beyond them.
   nested `if`s, with a leaf that calls the function itself with an argument per
   parameter), it emits `for { .. }`: an `if` is `if c { .. } else { .. }`, the self-call
   leaf stores each argument in a temporary (`_tmp_1 := ..`), assigns the parameters from
-  them at once and `continue`s, and any other leaf is `return` of its value. The reference
+  them at once and `continue`s, and any other leaf is `return` of its value. (A parameter
+  that a closure, method value or address keeps gets a carrier instead, redeclared at the
+  top of each iteration, which `lowerFun` does not model.) The reference
   lowering of a function, `lowerFun`, does the same where the transformer's gate fires,
   and nothing where the gate fires but its loop lowering does not apply (a named
   argument, an `if` in a step's argument, a parameter named as a temporary, ...): never

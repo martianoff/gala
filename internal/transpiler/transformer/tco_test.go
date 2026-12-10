@@ -265,8 +265,8 @@ func main() {
 		},
 		{
 			// A match binding named like the parameter hides it where the
-			// closure is made; the iteration's variable is declared outside
-			// the condition, where the parameter is in scope.
+			// closure is made. The parameter is carried anyway (harmless:
+			// the scan does not resolve the binding's scope), and still loops.
 			name: "closure over a match binding named like a parameter keeps the loop",
 			input: `package main
 

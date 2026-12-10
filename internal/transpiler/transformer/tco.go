@@ -227,9 +227,9 @@ func (t *galaASTTransformer) buildTailIfStmt(
 	}
 
 	// A closure over a parameter in the condition of an if that leads to a
-	// loop step, or a write to it, would reach the loop-carried variable,
-	// which that step reassigns, so the parameter gets a variable per
-	// iteration. A condition only on the way to returns is evaluated in the
+	// loop step (or a method value over it, or its address) would reach the
+	// loop-carried variable, which that step reassigns, so the parameter
+	// gets a variable per iteration. A condition only on the way to returns is evaluated in the
 	// last iteration, so it needs none.
 	found := thenFound || elseFound
 	if found {
