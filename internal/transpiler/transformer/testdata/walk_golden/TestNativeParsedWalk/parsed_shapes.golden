@@ -172,7 +172,6 @@ func main() {
 	fmt.Println(apply(1, func(a int) int {
 //line $DIR/main.gala:8
 		return a + 1
-//line $DIR/main.gala:8
 	}), pick(Circle{}.Apply(2), func(_pf_arg Shape) std.Option[int] {
 		{
 			_tmp_1 := Circle{}.Unapply(_pf_arg)
@@ -190,17 +189,14 @@ func main() {
 		var d = a * 2
 //line $DIR/main.gala:18
 		return d + 1
-//line $DIR/main.gala:19
 	}), tried(std.Try[int]{}.Apply(func() int {
 //line $DIR/main.gala:21
 		return 6 / 2
-//line $DIR/main.gala:21
 	}).GetOrElse(0)), std.Try[int]{}.Apply(func() int {
 //line $DIR/main.gala:34
 		return apply(2, func(a int) int {
 //line $DIR/main.gala:8
 			return a + 1
-//line $DIR/main.gala:8
 		})
 //line $DIR/main.gala:34
 	}).GetOrElse(0), c.size.Get(), Box{n: std.NewImmutable(3)}.Scaled(Box{n: std.NewImmutable(3)}.n.Get()*2))

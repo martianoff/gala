@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"strings"
 
+	"martianoff/gala/internal/parser/native"
 	"martianoff/gala/internal/transpiler"
 )
 
@@ -57,10 +58,12 @@ import (
 //     the tests of its arms and a `bind` chain's plumbing count on from the
 //     marker above them, so a panic there reports a line near, not
 //     necessarily at, the GALA code.
-//   - Exact after a lambda inside a statement, for the code up to the end of
-//     the line that code starts on: the lambda's body ends in the marker of
-//     the line of the first code after it, past any `)` and `,`
-//     (endBranchingCalls).
+//   - Exact after a lambda inside a statement when the code after it ends on
+//     the line the lambda ends on: its body ends in the marker of that line
+//     (lambdaTailLine, endBranchingCalls).
+//   - Approximate after a lambda when the code after it runs onto later
+//     lines: Go puts that code on one line, which counts on from the marker
+//     in the lambda's body.
 //   - Approximate after a thunk an argument is lifted into: the marker in its
 //     body resets Go's line counter in the middle of the enclosing
 //     statement, so the Go lines of that statement after the func literal
@@ -200,11 +203,11 @@ func (t *galaASTTransformer) stopLine(at srcNode) int {
 	return int(tree.Token(i).Line) + strings.Count(tree.Text(i), "\n")
 }
 
-// recordLambdaEnd records the GALA line of the code after at, a lambda
-// lowered to fn (codeLineAfter), for endBranchingCalls to end fn's body in
-// its marker.
+// recordLambdaEnd records the GALA line at, a lambda lowered to fn, ends on,
+// for endBranchingCalls to end fn's body in its marker, when that line is
+// exact for the Go code after fn (lambdaTailLine).
 func (t *galaASTTransformer) recordLambdaEnd(fn *ast.FuncLit, at srcNode) {
-	end := t.codeLineAfter(at)
+	end := t.lambdaTailLine(at)
 	if end <= 0 {
 		return
 	}
@@ -214,41 +217,55 @@ func (t *galaASTTransformer) recordLambdaEnd(fn *ast.FuncLit, at srcNode) {
 	t.lambdaEnds[fn] = end
 }
 
-// codeLineAfter is the line the Go code after at's lowering, on the line
-// that closes it, comes from: the line of the first token after at that is
-// code, past the `)` and `,` that close at's call or argument list, when
-// that token continues at's expression on a later line (a `.` leading the
-// next call of a chain, `o.Map((x) => x)` then `.Get()`, or the argument
-// after a `,`); else the line at ends on, as when what follows is the next
-// statement. 0 when markers are off.
-func (t *galaASTTransformer) codeLineAfter(at srcNode) int {
+// lambdaTailLine is the line the lambda at ends on, when the code after it
+// in the same Go statement is all on that line: the construct holding at
+// whose Go code shares at's statement (tailBound) ends on it too. Go puts that
+// code on the line closing the func literal, under one line, so where the
+// GALA code after the lambda runs onto later lines no one line is right for
+// it, and the lambda gets no end marker (0): Go counts on from its body's
+// marker, as it always has. 0 too for a lambda in a parameter's default,
+// lowered at each call, or when markers are off.
+func (t *galaASTTransformer) lambdaTailLine(at srcNode) int {
 	end := t.stopLine(at)
 	if end <= 0 {
-		return end
+		return 0
 	}
-	tree := at.node.Tree()
-	comma := false
-	for i := at.node.StopIndex() + 1; i < len(tree.Tokens); i++ {
-		text := strings.TrimSpace(tree.Text(i))
-		switch {
-		case text == "" || text == ")" || strings.HasPrefix(text, "//") || strings.HasPrefix(text, "/*"):
-			continue
-		case text == ",":
-			comma = true
-			continue
-		}
-		if line := int(tree.Token(i).Line); line > end && (comma || strings.HasPrefix(text, ".")) {
-			return line
-		}
-		return end
+	bound, ok := tailBound(at.node)
+	if !ok || t.stopLine(srcNode{node: bound}) != end {
+		return 0
 	}
 	return end
+}
+
+// tailBound is the nearest construct holding the lambda n whose lowering ends
+// the Go statement n's func literal sits in, or whose parts after n are
+// marked on their own: a statement or declaration, a match arm, an
+// if-expression branch, an enclosing lambda, or the condition of an if. ok is
+// false for a lambda in a parameter's default.
+func tailBound(n native.GalaNodeRef) (bound native.GalaNodeRef, ok bool) {
+	for cur := n.Parent(); cur.Ok(); cur = cur.Parent() {
+		switch cur.Kind() {
+		case native.GalaKIND_paramDefault:
+			return native.GalaNodeRef{}, false
+		case native.GalaKIND_statement, native.GalaKIND_simpleStatement, native.GalaKIND_returnStatement,
+			native.GalaKIND_valDeclaration, native.GalaKIND_varDeclaration, native.GalaKIND_bindDeclaration,
+			native.GalaKIND_alsoDeclaration, native.GalaKIND_useDeclaration, native.GalaKIND_functionDeclaration,
+			native.GalaKIND_topLevelDeclaration, native.GalaKIND_caseClause, native.GalaKIND_ifExprBranch,
+			native.GalaKIND_lambdaExpression:
+			return cur, true
+		case native.GalaKIND_expression:
+			if p := cur.Parent(); p.Ok() && (p.Kind() == native.GalaKIND_ifExpression || p.Kind() == native.GalaKIND_ifStatement) {
+				return cur, true
+			}
+		}
+	}
+	return native.GalaNodeRef{}, false
 }
 
 // endBranchingCalls ends the body of each function literal a match or
 // if-expression whose value is used lowered to (recordBranchingCall), and of
 // each lambda (recordLambdaEnd), in the line marker of the line the construct
-// ends on, or for a lambda, of the code after it (codeLineAfter). The
+// ends on. The
 // markers of its branches and arms, or of the lambda's body, reset Go's line
 // counter inside the literal, and the Go code after it, on the line that
 // closes the literal, would count on from the last of them:

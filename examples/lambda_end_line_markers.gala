@@ -27,6 +27,12 @@ func argNextLine(n int, d int) int = pick(() => n,
 func chainNextLine(o Option[int], d int) int = o.Map((x) => x + 1)
     .GetOrElse(100 / d)
 
+func opNextLine(n int, d int) bool {
+    val r = reg(() => n)
+        || 10 / d == 0
+    r
+}
+
 // panicsAt reports whether the first GALA frame of the stack of the panic
 // err came from, the one that panicked, is at the given .gala line. The file
 // name is not matched, so the example can be run under any name.
@@ -39,4 +45,5 @@ func main() {
     Println(s"after a lambda argument: ${panicsAt(Try(inArgument(1, 0)).GetError(), 21)}")
     Println(s"an argument on the line after a lambda: ${panicsAt(Try(argNextLine(1, 0)).GetError(), 25)}")
     Println(s"a call on the line after a lambda: ${panicsAt(Try(chainNextLine(None[int](), 0)).GetError(), 28)}")
+    Println(s"an operator on the line after a lambda: ${panicsAt(Try(opNextLine(1, 0)).GetError(), 32)}")
 }

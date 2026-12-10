@@ -165,7 +165,7 @@ type galaASTTransformer struct {
 	methodReceivers        []methodReceiver                              // receivers collected during the walk, validated once the file is complete (see method_receiver_alias.go)
 	loopControlSites       map[*ast.BranchStmt]loopControlSite           // source position of each `break` / `continue` lowered from source, checked by checkLoopControl once the file is complete
 	branchingCalls         map[*ast.CallExpr]branchingSite               // the function-literal call each match or if-expression whose value is used lowered to, checked by checkBranchingCalls once the file is complete
-	lambdaEnds             map[*ast.FuncLit]int                          // the GALA line each lambda lowered to a function literal ends on, which endBranchingCalls ends its body in the marker of
+	lambdaEnds             map[*ast.FuncLit]int                          // the GALA line each lambda lowered to a function literal ends on, where it is exact for the code after it (lambdaTailLine), which endBranchingCalls ends its body in the marker of
 	userReturns            map[*ast.ReturnStmt]loopControlSite           // source position of each `return` lowered from source, checked by checkBranchingCalls
 	voidCalls              map[*ast.CallExpr]voidCallSite                // each call of void type with its source, checked by checkVoidCalls once the file is complete
 	blankReads             map[*ast.Ident]blankRead                      // each unbound `_` lowered as Go's blank identifier, checked by checkBlankReads once the file is complete
