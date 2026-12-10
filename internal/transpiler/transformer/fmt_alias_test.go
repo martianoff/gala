@@ -60,6 +60,12 @@ func main() { Println(fmt()) }`,
 			absent:   []string{"_gala_fmt"},
 		},
 		{
+			name:     "fmt imported blank",
+			body:     "import _ \"fmt\"\n\nfunc main() { Println(1) }",
+			contains: []string{"fmt.Println(1)", "import \"fmt\""},
+			absent:   []string{"_.Println"},
+		},
+		{
 			name:     "no binding named fmt",
 			body:     `func main() { Println(1) }`,
 			contains: []string{"fmt.Println(1)"},

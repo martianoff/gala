@@ -757,10 +757,10 @@ func (t *galaASTTransformer) transform(richAST *transpiler.RichAST, collectLSPMe
 		}
 	}
 
+	// fmtPackage sets needsFmtImport only when the file does not import fmt
+	// under a name it can be called by (a blank or dot import binds none).
 	if t.needsFmtImport {
-		_, hasFmt := t.importManager.GetByPath("fmt")
-
-		if !hasFmt {
+		if !hasPlainImport(file, "fmt") {
 			importDecl := &ast.GenDecl{
 				Tok: token.IMPORT,
 				Specs: []ast.Spec{
@@ -782,7 +782,7 @@ func (t *galaASTTransformer) transform(richAST *transpiler.RichAST, collectLSPMe
 	}
 	// utf8Package sets needsUtf8Import only when the file does not import
 	// unicode/utf8 under its own name.
-	if t.needsUtf8Import {
+	if t.needsUtf8Import && !hasPlainImport(file, "unicode/utf8") {
 		prependImport(file, "", "unicode/utf8")
 	}
 	if t.needsUtf8AliasImport {

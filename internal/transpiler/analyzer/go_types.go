@@ -2031,6 +2031,8 @@ func promotedFields(typ types.Type, s *types.Struct, pkg *types.Package, visible
 	// once, and not one of the struct's own; a struct already walked (an
 	// embedded *T that embeds T) is skipped.
 	names := map[string]bool{}
+	// Keyed by a generic type's origin: each expansion of an instance that
+	// embeds another instance of its own type is a new *types.Named.
 	seen := map[types.Type]bool{}
 	var walk func(st *types.Struct, depth int)
 	walk = func(st *types.Struct, depth int) {
@@ -2046,10 +2048,14 @@ func promotedFields(typ types.Type, s *types.Struct, pkg *types.Package, visible
 				ft = types.Unalias(p.Elem())
 			}
 			inner, ok := ft.Underlying().(*types.Struct)
-			if !ok || seen[ft] {
+			key := ft
+			if n, isNamed := ft.(*types.Named); isNamed {
+				key = n.Origin()
+			}
+			if !ok || seen[key] {
 				continue
 			}
-			seen[ft] = true
+			seen[key] = true
 			walk(inner, depth+1)
 		}
 	}
@@ -2064,10 +2070,17 @@ func promotedFields(typ types.Type, s *types.Struct, pkg *types.Package, visible
 		if !isVar || !v.IsField() || len(index) < 2 {
 			continue
 		}
+		// A type the checker could not resolve is left out: a field of the
+		// embedded struct read through its own name is repaired from syntax,
+		// and this one is not.
+		ft := spelledGoTypeIn(v.Type(), home)
+		if transpiler.ContainsUnusable(ft) {
+			continue
+		}
 		if out == nil {
 			out = make(map[string]transpiler.Type)
 		}
-		out[name] = spelledGoTypeIn(v.Type(), home)
+		out[name] = ft
 	}
 	return out
 }

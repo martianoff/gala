@@ -87,6 +87,24 @@ func (t *galaASTTransformer) namesUtf8Package(qualifier string) bool {
 	return qualifier == "utf8" && !t.nameTaken(qualifier)
 }
 
+// hasPlainImport reports whether file already imports path under its own
+// name, `import "path"`.
+func hasPlainImport(file *ast.File, path string) bool {
+	quoted := strconv.Quote(path)
+	for _, d := range file.Decls {
+		gd, ok := d.(*ast.GenDecl)
+		if !ok || gd.Tok != token.IMPORT {
+			continue
+		}
+		for _, spec := range gd.Specs {
+			if is, ok := spec.(*ast.ImportSpec); ok && is.Name == nil && is.Path.Value == quoted {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // prependImport adds `import name "path"` (no name when name is "") at the
 // head of file, for a package generated code calls on its own.
 func prependImport(file *ast.File, name, path string) {
