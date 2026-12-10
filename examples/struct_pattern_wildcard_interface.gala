@@ -13,6 +13,10 @@ struct Lbl(S string)
 
 struct Pt(X int, Y int)
 
+struct Inner(A int)
+
+struct Outer(I Inner)
+
 func kind(e error) string = e match {
     case NotFound(_) => "not found"
     case _ => s"other: ${e.Error()}"
@@ -28,6 +32,11 @@ func point(v any) string = v match {
     case _ => "other"
 }
 
+func outer(v any) string = v match {
+    case Outer(Inner(_)) => "outer"
+    case _ => "other"
+}
+
 func tupleOf(v any) string = v match {
     case Tuple[int, string](1, s) => s"one and $s"
     case _ => "no tuple"
@@ -37,5 +46,6 @@ func main() {
     Println(kind(NotFound("a")), "|", kind(fmt.Errorf("boom")))
     Println(shape(Lbl("x")), "|", shape(Pt(1, 2)), "|", shape(3))
     Println(point(Pt(1, 2)), "|", point("p"))
+    Println(outer(Outer(Inner(1))), "|", outer(Inner(1)))
     Println(tupleOf((1, "z")), "|", tupleOf(2.5))
 }

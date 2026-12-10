@@ -974,11 +974,35 @@ func (t *galaASTTransformer) generateDirectTupleStructMatch(objExpr ast.Expr, ar
 	return chain.result()
 }
 
-// readsField reports whether arg, an argument of a struct pattern, reads its
-// field: anything but `_`.
-func readsField(arg argSrc) bool {
-	p := arg.pattern()
-	return p.ok() && !isWildcard(p.text())
+// structPatternResult is chain's result, with the cast of the subject a
+// struct pattern asserted (castName, "" for none) discarded when unread.
+func structPatternResult(chain *siblingChain, castName string) (ast.Expr, []ast.Stmt, error) {
+	if castName != "" {
+		discardUnreadCast(chain, castName)
+	}
+	return chain.result()
+}
+
+// discardUnreadCast appends `_ = cast` to chain when nothing after the
+// assertion that declares cast, its first statement, reads it: a pattern
+// that tests only the type (`case NotFound(_)`, `case Outer(Inner(_))`)
+// would leave a Go variable nothing uses.
+func discardUnreadCast(chain *siblingChain, cast string) {
+	mentions := func(n ast.Node) bool {
+		found := false
+		ast.Inspect(n, func(n ast.Node) bool {
+			if id, ok := n.(*ast.Ident); ok && id.Name == cast {
+				found = true
+			}
+			return !found
+		})
+		return found
+	}
+	if slices.ContainsFunc(chain.conds, func(e ast.Expr) bool { return mentions(e) }) ||
+		slices.ContainsFunc(chain.stmts[1:], func(s ast.Stmt) bool { return mentions(s) }) {
+		return
+	}
+	chain.stmts = blankAssignTempVar(chain.stmts, cast)
 }
 
 // generateDirectStructFieldMatch generates direct field access code for struct patterns.
@@ -995,6 +1019,7 @@ func (t *galaASTTransformer) generateDirectStructFieldMatch(objExpr ast.Expr, ar
 	// field access reads from castVar. A concretely-typed subject keeps reading
 	// fields straight off objExpr.
 	baseExpr := objExpr
+	castName := ""
 	assertFrom, err := t.patternAssertSubject(objExpr, structName, structName, matchedType, pat)
 	if err != nil {
 		return nil, nil, err
@@ -1015,19 +1040,14 @@ func (t *galaASTTransformer) generateDirectStructFieldMatch(objExpr ast.Expr, ar
 		var cast *ast.Ident
 		cast, stmt, ok = t.assertPatternSubject(assertFrom, assertType)
 		baseExpr = cast
-		stmts := []ast.Stmt{stmt}
-		// A pattern that reads no field (`case NotFound(_)`) only tests the
-		// type: its asserted value goes unused, which Go rejects.
-		if !slices.ContainsFunc(args.list, readsField) {
-			stmts = blankAssignTempVar(stmts, cast.Name)
-		}
-		if err := chain.add(ok, stmts, "", nil); err != nil {
+		if err := chain.add(ok, []ast.Stmt{stmt}, "", nil); err != nil {
 			return nil, nil, err
 		}
+		castName = cast.Name
 	}
 
 	if len(args.list) == 0 {
-		return chain.result()
+		return structPatternResult(&chain, castName)
 	}
 
 	if len(args.list) > len(fields) {
@@ -1100,7 +1120,7 @@ func (t *galaASTTransformer) generateDirectStructFieldMatch(objExpr ast.Expr, ar
 	}
 
 	t.needsStdImport = true
-	return chain.result()
+	return structPatternResult(&chain, castName)
 }
 
 // patternAssertSubject returns the expression a pattern asserts to typeName
@@ -1520,7 +1540,7 @@ func (t *galaASTTransformer) transformTuplePattern(pat patExpr, patternExprs []p
 	// Go has to assert it to a tuple type first, and the pattern alone does
 	// not say which instantiation, as it does not for a generic struct (see
 	// structPatternAssertType). A pattern of wildcards only reads nothing.
-	if matchedType != nil && t.holdsAnyType(matchedType) && slices.ContainsFunc(patternExprs, func(e patExpr) bool { return !isWildcard(e.text()) }) {
+	if t.holdsAnyTypeKnown(matchedType) && slices.ContainsFunc(patternExprs, func(e patExpr) bool { return !isWildcard(e.text()) }) {
 		tuple, _ := transpiler.TupleArityName(n)
 		params := make([]string, n)
 		for i := range params {

@@ -259,6 +259,8 @@ func (e NotFound) Error() string = s"not found: ${e.Key}"
 
 struct Pt(X int, Y int)
 struct Lbl(S string)
+struct Inner(A int)
+struct Outer(I Inner)
 `
 	cases := []struct {
 		name, body string
@@ -280,6 +282,14 @@ struct Lbl(S string)
     case Pt(x, _) => x
     case _ => 0
 }`, []string{"_tmp_1, _tmp_2 := std.As[Pt](_subj)", "_tmp_1.X"}},
+		{"a nested pattern that reads nothing", `func f(v any) string = v match {
+    case Outer(Inner(_)) => "o"
+    case _ => "x"
+}`, []string{"_tmp_1, _tmp_2 := std.As[Outer](_subj)", "_ = _tmp_1"}},
+		{"a parenthesized wildcard", `func f(e error) string = e match {
+    case NotFound((_)) => "nf"
+    case _ => "x"
+}`, []string{"_ = _tmp_1"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
