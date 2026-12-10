@@ -68,9 +68,9 @@ func (n Nil[T]) Unapply(l List[T]) Option[bool] {
 // Go slice, the cheapest buffer, internal to the call, and builds back to front
 // with prependSlice.
 
-// shortListLength is the longest list Filter, Collect and FoldRight handle by
-// recursion, which needs no slice and so is faster on a short list. Their
-// recursion is therefore at most this deep; a longer list takes the loop.
+// shortListLength is the longest list Filter, Collect, TakeWhile and FoldRight
+// handle by recursion, their fastest form on a short list (one walk, no buffer).
+// Their recursion is therefore at most this deep; a longer list takes the loop.
 val shortListLength = 512
 
 // mapPrefix returns f applied to the first n elements of l, in order, followed
@@ -322,6 +322,9 @@ func (l List[T]) Drop(n int) List[T] {
 
 // TakeWhile returns the longest prefix of elements that satisfy the predicate.
 func (l List[T]) TakeWhile(p func(T) bool) List[T] {
+    if l.length <= shortListLength {
+        return takeWhileRec(l, p)
+    }
     // Count the prefix first, so Take can copy it.
     var n = 0
     var current = l
@@ -761,6 +764,11 @@ func (l List[T]) SortBy[K comparable](f func(T) K) List[T] = l.ToArray().SortBy(
 // SeqDrop implements the Seq interface for sequence pattern matching.
 // Returns the list with the first n elements removed.
 func (l List[T]) SeqDrop(n int) any = l.Drop(n)
+
+// takeWhileRec is TakeWhile for a list of at most shortListLength elements.
+func takeWhileRec[T any](l List[T], p func(T) bool) List[T] =
+    if (l.length == 0 || !p(l.head)) emptyList[T]()
+    else consList(l.head, takeWhileRec(*l.tail.Get(), p))
 
 // filterRec is Filter for a list of at most shortListLength elements.
 func filterRec[T any](l List[T], p func(T) bool) List[T] {

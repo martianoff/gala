@@ -208,14 +208,14 @@ func Suspend[T any](thunk func() Stream[T]) Stream[T] {
     )
 }
 
-// skipWhile drops the leading elements of s for which skip holds, in a loop
-// rather than by recursion, so a long run of them does not grow the stack. It
-// returns the rest of s with the rest's head (None when s runs out), so the
-// caller does not force that head again.
-func skipWhile[T any](s Stream[T], skip func(T) bool) Tuple[Stream[T], Option[T]] {
+// skipWhile drops the leading elements of s for which p gives skipOn, in a
+// loop rather than by recursion, so a long run of them does not grow the stack.
+// It returns the rest of s with the rest's head (None when s runs out), so the
+// caller does not force that head again. skipOn saves Filter a negating closure.
+func skipWhile[T any](s Stream[T], p func(T) bool, skipOn bool) Tuple[Stream[T], Option[T]] {
     var current = s
     var head = current.Head()
-    for head.IsDefined() && skip(head.Get()) {
+    for head.IsDefined() && p(head.Get()) == skipOn {
         current = current.Tail()
         head = current.Head()
     }
@@ -227,7 +227,7 @@ func skipWhile[T any](s Stream[T], skip func(T) bool) Tuple[Stream[T], Option[T]
 // in a loop, so a long run of them does not grow the stack.
 // WARNING: Does not return on an infinite stream with no matching element.
 func (s Stream[T]) Filter(p func(T) bool) Stream[T] {
-    val (rest, head) = skipWhile(s, (x) => !p(x))
+    val (rest, head) = skipWhile(s, p, false)
     head match {
         case Some(h) => cons(h, () => rest.Tail().Filter(p))
         case None() => empty[T]()
@@ -272,7 +272,7 @@ func (s Stream[T]) Drop(n int) Stream[T] {
 // in a loop.
 // WARNING: Does not return on an infinite stream with no element the predicate fails for.
 func (s Stream[T]) DropWhile(p func(T) bool) Stream[T] {
-    val (rest, head) = skipWhile(s, p)
+    val (rest, head) = skipWhile(s, p, true)
     if (head.IsDefined()) rest else empty[T]()
 }
 
