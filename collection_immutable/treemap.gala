@@ -175,16 +175,12 @@ func treeMapCompareInt8sAny(a int8, vb any) int {
 
 func treeMapCompareFloat64sAny(a float64, vb any) int {
     val b = vb match { case bf: float64 => bf case _ => float64(0) }
-    if a < b { return -1 }
-    if a > b { return 1 }
-    return 0
+    CompareFloat(a, b)
 }
 
 func treeMapCompareFloat32sAny(a float32, vb any) int {
     val b = vb match { case bf: float32 => bf case _ => float32(0) }
-    if a < b { return -1 }
-    if a > b { return 1 }
-    return 0
+    CompareFloat(float64(a), float64(b))
 }
 
 func treeMapCompareUintsAny(a uint, vb any) int {

@@ -1,0 +1,47 @@
+package main
+
+import (
+    . "martianoff/gala/collection_immutable"
+    cm "martianoff/gala/collection_mutable"
+)
+
+// Float ordering follows Go's cmp.Compare: a NaN sorts before every other
+// value and equals another NaN, so sorts stay sorted and a NaN tree key is a
+// key of its own instead of overwriting whichever key it meets first.
+func main() {
+    val zero = 0.0
+    val nan = zero / zero
+
+    // Sorting puts the NaN first and sorts the rest, as slices.Sort does.
+    Println(ArrayOf(3.0, nan, 1.0, 2.0).Sorted())
+    Println(ListOf(3.0, nan, 1.0, 2.0).Sorted())
+    Println(ArrayOf(3.0, nan, 1.0, 2.0).SortBy((x) => x))
+    Println(ArrayOf(float32(2), float32(nan), float32(1)).Sorted())
+    Println(cm.ArrayOf(3.0, nan, 1.0, 2.0).Sorted(), cm.ArrayOf(3.0, nan, 1.0).SortBy((x) => x))
+
+    // CompareFloat is total: NaN < x, NaN == NaN, and -0 == 0.
+    Println(CompareFloat(nan, 1.0), CompareFloat(1.0, nan), CompareFloat(nan, nan), CompareFloat(-zero, zero))
+
+    // A NaN key keeps its own entry and every other key keeps its value.
+    val m = TreeMapOf((1.0, "a"), (nan, "b"), (2.0, "c"))
+    Println(m.Size(), m, m.Get(1.0), m.Get(nan))
+    val replaced = m.Put(nan, "d")
+    Println(replaced.Size(), replaced.Get(nan))
+    val s = TreeSetOf(1.0, nan, 2.0, 3.0)
+    Println(s.Size(), s, s.Contains(nan), s.Add(nan).Size())
+
+    val mm = cm.TreeMapOf((1.0, "a"), (nan, "b"), (2.0, "c"))
+    Println(mm.Size(), mm.Get(1.0), mm.Get(nan))
+    val ms = cm.TreeSetOf(1.0, nan, 2.0, 3.0)
+    Println(ms.Size(), ms.Contains(nan))
+
+    // float32 keys take the same order.
+    val n32 = float32(nan)
+    val one = float32(1)
+    Println(
+        TreeSetOf(one, n32).Size(),
+        TreeMapOf((one, "a"), (n32, "b")).Size(),
+        cm.TreeSetOf(one, n32).Size(),
+        cm.TreeMapOf((one, "a"), (n32, "b")).Size(),
+    )
+}
