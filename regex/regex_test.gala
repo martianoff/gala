@@ -75,3 +75,24 @@ func TestString(t T) T {
     val r = regex.MustCompile("\\d+")
     return Eq(t, r.String(), "Regex(\\d+)")
 }
+
+// FindFirst tells an empty leftmost match (Some("")) apart from no match (None).
+func TestFindFirstEmptyMatch(t T) T {
+    return RunCases[Tuple[string, string], string](t,
+        (sub T, in Tuple[string, string], want string) =>
+            Eq(sub, s"${regex.MustCompile(in.V1).FindFirst(in.V2)}", want),
+        Case[Tuple[string, string], string](Name = "empty leftmost match", Input = ("a*", "bbb"), Expected = "Some()"),
+        Case[Tuple[string, string], string](Name = "empty input", Input = ("a*", ""), Expected = "Some()"),
+        Case[Tuple[string, string], string](Name = "non-empty match", Input = ("a*", "aab"), Expected = "Some(aa)"),
+        Case[Tuple[string, string], string](Name = "no match", Input = ("a+", "bbb"), Expected = "None()"),
+    )
+}
+
+// A pattern without capture groups matches as an extractor, with no groups.
+func TestUnapplyWithoutGroups(t T) T {
+    val digits = regex.MustCompile("\\d+")
+    val matched = digits.Unapply("abc123")
+    val t1 = IsTrue(t, matched.IsDefined())
+    val t2 = Eq(t1, matched.Map(_.Size()).GetOrElse(-1), 0)
+    return IsTrue(t2, digits.Unapply("abc").IsEmpty())
+}
