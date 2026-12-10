@@ -1306,7 +1306,7 @@ gala_exec_test(
     deps = ["//collection_immutable"],
 )
 
-# Stream.ToList is linear: 300 000 elements collect in well under a second.
+# Stream.ToList is linear: it collects 300 000 elements, which took hours when it was quadratic.
 gala_exec_test(
     name = "stream_tolist_linear",
     src = "stream_tolist_linear.gala",
