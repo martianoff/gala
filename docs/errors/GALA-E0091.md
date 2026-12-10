@@ -2,7 +2,8 @@
 
 **When it fires.** An untyped constant written with literals takes the type
 of the position it fills, and that type cannot hold it. The position is the
-other operand of a binary operator (`x * 1.5` for an `int` x) or a slot
+other operand of a binary operator (`x * 1.5` for an `int` x), the matched
+value of a match pattern (`case 300` on a `byte`), or a slot
 whose type is known: an argument, a declaration, a field. The constant does
 not fit when it is:
 

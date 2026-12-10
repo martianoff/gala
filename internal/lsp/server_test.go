@@ -3012,10 +3012,11 @@ func TestCompletion_CrossFileFunctionCallDot(t *testing.T) {
 // Issue: completion inside lambda body — (x) => x. should resolve x's type
 func TestCompletion_LambdaParamDotCompletion(t *testing.T) {
 	h := newHarness(t)
-	src := "package main\n\ntype Item struct {\n    val name string\n}\n\nfunc (i Item) Label() string {\n    return i.name\n}\n\nfunc main() {\n    val items = SliceOf(Item(name = \"a\"), Item(name = \"b\"))\n    items.ForEach((item Item) => {\n        item.\n        Println(item)\n    })\n}\n"
+	// An Array, which has ForEach: a Go slice has no methods (GALA-E0044).
+	src := "package main\n\nimport . \"martianoff/gala/collection_immutable\"\n\ntype Item struct {\n    val name string\n}\n\nfunc (i Item) Label() string {\n    return i.name\n}\n\nfunc main() {\n    val items = ArrayOf(Item(name = \"a\"), Item(name = \"b\"))\n    items.ForEach((item Item) => {\n        item.\n        Println(item)\n    })\n}\n"
 	uri := openFileOnDisk(t, h, src)
-	// Line 13 = "        item."  char 13 = after dot
-	list, err := h.Completion(uri, 13, 13)
+	// Line 15 = "        item."  char 13 = after dot
+	list, err := h.Completion(uri, 15, 13)
 	if err != nil {
 		t.Fatal(err)
 	}

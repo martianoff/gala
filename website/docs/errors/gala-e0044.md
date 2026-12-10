@@ -11,8 +11,8 @@ last_modified_at: 2026-08-30
 
 # GALA-E0044 — type has no such method
 
-**When it fires.** A method was called on a value whose GALA type declares no
-method of that name:
+**When it fires.** A method was called on a value whose type, a GALA type or a Go
+slice, map or basic type, has no method of that name:
 
 ```gala
 val xs = ArrayOf(1, 2, 3)
@@ -92,7 +92,14 @@ named. Nothing in it suggested `FoldLeft`.
 **Where it stands down.** A false positive here rejects a correct program, so
 the check only fires when the judgement is safe. It says nothing when:
 
-- the receiver's type is not a GALA type — every Go-interop receiver;
+- the receiver is of a Go named type (`time.Time`): its method set comes
+  from the Go SDK on the host, which may be another version, or see other
+  build tags, than the toolchain that builds the code;
+- the receiver is a slice, map or basic value whose type is not declared as
+  written: anything but a literal, a field of a GALA struct declared with
+  that kind of type, or the result of a Go function declared to return one.
+  Inference may give such a value a type Go does not (an untyped constant
+  operand's, or a generic result's core type);
 - a type argument of the receiver is missing (inference produced no type for
   it) or the count is wrong, so it names no instance of the type;
 - the method is one the transformer *generates* rather than the user declaring
@@ -107,7 +114,11 @@ the check only fires when the judgement is safe. It says nothing when:
   compiled is fully known and is still checked; its method set includes the
   methods a hand-written `.go` file of that package declares on it.
 
-**Scope.** This code covers a method call on a known GALA type, in generic
+**Scope.** This code covers a method call on a known GALA type, and on a
+Go slice or map (`SliceOf(1).Head()`) or value of a basic type (`p.X.Foo()`
+for an `int` field, `"ab".Foo()`) whose type is declared as written, which
+has no methods in Go. A string's `Size`/`ByteSize` and a slice's or map's
+`Size` are GALA's and are accepted. It applies in generic
 code too: a type's methods do not depend on its type arguments, so `Node[T]`
 inside `func walk[T any]` is checked exactly as `Node[int]` is. It does not
 cover an unknown *function* ([GALA-E0023](/docs/errors/gala-e0023/)), a type name

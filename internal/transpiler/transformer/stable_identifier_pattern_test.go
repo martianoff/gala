@@ -159,7 +159,7 @@ func main() {
     val r = 3 match {
         case limit => s"bound $limit"
     }
-    Println(r)
+    Println(r, limit)
 }`,
 			wantBinds: "limit := _subj",
 		},

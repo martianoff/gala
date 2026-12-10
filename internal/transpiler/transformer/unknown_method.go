@@ -69,21 +69,21 @@ func isSynthesizedMethodName(name string) bool {
 	return false
 }
 
-// checkUnknownMethod reports a method the receiver's GALA type does not
-// declare, for a call that carries an argument list. It only locates the
-// position; unknownMethodError holds the guards that decide whether the
-// judgement can be made at all.
+// checkUnknownMethod reports a method the receiver's type does not declare,
+// for a call that carries an argument list: a GALA type (unknownMethodError)
+// or, without GALA metadata, a Go type (unknownGoMethodError). Those hold the
+// guards that decide whether the judgement can be made at all.
 func (t *galaASTTransformer) checkUnknownMethod(
 	c callSrc,
+	receiver ast.Expr,
 	typeMeta *transpiler.TypeMetadata,
 	method string,
 	recvType transpiler.Type,
 ) error {
-	// Cheap reject first: this branch is reached for every method call whose
-	// metadata was not found, which includes every Go-interop receiver, so the
-	// parse-tree walk below should not run in the common non-error case.
+	// Every Go-interop receiver has no GALA metadata; unknownGoMethodError
+	// returns before building anything when the method exists.
 	if typeMeta == nil {
-		return nil
+		return t.unknownGoMethodError(receiver, recvType, method, c)
 	}
 	line, col, exact := callAnchorPos(c)
 	return t.unknownMethodError(typeMeta, method, recvType, line, col, exact)
@@ -115,7 +115,7 @@ func (t *galaASTTransformer) checkUnknownMethodZeroArg(
 
 	typeMeta := t.getTypeMeta(lookupBaseName)
 	if typeMeta == nil {
-		return nil
+		return t.unknownGoMethodError(sel.X, recvType, sel.Sel.Name, c)
 	}
 
 	line, col, exact := callAnchorPos(c)
@@ -375,7 +375,13 @@ func unknownMethodHint(typeMeta *transpiler.TypeMetadata, goMethods map[string]*
 		}
 	}
 	sort.Strings(names)
+	return methodListHint(typeMeta.Name, "declares", names, method)
+}
 
+// methodListHint is the hint for method, which the type typeName does not
+// have: the nearest of names (sorted) by edit distance, or else a few of them,
+// "<typeName> <verb>: ...".
+func methodListHint(typeName, verb string, names []string, method string) string {
 	if best := nearestName(method, names); best != "" {
 		return fmt.Sprintf("did you mean `%s`?", best)
 	}
@@ -384,7 +390,7 @@ func unknownMethodHint(typeMeta *transpiler.TypeMetadata, goMethods map[string]*
 	// set (see unknownMethodError), so the list can genuinely be empty. Say so,
 	// rather than rendering "Point declares: " with nothing after the colon.
 	if len(names) == 0 {
-		return fmt.Sprintf("%s declares no methods", typeMeta.Name)
+		return fmt.Sprintf("%s %s no methods", typeName, verb)
 	}
 
 	const show = 8
@@ -393,7 +399,7 @@ func unknownMethodHint(typeMeta *transpiler.TypeMetadata, goMethods map[string]*
 	if len(shown) > show {
 		shown, suffix = shown[:show], ", ..."
 	}
-	return fmt.Sprintf("%s declares: %s%s", typeMeta.Name, strings.Join(shown, ", "), suffix)
+	return fmt.Sprintf("%s %s: %s%s", typeName, verb, strings.Join(shown, ", "), suffix)
 }
 
 // nearestName returns the candidate within edit distance 2 of name, preferring

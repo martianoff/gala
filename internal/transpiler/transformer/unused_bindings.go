@@ -21,9 +21,13 @@ import (
 // The check runs on the generated Go, after the whole file is lowered, so it
 // judges what Go will: a binding counts as read when its Go name appears after
 // its declaration in the block that declares it, anywhere but as the whole
-// target of a plain assignment (`x = v`). That over-counts reads (a later
-// binding of the same name in a nested block also counts, as does `x += 1`),
-// never under-counts them, so the check never rejects a program Go accepts.
+// target of a plain assignment (`x = v`), and not where an inner scope has
+// declared the name again: a nested block after its own declaration of it, a
+// function literal with a parameter of that name (a `bind` of the name, a
+// match arm's binding); see nodeReadsName, which match lowering shares. That
+// still over-counts reads (`x += 1` counts, as does a name an `if` or `for`
+// header declares), never under-counts them, so the check never rejects a
+// program Go accepts.
 
 // localBinding is a local val or var a declaration emits: its GALA keyword,
 // its name and where the name is written, and whether the declaration binds
@@ -85,29 +89,25 @@ func (t *galaASTTransformer) checkUnusedBindings(file *ast.File) error {
 }
 
 // appendUnread appends to unused the tracked bindings the statements of list
-// declare that nothing after their declaration reads. The list is walked
-// once, from its end, gathering the names read after each statement; a list
-// that declares none is not walked.
+// declare that nothing after their declaration reads. Each binding's later
+// statements are walked until the first read, which most bindings have soon
+// after their declaration.
 func (t *galaASTTransformer) appendUnread(unused []localBinding, list []ast.Stmt) []localBinding {
-	first := slices.IndexFunc(list, func(s ast.Stmt) bool { return len(t.trackedSpecs(s)) > 0 })
-	if first < 0 {
-		return unused
-	}
-	read := make(map[string]bool)
-	for i := len(list) - 1; i >= first; i-- {
-		specs := t.trackedSpecs(list[i])
-		if specs == nil {
-			gatherReads(read, list[i])
-			continue
-		}
+	for i, stmt := range list {
+		specs := t.trackedSpecs(stmt)
 		// A spec's names are in scope from the next spec on.
-		for j := len(specs) - 1; j >= 0; j-- {
-			for _, ident := range specs[j].Names {
-				if b, tracked := t.localBindings[ident]; tracked && !read[ident.Name] {
+		for j, spec := range specs {
+			for _, ident := range spec.Names {
+				b, tracked := t.localBindings[ident]
+				if !tracked || slices.ContainsFunc(specs[j+1:], func(s *ast.ValueSpec) bool { return nodeReadsName(s, ident.Name) }) {
+					continue
+				}
+				// A later `name, ok := ...` of this scope assigns the same
+				// variable, so nothing after the declaration ends its scope.
+				if !slices.ContainsFunc(list[i+1:], func(s ast.Stmt) bool { return nodeReadsName(s, ident.Name) }) {
 					unused = append(unused, b)
 				}
 			}
-			gatherReads(read, specs[j])
 		}
 	}
 	return unused
@@ -136,29 +136,4 @@ func (t *galaASTTransformer) trackedSpecs(stmt ast.Stmt) []*ast.ValueSpec {
 		return nil
 	}
 	return specs
-}
-
-// gatherReads adds to read the name of every identifier n mentions, except
-// the whole target of a plain assignment, which Go does not count as a use.
-func gatherReads(read map[string]bool, n ast.Node) {
-	ast.Inspect(n, func(n ast.Node) bool {
-		switch n := n.(type) {
-		case *ast.AssignStmt:
-			if n.Tok != token.ASSIGN {
-				return true
-			}
-			for _, lhs := range n.Lhs {
-				if _, bare := lhs.(*ast.Ident); !bare {
-					gatherReads(read, lhs)
-				}
-			}
-			for _, rhs := range n.Rhs {
-				gatherReads(read, rhs)
-			}
-			return false
-		case *ast.Ident:
-			read[n.Name] = true
-		}
-		return true
-	})
 }
