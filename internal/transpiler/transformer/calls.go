@@ -1145,7 +1145,6 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 	// parameters takes, as for a generic function (untypedLambdaTypeParams):
 	// such a parameter is GALA-E0033, not `any`.
 	var untypedTPs, untypedPlaceholderTPs []string
-	slotsHavePlaceholder := t.argsHavePlaceholder(slots)
 	var methodParams []transpiler.Type
 	// A receiver type argument spelled like one of the method's type
 	// parameters (`U` of an enclosing `Box[U]`) would read as it once
@@ -1419,12 +1418,12 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 				}
 				switch {
 				case v.lambda.ok():
-					expectedType, strict = t.maskUntypedLambdaParams(methodParams[pi], expectedType, unbound(untypedTPs), slotsHavePlaceholder)
+					expectedType, strict = t.maskUntypedLambdaParams(methodParams[pi], expectedType, unbound(untypedTPs))
 				case t.isPlaceholderLambdaArg(v.expr, expectedType) && !placeholderInCallArg(v.expr):
-					expectedType, strict = t.maskUntypedLambdaParams(methodParams[pi], expectedType, unbound(untypedTPs), slotsHavePlaceholder)
+					expectedType, strict = t.maskUntypedLambdaParams(methodParams[pi], expectedType, unbound(untypedTPs))
 				case t.isPlaceholderLambdaArg(v.expr, expectedType):
 					open := unbound(untypedPlaceholderTPs)
-					if masked, ok := t.maskUntypedLambdaParams(methodParams[pi], expectedType, open, slotsHavePlaceholder); ok {
+					if masked, ok := t.maskUntypedLambdaParams(methodParams[pi], expectedType, open); ok {
 						if typed, ok := t.typePlaceholderFromUse(v.expr, methodParams[pi], masked, open); ok {
 							expectedType = typed
 						}
@@ -3487,9 +3486,6 @@ type functionCallContext struct {
 	// untypedLambdaTypeParams names the placeholders nothing types but
 	// unannotated lambda parameters (see untypedLambdaTypeParams).
 	untypedLambdaTypeParams []string
-	// argsHavePlaceholder: an argument of the call, not a lambda, holds a
-	// `_` (see maskUntypedLambdaParams).
-	argsHavePlaceholder bool
 	// untypedPlaceholderTypeParams is the same with a placeholder in a nested
 	// call's argument counted as untyped, for a placeholder lambda argument.
 	untypedPlaceholderTypeParams []string
@@ -3664,7 +3660,6 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 			fromSlot := t.resultSlotTypeArgs(ctx.funcMeta.ReturnType, ctx.funcMeta.TypeParams, slotType)
 			ctx.inferredTypeSubst, ctx.placeholderTypeParams, ctx.weakTypeParams = t.inferFuncTypeSubstFromArgs(ctx.funcMeta, args, explicit, fromSlot)
 			callArgs := t.callArgs(args, ctx.funcMeta.ParamNames)
-			ctx.argsHavePlaceholder = t.argsHavePlaceholder(args.list)
 			ctx.untypedLambdaTypeParams = t.untypedLambdaTypeParams(ctx.funcMeta, callArgs, ctx.inferredTypeSubst, ctx.placeholderTypeParams, fromSlot, false)
 			ctx.untypedPlaceholderTypeParams = t.untypedLambdaTypeParams(ctx.funcMeta, callArgs, ctx.inferredTypeSubst, ctx.placeholderTypeParams, fromSlot, true)
 			ctx.typeArgPlaceholders = len(ctx.placeholderTypeParams) > 0
@@ -8781,7 +8776,27 @@ func (t *galaASTTransformer) untypedLambdaTypeParams(funcMeta *transpiler.Functi
 			out = append(out, tp)
 		}
 	}
+	// Inside a placeholder lambda's body, a call one of whose arguments holds
+	// a `_` may be the one that takes it, which is lowered before it is known
+	// whose it is (tryRewriteAsPlaceholderLambda); that lowering keeps the
+	// `any` it had. A call with none takes no enclosing `_`.
+	if len(out) > 0 && t.inPlaceholderBody() && slices.ContainsFunc(args, func(a callArg) bool {
+		return !a.lambda.ok() && countPlaceholders(a.expr) > 0
+	}) {
+		return nil
+	}
 	return out
+}
+
+// inPlaceholderBody reports whether lowering is inside a placeholder
+// lambda's body.
+func (t *galaASTTransformer) inPlaceholderBody() bool {
+	for sc := t.currentScope; sc != nil; sc = sc.parent {
+		if sc.placeholder != nil {
+			return true
+		}
+	}
+	return false
 }
 
 // unboundParamLambdaExpectation masks out of expected, the type of the
@@ -8797,7 +8812,7 @@ func (t *galaASTTransformer) unboundParamLambdaExpectation(expected transpiler.T
 	if fm == nil || paramIdx < 0 || paramIdx >= len(fm.ParamTypes) || len(open) == 0 {
 		return expected, false
 	}
-	return t.maskUntypedLambdaParams(fm.ParamTypes[paramIdx], expected, open, callCtx.argsHavePlaceholder)
+	return t.maskUntypedLambdaParams(fm.ParamTypes[paramIdx], expected, open)
 }
 
 // typePlaceholderFromUse gives the parameter of masked, the masked expected
@@ -8856,37 +8871,14 @@ func (t *galaASTTransformer) placeholderArgParamType(e exprSrc) transpiler.Type 
 	return nil
 }
 
-// argsHavePlaceholder reports whether one of args, not a lambda, holds a `_`
-// placeholder (countPlaceholders).
-func (t *galaASTTransformer) argsHavePlaceholder(args []argSrc) bool {
-	return slices.ContainsFunc(args, func(a argSrc) bool {
-		if !a.ok() {
-			return false
-		}
-		v, err := t.argContent(a)
-		return err == nil && !v.lambda.ok() && countPlaceholders(v.expr) > 0
-	})
-}
-
 // maskUntypedLambdaParams masks out of expected, the type of a lambda
 // argument filling a parameter declared as declared, the parameters declared
 // with one of open, type parameters nothing but unannotated lambda parameters
 // takes (untypedLambdaTypeParams): an unannotated lambda parameter there is
 // GALA-E0033. ok is false when none is masked.
-func (t *galaASTTransformer) maskUntypedLambdaParams(declared, expected transpiler.Type, open []string, argsHavePlaceholder bool) (transpiler.Type, bool) {
+func (t *galaASTTransformer) maskUntypedLambdaParams(declared, expected transpiler.Type, open []string) (transpiler.Type, bool) {
 	if len(open) == 0 {
 		return expected, false
-	}
-	// Inside a placeholder lambda's body, a call one of whose arguments
-	// holds a `_` may be the one that takes it, which is lowered here before
-	// it is known whose it is (tryRewriteAsPlaceholderLambda); that lowering
-	// keeps the `any` it had. A call with none takes no enclosing `_`.
-	if argsHavePlaceholder {
-		for sc := t.currentScope; sc != nil; sc = sc.parent {
-			if sc.placeholder != nil {
-				return expected, false
-			}
-		}
 	}
 	declared, _ = transpiler.UnwrapSendable(declared)
 	decl := t.resolveTranspilerTypeAsFuncType(declared)
