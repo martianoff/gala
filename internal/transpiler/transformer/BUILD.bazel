@@ -405,6 +405,7 @@ go_test(
         "struct_mixed_args_test.go",
         "struct_pattern_interface_subject_test.go",
         "structs_test.go",
+        "tco_recursive_type_test.go",
         "tco_test.go",
         "test_helper_test.go",
         "thunk_sugar_test.go",

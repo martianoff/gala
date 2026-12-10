@@ -4,6 +4,8 @@ import (
 	"go/ast"
 	"go/token"
 	"slices"
+
+	"martianoff/gala/internal/transpiler"
 )
 
 // NOTE (deferred forms): this slice detects tail self-calls on the parse tree
@@ -350,13 +352,14 @@ func (t *galaASTTransformer) buildTailCallStep(
 			return nil, false, nil
 		}
 		t.nativeShape(v.expr.node, "tail call")
-		arg, err := t.lowerExpr(v.expr)
+		paramType := t.astTypeToTranspilerType(tc.paramTypes[i])
+		arg, err := t.lowerTailArg(v.expr, paramType)
 		if err != nil {
 			return nil, false, err
 		}
 		// The argument rebinds the parameter: a nil, or a pointer that may be
 		// nil, never fills a Ptr parameter.
-		if err := t.checkSlotFill(arg, t.astTypeToTranspilerType(tc.paramTypes[i]), v.expr.at()); err != nil {
+		if err := t.checkSlotFill(arg, paramType, v.expr.at()); err != nil {
 			return nil, false, err
 		}
 		hidden := namesAny(tc.paramTypes[i], hiding)
@@ -420,6 +423,55 @@ func (t *galaASTTransformer) buildTailCallStep(
 	tc.steps = append(tc.steps, step)
 	stmts = append(stmts, step, &ast.BranchStmt{Tok: token.CONTINUE})
 	return stmts, true, nil
+}
+
+// lowerTailArg lowers e, a tail call's argument for a parameter of type
+// paramType. For a function parameter, a `_` placeholder expression becomes
+// its lambda, and a by-name value (see byNameValue) is lifted into its thunk,
+// as in any call; either is a closure, which keeps the call a real call (see
+// buildTailCallStep). Anything else is passed on as it is.
+func (t *galaASTTransformer) lowerTailArg(e exprSrc, paramType transpiler.Type) (ast.Expr, error) {
+	ft := t.resolveTranspilerTypeAsFuncType(paramType)
+	if ft == nil {
+		return t.lowerExpr(e)
+	}
+	if len(newPlaceholderTakes(e).index) > 0 {
+		return t.transformArgument(e, slot{typ: paramType}, false)
+	}
+	arg, err := t.lowerExpr(e)
+	if err != nil || !t.byNameValue(arg, ft) {
+		return arg, err
+	}
+	return t.transformArgument(e, slot{typ: paramType}, false)
+}
+
+// byNameValue reports whether arg, an argument for a parameter of the
+// function type ft, is surely a value the parameter takes by name rather than
+// the function itself: a void call for a `func()`, or for a `func() R`, R no
+// function type, a value of type R as written or an untyped constant where R
+// is a predeclared type. The types are compared as spelled, which a type
+// naming itself (`type Loop func() Loop`) cannot send into endless recursion.
+// A value of any other or unknown type is left to Go.
+func (t *galaASTTransformer) byNameValue(arg ast.Expr, ft *transpiler.FuncType) bool {
+	if len(ft.Params) != 0 || len(ft.Results) > 1 {
+		return false
+	}
+	typ := t.getExprTypeName(arg)
+	if typ == nil || transpiler.IsUnusable(typ) {
+		return false
+	}
+	if len(ft.Results) == 0 {
+		return typ.IsVoid()
+	}
+	result := ft.Results[0]
+	if t.resolveTranspilerTypeAsFuncType(result) != nil {
+		return false // a function result: its value would be a function too
+	}
+	if typ.String() == result.String() {
+		return true
+	}
+	_, isBasic := result.(transpiler.BasicType)
+	return isBasic && transpiler.IsPrimitiveType(result.String()) && t.isUntypedConstArg(arg)
 }
 
 // isLiteralExpr reports whether e is a basic literal, possibly signed or

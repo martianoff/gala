@@ -1,0 +1,31 @@
+package main
+
+// loop passes the next call n * 10 by name: each call's f is a thunk over
+// that call's n, so f() at the end gives 10.
+func loop(n int, f func() int) int = if (n == 0) f() else loop(n - 1, n * 10)
+
+// count passes f on as it is, a function value, so it stays a loop: a hundred
+// million levels run in constant stack.
+func count(n int, f func() int) int = if (n == 0) f() else count(n - 1, f)
+
+// twice passes the next call `_ * 2`, a placeholder lambda: f(1) at the end
+// gives 2.
+func twice(n int, f func(int) int) int = if (n == 0) f(1) else twice(n - 1, _ * 2)
+
+type GThunk[T any] func() T
+
+// relay passes its generic function value on: it stays a loop, a hundred
+// million levels deep.
+func relay[T any](n int, f GThunk[T]) T = if (n == 0) f() else relay(n - 1, f)
+
+// scale passes the next call the constant 2 * 3 by name: f() at the end
+// gives the float64 6.
+func scale(n int, f func() float64) float64 = if (n == 0) f() else scale(n - 1, 2 * 3)
+
+func main() {
+    Println(loop(3, 0))
+    Println(count(100000000, 7))
+    Println(twice(3, _ + 0))
+    Println(relay(100000000, () => "i"))
+    Println(scale(2, 1.5))
+}

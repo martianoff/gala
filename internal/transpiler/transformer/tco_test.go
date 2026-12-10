@@ -363,6 +363,118 @@ func main() {
 			mustMiss: []string{":= _tmp_"}, // nothing carried
 		},
 		{
+			// A bare expression passed to a func() T parameter in the tail
+			// call is lifted into a thunk, as in any call, which is a closure
+			// over the parameter: the call stays a real call.
+			name: "by-name tail-call argument is lifted and keeps the real call",
+			input: `package main
+
+func loop(n int, f func() int) int = if (n == 0) f() else loop(n - 1, n * 10)
+
+func main() {
+    Println(loop(3, 0))
+}
+`,
+			mustHave: []string{"return loop(n-1, func() int {"},
+			mustMiss: []string{"for {"},
+		},
+		{
+			// A void call passed to a func() parameter, and an untyped
+			// constant to a func() float64 one, are by-name values too.
+			name: "void call and untyped constant tail-call arguments are lifted",
+			input: `package main
+
+func act(n int, f func()) int = if (n == 0) { f(); 0 } else act(n - 1, Println(n))
+
+func scale(n int, f func() float64) float64 = if (n == 0) f() else scale(n - 1, 2 * 3)
+
+func main() {
+    Println(act(2, Println(0)))
+    Println(scale(2, 1.5))
+}
+`,
+			mustHave: []string{"return act(n-1, func() {", "return scale(n-1, func() float64 {"},
+			mustMiss: []string{"for {"},
+		},
+		{
+			// A `_` placeholder expression for a function parameter in the
+			// tail call becomes its lambda, as in any call: a real call.
+			name: "placeholder tail-call argument becomes a lambda and keeps the real call",
+			input: `package main
+
+func twice(n int, f func(int) int) int = if (n == 0) f(1) else twice(n - 1, _ * 2)
+
+func main() {
+    Println(twice(3, _ + 0))
+}
+`,
+			mustHave: []string{"return twice(n-1, func("},
+			mustMiss: []string{"for {"},
+		},
+		{
+			// A value of a named function type passed on to a parameter of
+			// the matching function type is the function itself: still a
+			// loop.
+			name: "named function-type value for a tail-call argument keeps the loop",
+			input: `package main
+
+type Getter func() int
+
+func loop(n int, g Getter, f func() int) int = if (n == 0) f() else loop(n - 1, g, g)
+
+func main() {
+    Println(loop(3, () => 4, () => 4))
+}
+`,
+			mustHave: []string{"for {", "func() int = g"},
+		},
+		{
+			// A value of a generic function type passed on is the function
+			// itself, not a thunk's value: still a loop.
+			name: "generic function-type value for a tail-call argument keeps the loop",
+			input: `package main
+
+type GThunk[T any] func() T
+
+func loopI[T any](n int, f GThunk[T]) T = if (n == 0) f() else loopI(n - 1, f)
+
+func main() {
+    Println(loopI(3, () => "i"))
+}
+`,
+			mustHave: []string{"for {", "GThunk[T] = f"},
+		},
+		{
+			// A function value passed on to a func(A) B parameter is left as
+			// it is: still a loop.
+			name: "function value for a func(A) B tail-call argument keeps the loop",
+			input: `package main
+
+func double(x int) int = x * 2
+
+func apply(n int, f func(int) int) int = if (n == 0) f(1) else apply(n - 1, double)
+
+func main() {
+    Println(apply(3, double))
+}
+`,
+			mustHave: []string{"for {", "func(int) int = double"},
+		},
+		{
+			// A function value passed on to a func() T parameter is not
+			// lifted: still a loop.
+			name: "function value tail-call argument keeps the loop",
+			input: `package main
+
+func count(n int, f func() int) int = if (n == 0) f() else count(n - 1, f)
+
+func main() {
+    Println(count(3, () => 7))
+}
+`,
+			mustHave: []string{"for {", "func() int = f"},
+		},
+		{
 			// A match applied to the self-call's result keeps the call out of
 			// tail position: the self-call and its match survive, no loop.
 			name: "self-call with a match on its result is not a tail call",
