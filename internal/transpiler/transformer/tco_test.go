@@ -312,6 +312,23 @@ func main() {
 			mustMiss: []string{"for {"},
 		},
 		{
+			// A function-typed field of a parameter passed on in the tail
+			// call is a value, not a method value binding the parameter:
+			// still a loop.
+			name: "function field of a parameter in a tail-call argument keeps the loop",
+			input: `package main
+
+struct Cfg(next func() int)
+
+func walk(n int, f func() int, c Cfg) int = if (n == 0) f() else walk(n - 1, c.next, c)
+
+func main() {
+    Println(walk(3, () => 1, Cfg(() => 2)))
+}
+`,
+			mustHave: []string{"for {", "continue"},
+		},
+		{
 			// A closure over no parameter sees nothing the loop reassigns.
 			name: "closure over no parameter in a condition keeps the loop",
 			input: `package main

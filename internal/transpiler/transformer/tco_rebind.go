@@ -3,6 +3,8 @@ package transformer
 import (
 	"go/ast"
 	"slices"
+
+	"martianoff/gala/internal/transpiler"
 )
 
 // rebindCapturedParams makes the closures in cond, the lowered condition of
@@ -21,16 +23,18 @@ import (
 //	func(n int) bool { return reg(func() int { return n }) || n == 0 }(n)
 //
 // A condition that captures no parameter is left as it is. It reports false
-// where it cannot rebind — cond is not a plain bool, or captures a `var`
-// parameter (cond may write it, through a pointer-receiver method or `&`, and
-// a write to the copy would not reach the loop) or one whose type the body
-// cannot spell — and the function then keeps its real recursion.
+// where it cannot rebind — the condition's type is unknown, or it or a
+// captured parameter's type cannot be spelled in the body, or a captured
+// parameter is a `var` one (cond may write it, through a pointer-receiver
+// method or `&`, and a write to the copy would not reach the loop) — and the
+// function then keeps its real recursion.
 func (t *galaASTTransformer) rebindCapturedParams(cond *ast.Expr, tc *tailCtx) bool {
 	captured := t.capturedParams(*cond, tc.paramNames)
 	if len(captured) == 0 {
 		return true
 	}
-	if typ := t.getExprTypeName(*cond); typ == nil || typ.String() != "bool" {
+	result := t.knownTypeExpr(t.getExprTypeName(*cond))
+	if result == nil || namesAny(result, tc.hiding) {
 		return false
 	}
 	var params []*ast.Field
@@ -55,7 +59,7 @@ func (t *galaASTTransformer) rebindCapturedParams(cond *ast.Expr, tc *tailCtx) b
 		Fun: &ast.FuncLit{
 			Type: &ast.FuncType{
 				Params:  &ast.FieldList{List: params},
-				Results: &ast.FieldList{List: []*ast.Field{{Type: ast.NewIdent("bool")}}},
+				Results: &ast.FieldList{List: []*ast.Field{{Type: result}}},
 			},
 			Body: &ast.BlockStmt{List: []ast.Stmt{&ast.ReturnStmt{Results: []ast.Expr{*cond}}}},
 		},
@@ -66,10 +70,12 @@ func (t *galaASTTransformer) rebindCapturedParams(cond *ast.Expr, tc *tailCtx) b
 
 // capturedParams is the set of names, among the parameter names names, that
 // something in e can keep past e's evaluation: a function literal or
-// goroutine reading the parameter, or a method value over it (`c.Count`),
-// which binds it where it stands. A function literal called on the spot (an
-// if-expression or match lowered in the condition) keeps nothing itself; its
-// body is searched in turn.
+// goroutine reading the parameter, or a pointer-receiver method value over it
+// or a field of it (`c.Count`), which binds its address where it stands. A
+// selector on it whose receiver type is unknown counts as such a method
+// value. A function literal called on the spot (an if-expression or match
+// lowered in the condition) keeps nothing itself; its body is searched in
+// turn.
 func (t *galaASTTransformer) capturedParams(e ast.Expr, names []string) map[string]bool {
 	captured := map[string]bool{}
 	var walk func(ast.Node) bool
@@ -98,8 +104,7 @@ func (t *galaASTTransformer) capturedParams(e ast.Expr, names []string) map[stri
 			}
 			return false
 		case *ast.SelectorExpr:
-			if id := rootIdent(n.X); id != nil && slices.Contains(names, id.Name) &&
-				t.resolveTranspilerTypeAsFuncType(t.getExprTypeName(n)) != nil {
+			if id := rootIdent(n.X); id != nil && slices.Contains(names, id.Name) && t.bindsAddress(n) {
 				captured[id.Name] = true
 			}
 		}
@@ -107,6 +112,17 @@ func (t *galaASTTransformer) capturedParams(e ast.Expr, names []string) map[stri
 	}
 	ast.Inspect(e, walk)
 	return captured
+}
+
+// bindsAddress reports whether sel, a selector not called where it stands,
+// may be a method value binding the address of its operand: a method declared
+// on *T only, for an operand of type T, or an operand whose type is unknown.
+func (t *galaASTTransformer) bindsAddress(sel *ast.SelectorExpr) bool {
+	typ := t.getExprTypeName(sel.X)
+	if typ == nil || transpiler.IsUnusable(typ) {
+		return true
+	}
+	return t.hasPointerReceiverMethod(typ, sel.Sel.Name)
 }
 
 // rootIdent is the variable e selects or indexes into (`c` of `c.a[i].b`),
