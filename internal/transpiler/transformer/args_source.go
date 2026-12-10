@@ -276,10 +276,9 @@ func placeholderInCallArg(e exprSrc) bool {
 	return inArg
 }
 
-// placeholderSites reports whether a `_` placeholder written in e (one
-// countPlaceholders counts) sits in an argument of a call written in e, and
-// whether one sits outside every such argument: a placeholder lambda e is
-// takes that one, whatever its calls take.
+// placeholderSites is placeholderInCallArg, and whether a `_` sits outside
+// every call argument of e: a placeholder lambda e is takes that one,
+// whatever its calls take.
 func placeholderSites(e exprSrc) (inArg, outside bool) {
 	var walk func(n native.GalaNodeRef, arg bool)
 	walk = func(n native.GalaNodeRef, arg bool) {

@@ -8274,8 +8274,16 @@ func (t *galaASTTransformer) probesAsLambda(a callArg, param transpiler.Type) bo
 	if a.lambda.ok() {
 		return true
 	}
+	return t.ownPlaceholderLambda(a, param, false)
+}
+
+// ownPlaceholderLambda reports whether a, an argument filling a parameter of
+// type param, is a placeholder lambda the call takes itself: one whose `_` is
+// no nested call's, or, nested, may be one's (`compose(double(_), twice)`,
+// typePlaceholderFromUse).
+func (t *galaASTTransformer) ownPlaceholderLambda(a callArg, param transpiler.Type, nested bool) bool {
 	param, _ = transpiler.UnwrapSendable(param)
-	return !a.spread && t.isPlaceholderLambdaArg(a.expr, param) && !placeholderInCallArg(a.expr)
+	return !a.spread && t.isPlaceholderLambdaArg(a.expr, param) && (nested || !placeholderInCallArg(a.expr))
 }
 
 // callArg is one argument of a call: its expression (the zero exprSrc for a
@@ -8833,7 +8841,7 @@ func (t *galaASTTransformer) untypedLambdaTypeParams(funcMeta *transpiler.Functi
 							}
 						}
 					}
-				case t.isPlaceholderLambdaArg(a.expr, param) && (nested || !placeholderInCallArg(a.expr)):
+				case t.ownPlaceholderLambda(a, param, nested):
 					untyped = true
 				default:
 					// A `_` in a nested call's argument may be that call's,
@@ -8849,43 +8857,38 @@ func (t *galaASTTransformer) untypedLambdaTypeParams(funcMeta *transpiler.Functi
 			out = append(out, tp)
 		}
 	}
-	if len(out) > 0 && slices.ContainsFunc(args, func(a callArg) bool { return t.mayTakeEnclosingPlaceholder(a, funcMeta, nested) }) {
+	if len(out) > 0 && t.mayTakeEnclosingPlaceholder(args, funcMeta, nested) {
 		return nil
 	}
 	return out
 }
 
-// mayTakeEnclosingPlaceholder reports whether a, an argument of a call to
-// funcMeta, holds a `_` that may be an enclosing placeholder lambda's: the
-// call is lowered in its body before it is known whose it is
+// mayTakeEnclosingPlaceholder reports whether one of args, the arguments of
+// a call to funcMeta, holds a `_` that may be an enclosing placeholder
+// lambda's: the call is lowered in its body before it is known whose it is
 // (tryRewriteAsPlaceholderLambda), so it keeps the `any` it had. That
 // lowering also tries a `_` the call takes itself (`apply(compose(_ + 1,
 // twice), 3)` tries `apply`'s placeholder lambda first), unless every
 // enclosing placeholder lambda takes a `_` outside its calls' arguments
 // (`_ + compose(_ + 1, twice)(1)`): there the call's own placeholder lambda
-// (nested as for untypedLambdaTypeParams) is the call's.
-func (t *galaASTTransformer) mayTakeEnclosingPlaceholder(a callArg, funcMeta *transpiler.FunctionMetadata, nested bool) bool {
-	if a.lambda.ok() || countPlaceholders(a.expr) == 0 {
-		return false
-	}
+// (ownPlaceholderLambda, nested as for untypedLambdaTypeParams) is the call's.
+func (t *galaASTTransformer) mayTakeEnclosingPlaceholder(args []callArg, funcMeta *transpiler.FunctionMetadata, nested bool) bool {
 	enclosing, direct := false, true
 	for sc := t.currentScope; sc != nil; sc = sc.parent {
-		if sc.placeholder != nil {
-			enclosing, direct = true, direct && sc.placeholder.direct
+		if p := sc.placeholder; p != nil {
+			enclosing, direct = true, direct && p.direct
 		}
 	}
 	if !enclosing {
 		return false
 	}
-	if !direct {
-		return true
-	}
-	pi := paramIndex(a.slot, funcMeta.ParamTypes, funcMeta.Variadic)
-	if pi < 0 {
-		return true
-	}
-	param, _ := transpiler.UnwrapSendable(funcMeta.ParamTypes[pi])
-	return a.spread || !t.isPlaceholderLambdaArg(a.expr, param) || (!nested && placeholderInCallArg(a.expr))
+	return slices.ContainsFunc(args, func(a callArg) bool {
+		if a.lambda.ok() || countPlaceholders(a.expr) == 0 {
+			return false
+		}
+		pi := paramIndex(a.slot, funcMeta.ParamTypes, funcMeta.Variadic)
+		return !direct || pi < 0 || !t.ownPlaceholderLambda(a, funcMeta.ParamTypes[pi], nested)
+	})
 }
 
 // unboundParamLambdaExpectation masks out of expected, the type of the
