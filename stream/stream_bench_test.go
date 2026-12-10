@@ -52,6 +52,18 @@ func benchStreamSkip(b *testing.B, op func(s Stream[int], n int) int) {
 	}
 }
 
+// ToList over Range(0, n) at a small, a medium and a large n.
+func BenchmarkStreamToList(b *testing.B) {
+	for _, n := range []int{8, 100, 10000} {
+		b.Run(fmt.Sprintf("n=%d", n), func(b *testing.B) {
+			b.ReportAllocs()
+			for i := 0; i < b.N; i++ {
+				sinkInt = Stream_ToList(Range(0, n)).Size()
+			}
+		})
+	}
+}
+
 func BenchmarkStreamSkipFilter(b *testing.B) {
 	benchStreamSkip(b, func(s Stream[int], n int) int {
 		return s.Filter(func(x int) bool { return x == n-1 }).HeadOrElse(-1)

@@ -3,6 +3,7 @@ package stream
 import (
     . "martianoff/gala/std"
     . "martianoff/gala/collection_immutable"
+    "martianoff/gala/go_interop"
     "martianoff/gala/lazy"
 )
 
@@ -372,18 +373,21 @@ func (s Stream[T]) ToArray() Array[T] {
 // ToList forces evaluation and collects elements into a List.
 // WARNING: Will not terminate for infinite streams!
 func (s Stream[T]) ToList() List[T] {
-    var result = EmptyList[T]()
+    // The elements are gathered in order and the List is built once, from the
+    // back: List.Append copies the whole list, so appending each element made
+    // this quadratic.
+    var elements []T
     var current = s
     for current.NonEmpty() {
         current match {
             case StreamCons(h, tail) => {
-                result = result.Append(h)
+                elements = go_interop.SliceAppend(elements, h)
                 current = tail
             }
             case _ => {}
         }
     }
-    return result
+    ListFromSlice(elements)
 }
 
 // ForEach applies a function to each element for side effects.

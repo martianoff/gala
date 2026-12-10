@@ -1306,6 +1306,17 @@ gala_exec_test(
     deps = ["//collection_immutable"],
 )
 
+# Stream.ToList is linear: 300 000 elements collect in well under a second.
+gala_exec_test(
+    name = "stream_tolist_linear",
+    src = "stream_tolist_linear.gala",
+    expected = "stream_tolist_linear.out",
+    deps = [
+        "//collection_immutable",
+        "//stream",
+    ],
+)
+
 # List and Stream operations stay within a 4 MB stack on half a million
 # elements: none recurses once per element.
 gala_exec_test(
