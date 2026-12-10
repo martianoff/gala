@@ -1,0 +1,32 @@
+package main
+
+// A placeholder lambda takes the result a typed argument gives its slot when
+// that argument's type is certain: a parameter with a written type, a val or
+// var with a written type, or one initialized by a literal or by a call of a
+// non-generic function. Go binds U to that type, so `func(int) int` is no
+// `func(int) float64`. A value an earlier generic call returned may rest on an
+// untyped constant's binding, and keeps the body's type, from which Go infers.
+
+func fold[U any](zero U, f func(int) U) U = f(2)
+
+func half(n int) float64 = float64(n) / 2
+
+func toFloat(n int) float64 = float64(n) * 1.5
+
+func viaParam(z float64) float64 = fold(z, if (_ > 0) 1 else 0)
+
+func main() {
+    val z = 1.5
+    Println(fold(z, if (_ > 0) 1 else 0) / 4)
+    val w float64 = 1
+    Println(fold(w, if (_ > 0) 1 else 0) / 4)
+    var v = 2.5
+    v = 3.5
+    Println(fold(v, if (_ > 0) 1 else 0) / 4)
+    val h = half(3)
+    Println(fold(h, if (_ > 0) 1 else 0) / 4)
+    Println(viaParam(0.5) / 4)
+    Println(fold(zero = z, f = if (_ > 0) 1 else 0) / 4)
+    val r = fold(3, toFloat(_))
+    Println(fold(r, toFloat(_)))
+}
