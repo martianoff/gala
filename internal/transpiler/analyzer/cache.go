@@ -308,9 +308,10 @@ import (
 // of its case (SealedVariant.GoFieldNames). A v65 payload names it as
 // written, which the generated Go cannot hold.
 //
-// v68: a Go struct records whether it embeds a field (GoTypeData.Embeds),
-// exported or not, so GALA-E0044 leaves its members to Go. A v66 payload
-// has no record of it.
+// v68: a Go type records whether its record may miss members
+// (GoTypeData.OpenMembers): it embeds a field or an interface, or type
+// checking left it unresolved. GALA-E0044 leaves such a type to Go. A v66
+// payload has no record of it.
 const CacheVersion = "v68"
 
 // CompilerVersion is set by the CLI to include the compiler version and git commit

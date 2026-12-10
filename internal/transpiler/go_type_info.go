@@ -137,10 +137,12 @@ type GoTypeData struct {
 	// ("sync.Mutex" for a struct holding one), or "" when copying is fine.
 	// See noCopyReason in the analyzer.
 	NoCopy string
-	// Embeds is true for a struct with an embedded field, exported or not:
-	// it gets the fields and methods of what it embeds, and Fields lists the
-	// exported fields only.
-	Embeds bool
+	// OpenMembers is true when Fields and Methods may not hold every member
+	// a value of the type has: a struct with an embedded field, exported or
+	// not (Fields lists exported fields only), an interface that embeds
+	// another, a type the type checker could not resolve, or a record made
+	// from syntax alone after type checking failed.
+	OpenMembers bool
 	// Incomparable is true when Go's == cannot compare values of this type:
 	// it is, or holds by value, a slice, map or function. It is false when the
 	// type is comparable or that is not known, as for a generic type.

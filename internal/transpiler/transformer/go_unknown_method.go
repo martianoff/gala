@@ -23,9 +23,10 @@ import (
 // the Size/ByteSize sugar, lowered before this is reached); a Go named type
 // has the method set its Go type information records, promoted and pointer
 // methods included, and its fields, one of which may hold a function. Anything
-// else stands down: a Go struct that embeds a field, exported or not (a field
-// it promotes may hold a function, and Fields lists exported fields only), an
-// alias, a type GALA metadata also describes, a pointer to anything but a
+// else stands down: a Go type whose record may miss members (a struct that
+// embeds a field, exported or not, an interface that embeds another, a type
+// type checking left unresolved; see GoTypeData.OpenMembers), a method GALA
+// source declares on a Go type of this package, an alias, a type GALA metadata also describes, a pointer to anything but a
 // named type, a type the Go type information does not describe, and a
 // receiver that is an operation's result.
 
@@ -84,7 +85,7 @@ func (t *galaASTTransformer) unknownGoMethodError(receiver ast.Expr, recvType tr
 		return nil
 	}
 	set, ok := t.knownGoMethodSet(recvType, token.IsExported(method))
-	if !ok || set.has(method) || set.td != nil && set.td.Embeds {
+	if !ok || set.has(method) || set.td != nil && set.td.OpenMembers || t.galaDeclaresGoTypeMethod(recvType, method) {
 		return nil
 	}
 	line, col, exact := callAnchorPos(c)

@@ -52,6 +52,16 @@ func main() {
 func main() {
     Println(f(2))
 }`, "'T' is already declared in this scope, as a parameter"},
+		{"a val over a receiver's type parameter", `struct Box[T any](V T)
+
+func (b Box[T]) M() int {
+    val T = 1
+    T
+}
+
+func main() {
+    Println(Box(V = 2).M())
+}`, "'T' is already declared in this scope, as a parameter"},
 		{"two vals in an inner block", `func main() {
     if true {
         val y = 1

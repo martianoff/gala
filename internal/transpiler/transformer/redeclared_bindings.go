@@ -125,6 +125,13 @@ func (t *galaASTTransformer) appendRedeclared(found []redeclaredBinding, list []
 	if switchVar != "" {
 		note(switchVar, declSite{})
 	}
+	if recv != nil {
+		for _, f := range recv.List {
+			for _, tp := range receiverTypeParamNames(f.Type) {
+				note(tp, declSite{param: true})
+			}
+		}
+	}
 	if fn != nil {
 		for _, fields := range []*ast.FieldList{recv, fn.TypeParams, fn.Params, fn.Results} {
 			if fields == nil {
@@ -167,6 +174,28 @@ func (t *galaASTTransformer) appendRedeclared(found []redeclaredBinding, list []
 		}
 	}
 	return found
+}
+
+// receiverTypeParamNames is the type parameters a method's receiver type
+// declares: the `T` of `(b *Box[T])`.
+func receiverTypeParamNames(typ ast.Expr) []string {
+	if star, ok := typ.(*ast.StarExpr); ok {
+		typ = star.X
+	}
+	var params []ast.Expr
+	switch t := typ.(type) {
+	case *ast.IndexExpr:
+		params = []ast.Expr{t.Index}
+	case *ast.IndexListExpr:
+		params = t.Indices
+	}
+	var names []string
+	for _, p := range params {
+		if id, ok := p.(*ast.Ident); ok {
+			names = append(names, id.Name)
+		}
+	}
+	return names
 }
 
 // specNames is the names spec declares.

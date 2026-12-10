@@ -84,6 +84,8 @@ the check only fires when the judgement is safe. It says nothing when:
 
 - the receiver is of a Go type whose whole method set is not known: a Go
   struct that embeds a field (a field it promotes may hold a function), an
+  interface that embeds another, a type the Go type checker could not fully
+  resolve, a method GALA source declares on a Go type of its package, an
   alias, a type parameter, a type the Go type information does not
   describe, or a receiver that is the result of an operation (`(2 *
   d).Seconds()`), whose type inference may get wrong;
