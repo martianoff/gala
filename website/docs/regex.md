@@ -54,6 +54,8 @@ digits.FindFirst("abc 123 def")     // Some("123")
 digits.FindAll("a1 b2 c3")         // Array("1", "2", "3")
 ```
 
+`FindFirst` is `None` only when there is no match. A pattern that can match the empty string gives `Some("")` when its leftmost match is empty: `regex.MustCompile("a*").FindFirst("bbb")` is `Some("")`.
+
 ---
 
 ## Replace and Split
@@ -81,7 +83,7 @@ val groups = dateRegex.FindGroups("2024-01-15")
 
 ## Pattern Matching with Array Destructuring
 
-The real power of GALA's regex is in `match` expressions. The `Unapply` method extracts capture groups (excluding the full match) and returns them as an `Array`. Combined with Array sequence patterns, each group destructures into its own variable:
+The real power of GALA's regex is in `match` expressions. The `Unapply` method extracts capture groups (excluding the full match) and returns them as an `Array`. Like `FindFirst`, it searches the string; anchor the pattern with `^` and `$` to match all of it. A pattern without groups gives an empty `Array` when it matches, so `case digits(_) =>` tests for a match. Combined with Array sequence patterns, each group destructures into its own variable:
 
 ```gala
 val dateRegex = regex.MustCompile("(\\d{4})-(\\d{2})-(\\d{2})")
