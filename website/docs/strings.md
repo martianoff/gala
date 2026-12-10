@@ -169,8 +169,8 @@ S("hello") match {
 
 | Method | Description |
 |--------|-------------|
-| `IndexOf(substr string) Option[int]` | Index of first occurrence |
-| `LastIndexOf(substr string) Option[int]` | Index of last occurrence |
+| `IndexOf(substr string) Option[int]` | Rune index of first occurrence that starts and ends on rune boundaries (a search text that is not valid UTF-8 can match inside a rune; such a match does not count) |
+| `LastIndexOf(substr string) Option[int]` | Rune index of last occurrence, on rune boundaries as for `IndexOf` |
 | `IndexOfChar(target rune) Option[int]` | Index of rune |
 | `Count(substr string) int` | Count occurrences |
 

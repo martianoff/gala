@@ -189,11 +189,8 @@ func (s Str) Replace(old string, new string) Str = strFromString(gostrings.Repla
 // ReplaceAll replaces all occurrences.
 func (s Str) ReplaceAll(old string, new string) Str = strFromString(gostrings.ReplaceAll(s.str, old, new))
 
-// Contains returns true if the string contains the substring where IndexOf
-// finds it: for a search text that is not valid UTF-8, only an occurrence
-// that starts and ends on rune boundaries counts.
-func (s Str) Contains(substr string) bool =
-    if (utf8.ValidString(substr)) gostrings.Contains(s.str, substr) else alignedMatch(s.str, substr, false).IsDefined()
+// Contains returns true if the string contains the substring.
+func (s Str) Contains(substr string) bool = gostrings.Contains(s.str, substr)
 
 // ContainsAny returns true if contains any chars.
 func (s Str) ContainsAny(chars string) bool = gostrings.ContainsAny(s.str, chars)
@@ -462,27 +459,59 @@ func byteIndexToRuneIndex(str string, byteIdx int) int {
 // last when last is true) that starts and ends where a rune starts or str
 // ends, the starts taken from range as byteIndexToRuneIndex takes them. Only
 // a search text that is not valid UTF-8 needs it: it can match from or up to
-// the middle of a multi-byte rune.
+// the middle of a multi-byte rune. The rune starts are walked once, beside
+// the matches Go's search finds.
 func alignedMatch(str string, substr string, last bool) Option[int] {
-    val size = str.ByteSize()
     val n = substr.ByteSize()
-    var starts = go_interop.SliceWithSize[bool](size + 1)
-    for i := range str {
-        starts[i] = true
-    }
-    starts[size] = true
     var found = None[int]()
+    var next = indexFrom(str, substr, 0)
     var runeIdx = 0
     for i := range str {
-        if i + n <= size && starts[i + n] && gostrings.HasPrefix(go_interop.ByteSubstring(str, i, size), substr) {
-            if !last {
-                return Some(runeIdx)
+        // A match that started before this rune started inside the last one.
+        for next >= 0 && next < i {
+            next = indexFrom(str, substr, next + 1)
+        }
+        if next < 0 {
+            return found
+        }
+        if next == i {
+            if endsOnRuneStart(str, i, n) {
+                if !last {
+                    return Some(runeIdx)
+                }
+                found = Some(runeIdx)
             }
-            found = Some(runeIdx)
+            next = indexFrom(str, substr, i + 1)
         }
         runeIdx = runeIdx + 1
     }
     found
+}
+
+// indexFrom is the byte offset of the first occurrence of substr in str at or
+// after byte from, or -1.
+func indexFrom(str string, substr string, from int) int {
+    val size = str.ByteSize()
+    if from > size {
+        return -1
+    }
+    val idx = gostrings.Index(go_interop.ByteSubstring(str, from, size), substr)
+    if (idx < 0) -1 else from + idx
+}
+
+// endsOnRuneStart reports whether byte start + n of str, start being a rune
+// start, is a rune start too, or the end of str.
+func endsOnRuneStart(str string, start int, n int) bool {
+    val size = str.ByteSize()
+    if start + n == size {
+        return true
+    }
+    for j := range go_interop.ByteSubstring(str, start, size) {
+        if j >= n {
+            return j == n
+        }
+    }
+    false
 }
 
 // IndexOfChar returns index of rune.
