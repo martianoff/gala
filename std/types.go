@@ -781,6 +781,13 @@ func (Tuple8[A, B, C, D, E, F, G, H]) stdTupleArity() int        { return 8 }
 func (Tuple9[A, B, C, D, E, F, G, H, I]) stdTupleArity() int     { return 9 }
 func (Tuple10[A, B, C, D, E, F, G, H, I, J]) stdTupleArity() int { return 10 }
 
+// stdTupleTypeNames are the names of the std tuple types, without their type
+// arguments.
+var stdTupleTypeNames = map[string]bool{
+	"Tuple": true, "Tuple3": true, "Tuple4": true, "Tuple5": true, "Tuple6": true,
+	"Tuple7": true, "Tuple8": true, "Tuple9": true, "Tuple10": true,
+}
+
 // stdPackagePath is the import path of this package, which the tuple types
 // are declared in.
 var stdPackagePath = reflect.TypeOf(Tuple[int, int]{}).PkgPath()
@@ -797,7 +804,8 @@ func TupleArity(v any) int {
 		return 0
 	}
 	rt := reflect.TypeOf(t)
-	if rt.Kind() != reflect.Struct || rt.PkgPath() != stdPackagePath || !strings.HasPrefix(rt.Name(), "Tuple") {
+	name, _, _ := strings.Cut(rt.Name(), "[")
+	if rt.Kind() != reflect.Struct || rt.PkgPath() != stdPackagePath || !stdTupleTypeNames[name] {
 		return 0
 	}
 	return t.stdTupleArity()
