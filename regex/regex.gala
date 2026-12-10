@@ -32,10 +32,13 @@ func MustCompile(pattern string) Regex {
 // Matches returns true if the string matches the regex.
 func (r Regex) Matches(s string) bool = r.Re.MatchString(s)
 
-// FindFirst returns the first match as Option[string].
+// FindFirst returns the leftmost match as Option[string]. It is None when the
+// regex does not match, and Some("") when the leftmost match is empty.
 func (r Regex) FindFirst(s string) Option[string] {
-    val result = r.Re.FindString(s)
-    return When(result != "", result)
+    // FindString gives "" both for no match and for an empty match; the index
+    // form tells them apart in the same single scan (nil means no match).
+    val loc = r.Re.FindStringIndex(s)
+    if (loc == nil) None() else Some(go_interop.ByteSubstring(s, loc[0], loc[1]))
 }
 
 // FindAll returns all non-overlapping matches as an Array.
@@ -61,7 +64,10 @@ func (r Regex) Split(s string) Array[string] {
 
 // Unapply extracts capture groups from a string for pattern matching.
 // Returns Some with the captured groups (excluding full match) if the pattern matches,
-// None otherwise.
+// None otherwise. Like FindFirst it searches s rather than matching all of it
+// (anchor the pattern with ^ and $ for a whole-string match). A pattern without
+// capture groups gives Some of an empty Array when it matches, so
+// `case digits(_)` tests for a match.
 //
 // Usage in pattern matching:
 //   val dateRegex = regex.MustCompile("(\\d{4})-(\\d{2})-(\\d{2})")
@@ -71,10 +77,7 @@ func (r Regex) Split(s string) Array[string] {
 //   }
 func (r Regex) Unapply(s string) Option[Array[string]] {
     val result = r.Re.FindStringSubmatch(s)
-    if result == nil || result.Size() < 2 {
-        return None[Array[string]]()
-    }
-    return Some[Array[string]](ArrayFromSlice(go_interop.SliceFrom(result, 1)))
+    if (result == nil) None() else Some(ArrayFromSlice(go_interop.SliceFrom(result, 1)))
 }
 
 // String returns a human-readable representation.

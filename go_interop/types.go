@@ -125,6 +125,16 @@ func SliceTo[T any](s []T, to int) []T {
 	return s[:to]
 }
 
+// ByteSubstring returns the bytes of s from byte offset from up to, but not
+// including, to. O(1): it shares s's memory. Equivalent to Go's s[from:to],
+// and panics like it when the offsets are out of range. The offsets are bytes,
+// not characters: it is for offsets that come from Go, such as regexp's
+// Find*Index results. To cut at character positions (a string's .Size()), use
+// strings.Str.Substring.
+func ByteSubstring(s string, from int, to int) string {
+	return s[from:to]
+}
+
 // SliceCap returns the capacity of a slice. This is the sanctioned
 // replacement for the bare Go `cap` builtin, which is not part of GALA's
 // surface.

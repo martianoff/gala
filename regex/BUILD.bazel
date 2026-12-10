@@ -1,3 +1,4 @@
+load("@rules_go//go:def.bzl", "go_test")
 load("@rules_gala//gala:defs.bzl", "gala_bootstrap_transpile", "gala_library", "gala_test")
 load("//internal/stdlib:shipped_sources.bzl", "stdlib_shipped_sources")
 
@@ -36,6 +37,14 @@ gala_test(
         ":regex",
         "//collection_immutable",
     ],
+)
+
+# Go benchmarks (time and allocations per op). Run with:
+#   bazel run //regex:regex_bench -- -test.bench=. -test.benchmem -test.run='^$'
+go_test(
+    name = "regex_bench",
+    srcs = ["regex_bench_test.go"],
+    embed = [":regex"],
 )
 
 # Declares :shipped_sources for the stdlib embed completeness test.

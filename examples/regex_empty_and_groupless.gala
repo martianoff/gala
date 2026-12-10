@@ -1,0 +1,45 @@
+package main
+
+import (
+    . "martianoff/gala/collection_immutable"
+    "martianoff/gala/regex"
+)
+
+// FindFirst tells an empty match apart from no match: an empty leftmost match
+// is Some(""), as Go's FindStringIndex reports it.
+func findFirst() {
+    val as = regex.MustCompile("a*")
+    Println(as.Matches("bbb"), as.FindFirst("bbb"), as.FindAll("bbb").Size())
+    Println(as.FindFirst("aab"), as.FindFirst(""))
+    val digits = regex.MustCompile("\\d+")
+    Println(digits.FindFirst("abc 123 def"), digits.FindFirst("no digits"))
+}
+
+// A regex with no capture groups matches as an extractor, with no groups.
+func extractor() {
+    val digits = regex.MustCompile("\\d+")
+    val describe = (s string) => s match {
+        case digits(groups) => s"has digits, ${groups.Size()} groups"
+        case _ => "no digits"
+    }
+    Println(describe("abc123"), "|", describe("abc"))
+    val anyDigits = "abc123" match {
+        case digits(_) => "has digits"
+        case _ => "no digits"
+    }
+    Println(anyDigits)
+    Println(digits.Unapply("abc123"), digits.Unapply("abc"))
+
+    // A pattern with groups still destructures, and fails to match as before.
+    val pair = regex.MustCompile("(\\w+)=(\\d+)")
+    val parse = (s string) => s match {
+        case pair(Array(k, v)) => s"$k -> $v"
+        case _ => "no pair"
+    }
+    Println(parse("x=42"), "|", parse("x=y"))
+}
+
+func main() {
+    findFirst()
+    extractor()
+}

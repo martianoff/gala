@@ -3888,7 +3888,7 @@ val digits = regex.MustCompile("\\d+")
 <!-- doc-check: fragment -->
 ```gala
 digits.Matches("abc123")          // true
-digits.FindFirst("abc 123 def")   // Some("123")
+digits.FindFirst("abc 123 def")   // Some("123"); Some("") for an empty leftmost match, None for no match
 digits.FindAll("a1 b2 c3")       // Array("1", "2", "3")
 digits.ReplaceAll("a1b2", "X")   // "aXbX"
 digits.Split("a1b2c3")           // Array("a", "b", "c")
@@ -3896,7 +3896,7 @@ digits.Split("a1b2c3")           // Array("a", "b", "c")
 
 #### Regex Pattern Matching with Array Destructuring
 
-The `Unapply` method enables regex extractors in `match` expressions. Combined with `Array` sequence patterns, capture groups destructure into individual variables:
+The `Unapply` method enables regex extractors in `match` expressions. It searches the string, like `FindFirst`, and gives the capture groups; a pattern without groups gives an empty `Array`, so `case digits(_) =>` tests for a match. Combined with `Array` sequence patterns, capture groups destructure into individual variables:
 
 ```gala
 val dateRegex = regex.MustCompile("(\\d{4})-(\\d{2})-(\\d{2})")
@@ -4207,6 +4207,7 @@ val empty = SliceEmpty[int]()            // Creates Go []int{}
 | `SliceRemoveAt(s, index)` | Remove at index |
 | `SliceDrop(s, n)` | Drop first n elements |
 | `SliceTake(s, n)` | Take first n elements |
+| `ByteSubstring(s, from, to)` | `s[from:to]` of a string, at **byte** offsets from Go (such as regexp's `Find*Index`) |
 
 <a id="where-go-slice-and-map-types-may-be-written"></a>
 
