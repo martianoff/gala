@@ -522,8 +522,13 @@ func (s Stream[T]) Get(n int) Option[T] {
     return s.Drop(n).Head()
 }
 
-// Slice returns elements from start (inclusive) to end (exclusive).
-func (s Stream[T]) Slice(start int, end int) Stream[T] = s.Drop(start).Take(end - start)
+// Slice returns elements from start (inclusive) to end (exclusive). A negative
+// start counts as 0, as in Array.Slice and List.Slice, so the result never
+// reaches past end, and an empty range is empty without walking the stream.
+func (s Stream[T]) Slice(start int, end int) Stream[T] {
+    val from = if (start < 0) 0 else start
+    if (from >= end) empty[T]() else s.Drop(from).Take(end - from)
+}
 
 // Collect applies a partial function and keeps defined results (lazy past the
 // first defined result). The call itself finds the first one, skipping
