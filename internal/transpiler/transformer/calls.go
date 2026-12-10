@@ -3628,7 +3628,6 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 						typeParams, ctorFun, fromSlot := t.structCtorSlotArgs(fun, funcName, resolved, typeMeta.TypeParams, slotType)
 						ctx.structTypeParams = typeParams
 						ctx.structTypeSubst, ctx.structWeakTypeParams = t.structCtorTypeSubst(ctorFun, typeParams, fields, ctx.structFieldExpectedTypes, structMeta.TypeParamConstraints, args, fromSlot)
-						t.inferFromConstraints(typeParams, structMeta.TypeParamConstraints, ctx.structTypeSubst)
 						ctx.structFieldExpectedTypes = t.structFieldSlots(ctx.structFieldDeclared, ctx.structTypeSubst, typeParams)
 					}
 				}
@@ -3718,10 +3717,6 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 	if sv, parent := ctx.variant, ctx.variantParent; sv != nil && parent != nil && len(parent.TypeParams) > 0 {
 		ctx.structTypeParams = parent.TypeParams
 		ctx.structTypeSubst, ctx.structWeakTypeParams = t.structCtorTypeSubst(fun, parent.TypeParams, sv.FieldNames, sv.FieldTypes, parent.TypeParamConstraints, args, nil)
-		// The constraints bind what the arguments leave, as for a generic
-		// struct: `Hold(s = floats, n = None())` with `S SliceOf[E]` lowers
-		// None() as an Option[float64].
-		t.inferFromConstraints(parent.TypeParams, parent.TypeParamConstraints, ctx.structTypeSubst)
 		if len(ctx.applyTypeSubst) == 0 {
 			ctx.applyTypeSubst = ctx.structTypeSubst
 		}
@@ -5418,10 +5413,6 @@ func (t *galaASTTransformer) inferVariantTypeArgs(fun ast.Expr, sv *transpiler.S
 		}
 	}
 	t.unifyFieldArgsForInference(types, vals, parent.TypeParams, parent.TypeParamConstraints, inferred)
-	// With no untyped constant among the values, the constraints have not
-	// had their say yet: `Hold(s = floats, n = None())` with `S SliceOf[E]`
-	// takes E from floats, as structLiteralType does for a struct.
-	t.inferFromConstraints(parent.TypeParams, parent.TypeParamConstraints, inferred)
 	instantiated, missing := t.completeTypeArgs(base, parent.TypeParams, written, inferred)
 	switch {
 	case missing == nil:
@@ -6160,6 +6151,9 @@ func (t *galaASTTransformer) unifyFieldArgsForInference(fieldTypes []transpiler.
 			t.widenConstBinding(vals[i], fieldTypes[i], typeParams, typed, inferred)
 		}
 	}
+	// And what the values leave, with no constant among them
+	// (`Hold(s = floats, n = None())`).
+	t.inferFromConstraints(typeParams, constraints, inferred)
 }
 
 // unifyFieldArgForInference binds the struct type parameters that the value
@@ -8583,7 +8577,9 @@ func (t *galaASTTransformer) byNameBindings(typeParams []string, constraints map
 // not defaulted to `any`; see genericCtorLambdaExpectation. weak holds those
 // only bare untyped constant arguments bind, for a lambda argument to rebind
 // (`Holder(0, (n) => toFloat(n))`, see weakConstTypeParams). constraints
-// are the type parameters' constraints, which bind before the constants do.
+// are the type parameters' constraints, which bind before the constants do
+// and, last, what the arguments leave: `Hold(s = floats, n = None())` with
+// `S SliceOf[E]` binds E, so None() is lowered as an Option[float64].
 func (t *galaASTTransformer) structCtorTypeSubst(
 	fun ast.Expr,
 	typeParams, fields []string,
@@ -8592,6 +8588,7 @@ func (t *galaASTTransformer) structCtorTypeSubst(
 	list argsSrc,
 	fromSlot map[string]transpiler.Type,
 ) (subst typeSubstMap, weak map[string]transpiler.Type) {
+	defer func() { t.inferFromConstraints(typeParams, constraints, subst) }()
 	explicit := maps.Clone(fromSlot)
 	if explicit == nil {
 		explicit = typeSubstMap{}
