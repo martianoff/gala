@@ -262,6 +262,7 @@ val backToArray = ArrayFromSlice(goSlice)
 | <code>SliceAppendAll(dst, src)</code> | Append all elements |
 | <code>SlicePrepend(s, value)</code> | Insert at front |
 | <code>SliceTake(s, n)</code> | Take first n elements |
+| <code>ByteSubstring(s, from, to)</code> | <code>s[from:to]</code> of a string, at <strong>byte</strong> offsets from Go (such as regexp's <code>Find*Index</code>) |
 | <code>SliceDrop(s, n)</code> | Drop first n elements |
 
 ---

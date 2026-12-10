@@ -77,16 +77,13 @@ func TestString(t T) T {
 }
 
 // FindFirst tells an empty leftmost match (Some("")) apart from no match (None).
-func TestFindFirstEmptyMatch(t T) T {
-    return RunCases[Tuple[string, string], string](t,
-        (sub T, in Tuple[string, string], want string) =>
-            Eq(sub, s"${regex.MustCompile(in.V1).FindFirst(in.V2)}", want),
-        Case[Tuple[string, string], string](Name = "empty leftmost match", Input = ("a*", "bbb"), Expected = "Some()"),
-        Case[Tuple[string, string], string](Name = "empty input", Input = ("a*", ""), Expected = "Some()"),
-        Case[Tuple[string, string], string](Name = "non-empty match", Input = ("a*", "aab"), Expected = "Some(aa)"),
-        Case[Tuple[string, string], string](Name = "no match", Input = ("a+", "bbb"), Expected = "None()"),
-    )
-}
+func TestFindFirstEmptyMatch(t T) T = RunCases(t,
+    (sub, in, want) => Eq(sub, regex.MustCompile(in.V1).FindFirst(in.V2), want),
+    Case[Tuple[string, string], Option[string]](Name = "empty leftmost match", Input = ("a*", "bbb"), Expected = Some("")),
+    Case[Tuple[string, string], Option[string]](Name = "empty input", Input = ("a*", ""), Expected = Some("")),
+    Case[Tuple[string, string], Option[string]](Name = "non-empty match", Input = ("a*", "aab"), Expected = Some("aa")),
+    Case[Tuple[string, string], Option[string]](Name = "no match", Input = ("a+", "bbb"), Expected = None[string]()),
+)
 
 // A pattern without capture groups matches as an extractor, with no groups.
 func TestUnapplyWithoutGroups(t T) T {

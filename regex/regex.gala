@@ -38,7 +38,7 @@ func (r Regex) FindFirst(s string) Option[string] {
     // FindString gives "" both for no match and for an empty match; the index
     // form tells them apart in the same single scan (nil means no match).
     val loc = r.Re.FindStringIndex(s)
-    if (loc == nil) None() else Some(go_interop.StringSlice(s, loc[0], loc[1]))
+    if (loc == nil) None() else Some(go_interop.ByteSubstring(s, loc[0], loc[1]))
 }
 
 // FindAll returns all non-overlapping matches as an Array.
@@ -64,8 +64,10 @@ func (r Regex) Split(s string) Array[string] {
 
 // Unapply extracts capture groups from a string for pattern matching.
 // Returns Some with the captured groups (excluding full match) if the pattern matches,
-// None otherwise. A pattern without capture groups gives Some of an empty Array
-// when it matches, so `case digits(_)` tests for a match.
+// None otherwise. Like FindFirst it searches s rather than matching all of it
+// (anchor the pattern with ^ and $ for a whole-string match). A pattern without
+// capture groups gives Some of an empty Array when it matches, so
+// `case digits(_)` tests for a match.
 //
 // Usage in pattern matching:
 //   val dateRegex = regex.MustCompile("(\\d{4})-(\\d{2})-(\\d{2})")

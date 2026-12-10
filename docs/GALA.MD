@@ -4207,6 +4207,7 @@ val empty = SliceEmpty[int]()            // Creates Go []int{}
 | `SliceRemoveAt(s, index)` | Remove at index |
 | `SliceDrop(s, n)` | Drop first n elements |
 | `SliceTake(s, n)` | Take first n elements |
+| `ByteSubstring(s, from, to)` | `s[from:to]` of a string, at **byte** offsets from Go (such as regexp's `Find*Index`) |
 
 <a id="where-go-slice-and-map-types-may-be-written"></a>
 
