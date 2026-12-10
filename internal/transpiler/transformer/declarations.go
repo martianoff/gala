@@ -1092,8 +1092,9 @@ func (t *galaASTTransformer) lowerFuncDecl(d funcDecl) (ast.Decl, error) {
 			// recursion in an if-expression body into a `for {}` loop so deep
 			// recursion runs in constant stack space. Restricted to plain
 			// functions (no receiver, so `name` is the un-mangled call target)
-			// whose tail-call arguments hold no closure and whose conditions
-			// capture no parameter that cannot be copied (rebindCapturedParams);
+			// whose tail-call arguments hold no closure or method value over a
+			// parameter, and whose conditions capture no parameter that cannot
+			// be copied (rebindCapturedParams);
 			// receiver/generic-method forms fall through to the normal lowering.
 			loopBody, ok, tcoErr := t.tryTransformSelfTailRecursion(d.expr, name, funcType)
 			if tcoErr != nil {

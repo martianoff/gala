@@ -375,7 +375,7 @@ func (t *galaASTTransformer) buildTailCallStep(
 		// from the per-call binding the original recursion gives each frame.
 		// A method value over a parameter (`c.Count`) binds it the same way.
 		// Bail to the normal lowering (real recursion) for this case.
-		if containsFuncLit(arg) || len(t.capturedParams(arg, tc.paramNames)) > 0 {
+		if containsFuncLit(arg) || len(t.capturedParams(arg, tc.paramNames, false)) > 0 {
 			return nil, false, nil
 		}
 		// Use the package gensym so temps can't collide with a user identifier

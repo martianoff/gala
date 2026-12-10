@@ -22,19 +22,23 @@ import (
 //
 //	func(n int) bool { return reg(func() int { return n }) || n == 0 }(n)
 //
-// A condition that captures no parameter is left as it is. It reports false
-// where it cannot rebind — the condition's type is unknown, or it or a
-// captured parameter's type cannot be spelled in the body, or a captured
-// parameter is a `var` one (cond may write it, through a pointer-receiver
-// method or `&`, and a write to the copy would not reach the loop) — and the
-// function then keeps its real recursion.
+// The function returns the condition's type, `bool` when it is unknown (Go
+// takes nothing else as a condition). A condition that captures no parameter
+// is left as it is. It reports false where it cannot rebind — the
+// condition's or a captured parameter's type cannot be spelled in the body,
+// or a captured parameter is a `var` one (cond may write it, through a
+// pointer-receiver method or `&`, and a write to the copy would not reach the
+// loop) — and the function then keeps its real recursion.
 func (t *galaASTTransformer) rebindCapturedParams(cond *ast.Expr, tc *tailCtx) bool {
-	captured := t.capturedParams(*cond, tc.paramNames)
+	captured := t.capturedParams(*cond, tc.paramNames, true)
 	if len(captured) == 0 {
 		return true
 	}
 	result := t.knownTypeExpr(t.getExprTypeName(*cond))
-	if result == nil || namesAny(result, tc.hiding) {
+	if result == nil {
+		result = ast.NewIdent("bool")
+	}
+	if namesAny(result, tc.hiding) {
 		return false
 	}
 	var params []*ast.Field
@@ -71,12 +75,12 @@ func (t *galaASTTransformer) rebindCapturedParams(cond *ast.Expr, tc *tailCtx) b
 // capturedParams is the set of names, among the parameter names names, that
 // something in e can keep past e's evaluation: a function literal or
 // goroutine reading the parameter, or a pointer-receiver method value over it
-// or a field of it (`c.Count`), which binds its address where it stands. A
-// selector on it whose receiver type is unknown counts as such a method
-// value. A function literal called on the spot (an if-expression or match
-// lowered in the condition) keeps nothing itself; its body is searched in
-// turn.
-func (t *galaASTTransformer) capturedParams(e ast.Expr, names []string) map[string]bool {
+// or a field of it (`c.Count`), which binds its address where it stands; a
+// selector whose operand's methods are unknown counts as one when
+// unknownBinds. A function literal called on the spot (an if-expression or
+// match lowered in the condition) keeps nothing itself; its body is searched
+// in turn.
+func (t *galaASTTransformer) capturedParams(e ast.Expr, names []string, unknownBinds bool) map[string]bool {
 	captured := map[string]bool{}
 	var walk func(ast.Node) bool
 	walk = func(n ast.Node) bool {
@@ -104,7 +108,7 @@ func (t *galaASTTransformer) capturedParams(e ast.Expr, names []string) map[stri
 			}
 			return false
 		case *ast.SelectorExpr:
-			if id := rootIdent(n.X); id != nil && slices.Contains(names, id.Name) && t.bindsAddress(n) {
+			if id := rootIdent(n.X); id != nil && slices.Contains(names, id.Name) && t.bindsAddress(n, unknownBinds) {
 				captured[id.Name] = true
 			}
 		}
@@ -115,18 +119,24 @@ func (t *galaASTTransformer) capturedParams(e ast.Expr, names []string) map[stri
 }
 
 // bindsAddress reports whether sel, a selector not called where it stands,
-// may be a method value binding the address of its operand: a method declared
-// on *T only, for an operand of type T, or an operand whose type is unknown.
-func (t *galaASTTransformer) bindsAddress(sel *ast.SelectorExpr) bool {
+// is a method value binding the address of its operand: a method declared on
+// *T only, for an operand of type T. An operand whose methods are unknown
+// (its type unresolved, or not found by name) gives unknownBinds.
+func (t *galaASTTransformer) bindsAddress(sel *ast.SelectorExpr, unknownBinds bool) bool {
 	typ := t.getExprTypeName(sel.X)
-	if typ == nil || transpiler.IsUnusable(typ) {
-		return true
+	_, meta, goData, ok := t.receiverTypeInfo(typ)
+	switch {
+	case !ok:
+		// Unresolved, or a pointer, whose method value binds the pointer.
+		return unknownBinds && (typ == nil || transpiler.IsUnusable(typ))
+	case meta == nil && goData == nil:
+		return unknownBinds
 	}
 	return t.hasPointerReceiverMethod(typ, sel.Sel.Name)
 }
 
 // rootIdent is the variable e selects or indexes into (`c` of `c.a[i].b`),
-// nil when e is rooted in anything else.
+// nil when e is rooted in anything else, a pointer dereference included.
 func rootIdent(e ast.Expr) *ast.Ident {
 	for {
 		switch x := e.(type) {
@@ -137,8 +147,6 @@ func rootIdent(e ast.Expr) *ast.Ident {
 		case *ast.SelectorExpr:
 			e = x.X
 		case *ast.IndexExpr:
-			e = x.X
-		case *ast.StarExpr:
 			e = x.X
 		default:
 			return nil
