@@ -1818,6 +1818,8 @@ func (t *galaASTTransformer) lowerTypeDecl(d typeDecl, local bool) ([]ast.Decl, 
 			}
 		}
 
+		// From here on, t.typeAliases answers for it (see declaredAlias).
+		t.walkedTypeDecls[name] = true
 		// Store the underlying type for type alias resolution
 		// (e.g., Handler -> func(string) Future[string])
 		if targetType != nil {

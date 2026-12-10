@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"runtime/debug"
+	"slices"
 	"strings"
 
 	"martianoff/gala/galaerr"
@@ -115,6 +116,7 @@ type galaASTTransformer struct {
 	operandMarks           map[ast.Node]operandMark                      // how lowered selectors, derefs and Get calls reach storage, for orderOperands; see eval_order.go
 	returnSlot             returnSlot                                    // result type of the innermost function or lambda body (see return_slot.go)
 	typeAliases            map[string]transpiler.Type                    // type alias name -> underlying type (e.g., "Handler" -> func(string) Future[string])
+	walkedTypeDecls        map[string]bool                               // this file's `type X Y` declarations already transformed; see declaredAlias
 	fileTypeDeclTargets    map[string]transpiler.Type                    // this file's `type X Y` declarations, name -> target parsed as written; complete before any declaration is transformed
 	hasOpaque              bool                                          // some known type is an opaque type; gates every opaque-type check
 	ptrReceiverMethods     map[string]bool                               // names of the known methods on a Ptr receiver; gates the receiver nullability checks
@@ -627,6 +629,7 @@ func (t *galaASTTransformer) transform(richAST *transpiler.RichAST, collectLSPMe
 	// `type Millis int64` would not see it. Record every alias target up front
 	// for the lookups that must not depend on declaration order.
 	t.fileTypeDeclTargets = make(map[string]transpiler.Type)
+	t.walkedTypeDecls = make(map[string]bool)
 	src.aliasTargets(func(name, target string) {
 		t.fileTypeDeclTargets[name] = transpiler.ParseType(target)
 	})
@@ -1116,18 +1119,41 @@ func (t *galaASTTransformer) lookupTypeAlias(name string) (transpiler.Type, bool
 // declaredAlias is the target of the alias key names (a bare name for this
 // package's, `pkg.Name` for another's): t.typeAliases, which holds this
 // file's own aliases only once their declarations are walked, and for one
-// this file declares further down the target fileTypeDeclTargets recorded
-// before any declaration was transformed, parsed as written. A default
+// this file declares further down, not yet walked, the target
+// fileTypeDeclTargets recorded before any declaration was transformed, when
+// written with predeclared types and this package's own only. A default
 // declared in another package does not read this file's.
 func (t *galaASTTransformer) declaredAlias(key string) (transpiler.Type, bool) {
 	if target, ok := t.typeAliases[key]; ok {
 		return target, true
 	}
-	if t.loweringForeignDefault() || strings.Contains(key, ".") {
+	if t.loweringForeignDefault() || strings.Contains(key, ".") || t.walkedTypeDecls[key] {
 		return nil, false
 	}
 	target, ok := t.fileTypeDeclTargets[key]
-	return target, ok && target != nil
+	if !ok || target == nil || !t.spelledInThisPackage(target) {
+		return nil, false
+	}
+	return target, true
+}
+
+// spelledInThisPackage reports whether typ, a type parsed as written, names
+// only predeclared types and this package's own: spelled as written it is
+// already what resolving it would give, with no import qualifier to add.
+func (t *galaASTTransformer) spelledInThisPackage(typ transpiler.Type) bool {
+	switch v := typ.(type) {
+	case transpiler.BasicType:
+		return transpiler.IsPrimitiveType(v.Name) || t.packageDeclaresType(v.Name)
+	case transpiler.GenericType:
+		return t.spelledInThisPackage(v.Base) && !slices.ContainsFunc(v.Params, func(p transpiler.Type) bool { return !t.spelledInThisPackage(p) })
+	case transpiler.PointerType:
+		return t.spelledInThisPackage(v.Elem)
+	case transpiler.ArrayType:
+		return t.spelledInThisPackage(v.Elem)
+	case transpiler.MapType:
+		return t.spelledInThisPackage(v.Key) && t.spelledInThisPackage(v.Elem)
+	}
+	return false
 }
 
 // aliasHops bounds a walk along alias declarations: a chain longer than the
