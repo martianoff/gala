@@ -1194,6 +1194,11 @@ func (t *galaASTTransformer) nonOptionFuncResult(s slot) (transpiler.Type, bool)
 	if transpiler.ContainsUnusable(result) || t.hasTypeParams(result) || t.mentionsUnboundTypeParam(result) || isOptionType(result) {
 		return nil, false
 	}
+	// An `any` result may stand for a callee's type parameter not inferred
+	// yet (the slot is masked by then), so it is not surely the slot's.
+	if typeNameMatches(result, func(name string) bool { return name == "any" }) {
+		return nil, false
+	}
 	return ft.Results[0], true
 }
 
