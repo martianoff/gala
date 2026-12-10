@@ -31,7 +31,7 @@ func byMethod(c Counter) int = if (reg(c.Count) || c.N == 0) 0 else byMethod(Cou
 // each call gets reads its caller's c.
 func viaArg(n int, f func() int, c Counter) int = if (n == 0) f() else viaArg(n - 1, c.Count, Counter(c.N + 1))
 
-var ptrs = EmptyArray[Ptr[int]]()
+var ptrs Array[Ptr[int]] = EmptyArray()
 
 func keep(p Ptr[int]) bool {
     ptrs = ptrs.Append(p)
@@ -44,7 +44,7 @@ func byAddress(var n int) int = if (keep(&n) || n == 0) 0 else byAddress(n - 1)
 
 func (c Ptr[Counter]) Self() Ptr[Counter] = c
 
-var selves = EmptyArray[Ptr[Counter]]()
+var selves Array[Ptr[Counter]] = EmptyArray()
 
 func keepSelf(c Ptr[Counter]) bool {
     selves = selves.Append(c)

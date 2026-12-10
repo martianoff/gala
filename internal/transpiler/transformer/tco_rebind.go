@@ -26,6 +26,9 @@ import (
 //
 // It returns the statements of the function's body.
 func (t *galaASTTransformer) carryCapturedParams(loop *ast.ForStmt, tc *tailCtx) []ast.Stmt {
+	if len(tc.carried) == 0 {
+		return []ast.Stmt{loop}
+	}
 	var before, top []ast.Stmt
 	carrier := map[string]string{}
 	for _, name := range tc.paramNames {
@@ -41,9 +44,6 @@ func (t *galaASTTransformer) carryCapturedParams(loop *ast.ForStmt, tc *tailCtx)
 		before = append(before, &ast.AssignStmt{Lhs: []ast.Expr{ast.NewIdent(tmp)}, Tok: token.DEFINE, Rhs: []ast.Expr{param}})
 		top = append(top, &ast.AssignStmt{Lhs: []ast.Expr{ast.NewIdent(name)}, Tok: token.DEFINE, Rhs: []ast.Expr{ast.NewIdent(tmp)}})
 	}
-	if len(carrier) == 0 {
-		return []ast.Stmt{loop}
-	}
 	for _, step := range tc.steps {
 		for i, l := range step.Lhs {
 			if tmp, ok := carrier[l.(*ast.Ident).Name]; ok {
@@ -55,36 +55,41 @@ func (t *galaASTTransformer) carryCapturedParams(loop *ast.ForStmt, tc *tailCtx)
 	return append(before, loop)
 }
 
-// capturedParams is the set of names, among the parameter names names, that
-// something in e can keep past e's evaluation: a function literal or
-// goroutine reading the parameter, its address (`&n`, as a lowered generic
-// method takes it), a pointer-receiver method value over it or a field of it
-// (`c.Count`), which binds its address where it stands, or a call of a
-// pointer-receiver method on it returning a pointer or a function, which may
-// hold that address (`c.Self()`). With unknownBinds, a selector on it whose
-// operand's methods are unknown counts too. A function literal called on the spot (an
+// carryCaptured adds to tc.carried the parameters that something in e can
+// keep past e's evaluation: a function literal or goroutine reading the
+// parameter, its address (`&n`, as a lowered generic method takes it), a
+// pointer-receiver method value over it or a field of it (`c.Count`), which
+// binds its address where it stands, or a call of a pointer-receiver method
+// on it returning a pointer or a function, which may hold that address
+// (`c.Self()`). With unknownBinds, a selector on it whose operand's methods
+// are unknown counts too. A function literal called on the spot (an
 // if-expression or match lowered in the condition) keeps nothing itself; its
 // body is searched in turn.
-func (t *galaASTTransformer) capturedParams(e ast.Expr, names []string, unknownBinds bool) map[string]bool {
-	captured := map[string]bool{}
-	note := func(id *ast.Ident) {
-		if id != nil && id.Name != "_" && slices.Contains(names, id.Name) {
-			captured[id.Name] = true
+func (t *galaASTTransformer) carryCaptured(e ast.Expr, tc *tailCtx, unknownBinds bool) {
+	names := slices.DeleteFunc(slices.Clone(tc.paramNames), func(name string) bool { return name == "_" })
+	// param is the parameter the path e is rooted at, untyped first: a
+	// selector through a pointer roots at the pointee instead, which the
+	// parameter's reassignment leaves alone.
+	param := func(e ast.Expr) (string, bool) {
+		id, ok := pathRootIdent(e)
+		if !ok || !slices.Contains(names, id.Name) || t.selectsThroughPointerOn(e) {
+			return "", false
 		}
+		return id.Name, true
 	}
 	var walk func(ast.Node) bool
 	walk = func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.FuncLit, *ast.GoStmt:
 			for _, name := range names {
-				if name != "_" && nodeReadsName(n, name) {
-					captured[name] = true
+				if nodeReadsName(n, name) {
+					tc.carried[name] = true
 				}
 			}
 			return false
 		case *ast.UnaryExpr:
-			if n.Op == token.AND {
-				note(t.rootIdent(n.X))
+			if name, ok := param(n.X); ok && n.Op == token.AND {
+				tc.carried[name] = true
 			}
 		case *ast.CallExpr:
 			fun := ast.Unparen(n.Fun)
@@ -93,8 +98,8 @@ func (t *galaASTTransformer) capturedParams(e ast.Expr, names []string, unknownB
 				ast.Inspect(f.Body, walk)
 			case *ast.SelectorExpr:
 				// A method called here, not a method value.
-				if t.mayKeepReceiver(n, f) {
-					note(t.rootIdent(f.X))
+				if name, ok := param(f.X); ok && t.mayKeepReceiver(n, f) {
+					tc.carried[name] = true
 				}
 				ast.Inspect(f.X, walk)
 			default:
@@ -105,37 +110,21 @@ func (t *galaASTTransformer) capturedParams(e ast.Expr, names []string, unknownB
 			}
 			return false
 		case *ast.SelectorExpr:
-			if binds, known := t.bindsAddress(n); binds || !known && unknownBinds {
-				note(t.rootIdent(n.X))
+			if name, ok := param(n.X); ok {
+				if takes, known := t.receiverAddressed(t.operandType(n.X), n.Sel.Name); takes || !known && unknownBinds {
+					tc.carried[name] = true
+				}
 			}
 		}
 		return true
 	}
 	ast.Inspect(e, walk)
-	return captured
-}
-
-// bindsAddress reports whether sel selects a method declared on *T only, for
-// an operand of type T, so that a method value or a call of it takes the
-// operand's address. known is false when the operand's methods are unknown
-// (its type unresolved, or not found by name).
-func (t *galaASTTransformer) bindsAddress(sel *ast.SelectorExpr) (binds, known bool) {
-	typ := t.operandType(sel.X)
-	_, meta, goData, ok := t.receiverTypeInfo(typ)
-	switch {
-	case !ok:
-		// Unresolved, or a pointer, whose method binds the pointer.
-		return false, typ != nil && !transpiler.IsUnusable(typ)
-	case meta == nil && goData == nil:
-		return false, false
-	}
-	return t.hasPointerReceiverMethod(typ, sel.Sel.Name), true
 }
 
 // mayKeepReceiver reports whether call, a call of the method sel, takes its
 // operand's address and returns a pointer or a function, which may hold it.
 func (t *galaASTTransformer) mayKeepReceiver(call *ast.CallExpr, sel *ast.SelectorExpr) bool {
-	if binds, _ := t.bindsAddress(sel); !binds {
+	if takes, _ := t.receiverAddressed(t.operandType(sel.X), sel.Sel.Name); !takes {
 		return false
 	}
 	result := t.getExprTypeName(call)
@@ -159,25 +148,22 @@ func (t *galaASTTransformer) operandType(e ast.Expr) transpiler.Type {
 	return typ
 }
 
-// rootIdent is the variable e selects or indexes into (`c` of `c.a[i].b`),
-// nil when e is rooted in anything else: a pointer dereference, or a selector
-// through a pointer, whose target the variable's reassignment leaves alone.
-func (t *galaASTTransformer) rootIdent(e ast.Expr) *ast.Ident {
+// selectsThroughPointerOn reports whether the path e selects a field through
+// a pointer on the way to its root.
+func (t *galaASTTransformer) selectsThroughPointerOn(e ast.Expr) bool {
 	for {
 		switch x := e.(type) {
-		case *ast.Ident:
-			return x
 		case *ast.ParenExpr:
 			e = x.X
 		case *ast.SelectorExpr:
 			if typ := t.getExprTypeName(x.X); typ != nil && t.selectsThroughPointer(typ) {
-				return nil
+				return true
 			}
 			e = x.X
 		case *ast.IndexExpr:
 			e = x.X
 		default:
-			return nil
+			return false
 		}
 	}
 }

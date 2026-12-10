@@ -25,10 +25,6 @@ type tailCtx struct {
 	paramNames []string
 	paramTypes []ast.Expr
 	retType    ast.Expr
-	// hiding: the parameter names that hide a type or package in the body,
-	// those name hygiene does not rename (an `int` parameter becomes
-	// `_gala_int`). A type naming one cannot be spelled in the body.
-	hiding []string
 	// carried: the parameters a condition on the way to a loop step captures
 	// (see buildTailIfStmt), which get a variable per iteration.
 	carried map[string]bool
@@ -141,7 +137,6 @@ func (t *galaASTTransformer) tryTransformSelfTailRecursion(
 		paramNames: paramNames,
 		paramTypes: paramTypes,
 		retType:    retType,
-		hiding:     slices.DeleteFunc(slices.Clone(paramNames), shadowsGeneratedName),
 		carried:    map[string]bool{},
 	}
 
@@ -234,9 +229,7 @@ func (t *galaASTTransformer) buildTailIfStmt(
 	// last iteration, so it needs none.
 	found := thenFound || elseFound
 	if found {
-		for name := range t.capturedParams(cond, tc.paramNames, true) {
-			tc.carried[name] = true
-		}
+		t.carryCaptured(cond, tc, true)
 	}
 
 	return &ast.IfStmt{
@@ -334,6 +327,9 @@ func (t *galaASTTransformer) buildTailCallStep(
 	}
 
 	rhsExprs := make([]ast.Expr, len(args)) // what each parameter is assigned
+	// The parameter names that hide a type or package in the body: those
+	// name hygiene does not rename (an `int` parameter becomes `_gala_int`).
+	hiding := slices.DeleteFunc(slices.Clone(tc.paramNames), shadowsGeneratedName)
 	stmts := make([]ast.Stmt, 0, len(args)+2)
 	for i, a := range args {
 		// Named arguments (name = expr) are not supported for the rewrite.
@@ -358,7 +354,7 @@ func (t *galaASTTransformer) buildTailCallStep(
 		if err := t.checkSlotFill(arg, t.astTypeToTranspilerType(tc.paramTypes[i]), v.expr.at()); err != nil {
 			return nil, false, err
 		}
-		hidden := namesAny(tc.paramTypes[i], tc.hiding)
+		hidden := namesAny(tc.paramTypes[i], hiding)
 		if asserted := t.wrapWithAssertion(arg, tc.paramTypes[i]); asserted != arg {
 			// The assertion spells the parameter's type in the body; where a
 			// parameter hides it, keep the real recursion.
@@ -378,9 +374,7 @@ func (t *galaASTTransformer) buildTailCallStep(
 		// A method value over a parameter (`c.Count`) or its address binds
 		// the parameter where it stands: the parameter gets a variable per
 		// iteration (see carryCapturedParams).
-		for name := range t.capturedParams(arg, tc.paramNames, false) {
-			tc.carried[name] = true
-		}
+		t.carryCaptured(arg, tc, false)
 		// Use the package gensym so temps can't collide with a user identifier
 		// and participate in the shared `_tmp_*` internal-temp convention.
 		// The temporary has the parameter's type: `:=` would give an

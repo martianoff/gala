@@ -1094,7 +1094,7 @@ func (t *galaASTTransformer) lowerFuncDecl(d funcDecl) (ast.Decl, error) {
 			// functions (no receiver, so `name` is the un-mangled call target)
 			// whose tail-call arguments hold no closure; a parameter a
 			// condition or argument captures gets a variable per iteration
-			// (carryCapturedParams);
+			// (carryCaptured, carryCapturedParams);
 			// receiver/generic-method forms fall through to the normal lowering.
 			loopBody, ok, tcoErr := t.tryTransformSelfTailRecursion(d.expr, name, funcType)
 			if tcoErr != nil {

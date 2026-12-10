@@ -762,17 +762,8 @@ func (o *operandOrder) receiverCopyable(fun ast.Expr) bool {
 // of a call of its method: typ is known, and method does not take the
 // receiver's address.
 func (t *galaASTTransformer) copyableReceiver(typ transpiler.Type, method string) bool {
-	if transpiler.IsUnusable(typ) {
-		return false
-	}
-	_, meta, goData, named := t.receiverTypeInfo(typ)
-	if !named {
-		return true // a pointer, function or interface value: copying it is reading it
-	}
-	if meta == nil && goData == nil {
-		return false
-	}
-	return !t.hasPointerReceiverMethod(typ, method)
+	takes, known := t.receiverAddressed(typ, method)
+	return known && !takes
 }
 
 // isTransparentCall reports whether call is a conversion or a builtin that

@@ -266,6 +266,25 @@ func (t *galaASTTransformer) hasPointerReceiverMethod(recvType transpiler.Type, 
 	return goData != nil && goData.PointerMethods[method]
 }
 
+// receiverAddressed reports whether a call or method value of method on a
+// receiver of type typ takes the receiver's address: method is declared on
+// *T only, for a typ of T. known is false when typ's methods are unknown (typ
+// unresolved, or not found by name); a pointer, function or interface value
+// is known and taken as it is.
+func (t *galaASTTransformer) receiverAddressed(typ transpiler.Type, method string) (takes, known bool) {
+	if transpiler.IsUnusable(typ) {
+		return false, false
+	}
+	_, meta, goData, named := t.receiverTypeInfo(typ)
+	switch {
+	case !named:
+		return false, true
+	case meta == nil && goData == nil:
+		return false, false
+	}
+	return t.hasPointerReceiverMethod(typ, method), true
+}
+
 // isAddressable reports whether Go can take the address of expr, following
 // the language spec: a variable, a pointer indirection, a field selector of
 // an addressable struct or of a pointer, or a slice index — except that a
