@@ -367,11 +367,9 @@ func (t *galaASTTransformer) buildTailCallStep(
 			}
 			arg = asserted
 		}
-		// A closure inside a tail-call argument would capture the loop-carried
-		// parameter by reference; once that parameter is reassigned on the next
-		// iteration, the escaped closure observes the mutated value — diverging
-		// from the per-call binding the original recursion gives each frame.
-		// Bail to the normal lowering (real recursion) for this case.
+		// A tail call whose argument lowers to a function literal (a lambda,
+		// a by-name value, an if-expression or match) is not rewritten: it
+		// stays a real call, the normal lowering.
 		if containsFuncLit(arg) {
 			return nil, false, nil
 		}
@@ -468,9 +466,8 @@ func namesAny(typ ast.Expr, names []string) bool {
 }
 
 // containsFuncLit reports whether e contains a function literal (closure)
-// anywhere in its subtree. A closure in a tail-call argument captures the
-// loop-carried parameters by reference, which the loop rewrite mutates between
-// iterations — so its presence disqualifies the tail call from the rewrite.
+// anywhere in its subtree; one in a tail-call argument keeps that call a real
+// call (see buildTailCallStep).
 func containsFuncLit(e ast.Expr) bool {
 	found := false
 	ast.Inspect(e, func(n ast.Node) bool {
