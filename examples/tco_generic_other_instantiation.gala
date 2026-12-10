@@ -1,0 +1,14 @@
+package main
+
+// show calls itself with a string where its parameter is a T: that call is
+// show[string], another function, so it stays a real call and prints <<7>>.
+func show[T any](n int, v T) string = if (n == 0) s"$v" else show(n - 1, s"<$v>")
+
+// last calls itself with its own T: it stays a loop, so a hundred million
+// levels run in constant stack.
+func last[T any](n int, v T) T = if (n == 0) v else last(n - 1, v)
+
+func main() {
+    Println(show(2, 7))
+    Println(last(100000000, "x"))
+}
