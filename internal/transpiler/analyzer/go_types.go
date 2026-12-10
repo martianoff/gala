@@ -2033,6 +2033,9 @@ func hasOpenMembers(typ types.Type) bool {
 		return u.NumEmbeddeds() > 0 || !settledType(u)
 	case *types.Basic:
 		return u.Kind() == types.Invalid
+	case *types.Pointer:
+		// `type P *S` selects S's fields, which its record does not list.
+		return true
 	}
 	return false
 }

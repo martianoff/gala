@@ -123,6 +123,7 @@ func (t *galaASTTransformer) knownGoMethodSet(receiver ast.Expr, typ transpiler.
 	// Go calls a method through one pointer either way. A pointer to
 	// anything but a named type is left to Go: no GALA code calls a method
 	// on one, so a receiver typed that way was likely inferred wrongly.
+	written := typ
 	if p, isPtr := typ.(transpiler.PointerType); isPtr {
 		switch p.Elem.(type) {
 		case transpiler.NamedType, transpiler.GenericType:
@@ -138,7 +139,7 @@ func (t *galaASTTransformer) knownGoMethodSet(receiver ast.Expr, typ transpiler.
 		// can fall back to a basic type (an untyped constant operand's), so
 		// only a receiver whose basic type is certain is judged.
 		if !transpiler.IsPrimitiveType(v.Name) || v.Name == "error" || v.IsAny() ||
-			t.isActiveTypeParam(v.Name) || t.getTypeMeta(v.Name) != nil || !t.certainBasicReceiver(receiver) {
+			t.isActiveTypeParam(v.Name) || t.getTypeMeta(v.Name) != nil || !t.certainBasicReceiver(receiver, v.Name) {
 			return goMethodSet{}, false
 		}
 		if v.Name == "string" {
@@ -149,11 +150,11 @@ func (t *galaASTTransformer) knownGoMethodSet(receiver ast.Expr, typ transpiler.
 		return goMethodSet{name: displayType(typ), sugar: collectionSugar}, true
 	case transpiler.NamedType:
 		if exported {
-			return t.goNamedMethodSet(v, typ)
+			return t.goNamedMethodSet(v, written)
 		}
 	case transpiler.GenericType:
 		if nt, named := v.Base.(transpiler.NamedType); named && exported {
-			return t.goNamedMethodSet(nt, typ)
+			return t.goNamedMethodSet(nt, written)
 		}
 	}
 	return goMethodSet{}, false
@@ -162,7 +163,7 @@ func (t *galaASTTransformer) knownGoMethodSet(receiver ast.Expr, typ transpiler.
 // goNamedMethodSet is knownGoMethodSet for typ, a Go named type nt or an
 // instance of it.
 func (t *galaASTTransformer) goNamedMethodSet(nt transpiler.NamedType, typ transpiler.Type) (goMethodSet, bool) {
-	if !t.isGoTyped(nt) || t.goTypeInfo == nil {
+	if !t.isGoTyped(nt) || t.isGalaPackagePath(nt.ImportPath) || t.goTypeInfo == nil {
 		return goMethodSet{}, false
 	}
 	_, td := t.goTypeDataFor(nt)
@@ -172,10 +173,11 @@ func (t *galaASTTransformer) goNamedMethodSet(nt transpiler.NamedType, typ trans
 	return goMethodSet{name: displayType(typ), td: td, base: nt}, true
 }
 
-// certainBasicReceiver reports whether receiver, a value inference typed as a
-// basic type, certainly has that type: a literal, or a field of a struct
-// declared in GALA read through a value of it, whose type is declared.
-func (t *galaASTTransformer) certainBasicReceiver(receiver ast.Expr) bool {
+// certainBasicReceiver reports whether receiver, a value inference typed as
+// the basic type name, certainly has that type: a literal, or a field of a
+// struct declared in GALA read through a value of it, declared with exactly
+// that type (not a type parameter or a type defined over it).
+func (t *galaASTTransformer) certainBasicReceiver(receiver ast.Expr, name string) bool {
 	e := unwrapValueReads(receiver)
 	switch x := e.(type) {
 	case *ast.BasicLit:
@@ -192,8 +194,8 @@ func (t *galaASTTransformer) certainBasicReceiver(receiver ast.Expr) bool {
 		if meta == nil || !declaredInGala(meta) {
 			return false
 		}
-		_, isField := meta.Fields[x.Sel.Name]
-		return isField
+		declared, ok := unwrapGalaType(meta.Fields[x.Sel.Name]).(transpiler.BasicType)
+		return ok && declared.Name == name
 	}
 	return false
 }
