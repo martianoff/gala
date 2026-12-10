@@ -1,0 +1,24 @@
+package main
+
+import . "martianoff/gala/collection_immutable"
+
+// Inside a placeholder lambda's body, a placeholder written in a call's
+// argument is that call's own when the enclosing lambda takes a `_` of its
+// own outside every call: `double(_)` makes compose's `func(A) B`, and A
+// takes double's `int`, as it does outside a placeholder body (#1626).
+
+func compose[A any, B any](f func(A) B, k func(B) B) func(A) B = (a) => k(f(a))
+
+func twice(n int) int = n * 2
+
+func double(n int) int = n * 2
+
+struct Ops(N int)
+
+func (o Ops) Compose[A any, B any](f func(A) B, k func(B) B) func(A) B = (a) => k(f(a))
+
+func main() {
+    val xs = ArrayOf(1, 2, 3)
+    Println(xs.Map(_ + compose(double(_), twice)(1)))
+    Println(xs.Map(_ * Ops(1).Compose(double(_), twice)(2)))
+}

@@ -212,6 +212,15 @@ gala_exec_test(
     expected = "lambda_param_from_slot.out",
 )
 
+# A placeholder a call takes itself inside another placeholder lambda's body
+# takes its type from use there too (#1626).
+gala_exec_test(
+    name = "placeholder_in_placeholder_body",
+    src = "placeholder_in_placeholder_body.gala",
+    expected = "placeholder_in_placeholder_body.out",
+    deps = ["//collection_immutable"],
+)
+
 # The same for a companion Apply called with some type arguments written.
 gala_exec_test(
     name = "apply_param_from_slot",
