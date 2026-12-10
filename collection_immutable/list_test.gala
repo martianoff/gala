@@ -245,7 +245,7 @@ func TestListSliceNegativeStart(t T) T =
 // a large count and return the whole tail.
 func TestListSliceEndFarBelowStart(t T) T {
     val t1 = IsTrue(t, ListOf(0, 1, 2, 3).Slice(1, math.MinInt).IsEmpty())
-    return IsTrue(t1, ListOf(0, 1, 2, 3).Slice(3, 1).IsEmpty())
+    IsTrue(t1, ListOf(0, 1, 2, 3).Slice(3, 1).IsEmpty())
 }
 
 func TestListAppendAll(t T) T {

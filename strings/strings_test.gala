@@ -562,7 +562,7 @@ func TestStrIndexOfMidRune(t T) T {
     val t6 = Eq(t5, s.S("aé").IndexOf("").GetOrElse(-1), 0)
     // A match that ends inside a rune is no occurrence either.
     val t7 = IsNone(t6, e.IndexOf("\xc3"))
-    return Eq(t7, s.S("\xa9aé\xa9").LastIndexOf("\xa9").GetOrElse(-1), 3)
+    Eq(t7, s.S("\xa9aé\xa9").LastIndexOf("\xa9").GetOrElse(-1), 3)
 }
 
 // Test Count

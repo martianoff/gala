@@ -423,25 +423,23 @@ func (s Str) IsLower() bool {
 // that starts and ends on rune boundaries. A search text that is not valid
 // UTF-8 can match from or up to the middle of a multi-byte rune; such a match
 // is no occurrence in runes.
-func (s Str) IndexOf(substr string) Option[int] {
+func (s Str) IndexOf(substr string) Option[int] = runeIndexOf(s.str, substr, false)
+
+// LastIndexOf returns the index, in runes, of the last occurrence of substr
+// that starts and ends on rune boundaries (see IndexOf).
+func (s Str) LastIndexOf(substr string) Option[int] = runeIndexOf(s.str, substr, true)
+
+// runeIndexOf is the rune index of the first occurrence of substr in str (the
+// last when last is true) that starts and ends on rune boundaries.
+func runeIndexOf(str string, substr string, last bool) Option[int] {
     // Every byte inside a multi-byte rune is a continuation byte, which valid
     // UTF-8 never starts with, so a valid search text matches only where a
     // rune starts.
     if utf8.ValidString(substr) {
-        val idx = gostrings.Index(s.str, substr)
-        return When(idx >= 0, byteIndexToRuneIndex(s.str, idx))
+        val idx = if (last) gostrings.LastIndex(str, substr) else gostrings.Index(str, substr)
+        return When(idx >= 0, byteIndexToRuneIndex(str, idx))
     }
-    alignedMatch(s.str, substr, false)
-}
-
-// LastIndexOf returns the index, in runes, of the last occurrence of substr
-// that starts and ends on rune boundaries (see IndexOf).
-func (s Str) LastIndexOf(substr string) Option[int] {
-    if utf8.ValidString(substr) {
-        val idx = gostrings.LastIndex(s.str, substr)
-        return When(idx >= 0, byteIndexToRuneIndex(s.str, idx))
-    }
-    alignedMatch(s.str, substr, true)
+    alignedMatch(str, substr, last)
 }
 
 // byteIndexToRuneIndex counts the runes that start before byteIdx, taking each
@@ -457,48 +455,24 @@ func byteIndexToRuneIndex(str string, byteIdx int) int {
     runeIdx
 }
 
-// alignedMatch is the rune index of the first occurrence of substr in str (the
-// last when last is true) that starts and ends where a rune starts or str
-// ends, the starts taken from range as byteIndexToRuneIndex takes them. Only
-// a search text that is not valid UTF-8 needs it: it can match from or up to
-// the middle of a multi-byte rune. The rune starts are walked once, beside
-// the matches Go's search finds.
+// alignedMatch is runeIndexOf for a search text that is not valid UTF-8,
+// which can match from or up to the middle of a multi-byte rune: it tests
+// each rune start, taken from range as byteIndexToRuneIndex takes them.
 func alignedMatch(str string, substr string, last bool) Option[int] {
+    val size = str.ByteSize()
     val n = substr.ByteSize()
     var found = None[int]()
-    var next = indexFrom(str, substr, 0)
     var runeIdx = 0
     for i := range str {
-        // A match that started before this rune started inside the last one.
-        for next >= 0 && next < i {
-            next = indexFrom(str, substr, next + 1)
-        }
-        if next < 0 {
-            return found
-        }
-        if next == i {
-            if endsOnRuneStart(str, i, n) {
-                if !last {
-                    return Some(runeIdx)
-                }
-                found = Some(runeIdx)
+        if gostrings.HasPrefix(go_interop.ByteSubstring(str, i, size), substr) && endsOnRuneStart(str, i, n) {
+            if !last {
+                return Some(runeIdx)
             }
-            next = indexFrom(str, substr, i + 1)
+            found = Some(runeIdx)
         }
         runeIdx = runeIdx + 1
     }
     found
-}
-
-// indexFrom is the byte offset of the first occurrence of substr in str at or
-// after byte from, or -1.
-func indexFrom(str string, substr string, from int) int {
-    val size = str.ByteSize()
-    if from > size {
-        return -1
-    }
-    val idx = gostrings.Index(go_interop.ByteSubstring(str, from, size), substr)
-    if (idx < 0) -1 else from + idx
 }
 
 // endsOnRuneStart reports whether byte start + n of str, start being a rune
