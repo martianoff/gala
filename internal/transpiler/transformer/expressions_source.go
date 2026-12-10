@@ -449,7 +449,7 @@ func (t *galaASTTransformer) lowerPrimaryExprNative(n native.GalaNodeRef) (ast.E
 		case native.GalaKIND_lambdaExpression:
 			// The context-free form: no expected type.
 			l := lambdaSrc{node: native.LambdaExpressionNode{GalaNodeRef: kid}}
-			lit, checks, err := t.lowerLambda(l, nil, nil, false, true, false, nil)
+			lit, checks, err := t.lowerLambda(l, nil, nil, false, true, false, false, nil)
 			if err != nil {
 				return nil, err
 			}

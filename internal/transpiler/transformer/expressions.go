@@ -708,6 +708,10 @@ type slot struct {
 	// filling the slot takes it even where it holds a basic type
 	// (knownPlaceholderResult).
 	settledResult bool
+	// fixedParams: typ is a function whose parameter types the callee
+	// declares, none a type argument the call infers (declaredFixedParams),
+	// so a lambda's wildcard parameter `(z _)` filling the slot takes them.
+	fixedParams bool
 	// enclosingTypeParams: every type parameter an open typ names is the
 	// enclosing declaration's, none a placeholder or the callee's own, so a
 	// call passed by name can be lowered against its result (byNameCallValue).
@@ -825,7 +829,7 @@ func (t *galaASTTransformer) lowerAgainst(e exprSrc, s slot, strict bool) (ast.E
 	case f.lambda.ok():
 		if expectedRetType, expectedParamTypes, variadic, ok := t.lambdaExpectation(s.typ); ok {
 			b := t.goResultsBodyFor(s.typ, "this lambda").withBody(f.lambda.expression())
-			lit, checks, err := t.lowerLambda(f.lambda, expectedRetType, expectedParamTypes, variadic, strict, t.declaresAnyResult(s), b)
+			lit, checks, err := t.lowerLambda(f.lambda, expectedRetType, expectedParamTypes, variadic, strict, t.declaresAnyResult(s), s.fixedParams, b)
 			if err != nil {
 				return nil, err
 			}

@@ -8,9 +8,10 @@ import (
 )
 
 // TestLambdaWildcardParam pins that a lambda parameter typed with the
-// wildcard `_` takes the type of the slot the lambda fills, as an unannotated
-// parameter does, never `any` where the slot is concrete (#1658). With no
-// typed slot it is `any`, as before.
+// wildcard `_` takes the parameter type the callee declares for the function
+// it fills, never `any` there (#1658). Where that type is a type parameter
+// the call infers, or with no typed slot, it is `any`, from which Go infers
+// the type parameter, as before.
 func TestLambdaWildcardParam(t *testing.T) {
 	const header = `package main
 
@@ -18,12 +19,14 @@ func apply(g func(float64) float64, x float64) float64 = g(x)
 
 func two(f func(int, string) string) string = f(1, "a")
 
+func gen[T any](f func(T, T) bool, a T, b T) bool = f(a, b)
+
 func main() {
     `
 	tests := []struct{ name, body, want string }{
 		{"a function's parameter", "Println(apply((z _) => z * 2, 2.0))", "func(z float64) float64"},
 		{"two wildcards", `Println(two((a _, b _) => s"$a$b"))`, "func(a int, b string) string"},
-		{"a typed val", "val typed func(int) int = (z _) => z + 1\n    Println(typed(1))", "func(z int) int"},
+		{"a type parameter the call infers", "Println(gen((x _, y _) => x == y, 1, 1.0))", "func(x any, y any) bool"},
 		{"no typed slot", "val loose = (z _) => z\n    Println(loose(5))", "func(z any) any"},
 	}
 	for _, tt := range tests {

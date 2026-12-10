@@ -218,7 +218,6 @@ gala_exec_test(
     name = "lambda_wildcard_param",
     src = "lambda_wildcard_param.gala",
     expected = "lambda_wildcard_param.out",
-    deps = ["//collection_immutable"],
 )
 
 # A placeholder a call takes itself inside another placeholder lambda's body
