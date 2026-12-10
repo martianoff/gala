@@ -616,6 +616,46 @@ func main() {
 			mustHave: []string{"for {", "func() int = nil"},
 		},
 		{
+			// A struct value for a func() error, an int for a func() any and a
+			// value-returning call for a func() are by-name values, as in a
+			// call: each becomes a thunk, a real call.
+			name: "by-name values for interface and void thunks are lifted",
+			input: `package main
+
+struct MyErr(msg string)
+
+func (e MyErr) Error() string = e.msg
+
+func le(n int, f func() error) error = if (n == 0) f() else le(n - 1, MyErr("e"))
+
+func la(n int, f func() any) any = if (n == 0) f() else la(n - 1, n * 10)
+
+func id(n int) int = n
+
+func lv(n int, f func()) int = if (n == 0) { f(); 0 } else lv(n - 1, id(n))
+
+func main() {
+    Println(le(2, MyErr("x")))
+    Println(la(2, 0))
+    Println(lv(2, id(0)))
+}
+`,
+			mustHave: []string{"return le(n-1, func() error {", "return la(n-1, func() any {", "return lv(n-1, func() {"},
+		},
+		{
+			// A func() any value passed on is the function itself: a loop.
+			name: "function value for a func() any tail-call argument keeps the loop",
+			input: `package main
+
+func relay(n int, f func() any) any = if (n == 0) f() else relay(n - 1, f)
+
+func main() {
+    Println(relay(3, 7))
+}
+`,
+			mustHave: []string{"for {", "func() any = f"},
+		},
+		{
 			// A match applied to the self-call's result keeps the call out of
 			// tail position: the self-call and its match survive, no loop.
 			name: "self-call with a match on its result is not a tail call",
