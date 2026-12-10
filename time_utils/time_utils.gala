@@ -158,7 +158,8 @@ func Parse(layout string, value string) Option[Instant] =
     time.Parse(layout, value).ToOption().Filter(fitsInstant).Map(FromGoTime)
 
 // fitsInstant reports whether t survives the round trip through an int64
-// nanosecond count, which wraps outside the range an Instant holds.
+// nanosecond count. Outside the range an Instant holds, Go's UnixNano is
+// undefined, so the round trip does not give t back.
 func fitsInstant(t time.Time) bool = time.Unix(0, t.UnixNano()).Equal(t)
 
 // ParseISO parses an ISO 8601 time string.
@@ -216,11 +217,14 @@ func (i Instant) Max(other Instant) Instant = if (i.nanos > other.nanos) i else 
 // UnixSeconds returns the Unix timestamp in whole seconds, rounded down like
 // Go's time.Time.Unix: an instant before 1970 that is not on a whole second
 // gives the second it falls in, not the one after it.
-func (i Instant) UnixSeconds() int64 = i.ToGoTime().Unix()
+func (i Instant) UnixSeconds() int64 = floorDiv(i.nanos, 1000000000)
 
 // UnixMillis returns the Unix timestamp in whole milliseconds, rounded down
 // like Go's time.Time.UnixMilli.
-func (i Instant) UnixMillis() int64 = i.ToGoTime().UnixMilli()
+func (i Instant) UnixMillis() int64 = floorDiv(i.nanos, 1000000)
+
+// floorDiv divides n by a positive d, rounding toward negative infinity.
+func floorDiv(n int64, d int64) int64 = if (n % d < 0) n / d - 1 else n / d
 
 // UnixNanos returns the Unix timestamp in nanoseconds.
 func (i Instant) UnixNanos() int64 = i.nanos
