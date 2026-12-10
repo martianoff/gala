@@ -545,10 +545,11 @@ func (t *galaASTTransformer) byNameValue(arg ast.Expr, ft *transpiler.FuncType) 
 
 // staticNoFunc reports whether typ is surely no function type, so a value of
 // it cannot fill a function parameter itself: a pointer, a predeclared type
-// (`any` and `error` included: their values are no function statically), or
-// a data type nonCallableType knows. Other named types (one defined over a Go
-// function type among them), type parameters and unresolved names may be
-// function types and are not.
+// (`any` and `error` included: their values are no function statically), a
+// data type nonCallableType knows, a GALA interface or struct (one with an
+// Apply method too), or a Go named type whose underlying type is no function.
+// A type parameter, an unresolved name, a Go alias and a type defined over a
+// function type are not.
 func (t *galaASTTransformer) staticNoFunc(typ transpiler.Type) bool {
 	switch v := typ.(type) {
 	case transpiler.PointerType:
@@ -557,8 +558,27 @@ func (t *galaASTTransformer) staticNoFunc(typ transpiler.Type) bool {
 		if transpiler.IsPrimitiveType(v.Name) {
 			return true
 		}
+	case transpiler.NamedType, transpiler.GenericType:
+	default:
+		return false
 	}
-	return t.nonCallableType(typ, nil)
+	if t.nonCallableType(typ, nil) {
+		return true
+	}
+	name := typ.BaseName()
+	if transpiler.IsUnusable(typ) || t.resolveTranspilerTypeAsFuncType(typ) != nil || t.isActiveTypeParam(name) {
+		return false
+	}
+	if meta := t.getTypeMeta(name); meta != nil {
+		return meta.IsInterface || meta.IsSealed || meta.IsShorthand || len(meta.FieldNames) > 0
+	}
+	if t.goTypeInfo != nil {
+		if td := t.goTypeInfo.GetTypeData(t.goTypeKey(name)); td != nil && td.Kind == "named" {
+			_, isFunc := td.Underlying.(transpiler.FuncType)
+			return !isFunc
+		}
+	}
+	return false
 }
 
 // isLiteralExpr reports whether e is a basic literal, possibly signed or
