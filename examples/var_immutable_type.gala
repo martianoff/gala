@@ -7,15 +7,13 @@ package main
 
 val boxed = 4.5
 
-func take(b Immutable[float64]) float64 = b.Get() * 2
-
 func mk() Immutable[float64] = NewImmutable(0.5)
 
 func main() {
     var u Immutable[float64]
     Println(u.Get())
     u = mk()
-    Println(take(u))
+    Println(u.Get())
     var w Immutable[float64] = NewImmutable(1.5)
     w = NewImmutable(2.0)
     Println(w.Get() + 1)

@@ -291,11 +291,12 @@ func (t *galaASTTransformer) lowerAssignment(d assignDecl) (ast.Stmt, error) {
 		}
 	}
 
-	// A target of an Immutable type (a var written `Immutable[T]`) takes the
-	// box as it is (#1660).
+	// A var written `Immutable[T]` takes the box as it is (#1660).
+	lhsName, single := singleAssignmentLHSName(targets)
+	keepBox := single && !discard && t.isBoxVar(lhsName)
 	unwrappedRhs := make([]ast.Expr, len(rhsExprs))
 	for i, r := range rhsExprs {
-		if lhsType != nil && t.isImmutableType(lhsType) {
+		if keepBox {
 			unwrappedRhs[i] = r
 			continue
 		}
