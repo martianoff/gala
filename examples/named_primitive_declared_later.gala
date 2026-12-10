@@ -1,0 +1,37 @@
+package main
+
+// A conversion to a named primitive type works wherever the type is declared
+// in the file, below its first use too. A local type of the same name is the
+// local one in its scope, and does not hide the top-level one after it.
+
+func warmer(c Celsius) Celsius = c + Celsius(1.5)
+
+func localStruct() int {
+    type Meters struct {
+        V int
+    }
+    val m = Meters(V = 1)
+    m.V
+}
+
+func localAlias() string {
+    type Code string
+    val c = Code("x")
+    string(c)
+}
+
+func later() Code = Code("y")
+
+func main() {
+    val x = 2.5
+    Println(Celsius(x), Celsius(1), warmer(Celsius(x)), Id(7))
+    Println(localStruct(), localAlias(), later(), Meters(2.5))
+}
+
+type Celsius float64
+
+type Id int64
+
+type Meters float64
+
+type Code string

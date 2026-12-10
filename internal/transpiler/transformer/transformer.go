@@ -1116,6 +1116,24 @@ func (t *galaASTTransformer) lookupTypeAlias(name string) (transpiler.Type, bool
 	return transpiler.NilType{}, false
 }
 
+// isConversionAlias reports whether a call `Name(v)` converts to an alias: one
+// lookupTypeAlias knows, or a `type Name T` this file declares further down,
+// which t.typeAliases holds only once its declaration is walked, when the
+// target fileTypeDeclTargets recorded is a predeclared type
+// (`type Celsius float64`). Any other forward target is left to the
+// declaration order, as before.
+func (t *galaASTTransformer) isConversionAlias(name string) bool {
+	if _, ok := t.lookupTypeAlias(name); ok {
+		return true
+	}
+	qualifier, bare := splitPackageQualifier(name)
+	if t.loweringForeignDefault() || t.activeTypeParams[bare] || (qualifier != "" && qualifier != t.packageName) {
+		return false
+	}
+	b, isBasic := t.fileTypeDeclTargets[bare].(transpiler.BasicType)
+	return isBasic && transpiler.IsPrimitiveType(b.Name)
+}
+
 // followAliasChain walks typ through successive alias declarations and returns
 // the type the chain ends at. `type A int64; type B A` resolves B to int64,
 // which is the type Go sees as the base of any receiver or literal naming B.

@@ -2163,6 +2163,13 @@ gala_exec_test(
     expected = "match_type_switch.out",
 )
 
+# A conversion to a named primitive type declared below its first use
+gala_exec_test(
+    name = "named_primitive_declared_later",
+    src = "named_primitive_declared_later.gala",
+    expected = "named_primitive_declared_later.out",
+)
+
 # Alternative patterns `p1 | p2`, top level and nested
 gala_exec_test(
     name = "alternative_patterns",
