@@ -51,8 +51,9 @@ func (t *galaASTTransformer) injectedPackage(path, name, alias string, needsImpo
 			break
 		}
 	}
-	other, bound := t.importManager.GetByAlias(name)
-	if t.nameTaken(name) || !imported && bound && other.Path != path {
+	// This file's own imports: a default lowered here may bring another file's.
+	bound, isBound := t.importManager.PathForQualifier(name)
+	if t.nameTaken(name) || !imported && isBound && bound != path {
 		*needsAlias = true
 		return ast.NewIdent(alias)
 	}
@@ -79,10 +80,11 @@ func (t *galaASTTransformer) namesUtf8Package(qualifier string) bool {
 	if qualifier == utf8Alias {
 		return true
 	}
-	if e, ok := t.importManager.GetByAlias(qualifier); ok {
-		return e.Path == "unicode/utf8"
+	if path, ok := t.importManager.PathForQualifier(qualifier); ok {
+		return path == "unicode/utf8"
 	}
-	return qualifier == "utf8"
+	// Injected under its own name, which then nothing else takes here.
+	return qualifier == "utf8" && !t.nameTaken(qualifier)
 }
 
 // prependImport adds `import name "path"` (no name when name is "") at the
