@@ -302,6 +302,12 @@ gala_exec_test(
 )
 
 gala_exec_test(
+    name = "tco_generic_other_instantiation",
+    src = "tco_generic_other_instantiation.gala",
+    expected = "tco_generic_other_instantiation.out",
+)
+
+gala_exec_test(
     name = "tco_deep_sum",
     src = "tco_deep_sum.gala",
     expected = "tco_deep_sum.out",

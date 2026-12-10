@@ -475,6 +475,36 @@ func main() {
 			mustHave: []string{"for {", "func() int = f"},
 		},
 		{
+			// A tail call whose typed argument binds the function's type
+			// parameter to another type calls another instantiation: it
+			// stays a real call.
+			name: "tail call to another instantiation stays a real call",
+			input: `package main
+
+func show[T any](n int, v T) string = if (n == 0) s"$v" else show(n - 1, s"<$v>")
+
+func main() {
+    Println(show(2, 7))
+}
+`,
+			mustHave: []string{"return show(n-1, "},
+			mustMiss: []string{"for {"},
+		},
+		{
+			// A tail call that binds the type parameter to itself is the
+			// same function: still a loop.
+			name: "tail call to the same instantiation keeps the loop",
+			input: `package main
+
+func last[T any](n int, v T) T = if (n == 0) v else last(n - 1, v)
+
+func main() {
+    Println(last(3, "x"))
+}
+`,
+			mustHave: []string{"for {", "var _tmp_2 T = v"},
+		},
+		{
 			// A match applied to the self-call's result keeps the call out of
 			// tail position: the self-call and its match survive, no loop.
 			name: "self-call with a match on its result is not a tail call",

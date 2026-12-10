@@ -154,6 +154,7 @@ The restrictions are real, and worth knowing before you rely on the transform:
 | Non-tail recursion — `n * factorial(n - 1)` | the call is not the branch value; the multiplication happens after it returns |
 | Mutual recursion (`isEven`/`isOdd`) | only direct self-calls are detected |
 | Explicit type arguments — `self[T](...)` | not supported by the rewrite |
+| A generic self-call whose arguments infer another instantiation — `show(n - 1, s"<$v>")` inside `show[T]` | it calls another function, `show[string]` |
 | Named or spread arguments | not supported by the rewrite |
 | An argument containing a closure, or a `match` or `if`-expression (which lowers to one) | that call stays a real call: the argument lowers to a function literal, which the rewrite does not take in arguments (a closure in the condition is supported) |
 | Variadic or multi-name parameters | the parameter list must be simple positional bindings |

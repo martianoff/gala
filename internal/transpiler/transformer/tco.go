@@ -34,6 +34,9 @@ type tailCtx struct {
 	// steps: the parameter reassignments of the loop steps, which assign a
 	// carried parameter's carrier instead (see carryCapturedParams).
 	steps []*ast.AssignStmt
+	// generic is the function's metadata when it has type parameters, nil
+	// otherwise (see instantiatesAnother).
+	generic *transpiler.FunctionMetadata
 }
 
 // tailResultSlot is the slot a terminal branch fills: the declared return
@@ -88,7 +91,8 @@ func (t *galaASTTransformer) tailResultSlot(tc *tailCtx) slot {
 // single-expression branches. A tail self-call hidden inside a *block* branch
 // (`if (c) { self(...) } else acc`) is not detected. Receiver/generic-method
 // forms, match-form and block-body forms, and mutual recursion are not handled
-// here and fall through to the normal lowering.
+// here and fall through to the normal lowering, as does a generic self-call
+// whose arguments infer another instantiation (see instantiatesAnother).
 func (t *galaASTTransformer) tryTransformSelfTailRecursion(
 	body exprSrc,
 	funcName string,
@@ -145,6 +149,11 @@ func (t *galaASTTransformer) tryTransformSelfTailRecursion(
 		paramTypes: paramTypes,
 		retType:    retType,
 		carried:    map[string]bool{},
+	}
+	if funcType.TypeParams != nil {
+		if fm, ok := t.functionByName(funcName); ok && len(fm.TypeParams) > 0 {
+			tc.generic = fm
+		}
 	}
 
 	ifStmt, found, err := t.buildTailIfStmt(ifExpr, tc)
@@ -204,6 +213,27 @@ func selfCall(e exprSrc, funcName string) (callPat, bool) {
 		return callPat{}, false
 	}
 	return call, true
+}
+
+// instantiatesAnother reports whether call, a self-call of the generic
+// function tc.generic, has a typed argument binding one of its type
+// parameters to another type than itself: `show(n - 1, s"<$v>")` inside
+// `show[T]` calls show[string], another function, which the loop cannot
+// become. A type parameter no argument binds, or only an untyped constant
+// does, is left as before.
+func (t *galaASTTransformer) instantiatesAnother(call callPat, tc *tailCtx) bool {
+	fm := tc.generic
+	if fm == nil {
+		return false
+	}
+	typed := map[string]transpiler.Type{}
+	t.inferTypeArgsFromNonLambdaArgs(fm.TypeParams, fm.ParamTypes, fm.TypeParamConstraints, nil, fm.Variadic, t.callArgs(call.args, fm.ParamNames), typed)
+	for tp, typ := range typed {
+		if typ.String() != tp {
+			return true
+		}
+	}
+	return false
 }
 
 // buildTailIfStmt lowers an if-expression into an *ast.IfStmt whose branches are
@@ -329,7 +359,7 @@ func (t *galaASTTransformer) buildTailCallStep(
 		return nil, false, nil
 	}
 	args := call.args.list
-	if len(args) != len(tc.paramNames) {
+	if len(args) != len(tc.paramNames) || t.instantiatesAnother(call, tc) {
 		return nil, false, nil
 	}
 
