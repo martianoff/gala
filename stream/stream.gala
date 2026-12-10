@@ -211,7 +211,8 @@ func Suspend[T any](thunk func() Stream[T]) Stream[T] {
 // skipWhile drops the leading elements of s for which p gives skipOn, in a
 // loop rather than by recursion, so a long run of them does not grow the stack.
 // It returns the rest of s with the rest's head (None when s runs out), so the
-// caller does not force that head again. skipOn saves Filter a negating closure.
+// caller does not force that head again. skipOn saves FilterNot and Filter a
+// negating closure.
 func skipWhile[T any](s Stream[T], p func(T) bool, skipOn bool) Tuple[Stream[T], Option[T]] {
     var current = s
     var head = current.Head()
@@ -225,17 +226,21 @@ func skipWhile[T any](s Stream[T], p func(T) bool, skipOn bool) Tuple[Stream[T],
 // Filter keeps only elements satisfying the predicate (lazy past the first
 // match). The call itself finds the first match, skipping non-matching elements
 // in a loop, so a long run of them does not grow the stack.
-func (s Stream[T]) Filter(p func(T) bool) Stream[T] {
-    val (rest, head) = skipWhile(s, p, false)
-    head match {
-        case Some(h) => cons(h, () => rest.Tail().Filter(p))
-        case None() => empty[T]()
-    }
-}
+func (s Stream[T]) Filter(p func(T) bool) Stream[T] = filterBy(s, p, true)
 
 // FilterNot keeps only elements not satisfying the predicate (lazy past the
 // first match, as Filter).
-func (s Stream[T]) FilterNot(p func(T) bool) Stream[T] = s.Filter((x T) => !p(x))
+func (s Stream[T]) FilterNot(p func(T) bool) Stream[T] = filterBy(s, p, false)
+
+// filterBy keeps the elements for which p gives keep: Filter and FilterNot
+// without a negating closure.
+func filterBy[T any](s Stream[T], p func(T) bool, keep bool) Stream[T] {
+    val (rest, head) = skipWhile(s, p, !keep)
+    head match {
+        case Some(h) => cons(h, () => filterBy(rest.Tail(), p, keep))
+        case None() => empty[T]()
+    }
+}
 
 // Take returns a stream of the first n elements (lazy). It forces nothing past
 // the n-th element, so s.Filter(p).Take(n) ends after n matches even when s is
@@ -245,7 +250,7 @@ func (s Stream[T]) Take(n int) Stream[T] {
         return empty[T]()
     }
     return s.Head() match {
-        case Some(h) => cons[T](h, () => if (n == 1) empty[T]() else s.Tail().Take(n - 1))
+        case Some(h) => cons(h, () => if (n == 1) empty[T]() else s.Tail().Take(n - 1))
         case None() => empty[T]()
     }
 }
