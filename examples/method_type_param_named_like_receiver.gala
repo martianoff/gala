@@ -14,6 +14,10 @@ func (b Box[T]) Both[T any, U any](x T, u U) string = s"${b.V} $x $u"
 
 func (b Box[A]) Twice[A any](f func(A) A) A = f(f(b.V))
 
+struct Two[X any, Y any](L X, R Y)
+
+func (p Two[A, Y]) Pick[Y any](f func(A) Y) Y = f(p.L)
+
 func main() {
     Println(Box(3).Fold[int](0, (n) => n * 2))
     Println(Box(3).Both[int, string](4, "u"))
@@ -22,4 +26,5 @@ func main() {
     Println(f(0, (n) => n + 1))
     Println(Box(5).Twice[int]((n) => n + 1))
     Println(Box(5).Twice((n) => n * 3))
+    Println(Two(1, "a").Pick[string]((n) => s"<$n>"))
 }

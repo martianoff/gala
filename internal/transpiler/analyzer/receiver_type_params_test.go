@@ -26,6 +26,9 @@ func (b *Box[Elem]) Peek(f func(Elem) string) string = f(b.V)
 func (b Box[U]) Map[V any](f func(U) V) Box[V] = Box(f(b.V))
 func (b Box[U]) Clash[T any](f func(U) T) T = f(b.V)
 func (b Box[U]) Fold[U any](zero U) U = zero
+func (b Box[U]) Keep[U comparable](x U) U = x
+func (b Box[U]) Mix[T any, U any](f func(U) T) T = f(b.V)
+func (p Pair[A, Y]) Pick[Y any](f func(A) Y) Y = f(p.L)
 func (p Pair[X, Y]) Swap() Pair[Y, X] = Pair(p.R, p.L)
 func (p Pair[A, Y]) Both(f func(A, Y) string) string = f(p.L, p.R)
 `
@@ -49,6 +52,7 @@ func TestRenamedReceiverTypeParams(t *testing.T) {
 	wantPair := map[string]struct{ params, result string }{
 		"Swap": {"", "recv.Pair[B, A]"},
 		"Both": {"func(A, B) string", "string"},
+		"Pick": {"func(A) B", "B"},
 	}
 	for _, tc := range []struct {
 		name     string
@@ -76,6 +80,18 @@ func TestRenamedReceiverTypeParams(t *testing.T) {
 			check("recv.Box", want)
 			assert.Equal(t, []string{"T"}, rich.Types["recv.Box"].Methods["Fold"].TypeParams)
 			assert.Equal(t, []string{"T_"}, rich.Types["recv.Box"].Methods["Clash"].TypeParams)
+			// A receiver keeping the type's name for the one the method
+			// names again, and a method naming one of the receiver's and
+			// one the type's names would capture.
+			assert.Equal(t, []string{"B"}, rich.Types["recv.Pair"].Methods["Pick"].TypeParams)
+			mix := rich.Types["recv.Box"].Methods["Mix"]
+			assert.Equal(t, []string{"T_", "T"}, mix.TypeParams)
+			assert.Equal(t, "func(T) T_", mix.ParamTypes[0].String())
+			// The constraint is keyed by the name the parameter takes.
+			keep := rich.Types["recv.Box"].Methods["Keep"]
+			assert.Equal(t, []string{"T"}, keep.TypeParams)
+			assert.Contains(t, keep.TypeParamConstraints, "T")
+			assert.NotContains(t, keep.TypeParamConstraints, "U")
 			check("recv.Pair", wantPair)
 		})
 	}

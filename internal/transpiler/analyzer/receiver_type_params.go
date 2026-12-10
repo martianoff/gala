@@ -46,11 +46,12 @@ func renameReceiverTypeParams(meta *transpiler.MethodMetadata, recvNames, typeTy
 	methodParams := slices.Clone(meta.TypeParams)
 	taken := slices.Concat(recvNames, typeTypeParams, meta.TypeParams)
 	for i, name := range methodParams {
-		// One spelled like the receiver's renamed parameter is that
-		// parameter (`U` of `func (b Box[U]) Fold[U any]`): the function the
-		// method lowers to declares it once, so it takes the type's name.
-		if r, renamed := renames[name]; renamed && slices.Contains(recvNames, name) {
-			methodParams[i] = r.String()
+		// One spelled like a parameter the receiver names is that parameter
+		// (`U` of `func (b Box[U]) Fold[U any]`, `Y` of `func (p Pair[A, Y])
+		// Pick[Y any]`): the function the method lowers to declares it once,
+		// so it takes the type's name.
+		if k := slices.Index(recvNames, name); k >= 0 {
+			methodParams[i] = typeTypeParams[k]
 			continue
 		}
 		if !slices.Contains(typeTypeParams, name) {
