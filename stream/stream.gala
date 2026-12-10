@@ -371,8 +371,7 @@ func (s Stream[T]) ToArray() Array[T] {
 
 // ToList forces evaluation and collects elements into a List.
 // WARNING: Will not terminate for infinite streams!
-// The elements are prepended and the result reversed once: List.Append copies
-// the whole list, so appending each element made this quadratic.
+// O(n): it prepends each element, then reverses the list once.
 func (s Stream[T]) ToList() List[T] = s.Fold(EmptyList[T](), (acc, x) => acc.Prepend(x)).Reverse()
 
 // ForEach applies a function to each element for side effects.

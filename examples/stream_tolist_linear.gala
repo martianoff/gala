@@ -2,9 +2,8 @@ package main
 
 import st "martianoff/gala/stream"
 
-// Stream.ToList builds the List once, so collecting a long stream is linear.
-// It used to append each element to the List built so far, copying it every
-// time: 300 000 elements took hours.
+// Stream.ToList is linear in the stream's length, so collecting 300 000
+// elements is quick.
 func main() {
     val l = st.Range(0, 300000).ToList()
     Println(l.Size(), l.Head(), l.Last())
