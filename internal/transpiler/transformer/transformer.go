@@ -83,6 +83,10 @@ type galaASTTransformer struct {
 	// there — as do io, path, json, crypto and fs. Membership here is metadata,
 	// not an import-path heuristic.
 	galaPkgPaths map[string]bool
+	// galaPathByName maps each GALA package name in richAST.Packages to its
+	// one import path, "" for a name two share; built when first needed
+	// (galaPackagePath).
+	galaPathByName map[string]string
 	// dotImportedVals maps each package-level binding registerDotImportedVals
 	// bound in the file's root scope to the dot import that brought it in.
 	dotImportedVals map[string]*ImportEntry
@@ -494,6 +498,7 @@ func (t *galaASTTransformer) transform(richAST *transpiler.RichAST, collectLSPMe
 	t.methodReceivers = nil
 	t.unresolvedSeen = nil
 	t.diagPackageNames = nil
+	t.galaPathByName = nil
 	t.filePath = richAST.FilePath
 
 	// Populate imports from richAST.Packages (includes implicit std import from analyzer)
