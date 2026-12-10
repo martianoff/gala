@@ -1,0 +1,23 @@
+package main
+
+// A tuple pattern of wildcards on a value of an interface type matches a
+// tuple of its arity, whatever its element types, and nothing else.
+
+// Value holds a value of any type.
+type Value interface {}
+
+func arity(v Value) string = v match {
+    case (_, _) => "pair"
+    case (_, _, (_)) => "triple"
+    case _ => "not a tuple"
+}
+
+func pairOf[T any](v T) bool = v match {
+    case (_, _) => true
+    case _ => false
+}
+
+func main() {
+    Println(arity(3), "|", arity("s"), "|", arity((1, 2)), "|", arity((1, "a", true)))
+    Println(pairOf(3), pairOf(("a", 2.5)))
+}

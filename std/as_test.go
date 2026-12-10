@@ -83,3 +83,37 @@ func TestAs(t *testing.T) {
 		assert.Equal(t, r, val)
 	})
 }
+
+// TupleArity is the arity of a std tuple value of any element types, through
+// an Immutable, and 0 for anything else: a pointer to a tuple (nil or not)
+// and a struct that embeds a tuple, which gets its methods.
+func TestTupleArity(t *testing.T) {
+	pair := Tuple[int, string]{V1: NewImmutable(1), V2: NewImmutable("a")}
+	var nilPair *Tuple[int, int]
+	cases := []struct {
+		name string
+		v    any
+		want int
+	}{
+		{"pair", pair, 2},
+		{"triple", Tuple3[int, int, int]{}, 3},
+		{"ten", Tuple10[int, int, int, int, int, int, int, int, int, int]{}, 10},
+		{"through an Immutable", NewImmutable(pair), 2},
+		{"a pointer to a tuple", &pair, 0},
+		{"a nil pointer to a tuple", nilPair, 0},
+		{"an int", 3, 0},
+		{"nil", nil, 0},
+		{"a struct embedding a tuple", pairHolder{Tuple: pair}, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, TupleArity(tc.v))
+		})
+	}
+}
+
+// pairHolder embeds a tuple, so it has the tuple's methods, and is no tuple.
+type pairHolder struct {
+	Tuple[int, string]
+	Extra int
+}

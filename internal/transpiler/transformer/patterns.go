@@ -1547,8 +1547,9 @@ func (t *galaASTTransformer) transformTuplePattern(pat patExpr, patternExprs []p
 	// A value of an interface or type-parameter type has no V1..Vn to read:
 	// Go has to assert it to a tuple type first, and the pattern alone does
 	// not say which instantiation, as it does not for a generic struct (see
-	// structPatternAssertType). A pattern of wildcards only reads nothing.
-	if t.holdsAnyTypeKnown(matchedType) && slices.ContainsFunc(patternExprs, func(e patExpr) bool { return !isWildcard(unparenPattern(e).text()) }) {
+	// structPatternAssertType). A pattern of wildcards only reads nothing, so
+	// it tests only that the value is a tuple of its arity.
+	if t.holdsAnyTypeKnown(matchedType) {
 		tuple, _ := transpiler.TupleArityName(n)
 		// An interface requiring a method a tuple lacks (`error`) holds no
 		// tuple at all. One whose methods a tuple has (`fmt.Stringer`) may.
@@ -1560,6 +1561,9 @@ func (t *galaASTTransformer) transformTuplePattern(pat patExpr, patternExprs []p
 							matchedType.String(), strings.Join(missing, ", "), matchedType.String()))
 				}
 			}
+		}
+		if !slices.ContainsFunc(patternExprs, func(e patExpr) bool { return !isWildcard(unparenPattern(e).text()) }) {
+			return t.tupleArityTest(n, objExpr)
 		}
 		params := make([]string, n)
 		for i := range params {
@@ -1620,6 +1624,15 @@ func (t *galaASTTransformer) transformTuplePattern(pat patExpr, patternExprs []p
 
 	t.needsStdImport = true
 	return chain.result()
+}
+
+// tupleArityTest lowers a tuple pattern of n wildcards on obj, a value of an
+// interface or type-parameter type: it holds when the value is a std tuple of
+// n elements, of any element types (std.TupleArity, which only std's tuple
+// types satisfy).
+func (t *galaASTTransformer) tupleArityTest(n int, obj ast.Expr) (ast.Expr, []ast.Stmt, error) {
+	arity := &ast.CallExpr{Fun: t.stdIdent("TupleArity"), Args: []ast.Expr{obj}}
+	return &ast.BinaryExpr{X: arity, Op: token.EQL, Y: intLit(n)}, nil, nil
 }
 
 // inferExtractorTypeParams attempts to infer type parameters for a generic extractor
