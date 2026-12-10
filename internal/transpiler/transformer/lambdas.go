@@ -1189,8 +1189,9 @@ func (t *galaASTTransformer) nonOptionFuncResult(s slot) (transpiler.Type, bool)
 		return nil, false
 	}
 	result := t.followAliasChain(ft.Results[0])
-	if transpiler.ContainsUnusable(result) || t.hasTypeParams(result) || t.mentionsUnboundTypeParam(result) ||
-		!transpiler.IsUnusable(t.unwrapOptionType(result)) {
+	// hasTypeParams covers the enclosing declaration's type parameters;
+	// mentionsUnboundTypeParam a callee's fresh ones too.
+	if transpiler.ContainsUnusable(result) || t.hasTypeParams(result) || t.mentionsUnboundTypeParam(result) || isOptionType(result) {
 		return nil, false
 	}
 	return ft.Results[0], true
