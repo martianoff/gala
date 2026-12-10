@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"martianoff/gala/galaerr"
@@ -1563,7 +1564,7 @@ func (t *galaASTTransformer) transformTuplePattern(pat patExpr, patternExprs []p
 			}
 		}
 		if !slices.ContainsFunc(patternExprs, func(e patExpr) bool { return !isWildcard(unparenPattern(e).text()) }) {
-			return t.tupleArityTest(tuple, objExpr, matchedType)
+			return t.tupleArityTest(n, objExpr)
 		}
 		params := make([]string, n)
 		for i := range params {
@@ -1626,18 +1627,13 @@ func (t *galaASTTransformer) transformTuplePattern(pat patExpr, patternExprs []p
 	return chain.result()
 }
 
-// tupleArityTest lowers a tuple pattern of wildcards only on obj, a value of
-// matchedType, an interface or type-parameter type: it holds when the value
-// is a tuple, of any element types, of the std type tuple (Tuple, Tuple3,
-// ...). Every instance of a std tuple type has the marker method its
-// generated <Tuple>Instance interface requires (see generateInstanceMarker).
-func (t *galaASTTransformer) tupleArityTest(tuple string, obj ast.Expr, matchedType transpiler.Type) (ast.Expr, []ast.Stmt, error) {
-	if t.isTypeParamSubject(t.followAliasChain(matchedType)) {
-		obj = &ast.CallExpr{Fun: ast.NewIdent("any"), Args: []ast.Expr{obj}}
-	}
-	marker := t.stdIdent(tuple + "Instance")
-	cast, assign, ok := t.assertPatternSubject(obj, marker)
-	return ok, blankAssignTempVar([]ast.Stmt{assign}, cast.Name), nil
+// tupleArityTest lowers a tuple pattern of n wildcards on obj, a value of an
+// interface or type-parameter type: it holds when the value is a std tuple of
+// n elements, of any element types (std.TupleArity, which only std's tuple
+// types satisfy).
+func (t *galaASTTransformer) tupleArityTest(n int, obj ast.Expr) (ast.Expr, []ast.Stmt, error) {
+	arity := &ast.CallExpr{Fun: t.stdIdent("TupleArity"), Args: []ast.Expr{obj}}
+	return &ast.BinaryExpr{X: arity, Op: token.EQL, Y: &ast.BasicLit{Kind: token.INT, Value: strconv.Itoa(n)}}, nil, nil
 }
 
 // inferExtractorTypeParams attempts to infer type parameters for a generic extractor

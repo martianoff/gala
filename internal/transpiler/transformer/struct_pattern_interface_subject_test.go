@@ -254,11 +254,11 @@ func b(v Named) string = v match {
     case (_, _) => "pair"
     case (_, _, (_)) => "triple"
     case _ => "other"
-}`, "std.As[std.TupleInstance](_subj)"},
+}`, "std.TupleArity(_subj) == 2"},
 		{"wildcards only on a type parameter", `func b[T any](v T) string = v match {
     case (_, _, _) => "triple"
     case _ => "other"
-}`, "std.As[std.Tuple3Instance](any(_subj))"},
+}`, "std.TupleArity(_subj) == 3"},
 		{"tuple subject", `func b(v Tuple[int, string]) string = v match {
     case (1, s) => s"tuple $s"
     case _ => "other"

@@ -766,3 +766,29 @@ func goroutineID() uint64 {
 	}
 	return id
 }
+
+// stdTuple is implemented by the std tuple types and nothing else: its method
+// is unexported, so no type of another package can have it.
+type stdTuple interface{ stdTupleArity() int }
+
+func (Tuple[A, B]) stdTupleArity() int                           { return 2 }
+func (Tuple3[A, B, C]) stdTupleArity() int                       { return 3 }
+func (Tuple4[A, B, C, D]) stdTupleArity() int                    { return 4 }
+func (Tuple5[A, B, C, D, E]) stdTupleArity() int                 { return 5 }
+func (Tuple6[A, B, C, D, E, F]) stdTupleArity() int              { return 6 }
+func (Tuple7[A, B, C, D, E, F, G]) stdTupleArity() int           { return 7 }
+func (Tuple8[A, B, C, D, E, F, G, H]) stdTupleArity() int        { return 8 }
+func (Tuple9[A, B, C, D, E, F, G, H, I]) stdTupleArity() int     { return 9 }
+func (Tuple10[A, B, C, D, E, F, G, H, I, J]) stdTupleArity() int { return 10 }
+
+// TupleArity is the number of elements of v when v holds a std tuple (Tuple,
+// Tuple3, ..., Tuple10) of any element types, or a pointer to one, read
+// through std's transparent wrappers as As reads it; 0 for any other value.
+// A tuple pattern of wildcards only, `case (_, _)`, on a value of an
+// interface or type-parameter type lowers to it.
+func TupleArity(v any) int {
+	if t, ok := As[stdTuple](v); ok {
+		return t.stdTupleArity()
+	}
+	return 0
+}
