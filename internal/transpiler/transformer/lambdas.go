@@ -200,7 +200,11 @@ func (t *galaASTTransformer) lowerLambda(l lambdaSrc, expectedRetType ast.Expr, 
 			// so, and its body sees the slice of T.
 			variadicParam := variadic && !p.isInout && i == len(expectedParamTypes)-1 && i == len(params)-1
 			typeApplied := false
-			if !p.typ.ok() {
+			// The wildcard `(z _)` asks for the slot's type, as an unannotated
+			// parameter does (#1658); with no typed slot it stays as lowerParam
+			// lowered it.
+			wildcard := p.typ.ok() && p.typ.typeText() == "_"
+			if !p.typ.ok() || wildcard && expType != nil && !unresolvedSlot && !expType.IsAny() {
 				if expType != nil && !unresolvedSlot && !expType.IsAny() {
 					typeExpr := t.typeToExpr(expType)
 					field.Type = typeExpr

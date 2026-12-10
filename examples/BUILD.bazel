@@ -212,6 +212,15 @@ gala_exec_test(
     expected = "lambda_param_from_slot.out",
 )
 
+# A lambda parameter typed with the wildcard `_` takes its slot's type
+# (#1658).
+gala_exec_test(
+    name = "lambda_wildcard_param",
+    src = "lambda_wildcard_param.gala",
+    expected = "lambda_wildcard_param.out",
+    deps = ["//collection_immutable"],
+)
+
 # A placeholder a call takes itself inside another placeholder lambda's body
 # takes its type from use there too (#1626).
 gala_exec_test(
