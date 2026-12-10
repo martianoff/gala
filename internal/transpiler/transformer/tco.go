@@ -26,12 +26,16 @@ type tailCtx struct {
 	paramNames []string
 	paramTypes []ast.Expr
 	retType    ast.Expr
+	// hiding: the parameter names that hide a type or package in the body,
+	// those name hygiene does not rename (an `int` parameter becomes
+	// `_gala_int`). A type naming one cannot be spelled in the body.
+	hiding []string
 }
 
 // keepRecursion stops the rewrite of a function that must keep its real
-// recursion: a condition on the way to a loop step holds a closure over a
-// parameter that cannot be given its own copy (see rebindCapturedParams). It never reaches the caller of
-// tryTransformSelfTailRecursion.
+// recursion: a condition on the way to a loop step captures a parameter that
+// cannot be given its own copy (see rebindCapturedParams). It never reaches
+// the caller of tryTransformSelfTailRecursion.
 type keepRecursion struct{}
 
 func (keepRecursion) Error() string { return "tail-call rewrite declined" }
@@ -135,7 +139,13 @@ func (t *galaASTTransformer) tryTransformSelfTailRecursion(
 
 	// Terminal branches are lowered against the declared return type, matching
 	// transformExpressionBodiedFunction.
-	tc := &tailCtx{funcName: funcName, paramNames: paramNames, paramTypes: paramTypes, retType: retType}
+	tc := &tailCtx{
+		funcName:   funcName,
+		paramNames: paramNames,
+		paramTypes: paramTypes,
+		retType:    retType,
+		hiding:     slices.DeleteFunc(slices.Clone(paramNames), shadowsGeneratedName),
+	}
 
 	ifStmt, found, err := t.buildTailIfStmt(ifExpr, tc)
 	if errors.As(err, new(keepRecursion)) {
@@ -326,9 +336,6 @@ func (t *galaASTTransformer) buildTailCallStep(
 	}
 
 	rhsExprs := make([]ast.Expr, len(args)) // what each parameter is assigned
-	// The parameter names that hide a type or package in the body: those
-	// name hygiene does not rename (an `int` parameter becomes `_gala_int`).
-	hiding := slices.DeleteFunc(slices.Clone(tc.paramNames), shadowsGeneratedName)
 	stmts := make([]ast.Stmt, 0, len(args)+2)
 	for i, a := range args {
 		// Named arguments (name = expr) are not supported for the rewrite.
@@ -353,7 +360,7 @@ func (t *galaASTTransformer) buildTailCallStep(
 		if err := t.checkSlotFill(arg, t.astTypeToTranspilerType(tc.paramTypes[i]), v.expr.at()); err != nil {
 			return nil, false, err
 		}
-		hidden := namesAny(tc.paramTypes[i], hiding)
+		hidden := namesAny(tc.paramTypes[i], tc.hiding)
 		if asserted := t.wrapWithAssertion(arg, tc.paramTypes[i]); asserted != arg {
 			// The assertion spells the parameter's type in the body; where a
 			// parameter hides it, keep the real recursion.

@@ -23,8 +23,8 @@ struct Counter(N int)
 
 func (c Ptr[Counter]) Count() int = c.N
 
-// byMethod passes reg the method value c.Count, which holds c itself, so it
-// keeps its recursion and every call's value reads its own c.
+// byMethod passes reg the method value c.Count, which binds c where it
+// stands, so every call's value reads its own c.
 func byMethod(c Counter) int = if (reg(c.Count) || c.N == 0) 0 else byMethod(Counter(c.N - 1))
 
 func isZero(f func() int) bool = f() == 0

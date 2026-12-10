@@ -213,7 +213,7 @@ func main() {
     Println(loop(3))
 }
 `,
-			mustHave: []string{"for {", "check(func(n int) func() int {"},
+			mustHave: []string{"for {", "if func(n int) bool {"},
 		},
 		{
 			// A closure in a condition only on the way to returns runs in the
@@ -259,13 +259,13 @@ func main() {
     Println(loop(3))
 }
 `,
-			mustHave: []string{"for {", "keep(func(n int) func() int {"},
+			mustHave: []string{"for {", "if func(n int) bool {"},
 		},
 		{
 			// A match binding named like the parameter hides it where the
-			// closure is made, so no copy of the parameter can be taken
-			// there: the function keeps its recursion.
-			name: "closure over a match binding named like a parameter falls back",
+			// closure is made; the copy is taken outside the condition, where
+			// the parameter is in scope.
+			name: "closure over a match binding named like a parameter keeps the loop",
 			input: `package main
 
 func keep(f func() int) bool = f() < 0
@@ -276,8 +276,7 @@ func main() {
     Println(loop(3))
 }
 `,
-			mustHave: []string{"return loop(n - 1)"},
-			mustMiss: []string{"for {"},
+			mustHave: []string{"for {", "if func(n int) bool {"},
 		},
 		{
 			// A closure over no parameter sees nothing the loop reassigns.
