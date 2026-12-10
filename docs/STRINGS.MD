@@ -192,7 +192,7 @@ All functions live at package level. Names mirror Go's `strings.X` exactly so a 
 
 | Method | Description |
 |---|---|
-| `Contains(substr string) bool` | Contains substring |
+| `Contains(substr string) bool` | Contains substring, by bytes: for a search text that is not valid UTF-8 it can be true where `IndexOf` finds no occurrence on rune boundaries |
 | `ContainsAny(chars string) bool` | Contains any of the characters |
 | `StartsWith(prefix string) bool` | Starts with prefix |
 | `EndsWith(suffix string) bool` | Ends with suffix |
@@ -207,10 +207,10 @@ All functions live at package level. Names mirror Go's `strings.X` exactly so a 
 
 | Method | Description |
 |---|---|
-| `IndexOf(substr string) Option[int]` | Rune-index of first occurrence |
-| `LastIndexOf(substr string) Option[int]` | Rune-index of last occurrence |
+| `IndexOf(substr string) Option[int]` | Rune-index of first occurrence that starts and ends on rune boundaries (a search text that is not valid UTF-8 can match inside a rune; such a match does not count) |
+| `LastIndexOf(substr string) Option[int]` | Rune-index of last occurrence, on rune boundaries as for `IndexOf` |
 | `IndexOfChar(target rune) Option[int]` | Rune-index of rune |
-| `Count(substr string) int` | Count occurrences |
+| `Count(substr string) int` | Count occurrences, by bytes, as `Contains` |
 
 ### Functional operations
 

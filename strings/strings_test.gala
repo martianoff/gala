@@ -548,6 +548,23 @@ func TestStrIndexOf(t T) T {
     return Eq(t2, str.LastIndexOf("o").GetOrElse(-1), 7)
 }
 
+// A search text that is not valid UTF-8 can match inside a multi-byte rune
+// ("é" is C3 A9); such a match is no occurrence in runes, and the search
+// goes on to one that starts where a rune starts.
+func TestStrIndexOfMidRune(t T) T {
+    val e = s.S("é")
+    val t1 = IsNone(t, e.IndexOf("\xa9"))
+    val t2 = IsNone(t1, e.LastIndexOf("\xa9"))
+    val mixed = s.S("é\xa9é")
+    val t3 = Eq(t2, mixed.IndexOf("\xa9").GetOrElse(-1), 1)
+    val t4 = Eq(t3, mixed.LastIndexOf("\xa9").GetOrElse(-1), 1)
+    val t5 = Eq(t4, s.S("aéa").LastIndexOf("a").GetOrElse(-1), 2)
+    val t6 = Eq(t5, s.S("aé").IndexOf("").GetOrElse(-1), 0)
+    // A match that ends inside a rune is no occurrence either.
+    val t7 = IsNone(t6, e.IndexOf("\xc3"))
+    Eq(t7, s.S("\xa9aé\xa9").LastIndexOf("\xa9").GetOrElse(-1), 3)
+}
+
 // Test Count
 func TestStrCount(t T) T {
     val t1 = Eq(t, s.S("hello").Count("l"), 2)

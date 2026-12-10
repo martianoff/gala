@@ -3,6 +3,7 @@ package strings
 import (
     gostrings "strings"
     "unicode"
+    "unicode/utf8"
     . "martianoff/gala/std"
     . "martianoff/gala/collection_immutable"
     cm "martianoff/gala/collection_mutable"
@@ -188,7 +189,9 @@ func (s Str) Replace(old string, new string) Str = strFromString(gostrings.Repla
 // ReplaceAll replaces all occurrences.
 func (s Str) ReplaceAll(old string, new string) Str = strFromString(gostrings.ReplaceAll(s.str, old, new))
 
-// Contains returns true if the string contains the substring.
+// Contains returns true if the string contains the substring, by bytes: for a
+// search text that is not valid UTF-8 it can be true where IndexOf finds no
+// occurrence on rune boundaries.
 func (s Str) Contains(substr string) bool = gostrings.Contains(s.str, substr)
 
 // ContainsAny returns true if contains any chars.
@@ -416,16 +419,27 @@ func (s Str) IsLower() bool {
     return letters.NonEmpty() && letters.ForAll(unicode.IsLower)
 }
 
-// IndexOf returns index of first occurrence of substring.
-func (s Str) IndexOf(substr string) Option[int] {
-    val idx = gostrings.Index(s.str, substr)
-    return When(idx >= 0, byteIndexToRuneIndex(s.str, idx))
-}
+// IndexOf returns the index, in runes, of the first occurrence of substr
+// that starts and ends on rune boundaries. A search text that is not valid
+// UTF-8 can match from or up to the middle of a multi-byte rune; such a match
+// is no occurrence in runes.
+func (s Str) IndexOf(substr string) Option[int] = runeIndexOf(s.str, substr, false)
 
-// LastIndexOf returns index of last occurrence of substring.
-func (s Str) LastIndexOf(substr string) Option[int] {
-    val idx = gostrings.LastIndex(s.str, substr)
-    return When(idx >= 0, byteIndexToRuneIndex(s.str, idx))
+// LastIndexOf returns the index, in runes, of the last occurrence of substr
+// that starts and ends on rune boundaries (see IndexOf).
+func (s Str) LastIndexOf(substr string) Option[int] = runeIndexOf(s.str, substr, true)
+
+// runeIndexOf is the rune index of the first occurrence of substr in str (the
+// last when last is true) that starts and ends on rune boundaries.
+func runeIndexOf(str string, substr string, last bool) Option[int] {
+    // Every byte inside a multi-byte rune is a continuation byte, which valid
+    // UTF-8 never starts with, so a valid search text matches only where a
+    // rune starts.
+    if utf8.ValidString(substr) {
+        val idx = if (last) gostrings.LastIndex(str, substr) else gostrings.Index(str, substr)
+        return When(idx >= 0, byteIndexToRuneIndex(str, idx))
+    }
+    alignedMatch(str, substr, last)
 }
 
 // byteIndexToRuneIndex counts the runes that start before byteIdx, taking each
@@ -439,6 +453,41 @@ func byteIndexToRuneIndex(str string, byteIdx int) int {
         runeIdx = runeIdx + 1
     }
     runeIdx
+}
+
+// alignedMatch is runeIndexOf for a search text that is not valid UTF-8,
+// which can match from or up to the middle of a multi-byte rune: it tests
+// each rune start, taken from range as byteIndexToRuneIndex takes them.
+func alignedMatch(str string, substr string, last bool) Option[int] {
+    val size = str.ByteSize()
+    val n = substr.ByteSize()
+    var found = None[int]()
+    var runeIdx = 0
+    for i := range str {
+        if gostrings.HasPrefix(go_interop.ByteSubstring(str, i, size), substr) && endsOnRuneStart(str, i, n) {
+            if !last {
+                return Some(runeIdx)
+            }
+            found = Some(runeIdx)
+        }
+        runeIdx = runeIdx + 1
+    }
+    found
+}
+
+// endsOnRuneStart reports whether byte start + n of str, start being a rune
+// start, is a rune start too, or the end of str.
+func endsOnRuneStart(str string, start int, n int) bool {
+    val size = str.ByteSize()
+    if start + n == size {
+        return true
+    }
+    for j := range go_interop.ByteSubstring(str, start, size) {
+        if j >= n {
+            return j == n
+        }
+    }
+    false
 }
 
 // IndexOfChar returns index of rune.
