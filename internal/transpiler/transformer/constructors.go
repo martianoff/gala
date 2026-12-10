@@ -415,13 +415,10 @@ func (t *galaASTTransformer) isNumericSlotType(typ transpiler.Type) bool {
 		if isNumericPrimitive(bareName) {
 			return true
 		}
-		if next, ok := t.typeAliases[bareName]; ok && !next.IsNil() {
+		// An alias, declared later in this file than the site being lowered
+		// too (see declaredAlias).
+		if next, ok := t.declaredAlias(bareName); ok && next != nil && !next.IsNil() {
 			typ = next
-			continue
-		}
-		// Declared later in this file than the site being lowered.
-		if target, ok := t.fileTypeDeclTargets[bareName]; ok {
-			typ = target
 			continue
 		}
 		return false

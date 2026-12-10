@@ -117,6 +117,7 @@ type galaASTTransformer struct {
 	returnSlot             returnSlot                                    // result type of the innermost function or lambda body (see return_slot.go)
 	typeAliases            map[string]transpiler.Type                    // type alias name -> underlying type (e.g., "Handler" -> func(string) Future[string])
 	walkedTypeDecls        map[string]bool                               // this file's `type X Y` declarations already transformed; see declaredAlias
+	localTypeShadows       map[string]int                                // names of local types in scope, by how many; see hideForwardAlias
 	fileTypeDeclTargets    map[string]transpiler.Type                    // this file's `type X Y` declarations, name -> target parsed as written; complete before any declaration is transformed
 	hasOpaque              bool                                          // some known type is an opaque type; gates every opaque-type check
 	ptrReceiverMethods     map[string]bool                               // names of the known methods on a Ptr receiver; gates the receiver nullability checks
@@ -630,6 +631,7 @@ func (t *galaASTTransformer) transform(richAST *transpiler.RichAST, collectLSPMe
 	// for the lookups that must not depend on declaration order.
 	t.fileTypeDeclTargets = make(map[string]transpiler.Type)
 	t.walkedTypeDecls = make(map[string]bool)
+	t.localTypeShadows = make(map[string]int)
 	src.aliasTargets(func(name, target string) {
 		t.fileTypeDeclTargets[name] = transpiler.ParseType(target)
 	})
@@ -1127,7 +1129,7 @@ func (t *galaASTTransformer) declaredAlias(key string) (transpiler.Type, bool) {
 	if target, ok := t.typeAliases[key]; ok {
 		return target, true
 	}
-	if t.loweringForeignDefault() || strings.Contains(key, ".") || t.walkedTypeDecls[key] {
+	if t.loweringForeignDefault() || strings.Contains(key, ".") || t.walkedTypeDecls[key] || t.localTypeShadows[key] > 0 {
 		return nil, false
 	}
 	target, ok := t.fileTypeDeclTargets[key]
@@ -1152,7 +1154,8 @@ func (t *galaASTTransformer) spelledInThisPackage(typ transpiler.Type, hops int)
 		if transpiler.IsPrimitiveType(v.Name) {
 			return true
 		}
-		if !t.packageDeclaresType(v.Name) {
+		// A local type of the name is not the type a top-level alias names.
+		if !t.packageDeclaresType(v.Name) || t.localTypeShadows[v.Name] > 0 {
 			return false
 		}
 		if next, forward := t.fileTypeDeclTargets[v.Name]; forward && next != nil && !t.walkedTypeDecls[v.Name] && t.typeAliases[v.Name] == nil {
