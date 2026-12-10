@@ -326,9 +326,10 @@ func (s Stream[T]) Concat(other Stream[T]) Stream[T] =
     } else concatFrom(s, EmptyList[Stream[T]](), ListOf(other))
 
 // concatFrom is front followed by the segments of queue, then those of back in
-// reverse. It skips exhausted segments in a loop. Like Concat before it was
-// flattened, it forces the head of each segment it reaches except the last,
-// which it returns as it is.
+// reverse. It skips exhausted segments in a loop, forcing the head of each
+// segment it reaches except the last, which it returns as it is. A segment
+// that was itself made by Concat has its segments taken into the queue rather
+// than read through, so streams concatenated in any shape stay flat.
 func concatFrom[T any](front Stream[T], queue List[Stream[T]], back List[Stream[T]]) Stream[T] {
     var current = front
     var ahead = queue
@@ -344,6 +345,11 @@ func concatFrom[T any](front Stream[T], queue List[Stream[T]], back List[Stream[
         if ahead.IsEmpty() && behind.IsEmpty() {
             return current
         }
+        if current.concat.IsDefined() {
+            val st = *current.concat.Get()
+            current = st.front
+            ahead = st.queue.AppendAll(st.back.Reverse()).AppendAll(ahead)
+        }
         head = current.Head()
     }
     val rest = ahead
@@ -354,13 +360,15 @@ func concatFrom[T any](front Stream[T], queue List[Stream[T]], back List[Stream[
     }
 }
 
-// concatCell is a stream with head h, the rest of front after it, and then the
-// segments of queue, then those of back in reverse.
+// concatCell is a stream with head h (front's head), the rest of front after
+// it, and then the segments of queue, then those of back in reverse. It is cons
+// plus the concat field.
 func concatCell[T any](h T, front Stream[T], queue List[Stream[T]], back List[Stream[T]]) Stream[T] {
     var state = concatState(front = front, queue = queue, back = back)
     Stream[T](
-        headThunk = () => Some(h),
-        tailThunk = () => concatFrom(front.Tail(), queue, back),
+        // Never called: Head reads cachedHead, which holds h.
+        headThunk = () => None[T](),
+        tailThunk = () => concatFrom(state.front.Tail(), state.queue, state.back),
         evaluated = false,
         cachedHead = Some(h),
         concat = SomePtr(&state),

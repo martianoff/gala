@@ -16,6 +16,15 @@ func deepAppend() {
     Println(s.Head(), s.Drop(1).Head(), s.Drop(499999).Head(), s.Count())
 }
 
+// Concat on both sides, nested: s(k) = Of(k) ++ s(k-1) ++ Of(-k).
+func deepNested() {
+    var s = st.Empty[int]()
+    for i := 1; i <= 200000; i++ {
+        s = st.Of(i).Concat(s).Concat(st.Of(-i))
+    }
+    Println(s.Take(3).MkString(","), s.Drop(199999).Take(2).MkString(","), s.Count())
+}
+
 // Concat keeps the order of its segments, skips empty ones, and still leaves
 // the last segment unforced until it is reached.
 func semantics() {
@@ -37,5 +46,6 @@ func semantics() {
 func main() {
     debug.SetMaxStack(4 << 20)
     deepAppend()
+    deepNested()
     semantics()
 }
