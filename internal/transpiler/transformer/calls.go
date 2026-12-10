@@ -8659,10 +8659,10 @@ func (t *galaASTTransformer) structCtorTypeSubst(
 // (resolveNamedArgExpectedFuncType).
 //
 // The field and the parameter are read as the function types they name
-// (`type Handler func(int) float64`). settles reports whether the slot, retyped or not, has the
-// field's very signature: a placeholder there takes the field's result (see
-// settledFuncResult), the one type Go accepts in it.
-func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotIdx int, spread bool, expected transpiler.Type) (field transpiler.Type, retype, settles bool) {
+// (`type Handler func(int) float64`). fieldSlot reports whether the slot,
+// retyped or not, has the field's very signature: a placeholder there takes
+// the field's result (see settledFuncResult), the one type Go accepts in it.
+func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotIdx int, spread bool, expected transpiler.Type) (field transpiler.Type, retype, fieldSlot bool) {
 	if spread || !callCtx.structLiteral || callCtx.applyMethodMeta == nil || callCtx.variant != nil ||
 		slotIdx < 0 || slotIdx >= len(callCtx.structFieldExpectedTypes) {
 		return nil, false, false
