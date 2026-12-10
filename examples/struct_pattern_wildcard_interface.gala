@@ -5,6 +5,9 @@ import "fmt"
 // A struct pattern that binds no field tests the value's type only, on a
 // subject of an interface type as on any other.
 
+// Value holds a value of any type.
+type Value interface {}
+
 struct NotFound(Key string)
 
 func (e NotFound) Error() string = s"not found: ${e.Key}"
@@ -22,22 +25,22 @@ func kind(e error) string = e match {
     case _ => s"other: ${e.Error()}"
 }
 
-func shape(v any) string = v match {
+func shape(v Value) string = v match {
     case Lbl(_) | Pt(_, _) => "label or point"
     case _ => "other"
 }
 
-func point(v any) string = v match {
+func point(v Value) string = v match {
     case Pt(_, _) => "point"
     case _ => "other"
 }
 
-func outer(v any) string = v match {
+func outer(v Value) string = v match {
     case Outer(Inner(_)) => "outer"
     case _ => "other"
 }
 
-func tupleOf(v any) string = v match {
+func tupleOf(v Value) string = v match {
     case Tuple[int, string](1, s) => s"one and $s"
     case _ => "no tuple"
 }
