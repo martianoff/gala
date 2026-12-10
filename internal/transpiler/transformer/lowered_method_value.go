@@ -165,7 +165,7 @@ func (t *galaASTTransformer) loweredMethodValue(base ast.Expr, xType transpiler.
 	}
 	// Written or bound by the slot, a type argument of a type parameter the
 	// method names like the receiver's is the receiver's.
-	if err := t.checkMethodTypeArgsMatchReceiver(at, method, methodTypeArgs, mm, meta, recvType); err != nil {
+	if err := t.checkMethodTypeArgsMatchReceiver(func() srcNode { return at }, method, methodTypeArgs, mm, meta, recvType); err != nil {
 		return nil, false, err
 	}
 	call := t.emitGenericMethodFreeFunc(method, ast.NewIdent(recvName), recvType, lookupBaseName, methodTypeArgs, mm, args, mm.Variadic)
