@@ -134,18 +134,23 @@ func (t *galaASTTransformer) carryCaptured(e ast.Expr, tc *tailCtx, unknownBinds
 }
 
 // operandAddressed is receiverAddressed for the method sel selects, looked up
-// on its operand's type as written and on the type that names through its
-// aliases: a type named after another (`type Tally Counter`) has the other's
-// methods as well as its own.
+// on its operand's type and on every type that names through its aliases: a
+// type named after another (`type Tally Counter`) has the other's methods as
+// well as its own, and so on down the chain.
 func (t *galaASTTransformer) operandAddressed(sel *ast.SelectorExpr) (takes, known bool) {
 	typ := t.getExprTypeName(sel.X)
-	takes, known = t.receiverAddressed(typ, sel.Sel.Name)
 	if typ == nil || transpiler.IsUnusable(typ) {
-		return takes, known
+		return t.receiverAddressed(typ, sel.Sel.Name)
 	}
-	if u, ok := t.unaliasedType(typ, nil); ok && u != nil {
-		uTakes, uKnown := t.receiverAddressed(u, sel.Sel.Name)
-		takes, known = takes || uTakes, known || uKnown
+	visit := func(hop transpiler.Type) bool {
+		hopTakes, hopKnown := t.receiverAddressed(hop, sel.Sel.Name)
+		takes, known = takes || hopTakes, known || hopKnown
+		return takes
+	}
+	end := t.walkAliasChain(typ, visit)
+	visit(end)
+	if u, ok := t.unaliasedType(end, nil); ok && u != nil {
+		visit(u)
 	}
 	return takes, known
 }

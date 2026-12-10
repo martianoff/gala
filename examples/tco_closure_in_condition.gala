@@ -86,6 +86,11 @@ func (c Ptr[Tally]) Own() int = c.N
 // byOwn is byTally through a method of Tally's own.
 func byOwn(c Tally) int = if (reg(c.Own) || c.N == 0) 0 else byOwn(Tally(c.N - 1))
 
+type Score Tally
+
+// byScore reaches Tally's own method through a type named after Tally.
+func byScore(c Score) int = if (reg(c.Own) || c.N == 0) 0 else byScore(Score(c.N - 1))
+
 func isZero(f func() int) bool = f() == 0
 
 // atZero makes a closure over n only in the condition of the last call, where
@@ -125,6 +130,9 @@ func main() {
     Println(regs.Map((f) => f()))
     regs = EmptyArray[func() int]()
     byOwn(Tally(2))
+    Println(regs.Map((f) => f()))
+    regs = EmptyArray[func() int]()
+    byScore(Score(2))
     Println(regs.Map((f) => f()))
     regs = EmptyArray[func() int]()
     Println(byBump(3, Meter(0)))
