@@ -255,6 +255,10 @@ func b(v Named) string = v match {
     case (_, _, (_)) => "triple"
     case _ => "other"
 }`, "std.TupleArity(_subj) == 2"},
+		{"wildcards only nested on an element of type any", `func b(v Tuple[any, int]) string = v match {
+    case ((_, _), _) => "pair first"
+    case _ => "other"
+}`, "std.TupleArity(_subj.V1.Get()) == 2"},
 		{"wildcards only on a type parameter", `func b[T any](v T) string = v match {
     case (_, _, _) => "triple"
     case _ => "other"
