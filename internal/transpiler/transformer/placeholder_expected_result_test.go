@@ -201,9 +201,10 @@ func main() {
 // TestPlaceholderCtorFieldResult pins that a placeholder lambda filling a
 // constructor field takes the field's declared basic result where it names
 // none of the type's type parameters — a sealed variant's field (through its
-// companion Apply), a generic struct's or generic variant's concrete field —
-// and keeps the body's type for a field whose result is a type parameter
-// (#1537).
+// companion Apply), a generic struct's or generic variant's concrete field,
+// a literal's field of a struct with an Apply of its own (a named function
+// type's too, #1553) — and keeps the body's type for a field whose result is
+// a type parameter (#1537).
 func TestPlaceholderCtorFieldResult(t *testing.T) {
 	const header = `package main
 
@@ -232,11 +233,29 @@ struct Same(F func(int) int)
 
 func (s Same) Apply(f func(int) int) int = f(2)
 
+type Handler func(int) float64
+
+struct Rate2(F Handler)
+
+func (r Rate2) Apply(g func(int) int) int = g(1)
+
+struct SameF(F func(int) float64)
+
+func (s SameF) Apply(f func(int) float64) float64 = f(1)
+
+struct NoFunc(F func(int) float64, N int)
+
+func (n NoFunc) Apply(x int) int = x
+
 func toFloat(n int) float64 = float64(n) * 1.5
 
 func main() {
     `
 	tests := []struct{ name, body, want string }{
+		{"a literal's field of a named function type", "Println(Rate2(if (_ > 0) 1 else 0).F(2))", "func(__p0 int) float64"},
+		{"an explicit lambda for a field of a named function type", "Println(Rate2((x) => 1.5).F(2))", "func(x int) float64"},
+		{"a literal's field of Apply's very parameter type", "Println(SameF(if (_ > 0) 1 else 0).F(2))", "func(__p0 int) float64"},
+		{"a literal's field where Apply has no function parameter", "Println(NoFunc(if (_ > 0) 1 else 0, 2).F(3))", "func(__p0 int) float64"},
 		{"a literal's field of a type with an Apply of its own", "Println(Rate(if (_ > 0) 1.5 else 0.5).F(2))", "func(__p0 int) float64"},
 		{"a literal's field, not Apply's parameter", "Println(Rate(if (_ > 0) 1 else 0).F(2))", "func(__p0 int) float64"},
 		{"a literal's field by name", "Println(Rate(F = if (_ > 0) 1 else 0).F(2))", "func(__p0 int) float64"},

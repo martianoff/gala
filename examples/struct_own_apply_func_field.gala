@@ -31,14 +31,25 @@ struct Wrap[T any](V T)
 
 func (w Wrap[T]) Apply(f func(int) T) T = f(4)
 
-// A field of a named function type, or one naming a type parameter of the
-// struct, is typed by Apply's parameter, as before.
+// A field of a named function type takes the function type it names.
 type Handler func(int) float64
 
 struct Rate2(F Handler)
 
 func (r Rate2) Apply(g func(int) int) int = g(1)
 
+// A placeholder for a field of Apply's very parameter type, or at a slot
+// where Apply has no function parameter, takes the field's result.
+struct SameF(F func(int) float64)
+
+func (s SameF) Apply(f func(int) float64) float64 = f(1)
+
+struct NoFunc(F func(int) float64, N int)
+
+func (n NoFunc) Apply(x int) int = x
+
+// A field naming a type parameter of the struct is typed by Apply's
+// parameter, as before.
 struct Box[T any](F func(T) T)
 
 func (b Box[T]) Apply(g func(int) int) int = g(1)
@@ -88,6 +99,10 @@ func main() {
     Println(Num(2.5).N)
     Println(Wrap(0).V)
     Println(Rate2(if (_ > 0) 1.5 else 0.5).F(2))
+    Println(Rate2((x) => 1.5).F(2))
+    Println(Rate2(if (_ > 0) 1 else 0).F(2))
+    Println(SameF(if (_ > 0) 1 else 0).F(2))
+    Println(NoFunc(if (_ > 0) 1 else 0, 2).F(3))
     Println(Box((x) => x * 2).F(3))
     Println(G(1, (x) => 2.5).F(3))
     Println(G(0, (x) => toFloat(x)).F(2))

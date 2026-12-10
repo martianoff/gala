@@ -1360,7 +1360,8 @@ gala_exec_test(
 
 # A struct with a companion Apply of its own: a literal's function field
 # takes the field's type, and a call through Apply its declared parameter
-# (#1549).
+# (#1549), a named function type's field too, and a placeholder at a slot of
+# the field's signature its result (#1553).
 gala_exec_test(
     name = "struct_own_apply_func_field",
     src = "struct_own_apply_func_field.gala",
