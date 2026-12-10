@@ -81,6 +81,11 @@ func (m Ptr[Meter]) Bump() bool {
 // call, so each reads its own call's final m: 10, 20, 30.
 func byBump(n int, m Meter) int = if (n == 0) m.N else if (reg(() => m.N)) 0 else if (m.Bump()) 0 else byBump(n - 1, m)
 
+func (c Ptr[Tally]) Own() int = c.N
+
+// byOwn is byTally through a method of Tally's own.
+func byOwn(c Tally) int = if (reg(c.Own) || c.N == 0) 0 else byOwn(Tally(c.N - 1))
+
 func isZero(f func() int) bool = f() == 0
 
 // atZero makes a closure over n only in the condition of the last call, where
@@ -117,6 +122,9 @@ func main() {
     Println(selves.Map((c) => c.N))
     regs = EmptyArray[func() int]()
     byTally(Tally(2))
+    Println(regs.Map((f) => f()))
+    regs = EmptyArray[func() int]()
+    byOwn(Tally(2))
     Println(regs.Map((f) => f()))
     regs = EmptyArray[func() int]()
     Println(byBump(3, Meter(0)))

@@ -109,7 +109,7 @@ func (t *galaASTTransformer) carryCaptured(e ast.Expr, tc *tailCtx, unknownBinds
 			case *ast.SelectorExpr:
 				// A method called here, not a method value.
 				if name, ok := param(f.X); ok {
-					if takes, _ := t.receiverAddressed(t.operandType(f.X), f.Sel.Name); takes {
+					if takes, _ := t.operandAddressed(f); takes {
 						tc.carried[name] = true
 					}
 				}
@@ -123,7 +123,7 @@ func (t *galaASTTransformer) carryCaptured(e ast.Expr, tc *tailCtx, unknownBinds
 			return false
 		case *ast.SelectorExpr:
 			if name, ok := param(n.X); ok {
-				if takes, known := t.receiverAddressed(t.operandType(n.X), n.Sel.Name); takes || !known && unknownBinds {
+				if takes, known := t.operandAddressed(n); takes || !known && unknownBinds {
 					tc.carried[name] = true
 				}
 			}
@@ -133,17 +133,21 @@ func (t *galaASTTransformer) carryCaptured(e ast.Expr, tc *tailCtx, unknownBinds
 	ast.Inspect(e, walk)
 }
 
-// operandType is the type of e, a selector's operand, through the aliases
-// that name it, where its methods are declared.
-func (t *galaASTTransformer) operandType(e ast.Expr) transpiler.Type {
-	typ := t.getExprTypeName(e)
+// operandAddressed is receiverAddressed for the method sel selects, looked up
+// on its operand's type as written and on the type that names through its
+// aliases: a type named after another (`type Tally Counter`) has the other's
+// methods as well as its own.
+func (t *galaASTTransformer) operandAddressed(sel *ast.SelectorExpr) (takes, known bool) {
+	typ := t.getExprTypeName(sel.X)
+	takes, known = t.receiverAddressed(typ, sel.Sel.Name)
 	if typ == nil || transpiler.IsUnusable(typ) {
-		return typ
+		return takes, known
 	}
 	if u, ok := t.unaliasedType(typ, nil); ok && u != nil {
-		return u
+		uTakes, uKnown := t.receiverAddressed(u, sel.Sel.Name)
+		takes, known = takes || uTakes, known || uKnown
 	}
-	return typ
+	return takes, known
 }
 
 // selectsThroughPointerOn reports whether the path e selects a field through
