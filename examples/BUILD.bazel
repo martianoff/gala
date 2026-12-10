@@ -5970,6 +5970,14 @@ gala_exec_test(
     ],
 )
 
+# An if-expression of untyped constants takes its opaque slot's type
+# (#1659).
+gala_exec_test(
+    name = "opaque_type_const_branches",
+    src = "opaque_type_const_branches.gala",
+    expected = "opaque_type_const_branches.out",
+)
+
 # Opaque types through the JSON and YAML codecs: written as the underlying
 # value in every field position.
 gala_exec_test(

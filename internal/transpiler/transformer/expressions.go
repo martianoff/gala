@@ -930,8 +930,9 @@ func (t *galaASTTransformer) lowerResultAgainst(e exprSrc, s slot, strict bool) 
 
 // typeConstAs gives expr, when it is an untyped constant (isUntypedConst),
 // the type typ of the slot it fills when that is a scalar type (`int64`,
-// `float64`, `string`, `bool`, or a type defined over one, see resolveScalar)
-// of the constant's kind, as a Go assignment converts a constant: the `1` of
+// `float64`, `string`, `bool`, or a type defined over one, opaque or not, see
+// resolveScalar) of the constant's kind, as a Go assignment converts a
+// constant: the `1` of
 // `val x int64 = if (c) 1 else 0` is an int64, so the if-expression is one
 // too. A constant of another kind (a string for an int64) and any other slot
 // leave expr its default type.
@@ -944,8 +945,13 @@ func (t *galaASTTransformer) typeConstAs(expr ast.Expr, typ transpiler.Type) {
 	if t.constMisfit(expr, typ) != "" {
 		return
 	}
-	_, slotKind, opaque := t.resolveScalar(typ)
-	if slotKind == scalarNone || opaque != nil {
+	// An opaque type over a scalar takes a constant too, as Go and
+	// checkOpaqueMismatch let it, of its underlying type's kind (#1659).
+	_, slotKind, via := t.resolveScalar(typ)
+	if via != nil {
+		_, slotKind, _ = t.resolveScalar(t.underlyingType(via))
+	}
+	if slotKind == scalarNone {
 		return
 	}
 	if _, defKind, _ := t.resolveScalar(t.getExprTypeName(expr)); constKindOf(defKind) == constKindOf(slotKind) {
