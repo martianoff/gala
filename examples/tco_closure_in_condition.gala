@@ -27,6 +27,10 @@ func (c Ptr[Counter]) Count() int = c.N
 // stands, so every call's value reads its own c.
 func byMethod(c Counter) int = if (reg(c.Count) || c.N == 0) 0 else byMethod(Counter(c.N - 1))
 
+// viaArg passes the next call c.Count, which binds c where it stands, so it
+// keeps its recursion: the f each call gets reads its caller's c.
+func viaArg(n int, f func() int, c Counter) int = if (n == 0) f() else viaArg(n - 1, c.Count, Counter(c.N + 1))
+
 func isZero(f func() int) bool = f() == 0
 
 // atZero makes a closure over n only in the condition of the last call, where
@@ -53,6 +57,7 @@ func main() {
     regs = EmptyArray[func() int]()
     byMethod(Counter(2))
     Println(regs.Map((f) => f()))
+    Println(viaArg(2, 0, Counter(5)))
     Println(atZero(100000000))
     Println(isOdd(100000001, false))
     Println(countDown(100000000))

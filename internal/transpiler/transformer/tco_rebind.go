@@ -2,7 +2,6 @@ package transformer
 
 import (
 	"go/ast"
-	"go/token"
 	"slices"
 )
 
@@ -22,15 +21,16 @@ import (
 //	func(n int) bool { return reg(func() int { return n }) || n == 0 }(n)
 //
 // A condition that captures no parameter is left as it is. It reports false
-// where it cannot rebind — cond is not a plain bool, takes a parameter's
-// address, or captures one whose name or type the body cannot spell — and the
-// function then keeps its real recursion.
+// where it cannot rebind — cond is not a plain bool, or captures a `var`
+// parameter (cond may write it, through a pointer-receiver method or `&`, and
+// a write to the copy would not reach the loop) or one whose type the body
+// cannot spell — and the function then keeps its real recursion.
 func (t *galaASTTransformer) rebindCapturedParams(cond *ast.Expr, tc *tailCtx) bool {
 	captured := t.capturedParams(*cond, tc.paramNames)
 	if len(captured) == 0 {
 		return true
 	}
-	if typ := t.getExprTypeName(*cond); typ == nil || typ.String() != "bool" || takesAddressOfAny(*cond, tc.paramNames) {
+	if typ := t.getExprTypeName(*cond); typ == nil || typ.String() != "bool" {
 		return false
 	}
 	var params []*ast.Field
@@ -39,11 +39,17 @@ func (t *galaASTTransformer) rebindCapturedParams(cond *ast.Expr, tc *tailCtx) b
 		if !captured[name] {
 			continue
 		}
-		if shadowsGeneratedName(name) || namesAny(tc.paramTypes[i], tc.hiding) {
+		if t.isMutableVar(name) || namesAny(tc.paramTypes[i], tc.hiding) {
 			return false
 		}
+		arg := ast.NewIdent(name)
+		if shadowsGeneratedName(name) {
+			// The copy's parameter is renamed with the source's (see
+			// renameShadowingLocals); the argument reads the source's.
+			t.recordLocalRef(arg)
+		}
 		params = append(params, &ast.Field{Names: []*ast.Ident{ast.NewIdent(name)}, Type: tc.paramTypes[i]})
-		args = append(args, ast.NewIdent(name))
+		args = append(args, arg)
 	}
 	*cond = &ast.CallExpr{
 		Fun: &ast.FuncLit{
@@ -92,7 +98,7 @@ func (t *galaASTTransformer) capturedParams(e ast.Expr, names []string) map[stri
 			}
 			return false
 		case *ast.SelectorExpr:
-			if id, ok := ast.Unparen(n.X).(*ast.Ident); ok && slices.Contains(names, id.Name) &&
+			if id := rootIdent(n.X); id != nil && slices.Contains(names, id.Name) &&
 				t.resolveTranspilerTypeAsFuncType(t.getExprTypeName(n)) != nil {
 				captured[id.Name] = true
 			}
@@ -103,18 +109,23 @@ func (t *galaASTTransformer) capturedParams(e ast.Expr, names []string) map[stri
 	return captured
 }
 
-// takesAddressOfAny reports whether e takes the address of one of names
-// (`&n`): a copy of the parameter would not be the variable that pointer
-// writes.
-func takesAddressOfAny(e ast.Expr, names []string) bool {
-	found := false
-	ast.Inspect(e, func(n ast.Node) bool {
-		if u, ok := n.(*ast.UnaryExpr); ok && u.Op == token.AND {
-			if id, ok := ast.Unparen(u.X).(*ast.Ident); ok && slices.Contains(names, id.Name) {
-				found = true
-			}
+// rootIdent is the variable e selects or indexes into (`c` of `c.a[i].b`),
+// nil when e is rooted in anything else.
+func rootIdent(e ast.Expr) *ast.Ident {
+	for {
+		switch x := e.(type) {
+		case *ast.Ident:
+			return x
+		case *ast.ParenExpr:
+			e = x.X
+		case *ast.SelectorExpr:
+			e = x.X
+		case *ast.IndexExpr:
+			e = x.X
+		case *ast.StarExpr:
+			e = x.X
+		default:
+			return nil
 		}
-		return !found
-	})
-	return found
+	}
 }

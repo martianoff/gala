@@ -265,7 +265,7 @@ func main() {
 			// A match binding named like the parameter hides it where the
 			// closure is made; the copy is taken outside the condition, where
 			// the parameter is in scope.
-			name: "closure over a match binding named like a parameter keeps the loop",
+			name: "closure over a match binding named like a parameter takes the copy outside",
 			input: `package main
 
 func keep(f func() int) bool = f() < 0
@@ -277,6 +277,39 @@ func main() {
 }
 `,
 			mustHave: []string{"for {", "if func(n int) bool {"},
+		},
+		{
+			// A parameter named like a predeclared identifier is copied under
+			// the name hygiene gives it.
+			name: "closure over a parameter named like a builtin gets its own copy",
+			input: `package main
+
+func keep(f func() int) bool = f() < 0
+
+func loop(max int) int = if (max == 0 || keep(() => max)) 0 else loop(max - 1)
+
+func main() {
+    Println(loop(3))
+}
+`,
+			mustHave: []string{"for {", "if func(_gala_max int) bool {", "}(_gala_max)"},
+		},
+		{
+			// A var parameter may be written in the condition, which a copy
+			// would not pass on to the loop: the function keeps its recursion.
+			name: "closure over a var parameter in a condition falls back",
+			input: `package main
+
+func keep(f func() int) bool = f() < 0
+
+func loop(var n int) int = if (n == 0 || keep(() => n)) 0 else loop(n - 1)
+
+func main() {
+    Println(loop(3))
+}
+`,
+			mustHave: []string{"return loop(n - 1)"},
+			mustMiss: []string{"for {"},
 		},
 		{
 			// A closure over no parameter sees nothing the loop reassigns.
