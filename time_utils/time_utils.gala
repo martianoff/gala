@@ -14,8 +14,9 @@ type Duration struct {
 // Instant represents an instant in time stored as nanoseconds since Unix epoch.
 // All operations return new Instant values (immutable).
 // An int64 nanosecond count spans about 1677-09-21 to 2262-04-11 UTC, the range
-// of Go's time.Time.UnixNano. Parse gives None for a time outside it; FromGoTime
-// and the arithmetic wrap there, as Go's UnixNano and Duration arithmetic do.
+// of Go's time.Time.UnixNano. Parse gives None for a time outside it. FromGoTime
+// and the arithmetic do not check it: outside it their result is wrong, as Go's
+// UnixNano result is undefined and its Duration arithmetic overflows.
 type Instant struct {
     nanos int64
 }
@@ -142,8 +143,9 @@ func FromUnixMillis(millis int64) Instant = Instant(nanos = millis * 1000000)
 func FromUnixNanos(nanos int64) Instant = Instant(nanos = nanos)
 
 // FromGoTime creates an Instant from Go time.Time.
-// Like Go's UnixNano, it wraps for a time outside about 1677-09-21 to
-// 2262-04-11 UTC; use Parse, or check the range first, when that can happen.
+// For a time outside about 1677-09-21 to 2262-04-11 UTC the result is wrong, as
+// Go's UnixNano is undefined there; use Parse, or check the range first, when
+// that can happen.
 func FromGoTime(t time.Time) Instant = Instant(nanos = t.UnixNano())
 
 // UnixEpoch returns the Unix epoch (January 1, 1970 UTC).
