@@ -396,7 +396,8 @@ func (t *galaASTTransformer) buildTailCallStep(
 		}
 		t.nativeShape(v.expr.node, "tail call")
 		paramType := t.astTypeToTranspilerType(tc.paramTypes[i])
-		arg, err := t.lowerTailArg(v.expr, paramType)
+		hidden := namesAny(tc.paramTypes[i], hiding)
+		arg, err := t.lowerTailArg(v.expr, paramType, !hidden)
 		if err != nil {
 			return nil, false, err
 		}
@@ -405,7 +406,6 @@ func (t *galaASTTransformer) buildTailCallStep(
 		if err := t.checkSlotFill(arg, paramType, v.expr.at()); err != nil {
 			return nil, false, err
 		}
-		hidden := namesAny(tc.paramTypes[i], hiding)
 		if asserted := t.wrapWithAssertion(arg, tc.paramTypes[i]); asserted != arg {
 			// The assertion spells the parameter's type in the body; where a
 			// parameter hides it, keep the real recursion.
@@ -417,8 +417,8 @@ func (t *galaASTTransformer) buildTailCallStep(
 		// A tail call whose argument lowers to a function literal (a lambda,
 		// a by-name value, an if-expression or match) is not rewritten: it
 		// stays a real call, the normal lowering.
-		// A `nil` lifted into a thunk returning nil captures nothing and
-		// keeps the loop.
+		// A `nil` lifted into a thunk returning nil (see lowerTailArg)
+		// captures nothing and keeps the loop.
 		if containsFuncLit(arg) && !t.isParenthesizedNil(v.expr) {
 			return nil, false, nil
 		}
@@ -472,10 +472,15 @@ func (t *galaASTTransformer) buildTailCallStep(
 
 // lowerTailArg lowers e, a tail call's argument for a parameter of type
 // paramType. For a function parameter, a `_` placeholder expression becomes
-// its lambda, and a by-name value (see byNameValue) is lifted into its thunk,
+// its lambda and a by-name value (see byNameValue) is lifted into its thunk,
 // as in any call; either is a closure, which keeps the call a real call (see
-// buildTailCallStep). Anything else is passed on as it is.
-func (t *galaASTTransformer) lowerTailArg(e exprSrc, paramType transpiler.Type) (ast.Expr, error) {
+// buildTailCallStep). A `nil` is lowered as a call lowers it, when liftNil:
+// for a func() R whose R can be nil, a thunk returning nil, which captures
+// nothing and so keeps the loop; else the nil function. liftNil is false where
+// a parameter hides a name the parameter's type spells, so the thunk could not
+// be written in the body, and the nil is passed as it is. Anything else is
+// passed on as it is.
+func (t *galaASTTransformer) lowerTailArg(e exprSrc, paramType transpiler.Type, liftNil bool) (ast.Expr, error) {
 	ft := t.resolveTranspilerTypeAsFuncType(paramType)
 	if ft == nil {
 		return t.lowerExpr(e)
@@ -483,7 +488,7 @@ func (t *galaASTTransformer) lowerTailArg(e exprSrc, paramType transpiler.Type) 
 	// A `nil` is lowered as a call lowers it: for a func() R whose R can be
 	// nil, a thunk returning nil, as the recursion passes it; else the nil
 	// function.
-	if len(newPlaceholderTakes(e).index) > 0 || t.isParenthesizedNil(e) {
+	if len(newPlaceholderTakes(e).index) > 0 || (liftNil && t.isParenthesizedNil(e)) {
 		return t.transformArgument(e, slot{typ: paramType}, false)
 	}
 	arg, err := t.lowerExpr(e)
@@ -568,7 +573,7 @@ func namesAny(typ ast.Expr, names []string) bool {
 
 // containsFuncLit reports whether e contains a function literal (closure)
 // anywhere in its subtree; one in a tail-call argument keeps that call a real
-// call (see buildTailCallStep).
+// call, but for a lifted nil thunk (see buildTailCallStep).
 func containsFuncLit(e ast.Expr) bool {
 	found := false
 	ast.Inspect(e, func(n ast.Node) bool {

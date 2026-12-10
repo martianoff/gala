@@ -534,6 +534,23 @@ func main() {
 			mustHave: []string{"for {", "func() error = func() error {"},
 		},
 		{
+			// Where a parameter hides the package the thunk's type spells,
+			// the thunk cannot be written in the body: the nil is passed as
+			// it is, still a loop.
+			name: "nil for a thunk whose type a parameter hides stays nil",
+			input: `package main
+
+import "fmt"
+
+func count(n int, fmt func() fmt.Stringer) int = if (n == 0) 0 else count(n - 1, nil)
+
+func main() {
+    Println(count(3, nil))
+}
+`,
+			mustHave: []string{"for {", "n, fmt = _tmp_1, nil"},
+		},
+		{
 			// A nil for a func() int is the nil function: still a loop.
 			name: "nil for a non-nilable thunk result stays the nil function",
 			input: `package main
