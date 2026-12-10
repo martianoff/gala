@@ -1,0 +1,33 @@
+package main
+
+import "regexp"
+
+// A panic in the code after a lambda, in the same expression, reports the
+// GALA line it happens on. The lambda's body carries its own line marker, so
+// without one at the lambda's end the Go code after it would count on from
+// the body's line and report the line below.
+
+func reg(f func() int) bool = f() < 0
+
+func pick(f func() int, v int) int = f() + v
+
+func inCondition(n int, d int) int =
+    if (reg(() => n) || 10 / d == 0) 0 else 1
+
+func afterBlockLambda(n int, d int) int =
+    if (reg(() => { val m = n + 1
+        m }) || 10 / d == 0) 0 else 1
+
+func inArgument(n int, d int) int = pick(() => n, 100 / d)
+
+// panicsAt reports whether the first GALA frame of the stack of the panic
+// err came from, the one that panicked, is at the given .gala line. The file
+// name is not matched, so the example can be run under any name.
+func panicsAt(err error, line int) bool = PanicStack(err).Exists((stack) =>
+    regexp.MustCompile(s"^(runtime\\.[^\\n]*\\n\\t[^\\n]*\\n)*main\\.[^\\n]*\\n\\t[^\\n]*\\.gala:$line\\n").MatchString(stack))
+
+func main() {
+    Println(s"after a lambda in a condition: ${panicsAt(Try(inCondition(1, 0)).GetError(), 15)}")
+    Println(s"after a block lambda ending a line later: ${panicsAt(Try(afterBlockLambda(1, 0)).GetError(), 19)}")
+    Println(s"after a lambda argument: ${panicsAt(Try(inArgument(1, 0)).GetError(), 21)}")
+}

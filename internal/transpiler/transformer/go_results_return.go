@@ -97,6 +97,7 @@ func (t *galaASTTransformer) goResultsValue(results *ast.FieldList) (transpiler.
 // where the lambda is written; b follows its result values (see
 // goResultsBodyFor), nil for a lambda of no Go-results slot.
 func (t *galaASTTransformer) finishLambda(fn *ast.FuncLit, entryChecks []ast.Stmt, slotType transpiler.Type, at srcNode, body exprSrc, b *goResultsBody) (ast.Expr, error) {
+	t.recordLambdaEnd(fn, at)
 	if slotType != nil {
 		lead := append(slices.Clone(entryChecks), t.exprMark(body))
 		spread, err := t.spreadLambdaGoResults(fn, slotType, at, body.ok(), b, lead)

@@ -157,6 +157,7 @@ func calls(p P) int {
 	var c = std.Option_Map(std.Some[int]{}.Apply(a), func(v int) int {
 //line $DIR/main.gala:52
 		return v + b
+//line $DIR/main.gala:52
 	}).GetOrElse(0)
 //line $DIR/main.gala:53
 	var d = std.GoTry(strconv.Atoi("ü")).GetOrElse(-1)

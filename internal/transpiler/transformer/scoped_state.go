@@ -176,6 +176,7 @@ var accumulatedStateFields = []string{
 	"synthesizedReturns",
 	"loopControlSites",
 	"branchingCalls",
+	"lambdaEnds",
 	"mutableVars",
 	"operandMarks",
 	"defaultRefDecls",

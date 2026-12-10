@@ -57,11 +57,13 @@ import (
 //     the tests of its arms and a `bind` chain's plumbing count on from the
 //     marker above them, so a panic there reports a line near, not
 //     necessarily at, the GALA code.
-//   - Approximate after a lambda or thunk inside a statement: the markers in
-//     its body reset Go's line counter in the middle of the enclosing
+//   - Exact after a lambda inside a statement, when the code after it is on
+//     the line it ends on: its body ends in the marker of that line
+//     (endBranchingCalls).
+//   - Approximate after a thunk an argument is lifted into: the marker in its
+//     body resets Go's line counter in the middle of the enclosing
 //     statement, so the Go lines of that statement after the func literal
-//     count on from the lambda's line, not the statement's. Block lambdas
-//     have always done this; expression lambdas and thunks do too.
+//     count on from the argument's line.
 //
 // These approximations are accepted limitations of this slice.
 
@@ -197,29 +199,47 @@ func (t *galaASTTransformer) stopLine(at srcNode) int {
 	return int(tree.Token(i).Line) + strings.Count(tree.Text(i), "\n")
 }
 
+// recordLambdaEnd records the GALA line at, a lambda lowered to fn, ends on,
+// for endBranchingCalls to end fn's body in its marker.
+func (t *galaASTTransformer) recordLambdaEnd(fn *ast.FuncLit, at srcNode) {
+	end := t.stopLine(at)
+	if end <= 0 {
+		return
+	}
+	if t.lambdaEnds == nil {
+		t.lambdaEnds = make(map[*ast.FuncLit]int)
+	}
+	t.lambdaEnds[fn] = end
+}
+
 // endBranchingCalls ends the body of each function literal a match or
-// if-expression whose value is used lowered to (recordBranchingCall) in the
-// line marker of the line the construct ends on. The markers of its branches
-// and arms reset Go's line counter inside the literal, and the Go code after
-// the call, on the line that closes the literal, would count on from the last
-// of them: `(if (c) a else b) + 100 / n` would report a panic in `100 / n`
-// on the else branch's line plus one. The marker is added once the file is
+// if-expression whose value is used lowered to (recordBranchingCall), and of
+// each lambda (recordLambdaEnd), in the line marker of the line the construct
+// ends on. The markers of its branches and arms, or of the lambda's body,
+// reset Go's line counter inside the literal, and the Go code after it, on
+// the line that closes the literal, would count on from the last of them:
+// `(if (c) a else b) + 100 / n` would report a panic in `100 / n` on the else
+// branch's line plus one, `reg(() => n) || 10 / d == 0` one in `10 / d` on
+// the line after the lambda's. The marker is added once the file is
 // complete: no lowering reads the literal's body after that, so none takes
 // the marker for the body's trailing statement. The file is walked, as
 // checkBranchingCalls walks it, so a lowering built for an alternative and
 // then thrown away is left alone.
 func (t *galaASTTransformer) endBranchingCalls(file *ast.File) {
-	if len(t.branchingCalls) == 0 {
+	if len(t.branchingCalls) == 0 && len(t.lambdaEnds) == 0 {
 		return
 	}
 	ast.Inspect(file, func(n ast.Node) bool {
-		call, ok := n.(*ast.CallExpr)
-		if !ok {
-			return true
-		}
-		if lit, isLit := call.Fun.(*ast.FuncLit); isLit {
-			if end := t.branchingCalls[call].end; end > 0 {
-				lit.Body.List = append(lit.Body.List, lineMarkerStmt(end))
+		switch n := n.(type) {
+		case *ast.CallExpr:
+			if lit, isLit := n.Fun.(*ast.FuncLit); isLit {
+				if end := t.branchingCalls[n].end; end > 0 {
+					lit.Body.List = append(lit.Body.List, lineMarkerStmt(end))
+				}
+			}
+		case *ast.FuncLit:
+			if end := t.lambdaEnds[n]; end > 0 && n.Body != nil {
+				n.Body.List = append(n.Body.List, lineMarkerStmt(end))
 			}
 		}
 		return true
