@@ -154,7 +154,7 @@ Variables declared with `var` are mutable and can be reassigned. Multiple variab
 
 ```gala
 var y = 20
-var x, y int = 10, 20
+var a, b int = 10, 20
 y = 30 // OK
 ```
 
