@@ -307,7 +307,11 @@ import (
 // v66: a sealed case field named `_` or `_variant` is stored under a Go name
 // of its case (SealedVariant.GoFieldNames). A v65 payload names it as
 // written, which the generated Go cannot hold.
-const CacheVersion = "v66"
+//
+// v68: a Go struct records whether it embeds a field (GoTypeData.Embeds),
+// exported or not, so GALA-E0044 leaves its members to Go. A v66 payload
+// has no record of it.
+const CacheVersion = "v68"
 
 // CompilerVersion is set by the CLI to include the compiler version and git commit
 // in the cache directory path. When the transpiler binary is upgraded, the cache path

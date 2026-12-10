@@ -75,6 +75,7 @@ func isSynthesizedMethodName(name string) bool {
 // guards that decide whether the judgement can be made at all.
 func (t *galaASTTransformer) checkUnknownMethod(
 	c callSrc,
+	receiver ast.Expr,
 	typeMeta *transpiler.TypeMetadata,
 	method string,
 	recvType transpiler.Type,
@@ -82,7 +83,7 @@ func (t *galaASTTransformer) checkUnknownMethod(
 	// Every Go-interop receiver has no GALA metadata; unknownGoMethodError
 	// returns before building anything when the method exists.
 	if typeMeta == nil {
-		return t.unknownGoMethodError(recvType, method, c)
+		return t.unknownGoMethodError(receiver, recvType, method, c)
 	}
 	line, col, exact := callAnchorPos(c)
 	return t.unknownMethodError(typeMeta, method, recvType, line, col, exact)
@@ -114,7 +115,7 @@ func (t *galaASTTransformer) checkUnknownMethodZeroArg(
 
 	typeMeta := t.getTypeMeta(lookupBaseName)
 	if typeMeta == nil {
-		return t.unknownGoMethodError(recvType, sel.Sel.Name, c)
+		return t.unknownGoMethodError(sel.X, recvType, sel.Sel.Name, c)
 	}
 
 	line, col, exact := callAnchorPos(c)

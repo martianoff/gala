@@ -43,6 +43,15 @@ func main() {
     }
     Println(g(3))
 }`, "'k' is already declared in this scope, as a parameter"},
+		{"a val over a type parameter", `func f[T any](x T) T {
+    val T = 1
+    Println(T)
+    x
+}
+
+func main() {
+    Println(f(2))
+}`, "'T' is already declared in this scope, as a parameter"},
 		{"two vals in an inner block", `func main() {
     if true {
         val y = 1
@@ -158,8 +167,18 @@ func main() {
 	}
 
 	// A read before the inner declaration, or in its initializer, still
-	// counts.
+	// counts, as does one in a destructuring's value, which is evaluated
+	// before the names it declares.
 	accepted := []string{
+		`func pair(n int) Tuple[int, int] = (n, n + 1)
+
+func main() {
+    val x = 1
+    if true {
+        val (a, x) = pair(x)
+        Println(a, x)
+    }
+}`,
 		`func main() {
     val x = 1
     if true {

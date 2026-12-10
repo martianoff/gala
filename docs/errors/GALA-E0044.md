@@ -1,6 +1,7 @@
 # GALA-E0044 — type has no such method
 
-**When it fires.** A method was called on a value whose GALA type declares no
+**When it fires.** A method was called on a value whose type, a GALA type or a Go
+type whose method set is known, has no
 method of that name:
 
 ```gala
@@ -81,7 +82,11 @@ named. Nothing in it suggested `FoldLeft`.
 **Where it stands down.** A false positive here rejects a correct program, so
 the check only fires when the judgement is safe. It says nothing when:
 
-- the receiver's type is not a GALA type — every Go-interop receiver;
+- the receiver is of a Go type whose whole method set is not known: a Go
+  struct that embeds a field (a field it promotes may hold a function), an
+  alias, a type parameter, a type the Go type information does not
+  describe, or a receiver that is the result of an operation (`(2 *
+  d).Seconds()`), whose type inference may get wrong;
 - a type argument of the receiver is missing (inference produced no type for
   it) or the count is wrong, so it names no instance of the type;
 - the method is one the transformer *generates* rather than the user declaring
@@ -96,7 +101,12 @@ the check only fires when the judgement is safe. It says nothing when:
   compiled is fully known and is still checked; its method set includes the
   methods a hand-written `.go` file of that package declares on it.
 
-**Scope.** This code covers a method call on a known GALA type, in generic
+**Scope.** This code covers a method call on a known GALA type, and on a
+value of a Go type whose method set is known: a Go named type
+(`time.Now().Foo()`, with its promoted and pointer-receiver methods and its
+fields counted), a Go slice or map (`SliceOf(1).Head()`), or a basic type
+(`n.Foo()` for an `int`); a string's `Size`/`ByteSize` and a slice's or
+map's `Size` are GALA's and are accepted. It applies in generic
 code too: a type's methods do not depend on its type arguments, so `Node[T]`
 inside `func walk[T any]` is checked exactly as `Node[int]` is. It does not
 cover an unknown *function* ([GALA-E0023](GALA-E0023.md)), a type name

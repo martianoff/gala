@@ -2,6 +2,7 @@ package transformer
 
 import (
 	"fmt"
+	"go/ast"
 	"go/token"
 	"maps"
 	"slices"
@@ -22,9 +23,11 @@ import (
 // the Size/ByteSize sugar, lowered before this is reached); a Go named type
 // has the method set its Go type information records, promoted and pointer
 // methods included, and its fields, one of which may hold a function. Anything
-// else stands down: a Go struct with an embedded field (a promoted field may
-// hold a function), an alias, a type GALA metadata also describes, a pointer
-// to a pointer, and a type the Go type information does not describe.
+// else stands down: a Go struct that embeds a field, exported or not (a field
+// it promotes may hold a function, and Fields lists exported fields only), an
+// alias, a type GALA metadata also describes, a pointer to anything but a
+// named type, a type the Go type information does not describe, and a
+// receiver that is an operation's result.
 
 // stringSugar and collectionSugar are the methods a GALA call on a string,
 // or on a slice or map, may name that Go does not have: the sugar lowered to
@@ -68,18 +71,20 @@ func (m goMethodSet) names() []string {
 	return names
 }
 
-// unknownGoMethodError reports method, called on a value of type recvType,
-// when recvType is a Go type whose whole method set is known and lacks it.
-// It runs for every method call on a receiver without GALA metadata, so a
-// method the receiver has returns before anything is built.
-func (t *galaASTTransformer) unknownGoMethodError(recvType transpiler.Type, method string, c callSrc) error {
+// unknownGoMethodError reports method, called on receiver, a value of type
+// recvType, when recvType is a Go type whose whole method set is known and
+// lacks it. It runs for every method call on a receiver without GALA
+// metadata, so a method the receiver has returns before anything is built.
+func (t *galaASTTransformer) unknownGoMethodError(receiver ast.Expr, recvType transpiler.Type, method string, c callSrc) error {
 	// A method the transformer generates (`Apply`, which a value called as
-	// a function lowers to) is not the user's to misspell.
-	if method == "" || isSynthesizedMethodName(method) {
+	// a function lowers to) is not the user's to misspell. A receiver that
+	// is an operation's result (`(2 * d).Seconds()`) is typed by inference
+	// rules that fall back to an operand's type, so it is left to Go.
+	if method == "" || isSynthesizedMethodName(method) || isOperationResult(receiver) {
 		return nil
 	}
 	set, ok := t.knownGoMethodSet(recvType, token.IsExported(method))
-	if !ok || set.has(method) || set.td != nil && hasEmbeddedField(set.td) {
+	if !ok || set.has(method) || set.td != nil && set.td.Embeds {
 		return nil
 	}
 	line, col, exact := callAnchorPos(c)
@@ -92,16 +97,25 @@ func (t *galaASTTransformer) unknownGoMethodError(recvType transpiler.Type, meth
 	return err
 }
 
-// hasEmbeddedField reports whether the Go struct td describes has a field
-// named as Go names an embedded field of its type: a field it promotes may
-// hold a function, called as a method is.
-func hasEmbeddedField(td *transpiler.GoTypeData) bool {
-	for field, ft := range td.Fields {
-		if field == transpiler.EmbeddedFieldName(ft) {
+// isOperationResult reports whether receiver, read through parentheses and a
+// val's Get, is the result of a unary or binary operation.
+func isOperationResult(receiver ast.Expr) bool {
+	for {
+		switch e := receiver.(type) {
+		case *ast.ParenExpr:
+			receiver = e.X
+		case *ast.CallExpr:
+			sel, ok := e.Fun.(*ast.SelectorExpr)
+			if !ok || sel.Sel.Name != "Get" || len(e.Args) != 0 {
+				return false
+			}
+			receiver = sel.X
+		case *ast.BinaryExpr, *ast.UnaryExpr:
 			return true
+		default:
+			return false
 		}
 	}
-	return false
 }
 
 // knownGoMethodSet returns the method set of a value of type typ when typ is

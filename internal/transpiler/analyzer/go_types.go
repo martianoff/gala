@@ -2079,6 +2079,9 @@ func extractTypeData(tn *types.TypeName, forceKind string, own bool) *transpiler
 		data.Underlying = goTypeToTranspilerType(typ.Underlying())
 	}
 	data.NoCopy = noCopyReason(typ)
+	if s, ok := typ.Underlying().(*types.Struct); ok {
+		data.Embeds = slices.ContainsFunc(slices.Collect(s.Fields()), (*types.Var).Embedded)
+	}
 	// A generic type's comparability depends on its type arguments.
 	if !isGenericGoType(typ) {
 		data.Incomparable = !types.Comparable(typ)

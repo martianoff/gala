@@ -1902,7 +1902,7 @@ func (t *galaASTTransformer) transformRegularMethodCall(
 		// the generated expression. checkUnknownMethod stands down whenever the
 		// receiver's type is not an instance of the type or the name is
 		// transformer-generated; see unknown_method.go.
-		if err := t.checkUnknownMethod(c, typeMeta, method, recvType); err != nil {
+		if err := t.checkUnknownMethod(c, receiver, typeMeta, method, recvType); err != nil {
 			return nil, err
 		}
 		// method metadata unresolved → emit the method call directly.

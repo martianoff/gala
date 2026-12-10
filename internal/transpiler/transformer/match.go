@@ -107,8 +107,9 @@ func readsName(stmts []ast.Stmt, name string) bool {
 	return false
 }
 
-// redeclaration is the values s declares name with, and true, when s
-// declares name: `name := ...` or `var name T = ...`.
+// redeclaration is the values s evaluates before name is declared again, and
+// true, when s declares name: `name := ...` or `var name T = ...` (in a
+// declaration group, with the values of the specs before it).
 func redeclaration(s ast.Stmt, name string) ([]ast.Expr, bool) {
 	switch s := s.(type) {
 	case *ast.AssignStmt:
@@ -120,9 +121,18 @@ func redeclaration(s ast.Stmt, name string) ([]ast.Expr, bool) {
 		}
 	case *ast.DeclStmt:
 		if gd, ok := s.Decl.(*ast.GenDecl); ok && gd.Tok == token.VAR {
+			// A spec's names are in scope from the next spec on, so the
+			// values of the specs before the one declaring name read the
+			// earlier name too.
+			var values []ast.Expr
 			for _, spec := range gd.Specs {
-				if vs, ok := spec.(*ast.ValueSpec); ok && slices.ContainsFunc(vs.Names, func(id *ast.Ident) bool { return id.Name == name }) {
-					return vs.Values, true
+				vs, ok := spec.(*ast.ValueSpec)
+				if !ok {
+					continue
+				}
+				values = append(values, vs.Values...)
+				if slices.ContainsFunc(vs.Names, func(id *ast.Ident) bool { return id.Name == name }) {
+					return values, true
 				}
 			}
 		}

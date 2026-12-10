@@ -74,6 +74,18 @@ func main() {
 func main() {
     Println(SliceOf(1).Size(), "ab".Size(), "ab".ByteSize(), MapEmpty[string, int]().Size())
 }`},
+		{"an operation's result", `import "time"
+
+func main() {
+    Println((2 * time.Second).Seconds())
+}`},
+		{"a struct that embeds a field", `import "bufio"
+import "strings"
+
+func main() {
+    val rw = bufio.NewReadWriter(bufio.NewReader(strings.NewReader("x")), bufio.NewWriter(nil))
+    Println(rw.Available())
+}`},
 		{"an error", `import "errors"
 
 func main() {

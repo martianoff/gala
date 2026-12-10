@@ -585,6 +585,7 @@ func (e *encoder) writeGoTypeData(t *transpiler.GoTypeData) {
 	e.writeBool(t.SelfEqual)
 	e.writeType(t.CoreType)
 	e.writeBool(t.NoCoreType)
+	e.writeBool(t.Embeds)
 }
 
 func (e *encoder) writeStringGoTypeDataMap(m map[string]*transpiler.GoTypeData) {
@@ -1216,6 +1217,7 @@ func (d *decoder) readGoTypeData() *transpiler.GoTypeData {
 	t.SelfEqual = d.readBool()
 	t.CoreType = d.readType()
 	t.NoCoreType = d.readBool()
+	t.Embeds = d.readBool()
 	return t
 }
 

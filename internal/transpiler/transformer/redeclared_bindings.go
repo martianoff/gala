@@ -27,7 +27,9 @@ import (
 // Go allows.
 
 // declSite is how a name was first declared in a scope: as a parameter, by a
-// tracked binding (b), or by anything else the generated code declares.
+// tracked binding (b), or by anything else the generated code declares. A
+// function's type parameters count as its parameters: they share its body's
+// scope.
 type declSite struct {
 	param bool
 	b     *localBinding
@@ -41,7 +43,7 @@ func (d declSite) describe() string {
 	case d.b != nil:
 		return fmt.Sprintf("by the %s on line %d", d.b.keyword, d.b.line)
 	}
-	return "earlier in it"
+	return "by an earlier declaration"
 }
 
 // redeclaredBinding is a tracked binding declared again in its scope, and
@@ -58,26 +60,36 @@ func (t *galaASTTransformer) checkRedeclaredBindings(file *ast.File) error {
 		return nil
 	}
 	var found []redeclaredBinding
-	// A function's body is judged with its parameters, once.
+	// A function's body is judged with its parameters, once, and a type
+	// switch's clause with the variable the switch declares in it.
 	bodies := map[*ast.BlockStmt]bool{}
+	clauses := map[*ast.CaseClause]string{}
 	ast.Inspect(file, func(n ast.Node) bool {
 		switch s := n.(type) {
+		case *ast.TypeSwitchStmt:
+			if assign, ok := s.Assign.(*ast.AssignStmt); ok && len(assign.Lhs) == 1 {
+				if id, ok := assign.Lhs[0].(*ast.Ident); ok {
+					for _, c := range s.Body.List {
+						clauses[c.(*ast.CaseClause)] = id.Name
+					}
+				}
+			}
 		case *ast.FuncDecl:
 			if s.Body != nil {
 				bodies[s.Body] = true
-				found = t.appendRedeclared(found, s.Body.List, s.Recv, s.Type)
+				found = t.appendRedeclared(found, s.Body.List, s.Recv, s.Type, "")
 			}
 		case *ast.FuncLit:
 			bodies[s.Body] = true
-			found = t.appendRedeclared(found, s.Body.List, nil, s.Type)
+			found = t.appendRedeclared(found, s.Body.List, nil, s.Type, "")
 		case *ast.BlockStmt:
 			if !bodies[s] {
-				found = t.appendRedeclared(found, s.List, nil, nil)
+				found = t.appendRedeclared(found, s.List, nil, nil, "")
 			}
 		case *ast.CaseClause:
-			found = t.appendRedeclared(found, s.Body, nil, nil)
+			found = t.appendRedeclared(found, s.Body, nil, nil, clauses[s])
 		case *ast.CommClause:
-			found = t.appendRedeclared(found, s.Body, nil, nil)
+			found = t.appendRedeclared(found, s.Body, nil, nil, "")
 		}
 		return true
 	})
@@ -96,9 +108,10 @@ func (t *galaASTTransformer) checkRedeclaredBindings(file *ast.File) error {
 
 // appendRedeclared appends to found the tracked bindings that the statements
 // of list declare again, in a scope that starts with the receiver and
-// parameters of fn when list is its body (recv and fn nil otherwise). A list
-// that declares no tracked binding is not walked.
-func (t *galaASTTransformer) appendRedeclared(found []redeclaredBinding, list []ast.Stmt, recv *ast.FieldList, fn *ast.FuncType) []redeclaredBinding {
+// parameters of fn when list is its body (recv and fn nil otherwise), or with
+// switchVar when list is a clause of a type switch that declares it ("" for
+// none). A list that declares no tracked binding is not walked.
+func (t *galaASTTransformer) appendRedeclared(found []redeclaredBinding, list []ast.Stmt, recv *ast.FieldList, fn *ast.FuncType, switchVar string) []redeclaredBinding {
 	if !slices.ContainsFunc(list, func(s ast.Stmt) bool { return t.trackedSpecs(s) != nil }) {
 		return found
 	}
@@ -109,8 +122,11 @@ func (t *galaASTTransformer) appendRedeclared(found []redeclaredBinding, list []
 			declared[name] = site
 		}
 	}
+	if switchVar != "" {
+		note(switchVar, declSite{})
+	}
 	if fn != nil {
-		for _, fields := range []*ast.FieldList{recv, fn.Params, fn.Results} {
+		for _, fields := range []*ast.FieldList{recv, fn.TypeParams, fn.Params, fn.Results} {
 			if fields == nil {
 				continue
 			}
