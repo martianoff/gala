@@ -419,6 +419,8 @@ func TestSlotTypeArgsLambdaParameter(t *testing.T) {
 		{"a placeholder passed to a function taking any", "func f() string = run(\"\", show(_))", "func(__p0 any) string"},
 		// A slot that writes `any` for it types it `any`.
 		{"slot writing any", "func f() func(any) string = mapK(\"\", (x) => s\"$x\")", "func(x any) string"},
+		// Inside a placeholder lambda's body, a slot still types it.
+		{"inside a placeholder body", "func f() int = apply(_ + apply(compose((x) => x + 1, twice), 1), 3)", "func(x int) int"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -437,6 +439,12 @@ func TestSlotTypeArgsLambdaParameter(t *testing.T) {
 		"func f() int {\n    val g = Ops(1).Compose(_ + 1, twice)\n    g(1)\n}",
 		"func f() int {\n    val g = Ops(1).Compose((x) => 1, twice)\n    g(1)\n}",
 		"func f() int {\n    val g = zipK(0, (a int, b) => a)\n    g(1, 2)\n}",
+		// Inside a placeholder lambda's body, a call none of whose arguments
+		// holds a `_` takes no enclosing one.
+		"func f() int = apply(_ + compose((x) => x + 1, twice)(1), 3)",
+		"func f() int = apply(_ + compose((x) => 5, twice)(1), 3)",
+		"func f() int = apply(_ + Ops(1).Compose((x) => x + 1, twice)(1), 3)",
+		"func f() int = apply(compose((x) => x + 1, twice)(_), 3)",
 	} {
 		_, err := trans.Transpile(slotTypeArgDecls+decls+input+"\n", "")
 		require.Error(t, err, input)
