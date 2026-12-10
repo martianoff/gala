@@ -2178,6 +2178,14 @@ gala_exec_test(
     expected = "named_primitive_declared_later.out",
 )
 
+# Conversion and construction through types declared below their first use,
+# over a struct, a generic struct, a sealed chain, imported and std types
+gala_exec_test(
+    name = "forward_alias_targets",
+    src = "forward_alias_targets.gala",
+    expected = "forward_alias_targets.out",
+)
+
 # Alternative patterns `p1 | p2`, top level and nested
 gala_exec_test(
     name = "alternative_patterns",

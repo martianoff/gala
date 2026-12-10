@@ -1674,6 +1674,37 @@ type methodSpecDecl struct {
 	sig        sigSrc
 }
 
+// aliasTargetExpr lowers the target of d, an alias declaration: its type, or
+// else its bare identifier, qualified as the file's imports reach it.
+func (t *galaASTTransformer) aliasTargetExpr(d typeDecl) (ast.Expr, error) {
+	if d.aliasType.ok() {
+		return t.lowerType(d.aliasType)
+	}
+	if d.aliasIdent == "" {
+		return nil, nil
+	}
+	identName := d.aliasIdent
+	resolvedType := t.lookupTypeName(identName)
+	if resolvedType.IsNil() {
+		if t.isKnownStdType(identName) {
+			return t.stdIdent(identName), nil
+		}
+		return ast.NewIdent(identName), nil
+	}
+	switch pkg := resolvedType.GetPackage(); {
+	case pkg == "" || pkg == t.packageName:
+	case pkg == registry.StdPackageName:
+		return t.stdIdent(identName), nil
+	case t.importManager.IsDotImported(pkg):
+		t.markDotImportUsed(pkg)
+	default:
+		if alias, ok := t.packageQualifier(pkg); ok {
+			return &ast.SelectorExpr{X: ast.NewIdent(alias), Sel: ast.NewIdent(identName)}, nil
+		}
+	}
+	return ast.NewIdent(identName), nil
+}
+
 // lowerTypeDecl lowers a type declaration. A local one (declared in a function
 // body) gets the type alone, without generated methods.
 func (t *galaASTTransformer) lowerTypeDecl(d typeDecl, local bool) ([]ast.Decl, error) {
@@ -1802,33 +1833,9 @@ func (t *galaASTTransformer) lowerTypeDecl(d typeDecl, local bool) ([]ast.Decl, 
 		})
 
 	case aliasTypeDecl:
-		var targetType ast.Expr
-		if d.aliasType.ok() {
-			var err error
-			targetType, err = t.lowerType(d.aliasType)
-			if err != nil {
-				return nil, err
-			}
-		} else if d.aliasIdent != "" {
-			identName := d.aliasIdent
-			targetType = ast.NewIdent(identName)
-			// Resolve the identifier to a potentially qualified type
-			resolvedType := t.lookupTypeName(identName)
-			if !resolvedType.IsNil() {
-				if pkg := resolvedType.GetPackage(); pkg != "" && pkg != t.packageName {
-					if pkg == registry.StdPackageName {
-						targetType = t.stdIdent(identName)
-					} else if t.importManager.IsDotImported(pkg) {
-						t.markDotImportUsed(pkg)
-					} else {
-						if alias, ok := t.packageQualifier(pkg); ok {
-							targetType = &ast.SelectorExpr{X: ast.NewIdent(alias), Sel: ast.NewIdent(identName)}
-						}
-					}
-				}
-			} else if t.isKnownStdType(identName) {
-				targetType = t.stdIdent(identName)
-			}
+		targetType, err := t.aliasTargetExpr(d)
+		if err != nil {
+			return nil, err
 		}
 
 		// Store the underlying type for type alias resolution

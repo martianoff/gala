@@ -71,6 +71,8 @@ func (t *galaASTTransformer) constrainLocalType(meta *transpiler.TypeMetadata) {
 // has the current scope put them back when it is popped. The declaration then
 // registers its own entries over a clean slate: a local struct does not keep
 // an outer alias of its name, nor a local alias an outer struct's fields.
+// The scope records name, so a top-level alias of the name declared further
+// down is not bound over it (bindForwardAliases).
 func (t *galaASTTransformer) scopeLocalTypeName(name string) {
 	if t.currentScope == nil {
 		return
@@ -82,6 +84,21 @@ func (t *galaASTTransformer) scopeLocalTypeName(name string) {
 		saveEntry(t.typeMetas, name),
 		saveEntry(t.typeAliases, name),
 	)
+	if t.currentScope.localTypes == nil {
+		t.currentScope.localTypes = map[string]bool{}
+	}
+	t.currentScope.localTypes[name] = true
+}
+
+// isLocalTypeName reports whether a type declaration in a block in scope
+// declares name.
+func (t *galaASTTransformer) isLocalTypeName(name string) bool {
+	for s := t.currentScope; s != nil; s = s.parent {
+		if s.localTypes[name] {
+			return true
+		}
+	}
+	return false
 }
 
 // saveEntry deletes m[key] and returns a func that puts m[key] back to what it
