@@ -31,9 +31,9 @@ func byMethod(c Counter) int = if (reg(c.Count) || c.N == 0) 0 else byMethod(Cou
 // keeps its recursion: the f each call gets reads its caller's c.
 func viaArg(n int, f func() int, c Counter) int = if (n == 0) f() else viaArg(n - 1, c.Count, Counter(c.N + 1))
 
-var ptrs = EmptyArray[*int]()
+var ptrs = EmptyArray[Ptr[int]]()
 
-func keep(p *int) bool {
+func keep(p Ptr[int]) bool {
     ptrs = ptrs.Append(p)
     false
 }
