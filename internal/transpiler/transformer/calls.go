@@ -737,6 +737,14 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 				typeSubst[tp] = recvTypeArgTypes[i]
 			}
 		}
+		// The written type arguments, `[float64]` before the call.
+		typeArgsAt := c.anchor()
+		if prev, ok := c.prev(); ok {
+			typeArgsAt = prev.at()
+		}
+		if err := t.checkMethodTypeArgsMatchReceiver(typeArgsAt, method, typeArgs, methodMeta, typeMeta, recvType); err != nil {
+			return true, nil, err
+		}
 		for i, tp := range methodMeta.TypeParams {
 			if i < len(typeArgs) {
 				typeSubst[tp] = transpiler.ParseType(t.exprToTypeString(typeArgs[i]))
@@ -1751,11 +1759,17 @@ func (t *galaASTTransformer) emitGenericMethodFreeFunc(
 		funExpr = ast.NewIdent(method)
 	}
 
-	// Attach type arguments, filtering out unresolved type-param leaks.
+	// Attach type arguments, filtering out unresolved type-param leaks, and
+	// those of the receiver's type parameters the method names again: the
+	// function declares the one parameter (methodOwnedReceiverTypeParams).
 	recvTypeArgs := t.getReceiverTypeArgs(recvType)
+	owned := t.methodOwnedReceiverTypeParams(methodMeta, lookupBaseName)
 	var concreteRecvTypeArgs []ast.Expr
-	for _, arg := range recvTypeArgs {
+	for i, arg := range recvTypeArgs {
 		if ident, ok := arg.(*ast.Ident); ok && t.isUnboundTypeParam(ident.Name) {
+			continue
+		}
+		if owned[i] {
 			continue
 		}
 		concreteRecvTypeArgs = append(concreteRecvTypeArgs, arg)
@@ -1794,6 +1808,64 @@ func (t *galaASTTransformer) emitGenericMethodFreeFunc(
 		}
 	}
 	return call
+}
+
+// methodOwnedReceiverTypeParams marks, by position, the type parameters of
+// the receiver type lookupBaseName names that methodMeta, a generic method of
+// it, names again (`T` of `func (b Box[T]) Fold[T any]`). The free function
+// the method lowers to declares the one parameter (transformFuncDecl), so a
+// call gives its type argument once, with the method's. It is nil when there
+// is none.
+func (t *galaASTTransformer) methodOwnedReceiverTypeParams(methodMeta *transpiler.MethodMetadata, lookupBaseName string) map[int]bool {
+	if methodMeta == nil || len(methodMeta.TypeParams) == 0 {
+		return nil
+	}
+	recvMeta := t.getTypeMeta(lookupBaseName)
+	if recvMeta == nil {
+		return nil
+	}
+	var owned map[int]bool
+	for i, tp := range recvMeta.TypeParams {
+		if slices.Contains(methodMeta.TypeParams, tp) {
+			if owned == nil {
+				owned = map[int]bool{}
+			}
+			owned[i] = true
+		}
+	}
+	return owned
+}
+
+// checkMethodTypeArgsMatchReceiver rejects a call of methodMeta, a generic
+// method of typeMeta's type, writing for a type parameter the method names
+// like one of the receiver's (methodOwnedReceiverTypeParams) a type argument
+// other than the receiver's (GALA-E0146): the method's is the receiver's, so
+// the call would ask for two types at once.
+func (t *galaASTTransformer) checkMethodTypeArgsMatchReceiver(at srcNode, method string, typeArgs []ast.Expr, methodMeta *transpiler.MethodMetadata, typeMeta *transpiler.TypeMetadata, recvType transpiler.Type) error {
+	if len(typeArgs) == 0 {
+		return nil
+	}
+	recvTypeArgs := t.getReceiverTypeArgs(recvType)
+	for i, tp := range methodMeta.TypeParams {
+		j := slices.Index(typeMeta.TypeParams, tp)
+		if i >= len(typeArgs) || j < 0 || j >= len(recvTypeArgs) {
+			continue
+		}
+		if ident, ok := recvTypeArgs[j].(*ast.Ident); ok && t.isUnboundTypeParam(ident.Name) {
+			continue
+		}
+		written, recv := t.exprToTypeString(typeArgs[i]), t.exprToTypeString(recvTypeArgs[j])
+		if written == recv {
+			continue
+		}
+		err := t.semanticErrorAtNode(at, fmt.Sprintf(
+			"%s's type parameter %s is its receiver's, which is %s here, but the call writes %s for it",
+			method, tp, recv, written))
+		err.Code = galaerr.CodeMethodTypeArgConflict
+		err.Hint = fmt.Sprintf("write %s, or leave the type arguments out; to let the method take another type, give its type parameter a name of its own", recv)
+		return err
+	}
+	return nil
 }
 
 // recordGenericGoResultCall remembers the signature of call, a generic method

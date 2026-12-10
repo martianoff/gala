@@ -48,3 +48,45 @@ func TestRenamedReceiverTypeParamCalls(t *testing.T) {
 		})
 	}
 }
+
+const sharedTypeParamDecls = `package main
+
+struct Box[T any](V T)
+
+func (b Box[T]) Fold[T any](zero T, f func(int) T) T = f(1)
+func (b Box[T]) Both[T any, U any](x T, u U) string = s"${b.V} $x $u"
+`
+
+// TestMethodTypeParamNamedLikeReceiver pins that a method's type parameter
+// named like its receiver's is the receiver's (#1594): the free function the
+// method lowers to declares it once, so a call gives its type argument once,
+// and one other than the receiver's is GALA-E0146, not a go build failure.
+func TestMethodTypeParamNamedLikeReceiver(t *testing.T) {
+	trans := newAliasExpectedTranspiler()
+	tests := []struct {
+		name, input, want string
+	}{
+		{"written type argument", "func g() int = Box(3).Fold[int](0, (n) => n)", "Box_Fold[int](Box[int]{"},
+		{"written with another of its own", "func g() string = Box(3).Both[int, string](4, \"u\")", "Box_Both[int, string](Box[int]{"},
+		{"a prefix of them", "func g() string = Box(3).Both[int](4, \"u\")", "Box_Both[int](Box[int]{"},
+		{"none written", "func g() int = Box(3).Fold(0, (n) => n)", "Box_Fold(Box[int]{"},
+		{"method value", "func g() int {\n    val f = Box(3).Fold[int]\n    f(0, (n) => n)\n}", "Box_Fold[int](__recv_"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := trans.Transpile(sharedTypeParamDecls+tt.input+"\n", "")
+			require.NoError(t, err)
+			assert.Contains(t, got, tt.want)
+		})
+	}
+
+	for _, input := range []string{
+		"func g() float64 = Box(3).Fold[float64](0, (n) => 1.5)",
+		"func g() string = Box(3).Both[string, int](\"x\", 1)",
+		"func g() float64 {\n    val f = Box(3).Fold[float64]\n    f(0, (n) => 1.5)\n}",
+	} {
+		_, err := trans.Transpile(sharedTypeParamDecls+input+"\n", "")
+		require.Error(t, err, input)
+		assert.Contains(t, err.Error(), "GALA-E0146", input)
+	}
+}
