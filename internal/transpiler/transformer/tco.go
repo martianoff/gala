@@ -239,10 +239,10 @@ func (t *galaASTTransformer) instantiatesAnother(call callPat, tc *tailCtx) bool
 		}
 	}
 	for tp, typ := range inferred {
-		if _, byTyped := typed[tp]; byTyped || typ == nil || transpiler.IsUnusable(typ) || typ.String() == tp {
+		if _, byTyped := typed[tp]; byTyped || transpiler.IsUnusable(typ) || typ.String() == tp {
 			continue
 		}
-		if c := fm.TypeParamConstraints[tp]; transpiler.ConstraintIs(c, "any") || transpiler.ConstraintIs(c, "comparable") {
+		if !transpiler.IsInterfaceConstraint(fm.TypeParamConstraints[tp]) {
 			return true
 		}
 	}
