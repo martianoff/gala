@@ -1,6 +1,6 @@
 ---
 layout: default
-title: "Golang Immutable Collections — List, Array, HashMap, TreeMap for Go"
+title: "Golang Immutable Collections: List, Map, Set"
 description: "GALA provides immutable functional collections for Go — List, Array, HashMap, HashSet, TreeSet, TreeMap with Map, Filter, FoldLeft, Collect, SortBy, and lambda type inference. Beyond what samber/lo offers."
 keywords: "golang immutable collections, go immutable list, go immutable hashmap, golang functional collections, go map filter reduce, golang persistent data structures, go functional programming collections, golang treemap, gala collections"
 permalink: /features/collections/

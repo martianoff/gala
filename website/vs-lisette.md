@@ -1,6 +1,6 @@
 ---
 layout: default
-title: "GALA vs Lisette — Two Expressive Languages That Compile to Go"
+title: "GALA vs Lisette: Two Languages That Compile to Go"
 description: "GALA and Lisette both add sum types, pattern matching, and Option/Result to Go. The differences: GALA is Scala-flavored, infers Go types with no declaration files and checks data races at compile time; Lisette is Rust-flavored, with typedefs that track Go nilability and a built-in linter and formatter."
 keywords: "gala vs lisette, lisette alternative, lisette language, compile to go language, rust on go, scala-inspired language for go, golang sum types, golang pattern matching, go interop language, golang option result type"
 permalink: /vs-lisette/

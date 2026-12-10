@@ -1,7 +1,7 @@
 ---
 layout: default
-title: "Golang Pattern Matching — Exhaustive Match Expressions for Go"
-description: "GALA brings real pattern matching to Go — struct destructuring, sealed type exhaustive matching, guard clauses, nested patterns, custom extractors, and sequence patterns. Beyond what Go's switch can do."
+title: "Golang Pattern Matching: Exhaustive match for Go"
+description: "Go has no pattern matching, only switch and type switch. GALA compiles to Go and adds match expressions with destructuring, guards and compile-time exhaustiveness checks."
 keywords: "golang pattern matching, go pattern matching, golang match expression, go switch alternative, go exhaustive match, go destructuring, golang guard clauses, go struct pattern matching, golang case expression"
 permalink: /features/pattern-matching/
 last_modified_at: 2026-11-20
@@ -10,6 +10,8 @@ last_modified_at: 2026-11-20
 <p class="breadcrumb"><a href="/">Home</a> / <a href="/features/">Features</a> / Pattern Matching</p>
 
 # Golang Pattern Matching — Beyond Go's Switch Statement
+
+**Does Go have pattern matching?** No. Go has `switch` on values and the type switch `switch v := x.(type)`. Neither destructures a struct, neither returns a value, and neither tells you when you forgot a case: a type switch over an interface compiles even when a new implementation is never handled. GALA, a language that compiles to Go, adds a `match` expression that does all three.
 
 Go's `switch` is limited to value comparison. Runtime pattern matching libraries like [go-pattern-match](https://github.com/alexpantyukhin/go-pattern-match) try to fill the gap but lack compile-time safety and clean syntax. GALA's `match` expression gives you **structural destructuring, exhaustive checking, guard clauses, nested patterns, custom extractors, and sequence matching** — all as expressions that return values, with errors caught at compile time.
 

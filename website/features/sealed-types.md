@@ -1,6 +1,6 @@
 ---
 layout: default
-title: "Golang Sum Types — Sealed Types and Algebraic Data Types for Go"
+title: "Golang Sum Types: Sealed Types with Exhaustive Match"
 description: "GALA brings sum types to Go with sealed types. Define closed type hierarchies, get exhaustive pattern matching, auto-generated constructors, and compile-time safety — the #1 most-requested Go feature, available today."
 keywords: "golang sum types, go sum types, go algebraic data types, golang enum types, go sealed types, go discriminated union, golang ADT, go closed interface, golang variant types, gala sealed types"
 permalink: /features/sealed-types/

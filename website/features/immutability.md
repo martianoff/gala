@@ -1,6 +1,6 @@
 ---
 layout: default
-title: "Golang Immutable Structs — Immutability by Default for Go"
+title: "Golang Immutable Structs: Immutable by Default"
 description: "GALA makes immutability the default in Go. val bindings, immutable struct fields, auto-generated Copy with named args, structural Equal for free, and no address for a val — eliminating mutation bugs."
 keywords: "golang immutable struct, go immutable, golang immutability, go const pointer, go immutable fields, golang val var, golang immutable by default, go copy struct, go structural equality, gala immutability"
 permalink: /features/immutability/

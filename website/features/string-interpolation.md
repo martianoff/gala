@@ -1,15 +1,40 @@
 ---
 layout: default
-title: "Golang String Interpolation — Template Strings and F-Strings for Go"
-description: "GALA adds string interpolation to Go. Write s\"Hello $name\" and f\"${pi}%.2f\" instead of fmt.Sprintf — no import needed, with auto-inferred format verbs. The string formatting Go is missing."
+title: "Golang String Interpolation Without fmt.Sprintf"
+description: "Go has no string interpolation: you use fmt.Sprintf, + or strings.Builder. GALA compiles to Go and adds s\"Hello $name\" and f\"$pi%.2f\" strings with type-checked format verbs."
 keywords: "golang string interpolation, go string interpolation, go template string, golang sprintf alternative, go f string, golang string format, go string template literal, gala string interpolation"
 permalink: /features/string-interpolation/
-last_modified_at: 2026-04-19
+last_modified_at: 2026-12-10
 ---
 
 <p class="breadcrumb"><a href="/">Home</a> / <a href="/features/">Features</a> / String Interpolation</p>
 
-# String Interpolation — Template Strings for Go
+# Go String Interpolation — Without fmt.Sprintf
+
+## Does Go have string interpolation?
+
+No. Go has no interpolated string literals. To build a string from values you pick one of these:
+
+| Go option | Example | Catch |
+|-----------|---------|-------|
+| `fmt.Sprintf` | `fmt.Sprintf("%s is %d", name, age)` | values sit far from their placeholders; a wrong verb is caught only by `go vet` |
+| `+` concatenation | `name + " is " + strconv.Itoa(age)` | every non-string needs a conversion |
+| `strings.Builder` | `b.WriteString(name)` … | verbose; for loops and large output |
+| `text/template` | `{{.Name}} is {{.Age}}` | parsed at run time, errors surface at run time |
+
+GALA is a language that compiles to Go, and it has interpolation built in. The value sits where it is printed, and the compiler picks the format verb from its type:
+
+```gala
+val name = "Alice"
+val age = 30
+Println(s"$name is $age years old")
+```
+
+The generated Go is the plain `fmt.Sprintf` call you would have written by hand, so there is no runtime cost. You can [try it in the playground](https://gala-playground.fly.dev/) without installing anything.
+
+---
+
+## How GALA string interpolation works
 
 GALA replaces `fmt.Sprintf` with string interpolation. Write `s"Hello $name"` instead of `fmt.Sprintf("Hello %s", name)`. Format verbs are inferred automatically from the expression type. No `import "fmt"` needed — the transpiler handles it.
 

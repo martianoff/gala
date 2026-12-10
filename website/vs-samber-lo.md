@@ -1,6 +1,6 @@
 ---
 layout: default
-title: "GALA vs samber/lo and samber/mo — Functional Go as a Library or as a Language"
+title: "samber/lo vs GALA: Functional Go, Library or Language"
 description: "samber/lo and samber/mo bring Lodash-style helpers and Option/Result/Either to Go as libraries. GALA builds the same ideas into a language that compiles to Go. Side-by-side code and an honest look at the trade-offs."
 keywords: "samber/lo, samber/mo, lo vs gala, golang lodash, go functional programming library, golang option type, golang either, golang result type, go generics map filter, golang sum types, golang exhaustive pattern matching, samber lo alternative, functional go"
 permalink: /vs-samber-lo/

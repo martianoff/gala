@@ -1,6 +1,6 @@
 ---
 layout: default
-title: "Golang Futures — Composable Async Programming for Go"
+title: "Golang Futures: Composable Async for Go"
 description: "GALA's Future[T] brings composable async programming to Go — Map, FlatMap, Zip, Recover, and Await built on goroutines, plus structured concurrency: cancellation, timeouts, and Race. Functional concurrency on top of Go's runtime."
 keywords: "golang future, go future monad, golang async await, go promise, golang composable concurrency, go functional concurrency, golang goroutine future, go async pattern, golang future cancellation, go structured concurrency, gala future"
 permalink: /features/concurrency/
