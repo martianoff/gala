@@ -55,6 +55,7 @@ struct Box[T any](V T)
 
 func (b Box[T]) Fold[T any](zero T, f func(int) T) T = f(1)
 func (b Box[T]) Both[T any, U any](x T, u U) string = s"${b.V} $x $u"
+func (b Box[A]) Renamed[A any](zero A, f func(int) A) A = f(1)
 `
 
 // TestMethodTypeParamNamedLikeReceiver pins that a method's type parameter
@@ -71,6 +72,9 @@ func TestMethodTypeParamNamedLikeReceiver(t *testing.T) {
 		{"a prefix of them", "func g() string = Box(3).Both[int](4, \"u\")", "Box_Both[int](Box[int]{"},
 		{"none written", "func g() int = Box(3).Fold(0, (n) => n)", "Box_Fold(Box[int]{"},
 		{"method value", "func g() int {\n    val f = Box(3).Fold[int]\n    f(0, (n) => n)\n}", "Box_Fold[int](__recv_"},
+		// The receiver may spell the type's parameter otherwise (#1650).
+		{"receiver renaming the type's parameter", "func g() int = Box(3).Renamed[int](0, (n) => n)", "Box_Renamed[int](Box[int]{"},
+		{"receiver renaming it, none written", "func g() int = Box(3).Renamed(0, (n) => n)", "Box_Renamed(Box[int]{"},
 		// An alias of the receiver's type argument is the same type.
 		{"an alias of the receiver's", "type Id int\n\nfunc g() int = Box(3).Fold[Id](0, (n) => n)", "Box_Fold[Id](Box[int]{"},
 	}
@@ -85,6 +89,7 @@ func TestMethodTypeParamNamedLikeReceiver(t *testing.T) {
 	for _, input := range []string{
 		"func g() float64 = Box(3).Fold[float64](0, (n) => 1.5)",
 		"func g() string = Box(3).Both[string, int](\"x\", 1)",
+		"func g() float64 = Box(3).Renamed[float64](0, (n) => 1.5)",
 		"func g() float64 {\n    val f = Box(3).Fold[float64]\n    f(0, (n) => 1.5)\n}",
 	} {
 		_, err := trans.Transpile(sharedTypeParamDecls+input+"\n", "")

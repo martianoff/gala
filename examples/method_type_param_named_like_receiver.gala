@@ -2,7 +2,9 @@ package main
 
 // A generic method's type parameter named like its receiver's is the
 // receiver's: `Fold`'s `T` is `Box`'s. A call may write its type argument,
-// which is then the receiver's, once (#1594).
+// which is then the receiver's, once (#1594). That holds for a receiver that
+// spells the type's parameter otherwise too: `Twice`'s `A` is `Box`'s `T`
+// (#1650).
 
 struct Box[T any](V T)
 
@@ -10,10 +12,14 @@ func (b Box[T]) Fold[T any](zero T, f func(T) T) T = f(b.V)
 
 func (b Box[T]) Both[T any, U any](x T, u U) string = s"${b.V} $x $u"
 
+func (b Box[A]) Twice[A any](f func(A) A) A = f(f(b.V))
+
 func main() {
     Println(Box(3).Fold[int](0, (n) => n * 2))
     Println(Box(3).Both[int, string](4, "u"))
     Println(Box("a").Both[string, int]("b", 5))
     val f = Box(10).Fold[int]
     Println(f(0, (n) => n + 1))
+    Println(Box(5).Twice[int]((n) => n + 1))
+    Println(Box(5).Twice((n) => n * 3))
 }
