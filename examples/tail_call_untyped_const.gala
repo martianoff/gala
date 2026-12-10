@@ -1,14 +1,18 @@
 package main
 
-import "time"
+import (
+    "encoding/json"
+    "time"
+)
 
 // A self tail call is rewritten into a loop that holds each argument in a
 // temporary of the parameter's type, so an untyped constant argument (`5`,
 // `1 << i`) takes that type rather than int (#1426). A parameter named like
 // its type (`state state`) or its type's package (`time time.Duration`) hides
 // that name in the body: such an argument is assigned directly when it is a
-// literal or an untyped constant expression (`1 << 3`, #1633), and through an
-// untyped temporary otherwise.
+// literal or an untyped constant expression of literals (`1 << 3`, #1633),
+// and through an untyped temporary otherwise, which keeps a call in it
+// running in argument order (`1 << next(...)`).
 
 struct state(n int)
 
@@ -26,6 +30,13 @@ func depth(state *state, n int) int = if (n == 0) 1 else depth(nil, n - 1)
 
 func ticks(time int, d time.Duration) int = if (time == 0) int(d) else ticks(time - 1, 1 << 3)
 
+func next(s string, v int) int {
+    Println(s)
+    v
+}
+
+func ordered(json int, tok json.Token, k int) int = if (json == 0) k else ordered(json - 1, 1 << next("count", 1), next("third", k))
+
 // A parameter named like a predeclared type is renamed in Go, so its
 // temporary is typed too.
 func shifted(byte byte, n int) byte = if (n == 0) byte else shifted(1 << n, n - 1)
@@ -39,4 +50,5 @@ func main() {
     Println(shifted(0, 3))
     Println(depth(nil, 2))
     Println(ticks(2, 0))
+    Println(ordered(1, 0, 7))
 }
