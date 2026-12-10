@@ -1111,28 +1111,22 @@ func (t *galaASTTransformer) lookupTypeAlias(name string) (transpiler.Type, bool
 	return transpiler.NilType{}, false
 }
 
-// conversionAliasTarget is lookupTypeAlias for the conversion check of a call
-// `Name(v)`, also for a `type Name T` this file declares further down, which
-// t.typeAliases holds only once its declaration is walked: then the target
-// fileTypeDeclTargets recorded, as written, when it is a predeclared type
+// isConversionAlias reports whether a call `Name(v)` converts to an alias: one
+// lookupTypeAlias knows, or a `type Name T` this file declares further down,
+// which t.typeAliases holds only once its declaration is walked, when the
+// target fileTypeDeclTargets recorded is a predeclared type
 // (`type Celsius float64`). Any other forward target is left to the
 // declaration order, as before.
-func (t *galaASTTransformer) conversionAliasTarget(name string) (transpiler.Type, bool) {
-	if underlying, ok := t.lookupTypeAlias(name); ok {
-		return underlying, true
+func (t *galaASTTransformer) isConversionAlias(name string) bool {
+	if _, ok := t.lookupTypeAlias(name); ok {
+		return true
 	}
 	qualifier, bare := splitPackageQualifier(name)
-	if t.loweringForeignDefault() || t.activeTypeParams[bare] {
-		return transpiler.NilType{}, false
+	if t.loweringForeignDefault() || t.activeTypeParams[bare] || (qualifier != "" && qualifier != t.packageName) {
+		return false
 	}
-	if qualifier == "" || qualifier == t.packageName {
-		if target, ok := t.fileTypeDeclTargets[bare]; ok && target != nil {
-			if b, isBasic := target.(transpiler.BasicType); isBasic && transpiler.IsPrimitiveType(b.Name) {
-				return target, true
-			}
-		}
-	}
-	return transpiler.NilType{}, false
+	b, isBasic := t.fileTypeDeclTargets[bare].(transpiler.BasicType)
+	return isBasic && transpiler.IsPrimitiveType(b.Name)
 }
 
 // followAliasChain walks typ through successive alias declarations and returns
