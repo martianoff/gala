@@ -27,8 +27,8 @@ func (c Ptr[Counter]) Count() int = c.N
 // stands, so every call's value reads its own c.
 func byMethod(c Counter) int = if (reg(c.Count) || c.N == 0) 0 else byMethod(Counter(c.N - 1))
 
-// viaArg passes the next call c.Count, which binds c where it stands, so it
-// keeps its recursion: the f each call gets reads its caller's c.
+// viaArg passes the next call c.Count, which binds c where it stands: the f
+// each call gets reads its caller's c.
 func viaArg(n int, f func() int, c Counter) int = if (n == 0) f() else viaArg(n - 1, c.Count, Counter(c.N + 1))
 
 var ptrs = EmptyArray[Ptr[int]]()
@@ -38,8 +38,8 @@ func keep(p Ptr[int]) bool {
     false
 }
 
-// byAddress keeps the address of its var parameter n, which a loop would
-// share between calls, so it keeps its recursion: the pointers read 2, 1, 0.
+// byAddress keeps the address of its var parameter n, which every call has
+// its own of: the pointers read 2, 1, 0.
 func byAddress(var n int) int = if (keep(&n) || n == 0) 0 else byAddress(n - 1)
 
 func (c Ptr[Counter]) Self() Ptr[Counter] = c
@@ -60,6 +60,17 @@ type Tally Counter
 // byTally is byMethod through a type named after Counter, whose methods are
 // Counter's.
 func byTally(c Tally) int = if (reg(c.Count) || c.N == 0) 0 else byTally(Tally(c.N - 1))
+
+struct Meter(var N int)
+
+func (m Ptr[Meter]) Bump() bool {
+    m.N = m.N + 10
+    false
+}
+
+// byBump's closure reads m after the later condition bumps it in the same
+// call, so each reads its own call's final m: 10, 20, 30.
+func byBump(n int, m Meter) int = if (n == 0) m.N else if (reg(() => m.N)) 0 else if (m.Bump()) 0 else byBump(n - 1, m)
 
 func isZero(f func() int) bool = f() == 0
 
@@ -94,6 +105,9 @@ func main() {
     Println(selves.Map((c) => c.N))
     regs = EmptyArray[func() int]()
     byTally(Tally(2))
+    Println(regs.Map((f) => f()))
+    regs = EmptyArray[func() int]()
+    Println(byBump(3, Meter(0)))
     Println(regs.Map((f) => f()))
     Println(atZero(100000000))
     Println(isOdd(100000001, false))

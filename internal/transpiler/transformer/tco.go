@@ -1,7 +1,6 @@
 package transformer
 
 import (
-	"errors"
 	"go/ast"
 	"go/token"
 	"slices"
@@ -30,15 +29,13 @@ type tailCtx struct {
 	// those name hygiene does not rename (an `int` parameter becomes
 	// `_gala_int`). A type naming one cannot be spelled in the body.
 	hiding []string
+	// carried: the parameters a condition on the way to a loop step captures
+	// (see buildTailIfStmt), which get a variable per iteration.
+	carried map[string]bool
+	// steps: the parameter reassignments of the loop steps, which assign a
+	// carried parameter's carrier instead (see carryCapturedParams).
+	steps []*ast.AssignStmt
 }
-
-// keepRecursion stops the rewrite of a function that must keep its real
-// recursion: a condition on the way to a loop step captures a parameter that
-// cannot be given its own copy (see rebindCapturedParams). It never reaches
-// the caller of tryTransformSelfTailRecursion.
-type keepRecursion struct{}
-
-func (keepRecursion) Error() string { return "tail-call rewrite declined" }
 
 // tailResultSlot is the slot a terminal branch fills: the declared return
 // type, as for transformExpressionBodiedFunction.
@@ -145,12 +142,10 @@ func (t *galaASTTransformer) tryTransformSelfTailRecursion(
 		paramTypes: paramTypes,
 		retType:    retType,
 		hiding:     slices.DeleteFunc(slices.Clone(paramNames), shadowsGeneratedName),
+		carried:    map[string]bool{},
 	}
 
 	ifStmt, found, err := t.buildTailIfStmt(ifExpr, tc)
-	if errors.As(err, new(keepRecursion)) {
-		return nil, false, nil
-	}
 	if err != nil {
 		return nil, false, err
 	}
@@ -166,7 +161,7 @@ func (t *galaASTTransformer) tryTransformSelfTailRecursion(
 	loop := &ast.ForStmt{
 		Body: &ast.BlockStmt{List: t.markExprStmts(body, ifStmt)},
 	}
-	return &ast.BlockStmt{List: []ast.Stmt{loop}}, true, nil
+	return &ast.BlockStmt{List: t.carryCapturedParams(loop, tc)}, true, nil
 }
 
 // hasTailSelfCall reports — without transforming anything — whether the
@@ -233,12 +228,15 @@ func (t *galaASTTransformer) buildTailIfStmt(
 	}
 
 	// A closure over a parameter in the condition of an if that leads to a
-	// loop step captures the loop-carried variable, which that step
-	// reassigns, so it is given its own copy. A condition only on the way to
-	// returns is evaluated in the last iteration, so its closures need none.
+	// loop step, or a write to it, would reach the loop-carried variable,
+	// which that step reassigns, so the parameter gets a variable per
+	// iteration. A condition only on the way to returns is evaluated in the
+	// last iteration, so it needs none.
 	found := thenFound || elseFound
-	if found && !t.rebindCapturedParams(&cond, ifExpr.cond(), tc) {
-		return nil, false, keepRecursion{}
+	if found {
+		for name := range t.capturedParams(cond, tc.paramNames, true) {
+			tc.carried[name] = true
+		}
 	}
 
 	return &ast.IfStmt{
@@ -373,10 +371,15 @@ func (t *galaASTTransformer) buildTailCallStep(
 		// parameter by reference; once that parameter is reassigned on the next
 		// iteration, the escaped closure observes the mutated value — diverging
 		// from the per-call binding the original recursion gives each frame.
-		// A method value over a parameter (`c.Count`) binds it the same way.
 		// Bail to the normal lowering (real recursion) for this case.
-		if containsFuncLit(arg) || len(t.capturedParams(arg, tc.paramNames, false)) > 0 {
+		if containsFuncLit(arg) {
 			return nil, false, nil
+		}
+		// A method value over a parameter (`c.Count`) or its address binds
+		// the parameter where it stands: the parameter gets a variable per
+		// iteration (see carryCapturedParams).
+		for name := range t.capturedParams(arg, tc.paramNames, false) {
+			tc.carried[name] = true
 		}
 		// Use the package gensym so temps can't collide with a user identifier
 		// and participate in the shared `_tmp_*` internal-temp convention.
@@ -416,8 +419,9 @@ func (t *galaASTTransformer) buildTailCallStep(
 		lhs[i] = param
 		rhs[i] = rhsExprs[i]
 	}
-	stmts = append(stmts, &ast.AssignStmt{Lhs: lhs, Tok: token.ASSIGN, Rhs: rhs})
-	stmts = append(stmts, &ast.BranchStmt{Tok: token.CONTINUE})
+	step := &ast.AssignStmt{Lhs: lhs, Tok: token.ASSIGN, Rhs: rhs}
+	tc.steps = append(tc.steps, step)
+	stmts = append(stmts, step, &ast.BranchStmt{Tok: token.CONTINUE})
 	return stmts, true, nil
 }
 

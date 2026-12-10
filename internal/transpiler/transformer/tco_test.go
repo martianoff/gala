@@ -200,9 +200,9 @@ func main() {
 		},
 		{
 			// A closure in the condition of an if that leads to a tail call
-			// would capture the parameter the loop reassigns, so it is given
-			// its own copy of it.
-			name: "closure in a condition leading to a tail call gets its own copy",
+			// would capture the parameter the loop reassigns, so the
+			// parameter gets a variable per iteration.
+			name: "closure in a condition leading to a tail call gets a variable per iteration",
 			input: `package main
 
 func check(f func() int) bool = f() < 0
@@ -213,7 +213,7 @@ func main() {
     Println(loop(3))
 }
 `,
-			mustHave: []string{"for {", "if func(n int) bool {"},
+			mustHave: []string{"for {", "n := _tmp_"},
 		},
 		{
 			// A closure in a condition only on the way to returns runs in the
@@ -246,9 +246,9 @@ func main() {
 			mustHave: []string{"for {", "continue"},
 		},
 		{
-			// The match in the condition is called on the spot, and the
-			// closure over the parameter in its arm gets its own copy.
-			name: "closure over a parameter inside a match in a condition gets its own copy",
+			// The match in the condition is called on the spot; the closure
+			// over the parameter in its arm still reaches the iteration's.
+			name: "closure over a parameter inside a match in a condition gets a variable per iteration",
 			input: `package main
 
 func keep(f func() int) bool = f() < 0
@@ -259,13 +259,13 @@ func main() {
     Println(loop(3))
 }
 `,
-			mustHave: []string{"for {", "if func(n int) bool {"},
+			mustHave: []string{"for {", "n := _tmp_"},
 		},
 		{
 			// A match binding named like the parameter hides it where the
-			// closure is made; the copy is taken outside the condition, where
-			// the parameter is in scope.
-			name: "closure over a match binding named like a parameter takes the copy outside",
+			// closure is made; the iteration's variable is declared outside
+			// the condition, where the parameter is in scope.
+			name: "closure over a match binding named like a parameter keeps the loop",
 			input: `package main
 
 func keep(f func() int) bool = f() < 0
@@ -276,12 +276,12 @@ func main() {
     Println(loop(3))
 }
 `,
-			mustHave: []string{"for {", "if func(n int) bool {"},
+			mustHave: []string{"for {", "n := _tmp_"},
 		},
 		{
-			// A parameter named like a predeclared identifier is copied under
+			// A parameter named like a predeclared identifier is carried under
 			// the name hygiene gives it.
-			name: "closure over a parameter named like a builtin gets its own copy",
+			name: "closure over a parameter named like a builtin gets a variable per iteration",
 			input: `package main
 
 func keep(f func() int) bool = f() < 0
@@ -292,12 +292,12 @@ func main() {
     Println(loop(3))
 }
 `,
-			mustHave: []string{"for {", "if func(_gala_max int) bool {", "}(_gala_max)"},
+			mustHave: []string{"for {", "_gala_max := _tmp_"},
 		},
 		{
-			// A var parameter may be written in the condition, which a copy
-			// would not pass on to the loop: the function keeps its recursion.
-			name: "closure over a var parameter in a condition falls back",
+			// A var parameter is carried like any other: a write to it in the
+			// iteration reaches the variable the step reads.
+			name: "closure over a var parameter in a condition gets a variable per iteration",
 			input: `package main
 
 func keep(f func() int) bool = f() < 0
@@ -308,8 +308,7 @@ func main() {
     Println(loop(3))
 }
 `,
-			mustHave: []string{"return loop(n - 1)"},
-			mustMiss: []string{"for {"},
+			mustHave: []string{"for {", "n := _tmp_"},
 		},
 		{
 			// A function-typed field of a parameter passed on in the tail
@@ -330,7 +329,7 @@ func main() {
 		},
 		{
 			// A blank parameter is no variable a closure can keep.
-			name: "blank parameter is never copied",
+			name: "blank parameter is never carried",
 			input: `package main
 
 func keep(f func() int) bool = f() < 0
@@ -341,8 +340,8 @@ func main() {
     Println(loop(0, 3))
 }
 `,
-			mustHave: []string{"for {", "if func(n int) bool {", "}(n)"},
-			mustMiss: []string{"(_)"},
+			mustHave: []string{"for {", "n := _tmp_"},
+			mustMiss: []string{"_ := _tmp_"},
 		},
 		{
 			// A closure over no parameter sees nothing the loop reassigns.
