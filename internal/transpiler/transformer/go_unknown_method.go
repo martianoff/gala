@@ -5,7 +5,6 @@ import (
 	"go/token"
 	"maps"
 	"slices"
-	"strings"
 
 	"martianoff/gala/galaerr"
 	"martianoff/gala/internal/transpiler"
@@ -22,10 +21,10 @@ import (
 // method set must be known: a basic type, slice or map has none (apart from
 // the Size/ByteSize sugar, lowered before this is reached); a Go named type
 // has the method set its Go type information records, promoted and pointer
-// methods included. Anything else stands down: a Go struct with an embedded
-// field (a promoted field may hold a function), an alias, a type GALA
-// metadata also describes, a pointer to a pointer, and a type the Go type
-// information does not describe.
+// methods included, and its fields, one of which may hold a function. Anything
+// else stands down: a Go struct with an embedded field (a promoted field may
+// hold a function), an alias, a type GALA metadata also describes, a pointer
+// to a pointer, and a type the Go type information does not describe.
 
 // stringSugar and collectionSugar are the methods a GALA call on a string,
 // or on a slice or map, may name that Go does not have: the sugar lowered to
@@ -35,49 +34,95 @@ var (
 	collectionSugar = map[string]bool{"Size": true}
 )
 
+// goMethodSet is the method set of a Go-typed receiver that is wholly known:
+// the sugar of a basic type, slice or map, or the Go type information of a
+// named type.
+type goMethodSet struct {
+	name  string // the type as a diagnostic writes it
+	sugar map[string]bool
+	td    *transpiler.GoTypeData
+}
+
+// has reports whether the receiver has method, as a method or a field.
+func (m goMethodSet) has(method string) bool {
+	if m.td == nil {
+		return m.sugar[method]
+	}
+	_, isMethod := m.td.Methods[method]
+	_, isField := m.td.Fields[method]
+	return isMethod || isField
+}
+
+// names is every method and field name of the receiver, sorted.
+func (m goMethodSet) names() []string {
+	if m.td == nil {
+		return slices.Sorted(maps.Keys(m.sugar))
+	}
+	names := slices.AppendSeq(make([]string, 0, len(m.td.Methods)+len(m.td.Fields)), maps.Keys(m.td.Methods))
+	for f := range m.td.Fields {
+		if _, dup := m.td.Methods[f]; !dup {
+			names = append(names, f)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
 // unknownGoMethodError reports method, called on a value of type recvType,
 // when recvType is a Go type whose whole method set is known and lacks it.
+// It runs for every method call on a receiver without GALA metadata, so a
+// method the receiver has returns before anything is built.
 func (t *galaASTTransformer) unknownGoMethodError(recvType transpiler.Type, method string, c callSrc) error {
-	if method == "" {
+	// A method the transformer generates (`Apply`, which a value called as
+	// a function lowers to) is not the user's to misspell.
+	if method == "" || isSynthesizedMethodName(method) {
 		return nil
 	}
-	methods, name, ok := t.goMethodSet(recvType, token.IsExported(method))
-	if !ok || methods[method] {
+	set, ok := t.knownGoMethodSet(recvType, token.IsExported(method))
+	if !ok || set.has(method) || set.td != nil && hasEmbeddedField(set.td) {
 		return nil
 	}
 	line, col, exact := callAnchorPos(c)
-	names := slices.Sorted(maps.Keys(methods))
-	hint := fmt.Sprintf("%s has no methods", name)
-	if best := nearestName(method, names); best != "" {
-		hint = fmt.Sprintf("did you mean `%s`?", best)
-	} else if len(names) > 0 {
-		const show = 8
-		shown, suffix := names, ""
-		if len(shown) > show {
-			shown, suffix = shown[:show], ", ..."
-		}
-		hint = fmt.Sprintf("%s has: %s%s", name, strings.Join(shown, ", "), suffix)
-	}
 	err := galaerr.NewCodedSemanticError(galaerr.CodeUnknownMethod, line, col,
-		fmt.Sprintf("%s has no method %s", name, method), hint)
+		fmt.Sprintf("%s has no method %s", set.name, method),
+		methodListHint(set.name, "has", set.names(), method))
 	if exact {
 		err = err.WithSpan(col + len([]rune(method)))
 	}
 	return err
 }
 
-// goMethodSet returns the names of the methods a value of type typ has, and
-// how the type is written, when typ is a Go type whose method set is wholly
-// known (see the notes above); ok is false otherwise. Go type information
-// records the unexported methods of a type of another package only for its
-// own, so a Go named type is judged only for an exported name.
-func (t *galaASTTransformer) goMethodSet(typ transpiler.Type, exported bool) (methods map[string]bool, name string, ok bool) {
-	if typ == nil || transpiler.ContainsUnusable(typ) {
-		return nil, "", false
+// hasEmbeddedField reports whether the Go struct td describes has a field
+// named as Go names an embedded field of its type: a field it promotes may
+// hold a function, called as a method is.
+func hasEmbeddedField(td *transpiler.GoTypeData) bool {
+	for field, ft := range td.Fields {
+		if field == transpiler.EmbeddedFieldName(ft) {
+			return true
+		}
 	}
-	// Go calls a method through one pointer either way.
+	return false
+}
+
+// knownGoMethodSet returns the method set of a value of type typ when typ is
+// a Go type whose method set is wholly known (see the notes above); ok is
+// false otherwise. Go type information records the unexported methods of a
+// type of another package only for its own, so a Go named type is judged only
+// for an exported name.
+func (t *galaASTTransformer) knownGoMethodSet(typ transpiler.Type, exported bool) (goMethodSet, bool) {
+	if typ == nil || transpiler.ContainsUnusable(typ) {
+		return goMethodSet{}, false
+	}
+	// Go calls a method through one pointer either way. A pointer to
+	// anything but a named type is left to Go: no GALA code calls a method
+	// on one, so a receiver typed that way was likely inferred wrongly.
 	if p, isPtr := typ.(transpiler.PointerType); isPtr {
-		typ = p.Elem
+		switch p.Elem.(type) {
+		case transpiler.NamedType, transpiler.GenericType:
+			typ = p.Elem
+		default:
+			return goMethodSet{}, false
+		}
 	}
 	switch v := typ.(type) {
 	case transpiler.BasicType:
@@ -85,14 +130,14 @@ func (t *galaASTTransformer) goMethodSet(typ transpiler.Type, exported bool) (me
 		// (a type parameter, a type of this package) is not one.
 		if !transpiler.IsPrimitiveType(v.Name) || v.Name == "error" || v.IsAny() ||
 			t.isActiveTypeParam(v.Name) || t.getTypeMeta(v.Name) != nil {
-			return nil, "", false
+			return goMethodSet{}, false
 		}
 		if v.Name == "string" {
-			return stringSugar, v.Name, true
+			return goMethodSet{name: v.Name, sugar: stringSugar}, true
 		}
-		return nil, v.Name, true
+		return goMethodSet{name: v.Name}, true
 	case transpiler.ArrayType, transpiler.MapType:
-		return collectionSugar, displayType(typ), true
+		return goMethodSet{name: displayType(typ), sugar: collectionSugar}, true
 	case transpiler.NamedType:
 		if exported {
 			return t.goNamedMethodSet(v, typ)
@@ -102,38 +147,18 @@ func (t *galaASTTransformer) goMethodSet(typ transpiler.Type, exported bool) (me
 			return t.goNamedMethodSet(nt, typ)
 		}
 	}
-	return nil, "", false
+	return goMethodSet{}, false
 }
 
-// goNamedMethodSet is goMethodSet for typ, a Go named type nt or an instance
-// of it.
-func (t *galaASTTransformer) goNamedMethodSet(nt transpiler.NamedType, typ transpiler.Type) (map[string]bool, string, bool) {
+// goNamedMethodSet is knownGoMethodSet for typ, a Go named type nt or an
+// instance of it.
+func (t *galaASTTransformer) goNamedMethodSet(nt transpiler.NamedType, typ transpiler.Type) (goMethodSet, bool) {
 	if !t.isGoTyped(nt) || t.goTypeInfo == nil {
-		return nil, "", false
+		return goMethodSet{}, false
 	}
 	_, td := t.goTypeDataFor(nt)
-	if td == nil {
-		return nil, "", false
+	if td == nil || td.Kind != "struct" && td.Kind != "named" && td.Kind != "interface" {
+		return goMethodSet{}, false
 	}
-	switch td.Kind {
-	case "struct":
-		// A field holding a function is called as a method is; one an
-		// embedded struct promotes is not recorded here.
-		for field, ft := range td.Fields {
-			if field == transpiler.EmbeddedFieldName(ft) {
-				return nil, "", false
-			}
-		}
-	case "named", "interface":
-	default:
-		return nil, "", false
-	}
-	methods := make(map[string]bool, len(td.Methods)+len(td.Fields))
-	for m := range td.Methods {
-		methods[m] = true
-	}
-	for f := range td.Fields {
-		methods[f] = true
-	}
-	return methods, displayType(typ), true
+	return goMethodSet{name: displayType(typ), td: td}, true
 }

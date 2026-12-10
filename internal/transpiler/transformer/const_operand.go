@@ -59,6 +59,13 @@ func (t *galaASTTransformer) checkConstOperand(tok token.Token, leftFrom, leftTo
 // slot of type typ, when it is an untyped constant typ cannot hold
 // (constMisfit): `3` for a `string`, `1.5` for an `int`.
 func (t *galaASTTransformer) checkConstSlot(expr ast.Expr, typ transpiler.Type, at srcNode) error {
+	return t.checkConstFits(expr, typ, at, "the type expected here", "the expected type")
+}
+
+// checkConstFits is checkConstSlot for a slot whose type the message
+// describes as slot ("the type expected here") and the hint as want ("the
+// expected type").
+func (t *galaASTTransformer) checkConstFits(expr ast.Expr, typ transpiler.Type, at srcNode, slot, want string) error {
 	if !at.ok() {
 		return nil
 	}
@@ -68,8 +75,8 @@ func (t *galaASTTransformer) checkConstSlot(expr ast.Expr, typ transpiler.Type, 
 	}
 	r := at.rng()
 	return spanErrorAt(galaerr.CodeConstantMisfit, r, r,
-		fmt.Sprintf("the constant %s cannot be %s, the type expected here: %s", at.sourceText(), withArticle(displayType(typ)), why),
-		"write a constant of the expected type; GALA converts no constant implicitly")
+		fmt.Sprintf("the constant %s cannot be %s, %s: %s", at.sourceText(), withArticle(displayType(typ)), slot, why),
+		fmt.Sprintf("write a constant of %s; GALA converts no constant implicitly", want))
 }
 
 // constMisfit says why typ cannot hold expr, an untyped constant written with

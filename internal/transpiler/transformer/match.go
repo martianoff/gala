@@ -131,6 +131,7 @@ func redeclaration(s ast.Stmt, name string) ([]ast.Expr, bool) {
 }
 
 // nodeReadsName is readsName for one node: its blocks are scopes of their own.
+// As for Go, the whole target of a plain assignment (`name = v`) is no read.
 func nodeReadsName(n ast.Node, name string) bool {
 	found := false
 	ast.Inspect(n, func(n ast.Node) bool {
@@ -143,6 +144,18 @@ func nodeReadsName(n ast.Node, name string) bool {
 			return false
 		case *ast.CaseClause:
 			found = slices.ContainsFunc(x.List, func(e ast.Expr) bool { return nodeReadsName(e, name) }) || readsName(x.Body, name)
+			return false
+		case *ast.CommClause:
+			found = (x.Comm != nil && nodeReadsName(x.Comm, name)) || readsName(x.Body, name)
+			return false
+		case *ast.AssignStmt:
+			if x.Tok != token.ASSIGN {
+				return true
+			}
+			found = slices.ContainsFunc(x.Lhs, func(lhs ast.Expr) bool {
+				_, bare := lhs.(*ast.Ident)
+				return !bare && nodeReadsName(lhs, name)
+			}) || slices.ContainsFunc(x.Rhs, func(rhs ast.Expr) bool { return nodeReadsName(rhs, name) })
 			return false
 		case *ast.FuncLit:
 			for _, f := range x.Type.Params.List {

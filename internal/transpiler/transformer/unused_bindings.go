@@ -24,9 +24,10 @@ import (
 // target of a plain assignment (`x = v`), and not where an inner scope has
 // declared the name again: a nested block after its own declaration of it, a
 // function literal with a parameter of that name (a `bind` of the name, a
-// match arm's binding). That still over-counts reads (`x += 1` counts, as
-// does a name an `if` or `for` header declares), never under-counts them, so
-// the check never rejects a program Go accepts.
+// match arm's binding); see nodeReadsName, which match lowering shares. That
+// still over-counts reads (`x += 1` counts, as does a name an `if` or `for`
+// header declares), never under-counts them, so the check never rejects a
+// program Go accepts.
 
 // localBinding is a local val or var a declaration emits: its GALA keyword,
 // its name and where the name is written, and whether the declaration binds
@@ -88,7 +89,9 @@ func (t *galaASTTransformer) checkUnusedBindings(file *ast.File) error {
 }
 
 // appendUnread appends to unused the tracked bindings the statements of list
-// declare that nothing after their declaration reads.
+// declare that nothing after their declaration reads. Each binding's later
+// statements are walked until the first read, which most bindings have soon
+// after their declaration.
 func (t *galaASTTransformer) appendUnread(unused []localBinding, list []ast.Stmt) []localBinding {
 	for i, stmt := range list {
 		specs := t.trackedSpecs(stmt)
@@ -96,12 +99,12 @@ func (t *galaASTTransformer) appendUnread(unused []localBinding, list []ast.Stmt
 		for j, spec := range specs {
 			for _, ident := range spec.Names {
 				b, tracked := t.localBindings[ident]
-				if !tracked || slices.ContainsFunc(specs[j+1:], func(s *ast.ValueSpec) bool { return readsBinding(s, ident.Name) }) {
+				if !tracked || slices.ContainsFunc(specs[j+1:], func(s *ast.ValueSpec) bool { return nodeReadsName(s, ident.Name) }) {
 					continue
 				}
 				// A later `name, ok := ...` of this scope assigns the same
 				// variable, so nothing after the declaration ends its scope.
-				if !slices.ContainsFunc(list[i+1:], func(s ast.Stmt) bool { return readsBinding(s, ident.Name) }) {
+				if !slices.ContainsFunc(list[i+1:], func(s ast.Stmt) bool { return nodeReadsName(s, ident.Name) }) {
 					unused = append(unused, b)
 				}
 			}
@@ -133,66 +136,4 @@ func (t *galaASTTransformer) trackedSpecs(stmt ast.Stmt) []*ast.ValueSpec {
 		return nil
 	}
 	return specs
-}
-
-// readsBinding reports whether n reads the variable name declared before it
-// in an enclosing scope: it mentions name anywhere but as the whole target of
-// a plain assignment, which Go does not count as a use, and outside an inner
-// scope that has declared name again (see innerScopeReads).
-func readsBinding(n ast.Node, name string) bool {
-	found := false
-	ast.Inspect(n, func(n ast.Node) bool {
-		if found {
-			return false
-		}
-		switch x := n.(type) {
-		case *ast.BlockStmt:
-			found = innerScopeReads(x.List, name)
-			return false
-		case *ast.CaseClause:
-			found = slices.ContainsFunc(x.List, func(e ast.Expr) bool { return readsBinding(e, name) }) || innerScopeReads(x.Body, name)
-			return false
-		case *ast.CommClause:
-			found = (x.Comm != nil && readsBinding(x.Comm, name)) || innerScopeReads(x.Body, name)
-			return false
-		case *ast.FuncLit:
-			if slices.ContainsFunc(x.Type.Params.List, func(f *ast.Field) bool {
-				return slices.ContainsFunc(f.Names, func(id *ast.Ident) bool { return id.Name == name })
-			}) {
-				return false
-			}
-		case *ast.AssignStmt:
-			if x.Tok != token.ASSIGN {
-				return true
-			}
-			found = slices.ContainsFunc(x.Lhs, func(lhs ast.Expr) bool {
-				_, bare := lhs.(*ast.Ident)
-				return !bare && readsBinding(lhs, name)
-			}) || slices.ContainsFunc(x.Rhs, func(rhs ast.Expr) bool { return readsBinding(rhs, name) })
-			return false
-		case *ast.SelectorExpr:
-			// A field or method name is no read.
-			found = readsBinding(x.X, name)
-			return false
-		case *ast.Ident:
-			found = x.Name == name
-		}
-		return true
-	})
-	return found
-}
-
-// innerScopeReads is readsBinding for the statements of an inner scope: once
-// one declares name again (see redeclaration), the statements after it read
-// the new variable, so only that declaration's values can read the outer one.
-func innerScopeReads(stmts []ast.Stmt, name string) bool {
-	for _, s := range stmts {
-		if values, ok := redeclaration(s, name); ok {
-			return slices.ContainsFunc(values, func(v ast.Expr) bool { return readsBinding(v, name) })
-		}
-		if readsBinding(s, name) {
-			return true
-		}
-	}
-	return false
 }

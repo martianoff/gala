@@ -26,11 +26,29 @@ import (
 // a match arm is a scope of its own, where the name shadows the outer one as
 // Go allows.
 
+// declSite is how a name was first declared in a scope: as a parameter, by a
+// tracked binding (b), or by anything else the generated code declares.
+type declSite struct {
+	param bool
+	b     *localBinding
+}
+
+// describe says how the name was declared, for the diagnostic.
+func (d declSite) describe() string {
+	switch {
+	case d.param:
+		return "as a parameter"
+	case d.b != nil:
+		return fmt.Sprintf("by the %s on line %d", d.b.keyword, d.b.line)
+	}
+	return "earlier in it"
+}
+
 // redeclaredBinding is a tracked binding declared again in its scope, and
 // how the name was declared before it there.
 type redeclaredBinding struct {
 	b      localBinding
-	before string
+	before declSite
 }
 
 // checkRedeclaredBindings reports the first local val or var of file, in
@@ -47,19 +65,19 @@ func (t *galaASTTransformer) checkRedeclaredBindings(file *ast.File) error {
 		case *ast.FuncDecl:
 			if s.Body != nil {
 				bodies[s.Body] = true
-				found = t.appendRedeclared(found, s.Body.List, paramNames(s.Recv, s.Type))
+				found = t.appendRedeclared(found, s.Body.List, s.Recv, s.Type)
 			}
 		case *ast.FuncLit:
 			bodies[s.Body] = true
-			found = t.appendRedeclared(found, s.Body.List, paramNames(nil, s.Type))
+			found = t.appendRedeclared(found, s.Body.List, nil, s.Type)
 		case *ast.BlockStmt:
 			if !bodies[s] {
-				found = t.appendRedeclared(found, s.List, nil)
+				found = t.appendRedeclared(found, s.List, nil, nil)
 			}
 		case *ast.CaseClause:
-			found = t.appendRedeclared(found, s.Body, nil)
+			found = t.appendRedeclared(found, s.Body, nil, nil)
 		case *ast.CommClause:
-			found = t.appendRedeclared(found, s.Body, nil)
+			found = t.appendRedeclared(found, s.Body, nil, nil)
 		}
 		return true
 	})
@@ -70,46 +88,46 @@ func (t *galaASTTransformer) checkRedeclaredBindings(file *ast.File) error {
 		return cmp.Or(cmp.Compare(a.b.line, b.b.line), cmp.Compare(a.b.col, b.b.col))
 	})
 	err := galaerr.NewSemanticErrorInFile(t.filePath, r.b.line, r.b.col,
-		fmt.Sprintf("'%s' is already declared in this scope, %s", r.b.name, r.before))
+		fmt.Sprintf("'%s' is already declared in this scope, %s", r.b.name, r.before.describe()))
 	err.Code = galaerr.CodeRedeclaredBinding
 	err.Hint = "give it another name; a val of the same name may shadow it only in an inner block, a lambda or a match arm"
 	return err.WithSpan(r.b.col + len([]rune(r.b.name)))
 }
 
-// paramNames maps the names a function's receiver and parameters declare to
-// how they are described, for appendRedeclared.
-func paramNames(recv *ast.FieldList, typ *ast.FuncType) map[string]string {
-	names := map[string]string{}
-	for _, list := range []*ast.FieldList{recv, typ.Params, typ.Results} {
-		if list == nil {
-			continue
-		}
-		for _, f := range list.List {
-			for _, id := range f.Names {
-				names[id.Name] = "as a parameter"
-			}
+// appendRedeclared appends to found the tracked bindings that the statements
+// of list declare again, in a scope that starts with the receiver and
+// parameters of fn when list is its body (recv and fn nil otherwise). A list
+// that declares no tracked binding is not walked.
+func (t *galaASTTransformer) appendRedeclared(found []redeclaredBinding, list []ast.Stmt, recv *ast.FieldList, fn *ast.FuncType) []redeclaredBinding {
+	if !slices.ContainsFunc(list, func(s ast.Stmt) bool { return t.trackedSpecs(s) != nil }) {
+		return found
+	}
+	declared := map[string]declSite{}
+	// note records the first declaration of name in the scope.
+	note := func(name string, site declSite) {
+		if _, seen := declared[name]; !seen && name != "_" {
+			declared[name] = site
 		}
 	}
-	return names
-}
-
-// appendRedeclared appends to found the tracked bindings that the statements
-// of list declare again, in a scope that starts with the names of declared
-// (a function's parameters, nil for none).
-func (t *galaASTTransformer) appendRedeclared(found []redeclaredBinding, list []ast.Stmt, declared map[string]string) []redeclaredBinding {
-	if declared == nil {
-		declared = map[string]string{}
+	if fn != nil {
+		for _, fields := range []*ast.FieldList{recv, fn.Params, fn.Results} {
+			if fields == nil {
+				continue
+			}
+			for _, f := range fields.List {
+				for _, id := range f.Names {
+					note(id.Name, declSite{param: true})
+				}
+			}
+		}
 	}
 	for _, stmt := range list {
 		switch s := stmt.(type) {
 		case *ast.AssignStmt:
-			if s.Tok != token.DEFINE {
-				continue
-			}
-			for _, l := range s.Lhs {
-				if id, ok := l.(*ast.Ident); ok && id.Name != "_" {
-					if _, seen := declared[id.Name]; !seen {
-						declared[id.Name] = "earlier in it"
+			if s.Tok == token.DEFINE {
+				for _, l := range s.Lhs {
+					if id, ok := l.(*ast.Ident); ok {
+						note(id.Name, declSite{})
 					}
 				}
 			}
@@ -120,19 +138,13 @@ func (t *galaASTTransformer) appendRedeclared(found []redeclaredBinding, list []
 			}
 			for _, spec := range gen.Specs {
 				for _, id := range specNames(spec) {
-					if id.Name == "_" {
-						continue
-					}
-					if b, tracked := t.localBindings[id]; tracked && gen.Tok == token.VAR {
-						if before, seen := declared[id.Name]; seen {
-							found = append(found, redeclaredBinding{b: b, before: before})
-							continue
-						}
-						declared[id.Name] = fmt.Sprintf("by the %s on line %d", b.keyword, b.line)
-						continue
-					}
-					if _, seen := declared[id.Name]; !seen {
-						declared[id.Name] = "earlier in it"
+					b, tracked := t.localBindings[id]
+					if !tracked || gen.Tok != token.VAR {
+						note(id.Name, declSite{})
+					} else if before, seen := declared[id.Name]; seen {
+						found = append(found, redeclaredBinding{b: b, before: before})
+					} else {
+						note(id.Name, declSite{b: &b})
 					}
 				}
 			}
