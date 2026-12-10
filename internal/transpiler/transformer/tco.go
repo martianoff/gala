@@ -216,20 +216,33 @@ func selfCall(e exprSrc, funcName string) (callPat, bool) {
 }
 
 // instantiatesAnother reports whether call, a self-call of the generic
-// function tc.generic, has a typed argument binding one of its type
-// parameters to another type than itself: `show(n - 1, s"<$v>")` inside
-// `show[T]` calls show[string], another function, which the loop cannot
-// become. A type parameter no argument binds, or only an untyped constant
-// does, is left as before.
+// function tc.generic, binds one of its type parameters to another type than
+// itself: `show(n - 1, s"<$v>")` inside `show[T]` calls show[string], another
+// function, which the loop cannot become. A binding a typed argument makes
+// counts. One only an untyped constant makes counts where the parameter's
+// constraint is `any` or `comparable`: no constant is assignable to such a
+// type parameter, so the call infers the constant's default type
+// (`show(n - 1, "x")` calls show[string]). Under a constraint with a type set
+// (`sum(n - 1, 1)` inside `sum[T Number]`) the constant may fill the
+// parameter itself, and the call is left as before, as is a type parameter no
+// argument binds.
 func (t *galaASTTransformer) instantiatesAnother(call callPat, tc *tailCtx) bool {
 	fm := tc.generic
 	if fm == nil {
 		return false
 	}
 	typed := map[string]transpiler.Type{}
-	t.inferTypeArgsFromNonLambdaArgs(fm.TypeParams, fm.ParamTypes, fm.TypeParamConstraints, nil, fm.Variadic, t.callArgs(call.args, fm.ParamNames), typed)
+	inferred := t.inferTypeArgsFromNonLambdaArgs(fm.TypeParams, fm.ParamTypes, fm.TypeParamConstraints, nil, fm.Variadic, t.callArgs(call.args, fm.ParamNames), typed)
 	for tp, typ := range typed {
 		if typ.String() != tp {
+			return true
+		}
+	}
+	for tp, typ := range inferred {
+		if _, byTyped := typed[tp]; byTyped || transpiler.IsUnusable(typ) || typ.String() == tp {
+			continue
+		}
+		if !transpiler.IsInterfaceConstraint(fm.TypeParamConstraints[tp]) {
 			return true
 		}
 	}

@@ -1,0 +1,15 @@
+package main
+
+// show calls itself with the constant "x" where its parameter is a T of any
+// type: no constant fills such a T, so the call is show[string], another
+// function, and stays a real call.
+func show[T any](n int, v T) string = if (n == 0) s"$v" else show(n - 1, "x")
+
+// last calls itself with its own T: it stays a loop, a hundred million levels
+// deep.
+func last[T any](n int, v T) T = if (n == 0) v else last(n - 1, v)
+
+func main() {
+    Println(show(2, 7))
+    Println(last(100000000, "y"))
+}
