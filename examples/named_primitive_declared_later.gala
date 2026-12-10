@@ -7,6 +7,8 @@ package main
 
 struct Box(V int)
 
+struct Cell[T any](V T)
+
 sealed type Shape {
     case Dot()
     case Circle(R int)
@@ -18,6 +20,7 @@ func main() {
     val x = 2.5
     Println(Celsius(x), Celsius(1), warmer(Celsius(x)), Id(7))
     Println(Wrapper(5), Figure(Dot()))
+    Println(IntCell(6), Chained(Dot()))
 }
 
 type Celsius float64
@@ -27,3 +30,9 @@ type Id int64
 type Wrapper Box
 
 type Figure Shape
+
+type IntCell Cell[int]
+
+type Chained Figure2
+
+type Figure2 Shape

@@ -1095,7 +1095,7 @@ func (t *galaASTTransformer) resolutionPackage() string {
 // simple name while callers often hold a package-qualified one, so a qualified
 // miss retries on the bare half.
 func (t *galaASTTransformer) lookupTypeAlias(name string) (transpiler.Type, bool) {
-	if underlying, ok := t.typeAliases[name]; ok {
+	if underlying, ok := t.declaredAlias(name); ok {
 		return underlying, true
 	}
 	if dotIdx := strings.LastIndex(name, "."); dotIdx != -1 {
@@ -1104,31 +1104,36 @@ func (t *galaASTTransformer) lookupTypeAlias(name string) (transpiler.Type, bool
 		if name[:dotIdx] == registry.StdPackageName && t.packageDeclaresType(bare) {
 			return transpiler.NilType{}, false
 		}
-		if underlying, ok := t.typeAliases[bare]; ok {
-			return underlying, true
+		if name[:dotIdx] == t.packageName || t.typeAliases[bare] != nil {
+			if underlying, ok := t.declaredAlias(bare); ok {
+				return underlying, true
+			}
 		}
 	}
 	return transpiler.NilType{}, false
 }
 
-// lookupDeclaredTypeAlias is lookupTypeAlias, also for an alias this file
-// declares further down, which t.typeAliases holds only once its declaration
-// is walked. For such an alias the target is the one fileTypeDeclTargets
-// records: parsed as written, not resolved (no package qualifier added).
-func (t *galaASTTransformer) lookupDeclaredTypeAlias(name string) (transpiler.Type, bool) {
-	if underlying, ok := t.lookupTypeAlias(name); ok {
-		return underlying, true
+// declaredAlias is the target of the alias key names (a bare name for this
+// package's, `pkg.Name` for another's): t.typeAliases, which holds this
+// file's own aliases only once their declarations are walked, and for one
+// this file declares further down the target fileTypeDeclTargets recorded
+// before any declaration was transformed, parsed as written. A default
+// declared in another package does not read this file's.
+func (t *galaASTTransformer) declaredAlias(key string) (transpiler.Type, bool) {
+	if target, ok := t.typeAliases[key]; ok {
+		return target, true
 	}
-	// A default declared in another package names that package's types.
-	if t.loweringForeignDefault() {
-		return transpiler.NilType{}, false
+	if t.loweringForeignDefault() || strings.Contains(key, ".") {
+		return nil, false
 	}
-	if qualifier, bare := splitPackageQualifier(name); qualifier == "" || qualifier == t.packageName {
-		if target, ok := t.fileTypeDeclTargets[bare]; ok && target != nil && !target.IsNil() {
-			return target, true
-		}
-	}
-	return transpiler.NilType{}, false
+	target, ok := t.fileTypeDeclTargets[key]
+	return target, ok && target != nil
+}
+
+// aliasHops bounds a walk along alias declarations: a chain longer than the
+// number of aliases has revisited a name.
+func (t *galaASTTransformer) aliasHops() int {
+	return len(t.typeAliases) + len(t.fileTypeDeclTargets)
 }
 
 // followAliasChain walks typ through successive alias declarations and returns
@@ -1144,7 +1149,7 @@ func (t *galaASTTransformer) followAliasChain(typ transpiler.Type) transpiler.Ty
 // accepts (a nil stop never does). The alias lookup runs first, so a type
 // that names no alias costs one map lookup and never reaches stop.
 func (t *galaASTTransformer) walkAliasChain(typ transpiler.Type, stop func(transpiler.Type) bool) transpiler.Type {
-	for hop := 0; hop < len(t.typeAliases); hop++ {
+	for hop := 0; hop < t.aliasHops(); hop++ {
 		next, ok := t.aliasTarget(typ)
 		if !ok || next.BaseName() == typ.BaseName() || stop != nil && stop(typ) {
 			break
@@ -1200,7 +1205,7 @@ func (t *galaASTTransformer) aliasTarget(typ transpiler.Type) (transpiler.Type, 
 // Callers that resolve names in a package other than this one (the codec,
 // reading an imported struct's fields) build the key themselves.
 func (t *galaASTTransformer) aliasTargetByKey(key string, typ transpiler.Type) (transpiler.Type, bool) {
-	next, ok := t.typeAliases[key]
+	next, ok := t.declaredAlias(key)
 	if !ok || next.IsNil() {
 		return nil, false
 	}
@@ -1244,8 +1249,8 @@ func (t *galaASTTransformer) resolveStructTypeName(typeName string) string {
 	// A chain longer than the alias map has revisited a name, so that length
 	// bounds it.
 	name := typeName
-	for hop := 0; hop < len(t.typeAliases)+len(t.fileTypeDeclTargets); hop++ {
-		alias, ok := t.lookupDeclaredTypeAlias(name)
+	for hop := 0; hop < t.aliasHops(); hop++ {
+		alias, ok := t.lookupTypeAlias(name)
 		if !ok || alias.IsNil() {
 			break
 		}

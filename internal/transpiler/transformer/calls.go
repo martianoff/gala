@@ -2378,14 +2378,14 @@ func (t *galaASTTransformer) tryTransformCompanionApplyOrStructCtor(
 	// name carries the struct's fields.
 	// An alias declared further down is not yet resolved to its target's
 	// struct name, so its target is asked whether it names a struct.
-	if target, isAlias := t.lookupDeclaredTypeAlias(typeName); isAlias && len(args) == 1 && len(t.structFields[resolvedTypeName]) == 0 &&
+	if target, isAlias := t.lookupTypeAlias(typeName); isAlias && len(args) == 1 && len(t.structFields[resolvedTypeName]) == 0 &&
 		len(t.structFields[t.resolveStructTypeName(target.BaseName())]) == 0 {
 		return true, &ast.CallExpr{Fun: fun, Args: args}, nil
 	}
 	// An alias called on a value of the type it names is a conversion too,
 	// whatever that type is: `Figure(Dot())` for `type Figure Shape`. Read as
 	// a construction it would map the value onto the struct's first field.
-	if target, isAlias := t.lookupDeclaredTypeAlias(origTypeName); isAlias && len(args) == 1 {
+	if target, isAlias := t.lookupTypeAlias(origTypeName); isAlias && len(args) == 1 {
 		want := stripPackagePrefix(t.followAliasChain(target).BaseName())
 		if got := t.getExprTypeName(args[0]); !got.IsNil() && want != "" && stripPackagePrefix(got.BaseName()) == want {
 			return true, &ast.CallExpr{Fun: fun, Args: args}, nil
