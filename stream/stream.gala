@@ -19,7 +19,20 @@ type Stream[T any] struct {
     tailThunk func() Stream[T]
     evaluated bool
     cachedHead Option[T]
+    // concat is set on a stream made by Concat: where its elements come from.
+    // It is `var` so the generated Go holds the OptionPtr itself rather than
+    // an Immutable of it; it is never reassigned.
+    var concat OptionPtr[concatState[T]]
 }
+
+// concatState is where the elements of a stream made by Concat come from: its
+// head from front, then the rest of front, then the segments still to come,
+// which are queue in order followed by back in reverse (a queue made of two
+// lists, so adding a segment is one Prepend). Concat on such a stream adds to
+// back instead of wrapping the stream, so a stream built by many Concat or
+// Append calls keeps one flat queue of segments, and reading it never recurses
+// through one Concat per call.
+struct concatState[T any](front Stream[T], queue List[Stream[T]], back List[Stream[T]])
 
 // empty returns an empty stream.
 func empty[T any]() Stream[T] {
@@ -303,11 +316,55 @@ func zipWithIndexFrom[T any](s Stream[T], idx int) Stream[Tuple[T, int]] {
 }
 
 // Concat appends another stream (lazy).
-func (s Stream[T]) Concat(other Stream[T]) Stream[T] {
-    return s.Head() match {
-        case Some(h) => cons[T](h, () => s.Tail().Concat(other))
-        case None() => other
+// A stream built by many Concat or Append calls is read in a loop: its segments
+// are kept in one flat queue rather than nested one Concat inside another.
+func (s Stream[T]) Concat(other Stream[T]) Stream[T] =
+    if (s.concat.IsDefined()) {
+        // s's head is already known; add other to its segments.
+        val st = *s.concat.Get()
+        concatCell(s.cachedHead.Get(), st.front, st.queue, st.back.Prepend(other))
+    } else concatFrom(s, EmptyList[Stream[T]](), ListOf(other))
+
+// concatFrom is front followed by the segments of queue, then those of back in
+// reverse. It skips exhausted segments in a loop. Like Concat before it was
+// flattened, it forces the head of each segment it reaches except the last,
+// which it returns as it is.
+func concatFrom[T any](front Stream[T], queue List[Stream[T]], back List[Stream[T]]) Stream[T] {
+    var current = front
+    var ahead = queue
+    var behind = back
+    var head = current.Head()
+    for head.IsEmpty() && (ahead.NonEmpty() || behind.NonEmpty()) {
+        if ahead.IsEmpty() {
+            ahead = behind.Reverse()
+            behind = EmptyList[Stream[T]]()
+        }
+        current = ahead.Head()
+        ahead = ahead.Tail()
+        if ahead.IsEmpty() && behind.IsEmpty() {
+            return current
+        }
+        head = current.Head()
     }
+    val rest = ahead
+    val later = behind
+    head match {
+        case Some(h) => concatCell(h, current, rest, later)
+        case None() => empty[T]()
+    }
+}
+
+// concatCell is a stream with head h, the rest of front after it, and then the
+// segments of queue, then those of back in reverse.
+func concatCell[T any](h T, front Stream[T], queue List[Stream[T]], back List[Stream[T]]) Stream[T] {
+    var state = concatState(front = front, queue = queue, back = back)
+    Stream[T](
+        headThunk = () => Some(h),
+        tailThunk = () => concatFrom(front.Tail(), queue, back),
+        evaluated = false,
+        cachedHead = Some(h),
+        concat = SomePtr(&state),
+    )
 }
 
 // Append adds an element at the end (lazy, but must traverse to end).
