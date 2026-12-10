@@ -2144,6 +2144,13 @@ gala_exec_test(
     expected = "alternative_patterns.out",
 )
 
+# A struct pattern that binds no field, on a subject of an interface type
+gala_exec_test(
+    name = "struct_pattern_wildcard_interface",
+    src = "struct_pattern_wildcard_interface.gala",
+    expected = "struct_pattern_wildcard_interface.out",
+)
+
 # `==` on structs, sealed types, tuples, collections and stable identifiers
 # compares by Equal
 gala_exec_test(

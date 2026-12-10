@@ -10,6 +10,7 @@ import (
 
 	"martianoff/gala/galaerr"
 	"martianoff/gala/internal/transpiler"
+	"martianoff/gala/internal/transpiler/registry"
 )
 
 // This file contains pattern transformation logic extracted from match.go
@@ -96,7 +97,7 @@ func (t *galaASTTransformer) transformExpressionPatternWithType(pat patExpr, obj
 	// Tuple pattern with parentheses syntax: (a, b, c) => Tuple3(a, b, c)
 	if elems, ok := pat.tupleElems(); ok && len(elems) >= 2 {
 		// This is a tuple pattern (a, b, c) - transform to TupleN pattern
-		return t.transformTuplePattern(elems, objExpr, matchedType)
+		return t.transformTuplePattern(pat, elems, objExpr, matchedType)
 	}
 
 	// Package-qualified constructor pattern: pkg.Ctor(args) or pkg.Ctor[T](args) — e.g. `case acp.Acked()`
@@ -974,6 +975,44 @@ func (t *galaASTTransformer) generateDirectTupleStructMatch(objExpr ast.Expr, ar
 	return chain.result()
 }
 
+// structPatternResult is chain's result, with the cast of the subject a
+// struct pattern asserted (castName, "" for none) discarded when unread.
+func structPatternResult(chain *siblingChain, castName string) (ast.Expr, []ast.Stmt, error) {
+	if castName != "" {
+		discardUnreadCast(chain, castName)
+	}
+	return chain.result()
+}
+
+// discardUnreadCast appends `_ = cast` to chain when nothing but the
+// assertion that declares cast mentions it: a pattern that tests only the
+// type (`case NotFound(_)`, `case Outer(Inner(_))`, `case UserId((_))`)
+// would leave a Go variable nothing uses.
+func discardUnreadCast(chain *siblingChain, cast string) {
+	mentions := func(n ast.Node) bool {
+		found := false
+		ast.Inspect(n, func(n ast.Node) bool {
+			if id, ok := n.(*ast.Ident); ok && id.Name == cast {
+				found = true
+			}
+			return !found
+		})
+		return found
+	}
+	declares := func(s ast.Stmt) bool {
+		a, ok := s.(*ast.AssignStmt)
+		return ok && a.Tok == token.DEFINE && slices.ContainsFunc(a.Lhs, func(l ast.Expr) bool {
+			id, isIdent := l.(*ast.Ident)
+			return isIdent && id.Name == cast
+		})
+	}
+	if slices.ContainsFunc(chain.conds, func(e ast.Expr) bool { return mentions(e) }) ||
+		slices.ContainsFunc(chain.stmts, func(s ast.Stmt) bool { return !declares(s) && mentions(s) }) {
+		return
+	}
+	chain.stmts = blankAssignTempVar(chain.stmts, cast)
+}
+
 // generateDirectStructFieldMatch generates direct field access code for struct patterns.
 // For example, Person(name, age) matching against Person{Name: "Alice", Age: 25}
 // generates: name := obj.Name.Get(); age := obj.Age.Get() — `.Get()` only for
@@ -988,6 +1027,7 @@ func (t *galaASTTransformer) generateDirectStructFieldMatch(objExpr ast.Expr, ar
 	// field access reads from castVar. A concretely-typed subject keeps reading
 	// fields straight off objExpr.
 	baseExpr := objExpr
+	castName := ""
 	assertFrom, err := t.patternAssertSubject(objExpr, structName, structName, matchedType, pat)
 	if err != nil {
 		return nil, nil, err
@@ -1005,14 +1045,17 @@ func (t *galaASTTransformer) generateDirectStructFieldMatch(objExpr ast.Expr, ar
 		}
 		var stmt ast.Stmt
 		var ok ast.Expr
-		baseExpr, stmt, ok = t.assertPatternSubject(assertFrom, assertType)
+		var cast *ast.Ident
+		cast, stmt, ok = t.assertPatternSubject(assertFrom, assertType)
+		baseExpr = cast
 		if err := chain.add(ok, []ast.Stmt{stmt}, "", nil); err != nil {
 			return nil, nil, err
 		}
+		castName = cast.Name
 	}
 
 	if len(args.list) == 0 {
-		return chain.result()
+		return structPatternResult(&chain, castName)
 	}
 
 	if len(args.list) > len(fields) {
@@ -1085,7 +1128,7 @@ func (t *galaASTTransformer) generateDirectStructFieldMatch(objExpr ast.Expr, ar
 	}
 
 	t.needsStdImport = true
-	return chain.result()
+	return structPatternResult(&chain, castName)
 }
 
 // patternAssertSubject returns the expression a pattern asserts to typeName
@@ -1492,13 +1535,39 @@ func seqVarDecl(name string, typeExpr ast.Expr, value ...ast.Expr) ast.Stmt {
 
 // transformTuplePattern transforms a tuple pattern like (a, b, c) into direct field access.
 // Instead of using reflection-based UnapplyTupleN, this generates direct access to V1, V2, etc.
-func (t *galaASTTransformer) transformTuplePattern(patternExprs []patExpr, objExpr ast.Expr, matchedType transpiler.Type) (ast.Expr, []ast.Stmt, error) {
+func (t *galaASTTransformer) transformTuplePattern(pat patExpr, patternExprs []patExpr, objExpr ast.Expr, matchedType transpiler.Type) (ast.Expr, []ast.Stmt, error) {
 	n := len(patternExprs)
 	if n < 2 || n > 10 {
 		if n > 0 {
 			return nil, nil, galaerr.NewSemanticErrorAt(patternExprs[0].line(), patternExprs[0].col(), fmt.Sprintf("tuple patterns must have 2-10 elements, got %d", n))
 		}
 		return nil, nil, galaerr.NewSemanticErrorAt(t.lastLine, t.lastCol, fmt.Sprintf("tuple patterns must have 2-10 elements, got %d", n))
+	}
+
+	// A value of an interface or type-parameter type has no V1..Vn to read:
+	// Go has to assert it to a tuple type first, and the pattern alone does
+	// not say which instantiation, as it does not for a generic struct (see
+	// structPatternAssertType). A pattern of wildcards only reads nothing.
+	if t.holdsAnyTypeKnown(matchedType) && slices.ContainsFunc(patternExprs, func(e patExpr) bool { return !isWildcard(unparenPattern(e).text()) }) {
+		tuple, _ := transpiler.TupleArityName(n)
+		// An interface requiring a method a tuple lacks (`error`) holds no
+		// tuple at all. One whose methods a tuple has (`fmt.Stringer`) may.
+		if required, ok := t.interfaceMethodNames(t.followAliasChain(matchedType)); ok && len(required) > 0 {
+			if meta := t.getTypeMeta(registry.StdPackageName + "." + tuple); meta != nil {
+				if missing := t.missingInterfaceMethods(meta, required); len(missing) > 0 {
+					return nil, nil, galaerr.NewSemanticErrorAt(pat.line(), pat.col(),
+						fmt.Sprintf("a tuple pattern never matches a value of type %s: a tuple has no method %s, so %s never holds one",
+							matchedType.String(), strings.Join(missing, ", "), matchedType.String()))
+				}
+			}
+		}
+		params := make([]string, n)
+		for i := range params {
+			params[i] = string(rune('A' + i))
+		}
+		return nil, nil, galaerr.NewSemanticErrorAt(pat.line(), pat.col(),
+			fmt.Sprintf("cannot match a tuple pattern against a value of type %s without its element types: Go can only type-assert to an instantiated tuple type. Write them in the pattern, e.g. `case %s[%s](...)`",
+				matchedType.String(), tuple, strings.Join(params, ", ")))
 	}
 
 	chain := siblingChain{t: t}

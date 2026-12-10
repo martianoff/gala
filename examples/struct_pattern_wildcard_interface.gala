@@ -1,0 +1,54 @@
+package main
+
+import "fmt"
+
+// A struct pattern that binds no field tests the value's type only, on a
+// subject of an interface type as on any other.
+
+// Value holds a value of any type.
+type Value interface {}
+
+struct NotFound(Key string)
+
+func (e NotFound) Error() string = s"not found: ${e.Key}"
+
+struct Lbl(S string)
+
+struct Pt(X int, Y int)
+
+struct Inner(A int)
+
+struct Outer(I Inner)
+
+func kind(e error) string = e match {
+    case NotFound(_) => "not found"
+    case _ => s"other: ${e.Error()}"
+}
+
+func shape(v Value) string = v match {
+    case Lbl(_) | Pt(_, _) => "label or point"
+    case _ => "other"
+}
+
+func point(v Value) string = v match {
+    case Pt(_, _) => "point"
+    case _ => "other"
+}
+
+func outer(v Value) string = v match {
+    case Outer(Inner(_)) => "outer"
+    case _ => "other"
+}
+
+func tupleOf(v Value) string = v match {
+    case Tuple[int, string](1, s) => s"one and $s"
+    case _ => "no tuple"
+}
+
+func main() {
+    Println(kind(NotFound("a")), "|", kind(fmt.Errorf("boom")))
+    Println(shape(Lbl("x")), "|", shape(Pt(1, 2)), "|", shape(3))
+    Println(point(Pt(1, 2)), "|", point("p"))
+    Println(outer(Outer(Inner(1))), "|", outer(Inner(1)))
+    Println(tupleOf((1, "z")), "|", tupleOf(2.5))
+}
