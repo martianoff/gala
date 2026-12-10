@@ -8,10 +8,11 @@ import (
 )
 
 // TestLambdaWildcardParam pins that a lambda parameter typed with the
-// wildcard `_` takes the parameter type the callee declares for the function
-// it fills, never `any` there (#1658). Where that type is a type parameter
-// the call infers, or with no typed slot, it is `any`, from which Go infers
-// the type parameter, as before.
+// wildcard `_`, in a lambda passed to a GALA function or a non-generic Go
+// function, takes the parameter type the callee declares for the function it
+// fills, never `any` there (#1658). Where that type is a type parameter the
+// call infers, or with no typed slot, it is `any`, from which Go infers the
+// type parameter, as before.
 func TestLambdaWildcardParam(t *testing.T) {
 	const header = `package main
 

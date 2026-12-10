@@ -1,11 +1,11 @@
 package main
 
-// A lambda parameter typed with the wildcard `_` takes the parameter type
-// the callee declares for the function it fills, as an unannotated one does:
-// `(z _) => z * 2` passed for a `func(float64) float64` is a
-// `func(z float64) float64`. Where that type is a type parameter the call
-// infers, or with no typed slot, it is `any`, and Go infers the type
-// parameter from it, as before.
+// A lambda parameter typed with the wildcard `_`, in a lambda passed to a
+// GALA function or a non-generic Go function, takes the parameter type the
+// callee declares for the function it fills: `(z _) => z * 2` passed for a
+// `func(float64) float64` is a `func(z float64) float64`. Where that type is
+// a type parameter the call infers, or with no typed slot, it is `any`, and
+// Go infers the type parameter from it, as before.
 
 func apply(g func(float64) float64, x float64) float64 = g(x)
 

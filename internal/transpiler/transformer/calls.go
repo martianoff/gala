@@ -3246,8 +3246,9 @@ func (t *galaASTTransformer) lowerFunctionArg(
 	if !v.lambda.ok() && t.isPlaceholderLambdaArg(v.expr, expected) {
 		s.settledResult = t.settledFuncResult(callCtx, paramIdx, at)
 	}
-	// Read only by a lambda's wildcard parameter (`(z _)`, see lowerLambda).
-	s.fixedParams = v.lambda.ok() && t.declaredFixedParams(callCtx, paramIdx)
+	// Read only by a lambda's wildcard parameter (`(z _)`, see lowerLambda),
+	// for the argument's lambda or one in a parenthesized value.
+	s.fixedParams = t.declaredFixedParams(callCtx, paramIdx)
 	// A parameter `f func(A) B` (or `Sendable[func(A) B]`, positional or
 	// named) whose type parameters no other argument binds has no expected
 	// type (see funcSlotType), but it still takes a function with one result.
