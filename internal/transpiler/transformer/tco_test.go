@@ -505,6 +505,21 @@ func main() {
 			mustHave: []string{"for {", "var _tmp_2 T = v"},
 		},
 		{
+			// A constant no T of any type takes binds T to its default type:
+			// another instantiation, a real call.
+			name: "constant for an any-constrained type parameter stays a real call",
+			input: `package main
+
+func show[T any](n int, v T) string = if (n == 0) s"$v" else show(n - 1, "x")
+
+func main() {
+    Println(show(2, 7))
+}
+`,
+			mustHave: []string{"return show(n-1, "},
+			mustMiss: []string{"for {"},
+		},
+		{
 			// A match applied to the self-call's result keeps the call out of
 			// tail position: the self-call and its match survive, no loop.
 			name: "self-call with a match on its result is not a tail call",
