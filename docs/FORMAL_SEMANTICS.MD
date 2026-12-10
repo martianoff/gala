@@ -594,9 +594,9 @@ column lists what each milestone's claim rests on beyond them.
   parameter), it emits `for { .. }`: an `if` is `if c { .. } else { .. }`, the self-call
   leaf stores each argument in a temporary (`_tmp_1 := ..`), assigns the parameters from
   them at once and `continue`s, and any other leaf is `return` of its value. (A parameter
-  kept by a closure in a condition on the way to a loop step, or by a method value or
-  address there or in a tail-call argument, gets a carrier instead, redeclared at the top
-  of each iteration, which `lowerFun` does not model.) The reference
+  the transformer carries, one that something in the iteration may keep, as
+  `carryCaptured` decides, is instead redeclared at the top of each iteration from a
+  carrier, which `lowerFun` does not model.) The reference
   lowering of a function, `lowerFun`, does the same where the transformer's gate fires,
   and nothing where the gate fires but its loop lowering does not apply (a named
   argument, an `if` in a step's argument, a parameter named as a temporary, ...): never
@@ -969,7 +969,7 @@ M6's validator has as few normalizations as possible to prove.
 | `if (c) a else b` as an expression | `func() T { if c { return a } else { return b } }()` |
 | `if` statement, block | the Go `if`, the Go block |
 | function, `= e` body | `func f(params) R { return e }`, except that an `if` or `match` body returns from each branch directly, in a block, with no function literal; a block body ends in `return` of its last expression |
-| `= if (c) a else f(args)`, a direct self-tail call | a `for {}` loop that reassigns the parameters and `continue`s (`internal/transpiler/transformer/tco.go`); a parameter kept by a closure in a condition on the way to a loop step, or by a method value or address there or in a tail-call argument, is instead redeclared at the top of each iteration from a carrier variable, which the steps assign (`tco_rebind.go`) |
+| `= if (c) a else f(args)`, a direct self-tail call | a `for {}` loop that reassigns the parameters and `continue`s (`internal/transpiler/transformer/tco.go`); a parameter that something in the iteration may keep (as `carryCaptured` decides) is instead redeclared at the top of each iteration from a carrier variable, which the steps assign (`tco_rebind.go`) |
 | struct declaration | `type S struct { ... }`: a `val` field `f std.Immutable[T]`, a `var` field plain `T`; with its `Copy`, `Equal` and `String` methods |
 | `S(a, b)` | `S{f: std.NewImmutable(a), g: b}` (`NewImmutable` on `val` fields only); `s.f` is `s.f.Get()` for a `val` field, `s.g` for a `var` one |
 | sealed declaration | one struct holding each distinct field once: cases that declare a field of one name and type share its slot, and a name used with different types (or clashing with a method) gets a slot per case, prefixed with the case's name (`internal/transpiler/analyzer/field_method_names.go`); a field of the sealed type itself is a pointer `*T`; `_variant uint8` (case `i` is `i + 1`) with a `_T_C` constant per case; per case `C{}.Apply`, `C{}.Unapply` (a `bool` for a case without fields, an `Option` otherwise), `isC`/`IsC` and `NewTC`; and the type's `Copy`, `Equal` and `String` methods |
