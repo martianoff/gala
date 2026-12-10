@@ -212,6 +212,14 @@ func TestTuplePatternOnInterfaceSubject(t *testing.T) {
     case (_, _, s) => s"t $s"
     case _ => "other"
 }`, "cannot match a tuple pattern against a value of type any"},
+		{"an interface a tuple implements", `type Named interface {
+    String() string
+}
+
+func b(v Named) string = v match {
+    case (1, s) => s"t $s"
+    case _ => "other"
+}`, "cannot match a tuple pattern against a value of type Named"},
 	}
 	for _, tc := range rejected {
 		t.Run(tc.name, func(t *testing.T) {
@@ -227,6 +235,14 @@ func TestTuplePatternOnInterfaceSubject(t *testing.T) {
 		name, body, contains string
 	}{
 		{"explicit element types on any", `func b(v any) string = v match {
+    case Tuple[int, string](1, s) => s"tuple $s"
+    case _ => "other"
+}`, "std.As[std.Tuple[int, string]](_subj)"},
+		{"explicit element types on an interface a tuple implements", `type Named interface {
+    String() string
+}
+
+func b(v Named) string = v match {
     case Tuple[int, string](1, s) => s"tuple $s"
     case _ => "other"
 }`, "std.As[std.Tuple[int, string]](_subj)"},

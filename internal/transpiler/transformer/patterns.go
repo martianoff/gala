@@ -10,6 +10,7 @@ import (
 
 	"martianoff/gala/galaerr"
 	"martianoff/gala/internal/transpiler"
+	"martianoff/gala/internal/transpiler/registry"
 )
 
 // This file contains pattern transformation logic extracted from match.go
@@ -1548,14 +1549,18 @@ func (t *galaASTTransformer) transformTuplePattern(pat patExpr, patternExprs []p
 	// not say which instantiation, as it does not for a generic struct (see
 	// structPatternAssertType). A pattern of wildcards only reads nothing.
 	if t.holdsAnyTypeKnown(matchedType) && slices.ContainsFunc(patternExprs, func(e patExpr) bool { return !isWildcard(unparenPattern(e).text()) }) {
-		// An interface with methods (`error`) holds no tuple at all: a tuple
-		// declares no methods.
-		if required, ok := t.interfaceMethodNames(t.followAliasChain(matchedType)); ok && len(required) > 0 {
-			return nil, nil, galaerr.NewSemanticErrorAt(pat.line(), pat.col(),
-				fmt.Sprintf("a tuple pattern never matches a value of type %s: a tuple has no method %s, so %s never holds one",
-					matchedType.String(), required[0], matchedType.String()))
-		}
 		tuple, _ := transpiler.TupleArityName(n)
+		// An interface requiring a method a tuple lacks (`error`) holds no
+		// tuple at all. One whose methods a tuple has (`fmt.Stringer`) may.
+		if required, ok := t.interfaceMethodNames(t.followAliasChain(matchedType)); ok && len(required) > 0 {
+			if meta := t.getTypeMeta(registry.StdPackageName + "." + tuple); meta != nil {
+				if missing := t.missingInterfaceMethods(meta, required); len(missing) > 0 {
+					return nil, nil, galaerr.NewSemanticErrorAt(pat.line(), pat.col(),
+						fmt.Sprintf("a tuple pattern never matches a value of type %s: a tuple has no method %s, so %s never holds one",
+							matchedType.String(), strings.Join(missing, ", "), matchedType.String()))
+				}
+			}
+		}
 		params := make([]string, n)
 		for i := range params {
 			params[i] = string(rune('A' + i))
