@@ -131,7 +131,7 @@ func (a *pkg) goFieldType(t transpiler.Type, name string) transpiler.Type {
 		return nil
 	}
 	if gt := gi.Types[a.typeKey(t)]; gt != nil {
-		return gt.Fields[name]
+		return gt.Field(name)
 	}
 	return nil
 }

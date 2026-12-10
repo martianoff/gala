@@ -98,6 +98,7 @@ var accumulatedStateFields = []string{
 	"needsFmtImport",
 	"needsFmtAliasImport",
 	"needsUtf8Import",
+	"needsUtf8AliasImport",
 	"needsEmbedImport",
 	"typeParamNames",
 	"structFields",

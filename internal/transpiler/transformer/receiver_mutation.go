@@ -217,6 +217,9 @@ func (t *galaASTTransformer) fieldOf(typ transpiler.Type, name string) (fieldTyp
 		if ft, has := goData.Fields[name]; has {
 			return ft, false, true
 		}
+		if ft, has := goData.PromotedFields[name]; has {
+			return ft, false, true
+		}
 	}
 	return nil, false, false
 }

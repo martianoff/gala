@@ -753,3 +753,59 @@ func TestAnalyzeGoFiles_KeepsArrayLengths(t *testing.T) {
 		transpiler.ArrayType{Elem: transpiler.BasicType{Name: "int"}, Len: 3, Fixed: true},
 	}}, run.Returns[0])
 }
+
+// A struct records the fields it gets through its embedded fields, as Go
+// promotes them: through a pointer too, the shallowest one of a name, none of
+// a name two embedded fields at that depth have or a method shadows. A field
+// of its own is in Fields only.
+func TestAnalyzeGoFiles_PromotedFields(t *testing.T) {
+	skipIfNoGoSDK(t)
+	dir := t.TempDir()
+	src := `package sample
+
+type Inner struct {
+	Name  string
+	Depth int
+}
+
+type Other struct {
+	Depth float64
+	Shown bool
+}
+
+type Deep struct{ Inner }
+
+type Meth struct{}
+
+func (Meth) Shown() bool { return true }
+
+type Outer struct {
+	*Inner
+	Other
+	Deep
+	Own int
+}
+
+type Shadowed struct {
+	Other
+	Meth
+}
+`
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "sample.go"), []byte(src), 0644))
+	info := analyzer.AnalyzeGoFiles(dir, "")
+	require.NotNil(t, info)
+
+	outer := info.Types["sample.Outer"]
+	require.NotNil(t, outer)
+	assert.Equal(t, "string", outer.PromotedFields["Name"].String(), "through *Inner, shallower than Deep's")
+	assert.Equal(t, "bool", outer.PromotedFields["Shown"].String())
+	assert.NotContains(t, outer.PromotedFields, "Depth", "Inner and Other tie at depth 1")
+	assert.NotContains(t, outer.PromotedFields, "Own", "a field of its own")
+	assert.Contains(t, outer.Fields, "Own")
+	assert.NotContains(t, outer.Fields, "Name")
+
+	shadowed := info.Types["sample.Shadowed"]
+	require.NotNil(t, shadowed)
+	assert.NotContains(t, shadowed.PromotedFields, "Shown", "a method of the same depth ties with it")
+	assert.Equal(t, "float64", shadowed.PromotedFields["Depth"].String())
+}

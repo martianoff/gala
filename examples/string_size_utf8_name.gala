@@ -1,0 +1,16 @@
+package main
+
+// A string's Size counts its characters through Go's unicode/utf8, which the
+// generated code imports itself. A name utf8 of the program's own, a local,
+// a parameter or a function, does not get in its way.
+
+func utf8(s string) int = s.Size() * 10
+
+func sizeOf(utf8 string) int = utf8.Size()
+
+func viaFunc() int = utf8("héllo")
+
+func main() {
+    val utf8 = "héllo"
+    Println(utf8.Size(), sizeOf("añb"), viaFunc(), "ab".Size())
+}

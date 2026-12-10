@@ -35,6 +35,7 @@ type galaASTTransformer struct {
 	needsStdImport      bool
 	needsFmtImport      bool
 	needsFmtAliasImport bool // generated code calls fmt under fmtAlias; see fmtPackage
+	needsUtf8AliasImport bool // generated code calls unicode/utf8 under utf8Alias; see utf8Package
 	needsUtf8Import     bool
 	activeTypeParams    map[string]bool // type parameters bound by the enclosing generic declarations; see type_params.go
 	// equalOwner is the type whose Equal method is being transformed, nil
@@ -434,6 +435,7 @@ func (t *galaASTTransformer) transform(richAST *transpiler.RichAST, collectLSPMe
 	t.needsStdImport = false
 	t.needsFmtImport = false
 	t.needsFmtAliasImport = false
+	t.needsUtf8AliasImport = false
 	t.needsUtf8Import = false
 	t.immutFields = make(map[string]bool)
 	t.structImmutFields = make(map[string][]bool)
@@ -755,10 +757,10 @@ func (t *galaASTTransformer) transform(richAST *transpiler.RichAST, collectLSPMe
 		}
 	}
 
+	// fmtPackage sets needsFmtImport only when the file does not import fmt
+	// under a name it can be called by (a blank or dot import binds none).
 	if t.needsFmtImport {
-		_, hasFmt := t.importManager.GetByPath("fmt")
-
-		if !hasFmt {
+		if !hasPlainImport(file, "fmt") {
 			importDecl := &ast.GenDecl{
 				Tok: token.IMPORT,
 				Specs: []ast.Spec{
@@ -776,27 +778,15 @@ func (t *galaASTTransformer) transform(richAST *transpiler.RichAST, collectLSPMe
 	}
 
 	if t.needsFmtAliasImport {
-		file.Decls = append([]ast.Decl{&ast.GenDecl{Tok: token.IMPORT, Specs: []ast.Spec{&ast.ImportSpec{
-			Name: ast.NewIdent(fmtAlias),
-			Path: &ast.BasicLit{Kind: token.STRING, Value: `"fmt"`},
-		}}}}, file.Decls...)
+		prependImport(file, fmtAlias, "fmt")
 	}
-
-	if t.needsUtf8Import {
-		if _, hasUtf8 := t.importManager.GetByPath("unicode/utf8"); !hasUtf8 {
-			importDecl := &ast.GenDecl{
-				Tok: token.IMPORT,
-				Specs: []ast.Spec{
-					&ast.ImportSpec{
-						Path: &ast.BasicLit{
-							Kind:  token.STRING,
-							Value: "\"unicode/utf8\"",
-						},
-					},
-				},
-			}
-			file.Decls = append([]ast.Decl{importDecl}, file.Decls...)
-		}
+	// utf8Package sets needsUtf8Import only when the file does not import
+	// unicode/utf8 under its own name.
+	if t.needsUtf8Import && !hasPlainImport(file, "unicode/utf8") {
+		prependImport(file, "", "unicode/utf8")
+	}
+	if t.needsUtf8AliasImport {
+		prependImport(file, utf8Alias, "unicode/utf8")
 	}
 
 	// Add transitive imports needed by type inference (e.g., when lambda parameter

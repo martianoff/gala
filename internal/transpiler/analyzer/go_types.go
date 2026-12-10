@@ -2018,6 +2018,73 @@ func (s typeSet) intersect(o typeSet) typeSet {
 	return typeSet{types: both}
 }
 
+// promotedFields returns the visible fields the struct s, the underlying type
+// of typ, gets through its embedded fields, typed as spelled in home, or nil
+// when there are none. Which field a name selects is go/types' answer
+// (LookupFieldOrMethod): the shallowest one, none when two at that depth
+// tie, and none when a method of that depth or shallower has the name.
+func promotedFields(typ types.Type, s *types.Struct, pkg *types.Package, visible func(types.Object) bool, home *types.Package) map[string]transpiler.Type {
+	if !slices.ContainsFunc(slices.Collect(s.Fields()), (*types.Var).Embedded) {
+		return nil
+	}
+	// The names of the fields reachable through an embedded struct, each
+	// once, and not one of the struct's own; a struct already walked (an
+	// embedded *T that embeds T) is skipped.
+	names := map[string]bool{}
+	// Keyed by a generic type's origin: each expansion of an instance that
+	// embeds another instance of its own type is a new *types.Named.
+	seen := map[types.Type]bool{}
+	var walk func(st *types.Struct, depth int)
+	walk = func(st *types.Struct, depth int) {
+		for f := range st.Fields() {
+			if depth > 0 && visible(f) {
+				names[f.Name()] = true
+			}
+			if !f.Embedded() {
+				continue
+			}
+			ft := types.Unalias(f.Type())
+			if p, ok := ft.(*types.Pointer); ok {
+				ft = types.Unalias(p.Elem())
+			}
+			inner, ok := ft.Underlying().(*types.Struct)
+			key := ft
+			if n, isNamed := ft.(*types.Named); isNamed {
+				key = n.Origin()
+			}
+			if !ok || seen[key] {
+				continue
+			}
+			seen[key] = true
+			walk(inner, depth+1)
+		}
+	}
+	walk(s, 0)
+	for f := range s.Fields() {
+		delete(names, f.Name())
+	}
+	var out map[string]transpiler.Type
+	for name := range names {
+		obj, index, _ := types.LookupFieldOrMethod(typ, false, pkg, name)
+		v, isVar := obj.(*types.Var)
+		if !isVar || !v.IsField() || len(index) < 2 {
+			continue
+		}
+		// A type the checker could not resolve is left out: a field of the
+		// embedded struct read through its own name is repaired from syntax,
+		// and this one is not.
+		ft := spelledGoTypeIn(v.Type(), home)
+		if transpiler.ContainsUnusable(ft) {
+			continue
+		}
+		if out == nil {
+			out = make(map[string]transpiler.Type)
+		}
+		out[name] = ft
+	}
+	return out
+}
+
 // extractTypeData creates GoTypeData for a types.TypeName. Its exported fields
 // and methods are recorded and, when own (the type belongs to the package being
 // compiled), the unexported ones that package declares as well.
@@ -2110,6 +2177,7 @@ func extractTypeData(tn *types.TypeName, forceKind string, own bool) *transpiler
 				data.FieldOrder = append(data.FieldOrder, f.Name())
 			}
 		}
+		data.PromotedFields = promotedFields(typ, s, tn.Pkg(), visible, ownPackage(tn.Pkg(), own))
 	}
 
 	// Extract type parameter names for generic types so downstream consumers

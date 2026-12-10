@@ -118,6 +118,11 @@ type GoTypeData struct {
 	Kind       string                    // "struct", "interface", "alias", "named", GoKindMethodsOnly
 	Fields     map[string]Type           // struct fields (exported only)
 	FieldOrder []string                  // exported struct fields in declaration order (parallel keys to Fields)
+	// PromotedFields are the fields a struct gets through its embedded fields
+	// (`zip.File.Name`, from the embedded FileHeader), by Go's promotion
+	// rules: the shallowest, and none of a name two fields at that depth
+	// have. They are not in Fields, which a positional literal is built from.
+	PromotedFields map[string]Type
 	Methods    map[string]*GoFuncSignature // method set (exported only)
 	Underlying Type                      // underlying type for aliases and named types
 	TypeParams []string                  // type parameter names for generic types (empty for non-generic)
@@ -413,7 +418,8 @@ func (g *GoTypeInfo) GetTypeData(qualifiedName string) *GoTypeData {
 	return g.typeData(qualifiedName)
 }
 
-// GetFieldType returns the type of a struct field, or nil if unknown.
+// GetFieldType returns the type of a struct field, its own or promoted, or
+// nil if unknown.
 func (g *GoTypeInfo) GetFieldType(typeName, fieldName string) Type {
 	if g == nil {
 		return nil
@@ -422,7 +428,16 @@ func (g *GoTypeInfo) GetFieldType(typeName, fieldName string) Type {
 	if td == nil {
 		return nil
 	}
-	return td.Fields[fieldName]
+	return td.Field(fieldName)
+}
+
+// Field is the type of the struct field name, one of its own or one an
+// embedded struct promotes, or nil.
+func (td *GoTypeData) Field(name string) Type {
+	if ft, ok := td.Fields[name]; ok {
+		return ft
+	}
+	return td.PromotedFields[name]
 }
 
 // GetMethodSignature returns the full method signature, or nil if unknown.

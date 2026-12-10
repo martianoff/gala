@@ -33,19 +33,86 @@ const fmtAlias = localNamePrefix + "fmt"
 // the file import it under that name: the name the file imports fmt under, or
 // fmt, unless a binding, type parameter, function or type has that name.
 func (t *galaASTTransformer) fmtPackage() *ast.Ident {
-	name := "fmt"
+	return t.injectedPackage("fmt", "fmt", fmtAlias, &t.needsFmtImport, &t.needsFmtAliasImport)
+}
+
+// injectedPackage names the Go package path, which generated code calls
+// without the GALA source importing it, where it is called: the name the file
+// imports it under, or name; alias when that name is taken here, by a binding,
+// a declaration or an import of another package. It sets needsImport or
+// needsAlias when the file has to import it under name or alias.
+func (t *galaASTTransformer) injectedPackage(path, name, alias string, needsImport, needsAlias *bool) *ast.Ident {
 	imported := false
-	if e, ok := t.importManager.GetByPath("fmt"); ok && e != nil && !e.IsDot && !e.Implicit() {
-		name, imported = e.QualifierFor("fmt"), true
+	// An import the file writes under a name it can be called by; a dot or
+	// blank import binds none.
+	for _, e := range t.importManager.All() {
+		if q := e.QualifierFor(name); e.Path == path && !e.IsDot && !e.Implicit() && q != "_" {
+			name, imported = q, true
+			break
+		}
 	}
-	if t.nameTaken(name) {
-		t.needsFmtAliasImport = true
-		return ast.NewIdent(fmtAlias)
+	// This file's own imports: a default lowered here may bring another file's.
+	bound, isBound := t.importManager.PathForQualifier(name)
+	if t.nameTaken(name) || !imported && isBound && bound != path {
+		*needsAlias = true
+		return ast.NewIdent(alias)
 	}
 	if !imported {
-		t.needsFmtImport = true
+		*needsImport = true
 	}
 	return ast.NewIdent(name)
+}
+
+// utf8Alias is the name generated code imports Go's unicode/utf8 under when
+// its own name is taken here, as fmtAlias is for fmt.
+const utf8Alias = localNamePrefix + "utf8"
+
+// utf8Package names Go's unicode/utf8 package where generated code calls it
+// (a string's Size), and makes the file import it under that name, as
+// fmtPackage does for fmt.
+func (t *galaASTTransformer) utf8Package() *ast.Ident {
+	return t.injectedPackage("unicode/utf8", "utf8", utf8Alias, &t.needsUtf8Import, &t.needsUtf8AliasImport)
+}
+
+// namesUtf8Package reports whether qualifier, in generated code, is the
+// package unicode/utf8: the name utf8Package gives it.
+func (t *galaASTTransformer) namesUtf8Package(qualifier string) bool {
+	if qualifier == utf8Alias {
+		return true
+	}
+	if path, ok := t.importManager.PathForQualifier(qualifier); ok {
+		return path == "unicode/utf8"
+	}
+	// Injected under its own name, which then nothing else takes here.
+	return qualifier == "utf8" && !t.nameTaken(qualifier)
+}
+
+// hasPlainImport reports whether file already imports path under its own
+// name, `import "path"`.
+func hasPlainImport(file *ast.File, path string) bool {
+	quoted := strconv.Quote(path)
+	for _, d := range file.Decls {
+		gd, ok := d.(*ast.GenDecl)
+		if !ok || gd.Tok != token.IMPORT {
+			continue
+		}
+		for _, spec := range gd.Specs {
+			if is, ok := spec.(*ast.ImportSpec); ok && is.Name == nil && is.Path.Value == quoted {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// prependImport adds `import name "path"` (no name when name is "") at the
+// head of file, for a package generated code calls on its own.
+func prependImport(file *ast.File, name, path string) {
+	spec := &ast.ImportSpec{Path: &ast.BasicLit{Kind: token.STRING, Value: strconv.Quote(path)}}
+	if name != "" {
+		spec.Name = ast.NewIdent(name)
+	}
+	file.Decls = append([]ast.Decl{&ast.GenDecl{Tok: token.IMPORT, Specs: []ast.Spec{spec}}}, file.Decls...)
 }
 
 // nameTaken reports whether name, at this point of the file, means something

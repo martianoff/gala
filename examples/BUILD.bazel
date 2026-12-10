@@ -2151,6 +2151,20 @@ gala_exec_test(
     expected = "struct_pattern_wildcard_interface.out",
 )
 
+# A string's Size beside a name utf8 of the program's own
+gala_exec_test(
+    name = "string_size_utf8_name",
+    src = "string_size_utf8_name.gala",
+    expected = "string_size_utf8_name.out",
+)
+
+# A field a Go struct gets through an embedded struct has its type
+gala_exec_test(
+    name = "go_promoted_field",
+    src = "go_promoted_field.gala",
+    expected = "go_promoted_field.out",
+)
+
 # `==` on structs, sealed types, tuples, collections and stable identifiers
 # compares by Equal
 gala_exec_test(

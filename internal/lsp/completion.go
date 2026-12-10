@@ -577,6 +577,17 @@ func goTypeCompletions(richAST *transpiler.RichAST, typeName string) []lsp.Compl
 			Detail: goTypeString(td.Fields[fn]),
 		})
 	}
+	// The fields an embedded struct promotes, in name order.
+	for _, fn := range slices.Sorted(maps.Keys(td.PromotedFields)) {
+		if !isExported(fn) {
+			continue
+		}
+		items = append(items, lsp.CompletionItem{
+			Label:  fn,
+			Kind:   kindPtr(lsp.CompletionItemKindField),
+			Detail: goTypeString(td.PromotedFields[fn]),
+		})
+	}
 	return items
 }
 
