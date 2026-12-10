@@ -3718,6 +3718,10 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 	if sv, parent := ctx.variant, ctx.variantParent; sv != nil && parent != nil && len(parent.TypeParams) > 0 {
 		ctx.structTypeParams = parent.TypeParams
 		ctx.structTypeSubst, ctx.structWeakTypeParams = t.structCtorTypeSubst(fun, parent.TypeParams, sv.FieldNames, sv.FieldTypes, parent.TypeParamConstraints, args, nil)
+		// The constraints bind what the arguments leave, as for a generic
+		// struct: `Hold(s = floats, n = None())` with `S SliceOf[E]` lowers
+		// None() as an Option[float64].
+		t.inferFromConstraints(parent.TypeParams, parent.TypeParamConstraints, ctx.structTypeSubst)
 		if len(ctx.applyTypeSubst) == 0 {
 			ctx.applyTypeSubst = ctx.structTypeSubst
 		}
@@ -5414,6 +5418,10 @@ func (t *galaASTTransformer) inferVariantTypeArgs(fun ast.Expr, sv *transpiler.S
 		}
 	}
 	t.unifyFieldArgsForInference(types, vals, parent.TypeParams, parent.TypeParamConstraints, inferred)
+	// With no untyped constant among the values, the constraints have not
+	// had their say yet: `Hold(s = floats, n = None())` with `S SliceOf[E]`
+	// takes E from floats, as structLiteralType does for a struct.
+	t.inferFromConstraints(parent.TypeParams, parent.TypeParamConstraints, inferred)
 	instantiated, missing := t.completeTypeArgs(base, parent.TypeParams, written, inferred)
 	switch {
 	case missing == nil:
@@ -8593,9 +8601,12 @@ func (t *galaASTTransformer) structCtorTypeSubst(
 		return explicit, nil
 	}
 	// The pre-pass lowers the non-lambda arguments an extra time: run it only
-	// when some argument's lowering depends on a generic function-typed slot.
+	// when some argument's lowering depends on a generic function-typed slot,
+	// or on a type parameter only a constraint's core type determines
+	// (`Hold(s = floats, n = None())` with `S SliceOf[E]`: None() is an
+	// Option[E] once floats binds S).
 	args := t.callArgs(list, fields)
-	if !slices.ContainsFunc(args, func(a callArg) bool {
+	if !t.hasCoreTypeOwner(typeParams, constraints) && !slices.ContainsFunc(args, func(a callArg) bool {
 		if a.slot < 0 || a.slot >= len(fieldTypes) || !typeMentionsTypeParam(fieldTypes[a.slot], typeParams) {
 			return false
 		}

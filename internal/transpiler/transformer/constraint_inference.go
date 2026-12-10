@@ -65,6 +65,16 @@ func constraintOwners(typeParams []string, constraints map[string]transpiler.Typ
 	return owners
 }
 
+// hasCoreTypeOwner reports whether the constraint of one of typeParams has a
+// core type naming another of them (`S SliceOf[E]`), so that binding S binds
+// E (see inferFromConstraints).
+func (t *galaASTTransformer) hasCoreTypeOwner(typeParams []string, constraints map[string]transpiler.Type) bool {
+	return slices.ContainsFunc(constraintOwners(typeParams, constraints), func(tp string) bool {
+		core := t.instanceCoreType(constraints[tp])
+		return core != nil && typeMentionsTypeParam(core, typeParams)
+	})
+}
+
 // inferFromConstraintsSeeded is inferFromConstraints over bound together
 // with seed, the type arguments written at the call (or given by its slot),
 // which the caller keeps apart from bound: only what the constraints newly
