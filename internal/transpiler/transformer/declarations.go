@@ -753,7 +753,9 @@ func (t *galaASTTransformer) lowerVarDecl(d bindingDecl) (ast.Decl, error) {
 			typeName = callReturns[i]
 		}
 
-		if t.isImmutableType(typeName) {
+		// A value read through its Immutable box is its element; a var
+		// written `Immutable[T]` is the box itself, as the Go var is (#1660).
+		if !d.typ.ok() && t.isImmutableType(typeName) {
 			if gen, ok := typeName.(transpiler.GenericType); ok && len(gen.Params) > 0 {
 				typeName = gen.Params[0]
 			}
@@ -792,9 +794,15 @@ func (t *galaASTTransformer) lowerVarDecl(d bindingDecl) (ast.Decl, error) {
 			}
 		}
 
+		// A var written `Immutable[T]` takes the box as it is.
+		keepBox := d.typ.ok() && t.isImmutableType(t.getValType(namesCtx[0].text))
 		unwrappedRhs := make([]ast.Expr, len(rhsExprs))
 		for i, r := range rhsExprs {
-			unwrappedRhs[i] = t.unwrapImmutable(r)
+			if !keepBox {
+				unwrappedRhs[i] = t.unwrapImmutable(r)
+			} else {
+				unwrappedRhs[i] = r
+			}
 			if len(rhsExprs) == 1 && len(namesCtx) > 1 {
 				// `var a, err = goCall()` takes the results one by one.
 				unwrappedRhs[i] = t.rawGoCall(unwrappedRhs[i])

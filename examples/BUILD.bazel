@@ -2417,6 +2417,13 @@ gala_exec_test(
     expected = "tuple_destructuring.out",
 )
 
+# A var written `Immutable[T]` holds the box itself (#1660).
+gala_exec_test(
+    name = "var_immutable_type",
+    src = "var_immutable_type.gala",
+    expected = "var_immutable_type.out",
+)
+
 # Mutable tuple destructuring: var (a, b) = tuple, then reassign a and b
 gala_exec_test(
     name = "var_tuple_destructuring",
