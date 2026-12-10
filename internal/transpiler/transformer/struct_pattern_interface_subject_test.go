@@ -261,6 +261,7 @@ struct Pt(X int, Y int)
 struct Lbl(S string)
 struct Inner(A int)
 struct Outer(I Inner)
+opaque type UserId int64
 `
 	cases := []struct {
 		name, body string
@@ -290,6 +291,10 @@ struct Outer(I Inner)
     case NotFound((_)) => "nf"
     case _ => "x"
 }`, []string{"_ = _tmp_1"}},
+		{"an opaque pattern whose sub-pattern reads nothing", `func f(v any) string = v match {
+    case UserId((_)) => "id"
+    case _ => "x"
+}`, []string{"std.As[UserId](_subj)", "_ = _tmp_1"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

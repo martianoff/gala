@@ -983,9 +983,9 @@ func structPatternResult(chain *siblingChain, castName string) (ast.Expr, []ast.
 	return chain.result()
 }
 
-// discardUnreadCast appends `_ = cast` to chain when nothing after the
-// assertion that declares cast, its first statement, reads it: a pattern
-// that tests only the type (`case NotFound(_)`, `case Outer(Inner(_))`)
+// discardUnreadCast appends `_ = cast` to chain when nothing but the
+// assertion that declares cast mentions it: a pattern that tests only the
+// type (`case NotFound(_)`, `case Outer(Inner(_))`, `case UserId((_))`)
 // would leave a Go variable nothing uses.
 func discardUnreadCast(chain *siblingChain, cast string) {
 	mentions := func(n ast.Node) bool {
@@ -998,8 +998,15 @@ func discardUnreadCast(chain *siblingChain, cast string) {
 		})
 		return found
 	}
+	declares := func(s ast.Stmt) bool {
+		a, ok := s.(*ast.AssignStmt)
+		return ok && a.Tok == token.DEFINE && slices.ContainsFunc(a.Lhs, func(l ast.Expr) bool {
+			id, isIdent := l.(*ast.Ident)
+			return isIdent && id.Name == cast
+		})
+	}
 	if slices.ContainsFunc(chain.conds, func(e ast.Expr) bool { return mentions(e) }) ||
-		slices.ContainsFunc(chain.stmts[1:], func(s ast.Stmt) bool { return mentions(s) }) {
+		slices.ContainsFunc(chain.stmts, func(s ast.Stmt) bool { return !declares(s) && mentions(s) }) {
 		return
 	}
 	chain.stmts = blankAssignTempVar(chain.stmts, cast)
@@ -1540,7 +1547,7 @@ func (t *galaASTTransformer) transformTuplePattern(pat patExpr, patternExprs []p
 	// Go has to assert it to a tuple type first, and the pattern alone does
 	// not say which instantiation, as it does not for a generic struct (see
 	// structPatternAssertType). A pattern of wildcards only reads nothing.
-	if t.holdsAnyTypeKnown(matchedType) && slices.ContainsFunc(patternExprs, func(e patExpr) bool { return !isWildcard(e.text()) }) {
+	if t.holdsAnyTypeKnown(matchedType) && slices.ContainsFunc(patternExprs, func(e patExpr) bool { return !isWildcard(unparenPattern(e).text()) }) {
 		tuple, _ := transpiler.TupleArityName(n)
 		params := make([]string, n)
 		for i := range params {

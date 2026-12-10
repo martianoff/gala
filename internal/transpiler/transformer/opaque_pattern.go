@@ -171,6 +171,11 @@ func (t *galaASTTransformer) generateOpaquePattern(
 	default:
 		return failAt(sub.at(), "unsupported sub-pattern inside %s(...)", name)
 	}
+	// A sub-pattern that reads nothing (`case UserId((_))`) leaves the
+	// assertion's value unread.
+	if cast, asserted := base.(*ast.Ident); asserted && base != objExpr {
+		discardUnreadCast(&chain, cast.Name)
+	}
 	return chain.result()
 }
 
