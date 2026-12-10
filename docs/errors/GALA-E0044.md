@@ -1,8 +1,7 @@
 # GALA-E0044 — type has no such method
 
 **When it fires.** A method was called on a value whose type, a GALA type or a Go
-type whose method set is known, has no
-method of that name:
+slice, map or basic type, has no method of that name:
 
 ```gala
 val xs = ArrayOf(1, 2, 3)
@@ -82,13 +81,14 @@ named. Nothing in it suggested `FoldLeft`.
 **Where it stands down.** A false positive here rejects a correct program, so
 the check only fires when the judgement is safe. It says nothing when:
 
-- the receiver is of a Go type whose whole method set is not known: a Go
-  struct that embeds a field (a field it promotes may hold a function), an
-  interface that embeds another, a type the Go type checker could not fully
-  resolve, a method GALA source declares on a Go type of its package, an
-  alias, a type parameter, a type the Go type information does not
-  describe, or a receiver that is the result of an operation (`(2 *
-  d).Seconds()`), whose type inference may get wrong;
+- the receiver is of a Go named type (`time.Time`): its method set comes
+  from the Go SDK on the host, which may be another version, or see other
+  build tags, than the toolchain that builds the code;
+- the receiver is a slice, map or basic value whose type is not declared as
+  written: anything but a literal, a field of a GALA struct declared with
+  that kind of type, or the result of a Go function declared to return one.
+  Inference may give such a value a type Go does not (an untyped constant
+  operand's, or a generic result's core type);
 - a type argument of the receiver is missing (inference produced no type for
   it) or the count is wrong, so it names no instance of the type;
 - the method is one the transformer *generates* rather than the user declaring
@@ -104,12 +104,10 @@ the check only fires when the judgement is safe. It says nothing when:
   methods a hand-written `.go` file of that package declares on it.
 
 **Scope.** This code covers a method call on a known GALA type, and on a
-value of a Go type whose method set is known: a Go named type that embeds
-nothing (`time.Now().Foo()`, with its pointer-receiver methods and its fields
-counted; an exported method name only), a Go slice or map
-(`SliceOf(1).Head()`), or a basic type where it is certain, a literal or a
-declared field of a GALA struct (`p.X.Foo()` for an `int` field); a string's `Size`/`ByteSize` and a slice's or
-map's `Size` are GALA's and are accepted. It applies in generic
+Go slice or map (`SliceOf(1).Head()`) or value of a basic type (`p.X.Foo()`
+for an `int` field, `"ab".Foo()`) whose type is declared as written, which
+has no methods in Go. A string's `Size`/`ByteSize` and a slice's or map's
+`Size` are GALA's and are accepted. It applies in generic
 code too: a type's methods do not depend on its type arguments, so `Node[T]`
 inside `func walk[T any]` is checked exactly as `Node[int]` is. It does not
 cover an unknown *function* ([GALA-E0023](GALA-E0023.md)), a type name

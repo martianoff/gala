@@ -3,7 +3,6 @@ package transformer
 import (
 	"fmt"
 	"go/ast"
-	"go/token"
 	"maps"
 	"slices"
 
@@ -11,26 +10,28 @@ import (
 	"martianoff/gala/internal/transpiler"
 )
 
-// Unknown method on a Go-typed value
+// Unknown method on a Go slice, map or basic value
 //
-// A method call on a value of a Go type, a Go slice or map, or a basic type
-// (`time.Now().Foo()`, `SliceOf(1).Head()`, `p.X.Foo()` for an int field)
-// used to be emitted as written and left to `go build`, which reported it
-// against the generated expression. It is GALA-E0044 here, as on a GALA type.
+// A method call on a Go slice or map, or on a value of a basic type
+// (`SliceOf(1).Head()`, `p.X.Foo()` for an int field), used to be emitted as
+// written and left to `go build`, which reported it against the generated
+// expression. It is GALA-E0044 here, as on a GALA type.
 //
 // A false positive rejects a program Go accepts, so the receiver's whole
-// method set must be known: a basic type, slice or map has none (apart from
-// the Size/ByteSize sugar, lowered before this is reached); a Go named type
-// has the method set its Go type information records, pointer-receiver
-// methods included, and its fields, one of which may hold a function; a basic
-// type is judged only where it is certain (a literal, a declared field of a
-// GALA struct), since inference can fall back to one. Anything
-// else stands down: a Go type whose record may miss members (a struct that
-// embeds a field, exported or not, an interface that embeds another, a type
-// type checking left unresolved; see GoTypeData.OpenMembers), a method GALA
-// source declares on a Go type of this package, an alias, a type GALA metadata also describes, a pointer to anything but a
-// named type, a type the Go type information does not describe, and a
-// receiver that is an operation's result.
+// method set must be known, and its type must be certain. A slice, map or
+// basic type has no methods in Go (apart from the Size/ByteSize sugar,
+// lowered before this is reached), but inference can give a value one of
+// those types when Go gives it another: a fallback to an untyped constant
+// operand's type, a generic result unified through its core type
+// (`slices.Clone` of a sort.StringSlice). So only a receiver whose type is
+// declared as written is judged: a literal, a field of a GALA struct declared
+// with that kind of type, or the result of a function declared to return
+// one.
+//
+// A value of a Go named type (`time.Now().Foo()`) is left to Go: its method
+// set comes from the Go type information of the SDK on the host, which may
+// be another version, or see other build tags, than the toolchain that
+// builds the code.
 
 // stringSugar and collectionSugar are the methods a GALA call on a string,
 // or on a slice or map, may name that Go does not have: the sugar lowered to
@@ -40,151 +41,72 @@ var (
 	collectionSugar = map[string]bool{"Size": true}
 )
 
-// goMethodSet is the method set of a Go-typed receiver that is wholly known:
-// the sugar of a basic type, slice or map, or the Go type information of a
-// named type.
-type goMethodSet struct {
-	name  string // the type as a diagnostic writes it
-	sugar map[string]bool
-	td    *transpiler.GoTypeData
-	base  transpiler.Type // the named type td describes, without type arguments
-}
-
-// has reports whether the receiver has method, as a method or a field.
-func (m goMethodSet) has(method string) bool {
-	if m.td == nil {
-		return m.sugar[method]
-	}
-	_, isMethod := m.td.Methods[method]
-	_, isField := m.td.Fields[method]
-	return isMethod || isField
-}
-
-// names is every method and field name of the receiver, sorted.
-func (m goMethodSet) names() []string {
-	if m.td == nil {
-		return slices.Sorted(maps.Keys(m.sugar))
-	}
-	names := slices.AppendSeq(make([]string, 0, len(m.td.Methods)+len(m.td.Fields)), maps.Keys(m.td.Methods))
-	for f := range m.td.Fields {
-		if _, dup := m.td.Methods[f]; !dup {
-			names = append(names, f)
-		}
-	}
-	slices.Sort(names)
-	return names
-}
-
 // unknownGoMethodError reports method, called on receiver, a value of type
-// recvType, when recvType is a Go type whose whole method set is known and
-// lacks it. It runs for every method call on a receiver without GALA
-// metadata, so a method the receiver has returns before anything is built.
+// recvType, when recvType is certainly a Go slice, map or basic type, which
+// has no such method. It runs for every method call on a receiver without
+// GALA metadata, so a call it does not judge returns before anything is built.
 func (t *galaASTTransformer) unknownGoMethodError(receiver ast.Expr, recvType transpiler.Type, method string, c callSrc) error {
 	// A method the transformer generates (`Apply`, which a value called as
-	// a function lowers to) is not the user's to misspell. A receiver that
-	// is an operation's result (`(2 * d).Seconds()`) is typed by inference
-	// rules that fall back to an operand's type, so it is left to Go.
-	if method == "" || isSynthesizedMethodName(method) || isOperationResult(receiver) {
+	// a function lowers to) is not the user's to misspell.
+	if method == "" || isSynthesizedMethodName(method) {
 		return nil
 	}
-	set, ok := t.knownGoMethodSet(receiver, recvType, token.IsExported(method))
-	if !ok || set.has(method) || set.td != nil && (set.td.OpenMembers || t.galaDeclaresGoTypeMethod(set.base, method)) {
+	sugar, name, ok := t.certainGoMethodSet(receiver, recvType)
+	if !ok || sugar[method] {
 		return nil
 	}
 	line, col, exact := callAnchorPos(c)
 	err := galaerr.NewCodedSemanticError(galaerr.CodeUnknownMethod, line, col,
-		fmt.Sprintf("%s has no method %s", set.name, method),
-		methodListHint(set.name, "has", set.names(), method))
+		fmt.Sprintf("%s has no method %s", name, method),
+		methodListHint(name, "has", slices.Sorted(maps.Keys(sugar)), method))
 	if exact {
 		err = err.WithSpan(col + len([]rune(method)))
 	}
 	return err
 }
 
-// isOperationResult reports whether receiver, read through parentheses and a
-// val's Get, is the result of a unary or binary operation.
-func isOperationResult(receiver ast.Expr) bool {
-	switch unwrapValueReads(receiver).(type) {
-	case *ast.BinaryExpr, *ast.UnaryExpr:
-		return true
-	}
-	return false
-}
-
-// knownGoMethodSet returns the method set of a value of type typ when typ is
-// a Go type whose method set is wholly known (see the notes above); ok is
-// false otherwise. Go type information records the unexported methods of a
-// type of another package only for its own, so a Go named type is judged only
-// for an exported name.
-func (t *galaASTTransformer) knownGoMethodSet(receiver ast.Expr, typ transpiler.Type, exported bool) (goMethodSet, bool) {
+// certainGoMethodSet returns the methods a value of type typ has, all of them
+// GALA's sugar, and how the type is written, when typ is a basic type, slice
+// or map and receiver certainly has it (see the notes above); ok is false
+// otherwise.
+func (t *galaASTTransformer) certainGoMethodSet(receiver ast.Expr, typ transpiler.Type) (sugar map[string]bool, name string, ok bool) {
 	if typ == nil || transpiler.ContainsUnusable(typ) {
-		return goMethodSet{}, false
-	}
-	// Go calls a method through one pointer either way. A pointer to
-	// anything but a named type is left to Go: no GALA code calls a method
-	// on one, so a receiver typed that way was likely inferred wrongly.
-	written := typ
-	if p, isPtr := typ.(transpiler.PointerType); isPtr {
-		switch p.Elem.(type) {
-		case transpiler.NamedType, transpiler.GenericType:
-			typ = p.Elem
-		default:
-			return goMethodSet{}, false
-		}
+		return nil, "", false
 	}
 	switch v := typ.(type) {
 	case transpiler.BasicType:
 		// A predeclared type other than error and any; a name GALA declares
-		// (a type parameter, a type of this package) is not one. Inference
-		// can fall back to a basic type (an untyped constant operand's), so
-		// only a receiver whose basic type is certain is judged.
+		// (a type parameter, a type of this package) is not one.
 		if !transpiler.IsPrimitiveType(v.Name) || v.Name == "error" || v.IsAny() ||
-			t.isActiveTypeParam(v.Name) || t.getTypeMeta(v.Name) != nil || !t.certainBasicReceiver(receiver, v.Name) {
-			return goMethodSet{}, false
+			t.isActiveTypeParam(v.Name) || t.getTypeMeta(v.Name) != nil || !t.declaresReceiverType(receiver, typ) {
+			return nil, "", false
 		}
 		if v.Name == "string" {
-			return goMethodSet{name: v.Name, sugar: stringSugar}, true
+			return stringSugar, v.Name, true
 		}
-		return goMethodSet{name: v.Name}, true
+		return nil, v.Name, true
 	case transpiler.ArrayType, transpiler.MapType:
-		return goMethodSet{name: displayType(typ), sugar: collectionSugar}, true
-	case transpiler.NamedType:
-		if exported {
-			return t.goNamedMethodSet(v, written)
+		if !t.declaresReceiverType(receiver, typ) {
+			return nil, "", false
 		}
-	case transpiler.GenericType:
-		if nt, named := v.Base.(transpiler.NamedType); named && exported {
-			return t.goNamedMethodSet(nt, written)
-		}
+		return collectionSugar, displayType(typ), true
 	}
-	return goMethodSet{}, false
+	return nil, "", false
 }
 
-// goNamedMethodSet is knownGoMethodSet for typ, a Go named type nt or an
-// instance of it.
-func (t *galaASTTransformer) goNamedMethodSet(nt transpiler.NamedType, typ transpiler.Type) (goMethodSet, bool) {
-	if !t.isGoTyped(nt) || t.isGalaPackagePath(nt.ImportPath) || t.goTypeInfo == nil {
-		return goMethodSet{}, false
-	}
-	_, td := t.goTypeDataFor(nt)
-	if td == nil || td.Kind != "struct" && td.Kind != "named" && td.Kind != "interface" {
-		return goMethodSet{}, false
-	}
-	return goMethodSet{name: displayType(typ), td: td, base: nt}, true
-}
-
-// certainBasicReceiver reports whether receiver, a value inference typed as
-// the basic type name, certainly has that type: a literal, or a field of a
-// struct declared in GALA read through a value of it, declared with exactly
-// that type (not a type parameter or a type defined over it).
-func (t *galaASTTransformer) certainBasicReceiver(receiver ast.Expr, name string) bool {
-	e := unwrapValueReads(receiver)
-	switch x := e.(type) {
+// declaresReceiverType reports whether receiver, a value inference typed as
+// typ (a basic type, slice or map), is declared with that kind of type as
+// written: a literal of a basic type, a field of a struct declared in GALA,
+// read through a value of it, or a call of a function whose declared result
+// is one.
+func (t *galaASTTransformer) declaresReceiverType(receiver ast.Expr, typ transpiler.Type) bool {
+	switch x := unwrapValueReads(receiver).(type) {
 	case *ast.BasicLit:
-		return true
+		_, basic := typ.(transpiler.BasicType)
+		return basic
 	case *ast.SelectorExpr:
 		owner := receiverBase(unwrapGalaType(t.probeExprType(x.X)))
-		if p, ok := owner.(transpiler.PointerType); ok {
+		if p, isPtr := owner.(transpiler.PointerType); isPtr {
 			owner = receiverBase(p.Elem)
 		}
 		if transpiler.IsUnusable(owner) {
@@ -194,10 +116,64 @@ func (t *galaASTTransformer) certainBasicReceiver(receiver ast.Expr, name string
 		if meta == nil || !declaredInGala(meta) {
 			return false
 		}
-		declared, ok := unwrapGalaType(meta.Fields[x.Sel.Name]).(transpiler.BasicType)
-		return ok && declared.Name == name
+		return sameTypeKind(unwrapGalaType(meta.Fields[x.Sel.Name]), typ)
+	case *ast.CallExpr:
+		sig := t.calleeGoSignature(x.Fun)
+		return sig != nil && len(sig.Returns) == 1 && sameTypeKind(sig.Returns[0], typ)
 	}
 	return false
+}
+
+// sameTypeKind reports whether declared, a type as a declaration writes it,
+// is a slice, map or the very basic type that typ is: not a type parameter
+// or a named type over one.
+func sameTypeKind(declared, typ transpiler.Type) bool {
+	switch v := typ.(type) {
+	case transpiler.BasicType:
+		d, ok := declared.(transpiler.BasicType)
+		return ok && d.Name == v.Name
+	case transpiler.ArrayType:
+		_, ok := declared.(transpiler.ArrayType)
+		return ok
+	case transpiler.MapType:
+		_, ok := declared.(transpiler.MapType)
+		return ok
+	}
+	return false
+}
+
+// calleeGoSignature is the signature of fun, the callee of a call, when it is
+// a function of a Go package this file imports, named bare through a dot
+// import (`SliceOf`) or qualified (`strings.Fields`), with or without type
+// arguments; nil otherwise.
+func (t *galaASTTransformer) calleeGoSignature(fun ast.Expr) *transpiler.GoFuncSignature {
+	if t.goTypeInfo == nil {
+		return nil
+	}
+	switch f := fun.(type) {
+	case *ast.IndexExpr:
+		fun = f.X
+	case *ast.IndexListExpr:
+		fun = f.X
+	}
+	switch f := fun.(type) {
+	case *ast.Ident:
+		if t.nameTaken(f.Name) {
+			return nil
+		}
+		for _, pkg := range t.importManager.GetDotImports() {
+			if sig := t.goTypeInfo.Functions[pkg+"."+f.Name]; sig != nil {
+				return sig
+			}
+		}
+	case *ast.SelectorExpr:
+		if pkg, ok := f.X.(*ast.Ident); ok && t.importManager.IsPackage(pkg.Name) {
+			if e, ok := t.importManager.GetByAlias(pkg.Name); ok {
+				return t.goTypeInfo.Functions[e.PkgName+"."+f.Sel.Name]
+			}
+		}
+	}
+	return nil
 }
 
 // unwrapValueReads is e read through parentheses and a val's Get.

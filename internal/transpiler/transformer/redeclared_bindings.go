@@ -63,40 +63,42 @@ func (t *galaASTTransformer) checkRedeclaredBindings(file *ast.File) error {
 	// A function's body is judged with its parameters, once, and a type
 	// switch's clause with the variable the switch declares in it.
 	bodies := map[*ast.BlockStmt]bool{}
-	clauses := map[*ast.CaseClause]string{}
+	clauses := map[*ast.CaseClause][]string{}
 	ast.Inspect(file, func(n ast.Node) bool {
 		switch s := n.(type) {
 		case *ast.TypeSwitchStmt:
 			if assign, ok := s.Assign.(*ast.AssignStmt); ok && len(assign.Lhs) == 1 {
 				if id, ok := assign.Lhs[0].(*ast.Ident); ok {
 					for _, c := range s.Body.List {
-						clauses[c.(*ast.CaseClause)] = id.Name
+						clauses[c.(*ast.CaseClause)] = []string{id.Name}
 					}
 				}
 			}
 		case *ast.FuncDecl:
 			if s.Body != nil {
 				bodies[s.Body] = true
-				found = t.appendRedeclared(found, s.Body.List, s.Recv, s.Type, "")
+				found = t.appendRedeclared(found, s.Body.List, s.Recv, s.Type)
 			}
 		case *ast.FuncLit:
 			bodies[s.Body] = true
-			found = t.appendRedeclared(found, s.Body.List, nil, s.Type, "")
+			found = t.appendRedeclared(found, s.Body.List, nil, s.Type)
 		case *ast.BlockStmt:
 			if !bodies[s] {
-				found = t.appendRedeclared(found, s.List, nil, nil, "")
+				found = t.appendRedeclared(found, s.List, nil, nil)
 			}
 		case *ast.CaseClause:
-			found = t.appendRedeclared(found, s.Body, nil, nil, clauses[s])
+			found = t.appendRedeclared(found, s.Body, nil, nil, clauses[s]...)
 		case *ast.CommClause:
 			// `case v := <-ch:` declares v in the clause's scope.
-			received := ""
-			if a, ok := s.Comm.(*ast.AssignStmt); ok && a.Tok == token.DEFINE && len(a.Lhs) > 0 {
-				if id, ok := a.Lhs[0].(*ast.Ident); ok {
-					received = id.Name
+			var received []string
+			if a, ok := s.Comm.(*ast.AssignStmt); ok && a.Tok == token.DEFINE {
+				for _, l := range a.Lhs {
+					if id, ok := l.(*ast.Ident); ok {
+						received = append(received, id.Name)
+					}
 				}
 			}
-			found = t.appendRedeclared(found, s.Body, nil, nil, received)
+			found = t.appendRedeclared(found, s.Body, nil, nil, received...)
 		}
 		return true
 	})
@@ -116,9 +118,9 @@ func (t *galaASTTransformer) checkRedeclaredBindings(file *ast.File) error {
 // appendRedeclared appends to found the tracked bindings that the statements
 // of list declare again, in a scope that starts with the receiver and
 // parameters of fn when list is its body (recv and fn nil otherwise), or with
-// switchVar when list is a clause that declares it, of a type switch or a
-// select ("" for none). A list that declares no tracked binding is not walked.
-func (t *galaASTTransformer) appendRedeclared(found []redeclaredBinding, list []ast.Stmt, recv *ast.FieldList, fn *ast.FuncType, switchVar string) []redeclaredBinding {
+// clauseVars when list is a clause that declares them, of a type switch or a
+// select. A list that declares no tracked binding is not walked.
+func (t *galaASTTransformer) appendRedeclared(found []redeclaredBinding, list []ast.Stmt, recv *ast.FieldList, fn *ast.FuncType, clauseVars ...string) []redeclaredBinding {
 	if !slices.ContainsFunc(list, func(s ast.Stmt) bool { return t.trackedSpecs(s) != nil }) {
 		return found
 	}
@@ -129,8 +131,8 @@ func (t *galaASTTransformer) appendRedeclared(found []redeclaredBinding, list []
 			declared[name] = site
 		}
 	}
-	if switchVar != "" {
-		note(switchVar, declSite{})
+	for _, v := range clauseVars {
+		note(v, declSite{})
 	}
 	if recv != nil {
 		for _, f := range recv.List {

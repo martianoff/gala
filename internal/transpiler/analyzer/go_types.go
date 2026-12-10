@@ -2018,28 +2018,6 @@ func (s typeSet) intersect(o typeSet) typeSet {
 	return typeSet{types: both}
 }
 
-// hasOpenMembers reports whether a value of typ may have members its record
-// does not list (see GoTypeData.OpenMembers): typ embeds a field or an
-// interface, or the type checker left part of it unresolved.
-func hasOpenMembers(typ types.Type) bool {
-	switch u := typ.Underlying().(type) {
-	case *types.Struct:
-		for f := range u.Fields() {
-			if f.Embedded() || !settledType(f.Type()) {
-				return true
-			}
-		}
-	case *types.Interface:
-		return u.NumEmbeddeds() > 0 || !settledType(u)
-	case *types.Basic:
-		return u.Kind() == types.Invalid
-	case *types.Pointer:
-		// `type P *S` selects S's fields, which its record does not list.
-		return true
-	}
-	return false
-}
-
 // extractTypeData creates GoTypeData for a types.TypeName. Its exported fields
 // and methods are recorded and, when own (the type belongs to the package being
 // compiled), the unexported ones that package declares as well.
@@ -2101,7 +2079,6 @@ func extractTypeData(tn *types.TypeName, forceKind string, own bool) *transpiler
 		data.Underlying = goTypeToTranspilerType(typ.Underlying())
 	}
 	data.NoCopy = noCopyReason(typ)
-	data.OpenMembers = hasOpenMembers(typ)
 	// A generic type's comparability depends on its type arguments.
 	if !isGenericGoType(typ) {
 		data.Incomparable = !types.Comparable(typ)
@@ -3002,12 +2979,10 @@ func extractFromAST(files []*ast.File, info *transpiler.GoTypeInfo) {
 					if ts.Assign.IsValid() {
 						kind = "alias"
 					}
-					// Made from syntax alone: its members are not recorded.
 					info.Types[qualName] = &transpiler.GoTypeData{
-						Kind:        kind,
-						Fields:      make(map[string]transpiler.Type),
-						Methods:     make(map[string]*transpiler.GoFuncSignature),
-						OpenMembers: true,
+						Kind:    kind,
+						Fields:  make(map[string]transpiler.Type),
+						Methods: make(map[string]*transpiler.GoFuncSignature),
 					}
 				}
 			}
