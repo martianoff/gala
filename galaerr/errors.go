@@ -1237,6 +1237,14 @@ const (
 	// pass every GALA check and fail `go build`. A declaration in an inner
 	// block, a lambda or a match arm shadows the outer one and stays legal.
 	CodeRedeclaredBinding ErrorCode = "GALA-E0145"
+
+	// E0146: a call of a generic method writes, for a type parameter the
+	// method names like one of its receiver's (`func (b Box[T]) Fold[T any]`),
+	// a type argument other than the receiver's (`Box(3).Fold[float64](...)`).
+	// The method's `T` is the receiver's, so the call asks for two types at
+	// once; such code used to pass every GALA check and fail `go build` ("got
+	// 2 type arguments but want 1").
+	CodeMethodTypeArgConflict ErrorCode = "GALA-E0146"
 )
 
 // InternalTransformerPanicHint is the hint attached to every GALA-E0017.

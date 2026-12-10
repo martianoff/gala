@@ -732,6 +732,11 @@ func main() {
 }
 ```
 
+A method's type parameter named like one of its receiver's (`func (b Box[T]) Fold[T any](...)`)
+is the receiver's: a call may write its type argument (`Box(3).Fold[int](...)`), and writing
+another one than the receiver's (`Box(3).Fold[float64](...)`) is [GALA-E0146](errors/GALA-E0146.md).
+Give the type parameter a name of its own (`Fold[R any]`) for a method that takes another type.
+
 #### Receivers
 A receiver can never be rebound. `p = ...`, a compound assignment and
 `for _, p = range ...` are compile errors, `cannot assign to receiver p`

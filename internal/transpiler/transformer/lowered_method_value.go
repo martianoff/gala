@@ -163,6 +163,11 @@ func (t *galaASTTransformer) loweredMethodValue(base ast.Expr, xType transpiler.
 	if len(ft.Results) > 0 {
 		results = t.resultFieldList(ft.Results)
 	}
+	// Written or bound by the slot, a type argument of a type parameter the
+	// method names like the receiver's is the receiver's.
+	if err := t.checkMethodTypeArgsMatchReceiver(func() srcNode { return at }, method, methodTypeArgs, len(typeArgs), mm, meta, recvType); err != nil {
+		return nil, false, err
+	}
 	call := t.emitGenericMethodFreeFunc(method, ast.NewIdent(recvName), recvType, lookupBaseName, methodTypeArgs, mm, args, mm.Variadic)
 	var body ast.Stmt = &ast.ExprStmt{X: call}
 	if results != nil {

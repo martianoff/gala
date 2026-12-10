@@ -2537,6 +2537,22 @@ func main() {
 `)
 			},
 		},
+		{
+			name: "a method's type argument other than its receiver's",
+			code: galaerr.CodeMethodTypeArgConflict, // GALA-E0146
+			render: func(t *testing.T) string {
+				return renderRepro(t, "main.gala", `package main
+
+struct Box[T any](V T)
+
+func (b Box[T]) Fold[T any](zero T, f func(T) T) T = f(b.V)
+
+func main() {
+    Println(Box(3).Fold[float64](0, (n) => n * 2))
+}
+`)
+			},
+		},
 		// The GALA-E0038 page also documents the rune-literal shape in prose
 		// (`'\d'`), but quotes no output for it, so there is nothing to pin.
 		// Its numeric forms (`'\x41'`) are not guardable here at all: GALA's

@@ -221,6 +221,14 @@ gala_exec_test(
     deps = ["//collection_immutable"],
 )
 
+# A generic method's type parameter named like its receiver's is the
+# receiver's, so a call writes its type argument once (#1594).
+gala_exec_test(
+    name = "method_type_param_named_like_receiver",
+    src = "method_type_param_named_like_receiver.gala",
+    expected = "method_type_param_named_like_receiver.out",
+)
+
 # The same for a companion Apply called with some type arguments written.
 gala_exec_test(
     name = "apply_param_from_slot",
