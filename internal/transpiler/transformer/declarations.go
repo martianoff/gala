@@ -1997,7 +1997,8 @@ func (t *galaASTTransformer) lowerParam(p paramDecl, requireType bool) (*ast.Fie
 		// An untyped `(inout k) => …` is bound when its slot is known.
 	default:
 		t.addParam(name, paramScopeType(qualified, p.variadic), p.isVar)
-		if p.typ.ok() {
+		// A written type, not the wildcard `_`, which its slot types.
+		if p.typ.ok() && p.typ.typeText() != "_" {
 			t.markCertainParam(name, qualified, p.variadic)
 		}
 	}
