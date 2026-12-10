@@ -155,7 +155,7 @@ The restrictions are real, and worth knowing before you rely on the transform:
 | Mutual recursion (`isEven`/`isOdd`) | only direct self-calls are detected |
 | Explicit type arguments — `self[T](...)` | not supported by the rewrite |
 | Named or spread arguments | not supported by the rewrite |
-| An argument containing a closure | not supported by the rewrite (a closure in the condition is) |
+| An argument containing a closure, or a `match` or `if`-expression (which lowers to one) | that call stays a real call: the argument lowers to a function literal, which the rewrite does not take in arguments (a closure in the condition is supported) |
 | Variadic or multi-name parameters | the parameter list must be simple positional bindings |
 
 The rewrite is **silent**: a function outside the supported shape compiles to ordinary Go recursion with unchanged behavior, and nothing warns you that it was not optimized. When constant stack space is a correctness requirement — not just a nicety — write the function in the supported shape and keep it there.

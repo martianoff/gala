@@ -68,7 +68,10 @@ func (t *galaASTTransformer) tailResultSlot(tc *tailCtx) slot {
 //
 // The tail self-call's argument expressions are all evaluated into temporaries
 // using the OLD parameter values before any parameter is reassigned, so a call
-// like factorial(n-1, n*acc) reads the original n for both arguments.
+// like factorial(n-1, n*acc) reads the original n for both arguments. A
+// parameter that a condition or argument can keep (a closure over it, a method
+// value, its address) gets a variable per iteration instead, which the steps
+// pass on through a carrier (see carryCapturedParams).
 //
 // It returns (loopBody, true, nil) when the rewrite applies. It returns
 // (nil, false, nil) when the function does not match the supported pattern —
