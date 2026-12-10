@@ -433,11 +433,12 @@ func (t *galaASTTransformer) buildTailCallStep(
 		// parameter hides a type or package of its name: `state state`,
 		// `time time.Duration`, or `fmt int` beside `s fmt.Stringer`). Such
 		// an argument goes straight into the parameter assignment when it is
-		// a literal or an untyped constant expression (`1 << 3`, #1633): it
-		// neither panics nor depends on when it runs, and there it takes the
-		// parameter's type. Otherwise it keeps a `:=` temporary.
+		// a literal or an untyped constant expression of literals (`1 << 3`,
+		// #1633): it neither panics nor depends on when it runs, and there it
+		// takes the parameter's type. Otherwise (`1 << n` too) it keeps a `:=`
+		// temporary.
 		if hidden {
-			if isLiteralExpr(arg) || isUntypedConstExpr(arg) {
+			if isLiteralExpr(arg) || isLiteralConstExpr(arg) {
 				rhsExprs[i] = arg
 				continue
 			}
@@ -532,6 +533,24 @@ func isLiteralExpr(e ast.Expr) bool {
 		return (e.Op == token.SUB || e.Op == token.ADD) && isLiteralExpr(e.X)
 	}
 	return false
+}
+
+// isLiteralConstExpr reports whether e is an untyped constant expression
+// (isUntypedConstExpr) made of literals alone: `1 << 3`, `2 * 0.5`, `"a" +
+// "b"`. A shift's count must be one too (`1 << n` is no constant).
+func isLiteralConstExpr(e ast.Expr) bool {
+	leaves := true
+	ast.Inspect(e, func(n ast.Node) bool {
+		switch n.(type) {
+		case *ast.BasicLit, *ast.ParenExpr, *ast.UnaryExpr, *ast.BinaryExpr:
+			return true
+		case nil:
+			return false
+		}
+		leaves = false
+		return false
+	})
+	return leaves && isUntypedConstExpr(e)
 }
 
 // namesAny reports whether the type expression typ refers to any of names: a

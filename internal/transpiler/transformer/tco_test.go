@@ -142,7 +142,23 @@ func main() {
 }
 `,
 			mustHave: []string{"time, d = _tmp_1, 1<<3"},
-			mustMiss: []string{":= 1<<3"},
+			mustMiss: []string{":= 1 << 3"},
+		},
+		{
+			// A shift whose count is no constant runs where it is written,
+			// in a temporary, before the arguments after it.
+			name: "a shift by a parameter for a parameter whose type a parameter hides",
+			input: `package main
+
+import "encoding/json"
+
+func f(json int, tok json.Token, k int) int = if (json == 0) k else f(json - 1, 1 << json, k + 1)
+
+func main() {
+    Println(f(2, nil, 0))
+}
+`,
+			mustHave: []string{"_tmp_2 := 1 << json"},
 		},
 		{
 			// Positive: the tail self-call becomes a loop; the else branch does
