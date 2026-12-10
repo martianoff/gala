@@ -551,6 +551,24 @@ func main() {
 			mustHave: []string{"for {", "n, fmt = _tmp_1, nil"},
 		},
 		{
+			// The same through an alias: the thunk spells the alias's
+			// function type, whose name a parameter hides.
+			name: "nil for an aliased thunk whose type a parameter hides stays nil",
+			input: `package main
+
+type Clock interface { Year() int }
+
+type F func() Clock
+
+func count(n int, Clock int, f F) int = if (n == 0) Clock else count(n - 1, Clock, nil)
+
+func main() {
+    Println(count(3, 7, nil))
+}
+`,
+			mustHave: []string{"for {", "var _tmp_3 F = nil"},
+		},
+		{
 			// A nil for a func() int is the nil function: still a loop.
 			name: "nil for a non-nilable thunk result stays the nil function",
 			input: `package main
