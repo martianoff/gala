@@ -199,10 +199,10 @@ func main() {
 			},
 		},
 		{
-			// Negative: a closure in the condition of an if that leads to a
-			// tail call captures the parameter the loop would reassign, so a
-			// closure kept past the iteration would see a later call's value.
-			name: "closure in a condition leading to a tail call falls back",
+			// A closure in the condition of an if that leads to a tail call
+			// would capture the parameter the loop reassigns, so it is given
+			// its own copy of it.
+			name: "closure in a condition leading to a tail call gets its own copy",
 			input: `package main
 
 func check(f func() int) bool = f() < 0
@@ -213,8 +213,7 @@ func main() {
     Println(loop(3))
 }
 `,
-			mustHave: []string{"return loop(n - 1)"},
-			mustMiss: []string{"for {"},
+			mustHave: []string{"for {", "check(func(n int) func() int {"},
 		},
 		{
 			// A closure in a condition only on the way to returns runs in the
@@ -247,9 +246,9 @@ func main() {
 			mustHave: []string{"for {", "continue"},
 		},
 		{
-			// The match in the condition is called on the spot, but its arm
-			// passes on a closure over the parameter: no loop.
-			name: "closure over a parameter inside a match in a condition falls back",
+			// The match in the condition is called on the spot, and the
+			// closure over the parameter in its arm gets its own copy.
+			name: "closure over a parameter inside a match in a condition gets its own copy",
 			input: `package main
 
 func keep(f func() int) bool = f() < 0
@@ -260,7 +259,44 @@ func main() {
     Println(loop(3))
 }
 `,
+			mustHave: []string{"for {", "keep(func(n int) func() int {"},
+		},
+		{
+			// A match binding named like the parameter hides it where the
+			// closure is made, so no copy of the parameter can be taken
+			// there: the function keeps its recursion.
+			name: "closure over a match binding named like a parameter falls back",
+			input: `package main
+
+func keep(f func() int) bool = f() < 0
+
+func loop(n int) int = if (n match { case 0 => true case n => keep(() => n) }) 0 else loop(n - 1)
+
+func main() {
+    Println(loop(3))
+}
+`,
 			mustHave: []string{"return loop(n - 1)"},
+			mustMiss: []string{"for {"},
+		},
+		{
+			// A method value over a parameter binds the parameter where it
+			// stands: the function keeps its recursion.
+			name: "method value over a parameter in a condition falls back",
+			input: `package main
+
+struct Counter(N int)
+
+func (c Ptr[Counter]) Count() int = c.N
+
+func keep(f func() int) bool = f() < 0
+
+func loop(c Counter) int = if (keep(c.Count) || c.N == 0) 0 else loop(Counter(c.N - 1))
+
+func main() {
+    Println(loop(Counter(3)))
+}
+`,
 			mustMiss: []string{"for {"},
 		},
 		{

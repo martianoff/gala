@@ -30,7 +30,7 @@ type tailCtx struct {
 
 // keepRecursion stops the rewrite of a function that must keep its real
 // recursion: a condition on the way to a loop step holds a closure over a
-// parameter (see buildTailIfStmt). It never reaches the caller of
+// parameter that cannot be given its own copy (see rebindCapturedParams). It never reaches the caller of
 // tryTransformSelfTailRecursion.
 type keepRecursion struct{}
 
@@ -224,13 +224,10 @@ func (t *galaASTTransformer) buildTailIfStmt(
 
 	// A closure over a parameter in the condition of an if that leads to a
 	// loop step captures the loop-carried variable, which that step
-	// reassigns: a closure kept past the iteration (registered, or run by a
-	// Future) would then see a later call's values, not those of its own
-	// call, as it does under the real recursion. A condition only on the way
-	// to returns is evaluated in the last iteration, so its closures are
-	// safe.
+	// reassigns, so it is given its own copy. A condition only on the way to
+	// returns is evaluated in the last iteration, so its closures need none.
 	found := thenFound || elseFound
-	if found && capturesAny(cond, tc.paramNames) {
+	if found && !t.rebindCapturedParams(&cond, tc) {
 		return nil, false, keepRecursion{}
 	}
 
@@ -457,52 +454,6 @@ func namesAny(typ ast.Expr, names []string) bool {
 		return !found
 	}
 	ast.Inspect(typ, walk)
-	return found
-}
-
-// capturesAny reports whether e contains a function literal that can outlive
-// its evaluation and names any of names: any literal but one called on the
-// spot, as an if-expression or match lowers to, whose body and arguments are
-// searched in turn, and any goroutine. A name shadowed inside the literal
-// still counts.
-func capturesAny(e ast.Expr, names []string) bool {
-	found := false
-	var walk func(ast.Node) bool
-	walk = func(n ast.Node) bool {
-		if found {
-			return false
-		}
-		switch n := n.(type) {
-		case *ast.FuncLit:
-			found = mentionsAny(n, names)
-			return false
-		case *ast.GoStmt:
-			found = mentionsAny(n, names)
-			return false
-		case *ast.CallExpr:
-			if lit, ok := ast.Unparen(n.Fun).(*ast.FuncLit); ok {
-				ast.Inspect(lit.Body, walk)
-				for _, a := range n.Args {
-					ast.Inspect(a, walk)
-				}
-				return false
-			}
-		}
-		return true
-	}
-	ast.Inspect(e, walk)
-	return found
-}
-
-// mentionsAny reports whether an identifier in n is one of names.
-func mentionsAny(n ast.Node, names []string) bool {
-	found := false
-	ast.Inspect(n, func(n ast.Node) bool {
-		if id, ok := n.(*ast.Ident); ok && slices.Contains(names, id.Name) {
-			found = true
-		}
-		return !found
-	})
 	return found
 }
 
