@@ -156,7 +156,7 @@ func (t *galaASTTransformer) tryTransformSelfTailRecursion(
 	loop := &ast.ForStmt{
 		Body: &ast.BlockStmt{List: t.markExprStmts(body, ifStmt)},
 	}
-	return &ast.BlockStmt{List: t.carryCapturedParams(loop, tc)}, true, nil
+	return &ast.BlockStmt{List: t.carryCapturedParams(loop, tc, t.exprMark(body))}, true, nil
 }
 
 // hasTailSelfCall reports — without transforming anything — whether the

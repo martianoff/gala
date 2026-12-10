@@ -19,13 +19,17 @@ import (
 //	_tmp_2 := n
 //	for {
 //		n := _tmp_2
+//		_ = n
 //		...
 //		_tmp_2 = _tmp_1
 //		continue
 //	}
 //
-// It returns the statements of the function's body.
-func (t *galaASTTransformer) carryCapturedParams(loop *ast.ForStmt, tc *tailCtx) []ast.Stmt {
+// The `_ = n` keeps a parameter carried for a name it only seems to read (a
+// closure's own binding of the name) from being unused. mark, the line marker
+// of the function's expression, leads the carriers and the iteration's
+// variables. It returns the statements of the function's body.
+func (t *galaASTTransformer) carryCapturedParams(loop *ast.ForStmt, tc *tailCtx, mark ast.Stmt) []ast.Stmt {
 	if len(tc.carried) == 0 {
 		return []ast.Stmt{loop}
 	}
@@ -37,12 +41,10 @@ func (t *galaASTTransformer) carryCapturedParams(loop *ast.ForStmt, tc *tailCtx)
 		}
 		tmp := t.nextTempVar()
 		carrier[name] = tmp
-		param := ast.NewIdent(name)
-		if shadowsGeneratedName(name) {
-			t.recordLocalRef(param) // the parameter, renamed by name hygiene
-		}
-		before = append(before, &ast.AssignStmt{Lhs: []ast.Expr{ast.NewIdent(tmp)}, Tok: token.DEFINE, Rhs: []ast.Expr{param}})
-		top = append(top, &ast.AssignStmt{Lhs: []ast.Expr{ast.NewIdent(name)}, Tok: token.DEFINE, Rhs: []ast.Expr{ast.NewIdent(tmp)}})
+		before = append(before, &ast.AssignStmt{Lhs: []ast.Expr{ast.NewIdent(tmp)}, Tok: token.DEFINE, Rhs: []ast.Expr{t.carriedRef(name)}})
+		top = append(top,
+			&ast.AssignStmt{Lhs: []ast.Expr{ast.NewIdent(name)}, Tok: token.DEFINE, Rhs: []ast.Expr{ast.NewIdent(tmp)}},
+			&ast.AssignStmt{Lhs: []ast.Expr{ast.NewIdent("_")}, Tok: token.ASSIGN, Rhs: []ast.Expr{t.carriedRef(name)}})
 	}
 	for _, step := range tc.steps {
 		for i, l := range step.Lhs {
@@ -51,17 +53,25 @@ func (t *galaASTTransformer) carryCapturedParams(loop *ast.ForStmt, tc *tailCtx)
 			}
 		}
 	}
-	loop.Body.List = append(top, loop.Body.List...)
-	return append(before, loop)
+	loop.Body.List = append(markedStmts(mark, top...), loop.Body.List...)
+	return append(markedStmts(mark, before...), loop)
+}
+
+// carriedRef is a reference to the parameter name, or to its iteration's
+// variable, renamed with it by name hygiene.
+func (t *galaASTTransformer) carriedRef(name string) *ast.Ident {
+	id := ast.NewIdent(name)
+	if shadowsGeneratedName(name) {
+		t.recordLocalRef(id)
+	}
+	return id
 }
 
 // carryCaptured adds to tc.carried the parameters that something in e can
 // keep past e's evaluation: a function literal or goroutine reading the
-// parameter, its address (`&n`, as a lowered generic method takes it), a
-// pointer-receiver method value over it or a field of it (`c.Count`), which
-// binds its address where it stands, or a call of a pointer-receiver method
-// on it returning a pointer or a function, which may hold that address
-// (`c.Self()`). With unknownBinds, a selector on it whose operand's methods
+// parameter, its address (`&n`, as a lowered generic method takes it), or a
+// pointer-receiver method value over it or a field of it (`c.Count`), or a
+// call of one, which take its address where they stand and may keep it. With unknownBinds, a selector on it whose operand's methods
 // are unknown counts too. A function literal called on the spot (an
 // if-expression or match lowered in the condition) keeps nothing itself; its
 // body is searched in turn.
@@ -98,8 +108,10 @@ func (t *galaASTTransformer) carryCaptured(e ast.Expr, tc *tailCtx, unknownBinds
 				ast.Inspect(f.Body, walk)
 			case *ast.SelectorExpr:
 				// A method called here, not a method value.
-				if name, ok := param(f.X); ok && t.mayKeepReceiver(n, f) {
-					tc.carried[name] = true
+				if name, ok := param(f.X); ok {
+					if takes, _ := t.receiverAddressed(t.operandType(f.X), f.Sel.Name); takes {
+						tc.carried[name] = true
+					}
 				}
 				ast.Inspect(f.X, walk)
 			default:
@@ -119,20 +131,6 @@ func (t *galaASTTransformer) carryCaptured(e ast.Expr, tc *tailCtx, unknownBinds
 		return true
 	}
 	ast.Inspect(e, walk)
-}
-
-// mayKeepReceiver reports whether call, a call of the method sel, takes its
-// operand's address and returns a pointer or a function, which may hold it.
-func (t *galaASTTransformer) mayKeepReceiver(call *ast.CallExpr, sel *ast.SelectorExpr) bool {
-	if takes, _ := t.receiverAddressed(t.operandType(sel.X), sel.Sel.Name); !takes {
-		return false
-	}
-	result := t.getExprTypeName(call)
-	if result == nil || transpiler.IsUnusable(result) {
-		return false
-	}
-	_, isPtr := result.(transpiler.PointerType)
-	return isPtr || t.resolveTranspilerTypeAsFuncType(result) != nil
 }
 
 // operandType is the type of e, a selector's operand, through the aliases

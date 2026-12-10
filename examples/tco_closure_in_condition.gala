@@ -51,6 +51,15 @@ func keepSelf(c Ptr[Counter]) bool {
     false
 }
 
+func (c Ptr[Counter]) Keep() bool {
+    selves = selves.Append(c)
+    false
+}
+
+// byKeep's c.Keep() keeps c's address itself, though it returns a bool, so
+// every kept pointer reads its own call's c.
+func byKeep(c Counter) int = if (c.Keep() || c.N == 0) 0 else byKeep(Counter(c.N - 1))
+
 // bySelf keeps the pointer c.Self() returns, which is c's address, so every
 // kept pointer reads its own call's c.
 func bySelf(c Counter) int = if (keepSelf(c.Self()) || c.N == 0) 0 else bySelf(Counter(c.N - 1))
@@ -102,6 +111,9 @@ func main() {
     byAddress(2)
     Println(ptrs.Map((p) => *p))
     bySelf(Counter(2))
+    Println(selves.Map((c) => c.N))
+    selves = EmptyArray()
+    byKeep(Counter(2))
     Println(selves.Map((c) => c.N))
     regs = EmptyArray[func() int]()
     byTally(Tally(2))
