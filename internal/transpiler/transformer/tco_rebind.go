@@ -32,7 +32,10 @@ import (
 // loop) — and the function then keeps its real recursion. A `var` parameter
 // only perhaps captured, by a selector on an operand whose methods are
 // unknown, is left uncopied.
-func (t *galaASTTransformer) rebindCapturedParams(cond *ast.Expr, tc *tailCtx) bool {
+//
+// src is the condition's source: its line marker leads the function's return,
+// so a panic there reports the condition's line.
+func (t *galaASTTransformer) rebindCapturedParams(cond *ast.Expr, src exprSrc, tc *tailCtx) bool {
 	captured := t.capturedParams(*cond, tc.paramNames, true)
 	var params []*ast.Field
 	var args []ast.Expr
@@ -78,7 +81,7 @@ func (t *galaASTTransformer) rebindCapturedParams(cond *ast.Expr, tc *tailCtx) b
 				Params:  &ast.FieldList{List: params},
 				Results: &ast.FieldList{List: []*ast.Field{{Type: result}}},
 			},
-			Body: &ast.BlockStmt{List: []ast.Stmt{&ast.ReturnStmt{Results: []ast.Expr{value}}}},
+			Body: &ast.BlockStmt{List: t.markExprStmts(src, &ast.ReturnStmt{Results: []ast.Expr{value}})},
 		},
 		Args: args,
 	}
@@ -170,7 +173,7 @@ func (t *galaASTTransformer) capturedParams(e ast.Expr, names []string, unknownB
 // *T only, for an operand of type T. known is false when the operand's
 // methods are unknown (its type unresolved, or not found by name).
 func (t *galaASTTransformer) bindsAddress(sel *ast.SelectorExpr) (binds, known bool) {
-	typ := t.getExprTypeName(sel.X)
+	typ := t.operandType(sel.X)
 	_, meta, goData, ok := t.receiverTypeInfo(typ)
 	switch {
 	case !ok:
@@ -186,7 +189,7 @@ func (t *galaASTTransformer) bindsAddress(sel *ast.SelectorExpr) (binds, known b
 // operand's address (a method declared on *T only) and returns a pointer or a
 // function, which may hold that address.
 func (t *galaASTTransformer) mayKeepReceiver(call *ast.CallExpr, sel *ast.SelectorExpr) bool {
-	if !t.hasPointerReceiverMethod(t.getExprTypeName(sel.X), sel.Sel.Name) {
+	if !t.hasPointerReceiverMethod(t.operandType(sel.X), sel.Sel.Name) {
 		return false
 	}
 	result := t.getExprTypeName(call)
@@ -195,6 +198,19 @@ func (t *galaASTTransformer) mayKeepReceiver(call *ast.CallExpr, sel *ast.Select
 	}
 	_, isPtr := result.(transpiler.PointerType)
 	return isPtr || t.resolveTranspilerTypeAsFuncType(result) != nil
+}
+
+// operandType is the type of e, a selector's operand, through the aliases
+// that name it, where its methods are declared.
+func (t *galaASTTransformer) operandType(e ast.Expr) transpiler.Type {
+	typ := t.getExprTypeName(e)
+	if typ == nil || transpiler.IsUnusable(typ) {
+		return typ
+	}
+	if u, ok := t.unaliasedType(typ, nil); ok && u != nil {
+		return u
+	}
+	return typ
 }
 
 // rootIdent is the variable e selects or indexes into (`c` of `c.a[i].b`),

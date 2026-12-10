@@ -237,7 +237,7 @@ func (t *galaASTTransformer) buildTailIfStmt(
 	// reassigns, so it is given its own copy. A condition only on the way to
 	// returns is evaluated in the last iteration, so its closures need none.
 	found := thenFound || elseFound
-	if found && !t.rebindCapturedParams(&cond, tc) {
+	if found && !t.rebindCapturedParams(&cond, ifExpr.cond(), tc) {
 		return nil, false, keepRecursion{}
 	}
 
