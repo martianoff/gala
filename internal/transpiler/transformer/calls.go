@@ -2376,10 +2376,7 @@ func (t *galaASTTransformer) tryTransformCompanionApplyOrStructCtor(
 	// conversion `Millis(v)`, the same form as `int64(v)`. An alias naming a
 	// struct falls through to the construction paths below, since its resolved
 	// name carries the struct's fields.
-	// An alias declared further down is not yet resolved to its target's
-	// struct name, so its target is asked whether it names a struct.
-	if target, isAlias := t.lookupTypeAlias(typeName); isAlias && len(args) == 1 && len(t.structFields[resolvedTypeName]) == 0 &&
-		len(t.structFields[t.resolveStructTypeName(target.BaseName())]) == 0 {
+	if _, isAlias := t.conversionAliasTarget(typeName); isAlias && len(args) == 1 && len(t.structFields[resolvedTypeName]) == 0 {
 		return true, &ast.CallExpr{Fun: fun, Args: args}, nil
 	}
 	// An alias called on a value of the type it names is a conversion too,

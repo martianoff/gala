@@ -1,23 +1,11 @@
 package main
 
-// A type declared over a predeclared type or a type of this package works
-// wherever it is declared in the file, below its first use too: a conversion
-// to a named primitive type, a construction through an alias of a struct, and
-// a conversion of a value of the sealed type an alias names.
-
-struct Box(V int)
-
-struct Cell[T any](V T)
-
-sealed type Shape {
-    case Dot()
-    case Circle(R int)
-}
+// A conversion to a named primitive type works wherever the type is declared
+// in the file, below its first use too. A local type of the same name is the
+// local one in its scope, and does not hide the top-level one after it.
 
 func warmer(c Celsius) Celsius = c + Celsius(1.5)
 
-// A local type of the same name is the local one in its scope, and does not
-// hide the top-level one after it.
 func localStruct() int {
     type Meters struct {
         V int
@@ -37,24 +25,12 @@ func later() Code = Code("y")
 func main() {
     val x = 2.5
     Println(Celsius(x), Celsius(1), warmer(Celsius(x)), Id(7))
-    Println(Wrapper(5), Figure(Dot()))
-    Println(IntCell(6), Chained(Dot()))
     Println(localStruct(), localAlias(), later(), Meters(2.5))
 }
 
 type Celsius float64
 
 type Id int64
-
-type Wrapper Box
-
-type Figure Shape
-
-type IntCell Cell[int]
-
-type Chained Figure2
-
-type Figure2 Shape
 
 type Meters float64
 
