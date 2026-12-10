@@ -1,0 +1,44 @@
+package main
+
+import (
+    "time"
+    . "martianoff/gala/collection_immutable"
+    tu"martianoff/gala/time_utils"
+)
+
+// An Instant holds an int64 nanosecond count, so it spans only the range of
+// Go's UnixNano. Parse gives the parsed time inside that range and None outside
+// it, never a Some holding another date.
+func parseRange() {
+    Println(tu.Parse("2006-01-02", "2024-02-29"))
+    Println(tu.Parse("2006-01-02", "3000-01-01"))
+    Println(tu.Parse("2006-01-02", "1600-01-01"))
+    Println(tu.ParseISO("9999-12-31T23:59:59Z"))
+    Println(tu.ParseRFC3339("0001-01-01T00:00:00Z"))
+    // The first and last representable nanoseconds, and one past each.
+    Println(tu.ParseRFC3339Nano("1677-09-21T00:12:43.145224192Z").Map(_.UnixNanos()))
+    Println(tu.ParseRFC3339Nano("1677-09-21T00:12:43.145224191Z"))
+    Println(tu.ParseRFC3339Nano("2262-04-11T23:47:16.854775807Z").Map(_.UnixNanos()))
+    Println(tu.ParseRFC3339Nano("2262-04-11T23:47:16.854775808Z"))
+    // A zone offset that moves an in-range wall time out of range.
+    Println(tu.ParseISO("2262-04-11T23:47:16-01:00"))
+    // A layout without a year parses to year 0, outside the range.
+    Println(tu.Parse(time.Kitchen, "3:04PM"))
+}
+
+// UnixSeconds and UnixMillis round down like Go's Unix and UnixMilli, so an
+// instant before 1970 reports the second and millisecond it falls in.
+func unixRounding() {
+    val nanos = ArrayOf(int64(-1), int64(-999999999), int64(-1000000000), int64(-1500000), int64(1500000), int64(0))
+    nanos.ForEach((n) => {
+        val i = tu.FromUnixNanos(n)
+        val t = time.Unix(0, n)
+        Println(n, i.UnixSeconds(), t.Unix(), i.UnixMillis(), t.UnixMilli(), i.Year())
+    })
+    Println(tu.FromUnixSeconds(tu.FromUnixNanos(-1).UnixSeconds()).IsAfter(tu.FromUnixNanos(-1)))
+}
+
+func main() {
+    parseRange()
+    unixRounding()
+}

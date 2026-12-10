@@ -102,8 +102,12 @@ val fromGo = FromGoTime(time.Now())
 val parsed = ParseISO("2024-01-15T10:30:00Z")           // Option[Instant]
 val rfc3339 = ParseRFC3339("2024-01-15T10:30:00Z")     // Option[Instant]
 val nano = ParseRFC3339Nano("2024-01-15T10:30:00.123456789Z")
-val custom = Parse(time.Kitchen, "3:04PM")             // Option[Instant]
+val custom = Parse("2006-01-02 15:04", "2024-01-15 15:04") // Option[Instant]
 ```
+
+An `Instant` holds an `int64` nanosecond count, so it covers about 1677-09-21 to
+2262-04-11 UTC. `Parse` and its variants give `None` for a time outside that range,
+including a layout without a year such as `time.Kitchen`, which parses to year 0.
 
 ### Instant Operations
 
@@ -341,8 +345,8 @@ func main() {
 | `Compare(other)` | `int` | Compare (-1, 0, 1) |
 | `Min(other)` | `Instant` | Earlier instant |
 | `Max(other)` | `Instant` | Later instant |
-| `UnixSeconds()` | `int64` | Unix seconds |
-| `UnixMillis()` | `int64` | Unix milliseconds |
+| `UnixSeconds()` | `int64` | Unix seconds, rounded down like Go's `Unix()` |
+| `UnixMillis()` | `int64` | Unix milliseconds, rounded down like Go's `UnixMilli()` |
 | `UnixNanos()` | `int64` | Unix nanoseconds |
 | `ToGoTime()` | `time.Time` | Convert to Go time |
 | `Format(layout)` | `string` | Format with layout |
