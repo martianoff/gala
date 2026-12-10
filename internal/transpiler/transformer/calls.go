@@ -8647,21 +8647,23 @@ func (t *galaASTTransformer) structCtorTypeSubst(
 // positional argument slotIdx fills when the call builds a literal of a
 // struct that also has a companion Apply: the literal takes the field, which
 // need not be Apply's parameter there (`struct Rate(F func(int) float64)`
-// with `Apply(g func(int) int)`). It reports one only where the field and
-// Apply's parameter at the slot (expected) are both basic signatures
-// (basicSignature) that differ; else the slot lowers as before. A literal's
-// function field takes a value of exactly its type, so an argument that
-// built typed by such an Apply parameter is one whose type comes from its
-// own body or value, the field's type (`Rate(_ + 1)` for a `func(int) int`
-// field), which the field's slot gives it too. A retyped slot is no Try thunk
-// of an Apply returning Try, so a fallible Go call there is GALA-E0049, as
-// for a struct with no Apply. A named argument is typed by its field already
-// (resolveNamedArgExpectedFuncType).
+// with `Apply(g func(int) int)`). The field and Apply's parameter at the slot
+// (expected) are read as the function types they are or name (`type Handler
+// func(int) float64`), and compared only where both are basic signatures
+// (basicSignature); else the slot lowers as before.
 //
-// The field and the parameter are read as the function types they name
-// (`type Handler func(int) float64`). fieldSlot reports whether the slot,
-// retyped or not, has the field's very signature: a placeholder there takes
-// the field's result (see settledFuncResult), the one type Go accepts in it.
+// Where the two differ, retype reports the field, the slot's type: a
+// literal's function field takes a value of exactly its type, so an argument
+// that built typed by such an Apply parameter is one whose type comes from
+// its own body or value, the field's type (`Rate(_ + 1)` for a
+// `func(int) int` field), which the field's slot gives it too. A retyped slot
+// is no Try thunk of an Apply returning Try, so a fallible Go call there is
+// GALA-E0049, as for a struct with no Apply.
+//
+// fieldSlot reports whether the slot, retyped or not, has the field's very
+// signature: a placeholder there takes the field's result (see
+// settledFuncResult), the one type Go accepts in it. A named argument is
+// typed by its field already (resolveNamedArgExpectedFuncType).
 func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotIdx int, spread bool, expected transpiler.Type) (field transpiler.Type, retype, fieldSlot bool) {
 	if spread || !callCtx.structLiteral || callCtx.applyMethodMeta == nil || callCtx.variant != nil ||
 		slotIdx < 0 || slotIdx >= len(callCtx.structFieldExpectedTypes) {
@@ -8693,8 +8695,9 @@ func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotI
 }
 
 // basicFuncSignature is basicSignature of the function type typ is or
-// names; ok is false for any other type, a Sendable among them, whose slot
-// lowers as before.
+// names; ok is false for any other type, a Sendable among them: a literal's
+// Sendable field lowers as before. (Apply's Sendable parameter reaches
+// literalFuncField unwrapped already, see resolveExpectedArgType.)
 func (t *galaASTTransformer) basicFuncSignature(typ transpiler.Type) (sig string, ok bool) {
 	if _, isSendable := transpiler.UnwrapSendable(typ); isSendable {
 		return "", false
