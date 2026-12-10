@@ -36,7 +36,8 @@ type defaultSource struct {
 	typeArgs    map[string]transpiler.Type // the use site's type arguments for typeParams (see bindDefaultTypeParams)
 	carried     []string                   // the use site's type parameters the type arguments carry into declared (see carriedTypeParams)
 	unspellable []string                   // those of carried the default's source must not spell (see substituteDeclared)
-	ownResult   bool                       // declared, as written, is a function whose result names none of typeParams (see substituteDeclared)
+	written     map[string]bool            // those of typeParams the use site writes type arguments for: an inferred one may be an untyped constant's binding
+	ownResult   bool                       // declared, as written, is a function whose result names none of typeParams but those written (see substituteDeclared)
 
 	// A method parameter's default may use the method's receiver. It is
 	// lowered with recv bound to recvType, as in the method body, and recvExpr
@@ -122,7 +123,7 @@ func (t *galaASTTransformer) substituteDeclared(src *defaultSource, declared tra
 		fn = inner
 	}
 	if ft := t.resolveTranspilerTypeAsFuncType(fn); ft != nil && len(ft.Results) == 1 {
-		src.ownResult = !typeMentionsTypeParam(ft.Results[0], src.typeParams)
+		src.ownResult = !typeMentionsTypeParam(ft.Results[0], unwrittenTypeParams(src.typeParams, src.written))
 	}
 	src.declared = t.substituteInType(declared, subst)
 	src.carried = t.carriedTypeParams(src.declared, subst)

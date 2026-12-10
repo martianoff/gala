@@ -1358,6 +1358,15 @@ gala_exec_test(
     expected = "placeholder_ctor_field.out",
 )
 
+# A placeholder lambda takes the result a written type argument gives its
+# slot: a generic method's argument and default, a generic function's
+# default, a generic struct's or sealed variant's field (#1538).
+gala_exec_test(
+    name = "placeholder_written_type_args",
+    src = "placeholder_written_type_args.gala",
+    expected = "placeholder_written_type_args.out",
+)
+
 # A struct with a companion Apply of its own: a literal's function field
 # takes the field's type, and a call through Apply its declared parameter
 # (#1549).
