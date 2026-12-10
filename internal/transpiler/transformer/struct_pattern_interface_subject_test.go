@@ -194,31 +194,30 @@ func TestTuplePatternOnInterfaceSubject(t *testing.T) {
 	trans := newDefaultsTranspiler()
 
 	rejected := []struct {
-		name, body, typ string
+		name, body, msg string
 	}{
 		{"any", `func b(v any) string = v match {
     case (1, s) => s"tuple $s"
     case _ => "other"
-}`, "any"},
+}`, "cannot match a tuple pattern against a value of type any"},
 		{"error", `func b(v error) string = v match {
     case (a, _) => s"t $a"
     case _ => "other"
-}`, "error"},
+}`, "a tuple pattern never matches a value of type error: a tuple has no method Error"},
 		{"type parameter", `func b[T any](v T) string = v match {
     case (1, s) => s"tuple $s"
     case _ => "other"
-}`, "T"},
+}`, "cannot match a tuple pattern against a value of type T"},
 		{"three elements", `func b(v any) string = v match {
     case (_, _, s) => s"t $s"
     case _ => "other"
-}`, "any"},
+}`, "cannot match a tuple pattern against a value of type any"},
 	}
 	for _, tc := range rejected {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := trans.Transpile("package main\n\n"+tc.body+"\n", "")
 			require.Error(t, err)
-			assert.Contains(t, err.Error(), "cannot match a tuple pattern against a value of type "+tc.typ)
-			assert.Contains(t, err.Error(), "Tuple")
+			assert.Contains(t, err.Error(), tc.msg)
 		})
 	}
 
