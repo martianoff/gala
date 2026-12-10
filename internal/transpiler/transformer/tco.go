@@ -433,10 +433,11 @@ func (t *galaASTTransformer) buildTailCallStep(
 		// parameter hides a type or package of its name: `state state`,
 		// `time time.Duration`, or `fmt int` beside `s fmt.Stringer`). Such
 		// an argument goes straight into the parameter assignment when it is
-		// a literal (it neither panics nor depends on when it runs);
-		// otherwise it keeps a `:=` temporary.
+		// a literal or an untyped constant expression (`1 << 3`, #1633): it
+		// neither panics nor depends on when it runs, and there it takes the
+		// parameter's type. Otherwise it keeps a `:=` temporary.
 		if hidden {
-			if isLiteralExpr(arg) {
+			if isLiteralExpr(arg) || isUntypedConstExpr(arg) {
 				rhsExprs[i] = arg
 				continue
 			}

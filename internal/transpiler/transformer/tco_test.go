@@ -127,6 +127,24 @@ func main() {
 			mustHave: []string{"_tmp_1 := time + time", "var _tmp_2 int = n - 1", "time, n = _tmp_1, _tmp_2"},
 		},
 		{
+			// An untyped constant expression for a parameter whose type a
+			// parameter hides goes straight into the assignment, where it
+			// takes the parameter's type, not int (#1633).
+			name: "a constant expression for a parameter whose type a parameter hides",
+			input: `package main
+
+import "time"
+
+func loop(time int, d time.Duration) int = if (time == 0) int(d) else loop(time - 1, 1 << 3)
+
+func main() {
+    Println(loop(2, 0))
+}
+`,
+			mustHave: []string{"time, d = _tmp_1, 1<<3"},
+			mustMiss: []string{":= 1<<3"},
+		},
+		{
 			// Positive: the tail self-call becomes a loop; the else branch does
 			// NOT contain a self-call to factorial( anymore.
 			name: "factorial tail recursion becomes a loop",
