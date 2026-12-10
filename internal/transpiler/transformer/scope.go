@@ -54,6 +54,9 @@ type scope struct {
 	// whose type the slot the lambda fills gives (see
 	// basicReceiverIsCertain). Allocated on first use.
 	inferredParams map[string]bool
+	// certain records the names whose type the transformer knows as Go does
+	// (see markCertainType). Allocated on first use.
+	certain map[string]bool
 	// lambda marks the scope a function literal pushes for its parameters
 	// and body (a lambda, a partial function, a placeholder lambda): a name
 	// bound outside it is captured. tryRegion marks the lambda that is the
@@ -98,6 +101,7 @@ func (t *galaASTTransformer) addVal(name string, typeName transpiler.Type) {
 		delete(t.currentScope.fixedParams, name)
 		delete(t.currentScope.boxedVals, name)
 		delete(t.currentScope.inout, name)
+		delete(t.currentScope.certain, name)
 	}
 	t.recordLSPVarType(name, typeName)
 }
@@ -122,8 +126,94 @@ func (t *galaASTTransformer) addVar(name string, typeName transpiler.Type) {
 		delete(t.currentScope.fixedParams, name)
 		delete(t.currentScope.boxedVals, name)
 		delete(t.currentScope.inout, name)
+		delete(t.currentScope.certain, name)
 	}
 	t.recordLSPVarType(name, typeName)
+}
+
+// markCertainType records that name, just bound in the current scope, has a
+// type the transformer knows as Go does: a parameter's declared type naming
+// no type parameter, or a val's or var's written type or the type of its
+// literal or non-generic call initializer (certainInitType). A type an
+// untyped constant's binding gave may differ from Go's (`fold(Limit, ...)`
+// typed int where Go infers float64), so only such a name settles a type
+// parameter it binds (certainTypeParams).
+func (t *galaASTTransformer) markCertainType(name string) {
+	if t.currentScope == nil {
+		return
+	}
+	if t.currentScope.certain == nil {
+		t.currentScope.certain = make(map[string]bool)
+	}
+	t.currentScope.certain[name] = true
+}
+
+// markCertainParam marks the parameter name, just bound with its written
+// type declared, certain when that type names no type parameter and the
+// parameter is not variadic.
+func (t *galaASTTransformer) markCertainParam(name string, declared transpiler.Type, variadic bool) {
+	if !variadic && declared != nil && !declared.IsNil() && !transpiler.ContainsUnusable(declared) && !t.hasTypeParams(declared) {
+		t.markCertainType(name)
+	}
+}
+
+// hasCertainType reports whether name resolves to a binding markCertainType
+// recorded.
+func (t *galaASTTransformer) hasCertainType(name string) bool {
+	s := t.bindingScope(name)
+	return s != nil && s.certain[name]
+}
+
+// certainInitType reports whether a val or var declared with annot (nil for
+// none) and initialized by init (zero for none) has a type the transformer
+// knows as Go does: annot naming no type parameter, or else the type of a
+// literal (its default type) or of a call of a non-generic GALA function.
+func (t *galaASTTransformer) certainInitType(annot transpiler.Type, init exprSrc) bool {
+	if annot != nil {
+		return !annot.IsNil() && !transpiler.ContainsUnusable(annot) && !t.hasTypeParams(annot)
+	}
+	if !init.ok() {
+		return false
+	}
+	if text, _, _, ok := init.soleToken(); ok {
+		return isBasicLiteralText(text)
+	}
+	p := init.solePostfix()
+	if !p.ok() || p.hasCases() {
+		return false
+	}
+	var buf [2]suffixSrc
+	if suffixes := p.appendSuffixes(buf[:0]); len(suffixes) != 1 || suffixes[0].opener() != "(" {
+		return false
+	}
+	name := p.primaryIdent()
+	if name == "" || t.bindingScope(name) != nil {
+		return false
+	}
+	fm := t.getFunction(name)
+	return fm != nil && len(fm.TypeParams) == 0 && fm.ReturnType != nil && !t.hasTypeParams(fm.ReturnType)
+}
+
+// initializerOf is the initializer of name i of n a declaration binds from
+// exprs, one per name; zero when there is none of its own (`val a, b = f()`).
+func initializerOf(exprs []exprSrc, i, n int) exprSrc {
+	if len(exprs) != n || i >= len(exprs) {
+		return exprSrc{}
+	}
+	return exprs[i]
+}
+
+// isBasicLiteralText reports whether text, one token, is a number, string,
+// rune or boolean literal.
+func isBasicLiteralText(text string) bool {
+	if text == "true" || text == "false" {
+		return true
+	}
+	if text == "" {
+		return false
+	}
+	c := text[0]
+	return c >= '0' && c <= '9' || c == '"' || c == '`' || c == '\''
 }
 
 func (t *galaASTTransformer) recordLSPVarType(name string, typeName transpiler.Type) {

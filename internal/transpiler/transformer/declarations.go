@@ -372,7 +372,11 @@ func (t *galaASTTransformer) lowerValDecl(d bindingDecl) (ast.Decl, error) {
 			typeName = qName
 		}
 
+		certain := t.certainInitType(annotType, initializerOf(t.exprsOf(d.exprs), i, len(namesCtx)))
 		t.addDeclaredVal(name, typeName)
+		if certain {
+			t.markCertainType(name)
+		}
 		idents = append(idents, t.declaredName(d, "val", id))
 
 		var val ast.Expr
@@ -759,8 +763,16 @@ func (t *galaASTTransformer) lowerVarDecl(d bindingDecl) (ast.Decl, error) {
 			typeName = qName
 		}
 
+		var annot transpiler.Type
+		if d.typ.ok() {
+			annot = typeName
+		}
+		certain := t.certainInitType(annot, initializerOf(t.exprsOf(d.exprs), i, len(namesCtx)))
 		t.addVar(name, typeName)
 		t.markMutable(name) // genuine `var` declaration: reassignable
+		if certain {
+			t.markCertainType(name)
+		}
 		if len(rhsExprs) == len(namesCtx) {
 			t.bindGoResult(name, rhsExprs[i])
 		}
@@ -1175,6 +1187,7 @@ func (t *galaASTTransformer) registerFunctionParametersInScope(params []loweredP
 			t.addInout(param.name, param.declared)
 		} else {
 			t.addParam(param.name, paramScopeType(param.declared, param.variadic), param.isVar)
+			t.markCertainParam(param.name, param.declared, param.variadic)
 		}
 		// Remember a `Sendable[F]`-declared parameter: lowerType erased the
 		// marker from its type, so the capture-safety check relies on this flag
@@ -1984,6 +1997,10 @@ func (t *galaASTTransformer) lowerParam(p paramDecl, requireType bool) (*ast.Fie
 		// An untyped `(inout k) => …` is bound when its slot is known.
 	default:
 		t.addParam(name, paramScopeType(qualified, p.variadic), p.isVar)
+		// A written type, not the wildcard `_`, which its slot types.
+		if p.typ.ok() && p.typ.typeText() != "_" {
+			t.markCertainParam(name, qualified, p.variadic)
+		}
 	}
 	// A `Sendable[F]`-annotated lambda/function parameter: record the erased
 	// marker so a forwarded function value is accepted by the capture check.

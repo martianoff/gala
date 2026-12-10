@@ -64,3 +64,37 @@ func main() {
 		})
 	}
 }
+
+// TestPlaceholderCertainTypedArgResult pins that a placeholder lambda takes
+// the result a typed argument gives its slot when the argument's type is
+// certain: a parameter or val with a written type, or a val or var
+// initialized by a literal or a non-generic call (#1525). A val a generic
+// call initialized may rest on an untyped constant's binding, and keeps the
+// body's type, from which Go infers.
+func TestPlaceholderCertainTypedArgResult(t *testing.T) {
+	const header = `package main
+
+func fold[U any](zero U, f func(int) U) U = f(2)
+
+func half(n int) float64 = float64(n) / 2
+
+func toFloat(n int) float64 = float64(n) * 1.5
+`
+	tests := []struct{ name, decls, body, want string }{
+		{"a val of a literal", "", "val z = 1.5\n    Println(fold(z, if (_ > 0) 1 else 0))", "func(__p0 int) float64"},
+		{"a val with a written type", "", "val w float64 = 1\n    Println(fold(w, if (_ > 0) 1 else 0))", "func(__p0 int) float64"},
+		{"a var of a literal", "", "var v = 2.5\n    v = 3.5\n    Println(fold(v, if (_ > 0) 1 else 0))", "func(__p0 int) float64"},
+		{"a val of a non-generic call", "", "val h = half(3)\n    Println(fold(h, if (_ > 0) 1 else 0))", "func(__p0 int) float64"},
+		{"a val passed by name", "", "val z = 1.5\n    Println(fold(zero = z, f = if (_ > 0) 1 else 0))", "func(__p0 int) float64"},
+		{"a parameter with a written type", "func viaParam(z float64) float64 = fold(z, if (_ > 0) 1 else 0)\n", "Println(viaParam(0.5))", "func(__p0 int) float64"},
+		{"a val of a generic call", "", "val r = fold(3, toFloat(_))\n    Println(fold(r, toFloat(_)))", "func(__p0 int) float64"},
+		{"an int val", "", "val n = 4\n    Println(fold(n, _ * 2))", "func(__p0 int) int"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out, err := transpileForVoidPlaceholder(t, header+"\n"+tt.decls+"\nfunc main() {\n    "+tt.body+"\n}\n")
+			require.NoError(t, err)
+			assert.Contains(t, out, tt.want)
+		})
+	}
+}

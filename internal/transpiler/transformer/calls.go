@@ -3600,10 +3600,11 @@ type functionCallContext struct {
 	weakTypeParams map[string]transpiler.Type
 	// settledTypeParams names the type parameters the call writes type
 	// arguments for, of funcMeta or of the generic struct or sealed type it
-	// constructs. A construction through an alias names none.
-	// An inferred type argument may be an untyped constant's binding, or rest
-	// on one (a value an earlier such call returned), which the transformer
-	// may type otherwise than Go does.
+	// constructs. A construction through an alias names none. Of funcMeta's,
+	// it also names those an argument of a certain type binds
+	// (certainTypeParams). Any other inferred type argument may be an untyped
+	// constant's binding, or rest on one (a value an earlier such call
+	// returned), which the transformer may type otherwise than Go does.
 	settledTypeParams map[string]bool
 	// The fields of the struct the call constructs, by name and with their
 	// declared types, type parameters unsubstituted (settledFuncResult).
@@ -3768,6 +3769,12 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 			ctx.untypedLambdaTypeParams = t.untypedLambdaTypeParams(ctx.funcMeta, callArgs, ctx.inferredTypeSubst, ctx.placeholderTypeParams, fromSlot, false)
 			ctx.untypedPlaceholderTypeParams = t.untypedLambdaTypeParams(ctx.funcMeta, callArgs, ctx.inferredTypeSubst, ctx.placeholderTypeParams, fromSlot, true)
 			ctx.typeArgPlaceholders = len(ctx.placeholderTypeParams) > 0
+			for _, tp := range t.certainTypeParams(ctx.funcMeta, callArgs, ctx.inferredTypeSubst, ctx.weakTypeParams) {
+				if ctx.settledTypeParams == nil {
+					ctx.settledTypeParams = make(map[string]bool)
+				}
+				ctx.settledTypeParams[tp] = true
+			}
 		}
 	}
 
@@ -7302,6 +7309,43 @@ func writtenTypeParamSet(typeParams []string, n int) map[string]bool {
 		written[tp] = true
 	}
 	return written
+}
+
+// certainTypeParams names the type parameters of fm an argument of args
+// binds with a type the transformer knows as Go does: a name whose type is
+// certain (hasCertainType), filling a parameter typed by the bare type
+// parameter (`fold(z, ...)` for `zero U`, with `val z = 1.5`). Go binds the
+// type parameter to that type, a typed argument before any constant. Only
+// where the transformer's own binding (inferred) is that very type, and no
+// constant alone bound it (weak), is it settled: `both(Limit, z, ...)` binds
+// U to the constant's int first, where Go infers z's float64.
+func (t *galaASTTransformer) certainTypeParams(fm *transpiler.FunctionMetadata, args []callArg, inferred typeSubstMap, weak map[string]transpiler.Type) []string {
+	var out []string
+	for _, a := range args {
+		if a.spread || a.lambda.ok() {
+			continue
+		}
+		pi := funcParamIndex(fm, a.slot)
+		if pi < 0 || pi >= len(fm.ParamTypes) || fm.Variadic && pi == len(fm.ParamTypes)-1 {
+			continue
+		}
+		tp := fm.ParamTypes[pi].String()
+		if !slices.Contains(fm.TypeParams, tp) {
+			continue
+		}
+		if _, isWeak := weak[tp]; isWeak {
+			continue
+		}
+		name := a.expr.bareIdent()
+		if name == "" || !t.hasCertainType(name) {
+			continue
+		}
+		typ, _, _ := t.scopeLookup(name)
+		if bound, ok := inferred[tp]; ok && typ != nil && !typ.IsNil() && bound.String() == typ.String() {
+			out = append(out, tp)
+		}
+	}
+	return out
 }
 
 // knownPlaceholderResult reports whether r, the one result of the function
