@@ -416,29 +416,62 @@ func (s Str) IsLower() bool {
     return letters.NonEmpty() && letters.ForAll(unicode.IsLower)
 }
 
-// IndexOf returns index of first occurrence of substring.
+// IndexOf returns the index, in runes, of the first occurrence of substr
+// that starts where a rune starts. A text that is not valid UTF-8 can match
+// inside a multi-byte rune; such a match is no occurrence of it in runes.
 func (s Str) IndexOf(substr string) Option[int] {
-    val idx = gostrings.Index(s.str, substr)
-    return When(idx >= 0, byteIndexToRuneIndex(s.str, idx))
+    val size = s.str.ByteSize()
+    var from = 0
+    for from <= size {
+        val idx = gostrings.Index(go_interop.ByteSubstring(s.str, from, size), substr)
+        if idx < 0 {
+            return None[int]()
+        }
+        val at = from + idx
+        val found = runeIndexAt(s.str, at)
+        if found.IsDefined() {
+            return found
+        }
+        from = at + 1
+    }
+    None[int]()
 }
 
-// LastIndexOf returns index of last occurrence of substring.
+// LastIndexOf returns the index, in runes, of the last occurrence of substr
+// that starts where a rune starts (see IndexOf).
 func (s Str) LastIndexOf(substr string) Option[int] {
-    val idx = gostrings.LastIndex(s.str, substr)
-    return When(idx >= 0, byteIndexToRuneIndex(s.str, idx))
+    var to = s.str.ByteSize()
+    for to >= 0 {
+        val at = gostrings.LastIndex(go_interop.ByteSubstring(s.str, 0, to), substr)
+        if at < 0 {
+            return None[int]()
+        }
+        val found = runeIndexAt(s.str, at)
+        if found.IsDefined() {
+            return found
+        }
+        // An occurrence starting before at ends before at + its length.
+        to = at + substr.ByteSize() - 1
+    }
+    None[int]()
 }
 
-// byteIndexToRuneIndex counts the runes that start before byteIdx, taking each
-// start from range so an invalid byte counts as the one rune it decodes to.
-func byteIndexToRuneIndex(str string, byteIdx int) int {
+// runeIndexAt is the index of the rune that starts at byte byteIdx of str,
+// taking each start from range so an invalid byte counts as the one rune it
+// decodes to, the rune count when byteIdx is the end of str, and None when
+// byteIdx falls inside a rune.
+func runeIndexAt(str string, byteIdx int) Option[int] {
     var runeIdx = 0
     for i := range str {
-        if i >= byteIdx {
-            return runeIdx
+        if i == byteIdx {
+            return Some(runeIdx)
+        }
+        if i > byteIdx {
+            return None[int]()
         }
         runeIdx = runeIdx + 1
     }
-    runeIdx
+    When(byteIdx == str.ByteSize(), runeIdx)
 }
 
 // IndexOfChar returns index of rune.

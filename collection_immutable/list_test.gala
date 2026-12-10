@@ -1,6 +1,7 @@
 package main
 
 import (
+    "math"
     . "martianoff/gala/test"
     . "martianoff/gala/collection_immutable"
 )
@@ -239,6 +240,13 @@ func TestListDistinctComparesWithEqual(t T) T =
 // Slice clamps a negative start to 0 instead of widening the slice.
 func TestListSliceNegativeStart(t T) T =
     Eq(t, ListOf(10, 20, 30, 40).Slice(-1, 2).MkString(","), "10,20")
+
+// An end far below start is an empty range: `end - start` would overflow to
+// a large count and return the whole tail.
+func TestListSliceEndFarBelowStart(t T) T {
+    val t1 = IsTrue(t, ListOf(0, 1, 2, 3).Slice(1, math.MinInt).IsEmpty())
+    return IsTrue(t1, ListOf(0, 1, 2, 3).Slice(3, 1).IsEmpty())
+}
 
 func TestListAppendAll(t T) T {
     val list1 = ListOf(1, 2)
