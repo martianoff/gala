@@ -267,11 +267,11 @@ struct Lbl(S string)
 		{"error subject", `func f(e error) string = e match {
     case NotFound(_) => "nf"
     case _ => e.Error()
-}`, []string{"_, _tmp_2 := std.As[NotFound](_subj)"}},
+}`, []string{"_tmp_1, _tmp_2 := std.As[NotFound](_subj)", "_ = _tmp_1"}},
 		{"any subject, two wildcards", `func f(v any) string = v match {
     case Pt(_, _) => "pt"
     case _ => "other"
-}`, []string{"_, _tmp_2 := std.As[Pt](_subj)"}},
+}`, []string{"_tmp_1, _tmp_2 := std.As[Pt](_subj)", "_ = _tmp_1"}},
 		{"alternatives", `func f(v any) string = v match {
     case Lbl(_) | Pt(_, _) => "either"
     case _ => "other"

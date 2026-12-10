@@ -1010,15 +1010,18 @@ func (t *galaASTTransformer) generateDirectStructFieldMatch(objExpr ast.Expr, ar
 		if instantiated != nil {
 			matchedType = instantiated
 		}
-		var stmt *ast.AssignStmt
+		var stmt ast.Stmt
 		var ok ast.Expr
-		baseExpr, stmt, ok = t.assertPatternSubject(assertFrom, assertType)
+		var cast *ast.Ident
+		cast, stmt, ok = t.assertPatternSubject(assertFrom, assertType)
+		baseExpr = cast
+		stmts := []ast.Stmt{stmt}
 		// A pattern that reads no field (`case NotFound(_)`) only tests the
-		// type: the asserted value is discarded, as Go rejects an unused one.
+		// type: its asserted value goes unused, which Go rejects.
 		if !slices.ContainsFunc(args.list, readsField) {
-			stmt.Lhs[0] = ast.NewIdent("_")
+			stmts = blankAssignTempVar(stmts, cast.Name)
 		}
-		if err := chain.add(ok, []ast.Stmt{stmt}, "", nil); err != nil {
+		if err := chain.add(ok, stmts, "", nil); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -1518,10 +1521,7 @@ func (t *galaASTTransformer) transformTuplePattern(pat patExpr, patternExprs []p
 	// not say which instantiation, as it does not for a generic struct (see
 	// structPatternAssertType). A pattern of wildcards only reads nothing.
 	if matchedType != nil && t.holdsAnyType(matchedType) && slices.ContainsFunc(patternExprs, func(e patExpr) bool { return !isWildcard(e.text()) }) {
-		tuple := "Tuple"
-		if n > 2 {
-			tuple = fmt.Sprintf("Tuple%d", n)
-		}
+		tuple, _ := transpiler.TupleArityName(n)
 		params := make([]string, n)
 		for i := range params {
 			params[i] = string(rune('A' + i))
