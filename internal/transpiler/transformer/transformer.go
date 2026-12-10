@@ -1113,10 +1113,15 @@ func (t *galaASTTransformer) lookupTypeAlias(name string) (transpiler.Type, bool
 
 // lookupDeclaredTypeAlias is lookupTypeAlias, also for an alias this file
 // declares further down, which t.typeAliases holds only once its declaration
-// is walked: the target as written (see fileTypeDeclTargets).
+// is walked. For such an alias the target is the one fileTypeDeclTargets
+// records: parsed as written, not resolved (no package qualifier added).
 func (t *galaASTTransformer) lookupDeclaredTypeAlias(name string) (transpiler.Type, bool) {
 	if underlying, ok := t.lookupTypeAlias(name); ok {
 		return underlying, true
+	}
+	// A default declared in another package names that package's types.
+	if t.loweringForeignDefault() {
+		return transpiler.NilType{}, false
 	}
 	if qualifier, bare := splitPackageQualifier(name); qualifier == "" || qualifier == t.packageName {
 		if target, ok := t.fileTypeDeclTargets[bare]; ok && target != nil && !target.IsNil() {
@@ -1239,8 +1244,8 @@ func (t *galaASTTransformer) resolveStructTypeName(typeName string) string {
 	// A chain longer than the alias map has revisited a name, so that length
 	// bounds it.
 	name := typeName
-	for hop := 0; hop < len(t.typeAliases); hop++ {
-		alias, ok := t.lookupTypeAlias(name)
+	for hop := 0; hop < len(t.typeAliases)+len(t.fileTypeDeclTargets); hop++ {
+		alias, ok := t.lookupDeclaredTypeAlias(name)
 		if !ok || alias.IsNil() {
 			break
 		}
