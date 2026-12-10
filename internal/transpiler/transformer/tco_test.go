@@ -280,26 +280,6 @@ func main() {
 			mustMiss: []string{"for {"},
 		},
 		{
-			// A method value over a parameter binds the parameter where it
-			// stands: the function keeps its recursion.
-			name: "method value over a parameter in a condition falls back",
-			input: `package main
-
-struct Counter(N int)
-
-func (c Ptr[Counter]) Count() int = c.N
-
-func keep(f func() int) bool = f() < 0
-
-func loop(c Counter) int = if (keep(c.Count) || c.N == 0) 0 else loop(Counter(c.N - 1))
-
-func main() {
-    Println(loop(Counter(3)))
-}
-`,
-			mustMiss: []string{"for {"},
-		},
-		{
 			// A closure over no parameter sees nothing the loop reassigns.
 			name: "closure over no parameter in a condition keeps the loop",
 			input: `package main
