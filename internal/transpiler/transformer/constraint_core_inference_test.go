@@ -40,6 +40,12 @@ func MakeS[S ~[]E, E any](e E) S { return S{e} }
 		{"a generic sealed variant without a lambda", "Pick(floats, 0)", "[[]float64, float64]"},
 		{"S given by the slot", "takeFloats(build(0, (x) => x / 2)), floats", "func(x float64) float64"},
 		{"a GALA alias of the constraint", "foldA(floats, 0, (a, b) => a + b)", "func(a float64, b float64) float64"},
+		// No untyped constant: the constraints still bind E (#1577).
+		{"a named-argument sealed variant without a constant", "Hold(s = floats, n = None())", "None[float64]"},
+		{"a positional sealed variant without a constant", "Hold(floats, None())", "None[float64]"},
+		{"a sealed variant with a lambda and no constant", "Each(floats, (x) => x / 2)", "func(x float64) float64"},
+		{"a positional generic struct without a constant", "Opt(floats, None()).n", "None[float64]"},
+		{"a named-argument generic struct without a constant", "Opt(s = floats, n = None()).n", "None[float64]"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -72,6 +78,16 @@ func build[S SliceOf[E], E any](z E, f func(E) E) S = MakeS[S, E](f(z))
 func takeFloats(xs Floats) Floats = xs
 
 type SOf[X any] SliceOf[X]
+
+sealed type Box[S SliceOf[E], E any] {
+    case Hold(s S, n Option[E])
+}
+
+sealed type Work[S SliceOf[E], E any] {
+    case Each(s S, f func(E) E)
+}
+
+struct Opt[S SliceOf[E], E any](s S, n Option[E])
 
 func foldA[S SOf[E], E any](s S, z E, f func(E, E) E) E = f(z, z)
 

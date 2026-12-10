@@ -50,6 +50,14 @@ type SOf[X any] go_tilde_constraint_bridge.SliceOf[X]
 
 func foldA[S SOf[E], E any](s S, z E, f func(E, E) E) E = f(z, z)
 
+sealed type Box[S go_tilde_constraint_bridge.SliceOf[E], E any] {
+    case Hold(s S, n Option[E])
+}
+
+func held[S go_tilde_constraint_bridge.SliceOf[E], E any](b Box[S, E]) string = b match {
+    case Hold(_, n) => n.Map((e) => s"$e").GetOrElse("none")
+}
+
 // S passed by name: its value's type binds it, and E through it (#1557).
 func byName[S go_tilde_constraint_bridge.SliceOf[E], E any](s func() S, z E, f func(E, E) E) E = f(z, z)
 
@@ -77,4 +85,6 @@ func main() {
     Println(foldA(floats, 1, (a, b) => a / 128 + b / 128))
     Println(byName(loadFloats(), 1, (a, b) => a / 2 + b / 4))
     Println(byName2(loadFloats(), 1) / 4)
+    // No untyped constant: the constraint still binds E (#1577).
+    Println(held(Hold(s = floats, n = None())))
 }
