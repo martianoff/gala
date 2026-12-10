@@ -520,6 +520,33 @@ func main() {
 			mustMiss: []string{"for {"},
 		},
 		{
+			// A nil for a func() R whose R can be nil is the thunk returning
+			// nil, as in a call; it captures nothing, so the loop stays.
+			name: "nil for a nilable thunk result is lifted and keeps the loop",
+			input: `package main
+
+func count(n int, f func() error) int = if (n == 0) 0 else count(n - 1, nil)
+
+func main() {
+    Println(count(3, nil))
+}
+`,
+			mustHave: []string{"for {", "func() error = func() error {"},
+		},
+		{
+			// A nil for a func() int is the nil function: still a loop.
+			name: "nil for a non-nilable thunk result stays the nil function",
+			input: `package main
+
+func count(n int, f func() int) int = if (n == 0) 0 else count(n - 1, nil)
+
+func main() {
+    Println(count(3, nil))
+}
+`,
+			mustHave: []string{"for {", "func() int = nil"},
+		},
+		{
 			// A match applied to the self-call's result keeps the call out of
 			// tail position: the self-call and its match survive, no loop.
 			name: "self-call with a match on its result is not a tail call",

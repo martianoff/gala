@@ -417,7 +417,9 @@ func (t *galaASTTransformer) buildTailCallStep(
 		// A tail call whose argument lowers to a function literal (a lambda,
 		// a by-name value, an if-expression or match) is not rewritten: it
 		// stays a real call, the normal lowering.
-		if containsFuncLit(arg) {
+		// A `nil` lifted into a thunk returning nil captures nothing and
+		// keeps the loop.
+		if containsFuncLit(arg) && !t.isParenthesizedNil(v.expr) {
 			return nil, false, nil
 		}
 		// A method value over a parameter (`c.Count`) or its address binds
@@ -478,7 +480,10 @@ func (t *galaASTTransformer) lowerTailArg(e exprSrc, paramType transpiler.Type) 
 	if ft == nil {
 		return t.lowerExpr(e)
 	}
-	if len(newPlaceholderTakes(e).index) > 0 {
+	// A `nil` is lowered as a call lowers it: for a func() R whose R can be
+	// nil, a thunk returning nil, as the recursion passes it; else the nil
+	// function.
+	if len(newPlaceholderTakes(e).index) > 0 || t.isParenthesizedNil(e) {
 		return t.transformArgument(e, slot{typ: paramType}, false)
 	}
 	arg, err := t.lowerExpr(e)

@@ -330,6 +330,12 @@ gala_exec_test(
 )
 
 gala_exec_test(
+    name = "tco_nil_thunk_arg",
+    src = "tco_nil_thunk_arg.gala",
+    expected = "tco_nil_thunk_arg.out",
+)
+
+gala_exec_test(
     name = "tco_deep_sum",
     src = "tco_deep_sum.gala",
     expected = "tco_deep_sum.out",
