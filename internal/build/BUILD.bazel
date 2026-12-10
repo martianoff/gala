@@ -70,6 +70,7 @@ go_test(
         "generate_test.go",
         "gomod_test.go",
         "inferred_foreign_gala_type_test.go",
+        "internal_gala_type_test.go",
         "junit_report_test.go",
         "linefile_test.go",
         "main_go_sibling_test.go",

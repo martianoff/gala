@@ -317,12 +317,41 @@ func (t *galaASTTransformer) unimportableType(typ transpiler.Type) (transpiler.N
 	}
 	found := transpiler.FirstType(typ, func(x transpiler.Type) bool {
 		nt, isNamed := x.(transpiler.NamedType)
-		return isNamed && nt.ImportPath != "" && !slices.ContainsFunc(owns, func(own string) bool {
-			return transpiler.ImportVisible(nt.ImportPath, own)
+		if !isNamed {
+			return false
+		}
+		path := t.namedTypeImportPath(nt)
+		return path != "" && !slices.ContainsFunc(owns, func(own string) bool {
+			return transpiler.ImportVisible(path, own)
 		})
 	})
 	named, ok := found.(transpiler.NamedType)
+	if ok {
+		named.ImportPath = t.namedTypeImportPath(named)
+	}
 	return named, ok
+}
+
+// namedTypeImportPath is the import path of nt's package: the one it
+// carries, or, for a type a GALA package declares (which carries only its
+// package's name), the path of the one GALA package of that name
+// (richAST.Packages). It is "" for a type of this package, and where no
+// GALA package, or more than one, has the name.
+func (t *galaASTTransformer) namedTypeImportPath(nt transpiler.NamedType) string {
+	if nt.ImportPath != "" || nt.Package == "" || nt.Package == t.packageName {
+		return nt.ImportPath
+	}
+	found := ""
+	for path, name := range t.richAST.Packages {
+		if name != nt.Package {
+			continue
+		}
+		if found != "" {
+			return ""
+		}
+		found = path
+	}
+	return found
 }
 
 // spellType is typeToExpr without the anonymous-struct check, which
