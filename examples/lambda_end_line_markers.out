@@ -1,3 +1,5 @@
 after a lambda in a condition: true
 after a block lambda ending a line later: true
 after a lambda argument: true
+an argument on the line after a lambda: true
+a call on the line after a lambda: true

@@ -57,8 +57,9 @@ import (
 //     the tests of its arms and a `bind` chain's plumbing count on from the
 //     marker above them, so a panic there reports a line near, not
 //     necessarily at, the GALA code.
-//   - Exact after a lambda inside a statement, when the code after it is on
-//     the line it ends on: its body ends in the marker of that line
+//   - Exact after a lambda inside a statement, for the code up to the end of
+//     the line that code starts on: the lambda's body ends in the marker of
+//     the line of the first code after it, past any `)` and `,`
 //     (endBranchingCalls).
 //   - Approximate after a thunk an argument is lifted into: the marker in its
 //     body resets Go's line counter in the middle of the enclosing
@@ -199,10 +200,11 @@ func (t *galaASTTransformer) stopLine(at srcNode) int {
 	return int(tree.Token(i).Line) + strings.Count(tree.Text(i), "\n")
 }
 
-// recordLambdaEnd records the GALA line at, a lambda lowered to fn, ends on,
-// for endBranchingCalls to end fn's body in its marker.
+// recordLambdaEnd records the GALA line of the code after at, a lambda
+// lowered to fn (codeLineAfter), for endBranchingCalls to end fn's body in
+// its marker.
 func (t *galaASTTransformer) recordLambdaEnd(fn *ast.FuncLit, at srcNode) {
-	end := t.stopLine(at)
+	end := t.codeLineAfter(at)
 	if end <= 0 {
 		return
 	}
@@ -212,12 +214,44 @@ func (t *galaASTTransformer) recordLambdaEnd(fn *ast.FuncLit, at srcNode) {
 	t.lambdaEnds[fn] = end
 }
 
+// codeLineAfter is the line the Go code after at's lowering, on the line
+// that closes it, comes from: the line of the first token after at that is
+// code, past the `)` and `,` that close at's call or argument list, when
+// that token continues at's expression on a later line (a `.` leading the
+// next call of a chain, `o.Map((x) => x)` then `.Get()`, or the argument
+// after a `,`); else the line at ends on, as when what follows is the next
+// statement. 0 when markers are off.
+func (t *galaASTTransformer) codeLineAfter(at srcNode) int {
+	end := t.stopLine(at)
+	if end <= 0 {
+		return end
+	}
+	tree := at.node.Tree()
+	comma := false
+	for i := at.node.StopIndex() + 1; i < len(tree.Tokens); i++ {
+		text := strings.TrimSpace(tree.Text(i))
+		switch {
+		case text == "" || text == ")" || strings.HasPrefix(text, "//") || strings.HasPrefix(text, "/*"):
+			continue
+		case text == ",":
+			comma = true
+			continue
+		}
+		if line := int(tree.Token(i).Line); line > end && (comma || strings.HasPrefix(text, ".")) {
+			return line
+		}
+		return end
+	}
+	return end
+}
+
 // endBranchingCalls ends the body of each function literal a match or
 // if-expression whose value is used lowered to (recordBranchingCall), and of
 // each lambda (recordLambdaEnd), in the line marker of the line the construct
-// ends on. The markers of its branches and arms, or of the lambda's body,
-// reset Go's line counter inside the literal, and the Go code after it, on
-// the line that closes the literal, would count on from the last of them:
+// ends on, or for a lambda, of the code after it (codeLineAfter). The
+// markers of its branches and arms, or of the lambda's body, reset Go's line
+// counter inside the literal, and the Go code after it, on the line that
+// closes the literal, would count on from the last of them:
 // `(if (c) a else b) + 100 / n` would report a panic in `100 / n` on the else
 // branch's line plus one, `reg(() => n) || 10 / d == 0` one in `10 / d` on
 // the line after the lambda's. The marker is added once the file is
