@@ -136,7 +136,7 @@ func main() {
 500000500000
 ```
 
-The generated Go is the obvious loop: the condition becomes an `if`, the terminal branch a `return`, and the tail call evaluates every argument into temporaries **using the old parameter values** before reassigning all parameters simultaneously and hitting `continue`. So `sumTo(n - 1, acc + n)` reads the original `n` for both arguments, exactly as the recursion would.
+The generated Go is the obvious loop: the condition becomes an `if`, the terminal branch a `return`, and the tail call evaluates every argument into temporaries **using the old parameter values** before reassigning all parameters simultaneously and hitting `continue`. So `sumTo(n - 1, acc + n)` reads the original `n` for both arguments, exactly as the recursion would. A parameter that something can keep — a lambda over it in a condition on the way to a tail call, or a pointer-receiver method value or call, or its address, there or in the arguments — gets a fresh variable in each iteration, just as each recursive call has its own, so what was kept still sees its own call's value.
 
 ### What is and is not rewritten
 
@@ -155,7 +155,7 @@ The restrictions are real, and worth knowing before you rely on the transform:
 | Mutual recursion (`isEven`/`isOdd`) | only direct self-calls are detected |
 | Explicit type arguments — `self[T](...)` | not supported by the rewrite |
 | Named or spread arguments | not supported by the rewrite |
-| An argument containing a closure | the closure would capture loop-carried parameters by reference and observe them mutated on the next iteration |
+| An argument containing a closure, or a `match` or `if`-expression (which lowers to one) | that call stays a real call: the argument lowers to a function literal, which the rewrite does not take in arguments (a closure in the condition is supported) |
 | Variadic or multi-name parameters | the parameter list must be simple positional bindings |
 
 The rewrite is **silent**: a function outside the supported shape compiles to ordinary Go recursion with unchanged behavior, and nothing warns you that it was not optimized. When constant stack space is a correctness requirement — not just a nicety — write the function in the supported shape and keep it there.

@@ -25,6 +25,13 @@ type tailCtx struct {
 	paramNames []string
 	paramTypes []ast.Expr
 	retType    ast.Expr
+	// carried: the parameters a condition on the way to a loop step or a
+	// tail-call argument captures (see carryCaptured), which get a variable
+	// per iteration.
+	carried map[string]bool
+	// steps: the parameter reassignments of the loop steps, which assign a
+	// carried parameter's carrier instead (see carryCapturedParams).
+	steps []*ast.AssignStmt
 }
 
 // tailResultSlot is the slot a terminal branch fills: the declared return
@@ -61,7 +68,11 @@ func (t *galaASTTransformer) tailResultSlot(tc *tailCtx) slot {
 //
 // The tail self-call's argument expressions are all evaluated into temporaries
 // using the OLD parameter values before any parameter is reassigned, so a call
-// like factorial(n-1, n*acc) reads the original n for both arguments.
+// like factorial(n-1, n*acc) reads the original n for both arguments. A
+// parameter that something in the iteration may keep (see carryCaptured) gets
+// a variable per iteration instead, which the steps pass on through a carrier
+// (see carryCapturedParams). A closure in a tail-call argument keeps that call
+// a real call.
 //
 // It returns (loopBody, true, nil) when the rewrite applies. It returns
 // (nil, false, nil) when the function does not match the supported pattern —
@@ -126,7 +137,13 @@ func (t *galaASTTransformer) tryTransformSelfTailRecursion(
 
 	// Terminal branches are lowered against the declared return type, matching
 	// transformExpressionBodiedFunction.
-	tc := &tailCtx{funcName: funcName, paramNames: paramNames, paramTypes: paramTypes, retType: retType}
+	tc := &tailCtx{
+		funcName:   funcName,
+		paramNames: paramNames,
+		paramTypes: paramTypes,
+		retType:    retType,
+		carried:    map[string]bool{},
+	}
 
 	ifStmt, found, err := t.buildTailIfStmt(ifExpr, tc)
 	if err != nil {
@@ -144,7 +161,7 @@ func (t *galaASTTransformer) tryTransformSelfTailRecursion(
 	loop := &ast.ForStmt{
 		Body: &ast.BlockStmt{List: t.markExprStmts(body, ifStmt)},
 	}
-	return &ast.BlockStmt{List: []ast.Stmt{loop}}, true, nil
+	return &ast.BlockStmt{List: t.carryCapturedParams(loop, tc, t.exprMark(body))}, true, nil
 }
 
 // hasTailSelfCall reports — without transforming anything — whether the
@@ -210,11 +227,21 @@ func (t *galaASTTransformer) buildTailIfStmt(
 		return nil, false, err
 	}
 
+	// A closure over a parameter in the condition of an if that leads to a
+	// loop step (or a method value over it, or its address) would reach the
+	// loop-carried variable, which that step reassigns, so the parameter
+	// gets a variable per iteration. A condition only on the way to returns is evaluated in the
+	// last iteration, so it needs none.
+	found := thenFound || elseFound
+	if found {
+		t.carryCaptured(cond, tc, true)
+	}
+
 	return &ast.IfStmt{
 		Cond: cond,
 		Body: &ast.BlockStmt{List: thenBody},
 		Else: &ast.BlockStmt{List: elseBody},
-	}, thenFound || elseFound, nil
+	}, found, nil
 }
 
 // buildTailBranch lowers a single if-expression branch. A single-expression
@@ -341,14 +368,16 @@ func (t *galaASTTransformer) buildTailCallStep(
 			}
 			arg = asserted
 		}
-		// A closure inside a tail-call argument would capture the loop-carried
-		// parameter by reference; once that parameter is reassigned on the next
-		// iteration, the escaped closure observes the mutated value — diverging
-		// from the per-call binding the original recursion gives each frame.
-		// Bail to the normal lowering (real recursion) for this case.
+		// A tail call whose argument lowers to a function literal (a lambda,
+		// a by-name value, an if-expression or match) is not rewritten: it
+		// stays a real call, the normal lowering.
 		if containsFuncLit(arg) {
 			return nil, false, nil
 		}
+		// A method value over a parameter (`c.Count`) or its address binds
+		// the parameter where it stands: the parameter gets a variable per
+		// iteration (see carryCapturedParams).
+		t.carryCaptured(arg, tc, false)
 		// Use the package gensym so temps can't collide with a user identifier
 		// and participate in the shared `_tmp_*` internal-temp convention.
 		// The temporary has the parameter's type: `:=` would give an
@@ -387,8 +416,9 @@ func (t *galaASTTransformer) buildTailCallStep(
 		lhs[i] = param
 		rhs[i] = rhsExprs[i]
 	}
-	stmts = append(stmts, &ast.AssignStmt{Lhs: lhs, Tok: token.ASSIGN, Rhs: rhs})
-	stmts = append(stmts, &ast.BranchStmt{Tok: token.CONTINUE})
+	step := &ast.AssignStmt{Lhs: lhs, Tok: token.ASSIGN, Rhs: rhs}
+	tc.steps = append(tc.steps, step)
+	stmts = append(stmts, step, &ast.BranchStmt{Tok: token.CONTINUE})
 	return stmts, true, nil
 }
 
@@ -437,9 +467,8 @@ func namesAny(typ ast.Expr, names []string) bool {
 }
 
 // containsFuncLit reports whether e contains a function literal (closure)
-// anywhere in its subtree. A closure in a tail-call argument captures the
-// loop-carried parameters by reference, which the loop rewrite mutates between
-// iterations — so its presence disqualifies the tail call from the rewrite.
+// anywhere in its subtree; one in a tail-call argument keeps that call a real
+// call (see buildTailCallStep).
 func containsFuncLit(e ast.Expr) bool {
 	found := false
 	ast.Inspect(e, func(n ast.Node) bool {

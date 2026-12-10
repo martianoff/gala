@@ -1,0 +1,143 @@
+package main
+
+import . "martianoff/gala/collection_immutable"
+
+// regs holds the closures reg is given, past the calls that made them, as a
+// callback registry does.
+var regs = EmptyArray[func() int]()
+
+func reg(f func() int) bool {
+    regs = regs.Append(f)
+    false
+}
+
+// loop passes reg a closure over n in the condition of every call. Each call
+// has its own n, so the closures read 3, 2, 1, 0, and the function is still a
+// loop.
+func loop(n int) int = if (reg(() => n) || n == 0) 0 else loop(n - 1)
+
+// byName is loop with n passed to reg by name, which is the same closure.
+func byName(n int) int = if (reg(n) || n == 0) 0 else byName(n - 1)
+
+struct Counter(N int)
+
+func (c Ptr[Counter]) Count() int = c.N
+
+// byMethod passes reg the method value c.Count, which binds c where it
+// stands, so every call's value reads its own c.
+func byMethod(c Counter) int = if (reg(c.Count) || c.N == 0) 0 else byMethod(Counter(c.N - 1))
+
+// viaArg passes the next call c.Count, which binds c where it stands: the f
+// each call gets reads its caller's c.
+func viaArg(n int, f func() int, c Counter) int = if (n == 0) f() else viaArg(n - 1, c.Count, Counter(c.N + 1))
+
+var ptrs Array[Ptr[int]] = EmptyArray()
+
+func keep(p Ptr[int]) bool {
+    ptrs = ptrs.Append(p)
+    false
+}
+
+// byAddress keeps the address of its var parameter n, which every call has
+// its own of: the pointers read 2, 1, 0.
+func byAddress(var n int) int = if (keep(&n) || n == 0) 0 else byAddress(n - 1)
+
+func (c Ptr[Counter]) Self() Ptr[Counter] = c
+
+var selves Array[Ptr[Counter]] = EmptyArray()
+
+func keepSelf(c Ptr[Counter]) bool {
+    selves = selves.Append(c)
+    false
+}
+
+func (c Ptr[Counter]) Keep() bool {
+    selves = selves.Append(c)
+    false
+}
+
+// byKeep's c.Keep() keeps c's address itself, though it returns a bool, so
+// every kept pointer reads its own call's c.
+func byKeep(c Counter) int = if (c.Keep() || c.N == 0) 0 else byKeep(Counter(c.N - 1))
+
+// bySelf keeps the pointer c.Self() returns, which is c's address, so every
+// kept pointer reads its own call's c.
+func bySelf(c Counter) int = if (keepSelf(c.Self()) || c.N == 0) 0 else bySelf(Counter(c.N - 1))
+
+type Tally Counter
+
+// byTally is byMethod through a type named after Counter, whose methods are
+// Counter's.
+func byTally(c Tally) int = if (reg(c.Count) || c.N == 0) 0 else byTally(Tally(c.N - 1))
+
+struct Meter(var N int)
+
+func (m Ptr[Meter]) Bump() bool {
+    m.N = m.N + 10
+    false
+}
+
+// byBump's closure reads m after the later condition bumps it in the same
+// call, so each reads its own call's final m: 10, 20, 30.
+func byBump(n int, m Meter) int = if (n == 0) m.N else if (reg(() => m.N)) 0 else if (m.Bump()) 0 else byBump(n - 1, m)
+
+func (c Ptr[Tally]) Own() int = c.N
+
+// byOwn is byTally through a method of Tally's own.
+func byOwn(c Tally) int = if (reg(c.Own) || c.N == 0) 0 else byOwn(Tally(c.N - 1))
+
+type Score Tally
+
+// byScore reaches Tally's own method through a type named after Tally.
+func byScore(c Score) int = if (reg(c.Own) || c.N == 0) 0 else byScore(Score(c.N - 1))
+
+func isZero(f func() int) bool = f() == 0
+
+// atZero makes a closure over n only in the condition of the last call, where
+// nothing reassigns n afterwards, so it stays a loop: a hundred million
+// levels run in constant stack.
+func atZero(n int) int = if (n > 0) atZero(n - 1) else if (isZero(n)) 1 else 2
+
+// isOdd's condition is a match, which runs where it stands and keeps nothing,
+// so it stays a loop too.
+func isOdd(n int, odd bool) bool = if (n match { case 0 => true case _ => false }) odd else isOdd(n - 1, !odd)
+
+val small = ArrayOf(-1)
+
+// countDown's condition passes Exists a closure over n, which it runs on the
+// spot: a hundred million levels still run in constant stack.
+func countDown(n int) int = if (n == 0 || small.Exists((x) => x == n)) 0 else countDown(n - 1)
+
+func main() {
+    loop(3)
+    Println(regs.Map((f) => f()))
+    regs = EmptyArray[func() int]()
+    byName(2)
+    Println(regs.Map((f) => f()))
+    regs = EmptyArray[func() int]()
+    byMethod(Counter(2))
+    Println(regs.Map((f) => f()))
+    Println(viaArg(2, 0, Counter(5)))
+    byAddress(2)
+    Println(ptrs.Map((p) => *p))
+    bySelf(Counter(2))
+    Println(selves.Map((c) => c.N))
+    selves = EmptyArray()
+    byKeep(Counter(2))
+    Println(selves.Map((c) => c.N))
+    regs = EmptyArray[func() int]()
+    byTally(Tally(2))
+    Println(regs.Map((f) => f()))
+    regs = EmptyArray[func() int]()
+    byOwn(Tally(2))
+    Println(regs.Map((f) => f()))
+    regs = EmptyArray[func() int]()
+    byScore(Score(2))
+    Println(regs.Map((f) => f()))
+    regs = EmptyArray[func() int]()
+    Println(byBump(3, Meter(0)))
+    Println(regs.Map((f) => f()))
+    Println(atZero(100000000))
+    Println(isOdd(100000001, false))
+    Println(countDown(100000000))
+}

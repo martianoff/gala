@@ -199,6 +199,170 @@ func main() {
 			},
 		},
 		{
+			// A closure in the condition of an if that leads to a tail call
+			// would capture the parameter the loop reassigns, so the
+			// parameter gets a variable per iteration.
+			name: "closure in a condition leading to a tail call gets a variable per iteration",
+			input: `package main
+
+func check(f func() int) bool = f() < 0
+
+func loop(n int) int = if (n == 0) 0 else if (check(() => n)) 1 else loop(n - 1)
+
+func main() {
+    Println(loop(3))
+}
+`,
+			mustHave: []string{"for {", "n := _tmp_"},
+		},
+		{
+			// A closure in a condition only on the way to returns runs in the
+			// last iteration, after which nothing is reassigned: still a loop.
+			name: "closure in a condition on a return path keeps the loop",
+			input: `package main
+
+func check(f func() int) bool = f() < 0
+
+func loop(n int) int = if (n > 0) loop(n - 1) else if (check(() => n)) 1 else 2
+
+func main() {
+    Println(loop(3))
+}
+`,
+			mustHave: []string{"for {", "check(func() int"},
+			mustMiss: []string{":= _tmp_"}, // nothing carried
+		},
+		{
+			// A match in the condition lowers to a closure called on the
+			// spot, which keeps nothing past the iteration: still a loop.
+			name: "match in a condition leading to a tail call keeps the loop",
+			input: `package main
+
+func loop(n int) int = if (n match { case 0 => true case _ => false }) 0 else loop(n - 1)
+
+func main() {
+    Println(loop(3))
+}
+`,
+			mustHave: []string{"for {", "continue"},
+			mustMiss: []string{":= _tmp_"}, // nothing carried
+		},
+		{
+			// The match in the condition is called on the spot; the closure
+			// over the parameter in its arm still reaches the iteration's.
+			name: "closure over a parameter inside a match in a condition gets a variable per iteration",
+			input: `package main
+
+func keep(f func() int) bool = f() < 0
+
+func loop(n int) int = if (n match { case 0 => true case _ => keep(() => n) }) 0 else loop(n - 1)
+
+func main() {
+    Println(loop(3))
+}
+`,
+			mustHave: []string{"for {", "n := _tmp_"},
+		},
+		{
+			// A match binding named like the parameter hides it where the
+			// closure is made. The parameter is carried anyway (harmless:
+			// the scan does not resolve the binding's scope), and still loops.
+			name: "closure over a match binding named like a parameter keeps the loop",
+			input: `package main
+
+func keep(f func() int) bool = f() < 0
+
+func loop(n int) int = if (n match { case 0 => true case n => keep(() => n) }) 0 else loop(n - 1)
+
+func main() {
+    Println(loop(3))
+}
+`,
+			mustHave: []string{"for {", "n := _tmp_"},
+		},
+		{
+			// A parameter named like a predeclared identifier is carried under
+			// the name hygiene gives it.
+			name: "closure over a parameter named like a builtin gets a variable per iteration",
+			input: `package main
+
+func keep(f func() int) bool = f() < 0
+
+func loop(max int) int = if (max == 0 || keep(() => max)) 0 else loop(max - 1)
+
+func main() {
+    Println(loop(3))
+}
+`,
+			mustHave: []string{"for {", "_gala_max := _tmp_"},
+		},
+		{
+			// A var parameter is carried like any other: a write to it in the
+			// iteration reaches the variable the step reads.
+			name: "closure over a var parameter in a condition gets a variable per iteration",
+			input: `package main
+
+func keep(f func() int) bool = f() < 0
+
+func loop(var n int) int = if (n == 0 || keep(() => n)) 0 else loop(n - 1)
+
+func main() {
+    Println(loop(3))
+}
+`,
+			mustHave: []string{"for {", "n := _tmp_"},
+		},
+		{
+			// A function-typed field of a parameter passed on in the tail
+			// call is a value, not a method value binding the parameter:
+			// still a loop.
+			name: "function field of a parameter in a tail-call argument keeps the loop",
+			input: `package main
+
+struct Cfg(next func() int)
+
+func walk(n int, f func() int, c Cfg) int = if (n == 0) f() else walk(n - 1, c.next, c)
+
+func main() {
+    Println(walk(3, () => 1, Cfg(() => 2)))
+}
+`,
+			mustHave: []string{"for {", "continue"},
+			mustMiss: []string{":= _tmp_"}, // nothing carried
+		},
+		{
+			// A blank parameter is no variable a closure can keep.
+			name: "blank parameter is never carried",
+			input: `package main
+
+func keep(f func() int) bool = f() < 0
+
+func loop(_ int, n int) int = if (n == 0 || keep(() => n)) 0 else loop(0, n - 1)
+
+func main() {
+    Println(loop(0, 3))
+}
+`,
+			mustHave: []string{"for {", "n := _tmp_"},
+			mustMiss: []string{"_ := _tmp_"},
+		},
+		{
+			// A closure over no parameter sees nothing the loop reassigns.
+			name: "closure over no parameter in a condition keeps the loop",
+			input: `package main
+
+func keep(f func() int) bool = f() < 0
+
+func loop(n int) int = if (n == 0 || keep(() => 1)) 0 else loop(n - 1)
+
+func main() {
+    Println(loop(3))
+}
+`,
+			mustHave: []string{"for {", "continue"},
+			mustMiss: []string{":= _tmp_"}, // nothing carried
+		},
+		{
 			// A match applied to the self-call's result keeps the call out of
 			// tail position: the self-call and its match survive, no loop.
 			name: "self-call with a match on its result is not a tail call",

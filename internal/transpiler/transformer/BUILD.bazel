@@ -91,6 +91,7 @@ go_library(
         "string_escapes.go",
         "struct_defaults.go",
         "tco.go",
+        "tco_rebind.go",
         "transformer.go",
         "type_as_constructor.go",
         "type_inference.go",

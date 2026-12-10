@@ -302,6 +302,13 @@ gala_exec_test(
 )
 
 gala_exec_test(
+    name = "tco_closure_in_condition",
+    src = "tco_closure_in_condition.gala",
+    expected = "tco_closure_in_condition.out",
+    deps = ["//collection_immutable"],
+)
+
+gala_exec_test(
     name = "tco_match_self_call",
     src = "tco_match_self_call.gala",
     expected = "tco_match_self_call.out",
