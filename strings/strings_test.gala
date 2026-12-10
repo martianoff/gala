@@ -559,7 +559,10 @@ func TestStrIndexOfMidRune(t T) T {
     val t3 = Eq(t2, mixed.IndexOf("\xa9").GetOrElse(-1), 1)
     val t4 = Eq(t3, mixed.LastIndexOf("\xa9").GetOrElse(-1), 1)
     val t5 = Eq(t4, s.S("aéa").LastIndexOf("a").GetOrElse(-1), 2)
-    return Eq(t5, s.S("aé").IndexOf("").GetOrElse(-1), 0)
+    val t6 = Eq(t5, s.S("aé").IndexOf("").GetOrElse(-1), 0)
+    // Contains agrees with IndexOf.
+    val t7 = IsFalse(t6, e.Contains("\xa9"))
+    return IsTrue(t7, mixed.Contains("\xa9"))
 }
 
 // Test Count

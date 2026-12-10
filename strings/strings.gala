@@ -3,6 +3,7 @@ package strings
 import (
     gostrings "strings"
     "unicode"
+    "unicode/utf8"
     . "martianoff/gala/std"
     . "martianoff/gala/collection_immutable"
     cm "martianoff/gala/collection_mutable"
@@ -188,8 +189,9 @@ func (s Str) Replace(old string, new string) Str = strFromString(gostrings.Repla
 // ReplaceAll replaces all occurrences.
 func (s Str) ReplaceAll(old string, new string) Str = strFromString(gostrings.ReplaceAll(s.str, old, new))
 
-// Contains returns true if the string contains the substring.
-func (s Str) Contains(substr string) bool = gostrings.Contains(s.str, substr)
+// Contains returns true if the string contains the substring, at a rune
+// start, as IndexOf finds it.
+func (s Str) Contains(substr string) bool = s.IndexOf(substr).IsDefined()
 
 // ContainsAny returns true if contains any chars.
 func (s Str) ContainsAny(chars string) bool = gostrings.ContainsAny(s.str, chars)
@@ -417,61 +419,56 @@ func (s Str) IsLower() bool {
 }
 
 // IndexOf returns the index, in runes, of the first occurrence of substr
-// that starts where a rune starts. A text that is not valid UTF-8 can match
-// inside a multi-byte rune; such a match is no occurrence of it in runes.
+// that starts where a rune starts. A search text that is not valid UTF-8 can
+// match from inside a multi-byte rune; such a match is no occurrence in runes.
 func (s Str) IndexOf(substr string) Option[int] {
-    val size = s.str.ByteSize()
-    var from = 0
-    for from <= size {
-        val idx = gostrings.Index(go_interop.ByteSubstring(s.str, from, size), substr)
-        if idx < 0 {
-            return None[int]()
-        }
-        val at = from + idx
-        val found = runeIndexAt(s.str, at)
-        if found.IsDefined() {
-            return found
-        }
-        from = at + 1
+    // Every byte inside a multi-byte rune is a continuation byte, which valid
+    // UTF-8 never starts with, so a valid search text matches only where a
+    // rune starts.
+    if utf8.ValidString(substr) {
+        val idx = gostrings.Index(s.str, substr)
+        return When(idx >= 0, byteIndexToRuneIndex(s.str, idx))
     }
-    None[int]()
+    alignedMatches(s.str, substr).HeadOption()
 }
 
 // LastIndexOf returns the index, in runes, of the last occurrence of substr
 // that starts where a rune starts (see IndexOf).
 func (s Str) LastIndexOf(substr string) Option[int] {
-    var to = s.str.ByteSize()
-    for to >= 0 {
-        val at = gostrings.LastIndex(go_interop.ByteSubstring(s.str, 0, to), substr)
-        if at < 0 {
-            return None[int]()
-        }
-        val found = runeIndexAt(s.str, at)
-        if found.IsDefined() {
-            return found
-        }
-        // An occurrence starting before at ends before at + its length.
-        to = at + substr.ByteSize() - 1
+    if utf8.ValidString(substr) {
+        val idx = gostrings.LastIndex(s.str, substr)
+        return When(idx >= 0, byteIndexToRuneIndex(s.str, idx))
     }
-    None[int]()
+    alignedMatches(s.str, substr).LastOption()
 }
 
-// runeIndexAt is the index of the rune that starts at byte byteIdx of str,
-// taking each start from range so an invalid byte counts as the one rune it
-// decodes to, the rune count when byteIdx is the end of str, and None when
-// byteIdx falls inside a rune.
-func runeIndexAt(str string, byteIdx int) Option[int] {
+// byteIndexToRuneIndex counts the runes that start before byteIdx, taking each
+// start from range so an invalid byte counts as the one rune it decodes to.
+func byteIndexToRuneIndex(str string, byteIdx int) int {
     var runeIdx = 0
     for i := range str {
-        if i == byteIdx {
-            return Some(runeIdx)
-        }
-        if i > byteIdx {
-            return None[int]()
+        if i >= byteIdx {
+            return runeIdx
         }
         runeIdx = runeIdx + 1
     }
-    When(byteIdx == str.ByteSize(), runeIdx)
+    runeIdx
+}
+
+// alignedMatches is the rune index of every rune start of str, taken from
+// range as byteIndexToRuneIndex takes them, at which substr occurs, in order:
+// one pass over str. Only a search text that is not valid UTF-8 needs it.
+func alignedMatches(str string, substr string) Array[int] {
+    val size = str.ByteSize()
+    var found = EmptyArray[int]()
+    var runeIdx = 0
+    for i := range str {
+        if gostrings.HasPrefix(go_interop.ByteSubstring(str, i, size), substr) {
+            found = found.Append(runeIdx)
+        }
+        runeIdx = runeIdx + 1
+    }
+    found
 }
 
 // IndexOfChar returns index of rune.
