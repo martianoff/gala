@@ -11,8 +11,15 @@ func pass[T any](f GThunk[T]) T = run(f)
 // force takes a func() T written out; a bare value is lifted into the thunk.
 func force[T any](f func() T) T = f()
 
+// unwrap's thunk returns a GThunk[int]: a GThunk[int] passed to it is that
+// thunk's value, lifted as any by-name value.
+func unwrap(f GThunk[GThunk[int]]) GThunk[int] = f()
+
 func main() {
     Println(pass(() => "x"))
     Println(pass(() => 3))
     Println(force(5))
+    val g GThunk[int] = () => 7
+    Println(run[GThunk[int]](g)())
+    Println(unwrap(g)())
 }

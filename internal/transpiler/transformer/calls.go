@@ -7564,10 +7564,6 @@ func (t *galaASTTransformer) transformArgument(e exprSrc, s slot, strict bool) (
 	// function literal written for it (a lambda, placeholder or partial
 	// function) takes its signature, but any other value keeps the slot's
 	// named type — it is never a by-name thunk.
-	declared := s.declared
-	if declared == nil {
-		declared = s.typ
-	}
 	funcSlot := s.typ
 	if _, isFunc := s.typ.(transpiler.FuncType); !isFunc {
 		if ft := t.aliasedFuncType(s.typ); ft != nil {
@@ -7648,7 +7644,7 @@ func (t *galaASTTransformer) transformArgument(e exprSrc, s slot, strict bool) (
 	// expressions reach here.
 	// The thunk's body is led by e's line marker. A value of the parameter's
 	// own named function type is passed as itself.
-	if t.ofDeclaredFuncType(expr, declared) {
+	if t.ofDeclaredFuncType(expr, s.declared, expectedType) {
 		return expr, nil
 	}
 	if wrapped, ok := t.wrapExprAsThunkIfNeeded(expr, expectedType, s.tryThunk, t.exprMark(e), byName); ok {
@@ -7680,19 +7676,29 @@ func isPredeclaredValueType(typ transpiler.Type) bool {
 }
 
 // ofDeclaredFuncType reports whether expr's type is the named function type
-// declared, the parameter's type as the callee writes it (`GThunk[T]`, an
-// alias of `func() T`): expr is then a function value passed as itself, never
-// a by-name value, whose type would be the function's result. Once the slot is
-// `func() T`, its result naming a type parameter leaves
+// declared, a free function's parameter type as the callee writes it
+// (`GThunk[T]`, an alias of `func() T`), while it is not the result of slot,
+// the thunk type that parameter has at this call: expr is then a function
+// value passed as itself. A value whose type is the thunk's result (a
+// `Lazy[int]` for a `Lazy[Lazy[int]]`) is a by-name value, lifted as ever.
+// Once the slot is `func() T`, its result naming a type parameter leaves
 // wrapExprAsThunkIfNeeded undecided between the two.
-func (t *galaASTTransformer) ofDeclaredFuncType(expr ast.Expr, declared transpiler.Type) bool {
+func (t *galaASTTransformer) ofDeclaredFuncType(expr ast.Expr, declared, slot transpiler.Type) bool {
 	switch declared.(type) {
 	case transpiler.NamedType, transpiler.GenericType:
 	default:
 		return false
 	}
 	typ := t.getExprTypeName(expr)
-	return typ != nil && !transpiler.IsUnusable(typ) && typ.BaseName() == declared.BaseName()
+	if transpiler.IsUnusable(typ) || typ.BaseName() != declared.BaseName() {
+		return false
+	}
+	ft, ok := slot.(transpiler.FuncType)
+	if !ok || len(ft.Results) != 1 {
+		return false
+	}
+	result := ft.Results[0]
+	return !transpiler.IsUnusable(result) && t.hasTypeParams(result) && typ.String() != result.String()
 }
 
 // wrapExprAsThunkIfNeeded implements by-name / thunk sugar. When the call-site
