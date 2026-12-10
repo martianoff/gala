@@ -21,8 +21,9 @@ type Stream[T any] struct {
     evaluated bool
     cachedHead Option[T]
     // concat is set on a stream made by Concat: where its elements come from.
-    // It is `var` so the generated Go holds the OptionPtr itself rather than
-    // an Immutable of it; it is never reassigned.
+    // It is `var` so the generated Go holds the OptionPtr itself rather than an
+    // Immutable of it (as List's tail is); it is set only where the stream is
+    // built, in concatCell, and never reassigned.
     var concat OptionPtr[concatState[T]]
 }
 
@@ -317,8 +318,10 @@ func zipWithIndexFrom[T any](s Stream[T], idx int) Stream[Tuple[T, int]] {
 }
 
 // Concat appends another stream (lazy).
-// A stream built by many Concat or Append calls is read in a loop: its segments
-// are kept in one flat queue rather than nested one Concat inside another.
+// A stream built by many Concat or Append calls (on each other's results, with
+// Prepend or Tail in between) is read in a loop: its segments are kept in one
+// flat queue rather than nested one Concat inside another. Other operations
+// between the calls, such as Map or Take, still wrap the stream once each.
 func (s Stream[T]) Concat(other Stream[T]) Stream[T] =
     if (s.concat.IsDefined()) {
         // s's head is already known; add other to its segments.
@@ -366,10 +369,11 @@ func concatFrom[T any](front Stream[T], queue List[Stream[T]], back List[Stream[
 // it, and then the segments of queue, then those of back in reverse. It is cons
 // plus the concat field.
 func concatCell[T any](h T, front Stream[T], queue List[Stream[T]], back List[Stream[T]]) Stream[T] {
+    // var, as its address is taken for the concat field.
     var state = concatState(front = front, queue = queue, back = back)
     Stream[T](
-        // front's own thunk gives the same head, h, and reusing it costs no
-        // allocation; Head reads cachedHead anyway.
+        // Never called: Head calls headThunk only while cachedHead is None, and
+        // here it holds h. Reusing front's thunk costs no allocation.
         headThunk = front.headThunk,
         tailThunk = () => concatFrom(state.front.Tail(), state.queue, state.back),
         evaluated = false,
