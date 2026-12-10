@@ -1547,8 +1547,9 @@ func (t *galaASTTransformer) transformTuplePattern(pat patExpr, patternExprs []p
 	// A value of an interface or type-parameter type has no V1..Vn to read:
 	// Go has to assert it to a tuple type first, and the pattern alone does
 	// not say which instantiation, as it does not for a generic struct (see
-	// structPatternAssertType). A pattern of wildcards only reads nothing.
-	if t.holdsAnyTypeKnown(matchedType) && slices.ContainsFunc(patternExprs, func(e patExpr) bool { return !isWildcard(unparenPattern(e).text()) }) {
+	// structPatternAssertType). A pattern of wildcards only reads nothing, so
+	// it tests only that the value is a tuple of its arity.
+	if t.holdsAnyTypeKnown(matchedType) {
 		tuple, _ := transpiler.TupleArityName(n)
 		// An interface requiring a method a tuple lacks (`error`) holds no
 		// tuple at all. One whose methods a tuple has (`fmt.Stringer`) may.
@@ -1560,6 +1561,9 @@ func (t *galaASTTransformer) transformTuplePattern(pat patExpr, patternExprs []p
 							matchedType.String(), strings.Join(missing, ", "), matchedType.String()))
 				}
 			}
+		}
+		if !slices.ContainsFunc(patternExprs, func(e patExpr) bool { return !isWildcard(unparenPattern(e).text()) }) {
+			return t.tupleArityTest(tuple, objExpr, matchedType)
 		}
 		params := make([]string, n)
 		for i := range params {
@@ -1620,6 +1624,20 @@ func (t *galaASTTransformer) transformTuplePattern(pat patExpr, patternExprs []p
 
 	t.needsStdImport = true
 	return chain.result()
+}
+
+// tupleArityTest lowers a tuple pattern of wildcards only on obj, a value of
+// matchedType, an interface or type-parameter type: it holds when the value
+// is a tuple, of any element types, of the std type tuple (Tuple, Tuple3,
+// ...). Every instance of a std tuple type has the marker method its
+// generated <Tuple>Instance interface requires (see generateInstanceMarker).
+func (t *galaASTTransformer) tupleArityTest(tuple string, obj ast.Expr, matchedType transpiler.Type) (ast.Expr, []ast.Stmt, error) {
+	if t.isTypeParamSubject(t.followAliasChain(matchedType)) {
+		obj = &ast.CallExpr{Fun: ast.NewIdent("any"), Args: []ast.Expr{obj}}
+	}
+	marker := t.stdIdent(tuple + "Instance")
+	cast, assign, ok := t.assertPatternSubject(obj, marker)
+	return ok, blankAssignTempVar([]ast.Stmt{assign}, cast.Name), nil
 }
 
 // inferExtractorTypeParams attempts to infer type parameters for a generic extractor
