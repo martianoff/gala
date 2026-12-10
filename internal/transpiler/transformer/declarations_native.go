@@ -193,10 +193,10 @@ func (t *galaASTTransformer) aliasDeclsNative(decls []native.GalaNodeRef) map[st
 	out := map[string]typeDecl{}
 	for _, td := range decls {
 		n, ok := galaparser.OnlyNativeKid(td, native.GalaKIND_typeDeclaration)
-		if !ok {
+		if !ok || !(native.TypeDeclarationNode{GalaNodeRef: n}).TypeAlias().Ok() {
 			continue
 		}
-		if d := t.readTypeDeclNative(native.TypeDeclarationNode{GalaNodeRef: n}); d.kind == aliasTypeDecl && len(d.typeParams) == 0 {
+		if d := t.readTypeDeclNative(native.TypeDeclarationNode{GalaNodeRef: n}); len(d.typeParams) == 0 {
 			out[d.name] = d
 		}
 	}

@@ -638,11 +638,11 @@ func (t *galaASTTransformer) transform(richAST *transpiler.RichAST, collectLSPMe
 	})
 
 	decls := src.topDecls()
-	t.fileAliasDecls = t.aliasDeclsNative(decls)
 	if t.valTypes != nil {
 		t.recordPackageValTypes(decls)
 		return nil, nil, nil
 	}
+	t.fileAliasDecls = t.aliasDeclsNative(decls)
 
 	for _, td := range decls {
 		lowered, err := t.transformTopLevelDeclarationNative(td)
@@ -1128,8 +1128,13 @@ func (t *galaASTTransformer) lookupTypeAlias(name string) (transpiler.Type, bool
 // A generic alias, a name a local type or a type parameter in scope declares,
 // and a name read inside another package's default are left as they are.
 func (t *galaASTTransformer) bindForwardAliases(name string) func() {
-	var bound []string
-	for len(bound) <= len(t.fileAliasDecls) && !t.loweringForeignDefault() {
+	var restores []func()
+	if t.loweringForeignDefault() {
+		return func() {}
+	}
+	// Each hop binds its name before following the target, so a cycle stops
+	// at a name already bound.
+	for {
 		qualifier, bare := splitPackageQualifier(name)
 		d, declared := t.fileAliasDecls[bare]
 		if _, walked := t.typeAliases[bare]; !declared || walked ||
@@ -1144,13 +1149,13 @@ func (t *galaASTTransformer) bindForwardAliases(name string) func() {
 		if underlying.IsNil() {
 			break
 		}
+		restores = append(restores, saveEntry(t.typeAliases, bare))
 		t.typeAliases[bare] = underlying
-		bound = append(bound, bare)
 		name = underlying.BaseName()
 	}
 	return func() {
-		for _, n := range bound {
-			delete(t.typeAliases, n)
+		for i := len(restores) - 1; i >= 0; i-- {
+			restores[i]()
 		}
 	}
 }

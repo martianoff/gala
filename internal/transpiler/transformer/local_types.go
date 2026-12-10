@@ -93,7 +93,7 @@ func (t *galaASTTransformer) scopeLocalTypeName(name string) {
 // isLocalTypeName reports whether a type declaration in a block in scope
 // declares name.
 func (t *galaASTTransformer) isLocalTypeName(name string) bool {
-	for s := t.currentScope; s != nil; s = s.parent {
+	for s := t.skipUseSite(t.currentScope); s != nil; s = t.skipUseSite(s.parent) {
 		if s.localTypes[name] {
 			return true
 		}
