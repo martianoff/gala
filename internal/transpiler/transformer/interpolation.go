@@ -38,15 +38,21 @@ func (t *galaASTTransformer) fmtPackage() *ast.Ident {
 
 // injectedPackage names the Go package path, which generated code calls
 // without the GALA source importing it, where it is called: the name the file
-// imports it under, or name; alias when that name is taken here. It sets
-// needsImport or needsAlias when the file has to import it under name or
-// alias.
+// imports it under, or name; alias when that name is taken here, by a binding,
+// a declaration or an import of another package. It sets needsImport or
+// needsAlias when the file has to import it under name or alias.
 func (t *galaASTTransformer) injectedPackage(path, name, alias string, needsImport, needsAlias *bool) *ast.Ident {
 	imported := false
-	if e, ok := t.importManager.GetByPath(path); ok && e != nil && !e.IsDot && !e.Implicit() {
-		name, imported = e.QualifierFor(name), true
+	// An import the file writes under a name it can be called by; a dot or
+	// blank import binds none.
+	for _, e := range t.importManager.All() {
+		if q := e.QualifierFor(name); e.Path == path && !e.IsDot && !e.Implicit() && q != "_" {
+			name, imported = q, true
+			break
+		}
 	}
-	if t.nameTaken(name) {
+	other, bound := t.importManager.GetByAlias(name)
+	if t.nameTaken(name) || !imported && bound && other.Path != path {
 		*needsAlias = true
 		return ast.NewIdent(alias)
 	}
@@ -65,6 +71,18 @@ const utf8Alias = localNamePrefix + "utf8"
 // fmtPackage does for fmt.
 func (t *galaASTTransformer) utf8Package() *ast.Ident {
 	return t.injectedPackage("unicode/utf8", "utf8", utf8Alias, &t.needsUtf8Import, &t.needsUtf8AliasImport)
+}
+
+// namesUtf8Package reports whether qualifier, in generated code, is the
+// package unicode/utf8: the name utf8Package gives it.
+func (t *galaASTTransformer) namesUtf8Package(qualifier string) bool {
+	if qualifier == utf8Alias {
+		return true
+	}
+	if e, ok := t.importManager.GetByAlias(qualifier); ok {
+		return e.Path == "unicode/utf8"
+	}
+	return qualifier == "utf8"
 }
 
 // prependImport adds `import name "path"` (no name when name is "") at the

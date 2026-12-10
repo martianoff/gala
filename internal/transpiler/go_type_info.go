@@ -418,7 +418,8 @@ func (g *GoTypeInfo) GetTypeData(qualifiedName string) *GoTypeData {
 	return g.typeData(qualifiedName)
 }
 
-// GetFieldType returns the type of a struct field, or nil if unknown.
+// GetFieldType returns the type of a struct field, its own or promoted, or
+// nil if unknown.
 func (g *GoTypeInfo) GetFieldType(typeName, fieldName string) Type {
 	if g == nil {
 		return nil
@@ -427,7 +428,16 @@ func (g *GoTypeInfo) GetFieldType(typeName, fieldName string) Type {
 	if td == nil {
 		return nil
 	}
-	return td.Fields[fieldName]
+	return td.Field(fieldName)
+}
+
+// Field is the type of the struct field name, one of its own or one an
+// embedded struct promotes, or nil.
+func (td *GoTypeData) Field(name string) Type {
+	if ft, ok := td.Fields[name]; ok {
+		return ft
+	}
+	return td.PromotedFields[name]
 }
 
 // GetMethodSignature returns the full method signature, or nil if unknown.

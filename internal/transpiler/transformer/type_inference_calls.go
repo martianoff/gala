@@ -352,7 +352,7 @@ func (t *galaASTTransformer) inferCallSelectorType(e *ast.CallExpr, sel *ast.Sel
 	// common-result-type of an if-expression whose branches are `s.Size()` —
 	// must type it as int rather than NilType (the auto-injected `unicode/utf8`
 	// import is not analyzed by goTypeInfo, so it does not resolve otherwise).
-	if pkgId, ok := sel.X.(*ast.Ident); ok && (pkgId.Name == "utf8" || pkgId.Name == utf8Alias) && sel.Sel.Name == "RuneCountInString" {
+	if pkgId, ok := sel.X.(*ast.Ident); ok && sel.Sel.Name == "RuneCountInString" && t.namesUtf8Package(pkgId.Name) {
 		return transpiler.BasicType{Name: "int"}
 	}
 

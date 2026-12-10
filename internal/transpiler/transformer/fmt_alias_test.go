@@ -113,6 +113,18 @@ func TestUtf8ShadowedByName(t *testing.T) {
 			absent:   []string{"_gala_utf8"},
 		},
 		{
+			name:     "unicode/utf8 imported as a dot import and under its name",
+			body:     "import . \"unicode/utf8\"\nimport \"unicode/utf8\"\n\nfunc main() { Println(\"ab\".Size(), utf8.RuneLen('a'), ValidString(\"a\")) }",
+			contains: []string{`utf8.RuneCountInString("ab")`},
+			absent:   []string{"_gala_utf8"},
+		},
+		{
+			name:     "unicode/utf8 imported blank",
+			body:     "import _ \"unicode/utf8\"\n\nfunc main() { Println(\"ab\".Size()) }",
+			contains: []string{`utf8.RuneCountInString("ab")`},
+			absent:   []string{"_.RuneCountInString"},
+		},
+		{
 			name:     "no name utf8",
 			body:     "func main() { Println(\"ab\".Size()) }",
 			contains: []string{`utf8.RuneCountInString("ab")`, `"unicode/utf8"`},

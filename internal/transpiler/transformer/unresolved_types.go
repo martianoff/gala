@@ -193,9 +193,11 @@ func (t *galaASTTransformer) isPackageQualifier(name string) bool {
 // delete this list. That is a change to the import mechanism, not to
 // diagnostics.
 var synthesizedImportQualifiers = map[string]bool{
-	"fmt":   true,
-	"utf8":  true,
-	"embed": true,
+	"fmt":     true,
+	fmtAlias:  true,
+	"utf8":    true,
+	utf8Alias: true,
+	"embed":   true,
 }
 
 // collectGoPackageNames derives the package qualifiers present in Go type info
