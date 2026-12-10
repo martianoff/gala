@@ -6,7 +6,6 @@ import (
 	"go/token"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 
 	"martianoff/gala/galaerr"
@@ -1633,7 +1632,7 @@ func (t *galaASTTransformer) transformTuplePattern(pat patExpr, patternExprs []p
 // types satisfy).
 func (t *galaASTTransformer) tupleArityTest(n int, obj ast.Expr) (ast.Expr, []ast.Stmt, error) {
 	arity := &ast.CallExpr{Fun: t.stdIdent("TupleArity"), Args: []ast.Expr{obj}}
-	return &ast.BinaryExpr{X: arity, Op: token.EQL, Y: &ast.BasicLit{Kind: token.INT, Value: strconv.Itoa(n)}}, nil, nil
+	return &ast.BinaryExpr{X: arity, Op: token.EQL, Y: intLit(n)}, nil, nil
 }
 
 // inferExtractorTypeParams attempts to infer type parameters for a generic extractor
