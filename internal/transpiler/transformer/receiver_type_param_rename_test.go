@@ -71,6 +71,8 @@ func TestMethodTypeParamNamedLikeReceiver(t *testing.T) {
 		{"a prefix of them", "func g() string = Box(3).Both[int](4, \"u\")", "Box_Both[int](Box[int]{"},
 		{"none written", "func g() int = Box(3).Fold(0, (n) => n)", "Box_Fold(Box[int]{"},
 		{"method value", "func g() int {\n    val f = Box(3).Fold[int]\n    f(0, (n) => n)\n}", "Box_Fold[int](__recv_"},
+		// An alias of the receiver's type argument is the same type.
+		{"an alias of the receiver's", "type Id int\n\nfunc g() int = Box(3).Fold[Id](0, (n) => n)", "Box_Fold[Id](Box[int]{"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -89,4 +91,11 @@ func TestMethodTypeParamNamedLikeReceiver(t *testing.T) {
 		require.Error(t, err, input)
 		assert.Contains(t, err.Error(), "GALA-E0146", input)
 	}
+
+	// A type argument the function type a method value is used as gives is
+	// not written: the message says where it comes from.
+	_, err := trans.Transpile(sharedTypeParamDecls+"func g() float64 {\n    val f func(float64, func(int) float64) float64 = Box(3).Fold\n    f(0, (n) => 1.5)\n}\n", "")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "GALA-E0146")
+	assert.Contains(t, err.Error(), "the function type the method value is used as gives float64")
 }

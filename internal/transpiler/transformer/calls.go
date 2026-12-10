@@ -744,7 +744,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 			}
 			return c.anchor()
 		}
-		if err := t.checkMethodTypeArgsMatchReceiver(typeArgsAt, method, typeArgs, methodMeta, typeMeta, recvType); err != nil {
+		if err := t.checkMethodTypeArgsMatchReceiver(typeArgsAt, method, typeArgs, len(typeArgs), methodMeta, typeMeta, recvType); err != nil {
 			return true, nil, err
 		}
 		for i, tp := range methodMeta.TypeParams {
@@ -1803,7 +1803,7 @@ func (t *galaASTTransformer) emitGenericMethodFreeFunc(
 func (t *galaASTTransformer) appendedReceiverTypeArgs(recvType transpiler.Type, methodMeta *transpiler.MethodMetadata, lookupBaseName string) []ast.Expr {
 	var shared map[int]int
 	if methodMeta != nil {
-		if recvMeta := t.getTypeMeta(lookupBaseName); recvMeta != nil {
+		if recvMeta, _ := t.getTypeMetaResolved(lookupBaseName); recvMeta != nil {
 			shared = sharedTypeParams(methodMeta, recvMeta)
 		}
 	}
@@ -1842,8 +1842,11 @@ func sharedTypeParams(methodMeta *transpiler.MethodMetadata, recvMeta *transpile
 // method of typeMeta's type, writing for a type parameter the method names
 // like one of the receiver's (sharedTypeParams) a type argument other than
 // the receiver's (GALA-E0146): the method's is the receiver's, so the call
-// would ask for two types at once. at is where the type arguments are written.
-func (t *galaASTTransformer) checkMethodTypeArgsMatchReceiver(at func() srcNode, method string, typeArgs []ast.Expr, methodMeta *transpiler.MethodMetadata, typeMeta *transpiler.TypeMetadata, recvType transpiler.Type) error {
+// would ask for two types at once. at is where the type arguments are written;
+// the first written of typeArgs are, the rest the function type the method
+// value is used as gives. Types are compared as Go does, aliases followed; a
+// comparison that is not known is left to Go.
+func (t *galaASTTransformer) checkMethodTypeArgsMatchReceiver(at func() srcNode, method string, typeArgs []ast.Expr, written int, methodMeta *transpiler.MethodMetadata, typeMeta *transpiler.TypeMetadata, recvType transpiler.Type) error {
 	if len(typeArgs) == 0 {
 		return nil
 	}
@@ -1851,24 +1854,28 @@ func (t *galaASTTransformer) checkMethodTypeArgsMatchReceiver(at func() srcNode,
 	if len(shared) == 0 {
 		return nil
 	}
-	recvTypeArgs := t.getReceiverTypeArgs(recvType)
+	recvTypeArgs := t.getReceiverTypeArgTypes(recvType)
 	for j := range typeMeta.TypeParams {
 		i, isShared := shared[j]
-		if !isShared || i >= len(typeArgs) || j >= len(recvTypeArgs) {
+		if !isShared || i >= len(typeArgs) || j >= len(recvTypeArgs) || t.mentionsUnboundTypeParam(recvTypeArgs[j]) {
 			continue
 		}
-		if ident, ok := recvTypeArgs[j].(*ast.Ident); ok && t.isUnboundTypeParam(ident.Name) {
+		given := t.astTypeToTranspilerType(typeArgs[i])
+		if same, known := t.identicalTypes(given, recvTypeArgs[j]); same || !known {
 			continue
 		}
-		written, recv := t.exprToTypeString(typeArgs[i]), t.exprToTypeString(recvTypeArgs[j])
-		if written == recv {
-			continue
+		recv := recvTypeArgs[j].String()
+		msg := fmt.Sprintf("%s's type parameter %s is its receiver's, which is %s here, but the call writes %s for it",
+			method, methodMeta.TypeParams[i], recv, given)
+		hint := fmt.Sprintf("write %s, or leave the type arguments out; to let the method take another type, give its type parameter a name of its own", recv)
+		if i >= written {
+			msg = fmt.Sprintf("%s's type parameter %s is its receiver's, which is %s here, but the function type the method value is used as gives %s for it",
+				method, methodMeta.TypeParams[i], recv, given)
+			hint = fmt.Sprintf("use the method value where a function of %s is expected; to let the method take another type, give its type parameter a name of its own", recv)
 		}
-		err := t.semanticErrorAtNode(at(), fmt.Sprintf(
-			"%s's type parameter %s is its receiver's, which is %s here, but the call writes %s for it",
-			method, methodMeta.TypeParams[i], recv, written))
+		err := t.semanticErrorAtNode(at(), msg)
 		err.Code = galaerr.CodeMethodTypeArgConflict
-		err.Hint = fmt.Sprintf("write %s, or leave the type arguments out; to let the method take another type, give its type parameter a name of its own", recv)
+		err.Hint = hint
 		return err
 	}
 	return nil
