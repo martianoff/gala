@@ -1573,12 +1573,16 @@ type placeholderTakes struct {
 	// position: the placeholder scope binds each to its own parameter's type
 	// (see lowerPlaceholderBody). Unset, every `_` reads the one `_` binding.
 	names []string
+	// direct: a `_` it takes sits outside every call argument of its
+	// argument, so the lambda takes it whatever those calls take.
+	direct bool
 }
 
 // newPlaceholderTakes is the placeholderTakes of e, a placeholder lambda's
 // argument, before any `_` of it is lowered.
 func newPlaceholderTakes(e exprSrc) *placeholderTakes {
-	p := &placeholderTakes{}
+	_, direct := placeholderSites(e)
+	p := &placeholderTakes{direct: direct}
 	visitPlaceholders(e, func(n native.GalaNodeRef) {
 		if p.index == nil {
 			p.index, p.reads = map[native.GalaNodeRef]int{}, map[*ast.Ident]int{}

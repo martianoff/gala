@@ -272,29 +272,41 @@ func visitPlaceholdersNative(n native.GalaNodeRef, visit func(native.GalaNodeRef
 // countPlaceholders counts) sits in an argument of a call written in e, which
 // may be that call's own rather than a placeholder lambda's e is.
 func placeholderInCallArg(e exprSrc) bool {
-	found := false
-	var walk func(n native.GalaNodeRef, inArg bool)
-	walk = func(n native.GalaNodeRef, inArg bool) {
+	inArg, _ := placeholderSites(e)
+	return inArg
+}
+
+// placeholderSites reports whether a `_` placeholder written in e (one
+// countPlaceholders counts) sits in an argument of a call written in e, and
+// whether one sits outside every such argument: a placeholder lambda e is
+// takes that one, whatever its calls take.
+func placeholderSites(e exprSrc) (inArg, outside bool) {
+	var walk func(n native.GalaNodeRef, arg bool)
+	walk = func(n native.GalaNodeRef, arg bool) {
 		switch n.Kind() {
 		case native.GalaKIND_lambdaExpression, native.GalaKIND_caseClause:
 			return
 		case native.GalaKIND_argument:
-			inArg = true
+			arg = true
 		}
 		for i := range n.ChildCount() {
 			c := n.Child(i)
 			switch {
 			case !c.IsToken():
-				walk(c.Node(), inArg)
-			case c.Terminal().GetText() == "_" && inArg:
-				found = true
+				walk(c.Node(), arg)
+			case c.Terminal().GetText() == "_":
+				if arg {
+					inArg = true
+				} else {
+					outside = true
+				}
 			}
 		}
 	}
 	if e.node.Ok() {
 		walk(e.node, false)
 	}
-	return found
+	return inArg, outside
 }
 
 // escapesNative is escapes of the native node n.

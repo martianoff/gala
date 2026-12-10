@@ -8795,8 +8795,8 @@ func (c functionCallContext) unboundStructTypeParams() []string {
 // untyped, for that placeholder only, which then takes the type of the
 // parameter its `_` fills when that says (typePlaceholderFromUse,
 // `compose(double(_), twice)`, #1566). Inside a placeholder lambda's body it
-// is none when an argument, not a lambda, holds a `_`: the call may be the
-// one that takes it.
+// is none when an argument holds a `_` that may be the enclosing lambda's
+// (mayTakeEnclosingPlaceholder).
 func (t *galaASTTransformer) untypedLambdaTypeParams(funcMeta *transpiler.FunctionMetadata, args []callArg, subst typeSubstMap, placeholders map[string]bool, fromSlot typeSubstMap, nested bool) []string {
 	var out []string
 	for _, tp := range funcMeta.TypeParams {
@@ -8849,28 +8849,43 @@ func (t *galaASTTransformer) untypedLambdaTypeParams(funcMeta *transpiler.Functi
 			out = append(out, tp)
 		}
 	}
-	// Inside a placeholder lambda's body, a call one of whose arguments holds
-	// a `_` may be the one that takes it, which is lowered before it is known
-	// whose it is (tryRewriteAsPlaceholderLambda, which also tries a `_` the
-	// call takes itself: `apply(compose(_ + 1, twice), 3)`); that lowering
-	// keeps the `any` it had. A call with none takes no enclosing `_`.
-	if len(out) > 0 && t.inPlaceholderBody() && slices.ContainsFunc(args, func(a callArg) bool {
-		return !a.lambda.ok() && countPlaceholders(a.expr) > 0
-	}) {
+	if len(out) > 0 && slices.ContainsFunc(args, func(a callArg) bool { return t.mayTakeEnclosingPlaceholder(a, funcMeta, nested) }) {
 		return nil
 	}
 	return out
 }
 
-// inPlaceholderBody reports whether lowering is inside a placeholder
-// lambda's body.
-func (t *galaASTTransformer) inPlaceholderBody() bool {
+// mayTakeEnclosingPlaceholder reports whether a, an argument of a call to
+// funcMeta, holds a `_` that may be an enclosing placeholder lambda's: the
+// call is lowered in its body before it is known whose it is
+// (tryRewriteAsPlaceholderLambda), so it keeps the `any` it had. That
+// lowering also tries a `_` the call takes itself (`apply(compose(_ + 1,
+// twice), 3)` tries `apply`'s placeholder lambda first), unless every
+// enclosing placeholder lambda takes a `_` outside its calls' arguments
+// (`_ + compose(_ + 1, twice)(1)`): there the call's own placeholder lambda
+// (nested as for untypedLambdaTypeParams) is the call's.
+func (t *galaASTTransformer) mayTakeEnclosingPlaceholder(a callArg, funcMeta *transpiler.FunctionMetadata, nested bool) bool {
+	if a.lambda.ok() || countPlaceholders(a.expr) == 0 {
+		return false
+	}
+	enclosing, direct := false, true
 	for sc := t.currentScope; sc != nil; sc = sc.parent {
 		if sc.placeholder != nil {
-			return true
+			enclosing, direct = true, direct && sc.placeholder.direct
 		}
 	}
-	return false
+	if !enclosing {
+		return false
+	}
+	if !direct {
+		return true
+	}
+	pi := paramIndex(a.slot, funcMeta.ParamTypes, funcMeta.Variadic)
+	if pi < 0 {
+		return true
+	}
+	param, _ := transpiler.UnwrapSendable(funcMeta.ParamTypes[pi])
+	return a.spread || !t.isPlaceholderLambdaArg(a.expr, param) || (!nested && placeholderInCallArg(a.expr))
 }
 
 // unboundParamLambdaExpectation masks out of expected, the type of the
