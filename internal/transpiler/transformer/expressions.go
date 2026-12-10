@@ -693,9 +693,9 @@ type slot struct {
 	// which typ has lost (see ofDeclaredFuncType); nil for any other slot,
 	// which the check leaves alone.
 	declared transpiler.Type
-	// declaredResult: the result of declared, a thunk, as the type the
-	// call's value fills binds it (declaredThunkResult); nil when unbound.
-	declaredResult transpiler.Type
+	// declaredResults: the results of declared, a thunk, as the type the
+	// call's value fills may bind them (declaredThunkResults).
+	declaredResults []transpiler.Type
 	// tryThunk: the slot is the thunk parameter of Try(...), which turns an
 	// error into a Failure, so a Go call there yields its plain value and
 	// panics on the error rather than producing a Try (see tryThunkValue).
