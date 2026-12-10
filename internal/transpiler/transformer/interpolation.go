@@ -33,17 +33,25 @@ const fmtAlias = localNamePrefix + "fmt"
 // the file import it under that name: the name the file imports fmt under, or
 // fmt, unless a binding, type parameter, function or type has that name.
 func (t *galaASTTransformer) fmtPackage() *ast.Ident {
-	name := "fmt"
+	return t.injectedPackage("fmt", "fmt", fmtAlias, &t.needsFmtImport, &t.needsFmtAliasImport)
+}
+
+// injectedPackage names the Go package path, which generated code calls
+// without the GALA source importing it, where it is called: the name the file
+// imports it under, or name; alias when that name is taken here. It sets
+// needsImport or needsAlias when the file has to import it under name or
+// alias.
+func (t *galaASTTransformer) injectedPackage(path, name, alias string, needsImport, needsAlias *bool) *ast.Ident {
 	imported := false
-	if e, ok := t.importManager.GetByPath("fmt"); ok && e != nil && !e.IsDot && !e.Implicit() {
-		name, imported = e.QualifierFor("fmt"), true
+	if e, ok := t.importManager.GetByPath(path); ok && e != nil && !e.IsDot && !e.Implicit() {
+		name, imported = e.QualifierFor(name), true
 	}
 	if t.nameTaken(name) {
-		t.needsFmtAliasImport = true
-		return ast.NewIdent(fmtAlias)
+		*needsAlias = true
+		return ast.NewIdent(alias)
 	}
 	if !imported {
-		t.needsFmtImport = true
+		*needsImport = true
 	}
 	return ast.NewIdent(name)
 }
@@ -56,19 +64,17 @@ const utf8Alias = localNamePrefix + "utf8"
 // (a string's Size), and makes the file import it under that name, as
 // fmtPackage does for fmt.
 func (t *galaASTTransformer) utf8Package() *ast.Ident {
-	name := "utf8"
-	imported := false
-	if e, ok := t.importManager.GetByPath("unicode/utf8"); ok && e != nil && !e.IsDot && !e.Implicit() {
-		name, imported = e.QualifierFor("utf8"), true
+	return t.injectedPackage("unicode/utf8", "utf8", utf8Alias, &t.needsUtf8Import, &t.needsUtf8AliasImport)
+}
+
+// prependImport adds `import name "path"` (no name when name is "") at the
+// head of file, for a package generated code calls on its own.
+func prependImport(file *ast.File, name, path string) {
+	spec := &ast.ImportSpec{Path: &ast.BasicLit{Kind: token.STRING, Value: strconv.Quote(path)}}
+	if name != "" {
+		spec.Name = ast.NewIdent(name)
 	}
-	if t.nameTaken(name) {
-		t.needsUtf8AliasImport = true
-		return ast.NewIdent(utf8Alias)
-	}
-	if !imported {
-		t.needsUtf8Import = true
-	}
-	return ast.NewIdent(name)
+	file.Decls = append([]ast.Decl{&ast.GenDecl{Tok: token.IMPORT, Specs: []ast.Spec{spec}}}, file.Decls...)
 }
 
 // nameTaken reports whether name, at this point of the file, means something

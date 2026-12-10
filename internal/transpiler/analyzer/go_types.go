@@ -2024,15 +2024,19 @@ func (s typeSet) intersect(o typeSet) typeSet {
 // (LookupFieldOrMethod): the shallowest one, none when two at that depth
 // tie, and none when a method of that depth or shallower has the name.
 func promotedFields(typ types.Type, s *types.Struct, pkg *types.Package, visible func(types.Object) bool, home *types.Package) map[string]transpiler.Type {
-	// The names of every field reachable through an embedded struct; a
-	// struct already walked (an embedded *T that embeds T) is skipped.
-	var names []string
+	if !slices.ContainsFunc(slices.Collect(s.Fields()), (*types.Var).Embedded) {
+		return nil
+	}
+	// The names of the fields reachable through an embedded struct, each
+	// once, and not one of the struct's own; a struct already walked (an
+	// embedded *T that embeds T) is skipped.
+	names := map[string]bool{}
 	seen := map[types.Type]bool{}
 	var walk func(st *types.Struct, depth int)
 	walk = func(st *types.Struct, depth int) {
 		for f := range st.Fields() {
 			if depth > 0 && visible(f) {
-				names = append(names, f.Name())
+				names[f.Name()] = true
 			}
 			if !f.Embedded() {
 				continue
@@ -2050,8 +2054,11 @@ func promotedFields(typ types.Type, s *types.Struct, pkg *types.Package, visible
 		}
 	}
 	walk(s, 0)
+	for f := range s.Fields() {
+		delete(names, f.Name())
+	}
 	var out map[string]transpiler.Type
-	for _, name := range names {
+	for name := range names {
 		obj, index, _ := types.LookupFieldOrMethod(typ, false, pkg, name)
 		v, isVar := obj.(*types.Var)
 		if !isVar || !v.IsField() || len(index) < 2 {
