@@ -80,8 +80,9 @@ func TestListConstructionDifferential(t *testing.T) {
 	}
 }
 
-// listDiffSizes adds the lengths around shortListLength, where Filter, Collect
-// and FoldRight switch from recursion to a loop, to the shared boundary sizes.
+// listDiffSizes adds the lengths around shortListLength, where Filter, Collect,
+// TakeWhile and FoldRight switch from recursion to a loop, to the shared
+// boundary sizes.
 var listDiffSizes = append(slices.Clone(BoundarySizes), 511, 512, 513)
 
 func TestListOpsDifferential(t *testing.T) {
@@ -139,6 +140,15 @@ func TestListOpsDifferential(t *testing.T) {
 			below := func(x int) bool { return x < n/8 }
 			checkList(p, "TakeWhile", l.TakeWhile(below), RefTakeWhile(ref, below))
 			checkList(p, "DropWhile", l.DropWhile(below), RefDropWhile(ref, below))
+			// A prefix that is the whole list, and one that is all but the last element.
+			always := func(int) bool { return true }
+			checkList(p, "TakeWhile(always)", l.TakeWhile(always), RefTakeWhile(ref, always))
+			checkList(p, "DropWhile(always)", l.DropWhile(always), RefDropWhile(ref, always))
+			if n > 0 {
+				seen := 0
+				allButLast := func(int) bool { seen++; return seen < n }
+				checkList(p, "TakeWhile(all but last)", l.TakeWhile(allButLast), ref[:n-1])
+			}
 			span := l.Span(below)
 			checkList(p, "Span.1", span.V1.Get(), RefTakeWhile(ref, below))
 			checkList(p, "Span.2", span.V2.Get(), RefDropWhile(ref, below))
