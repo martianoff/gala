@@ -8723,7 +8723,9 @@ func (c functionCallContext) unboundStructTypeParams() []string {
 // (`run("", apply1(_ + 1))`), whose result then types it; nested counts it as
 // untyped, for that placeholder only, which then takes the type of the
 // parameter its `_` fills when that says (typePlaceholderFromUse,
-// `compose(double(_), twice)`, #1566).
+// `compose(double(_), twice)`, #1566). Inside a placeholder lambda's body it
+// is none when an argument, not a lambda, holds a `_`: the call may be the
+// one that takes it.
 func (t *galaASTTransformer) untypedLambdaTypeParams(funcMeta *transpiler.FunctionMetadata, args []callArg, subst typeSubstMap, placeholders map[string]bool, fromSlot typeSubstMap, nested bool) []string {
 	var out []string
 	for _, tp := range funcMeta.TypeParams {
@@ -8778,8 +8780,9 @@ func (t *galaASTTransformer) untypedLambdaTypeParams(funcMeta *transpiler.Functi
 	}
 	// Inside a placeholder lambda's body, a call one of whose arguments holds
 	// a `_` may be the one that takes it, which is lowered before it is known
-	// whose it is (tryRewriteAsPlaceholderLambda); that lowering keeps the
-	// `any` it had. A call with none takes no enclosing `_`.
+	// whose it is (tryRewriteAsPlaceholderLambda, which also tries a `_` the
+	// call takes itself: `apply(compose(_ + 1, twice), 3)`); that lowering
+	// keeps the `any` it had. A call with none takes no enclosing `_`.
 	if len(out) > 0 && t.inPlaceholderBody() && slices.ContainsFunc(args, func(a callArg) bool {
 		return !a.lambda.ok() && countPlaceholders(a.expr) > 0
 	}) {
