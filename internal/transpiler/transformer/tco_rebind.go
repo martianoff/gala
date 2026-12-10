@@ -24,7 +24,7 @@ import (
 //	func(n int) bool { return reg(func() int { return n }) || n == 0 }(n)
 //
 // The function returns the condition's type, `bool` when it is unknown (Go
-// takes nothing else as a condition). A condition that captures no parameter
+// takes nothing else as a condition, and the value is converted to it). A condition that captures no parameter
 // is left as it is. It reports false where it cannot rebind — the
 // condition's or a captured parameter's type cannot be spelled in the body,
 // or a `var` parameter is surely captured (cond may write it, through a
@@ -62,9 +62,12 @@ func (t *galaASTTransformer) rebindCapturedParams(cond *ast.Expr, tc *tailCtx) b
 	if len(params) == 0 {
 		return true
 	}
-	result := t.knownTypeExpr(t.getExprTypeName(*cond))
+	value := *cond
+	result := t.knownTypeExpr(t.getExprTypeName(value))
 	if result == nil {
+		// A defined bool type is no bool: convert it.
 		result = ast.NewIdent("bool")
+		value = &ast.CallExpr{Fun: ast.NewIdent("bool"), Args: []ast.Expr{value}}
 	}
 	if namesAny(result, tc.hiding) {
 		return false
@@ -75,7 +78,7 @@ func (t *galaASTTransformer) rebindCapturedParams(cond *ast.Expr, tc *tailCtx) b
 				Params:  &ast.FieldList{List: params},
 				Results: &ast.FieldList{List: []*ast.Field{{Type: result}}},
 			},
-			Body: &ast.BlockStmt{List: []ast.Stmt{&ast.ReturnStmt{Results: []ast.Expr{*cond}}}},
+			Body: &ast.BlockStmt{List: []ast.Stmt{&ast.ReturnStmt{Results: []ast.Expr{value}}}},
 		},
 		Args: args,
 	}
@@ -96,8 +99,10 @@ const (
 // capturedParams is the set of names, among the parameter names names, that
 // something in e can keep past e's evaluation: a function literal or
 // goroutine reading the parameter, its address (`&n`, as a lowered generic
-// method value takes it), or a pointer-receiver method value over it or a
-// field of it (`c.Count`), which binds its address where it stands. With
+// method value takes it), a pointer-receiver method value over it or a field
+// of it (`c.Count`), which binds its address where it stands, or a call of a
+// pointer-receiver method on it whose result is a pointer or a function,
+// which may hold that address (`c.Self()`). With
 // unknownBinds, a selector whose operand's methods are unknown counts too, as
 // capturePerhaps. A function literal called on the spot (an if-expression or
 // match lowered in the condition) keeps nothing itself; its body is searched
@@ -105,6 +110,9 @@ const (
 func (t *galaASTTransformer) capturedParams(e ast.Expr, names []string, unknownBinds bool) map[string]capture {
 	captured := map[string]capture{}
 	note := func(name string, how capture) {
+		if name == "_" {
+			return // blank: no variable to keep
+		}
 		if prev, ok := captured[name]; !ok || how > prev {
 			captured[name] = how
 		}
@@ -120,7 +128,7 @@ func (t *galaASTTransformer) capturedParams(e ast.Expr, names []string, unknownB
 			}
 			return false
 		case *ast.UnaryExpr:
-			if id := rootIdent(n.X); n.Op == token.AND && id != nil && slices.Contains(names, id.Name) {
+			if id := t.rootIdent(n.X); n.Op == token.AND && id != nil && slices.Contains(names, id.Name) {
 				note(id.Name, captureSurely)
 			}
 		case *ast.CallExpr:
@@ -130,6 +138,9 @@ func (t *galaASTTransformer) capturedParams(e ast.Expr, names []string, unknownB
 				ast.Inspect(f.Body, walk)
 			case *ast.SelectorExpr:
 				// A method called here, not a method value.
+				if id := t.rootIdent(f.X); id != nil && slices.Contains(names, id.Name) && t.mayKeepReceiver(n, f) {
+					note(id.Name, captureSurely)
+				}
 				ast.Inspect(f.X, walk)
 			default:
 				ast.Inspect(fun, walk)
@@ -139,7 +150,7 @@ func (t *galaASTTransformer) capturedParams(e ast.Expr, names []string, unknownB
 			}
 			return false
 		case *ast.SelectorExpr:
-			if id := rootIdent(n.X); id != nil && slices.Contains(names, id.Name) {
+			if id := t.rootIdent(n.X); id != nil && slices.Contains(names, id.Name) {
 				switch binds, known := t.bindsAddress(n); {
 				case binds:
 					note(id.Name, captureSurely)
@@ -171,9 +182,25 @@ func (t *galaASTTransformer) bindsAddress(sel *ast.SelectorExpr) (binds, known b
 	return t.hasPointerReceiverMethod(typ, sel.Sel.Name), true
 }
 
+// mayKeepReceiver reports whether call, a call of the method sel, takes its
+// operand's address (a method declared on *T only) and returns a pointer or a
+// function, which may hold that address.
+func (t *galaASTTransformer) mayKeepReceiver(call *ast.CallExpr, sel *ast.SelectorExpr) bool {
+	if !t.hasPointerReceiverMethod(t.getExprTypeName(sel.X), sel.Sel.Name) {
+		return false
+	}
+	result := t.getExprTypeName(call)
+	if result == nil || transpiler.IsUnusable(result) {
+		return false
+	}
+	_, isPtr := result.(transpiler.PointerType)
+	return isPtr || t.resolveTranspilerTypeAsFuncType(result) != nil
+}
+
 // rootIdent is the variable e selects or indexes into (`c` of `c.a[i].b`),
-// nil when e is rooted in anything else, a pointer dereference included.
-func rootIdent(e ast.Expr) *ast.Ident {
+// nil when e is rooted in anything else: a pointer dereference, or a selector
+// through a pointer, whose target the variable's reassignment leaves alone.
+func (t *galaASTTransformer) rootIdent(e ast.Expr) *ast.Ident {
 	for {
 		switch x := e.(type) {
 		case *ast.Ident:
@@ -181,6 +208,9 @@ func rootIdent(e ast.Expr) *ast.Ident {
 		case *ast.ParenExpr:
 			e = x.X
 		case *ast.SelectorExpr:
+			if typ := t.getExprTypeName(x.X); typ != nil && t.selectsThroughPointer(typ) {
+				return nil
+			}
 			e = x.X
 		case *ast.IndexExpr:
 			e = x.X

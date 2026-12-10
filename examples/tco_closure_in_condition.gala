@@ -42,6 +42,19 @@ func keep(p *int) bool {
 // share between calls, so it keeps its recursion: the pointers read 2, 1, 0.
 func byAddress(var n int) int = if (keep(&n) || n == 0) 0 else byAddress(n - 1)
 
+func (c Ptr[Counter]) Self() Ptr[Counter] = c
+
+var selves = EmptyArray[Ptr[Counter]]()
+
+func keepSelf(c Ptr[Counter]) bool {
+    selves = selves.Append(c)
+    false
+}
+
+// bySelf keeps the pointer c.Self() returns, which is c's address, so every
+// kept pointer reads its own call's c.
+func bySelf(c Counter) int = if (keepSelf(c.Self()) || c.N == 0) 0 else bySelf(Counter(c.N - 1))
+
 func isZero(f func() int) bool = f() == 0
 
 // atZero makes a closure over n only in the condition of the last call, where
@@ -71,6 +84,8 @@ func main() {
     Println(viaArg(2, 0, Counter(5)))
     byAddress(2)
     Println(ptrs.Map((p) => *p))
+    bySelf(Counter(2))
+    Println(selves.Map((c) => c.N))
     Println(atZero(100000000))
     Println(isOdd(100000001, false))
     Println(countDown(100000000))

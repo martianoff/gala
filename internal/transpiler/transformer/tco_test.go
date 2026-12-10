@@ -329,6 +329,22 @@ func main() {
 			mustHave: []string{"for {", "continue"},
 		},
 		{
+			// A blank parameter is no variable a closure can keep.
+			name: "blank parameter is never copied",
+			input: `package main
+
+func keep(f func() int) bool = f() < 0
+
+func loop(_ int, n int) int = if (n == 0 || keep(() => n)) 0 else loop(0, n - 1)
+
+func main() {
+    Println(loop(0, 3))
+}
+`,
+			mustHave: []string{"for {", "if func(n int) bool {", "}(n)"},
+			mustMiss: []string{"(_)"},
+		},
+		{
 			// A closure over no parameter sees nothing the loop reassigns.
 			name: "closure over no parameter in a condition keeps the loop",
 			input: `package main
