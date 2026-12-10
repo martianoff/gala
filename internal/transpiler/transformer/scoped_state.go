@@ -114,6 +114,7 @@ var accumulatedStateFields = []string{
 	"resultGenericMethods",
 	"typeParamMethods",
 	"functions",
+	"galaPathByName",
 	"galaPkgPaths",
 	"dotImportedVals",
 	"galaDotImports",

@@ -6,7 +6,9 @@ import (
 	"go/token"
 	"martianoff/gala/galaerr"
 	"martianoff/gala/internal/transpiler"
+	"martianoff/gala/internal/transpiler/module"
 	"martianoff/gala/internal/transpiler/registry"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -315,14 +317,69 @@ func (t *galaASTTransformer) unimportableType(typ transpiler.Type) (transpiler.N
 	if len(owns) == 0 {
 		return transpiler.NamedType{}, false
 	}
+	var galaPath string
 	found := transpiler.FirstType(typ, func(x transpiler.Type) bool {
 		nt, isNamed := x.(transpiler.NamedType)
-		return isNamed && nt.ImportPath != "" && !slices.ContainsFunc(owns, func(own string) bool {
-			return transpiler.ImportVisible(nt.ImportPath, own)
-		})
+		if !isNamed {
+			return false
+		}
+		path := nt.ImportPath
+		if path == "" {
+			path = t.galaTypePackagePath(nt)
+		}
+		if path == "" || slices.ContainsFunc(owns, func(own string) bool { return transpiler.ImportVisible(path, own) }) {
+			return false
+		}
+		if nt.ImportPath == "" {
+			if !t.galaTypeLayoutViolates(nt) {
+				return false
+			}
+			galaPath = path
+		}
+		return true
 	})
 	named, ok := found.(transpiler.NamedType)
+	if ok && named.ImportPath == "" {
+		named.ImportPath = galaPath
+	}
 	return named, ok
+}
+
+// galaTypePackagePath is the import path of the GALA package that declares
+// nt, a type that carries only its package's name: the one GALA package of
+// that name the build loaded (richAST.Packages). It is "" for a type of this
+// package and where no GALA package or more than one has the name.
+func (t *galaASTTransformer) galaTypePackagePath(nt transpiler.NamedType) string {
+	if nt.Package == "" || nt.Package == t.packageName {
+		return ""
+	}
+	return t.galaPackagePath(nt.Package)
+}
+
+// galaTypeLayoutViolates confirms by the layout that this file may not
+// import the package that declares nt, as GALA-E0041 confirms an import
+// (module.DirContainsInternalViolation): a package's import path need not be
+// its directory's (a Bazel importpath). It is false where nt's file is not
+// known.
+func (t *galaASTTransformer) galaTypeLayoutViolates(nt transpiler.NamedType) bool {
+	meta := t.getTypeMeta(nt.Package + "." + nt.Name)
+	return t.filePath != "" && meta != nil && meta.DefinedIn != "" &&
+		module.DirContainsInternalViolation(filepath.Dir(t.filePath), filepath.Dir(meta.DefinedIn))
+}
+
+// galaPackagePath is the import path of the one GALA package named name the
+// build loaded (richAST.Packages); "" where none or more than one is.
+func (t *galaASTTransformer) galaPackagePath(name string) string {
+	if t.galaPathByName == nil {
+		t.galaPathByName = make(map[string]string, len(t.richAST.Packages))
+		for path, pkg := range t.richAST.Packages {
+			if _, seen := t.galaPathByName[pkg]; seen {
+				path = ""
+			}
+			t.galaPathByName[pkg] = path
+		}
+	}
+	return t.galaPathByName[name]
 }
 
 // spellType is typeToExpr without the anonymous-struct check, which

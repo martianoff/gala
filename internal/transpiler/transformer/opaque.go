@@ -141,7 +141,21 @@ func (t *galaASTTransformer) diagQualifier(pkg string) string {
 	if entry, ok := t.importManager.Qualifier(pkg); ok && entry.Alias != "" && !entry.implicit {
 		return entry.Alias + "."
 	}
-	return pkg + "."
+	return t.packageKeyName(pkg) + "."
+}
+
+// packageKeyName is the name of the package pkg is the key of, keyed apart
+// from another of its name (see transpiler.PackageKey); else pkg itself. A
+// package merely named with `__` is not a key.
+func (t *galaASTTransformer) packageKeyName(pkg string) string {
+	if t.richAST != nil {
+		for path, key := range t.richAST.PackageKeys {
+			if key == pkg {
+				return transpiler.PackageKeyName(key, path)
+			}
+		}
+	}
+	return pkg
 }
 
 // opaqueName is how diagnostics spell the opaque type meta describes.
