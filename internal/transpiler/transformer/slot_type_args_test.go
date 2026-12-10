@@ -444,6 +444,7 @@ func TestSlotTypeArgsLambdaParameter(t *testing.T) {
 		"func f() int = apply(_ + compose((x) => x + 1, twice)(1), 3)",
 		"func f() int = apply(_ + compose((x) => 5, twice)(1), 3)",
 		"func f() int = apply(_ + Ops(1).Compose((x) => x + 1, twice)(1), 3)",
+		"func f() int = apply(compose((x) => x + 1, twice)(_), 3)",
 	} {
 		_, err := trans.Transpile(slotTypeArgDecls+decls+input+"\n", "")
 		require.Error(t, err, input)
