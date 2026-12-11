@@ -46,6 +46,14 @@ func renameReceiverTypeParams(meta *transpiler.MethodMetadata, recvNames, typeTy
 	methodParams := slices.Clone(meta.TypeParams)
 	taken := slices.Concat(recvNames, typeTypeParams, meta.TypeParams)
 	for i, name := range methodParams {
+		// One spelled like a parameter the receiver names is that parameter
+		// (`U` of `func (b Box[U]) Fold[U any]`, `Y` of `func (p Pair[A, Y])
+		// Pick[Y any]`): the function the method lowers to declares it once,
+		// so it takes the type's name.
+		if k := slices.Index(recvNames, name); k >= 0 {
+			methodParams[i] = typeTypeParams[k]
+			continue
+		}
 		if !slices.Contains(typeTypeParams, name) {
 			continue
 		}
@@ -62,8 +70,8 @@ func renameReceiverTypeParams(meta *transpiler.MethodMetadata, recvNames, typeTy
 	if meta.TypeParamConstraints != nil {
 		constraints := make(map[string]transpiler.Type, len(meta.TypeParamConstraints))
 		for name, c := range meta.TypeParamConstraints {
-			if r, ok := renames[name]; ok && slices.Contains(typeTypeParams, name) {
-				name = r.String()
+			if i := slices.Index(meta.TypeParams, name); i >= 0 {
+				name = methodParams[i]
 			}
 			constraints[name] = transpiler.SubstituteTypeParams(c, renames)
 		}
