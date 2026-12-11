@@ -123,40 +123,23 @@ func (t *galaASTTransformer) bindTypeParams(params ...*ast.Field) func() {
 }
 
 // hideForwardAlias takes name, a forward-bound alias (bindAllForwardAliases)
-// a type parameter of the name hides, out of t.typeAliases. Every other
-// forward alias whose chain passes through it is first bound to the end of
-// that chain (`type W T2` to T2's target), which the type parameter would
-// otherwise cut short. It returns the functions that put each back.
+// a type parameter of the name hides, out of t.typeAliases. Each other
+// forward alias that names it is first bound one step past it, to its
+// target (`type W T2` to T2's), which the type parameter would otherwise cut
+// short; every other link of the chain stays, with its methods. It returns
+// the functions that put each back.
 func (t *galaASTTransformer) hideForwardAlias(name string) []func() {
+	hidden, ok := t.typeAliases[name]
 	var restores []func()
-	for other := range t.forwardAliases {
-		if other == name {
-			continue
+	if ok {
+		for other := range t.forwardAliases {
+			if target, bound := t.typeAliases[other]; other != name && bound && target.BaseName() == name {
+				restores = append(restores, saveEntry(t.typeAliases, other))
+				t.typeAliases[other] = hidden
+			}
 		}
-		target, ok := t.typeAliases[other]
-		if !ok || !t.chainPasses(target, name) {
-			continue
-		}
-		end := t.followAliasChain(target)
-		restores = append(restores, saveEntry(t.typeAliases, other))
-		t.typeAliases[other] = end
 	}
 	return append(restores, saveEntry(t.typeAliases, name))
-}
-
-// chainPasses reports whether the alias chain from typ names name on the way.
-func (t *galaASTTransformer) chainPasses(typ transpiler.Type, name string) bool {
-	for hop := 0; hop <= len(t.typeAliases) && typ != nil; hop++ {
-		if typ.BaseName() == name {
-			return true
-		}
-		next, ok := t.aliasTarget(typ)
-		if !ok || next.BaseName() == typ.BaseName() {
-			return false
-		}
-		typ = next
-	}
-	return false
 }
 
 // constrainReceiverTypeParams records the constraints of the type parameters

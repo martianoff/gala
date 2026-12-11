@@ -33,6 +33,22 @@ func (m Mid) Twice() int = m.V * 2
 
 func twice(o Outer) int = o.Twice()
 
+// A type parameter named like a link of the chain (Mid2) leaves the other
+// links, and the method of Hop, in place.
+func thriceIn[Mid2 any](w Top, m Mid2) int = w.Thrice()
+
+type Top Hop
+
+type Hop Mid2
+
+type Mid2 Leaf
+
+type Leaf struct {
+    V int
+}
+
+func (h Hop) Thrice() int = h.V * 3
+
 func main() {
     Println(get(mk()))
     Println(ArrayOf(Wrapper(1)).Map((x) => x.Value))
@@ -40,6 +56,7 @@ func main() {
     Println(Mod(4) == Mod(14))
     Println(show(Money(250)))
     Println(twice(Outer(5)))
+    Println(thriceIn(Top(4), "x"))
 }
 
 type Outer Mid
