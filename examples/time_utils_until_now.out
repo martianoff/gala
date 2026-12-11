@@ -1,0 +1,5 @@
+future UntilNow positive: true
+past UntilNow negative: true
+future SinceNow negative: true
+past SinceNow positive: true
+future UntilNow about 1h: true

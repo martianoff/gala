@@ -454,11 +454,11 @@ func Sleep(d Duration) {
 // After returns the instant after the given duration from now.
 func After(d Duration) Instant = Now().Plus(d)
 
-// SinceNow calculates how long ago an instant was.
+// SinceNow is the time since the instant: positive if it is in the past.
 func (i Instant) SinceNow() Duration = Now().Since(i)
 
-// UntilNow calculates how long until an instant (negative if in the past).
-func (i Instant) UntilNow() Duration = i.Until(Now())
+// UntilNow is the time left until the instant: negative if it is in the past.
+func (i Instant) UntilNow() Duration = Now().Until(i)
 
 // Pattern matching extractors
 
