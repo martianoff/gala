@@ -25,7 +25,16 @@ func showInt(g GThunk[int]) string {
     s"$o ${run(g)}"
 }
 
+// A bare statement runs g, as in a concrete body.
+func touch[U any](g GThunk[U]) {
+    run(g)
+}
+
 func main() {
+    touch(() => {
+        Println("touched")
+        0
+    })
     Println(rec(3, () => 7))
     Println(show(() => 7))
     Println(showInt(() => 7))
