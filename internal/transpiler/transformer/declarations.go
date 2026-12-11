@@ -995,6 +995,7 @@ func (t *galaASTTransformer) lowerFuncDecl(d funcDecl) (ast.Decl, error) {
 	// The function's own type parameters are in scope for the signature and
 	// the body, and shadow any same-named type declared outside.
 	defer t.bindTypeParams(fieldListOrNil(typeParams)...)()
+	t.constrainSharedTypeParams(typeParams, recvTypeParams)
 
 	// Signature
 	sig := d.sig

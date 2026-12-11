@@ -82,6 +82,13 @@ func TestMethodTypeParamNamedLikeReceiver(t *testing.T) {
 		{"receiver renaming it, none written", "func g() int = Box(3).Renamed(0, (n) => n)", "Box_Renamed(Box[int]{"},
 		{"receiver renaming another of the type's parameters", "func g() string = Two(1, \"a\").Pick[string]((n) => s\"$n\")", "Two_Pick[string, int](Two[int, string]{"},
 		{"one of the receiver's and one of the method's own", "func g() string = Box(3).Mix[string, int]((n) => s\"$n\")", "Box_Mix[string, int](Box[int]{"},
+		// A method value with none written takes the receiver's.
+		{"method value, none written", "func g() int {\n    val f = Box(3).Fold\n    f(0, (n) => n)\n}", "Box_Fold[int](__recv_"},
+		{"method value of a receiver renaming it", "func g() int {\n    val f = Box(3).Renamed\n    f(0, (n) => n)\n}", "Box_Renamed[int](__recv_"},
+		{"method value in a generic function", "func g[U any](b Box[U]) func(U, func(int) U) U = b.Fold", "Box_Fold[U](__recv_"},
+		// The method's constraint is the parameter's in the body.
+		{"the method's constraint", "func (b Box[T]) Same[T comparable](o T) bool = b.V == o\n\nfunc g() bool = Box(1).Same(1)", "func Box_Same[T comparable]("},
+		{"the method's constraint, receiver renaming it", "func (b Box[A]) Same[A comparable](o A) bool = b.V == o\n\nfunc g() bool = Box(1).Same(1)", "func Box_Same[A comparable]("},
 		// An alias of the receiver's type argument is the same type.
 		{"an alias of the receiver's", "type Id int\n\nfunc g() int = Box(3).Fold[Id](0, (n) => n)", "Box_Fold[Id](Box[int]{"},
 	}
