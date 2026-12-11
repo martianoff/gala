@@ -297,6 +297,16 @@ account_id:
 
 Switching a field from one form to the other changes the document shape: `user_id: 42` read into the struct form is `Failure(yaml: expected mapping, got scalar)`. See [Alias or single-field struct](/docs/language-reference/#alias-or-single-field-struct).
 
+A mapping that repeats a key decodes, and the last value wins, for a struct field and for a `HashMap` entry alike, in block and flow style. The last value replaces the earlier one whole; two mappings under the same key are not merged. Keys are compared as text, as the codec reads them, so `port` and `"port"` are the same key. With `struct Server(Name string, Port int)`:
+
+```yaml
+name: a
+port: 1
+port: 2   # Server(Name = "a", Port = 2)
+```
+
+YAML 1.2 says the keys of a mapping are unique, and stricter parsers such as gopkg.in/yaml.v3 reject such a document, so don't rely on it in files other tools read.
+
 Out of scope: YAML anchors and aliases (`&a`, `*a`), flow collections that span lines or use a collection as a key, custom tags, plain and quoted scalars that span lines, document markers (`---`, `...`). A document marker is an error, and so is a value that starts with `|` or `>` but is no header the codec can read: a plain value cannot start with either, so quote it (`version: ">=1.0"`). If your input requires these, preprocess it through a richer YAML library before handing it to `Codec[T]`.
 
 ---
