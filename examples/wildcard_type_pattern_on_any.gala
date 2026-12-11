@@ -3,20 +3,16 @@ package main
 import . "martianoff/gala/collection_immutable"
 
 // A wildcard typed pattern (`case t: Tuple[_, _]`) holds for every instance
-// of the type, whatever its type arguments, on a subject of type `any` or of
-// a type parameter too (#1644). There `t` keeps the subject's type: the
-// instance's type arguments are not known.
+// of the type, whatever its type arguments, on a subject whose type names no
+// instance too: a type parameter here, or a value typed any, as the
+// collections' Empty/NonEmpty extractors take (#1644). There `t` keeps the
+// subject's type: the instance's type arguments are not known.
 
 struct Wrap[T any](V T)
 
-func describe(v any) string = v match {
+func describe[T any](v T) string = v match {
     case t: Tuple[_, _] => s"pair $t"
     case w: Wrap[_] => s"wrap $w"
-    case _ => "other"
-}
-
-func describeGeneric[T any](v T) string = v match {
-    case t: Tuple[_, _] => s"pair $t"
     case _ => "other"
 }
 
@@ -26,8 +22,14 @@ func size(xs Array[int]) string = xs match {
     case _ => "neither"
 }
 
+func setSize(s HashSet[string]) string = s match {
+    case HashSetEmpty(_) => "empty"
+    case HashSetNonEmpty(_) => "non-empty"
+    case _ => "neither"
+}
+
 func main() {
     Println(describe(3), describe((1, "a")), describe(Wrap(2.5)))
-    Println(describeGeneric("x"), describeGeneric((true, 7)))
     Println(size(EmptyArray[int]()), size(ArrayOf(1, 2)))
+    Println(setSize(EmptyHashSet[string]()), setSize(HashSetOf("x")))
 }
