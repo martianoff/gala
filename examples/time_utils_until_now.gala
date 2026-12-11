@@ -13,6 +13,7 @@ func main() {
     Println("past UntilNow negative:", past.UntilNow().IsNegative())
     Println("future SinceNow negative:", future.SinceNow().IsNegative())
     Println("past SinceNow positive:", past.SinceNow().IsPositive())
-    // About an hour, with a minute's slack for a slow run.
-    Println("future UntilNow about 1h:", left.Compare(tu.Minutes(59)) > 0 && left.Compare(tu.Hours(1)) <= 0)
+    // About an hour, with a minute's slack either way: Instant is wall-clock
+    // time, so a slow run or a clock step moves it a little.
+    Println("future UntilNow about 1h:", left.Compare(tu.Minutes(59)) > 0 && left.Compare(tu.Minutes(61)) < 0)
 }
