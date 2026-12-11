@@ -219,11 +219,12 @@ func selfCall(e exprSrc, funcName string) (callPat, bool) {
 // function tc.generic, binds one of its type parameters to another type than
 // itself: `show(n - 1, s"<$v>")` inside `show[T]` calls show[string], another
 // function, which the loop cannot become. A binding a typed argument makes
-// counts. One only an untyped constant makes counts where the parameter's
-// constraint is `any` or `comparable`: no constant is assignable to such a
-// type parameter, so the call infers the constant's default type
-// (`show(n - 1, "x")` calls show[string]). Under a constraint with a type set
-// (`sum(n - 1, 1)` inside `sum[T Number]`) the constant may fill the
+// counts. One only an untyped constant makes counts where no constant of its
+// kind is assignable to the type parameter: under `any` or `comparable`, or a
+// constraint some type of whose type set cannot hold it (a string under
+// `cmp.Ordered`). The call then infers the constant's default type
+// (`show(n - 1, "x")` calls show[string]). Where every type of the set may
+// hold it (`sum(n - 1, 1)` inside `sum[T Number]`) the constant may fill the
 // parameter itself, and the call is left as before, as is a type parameter no
 // argument binds.
 func (t *galaASTTransformer) instantiatesAnother(call callPat, tc *tailCtx) bool {
@@ -242,11 +243,31 @@ func (t *galaASTTransformer) instantiatesAnother(call callPat, tc *tailCtx) bool
 		if _, byTyped := typed[tp]; byTyped || transpiler.IsUnusable(typ) || typ.String() == tp {
 			continue
 		}
-		if !transpiler.IsInterfaceConstraint(fm.TypeParamConstraints[tp]) {
+		if c := fm.TypeParamConstraints[tp]; !transpiler.IsInterfaceConstraint(c) || t.rejectsConstOf(c, typ) {
 			return true
 		}
 	}
 	return false
+}
+
+// rejectsConstOf reports whether no untyped constant whose default type is
+// typ fills a type parameter the Go constraint c constrains: some type of
+// c's type set cannot hold a constant of that kind (GoTypeData.RejectsConsts).
+func (t *galaASTTransformer) rejectsConstOf(c, typ transpiler.Type) bool {
+	data := t.goConstraintData(c)
+	if data == nil {
+		return false
+	}
+	var kind transpiler.ConstKinds
+	switch name := typ.String(); {
+	case name == "bool":
+		kind = transpiler.ConstBool
+	case name == "string":
+		kind = transpiler.ConstString
+	case isConstantNumericType(name):
+		kind = transpiler.ConstNumeric
+	}
+	return data.RejectsConsts&kind != 0
 }
 
 // buildTailIfStmt lowers an if-expression into an *ast.IfStmt whose branches are
@@ -547,9 +568,10 @@ func (t *galaASTTransformer) byNameValue(arg ast.Expr, ft *transpiler.FuncType) 
 // it cannot fill a function parameter itself: a pointer, a predeclared type
 // (`any` and `error` included: their values are no function statically), a
 // data type nonCallableType knows, a GALA interface or struct (one with an
-// Apply method too), or a Go named type whose underlying type is no function.
-// A type parameter, an unresolved name, a Go alias and a type defined over a
-// function type are not.
+// Apply method too), a Go struct or interface, a Go named type whose
+// underlying type is no function, or a type parameter whose constraint's type
+// set holds a type that is no function (typeParamNoFunc). An unresolved name,
+// a Go alias and a type defined over a function type are not.
 func (t *galaASTTransformer) staticNoFunc(typ transpiler.Type) bool {
 	switch v := typ.(type) {
 	case transpiler.PointerType:
@@ -566,19 +588,42 @@ func (t *galaASTTransformer) staticNoFunc(typ transpiler.Type) bool {
 		return true
 	}
 	name := typ.BaseName()
-	if transpiler.IsUnusable(typ) || t.resolveTranspilerTypeAsFuncType(typ) != nil || t.isActiveTypeParam(name) {
+	if transpiler.IsUnusable(typ) || t.resolveTranspilerTypeAsFuncType(typ) != nil {
 		return false
+	}
+	if t.isActiveTypeParam(name) {
+		return t.typeParamNoFunc(typ)
 	}
 	if meta := t.getTypeMeta(name); meta != nil {
 		return meta.IsInterface || meta.IsSealed || meta.IsShorthand || len(meta.FieldNames) > 0
 	}
 	if t.goTypeInfo != nil {
-		if td := t.goTypeInfo.GetTypeData(t.goTypeKey(name)); td != nil && td.Kind == "named" {
-			_, isFunc := td.Underlying.(transpiler.FuncType)
-			return !isFunc
+		if td := t.goTypeInfo.GetTypeData(t.goTypeKey(name)); td != nil {
+			switch td.Kind {
+			case "struct", "interface":
+				return true
+			case "named":
+				_, isFunc := td.Underlying.(transpiler.FuncType)
+				return !isFunc
+			}
 		}
 	}
 	return false
+}
+
+// typeParamNoFunc reports whether a value of typ, a type parameter of the
+// enclosing declaration, is surely no function value: its constraint's type
+// set holds a type that is no function, so Go assigns no value of typ to a
+// function type. That is so for `any` and `comparable`, and for a constraint
+// whose type set has no core type or a core type that is no function. One
+// whose core type is a function, or is not known, is not.
+func (t *galaASTTransformer) typeParamNoFunc(typ transpiler.Type) bool {
+	_, c, ok := t.constrainedTypeParam(typ)
+	if !ok {
+		return false
+	}
+	core, known := t.coreTypeOfConstraint(c)
+	return known && (core == nil || t.resolveTranspilerTypeAsFuncType(core) == nil)
 }
 
 // isLiteralExpr reports whether e is a basic literal, possibly signed or

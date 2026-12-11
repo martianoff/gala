@@ -554,6 +554,53 @@ func main() {
 			mustMiss: []string{"for {"},
 		},
 		{
+			// cmp.Ordered holds strings and numbers: no constant fills its
+			// T, so the constant binds T to its default type, as under any.
+			name: "constant for a cmp.Ordered type parameter stays a real call",
+			input: `package main
+
+import "cmp"
+
+func show[T cmp.Ordered](n int, v T) string = if (n == 0) s"$v" else show(n - 1, "x")
+
+func main() {
+    Println(show(2, 7))
+}
+`,
+			mustHave: []string{"return show(n-1, "},
+			mustMiss: []string{"for {"},
+		},
+		{
+			// A value of a type parameter whose constraint holds types that
+			// are no function, of a Go struct and of a Go interface is no
+			// function: for a by-name parameter it is lifted into its thunk.
+			name: "type parameter, Go struct and Go interface tail-call arguments are lifted",
+			input: `package main
+
+import (
+    "io"
+    "strings"
+    "time"
+)
+
+func lg[E any](n int, e E, f func() any) any = if (n == 0) f() else lg(n - 1, e, e)
+
+func lt(n int, f func() any) any = if (n == 0) f() else lt(n - 1, time.Unix(int64(n), 0))
+
+func lr(n int, f func() any) any = if (n == 0) f() else lr(n - 1, readerOf(n))
+
+func readerOf(n int) io.Reader = strings.NewReader(s"r$n")
+
+func main() {
+    Println(lg(2, 5, () => 0))
+    Println(lt(2, () => 0))
+    Println(lr(2, () => 0) != nil)
+}
+`,
+			mustHave: []string{"return lg(n-1, e, func() any {", "return lt(n-1, func() any {", "return lr(n-1, func() any {"},
+			mustMiss: []string{"for {"},
+		},
+		{
 			// A nil for a func() R whose R can be nil is the thunk returning
 			// nil, as in a call; it captures nothing, so the loop stays.
 			name: "nil for a nilable thunk result is lifted and keeps the loop",

@@ -1,0 +1,38 @@
+package main
+
+import (
+    "cmp"
+    "fmt"
+    "io"
+    "strings"
+    "time"
+)
+
+// Each tail call passes a value that is no function to a by-name parameter,
+// so the value is lifted into the parameter's thunk, as in every other call.
+
+// A value of a type parameter whose constraint holds types that are no function.
+func lastOf[E fmt.Stringer](n int, e E, f func() fmt.Stringer) fmt.Stringer =
+    if (n == 0) f() else lastOf(n - 1, e, e)
+
+// A Go struct value.
+func lastTime(n int, f func() fmt.Stringer) fmt.Stringer =
+    if (n == 0) f() else lastTime(n - 1, time.Unix(int64(n), 0).UTC())
+
+// A Go interface value, of another interface than the thunk's result.
+func lastReader(n int, f func() io.Reader) io.Reader =
+    if (n == 0) f() else lastReader(n - 1, readerOf(n))
+
+func readerOf(n int) io.ReadSeeker = strings.NewReader(s"reader $n")
+
+// No constant fills a T constrained by cmp.Ordered, which holds strings and
+// numbers: "x" binds T to string, and the tail call calls show[string].
+func show[T cmp.Ordered](n int, v T) string = if (n == 0) s"$v" else show(n - 1, "x")
+
+func main() {
+    val start = time.Unix(0, 0).UTC()
+    Println(lastOf(3, time.Unix(5, 0).UTC(), start))
+    Println(lastTime(3, start))
+    Println(f"${lastReader(3, strings.NewReader("start"))}%T")
+    Println(show(2, 7))
+}
