@@ -831,6 +831,11 @@ func (t *galaASTTransformer) instanceMarkerMeta(typeExpr ast.Expr, baseName stri
 		stripPackagePrefix(meta.Name) != baseName {
 		return nil
 	}
+	// A type of the marker's name beside it renames the marker
+	// (generateInstanceMarker), which another package cannot name.
+	if t.getTypeMeta(meta.Name+"Instance") != nil {
+		return nil
+	}
 	return meta
 }
 
