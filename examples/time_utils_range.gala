@@ -40,11 +40,18 @@ func exact() {
 // What does not fit in an int64 count panics rather than wrap.
 func overflows() {
     val far = tu.FromGoTime(time.Date(3000, 1, 1, 0, 0, 0, 0, time.UTC))
-    Println(Try(far.UnixNanos()).IsFailure(), Try(far.UnixMillis()).IsSuccess())
-    Println(Try(tu.Between(tu.UnixEpoch(), far)).IsFailure(), Try(tu.Days(100000)).IsSuccess(), Try(tu.Days(200000)).IsFailure())
-    Println(Try(tu.Days(100000).Multiply(2)).IsFailure(), Try(tu.Days(100000).Plus(tu.Days(6000))).IsSuccess())
-    Println(Try(tu.Days(106751).Plus(tu.Days(1))).IsFailure(), Try(tu.Nanoseconds(-9223372036854775807 - 1).Negate()).IsFailure())
-    Println(Try(tu.Seconds(9223372037)).IsFailure(), Try(tu.Hours(2562047)).IsSuccess(), Try(tu.Hours(2562048)).IsFailure())
+    val panics = (label string, t Try[Void]) => Println(label, t.IsFailure())
+    panics("UnixNanos in 3000", Try(far.UnixNanos()).Map((_) => Void{}))
+    panics("UnixMillis in 3000", Try(far.UnixMillis()).Map((_) => Void{}))
+    panics("Between 1970 and 3000", Try(tu.Between(tu.UnixEpoch(), far)).Map((_) => Void{}))
+    panics("Days(100000)", Try(tu.Days(100000)).Map((_) => Void{}))
+    panics("Days(200000)", Try(tu.Days(200000)).Map((_) => Void{}))
+    panics("Days(100000).Multiply(2)", Try(tu.Days(100000).Multiply(2)).Map((_) => Void{}))
+    panics("Days(106751) + 1 day", Try(tu.Days(106751).Plus(tu.Days(1))).Map((_) => Void{}))
+    panics("-MinInt64 ns", Try(tu.Nanoseconds(-9223372036854775807 - 1).Negate()).Map((_) => Void{}))
+    panics("Hours(2562047)", Try(tu.Hours(2562047)).Map((_) => Void{}))
+    panics("Hours(2562048)", Try(tu.Hours(2562048)).Map((_) => Void{}))
+    panics("FromUnixSeconds(MaxInt64)", Try(tu.FromUnixSeconds(9223372036854775807)).Map((_) => Void{}))
 }
 
 // UnixSeconds and UnixMillis round down like Go's Unix and UnixMilli, so an

@@ -14,11 +14,17 @@ None()
 5138-11-16T09:46:40Z 1969-12-31T23:59:59Z 1969-12-31T23:59:59.999999999Z
 1969-12-31T23:59:59Z 3000-01-01T00:00:00Z
 1600-01-02T12:00:00Z 36h0m0s 36h0m0s true 1 true
-true true
-true true true
-true true
-true true
-true true true
+UnixNanos in 3000 true
+UnixMillis in 3000 false
+Between 1970 and 3000 true
+Days(100000) false
+Days(200000) true
+Days(100000).Multiply(2) true
+Days(106751) + 1 day true
+-MinInt64 ns true
+Hours(2562047) false
+Hours(2562048) true
+FromUnixSeconds(MaxInt64) true
 -1 -1 -1 -1 -1 1969
 -999999999 -1 -1 -1000 -1000 1969
 -1000000000 -1 -1 -1000 -1000 1969

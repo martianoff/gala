@@ -18,8 +18,9 @@ type Duration struct {
 
 // Instant represents an instant in time: whole seconds since the Unix epoch and
 // the nanoseconds within that second (0 to 999999999), as Go's time.Time holds
-// it. It covers every time a time.Time can hold, so converting to and from
-// time.Time, parsing, truncating and adding a Duration are exact.
+// it. It covers every time a time.Time can hold (Unix seconds up to
+// maxUnixSeconds), so converting to and from time.Time, parsing, truncating and
+// adding a Duration are exact; one that would go past that panics.
 // All operations return new Instant values (immutable). UnixNanos, UnixMillis
 // and the Duration between two Instants are int64 counts; each panics when its
 // count does not fit, rather than wrap.
@@ -28,7 +29,7 @@ type Instant struct {
     nsec int64
 }
 
-// overflow panics: the result of what does not fit in an int64.
+// overflow panics because the result of what does not fit.
 func overflow(what string) {
     go_builtins.Panic(s"time_utils: $what overflows int64")
 }
@@ -57,7 +58,7 @@ func mulChecked(a int64, b int64, what string) int64 {
         return int64(0)
     }
     val product = a * b
-    if product / b != a || (a == -1 && b == math.MinInt64) || (b == -1 && a == math.MinInt64) {
+    if product / b != a || (b == -1 && a == math.MinInt64) {
         overflow(what)
     }
     product
@@ -78,6 +79,10 @@ func floorDiv(n int64, d int64) int64 = if (n % d < 0) n / d - 1 else n / d
 
 // floorMod is n modulo a positive d, in [0, d).
 func floorMod(n int64, d int64) int64 = if (n % d < 0) n % d + d else n % d
+
+// maxUnixSeconds is the latest Unix second a time.Time can hold: Go counts
+// from year 1 internally, 62135596800 seconds before the Unix epoch.
+func maxUnixSeconds() int64 = 9223371974719179007
 
 // countOf is sec seconds plus sub, in units of which a second holds perSecond
 // and |sub| < perSecond, as one int64 count. It panics when the count does not
@@ -206,8 +211,14 @@ func (d Duration) String() string = d.ToGoDuration().String()
 // Now returns the current instant.
 func Now() Instant = FromGoTime(time.Now())
 
-// FromUnixSeconds creates an Instant from Unix seconds.
-func FromUnixSeconds(secs int64) Instant = Instant(sec = secs, nsec = int64(0))
+// FromUnixSeconds creates an Instant from Unix seconds. It panics past
+// maxUnixSeconds, the latest second a time.Time can hold.
+func FromUnixSeconds(secs int64) Instant {
+    if secs > maxUnixSeconds() {
+        overflow("FromUnixSeconds")
+    }
+    Instant(sec = secs, nsec = int64(0))
+}
 
 // FromUnixMillis creates an Instant from Unix milliseconds.
 func FromUnixMillis(millis int64) Instant =
@@ -255,7 +266,7 @@ func (i Instant) Plus(d Duration) Instant {
     }
     // A positive d never lowers sec and a negative one never raises it, unless
     // it wrapped past the int64 range of seconds.
-    if (d.nanos > 0 && sec < i.sec) || (d.nanos < 0 && sec > i.sec) {
+    if (d.nanos > 0 && sec < i.sec) || (d.nanos < 0 && sec > i.sec) || sec > maxUnixSeconds() {
         overflow("Instant.Plus")
     }
     Instant(sec = sec, nsec = nsec)
@@ -272,7 +283,9 @@ func (i Instant) Minus(d Duration) Instant {
         nsec = nsec + 1000000000
         sec = sec - 1
     }
-    if (d.nanos > 0 && sec > i.sec) || (d.nanos < 0 && sec < i.sec) {
+    // Subtracting a positive d never raises sec and a negative one never lowers
+    // it, unless it wrapped past the int64 range of seconds.
+    if (d.nanos > 0 && sec > i.sec) || (d.nanos < 0 && sec < i.sec) || sec > maxUnixSeconds() {
         overflow("Instant.Minus")
     }
     Instant(sec = sec, nsec = nsec)
@@ -298,7 +311,9 @@ func (i Instant) Equals(other Instant) bool = i.sec == other.sec && i.nsec == ot
 
 // Compare compares two instants.
 // Returns -1 if i < other, 0 if i == other, 1 if i > other.
-func (i Instant) Compare(other Instant) int = if (i.IsBefore(other)) -1 else if (other.IsBefore(i)) 1 else 0
+func (i Instant) Compare(other Instant) int =
+    if (i.sec != other.sec) { if (i.sec < other.sec) -1 else 1 }
+    else if (i.nsec < other.nsec) -1 else if (i.nsec > other.nsec) 1 else 0
 
 // Min returns the earlier of two instants.
 func (i Instant) Min(other Instant) Instant = if (i.IsBefore(other)) i else other
@@ -361,7 +376,7 @@ func (i Instant) Minute() int = i.ToGoTime().Minute()
 func (i Instant) Second() int = i.ToGoTime().Second()
 
 // Nanosecond returns the nanosecond (0-999999999).
-func (i Instant) Nanosecond() int = i.ToGoTime().Nanosecond()
+func (i Instant) Nanosecond() int = int(i.nsec)
 
 // Weekday returns the day of the week (0=Sunday, 6=Saturday).
 func (i Instant) Weekday() int = int(i.ToGoTime().Weekday())
