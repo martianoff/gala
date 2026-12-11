@@ -127,6 +127,40 @@ func main() {
 			mustHave: []string{"_tmp_1 := time + time", "var _tmp_2 int = n - 1", "time, n = _tmp_1, _tmp_2"},
 		},
 		{
+			// An untyped constant expression for a parameter whose type a
+			// parameter hides goes straight into the assignment, where it
+			// takes the parameter's type, not int (#1633).
+			name: "a constant expression for a parameter whose type a parameter hides",
+			input: `package main
+
+import "time"
+
+func loop(time int, d time.Duration) int = if (time == 0) int(d) else loop(time - 1, 1 << 3)
+
+func main() {
+    Println(loop(2, 0))
+}
+`,
+			mustHave: []string{"time, d = _tmp_1, 1<<3"},
+			mustMiss: []string{":= 1 << 3"},
+		},
+		{
+			// A shift whose count is no constant runs where it is written,
+			// in a temporary, before the arguments after it.
+			name: "a shift by a parameter for a parameter whose type a parameter hides",
+			input: `package main
+
+import "encoding/json"
+
+func f(json int, tok json.Token, k int) int = if (json == 0) k else f(json - 1, 1 << json, k + 1)
+
+func main() {
+    Println(f(2, nil, 0))
+}
+`,
+			mustHave: []string{"_tmp_2 := 1 << json"},
+		},
+		{
 			// Positive: the tail self-call becomes a loop; the else branch does
 			// NOT contain a self-call to factorial( anymore.
 			name: "factorial tail recursion becomes a loop",
