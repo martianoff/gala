@@ -1185,27 +1185,31 @@ func (t *galaASTTransformer) partialFunctionResultElem(s slot) transpiler.Type {
 	return elem
 }
 
-// nonOptionFuncResult is the result of s's function type, and true, when s
-// surely takes a function whose one result is no Option, which a partial
+// nonOptionFuncResult describes the result of s's function type, and is true,
+// when s surely takes a function whose result is no Option, which a partial
 // function literal (a function returning an Option) cannot be: s is not open,
-// and the result is known and names no type parameter.
-func (t *galaASTTransformer) nonOptionFuncResult(s slot) (transpiler.Type, bool) {
+// and its function has no result, or one that is known and names no type
+// parameter.
+func (t *galaASTTransformer) nonOptionFuncResult(s slot) (string, bool) {
 	ft, ok := s.typ.(transpiler.FuncType)
-	if !ok || s.open || len(ft.Results) != 1 {
-		return nil, false
+	if !ok || s.open || len(ft.Results) > 1 {
+		return "", false
+	}
+	if len(ft.Results) == 0 {
+		return "nothing", true
 	}
 	result := t.followAliasChain(ft.Results[0])
 	// hasTypeParams covers the enclosing declaration's type parameters;
 	// mentionsUnboundTypeParam a callee's fresh ones too.
 	if transpiler.ContainsUnusable(result) || t.hasTypeParams(result) || t.mentionsUnboundTypeParam(result) || isOptionType(result) {
-		return nil, false
+		return "", false
 	}
-	// An `any` result may stand for a callee's type parameter not inferred
-	// yet (the slot is masked by then), so it is not surely the slot's.
-	if typeNameMatches(result, func(name string) bool { return name == "any" }) {
-		return nil, false
+	// An `any` result counts only where the slot spells it: elsewhere it
+	// stands for a callee's type parameter not inferred yet.
+	if typeNameMatches(result, func(name string) bool { return name == "any" }) && !t.declaresAnyResult(s) {
+		return "", false
 	}
-	return ft.Results[0], true
+	return ft.Results[0].String(), true
 }
 
 // transformPartialFunctionLiteral lowers the partial-function literal f, on
@@ -1222,7 +1226,7 @@ func (t *galaASTTransformer) transformPartialFunctionLiteral(f partialSrc, s slo
 	}
 	if result, ok := t.nonOptionFuncResult(s); ok {
 		return nil, semanticErrorAtStart(f.at(), "a partial function literal is a function returning an Option, but this slot takes one returning "+
-			result.String()+"; write a lambda, `(x) => x match { ... }`, or make the result an Option")
+			result+"; write a lambda, `(x) => x match { ... }`, or make the result an Option")
 	}
 
 	// Try to infer parameter type from expected function type or from patterns
