@@ -435,8 +435,10 @@ func AsInstance[I any](obj any) (I, bool) {
 	}
 	found, marker := reflect.TypeOf(any(v)), reflect.TypeOf((*I)(nil)).Elem()
 	name, _, _ := strings.Cut(found.Name(), "[")
+	// The marker of a type named `_Foo` is `_FooInstance` too.
+	named := strings.TrimSuffix(marker.Name(), "Instance")
 	if found.Kind() == reflect.Pointer || found.PkgPath() != marker.PkgPath() ||
-		name != strings.TrimSuffix(strings.TrimPrefix(marker.Name(), "_"), "Instance") {
+		name != named && name != strings.TrimPrefix(named, "_") {
 		return zero, false
 	}
 	return v, true

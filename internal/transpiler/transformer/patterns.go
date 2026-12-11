@@ -891,10 +891,11 @@ func (t *galaASTTransformer) transformWildcardTypedPattern(name string, base ast
 	instName := t.nextTempVar()
 
 	// inst, ok := std.As[WrapInstance](obj) — like a type pattern, it looks
-	// through std's transparent wrappers. On `any`, std.AsInstance also
-	// turns away a pointer to an instance, which has the marker's method.
+	// through std's transparent wrappers. On a subject whose type names no
+	// instance, std.AsInstance also checks the value is an instance of the
+	// marker's type, not another type with its method or a pointer.
 	asCall := t.stdAsCall(iface, objExpr)
-	if unknown != nil && !unknown.typeParam {
+	if unknown != nil {
 		asCall = &ast.CallExpr{Fun: &ast.IndexExpr{X: t.stdIdent("AsInstance"), Index: iface}, Args: []ast.Expr{objExpr}}
 	}
 	assign1 := t.patternDefine([]string{instName, okName}, []patternType{exprType(iface), boolPatternType}, asCall)

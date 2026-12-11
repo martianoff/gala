@@ -144,18 +144,18 @@ func TestWildcardTypePatternOnUnknownSubject(t *testing.T) {
 	for _, tc := range []struct{ name, src, want string }{
 		{"any subject, std type", "func f(v any) string = v match {\n    case t: Tuple[_, _] => s\"$t\"\n    case _ => \"\"\n}\n", "std.AsInstance[std.TupleInstance]("},
 		{"any subject, local type", "func f(v any) string = v match {\n    case w: Wrap[_] => s\"$w\"\n    case _ => \"\"\n}\n", "std.AsInstance[WrapInstance]("},
-		{"type parameter subject", "func f[T any](v T) string = v match {\n    case t: Tuple[_, _] => s\"$t\"\n    case _ => \"\"\n}\n", "std.As[std.TupleInstance]("},
+		{"type parameter subject", "func f[T any](v T) string = v match {\n    case t: Tuple[_, _] => s\"$t\"\n    case _ => \"\"\n}\n", "std.AsInstance[std.TupleInstance]("},
 		// A method the type parameter's constraint gives is the binding's.
-		{"constraint method on a type parameter subject", "type Named interface {\n    Name() string\n}\n\nfunc (w Wrap[T]) Name() string = \"wrap\"\n\nfunc f[T Named](v T) string = v match {\n    case w: Wrap[_] => w.Name()\n    case _ => v.Name()\n}\n", "std.As[WrapInstance]("},
+		{"constraint method on a type parameter subject", "type Named interface {\n    Name() string\n}\n\nfunc (w Wrap[T]) Name() string = \"wrap\"\n\nfunc f[T Named](v T) string = v match {\n    case w: Wrap[_] => w.Name()\n    case _ => v.Name()\n}\n", "std.AsInstance[WrapInstance]("},
 		// A type of the marker's name beside it renames the marker, which
 		// this package names as renamed.
 		{"type named like the marker", "struct BoxInstance(N int)\n\nstruct Box[T any](V T)\n\nfunc f(v any) string = v match {\n    case b: Box[_] => s\"box $b\"\n    case _ => \"\"\n}\n", "std.AsInstance[_BoxInstance]("},
-		{"type named like the marker, type parameter subject", "struct BoxInstance(N int)\n\nstruct Box[T any](V T)\n\nfunc f[T any](v T) string = v match {\n    case b: Box[_] => s\"box $b\"\n    case _ => \"\"\n}\n", "std.As[_BoxInstance]("},
+		{"type named like the marker, type parameter subject", "struct BoxInstance(N int)\n\nstruct Box[T any](V T)\n\nfunc f[T any](v T) string = v match {\n    case b: Box[_] => s\"box $b\"\n    case _ => \"\"\n}\n", "std.AsInstance[_BoxInstance]("},
 		// A type argument written on `any` is tested as written.
 		{"written any on an any subject", "func f(v any) string = v match {\n    case w: Wrap[any] => s\"${w.V}\"\n    case _ => \"\"\n}\n", "std.As[Wrap[any]]("},
 		{"partly wild on an any subject", "func f(v any) string = v match {\n    case t: Tuple[int, _] => s\"${t.V1}\"\n    case _ => \"\"\n}\n", "std.As[std.Tuple[int, any]]("},
 		// A method the constraint gives, named like a field of the pattern's type.
-		{"constraint method named like a field", "type HasV interface {\n    V() int\n}\n\nfunc f[T HasV](v T) int = v match {\n    case w: Wrap[_] => w.V()\n    case _ => 0\n}\n", "std.As[WrapInstance]("},
+		{"constraint method named like a field", "type HasV interface {\n    V() int\n}\n\nfunc f[T HasV](v T) int = v match {\n    case w: Wrap[_] => w.V()\n    case _ => 0\n}\n", "std.AsInstance[WrapInstance]("},
 		// An opaque type has no marker: it keeps the assertion.
 		{"opaque type", "opaque type Id[T any] int64\n\nfunc f(v any) string = v match {\n    case i: Id[_] => s\"id $i\"\n    case _ => \"\"\n}\n", "Id[any]"},
 	} {
