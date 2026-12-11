@@ -1,0 +1,36 @@
+package main
+
+import . "martianoff/gala/collection_immutable"
+
+// An alias declared further down the file is seen through as one declared
+// above it: a field read on a value of the alias is unwrapped and typed, a
+// lambda returning it takes its type, and a match on a sealed type's alias
+// covers its cases.
+
+func get(ws Array[Wrapper]) Array[int] = ws.Map((x) => x.Value)
+
+func describe(f Figure) string = f match {
+    case Circle(r) => s"c $r"
+    case Square(x) => s"s $x"
+}
+
+func main() {
+    Println(get(mk()))
+    Println(ArrayOf(Wrapper(1)).Map((x) => x.Value))
+    Println(describe(Figure(Square(2.0))))
+}
+
+type Wrapper Box
+
+type Box struct {
+    Value int
+}
+
+type Figure Shape
+
+sealed type Shape {
+    case Circle(R float64)
+    case Square(S float64)
+}
+
+func mk() Array[Wrapper] = ArrayOf(Wrapper(1), Wrapper(2))

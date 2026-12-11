@@ -645,7 +645,14 @@ func (t *galaASTTransformer) transform(richAST *transpiler.RichAST, collectLSPMe
 	t.fileAliasDecls = t.aliasDeclsNative(decls)
 
 	for _, td := range decls {
+		// A function, val or var sees every alias the file declares, one
+		// further down too, as it sees one above it (#1661).
+		unbind := func() {}
+		if declaresCode(td) {
+			unbind = t.bindAllForwardAliases()
+		}
 		lowered, err := t.transformTopLevelDeclarationNative(td)
+		unbind()
 		if err != nil {
 			return nil, nil, err
 		}
@@ -1152,6 +1159,22 @@ func (t *galaASTTransformer) bindForwardAliases(name string) func() {
 		restores = append(restores, saveEntry(t.typeAliases, bare))
 		t.typeAliases[bare] = underlying
 		name = underlying.BaseName()
+	}
+	return func() {
+		for i := len(restores) - 1; i >= 0; i-- {
+			restores[i]()
+		}
+	}
+}
+
+// bindAllForwardAliases is bindForwardAliases for every alias this file
+// declares that is not bound yet, so a field read, a match or a lambda
+// result through one declared further down resolves as through one above.
+// The returned func takes the bindings back out.
+func (t *galaASTTransformer) bindAllForwardAliases() func() {
+	var restores []func()
+	for name := range t.fileAliasDecls {
+		restores = append(restores, t.bindForwardAliases(name))
 	}
 	return func() {
 		for i := len(restores) - 1; i >= 0; i-- {
