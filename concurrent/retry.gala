@@ -31,20 +31,23 @@ func ConstantBackoff(d Duration) func(int) Duration =
 
 // ExponentialBackoff returns a backoff function with exponential growth capped at max.
 // Every delay is at most max, the first one too: an initial delay above max is
-// max, so a max of zero or less means no wait. A delay that would double past max is max; doubling stops there, so it
-// never overflows, whatever max is. A non-positive initial delay stays as it is.
-func ExponentialBackoff(initial Duration, max Duration) func(int) Duration =
+// max, so a max of zero or less means no wait. A delay that would double past
+// max is max; doubling stops there, so it never overflows, whatever max is. A
+// non-positive initial delay stays as it is.
+func ExponentialBackoff(initial Duration, max Duration) func(int) Duration {
+    val halfMax = max.Divide(2)
     (attempt) => {
         if initial.Compare(max) > 0 {
             return max
         }
         var d = initial
         for i := 0; i < attempt && d.IsPositive(); i++ {
-            if d.Compare(max.Divide(2)) > 0 { return max }
+            if d.Compare(halfMax) > 0 { return max }
             d = d.Multiply(2)
         }
         return d
     }
+}
 
 // NoBackoff returns a backoff function with zero delay.
 func NoBackoff() func(int) Duration =

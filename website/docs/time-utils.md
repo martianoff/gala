@@ -407,7 +407,7 @@ func main() {
 | `FromUnixSeconds(s)` | `Instant` | From Unix seconds; panics outside the Instant range |
 | `FromUnixMillis(ms)` | `Instant` | From Unix milliseconds |
 | `FromUnixNanos(ns)` | `Instant` | From Unix nanoseconds |
-| `FromGoTime(t)` | `Instant` | From Go time.Time |
+| `FromGoTime(t)` | `Instant` | From Go time.Time; panics outside the Instant range |
 | `UnixEpoch()` | `Instant` | Unix epoch |
 | `Parse(layout, value)` | `Option[Instant]` | Parse with layout |
 | `ParseISO(value)` | `Option[Instant]` | Parse ISO 8601 |
