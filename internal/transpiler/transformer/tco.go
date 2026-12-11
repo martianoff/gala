@@ -224,9 +224,9 @@ func selfCall(e exprSrc, funcName string) (callPat, bool) {
 // constraint some type of whose type set cannot hold it (a string under
 // `cmp.Ordered`). The call then infers the constant's default type
 // (`show(n - 1, "x")` calls show[string]). Where every type of the set may
-// hold it (`sum(n - 1, 1)` inside `sum[T Number]`) the constant may fill the
-// parameter itself, and the call is left as before, as is a type parameter no
-// argument binds.
+// hold it (`sum(n - 1, 1)` inside `sum[T Number]`) the loop still builds, and
+// the call is left a loop step as before, though Go's own call would bind T
+// to the default type too; a type parameter no argument binds is left alone.
 func (t *galaASTTransformer) instantiatesAnother(call callPat, tc *tailCtx) bool {
 	fm := tc.generic
 	if fm == nil {
