@@ -150,6 +150,11 @@ func TestWildcardTypePatternOnUnknownSubject(t *testing.T) {
 		// A type of the marker's name beside it renames the marker: the
 		// assertion stays.
 		{"type named like the marker", "struct BoxInstance(N int)\n\nstruct Box[T any](V T)\n\nfunc f(v any) string = v match {\n    case b: Box[_] => s\"box $b\"\n    case _ => \"\"\n}\n", "std.As[Box[any]]("},
+		// A type argument written on `any` is tested as written.
+		{"written any on an any subject", "func f(v any) string = v match {\n    case w: Wrap[any] => s\"${w.V}\"\n    case _ => \"\"\n}\n", "std.As[Wrap[any]]("},
+		{"partly wild on an any subject", "func f(v any) string = v match {\n    case t: Tuple[int, _] => s\"${t.V1}\"\n    case _ => \"\"\n}\n", "std.As[std.Tuple[int, any]]("},
+		// A method the constraint gives, named like a field of the pattern's type.
+		{"constraint method named like a field", "type HasV interface {\n    V() int\n}\n\nfunc f[T HasV](v T) int = v match {\n    case w: Wrap[_] => w.V()\n    case _ => 0\n}\n", "std.As[WrapInstance]("},
 		// An opaque type has no marker: it keeps the assertion.
 		{"opaque type", "opaque type Id[T any] int64\n\nfunc f(v any) string = v match {\n    case i: Id[_] => s\"id $i\"\n    case _ => \"\"\n}\n", "Id[any]"},
 	} {

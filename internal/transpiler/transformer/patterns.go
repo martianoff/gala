@@ -750,6 +750,13 @@ func (t *galaASTTransformer) transformTypedPattern(pat patSrc, objExpr ast.Expr,
 			// A subject whose type is not known keeps the assertion.
 		case !objType.IsAny() && !typeParam:
 			return t.transformWildcardTypedPattern(name, baseExpr, baseName, objExpr, objType, nil)
+		case !allWildcardTypeArgs(pat.typedType()):
+			// A type argument written (`Tuple[int, _]`, `Wrap[any]`) is
+			// tested as written on `any`; a type parameter's keeps the marker
+			// test it had.
+			if typeParam {
+				return t.transformWildcardTypedPattern(name, baseExpr, baseName, objExpr, objType, nil)
+			}
 		default:
 			if meta := t.instanceMarkerMeta(typeExpr, baseName); meta != nil {
 				return t.transformWildcardTypedPattern(name, baseExpr, baseName, objExpr, objType,
@@ -817,6 +824,13 @@ func (t *galaASTTransformer) isWildcardGenericType(typeExpr ast.Expr) (ast.Expr,
 		return b, b.Sel.Name, true
 	}
 	return nil, "", false
+}
+
+// allWildcardTypeArgs reports whether s is written with type arguments, each
+// of them `_` (`Tuple[_, _]`).
+func allWildcardTypeArgs(s typeSrc) bool {
+	args, ok := s.typeArgs()
+	return ok && len(args) > 0 && !slices.ContainsFunc(args, func(a typeSrc) bool { return a.text() != "_" })
 }
 
 // instanceMarkerMeta is the metadata of baseName, the type typeExpr, a
@@ -951,8 +965,9 @@ func (t *galaASTTransformer) wildcardMemberError(base ast.Expr, m memberSrc) err
 		return nil
 	}
 	// A type parameter's constraint may give it a method of the pattern's
-	// type's name (never a field); one it may not be known to is left to Go.
-	if w.typeParam && !slices.Contains(w.meta.FieldNames, name) {
+	// type's name, one that is called (never a field); one it may not be
+	// known to is left to Go.
+	if w.typeParam && (m.called || !slices.Contains(w.meta.FieldNames, name)) {
 		if has, known := t.typeParamHasMethod(t.followAliasChain(w.subject), name); has || !known {
 			return nil
 		}
