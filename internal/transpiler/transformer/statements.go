@@ -291,13 +291,12 @@ func (t *galaASTTransformer) lowerAssignment(d assignDecl) (ast.Stmt, error) {
 		}
 	}
 
-	// A var written `Immutable[T]` takes the box as it is (#1660).
-	lhsName, single := singleAssignmentLHSName(targets)
-	keepBox := single && !discard && t.isBoxVar(lhsName)
+	// A var written `Immutable[T]` takes the box as it is (#1660), in a
+	// tuple assignment too (`a, n = NewImmutable(3), 4`).
 	unwrappedRhs := make([]ast.Expr, len(rhsExprs))
 	for i, r := range rhsExprs {
-		if keepBox {
-			unwrappedRhs[i] = r
+		if len(rhsExprs) == len(targets) && !discards[i] && t.assignsBox(targets[i], lhsExprs[i]) {
+			unwrappedRhs[i] = t.asBox(r)
 			continue
 		}
 		unwrappedRhs[i] = t.unwrapImmutable(r)
@@ -341,6 +340,20 @@ func (t *galaASTTransformer) lowerAssignment(d assignDecl) (ast.Stmt, error) {
 		Tok: tok,
 		Rhs: unwrappedRhs,
 	}, nil
+}
+
+// assignsBox reports whether target, lowered to lowered, is a var written
+// Immutable[T], whose Go var is the box: one named directly (markBoxVar), or
+// a `var` field of that type (`s.u`). Another package's var is not assigned.
+func (t *galaASTTransformer) assignsBox(target exprSrc, lowered ast.Expr) bool {
+	if name := target.bareIdent(); name != "" {
+		return t.isBoxVar(name)
+	}
+	sel, ok := lowered.(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	return t.isImmutableType(t.getExprTypeName(sel)) && !t.isImmutableField(t.getExprTypeName(sel.X), sel, sel.Sel.Name)
 }
 
 // lowerShortVarDecl lowers `names := exprs`; mutable as for

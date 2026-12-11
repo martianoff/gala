@@ -10,7 +10,11 @@ import (
 // TestVarImmutableType pins that a var written `Immutable[T]` holds the box
 // itself: its initializer and an assignment to it are taken as they are, not
 // unwrapped with `.Get()` into a var Go types `std.Immutable[T]` (#1660). A
-// var whose type is inferred from a boxed val takes the value inside.
+// var whose type is inferred from a boxed val takes the value inside. The box
+// is kept in a tuple assignment, into a var inferred from a box var, from a
+// package-level val, into an `Immutable[T]` parameter or field, into a `var`
+// field of that type, and into a package-level box var assigned before its
+// declaration.
 func TestVarImmutableType(t *testing.T) {
 	const header = `package main
 
@@ -20,14 +24,29 @@ func mk() Immutable[float64] = NewImmutable(0.5)
 
 func main() {
     `
+	const boxDecls = `
+func show(b Immutable[float64]) string = s"${b.Get()}"
+
+struct Held(b Immutable[float64])
+
+struct Slot(var u Immutable[float64])
+`
 	tests := []struct{ name, body, want, notWant string }{
 		{"an initializer", "var v Immutable[float64] = mk()\n    Println(v.Get())", "var v std.Immutable[float64] = mk()", "mk().Get()"},
 		{"an assignment", "var v Immutable[float64]\n    v = NewImmutable(2.0)\n    Println(v.Get())", "v = std.NewImmutable(2.0)", "NewImmutable(2.0).Get()"},
 		{"an inferred var of a boxed val", "var x = boxed\n    x = x + 1\n    Println(x)", "var x = boxed.Get()", ""},
+		{"a tuple assignment", "var a Immutable[float64]\n    var n = 0\n    a, n = mk(), 4\n    Println(a, n)", "a, n = mk(), 4", "mk().Get()"},
+		{"a var inferred from a box var", "var w Immutable[float64] = mk()\n    var x = w\n    x = mk()\n    Println(x)", "x = mk()\n", "mk().Get()"},
+		{"an initializer of a boxed val", "var u Immutable[float64] = boxed\n    Println(u)", "var u std.Immutable[float64] = boxed\n", "boxed.Get()"},
+		{"an Immutable parameter", "var w Immutable[float64] = mk()\n    Println(show(w))", "show(w)", "NewImmutable[float64](w)"},
+		{"a constructor field", "var w Immutable[float64] = mk()\n    Println(Held(w))", "Held{b: w}", "NewImmutable(w)"},
+		{"a var field", "var s = Slot(mk())\n    s.u = mk()\n    Println(s.u)", "s.u = mk()", "mk().Get()"},
+		{"a package var assigned before its declaration", "set()\n    Println(pv)\n}\n\nfunc set() {\n    pv = mk()\n}\n\nvar pv Immutable[float64] = mk()\n\nfunc unused() {", "pv = mk()", "mk().Get()"},
+		{"a method of a generic box var", "Println(firstOf(1))\n}\n\nfunc firstOf[T any](x T) T {\n    var u Immutable[T] = NewImmutable(x)\n    u.Get()\n}\n\nfunc unused() {", "return u.Get()", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			out, err := transpileForVoidPlaceholder(t, header+tt.body+"\n}\n")
+			out, err := transpileForVoidPlaceholder(t, header+tt.body+"\n}\n"+boxDecls)
 			require.NoError(t, err)
 			assert.Contains(t, out, tt.want)
 			if tt.notWant != "" {

@@ -197,6 +197,24 @@ func (t *galaASTTransformer) isBoxVar(name string) bool {
 	return s != nil && s.boxVars[name]
 }
 
+// isBoxVarRead reports whether e, a lowered expression, reads a var
+// markBoxVar recorded: the box itself.
+func (t *galaASTTransformer) isBoxVarRead(e ast.Expr) bool {
+	id, ok := e.(*ast.Ident)
+	return ok && t.isBoxVar(id.Name)
+}
+
+// asBox is r, a lowered value a var written Immutable[T] takes, as that box:
+// a package-level val read through its box (`pv.Get()`) gives the box itself.
+func (t *galaASTTransformer) asBox(r ast.Expr) ast.Expr {
+	if sel := immutableGetReceiver(r); sel != nil {
+		if id, ok := sel.X.(*ast.Ident); ok && t.isBoxedVal(id.Name) {
+			return id
+		}
+	}
+	return r
+}
+
 // certainInitType reports whether a val or var declared with annot (nil for
 // none) and initialized by init (zero for none) has a type the transformer
 // knows as Go does: annot naming no type parameter, or else the type of a
@@ -743,6 +761,9 @@ func (t *galaASTTransformer) registerPackageVal(name string, meta *transpiler.Pa
 		t.addBoxedVal(name, meta.Type)
 	} else {
 		t.addVar(name, meta.Type)
+		if meta.Boxed {
+			t.markBoxVar(name)
+		}
 	}
 }
 

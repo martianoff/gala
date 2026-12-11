@@ -603,6 +603,14 @@ func (t *galaASTTransformer) lowerCallSuffix(base ast.Expr, c callSrc) (ast.Expr
 // Extracted from transformCallWithArgsCtx as part of A1.
 func (t *galaASTTransformer) resolveReceiverTypeAndLookupKey(receiver ast.Expr, method string) (transpiler.Type, string) {
 	recvType := t.getExprTypeName(receiver)
+	// A var written Immutable[T] reads as T, but its methods are the box's:
+	// `u.Get()` on a `var u Immutable[T]`.
+	if t.isBoxVarRead(receiver) && !t.isImmutableType(recvType) && !transpiler.IsUnusable(recvType) {
+		recvType = transpiler.GenericType{
+			Base:   transpiler.NamedType{Package: registry.StdPackageName, Name: transpiler.TypeImmutable},
+			Params: []transpiler.Type{recvType},
+		}
+	}
 	// Normalize through a pointer receiver (`*Array[Row]`): getType never
 	// resolves a `*`-prefixed name, so the pointee is qualified and re-wrapped.
 	ptr, isPtr := recvType.(transpiler.PointerType)
@@ -8157,7 +8165,11 @@ func (t *galaASTTransformer) liftToImmutableForArg(expr ast.Expr, expectedType t
 	if id, ok := expr.(*ast.Ident); ok && id.Name == "nil" {
 		return expr
 	}
-	// If the expression is already Immutable[…], no wrap is needed.
+	// If the expression is already Immutable[…], no wrap is needed: a var
+	// written Immutable[T] is the box, though its type reads as T.
+	if t.isBoxVarRead(expr) {
+		return expr
+	}
 	exprType := t.getExprTypeName(expr)
 	if exprType != nil && !exprType.IsNil() && t.isImmutableType(exprType) {
 		return expr
