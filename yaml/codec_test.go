@@ -1269,6 +1269,32 @@ func TestDecoder_FlowCollectionErrors(t *testing.T) {
 	}
 }
 
+// A mapping that repeats a key fails with an error that names the key, and
+// in block style both lines (#1429). The same key in two different
+// mappings is fine.
+func TestDecoder_DuplicateMappingKeys(t *testing.T) {
+	tests := []struct{ name, src, want string }{
+		{"root", "a: 1\nb: 2\na: 3", `error: yaml: mapping key "a" at line 3 is already defined at line 1`},
+		{"nested", "s:\n  p: 1\n  p: 2", `error: yaml: mapping key "p" at line 3 is already defined at line 2`},
+		{"in a sequence item", "- a: 1\n  a: 2", `error: yaml: mapping key "a" at line 2 is already defined at line 1`},
+		{"quoted and plain", "a: 1\n\"a\": 2", `error: yaml: mapping key "a" at line 2 is already defined at line 1`},
+		{"block value of the first", "a:\n  x: 1\na: 2", `error: yaml: mapping key "a" at line 3 is already defined at line 1`},
+		{"flow", "k: {a: b, a: c}", `error: yaml: mapping key "a" is already defined in flow collection "{a: b, a: c}" at "a: c}"`},
+		{"flow, key with no value", "k: {a, a: 1}", `error: yaml: mapping key "a" is already defined in flow collection "{a, a: 1}" at "a: 1}"`},
+		{"flow, quoted", `k: {"a": 1, a: 2}`, `error: yaml: mapping key "a" is already defined in flow collection "{\"a\": 1, a: 2}" at "a: 2}"`},
+		{"two block mappings", "- a: 1\n- a: 2", "[{a: 1}, {a: 2}]"},
+		{"two flow pairs", "k: [a: 1, a: 2]", "{k: [{a: 1}, {a: 2}]}"},
+		{"nested and outer", "a:\n  a: 1", "{a: {a: 1}}"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := parseDump(tt.src); got != tt.want {
+				t.Errorf("%q => %s, want %s", tt.src, got, tt.want)
+			}
+		})
+	}
+}
+
 // Flow collections nested past the cap fail instead of recursing until the
 // stack runs out, which would end the process.
 func TestDecoder_DeeplyNestedFlowCollection(t *testing.T) {

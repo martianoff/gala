@@ -297,6 +297,8 @@ account_id:
 
 Switching a field from one form to the other changes the document shape: `user_id: 42` read into the struct form is `Failure(yaml: expected mapping, got scalar)`. See [Alias or single-field struct](/docs/language-reference/#alias-or-single-field-struct).
 
+The keys of a mapping are unique, as YAML 1.2 requires. A mapping that repeats a key, in block or flow style, is an error that names the key; in block style it also gives the lines of both: `port: 1` then `port: 2` is `Failure(yaml: mapping key "port" at line 3 is already defined at line 2)`. The same key in two different mappings, such as two items of a sequence, is fine.
+
 Out of scope: YAML anchors and aliases (`&a`, `*a`), flow collections that span lines or use a collection as a key, custom tags, plain and quoted scalars that span lines, document markers (`---`, `...`). A document marker is an error, and so is a value that starts with `|` or `>` but is no header the codec can read: a plain value cannot start with either, so quote it (`version: ">=1.0"`). If your input requires these, preprocess it through a richer YAML library before handing it to `Codec[T]`.
 
 ---

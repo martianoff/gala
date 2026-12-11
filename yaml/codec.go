@@ -1250,8 +1250,10 @@ func isSequenceLine(content string) bool {
 
 // addMappingPairs adds to m the "key: value" pairs whose keys start at
 // column indent, from lines[start] on, and returns the index of the first
-// line that is not part of them.
-func addMappingPairs(m *yNode, lines []pLine, start, indent int) int {
+// line that is not part of them. seen holds the line of each key m already
+// has; a key that repeats one panics, as mapping keys are unique (YAML 1.2,
+// section 3.2.1.1).
+func addMappingPairs(m *yNode, lines []pLine, start, indent int, seen map[string]int) int {
 	i := start
 	for i < len(lines) {
 		line := lines[i]
@@ -1266,6 +1268,11 @@ func addMappingPairs(m *yNode, lines []pLine, start, indent int) int {
 			break
 		}
 		key, valueOnLine := splitKeyValue(line.raw, line.lineNum)
+		if first, dup := seen[key]; dup {
+			panic(fmt.Sprintf("yaml: mapping key %q at line %d is already defined at line %d",
+				key, line.lineNum, first))
+		}
+		seen[key] = line.lineNum
 		child, np := parseMappingValue(lines, i, indent, valueOnLine)
 		m.mapKeys = append(m.mapKeys, key)
 		m.mapVals = append(m.mapVals, child)
@@ -1385,7 +1392,7 @@ func tabBeforeItemCollection(sep string, lineNum int) {
 func parseCompactMapping(lines []pLine, start, keyIndent int, key, value string) (*yNode, int) {
 	first, i := parseMappingValue(lines, start, keyIndent, value)
 	m := &yNode{kind: yMap, mapKeys: []string{key}, mapVals: []*yNode{first}}
-	return m, addMappingPairs(m, lines, i, keyIndent)
+	return m, addMappingPairs(m, lines, i, keyIndent, map[string]int{key: lines[start].lineNum})
 }
 
 func splitKeyValue(line string, lineNum int) (string, string) {
@@ -1621,6 +1628,10 @@ func (p *flowParser) collection(depth int) *yNode {
 		node.kind = yMap
 	}
 	p.i++
+	var seen map[string]bool // keys of a mapping so far: they are unique
+	if node.kind == yMap {
+		seen = map[string]bool{}
+	}
 	for {
 		p.skipWhite()
 		if p.i >= len(p.s) || p.atComment() {
@@ -1633,7 +1644,13 @@ func (p *flowParser) collection(depth int) *yNode {
 		if node.kind == ySeq {
 			node.seq = append(node.seq, p.sequenceEntry(depth))
 		} else {
+			at := p.i
 			key := p.key()
+			if seen[key] {
+				p.i = at
+				p.fail(fmt.Sprintf("mapping key %q is already defined", key))
+			}
+			seen[key] = true
 			node.mapKeys = append(node.mapKeys, key)
 			node.mapVals = append(node.mapVals, p.pairValue(depth))
 		}

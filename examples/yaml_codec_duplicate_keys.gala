@@ -1,0 +1,35 @@
+package main
+
+// A mapping that repeats a key is an error (#1429): YAML 1.2 says mapping
+// keys are unique, so which value would win is not defined. The error names
+// the key, and in block style the lines of both. The same key in two
+// different mappings is fine.
+
+import (
+    "martianoff/gala/yaml"
+    . "martianoff/gala/collection_immutable"
+)
+
+struct Server(Name string, Port int)
+
+struct Config(Server Server, Labels HashMap[string, string])
+
+val configs = yaml.Codec[Config](yaml.SnakeCase())
+
+func show(label string, input string) {
+    configs.Decode(input) match {
+        case Success(c) => Println(s"$label: port ${c.Server.Port}, ${c.Labels.Size()} labels")
+        case Failure(err) => Println(s"$label: ${err.Error()}")
+    }
+}
+
+func main() {
+    show("block", "server:\n  name: a\n  port: 1\n  port: 2\nlabels: {}\n")
+    show("top level", "server:\n  name: a\n  port: 1\nserver:\n  name: b\n  port: 2\n")
+    show("flow", "server: {name: a, port: 1}\nlabels: {k: b, k: c}\n")
+    show("unique", "server:\n  name: a\n  port: 1\nlabels: {name: b, port: c}\n")
+    yaml.Value[Array[HashMap[string, int]]]().Decode("- a: 1\n- a: 2\n") match {
+        case Success(maps) => Println(s"two mappings: a = ${maps.Get(0).Get("a").GetOrElse(0)}, ${maps.Get(1).Get("a").GetOrElse(0)}")
+        case Failure(err) => Println(s"two mappings: ${err.Error()}")
+    }
+}

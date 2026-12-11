@@ -1,0 +1,5 @@
+block: yaml: mapping key "port" at line 4 is already defined at line 3
+top level: yaml: mapping key "server" at line 4 is already defined at line 1
+flow: yaml: mapping key "k" is already defined in flow collection "{k: b, k: c}" at "k: c}"
+unique: port 1, 2 labels
+two mappings: a = 1, 2

@@ -1814,6 +1814,18 @@ gala_exec_test(
     ],
 )
 
+# A mapping that repeats a key, in block or flow style, is an error that
+# names the key (#1429).
+gala_exec_test(
+    name = "yaml_codec_duplicate_keys",
+    src = "yaml_codec_duplicate_keys.gala",
+    expected = "yaml_codec_duplicate_keys.out",
+    deps = [
+        "//collection_immutable",
+        "//yaml",
+    ],
+)
+
 gala_exec_test(
     name = "yaml_codec_collections",
     src = "yaml_codec_collections.gala",
