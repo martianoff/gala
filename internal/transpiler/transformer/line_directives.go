@@ -58,9 +58,12 @@ import (
 //     the tests of its arms and a `bind` chain's plumbing count on from the
 //     marker above them, so a panic there reports a line near, not
 //     necessarily at, the GALA code.
-//   - Exact after a lambda inside a statement when the code after it ends on
-//     the line the lambda ends on: its body ends in the marker of that line
-//     (lambdaTailLine, endBranchingCalls).
+//   - Exact after a lambda when the statement, declaration, match arm,
+//     if-expression branch or if condition holding it ends on the line the
+//     lambda ends on, and any lambda around it is exact too: its body ends
+//     in the marker of that line (lambdaTailLine, endBranchingCalls). Not in
+//     a parameter's default, a named argument, a partial function or a for
+//     header, which count on as before.
 //   - Approximate after a lambda when the code after it runs onto later
 //     lines: Go puts that code on one line, which counts on from the marker
 //     in the lambda's body.
@@ -235,8 +238,12 @@ func (t *galaASTTransformer) lambdaTailLine(at srcNode) int {
 		return 0
 	}
 	// An enclosing lambda without its own end marker would count the code
-	// after it on from this one's: each must be marked too.
+	// after it on from this one's: each must be marked too. A partial
+	// function literal never is.
 	for cur := at.node.Parent(); cur.Ok(); cur = cur.Parent() {
+		if cur.Kind() == native.GalaKIND_partialFunctionLiteral {
+			return 0
+		}
 		if cur.Kind() == native.GalaKIND_lambdaExpression {
 			if t.lambdaTailLine(srcNode{node: cur}) == 0 {
 				return 0
@@ -251,7 +258,8 @@ func (t *galaASTTransformer) lambdaTailLine(at srcNode) int {
 // the Go statement n's func literal sits in, or whose parts after n are
 // marked on their own: a statement or declaration, a match arm, an
 // if-expression branch, an enclosing lambda, or the condition of an if. ok is
-// false for a lambda in a parameter's default or in a named argument.
+// false for a lambda in a parameter's default, a named argument or a for
+// header's clauses.
 func tailBound(n native.GalaNodeRef) (bound native.GalaNodeRef, ok bool) {
 	for cur := n.Parent(); cur.Ok(); cur = cur.Parent() {
 		switch cur.Kind() {
@@ -263,11 +271,18 @@ func tailBound(n native.GalaNodeRef) (bound native.GalaNodeRef, ok bool) {
 			if i := cur.StartIndex(); i+1 < len(cur.Tree().Tokens) && cur.Tree().Text(i+1) == "=" {
 				return native.GalaNodeRef{}, false
 			}
+		case native.GalaKIND_forClause:
+			// Go keeps a for header's condition and post on the line of its
+			// init.
+			return native.GalaNodeRef{}, false
 		case native.GalaKIND_statement, native.GalaKIND_simpleStatement, native.GalaKIND_returnStatement,
 			native.GalaKIND_valDeclaration, native.GalaKIND_varDeclaration, native.GalaKIND_bindDeclaration,
 			native.GalaKIND_alsoDeclaration, native.GalaKIND_useDeclaration, native.GalaKIND_functionDeclaration,
 			native.GalaKIND_topLevelDeclaration, native.GalaKIND_caseClause, native.GalaKIND_ifExprBranch,
 			native.GalaKIND_lambdaExpression:
+			if p := cur.Parent(); p.Ok() && p.Kind() == native.GalaKIND_forClause {
+				return native.GalaNodeRef{}, false
+			}
 			return cur, true
 		case native.GalaKIND_expression:
 			if p := cur.Parent(); p.Ok() && (p.Kind() == native.GalaKIND_ifExpression || p.Kind() == native.GalaKIND_ifStatement) {
