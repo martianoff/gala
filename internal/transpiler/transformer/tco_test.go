@@ -554,6 +554,68 @@ func main() {
 			mustMiss: []string{"for {"},
 		},
 		{
+			// A nil for a func() R whose R can be nil is the thunk returning
+			// nil, as in a call; it captures nothing, so the loop stays.
+			name: "nil for a nilable thunk result is lifted and keeps the loop",
+			input: `package main
+
+func count(n int, f func() error) int = if (n == 0) 0 else count(n - 1, nil)
+
+func main() {
+    Println(count(3, nil))
+}
+`,
+			mustHave: []string{"for {", "func() error = func() error {"},
+		},
+		{
+			// Where a parameter hides the package the thunk's type spells,
+			// the thunk cannot be written in the body: the nil is passed as
+			// it is, still a loop.
+			name: "nil for a thunk whose type a parameter hides stays nil",
+			input: `package main
+
+import "fmt"
+
+func count(n int, fmt func() fmt.Stringer) int = if (n == 0) 0 else count(n - 1, nil)
+
+func main() {
+    Println(count(3, nil))
+}
+`,
+			mustHave: []string{"for {", "n, fmt = _tmp_1, nil"},
+		},
+		{
+			// The same through an alias: the thunk spells the alias's
+			// function type, whose name a parameter hides.
+			name: "nil for an aliased thunk whose type a parameter hides stays nil",
+			input: `package main
+
+type Clock interface { Year() int }
+
+type F func() Clock
+
+func count(n int, Clock int, f F) int = if (n == 0) Clock else count(n - 1, Clock, nil)
+
+func main() {
+    Println(count(3, 7, nil))
+}
+`,
+			mustHave: []string{"for {", "var _tmp_3 F = nil"},
+		},
+		{
+			// A nil for a func() int is the nil function: still a loop.
+			name: "nil for a non-nilable thunk result stays the nil function",
+			input: `package main
+
+func count(n int, f func() int) int = if (n == 0) 0 else count(n - 1, nil)
+
+func main() {
+    Println(count(3, nil))
+}
+`,
+			mustHave: []string{"for {", "func() int = nil"},
+		},
+		{
 			// A match applied to the self-call's result keeps the call out of
 			// tail position: the self-call and its match survive, no loop.
 			name: "self-call with a match on its result is not a tail call",
