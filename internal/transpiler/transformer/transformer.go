@@ -120,6 +120,7 @@ type galaASTTransformer struct {
 	returnSlot             returnSlot                                    // result type of the innermost function or lambda body (see return_slot.go)
 	typeAliases            map[string]transpiler.Type                    // type alias name -> underlying type (e.g., "Handler" -> func(string) Future[string])
 	fileTypeDeclTargets    map[string]transpiler.Type                    // this file's `type X Y` declarations, name -> target parsed as written; complete before any declaration is transformed
+	fileAliasDecls         map[string]typeDecl                           // this file's top-level non-generic `type X Y` declarations by name; see bindForwardAliases
 	hasOpaque              bool                                          // some known type is an opaque type; gates every opaque-type check
 	ptrReceiverMethods     map[string]bool                               // names of the known methods on a Ptr receiver; gates the receiver nullability checks
 	ptrConstraintMethods   map[string][]string                           // memo of ptrConstraint: a type-parameter constraint to its methods on a Ptr receiver
@@ -641,6 +642,7 @@ func (t *galaASTTransformer) transform(richAST *transpiler.RichAST, collectLSPMe
 		t.recordPackageValTypes(decls)
 		return nil, nil, nil
 	}
+	t.fileAliasDecls = t.aliasDeclsNative(decls)
 
 	for _, td := range decls {
 		lowered, err := t.transformTopLevelDeclarationNative(td)
@@ -1116,22 +1118,46 @@ func (t *galaASTTransformer) lookupTypeAlias(name string) (transpiler.Type, bool
 	return transpiler.NilType{}, false
 }
 
-// isConversionAlias reports whether a call `Name(v)` converts to an alias: one
-// lookupTypeAlias knows, or a `type Name T` this file declares further down,
-// which t.typeAliases holds only once its declaration is walked, when the
-// target fileTypeDeclTargets recorded is a predeclared type
-// (`type Celsius float64`). Any other forward target is left to the
-// declaration order, as before.
-func (t *galaASTTransformer) isConversionAlias(name string) bool {
-	if _, ok := t.lookupTypeAlias(name); ok {
-		return true
+// bindForwardAliases puts in t.typeAliases a `type Name T` this file declares
+// further down, with its target lowered as its declaration lowers it, so a
+// call `Name(...)` above the declaration converts or constructs as one below
+// it does. A target declared further down in turn is bound too, so a chain
+// resolves whole. The returned func takes the bindings back out: the
+// declaration registers the alias itself once it is walked.
+//
+// A generic alias, a name a local type or a type parameter in scope declares,
+// and a name read inside another package's default are left as they are.
+func (t *galaASTTransformer) bindForwardAliases(name string) func() {
+	var restores []func()
+	if t.loweringForeignDefault() {
+		return func() {}
 	}
-	qualifier, bare := splitPackageQualifier(name)
-	if t.loweringForeignDefault() || t.activeTypeParams[bare] || (qualifier != "" && qualifier != t.packageName) {
-		return false
+	// Each hop binds its name before following the target, so a cycle stops
+	// at a name already bound.
+	for {
+		qualifier, bare := splitPackageQualifier(name)
+		d, declared := t.fileAliasDecls[bare]
+		if _, walked := t.typeAliases[bare]; !declared || walked ||
+			(qualifier != "" && qualifier != t.packageName) || t.activeTypeParams[bare] || t.isLocalTypeName(bare) {
+			break
+		}
+		target, err := t.aliasTargetExpr(d)
+		if err != nil || target == nil {
+			break
+		}
+		underlying := t.astTypeToTranspilerType(target)
+		if underlying.IsNil() {
+			break
+		}
+		restores = append(restores, saveEntry(t.typeAliases, bare))
+		t.typeAliases[bare] = underlying
+		name = underlying.BaseName()
 	}
-	b, isBasic := t.fileTypeDeclTargets[bare].(transpiler.BasicType)
-	return isBasic && transpiler.IsPrimitiveType(b.Name)
+	return func() {
+		for i := len(restores) - 1; i >= 0; i-- {
+			restores[i]()
+		}
+	}
 }
 
 // followAliasChain walks typ through successive alias declarations and returns

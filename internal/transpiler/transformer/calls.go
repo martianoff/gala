@@ -2443,6 +2443,10 @@ func (t *galaASTTransformer) tryTransformCompanionApplyOrStructCtor(
 		fun = t.rewriteStdTupleIdent(fun, n)
 	}
 
+	// A type declared further down converts and constructs as one declared
+	// above does.
+	defer t.bindForwardAliases(typeName)()
+
 	origTypeName := typeName
 	typeMeta, resolvedTypeMeta := t.getTypeMetaResolved(typeName)
 	if typeMeta == nil {
@@ -2461,7 +2465,7 @@ func (t *galaASTTransformer) tryTransformCompanionApplyOrStructCtor(
 	// conversion `Millis(v)`, the same form as `int64(v)`. An alias naming a
 	// struct falls through to the construction paths below, since its resolved
 	// name carries the struct's fields.
-	if t.isConversionAlias(typeName) && len(args) == 1 && len(t.structFields[resolvedTypeName]) == 0 {
+	if _, isAlias := t.lookupTypeAlias(typeName); isAlias && len(args) == 1 && len(t.structFields[resolvedTypeName]) == 0 {
 		return true, &ast.CallExpr{Fun: fun, Args: args}, nil
 	}
 	// An alias called on a value of the type it names is a conversion too,
@@ -5100,6 +5104,9 @@ func (t *galaASTTransformer) transformCallWithArgsCtx(fun ast.Expr, c callSrc) (
 				callee = "this function"
 			}
 			return handleNamedArgsGoCall(fun, callCtx.goSig, goParamList(callee, callCtx.goSig), args, sortedNamedArgs(namedArgs), hasSpread, c)
+		}
+		if typeName := t.getBaseTypeName(fun); typeName != "" && !ownFunc {
+			defer t.bindForwardAliases(typeName)()
 		}
 		return t.handleNamedArgsCall(fun, args, namedArgs, callCtx, c)
 	}

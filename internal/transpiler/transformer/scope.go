@@ -66,6 +66,9 @@ type scope struct {
 	// `_` (see tryRewriteAsPlaceholderLambda), as against a `_` parameter,
 	// and records the `_` it takes.
 	placeholder *placeholderTakes
+	// localTypes records the names the type declarations of the block declare
+	// (see scopeLocalTypeName). Allocated on first use.
+	localTypes map[string]bool
 	// onPop runs, last first, when the scope is popped: it puts back what a
 	// declaration scoped to the block replaced, such as the metadata a local
 	// type declaration registers (see lowerLocalTypeDecl).

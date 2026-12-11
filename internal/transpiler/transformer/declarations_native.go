@@ -187,6 +187,22 @@ func (t *galaASTTransformer) readFuncDeclNative(n native.FunctionDeclarationNode
 	return d
 }
 
+// aliasDeclsNative is the non-generic alias declarations among decls, the
+// file's topLevelDeclaration nodes, by name.
+func (t *galaASTTransformer) aliasDeclsNative(decls []native.GalaNodeRef) map[string]typeDecl {
+	out := map[string]typeDecl{}
+	for _, td := range decls {
+		n, ok := galaparser.OnlyNativeKid(td, native.GalaKIND_typeDeclaration)
+		if !ok || !(native.TypeDeclarationNode{GalaNodeRef: n}).TypeAlias().Ok() {
+			continue
+		}
+		if d := t.readTypeDeclNative(native.TypeDeclarationNode{GalaNodeRef: n}); len(d.typeParams) == 0 {
+			out[d.name] = d
+		}
+	}
+	return out
+}
+
 // readTypeDeclNative reads the type declaration n.
 func (t *galaASTTransformer) readTypeDeclNative(n native.TypeDeclarationNode) typeDecl {
 	id := n.Identifier()

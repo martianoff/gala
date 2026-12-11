@@ -1,0 +1,53 @@
+package main
+
+import "time"
+
+// A type declared over another type converts and constructs the same wherever
+// it is declared in the file, below its first use too: over a struct, an
+// instantiated generic struct, a sealed type reached through a chain, an
+// imported or std type, and a chain of named primitive types. A local type of
+// the same name is the local one in its scope.
+
+func localWrapper() string {
+    type Wrapper struct {
+        A string
+    }
+    Wrapper(A = "local").A
+}
+
+func main() {
+    Println(Wrapper(5), Wrapper(Value = 6), IntCell(7), IntCell(Value = 8))
+    Println(Chained(Circle(1.5)), Figure(Square(2.0)))
+    Println(Millis(time.Duration(5)), Res(Some(1)))
+    val x = 2.5
+    Println(Fahrenheit(x), Fahrenheit(Celsius(1)), localWrapper())
+}
+
+type Wrapper Box
+
+type Box struct {
+    Value int
+}
+
+type IntCell Cell[int]
+
+type Cell[T any] struct {
+    Value T
+}
+
+type Chained Figure
+
+type Figure Shape
+
+sealed type Shape {
+    case Circle(R float64)
+    case Square(S float64)
+}
+
+type Millis time.Duration
+
+type Res Option[int]
+
+type Fahrenheit Celsius
+
+type Celsius float64
