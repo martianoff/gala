@@ -22,7 +22,8 @@ open Std (HashMap)
 func sw(a int, b int, n int) int = if (n == 0) a - b else sw(b, a, n - 1)
 ```
 
-The transpiler emits:
+The transpiler emitted, before tail-call temporaries were typed (today: `var _tmp_1 int = b`;
+see `factQ_eq`):
 ```go
 func sw(a int, b int, n int) int {
 	for {

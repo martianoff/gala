@@ -602,7 +602,8 @@ column lists what each milestone's claim rests on beyond them.
   argument, an `if` in a step's argument, a parameter named as a temporary, ...): never
   the recursive lowering the transformer did not emit. Elsewhere it is step 3b's
   `lowerBody`. On `sw(a, b, n) = if (n == 0) a - b else sw(b, a, n - 1)` the lowering is
-  exactly the transpiler's Go (`sw_lowerFun`), `sw_spec_ok` computes galaspec's run of
+  exactly the transpiler's Go from before tail-call temporaries were typed
+  (`sw_lowerFun`; see `factQ_eq` under step 5a2), `sw_spec_ok` computes galaspec's run of
   `sw(1, 2, 2)` to end with `-1` after two iterations that swap the parameters (assigning
   them in place without the temporaries would give `0`), and `sw_gocore_ok` draws the
   conclusion for GoCore's loop; the fixture `tail_loop` runs that Go, a loop whose
@@ -1063,8 +1064,11 @@ theorem program_diverge_gc {K : Nat} (hK : 11 ≤ K) {p : Spec.Program} {q : Pro
 - What it rests on: GoCore's fidelity to `go run` is tested (the differential run), not
   proved. GoCore's model of `fmt` is trusted: `println_correct` shows it agrees with
   galaspec's `Println`, not with Go. That `lowerProgram` is what the transformer writes
-  is M6. Each instance compares it with the CLI's Go: `factQ_eq` shows `tco_factorial`'s
-  lowered file is the transpiler's, by `rfl`.
+  is M6. Each instance compares it with a recorded CLI output: `factQ_eq` shows, by `rfl`,
+  that `tco_factorial`'s lowered file is the transpiler's Go as recorded before tail-call
+  temporaries were typed. Today's CLI declares each temporary typed
+  (`var _tmp_1 int = n - 1`, where the lowering writes `_tmp_1 := n - 1`); M6's first
+  step realigns the lowering and restores the equality against the current output.
 - The 6 programs `lowerProgram` accepts: `hex_literals`, `if_expression_block` (step 5b),
   `match_nested_subject_unread`, `tco_deep_sum`, `tco_factorial` and `tco_match_self_call`. 3 lower at
   `K = 11` (a `match` of `m` arms needs `16 * m + 100 ≤ K`, a format string of `n` characters `n + 9 ≤ K`).
