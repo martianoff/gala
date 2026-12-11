@@ -2,21 +2,6 @@ package std
 
 import . "martianoff/gala/go_builtins"
 
-// isDefined returns true if the value is defined.
-// It handles Option types by checking defined field, bool types by their value,
-// nil as false, and all other types as true.
-func isDefined(opt any) bool = if (opt == nil) false else opt match {
-    case b: bool => b
-    case oi: Option[_] => oi.isSome()
-    case _ => true
-}
-
-// getSomeValue returns the option's value if it is an Option, otherwise returns the value itself.
-func getSomeValue(opt any) any = opt match {
-    case oi: Option[_] => oi.Value
-    case _ => opt
-}
-
 // Option represents an optional value: every instance of Option is either an instance
 // of Some containing a value, or None representing an empty value. Its zero
 // value is None.

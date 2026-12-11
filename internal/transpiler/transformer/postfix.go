@@ -75,6 +75,9 @@ func (t *galaASTTransformer) applyGoCallSuffix(base ast.Expr, c callSrc) (ast.Ex
 func (t *galaASTTransformer) resolveFieldAccess(base ast.Expr, m memberSrc) (ast.Expr, error) {
 	selName := m.ident()
 	line, col := m.identAt().start()
+	if err := t.wildcardMemberError(base, m); err != nil {
+		return nil, err
+	}
 	// `pkg.Name` naming an imported package-level binding is read at once, as
 	// lowerIdentifier reads a same-package one: a val types as Immutable[T]
 	// (inferSelectorExprType), so unwrapImmutable adds the .Get().

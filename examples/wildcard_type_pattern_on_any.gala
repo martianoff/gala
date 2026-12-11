@@ -1,0 +1,42 @@
+package main
+
+import . "martianoff/gala/collection_immutable"
+
+// A wildcard typed pattern (`case t: Tuple[_, _]`) holds for every instance
+// of the type, whatever its type arguments, on a subject whose type names no
+// instance too: a type parameter here, or a value typed any, as the
+// collections' Empty/NonEmpty extractors take (#1644). There `t` keeps the
+// subject's type: the instance's type arguments are not known.
+
+struct Wrap[T any](V T)
+
+func describe[T any](v T) string = v match {
+    case t: Tuple[_, _] => s"pair $t"
+    case w: Wrap[_] => s"wrap $w"
+    case _ => "other"
+}
+
+func size(xs Array[int]) string = xs match {
+    case ArrayEmpty(_) => "empty"
+    case ArrayNonEmpty(_) => "non-empty"
+    case _ => "neither"
+}
+
+func setSize(s HashSet[string]) string = s match {
+    case HashSetEmpty(_) => "empty"
+    case HashSetNonEmpty(_) => "non-empty"
+    case _ => "neither"
+}
+
+func treeSize(s TreeSet[int]) string = s match {
+    case TreeSetEmpty(_) => "empty"
+    case TreeSetNonEmpty(_) => "non-empty"
+    case _ => "neither"
+}
+
+func main() {
+    Println(describe(3), describe((1, "a")), describe(Wrap(2.5)))
+    Println(size(EmptyArray[int]()), size(ArrayOf(1, 2)))
+    Println(setSize(EmptyHashSet[string]()), setSize(HashSetOf("x")))
+    Println(treeSize(EmptyTreeSet[int]()), treeSize(TreeSetOf(3, 1)))
+}

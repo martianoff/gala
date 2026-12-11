@@ -2553,6 +2553,23 @@ func main() {
 `)
 			},
 		},
+		{
+			name: "a member read through a wildcard typed pattern on any",
+			code: galaerr.CodeWildcardInstanceMember, // GALA-E0147
+			render: func(t *testing.T) string {
+				return renderRepro(t, "main.gala", `package main
+
+func first(v any) string = v match {
+    case t: Tuple[_, _] => s"first ${t.V1}"
+    case _ => "other"
+}
+
+func main() {
+    Println(first((1, "a")))
+}
+`)
+			},
+		},
 		// The GALA-E0038 page also documents the rune-literal shape in prose
 		// (`'\d'`), but quotes no output for it, so there is nothing to pin.
 		// Its numeric forms (`'\x41'`) are not guardable here at all: GALA's

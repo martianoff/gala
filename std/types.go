@@ -419,6 +419,31 @@ func As[T any](obj any) (T, bool) {
 	return zero, false
 }
 
+// AsInstance is As for I, the marker interface every instance of a generic
+// GALA type implements (`TupleInstance` for `case t: Tuple[_, _]`), on a value
+// of type any. Go matches an interface by its methods, so it also checks that
+// the value is an instance of that type: the type the marker is named for
+// (`Tuple`, `_` prefix and `Instance` suffix dropped), declared in the
+// marker's package, and no pointer. Another type may have a method of the
+// marker's name (`collection_mutable.Array`'s `IsArray`), and calling the
+// marker through a nil pointer to an instance would panic.
+func AsInstance[I any](obj any) (I, bool) {
+	var zero I
+	v, ok := As[I](obj)
+	if !ok {
+		return zero, false
+	}
+	found, marker := reflect.TypeOf(any(v)), reflect.TypeOf((*I)(nil)).Elem()
+	name, _, _ := strings.Cut(found.Name(), "[")
+	// The marker of a type named `_Foo` is `_FooInstance` too.
+	named := strings.TrimSuffix(marker.Name(), "Instance")
+	if found.Kind() == reflect.Pointer || found.PkgPath() != marker.PkgPath() ||
+		name != named && name != strings.TrimPrefix(named, "_") {
+		return zero, false
+	}
+	return v, true
+}
+
 // EqualComparable is GALA's == on two values of a type parameter constrained
 // by comparable: the transpiler lowers `a == b` on such a parameter to it.
 // They are equal when Go's == says so, or by their Equal method

@@ -654,13 +654,19 @@ func (s HashSet[T]) SortBy[K comparable](f func(T) K) Array[T] = s.ToArray().Sor
 // HashSetEmpty extractor for pattern matching on empty sets.
 type HashSetEmpty struct {}
 func (hse HashSetEmpty) Unapply(s any) Option[bool] = s match {
-    case set: HashSet[_] if set.size == 0 => Some[bool](true)
+    case set: HashSet[_] => set match {
+        case e: emptiable if e.IsEmpty() => Some[bool](true)
+        case _ => None[bool]()
+    }
     case _ => None[bool]()
 }
 
 // HashSetNonEmpty extractor for pattern matching on non-empty sets.
 type HashSetNonEmpty struct {}
 func (hsne HashSetNonEmpty) Unapply(s any) Option[any] = s match {
-    case set: HashSet[_] if set.size > 0 => Some[any](set)
+    case set: HashSet[_] => set match {
+        case e: emptiable if !e.IsEmpty() => Some[any](set)
+        case _ => None[any]()
+    }
     case _ => None[any]()
 }

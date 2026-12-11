@@ -117,3 +117,39 @@ type pairHolder struct {
 	Tuple[int, string]
 	Extra int
 }
+
+// crateInstance and crate stand for the marker interface and generic type a
+// GALA struct is generated with (generateInstanceMarker).
+type crateInstance interface{ Iscrate() bool }
+
+type crate[T any] struct{ V T }
+
+func (crate[T]) Iscrate() bool { return true }
+
+// impostor has the marker's method, and is no crate.
+type impostor struct{}
+
+func (impostor) Iscrate() bool { return true }
+
+// TestAsInstance pins that AsInstance, the test of a wildcard typed pattern on
+// a value of type any, takes an instance of the marker's type, also inside an
+// Immutable, and turns away a value of another type with the marker's method
+// and a pointer to an instance, which has it too: a nil one would panic its
+// call.
+func TestAsInstance(t *testing.T) {
+	_, ok := AsInstance[crateInstance](crate[int]{V: 1})
+	assert.True(t, ok)
+	_, ok = AsInstance[crateInstance](crate[string]{V: "a"})
+	assert.True(t, ok)
+	_, ok = AsInstance[crateInstance](NewImmutable(crate[int]{V: 1}))
+	assert.True(t, ok)
+	_, ok = AsInstance[crateInstance](impostor{})
+	assert.False(t, ok)
+	_, ok = AsInstance[crateInstance](&crate[int]{V: 1})
+	assert.False(t, ok)
+	var nilCrate *crate[int]
+	_, ok = AsInstance[crateInstance](nilCrate)
+	assert.False(t, ok)
+	_, ok = AsInstance[crateInstance](3)
+	assert.False(t, ok)
+}
