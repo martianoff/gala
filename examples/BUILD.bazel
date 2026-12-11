@@ -3123,8 +3123,8 @@ gala_exec_test(
     deps = ["//time_utils"],
 )
 
-# time_utils: Parse is None outside Instant's range, and UnixSeconds/UnixMillis
-# round down like Go's Unix/UnixMilli.
+# time_utils: Instant is exact over Go's calendar range, its int64 counts panic
+# rather than wrap, and UnixSeconds/UnixMillis round down like Go's.
 gala_exec_test(
     name = "time_utils_range",
     src = "time_utils_range.gala",

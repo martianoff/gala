@@ -22,7 +22,7 @@ import . "martianoff/gala/time_utils"
 
 ## Duration
 
-`Duration` represents a length of time stored as nanoseconds. All operations return new Duration values (immutable).
+`Duration` represents a length of time stored as nanoseconds, like Go's `time.Duration` (about ±292 years). All operations return new Duration values (immutable); one whose result does not fit panics rather than wrap.
 
 ### Creating Durations
 
@@ -92,7 +92,7 @@ d.String()                  // "2h30m0s"
 
 ## Instant
 
-`Instant` represents a specific moment in time stored as nanoseconds since Unix epoch. All operations return new Instant values (immutable).
+`Instant` represents a specific moment in time, stored as seconds and nanoseconds since the Unix epoch like Go's `time.Time`. All operations return new Instant values (immutable).
 
 ### Creating Instants
 
@@ -118,9 +118,15 @@ val nano = ParseRFC3339Nano("2024-01-15T10:30:00.123456789Z")
 val custom = Parse("2006-01-02 15:04", "2024-01-15 15:04") // Option[Instant]
 ```
 
-An `Instant` holds an `int64` nanosecond count, so it covers about 1677-09-21 to
-2262-04-11 UTC. `Parse` and its variants give `None` for a time outside that range,
-including a layout without a year such as `time.Kitchen`, which parses to year 0.
+An `Instant` holds seconds and nanoseconds, as Go's `time.Time` does. It covers about
+years -292277022399 to 292277024627, every time whose calendar Go computes:
+conversions, parsing, truncation and `Plus`/`Minus` are exact, and a result outside
+that range panics.
+`Parse` gives `None` for a layout without a year, such as `time.Kitchen`, which Go would
+read as year 0. The `int64` counts — `UnixNanos()` (about 1677-09-21 to 2262-04-11 UTC),
+`UnixMillis()`, and a `Duration` (about ±292 years, as from `Between`, `Since`, `Until` or
+the `Duration` constructors and arithmetic) — panic when the count does not fit, rather
+than wrap.
 
 ### Instant Operations
 
@@ -322,12 +328,12 @@ func main() {
 
 | Method | Return Type | Description |
 |--------|-------------|-------------|
-| `Plus(other)` | `Duration` | Add two durations |
-| `Minus(other)` | `Duration` | Subtract duration |
-| `Multiply(factor)` | `Duration` | Multiply by factor |
-| `Divide(divisor)` | `Duration` | Divide by divisor |
-| `Abs()` | `Duration` | Absolute value |
-| `Negate()` | `Duration` | Negate duration |
+| `Plus(other)` | `Duration` | Add two durations; panics on overflow |
+| `Minus(other)` | `Duration` | Subtract duration; panics on overflow |
+| `Multiply(factor)` | `Duration` | Multiply by factor; panics on overflow |
+| `Divide(divisor)` | `Duration` | Divide by divisor; panics on overflow (smallest Duration / -1) |
+| `Abs()` | `Duration` | Absolute value; the smallest Duration gives the largest, as in Go |
+| `Negate()` | `Duration` | Negate duration; panics on overflow |
 | `IsZero()` | `bool` | Check if zero |
 | `IsPositive()` | `bool` | Check if positive |
 | `IsNegative()` | `bool` | Check if negative |
@@ -347,10 +353,10 @@ func main() {
 
 | Method | Return Type | Description |
 |--------|-------------|-------------|
-| `Plus(d)` | `Instant` | Add duration |
-| `Minus(d)` | `Instant` | Subtract duration |
-| `Until(other)` | `Duration` | Duration to other instant |
-| `Since(other)` | `Duration` | Duration from other instant |
+| `Plus(d)` | `Instant` | Add duration; panics outside the Instant range |
+| `Minus(d)` | `Instant` | Subtract duration; panics outside the Instant range |
+| `Until(other)` | `Duration` | Duration to other instant; panics past about ±292 years |
+| `Since(other)` | `Duration` | Duration from other instant; panics past about ±292 years |
 | `IsBefore(other)` | `bool` | Check if before |
 | `IsAfter(other)` | `bool` | Check if after |
 | `Equals(other)` | `bool` | Check equality |
@@ -359,7 +365,7 @@ func main() {
 | `Max(other)` | `Instant` | Later instant |
 | `UnixSeconds()` | `int64` | Unix seconds, rounded down like Go's `Unix()` |
 | `UnixMillis()` | `int64` | Unix milliseconds, rounded down like Go's `UnixMilli()` |
-| `UnixNanos()` | `int64` | Unix nanoseconds |
+| `UnixNanos()` | `int64` | Unix nanoseconds; panics outside about 1677–2262 |
 | `ToGoTime()` | `time.Time` | Convert to Go time |
 | `Format(layout)` | `string` | Format with layout |
 | `FormatISO()` | `string` | ISO 8601 format |
@@ -388,20 +394,20 @@ func main() {
 | Function | Return Type | Description |
 |----------|-------------|-------------|
 | `Nanoseconds(n)` | `Duration` | Create from nanoseconds |
-| `Microseconds(n)` | `Duration` | Create from microseconds |
-| `Milliseconds(n)` | `Duration` | Create from milliseconds |
-| `Seconds(n)` | `Duration` | Create from seconds |
-| `Minutes(n)` | `Duration` | Create from minutes |
-| `Hours(n)` | `Duration` | Create from hours |
-| `Days(n)` | `Duration` | Create from days |
+| `Microseconds(n)` | `Duration` | Create from microseconds; panics on overflow |
+| `Milliseconds(n)` | `Duration` | Create from milliseconds; panics on overflow |
+| `Seconds(n)` | `Duration` | Create from seconds; panics on overflow |
+| `Minutes(n)` | `Duration` | Create from minutes; panics on overflow |
+| `Hours(n)` | `Duration` | Create from hours; panics on overflow |
+| `Days(n)` | `Duration` | Create from days; panics on overflow |
 | `ZeroDuration()` | `Duration` | Zero duration |
-| `Between(start, end)` | `Duration` | Duration between instants |
+| `Between(start, end)` | `Duration` | Duration between instants; panics past about ±292 years |
 | `FromGoDuration(d)` | `Duration` | From Go duration |
 | `Now()` | `Instant` | Current instant |
-| `FromUnixSeconds(s)` | `Instant` | From Unix seconds |
+| `FromUnixSeconds(s)` | `Instant` | From Unix seconds; panics outside the Instant range |
 | `FromUnixMillis(ms)` | `Instant` | From Unix milliseconds |
 | `FromUnixNanos(ns)` | `Instant` | From Unix nanoseconds |
-| `FromGoTime(t)` | `Instant` | From Go time.Time |
+| `FromGoTime(t)` | `Instant` | From Go time.Time; panics outside the Instant range |
 | `UnixEpoch()` | `Instant` | Unix epoch |
 | `Parse(layout, value)` | `Option[Instant]` | Parse with layout |
 | `ParseISO(value)` | `Option[Instant]` | Parse ISO 8601 |

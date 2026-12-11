@@ -1,4 +1,4 @@
-load("@rules_go//go:def.bzl", "go_library")
+load("@rules_go//go:def.bzl", "go_library", "go_test")
 load("@rules_gala//gala:defs.bzl", "gala_bootstrap_transpile", "gala_test")
 load("//internal/stdlib:shipped_sources.bzl", "stdlib_gala_package", "stdlib_shipped_sources")
 
@@ -27,7 +27,18 @@ go_library(
     srcs = ["time_utils.gen.go"],
     importpath = "martianoff/gala/time_utils",
     visibility = ["//visibility:public"],
-    deps = ["//std"],
+    deps = [
+        "//go_builtins",
+        "//std",
+    ],
+)
+
+# Go benchmarks (time and allocations per op). Run with:
+#   bazel run //time_utils:time_utils_bench -- -test.bench=. -test.benchmem -test.run='^$'
+go_test(
+    name = "time_utils_bench",
+    srcs = ["time_utils_bench_test.go"],
+    embed = [":time_utils"],
 )
 
 gala_test(

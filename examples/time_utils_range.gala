@@ -3,27 +3,58 @@ package main
 import (
     "time"
     . "martianoff/gala/collection_immutable"
-    tu"martianoff/gala/time_utils"
+    tu "martianoff/gala/time_utils"
 )
 
-// An Instant holds an int64 nanosecond count, so it spans only the range of
-// Go's UnixNano. Parse gives the parsed time inside that range and None outside
-// it, never a Some holding another date.
+// An Instant holds seconds and nanoseconds, as time.Time does, so it covers
+// every year Go can parse: Parse gives the parsed date, never another one.
 func parseRange() {
     Println(tu.Parse("2006-01-02", "2024-02-29"))
     Println(tu.Parse("2006-01-02", "3000-01-01"))
     Println(tu.Parse("2006-01-02", "1600-01-01"))
     Println(tu.ParseISO("9999-12-31T23:59:59Z"))
     Println(tu.ParseRFC3339("0001-01-01T00:00:00Z"))
-    // The first and last representable nanoseconds, and one past each.
+    // Around the edges of the int64 nanosecond range: the Instant is exact on
+    // both sides; only UnixNanos past the edge does not fit.
     Println(tu.ParseRFC3339Nano("1677-09-21T00:12:43.145224192Z").Map(_.UnixNanos()))
-    Println(tu.ParseRFC3339Nano("1677-09-21T00:12:43.145224191Z"))
+    Println(tu.ParseRFC3339Nano("1677-09-21T00:12:43.145224191Z").Map(_.FormatRFC3339Nano()))
     Println(tu.ParseRFC3339Nano("2262-04-11T23:47:16.854775807Z").Map(_.UnixNanos()))
-    Println(tu.ParseRFC3339Nano("2262-04-11T23:47:16.854775808Z"))
-    // A zone offset that moves an in-range wall time out of range.
+    Println(tu.ParseRFC3339Nano("2262-04-11T23:47:16.854775808Z").Map(_.FormatRFC3339Nano()))
     Println(tu.ParseISO("2262-04-11T23:47:16-01:00"))
-    // A layout without a year parses to year 0, outside the range.
+    // A layout without a year is None: Go would read it as year 0.
     Println(tu.Parse(time.Kitchen, "3:04PM"))
+}
+
+// Conversions and Instant arithmetic are exact over Go's whole range.
+func exact() {
+    val far = time.Date(3000, 1, 1, 0, 0, 0, 0, time.UTC)
+    Println(tu.FromGoTime(far), tu.FromGoTime(far).ToGoTime().Equal(far))
+    Println(tu.UnixEpoch().Plus(tu.Days(100000)).Plus(tu.Days(100000)), tu.UnixEpoch().Minus(tu.Days(100000)).Minus(tu.Days(100000)))
+    Println(tu.FromUnixSeconds(100000000000), tu.FromUnixMillis(-1), tu.FromUnixNanos(-1).FormatRFC3339Nano())
+    Println(tu.FromUnixNanos(-1).TruncateToSecond(), tu.FromGoTime(far).Plus(tu.Seconds(1)).TruncateToDay())
+    val a = tu.ParseISO("1600-01-01T00:00:00Z").Get()
+    val b = a.Plus(tu.Hours(36))
+    Println(b, b.Since(a), a.Until(b), a.IsBefore(b), b.Compare(a), a.Max(b) == b)
+}
+
+// What does not fit in an int64 count panics rather than wrap.
+func overflows() {
+    val far = tu.FromGoTime(time.Date(3000, 1, 1, 0, 0, 0, 0, time.UTC))
+    val panics = (label string, t Try[Void]) => Println(label, t.IsFailure())
+    panics("UnixNanos in 3000", Try(far.UnixNanos()).Map((_) => Void{}))
+    panics("UnixMillis in 3000", Try(far.UnixMillis()).Map((_) => Void{}))
+    panics("Between 1970 and 3000", Try(tu.Between(tu.UnixEpoch(), far)).Map((_) => Void{}))
+    panics("Days(100000)", Try(tu.Days(100000)).Map((_) => Void{}))
+    panics("Days(200000)", Try(tu.Days(200000)).Map((_) => Void{}))
+    panics("Days(100000).Multiply(2)", Try(tu.Days(100000).Multiply(2)).Map((_) => Void{}))
+    panics("Days(106751) + 1 day", Try(tu.Days(106751).Plus(tu.Days(1))).Map((_) => Void{}))
+    panics("-MinInt64 ns", Try(tu.Nanoseconds(-9223372036854775807 - 1).Negate()).Map((_) => Void{}))
+    panics("Hours(2562047)", Try(tu.Hours(2562047)).Map((_) => Void{}))
+    panics("Hours(2562048)", Try(tu.Hours(2562048)).Map((_) => Void{}))
+    panics("FromUnixSeconds(MaxInt64)", Try(tu.FromUnixSeconds(9223372036854775807)).Map((_) => Void{}))
+    panics("FromUnixSeconds(MinInt64)", Try(tu.FromUnixSeconds(-9223372036854775807 - 1)).Map((_) => Void{}))
+    // As Go's Duration.Abs, the smallest Duration's absolute value is the largest.
+    Println(tu.Nanoseconds(-9223372036854775807 - 1).Abs() == tu.Nanoseconds(9223372036854775807))
 }
 
 // UnixSeconds and UnixMillis round down like Go's Unix and UnixMilli, so an
@@ -40,5 +71,7 @@ func unixRounding() {
 
 func main() {
     parseRange()
+    exact()
+    overflows()
     unixRounding()
 }

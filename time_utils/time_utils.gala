@@ -1,24 +1,115 @@
 package time_utils
 
 import (
+    "math"
+    "strings"
     "time"
     . "martianoff/gala/std"
+    "martianoff/gala/go_builtins"
 )
 
-// Duration represents a length of time stored as nanoseconds.
-// All operations return new Duration values (immutable).
+// Duration represents a length of time stored as nanoseconds, like Go's
+// time.Duration: an int64 count, so about ±292 years.
+// All operations return new Duration values (immutable). An operation whose
+// result does not fit in an int64 nanosecond count panics rather than wrap.
 type Duration struct {
     nanos int64
 }
 
-// Instant represents an instant in time stored as nanoseconds since Unix epoch.
-// All operations return new Instant values (immutable).
-// An int64 nanosecond count spans about 1677-09-21 to 2262-04-11 UTC, the range
-// of Go's time.Time.UnixNano. Parse gives None for a time outside it. FromGoTime
-// and the arithmetic do not check it: outside it their result is wrong, as Go's
-// UnixNano result is undefined and its Duration arithmetic overflows.
+// Instant represents an instant in time: whole seconds since the Unix epoch and
+// the nanoseconds within that second (0 to 999999999), as Go's time.Time holds
+// it. It covers the Unix seconds minUnixSeconds to maxUnixSeconds (about years
+// -292277022399 to 292277024627), the times whose calendar Go computes, so
+// converting to and from time.Time, parsing, truncating and adding a Duration
+// are exact; a result outside that range panics.
+// All operations return new Instant values (immutable). UnixNanos, UnixMillis
+// and the Duration between two Instants are int64 counts; each panics when its
+// count does not fit, rather than wrap.
 type Instant struct {
-    nanos int64
+    sec  int64
+    nsec int64
+}
+
+// overflow panics, reporting that the result of what does not fit in an int64.
+func overflow(what string) {
+    go_builtins.Panic(s"time_utils: $what overflows int64")
+}
+
+// outsideTimeRange panics, reporting that the result of what is outside the
+// times an Instant holds.
+func outsideTimeRange(what string) {
+    go_builtins.Panic(s"time_utils: $what is outside the times an Instant holds")
+}
+
+// addChecked returns a + b, panicking when it does not fit in an int64.
+func addChecked(a int64, b int64, what string) int64 {
+    val sum = a + b
+    if (b > 0 && sum < a) || (b < 0 && sum > a) {
+        overflow(what)
+    }
+    sum
+}
+
+// subChecked returns a - b, panicking when it does not fit in an int64.
+func subChecked(a int64, b int64, what string) int64 {
+    val diff = a - b
+    if (b < 0 && diff < a) || (b > 0 && diff > a) {
+        overflow(what)
+    }
+    diff
+}
+
+// mulChecked returns a * b, panicking when it does not fit in an int64.
+func mulChecked(a int64, b int64, what string) int64 {
+    if a == 0 || b == 0 {
+        return int64(0)
+    }
+    val product = a * b
+    if product / b != a || (b == -1 && a == math.MinInt64) {
+        overflow(what)
+    }
+    product
+}
+
+// scaled returns a * k for a positive k, panicking when it does not fit in an
+// int64. limit is math.MaxInt64 / k, passed as a constant so that no division
+// runs; for each k used here, -limit is also math.MinInt64 / k.
+func scaled(a int64, k int64, limit int64, what string) int64 {
+    if a > limit || a < -limit {
+        overflow(what)
+    }
+    a * k
+}
+
+// floorDiv divides n by a positive d, rounding toward negative infinity.
+func floorDiv(n int64, d int64) int64 = if (n % d < 0) n / d - 1 else n / d
+
+// floorMod is n modulo a positive d, in [0, d).
+func floorMod(n int64, d int64) int64 = if (n % d < 0) n % d + d else n % d
+
+// maxUnixSeconds is the latest Unix second a time.Time can hold: Go counts
+// from year 1 internally, 62135596800 seconds before the Unix epoch.
+func maxUnixSeconds() int64 = 9223371974719179007
+
+// minUnixSeconds is the earliest Unix second an Instant holds: the start of
+// year -292277022399. Go computes the calendar from there on in every
+// supported version (newer ones reach a little earlier); before it, Year,
+// Format and the truncations can wrap.
+func minUnixSeconds() int64 = -9223372028715321600
+
+// countOf is sec seconds plus sub, in units of which a second holds perSecond
+// and |sub| < perSecond, as one int64 count. It panics when the count does not
+// fit. A sec and sub of opposite signs are first moved one second toward each
+// other, so a count just inside the int64 range is not lost to an overflowing
+// intermediate product.
+func countOf(sec int64, sub int64, perSecond int64, limit int64, what string) int64 {
+    if sec < 0 && sub > 0 {
+        return addChecked(scaled(sec + 1, perSecond, limit, what), sub - perSecond, what)
+    }
+    if sec > 0 && sub < 0 {
+        return addChecked(scaled(sec - 1, perSecond, limit, what), sub + perSecond, what)
+    }
+    addChecked(scaled(sec, perSecond, limit, what), sub, what)
 }
 
 // Duration constructors
@@ -27,28 +118,29 @@ type Instant struct {
 func Nanoseconds(n int64) Duration = Duration(nanos = n)
 
 // Microseconds creates a Duration from microseconds.
-func Microseconds(n int64) Duration = Duration(nanos = n * 1000)
+func Microseconds(n int64) Duration = Duration(nanos = scaled(n, 1000, 9223372036854775, "Microseconds"))
 
 // Milliseconds creates a Duration from milliseconds.
-func Milliseconds(n int64) Duration = Duration(nanos = n * 1000000)
+func Milliseconds(n int64) Duration = Duration(nanos = scaled(n, 1000000, 9223372036854, "Milliseconds"))
 
 // Seconds creates a Duration from seconds.
-func Seconds(n int64) Duration = Duration(nanos = n * 1000000000)
+func Seconds(n int64) Duration = Duration(nanos = scaled(n, 1000000000, 9223372036, "Seconds"))
 
 // Minutes creates a Duration from minutes.
-func Minutes(n int64) Duration = Duration(nanos = n * 60 * 1000000000)
+func Minutes(n int64) Duration = Duration(nanos = scaled(n, 60 * 1000000000, 153722867, "Minutes"))
 
 // Hours creates a Duration from hours.
-func Hours(n int64) Duration = Duration(nanos = n * 3600 * 1000000000)
+func Hours(n int64) Duration = Duration(nanos = scaled(n, 3600 * 1000000000, 2562047, "Hours"))
 
 // Days creates a Duration from days.
-func Days(n int64) Duration = Duration(nanos = n * 86400 * 1000000000)
+func Days(n int64) Duration = Duration(nanos = scaled(n, 86400 * 1000000000, 106751, "Days"))
 
 // ZeroDuration returns a zero-length duration.
 func ZeroDuration() Duration = Duration(nanos = int64(0))
 
 // Between calculates the Duration between two Instants.
-func Between(start Instant, end Instant) Duration = Duration(nanos = end.nanos - start.nanos)
+// It panics when the Duration does not fit (more than about 292 years).
+func Between(start Instant, end Instant) Duration = durationBetween(end, start, "Between")
 
 // FromGoDuration converts a Go time.Duration to Duration.
 func FromGoDuration(d time.Duration) Duration = Duration(nanos = int64(d))
@@ -56,24 +148,28 @@ func FromGoDuration(d time.Duration) Duration = Duration(nanos = int64(d))
 // Duration operations
 
 // Plus adds two durations.
-func (d Duration) Plus(other Duration) Duration = Duration(nanos = d.nanos + other.nanos)
+func (d Duration) Plus(other Duration) Duration = Duration(nanos = addChecked(d.nanos, other.nanos, "Duration.Plus"))
 
 // Minus subtracts a duration.
-func (d Duration) Minus(other Duration) Duration = Duration(nanos = d.nanos - other.nanos)
+func (d Duration) Minus(other Duration) Duration = Duration(nanos = subChecked(d.nanos, other.nanos, "Duration.Minus"))
 
 // Multiply multiplies by a factor.
-func (d Duration) Multiply(factor int64) Duration = Duration(nanos = d.nanos * factor)
+func (d Duration) Multiply(factor int64) Duration = Duration(nanos = mulChecked(d.nanos, factor, "Duration.Multiply"))
 
 // Divide divides by a divisor.
 func (d Duration) Divide(divisor int64) Duration =
-    if (divisor == 0) d else Duration(nanos = d.nanos / divisor)
+    if (divisor == 0) d
+    else if (divisor == -1) Duration(nanos = subChecked(0, d.nanos, "Duration.Divide"))
+    else Duration(nanos = d.nanos / divisor)
 
 // Abs returns the absolute value.
+// As Go's time.Duration.Abs, the smallest Duration, whose negation does not
+// fit, gives the largest.
 func (d Duration) Abs() Duration =
-    if (d.nanos < 0) Duration(nanos = -d.nanos) else d
+    if (d.nanos == math.MinInt64) Duration(nanos = math.MaxInt64) else if (d.nanos < 0) d.Negate() else d
 
 // Negate returns the negated duration.
-func (d Duration) Negate() Duration = Duration(nanos = -d.nanos)
+func (d Duration) Negate() Duration = Duration(nanos = subChecked(0, d.nanos, "Duration.Negate"))
 
 // IsZero returns true if the duration is zero.
 func (d Duration) IsZero() bool = d.nanos == 0
@@ -131,36 +227,45 @@ func (d Duration) String() string = d.ToGoDuration().String()
 // Instant constructors
 
 // Now returns the current instant.
-func Now() Instant = Instant(nanos = time.Now().UnixNano())
+func Now() Instant = FromGoTime(time.Now())
 
-// FromUnixSeconds creates an Instant from Unix seconds.
-func FromUnixSeconds(secs int64) Instant = Instant(nanos = secs * 1000000000)
+// FromUnixSeconds creates an Instant from Unix seconds. It panics outside
+// minUnixSeconds to maxUnixSeconds.
+func FromUnixSeconds(secs int64) Instant {
+    if secs > maxUnixSeconds() || secs < minUnixSeconds() {
+        outsideTimeRange("FromUnixSeconds")
+    }
+    Instant(sec = secs, nsec = int64(0))
+}
 
 // FromUnixMillis creates an Instant from Unix milliseconds.
-func FromUnixMillis(millis int64) Instant = Instant(nanos = millis * 1000000)
+func FromUnixMillis(millis int64) Instant =
+    Instant(sec = floorDiv(millis, 1000), nsec = floorMod(millis, 1000) * 1000000)
 
 // FromUnixNanos creates an Instant from Unix nanoseconds.
-func FromUnixNanos(nanos int64) Instant = Instant(nanos = nanos)
+func FromUnixNanos(nanos int64) Instant =
+    Instant(sec = floorDiv(nanos, 1000000000), nsec = floorMod(nanos, 1000000000))
 
-// FromGoTime creates an Instant from Go time.Time.
-// For a time outside about 1677-09-21 to 2262-04-11 UTC the result is wrong, as
-// Go's UnixNano is undefined there; use Parse, or check the range first, when
-// that can happen.
-func FromGoTime(t time.Time) Instant = Instant(nanos = t.UnixNano())
+// FromGoTime creates an Instant from Go time.Time. It is exact, and panics for a
+// time before year -292277022399 (minUnixSeconds).
+func FromGoTime(t time.Time) Instant {
+    val secs = t.Unix()
+    if secs > maxUnixSeconds() || secs < minUnixSeconds() {
+        outsideTimeRange("FromGoTime")
+    }
+    Instant(sec = secs, nsec = int64(t.Nanosecond()))
+}
 
 // UnixEpoch returns the Unix epoch (January 1, 1970 UTC).
-func UnixEpoch() Instant = Instant(nanos = int64(0))
+func UnixEpoch() Instant = Instant(sec = int64(0), nsec = int64(0))
 
 // Parse parses a time string with the given layout.
-// It is None when value does not parse, or when the time is outside the range
-// an Instant holds (about 1677-09-21 to 2262-04-11 UTC).
+// It is None when value does not parse, and when layout has no year, as
+// time.Kitchen has none: Go reads such a value as a time in year 0, which is not
+// the date meant. A layout counts as having a year when its text contains "06"
+// (the 2006 and 06 elements); literal text with "06" in it counts too.
 func Parse(layout string, value string) Option[Instant] =
-    time.Parse(layout, value).ToOption().Filter(fitsInstant).Map(FromGoTime)
-
-// fitsInstant reports whether t survives the round trip through an int64
-// nanosecond count. Outside the range an Instant holds, Go's UnixNano is
-// undefined, so the round trip does not give t back.
-func fitsInstant(t time.Time) bool = time.Unix(0, t.UnixNano()).Equal(t)
+    if (strings.Contains(layout, "06")) time.Parse(layout, value).ToOption().Map(FromGoTime) else None()
 
 // ParseISO parses an ISO 8601 time string.
 func ParseISO(value string) Option[Instant] = Parse(time.RFC3339, value)
@@ -174,63 +279,90 @@ func ParseRFC3339Nano(value string) Option[Instant] = Parse(time.RFC3339Nano, va
 // Instant operations
 
 // Plus adds a Duration to the Instant.
-func (i Instant) Plus(d Duration) Instant = Instant(nanos = i.nanos + d.nanos)
+func (i Instant) Plus(d Duration) Instant {
+    // Written out rather than through the checked helpers: this is a hot path.
+    val rawNsec = i.nsec + d.nanos % 1000000000
+    val carry = carryOf(rawNsec)
+    val sec = i.sec + d.nanos / 1000000000 + carry
+    // A positive d never lowers sec and a negative one never raises it, unless
+    // it wrapped past the int64 range of seconds, which is outside the range too.
+    val wrapped = (d.nanos > 0 && sec < i.sec) || (d.nanos < 0 && sec > i.sec)
+    if wrapped || sec > maxUnixSeconds() || sec < minUnixSeconds() {
+        outsideTimeRange("Instant.Plus")
+    }
+    Instant(sec = sec, nsec = rawNsec - carry * 1000000000)
+}
 
 // Minus subtracts a Duration from the Instant.
-func (i Instant) Minus(d Duration) Instant = Instant(nanos = i.nanos - d.nanos)
+func (i Instant) Minus(d Duration) Instant {
+    val rawNsec = i.nsec - d.nanos % 1000000000
+    val carry = carryOf(rawNsec)
+    val sec = i.sec - d.nanos / 1000000000 + carry
+    // Subtracting a positive d never raises sec and a negative one never lowers
+    // it, unless it wrapped past the int64 range of seconds.
+    val wrapped = (d.nanos > 0 && sec > i.sec) || (d.nanos < 0 && sec < i.sec)
+    if wrapped || sec > maxUnixSeconds() || sec < minUnixSeconds() {
+        outsideTimeRange("Instant.Minus")
+    }
+    Instant(sec = sec, nsec = rawNsec - carry * 1000000000)
+}
+
+// carryOf is the whole seconds a nanosecond sum in (-1e9, 2e9) carries: -1, 0
+// or 1.
+func carryOf(rawNsec int64) int64 =
+    if (rawNsec >= 1000000000) int64(1) else if (rawNsec < 0) int64(-1) else int64(0)
 
 // Until calculates the Duration from this Instant to another.
-func (i Instant) Until(other Instant) Duration = Duration(nanos = other.nanos - i.nanos)
+// It panics when the Duration does not fit (more than about 292 years).
+func (i Instant) Until(other Instant) Duration = durationBetween(other, i, "Instant.Until")
 
 // Since calculates the Duration from another Instant to this one.
-func (i Instant) Since(other Instant) Duration = Duration(nanos = i.nanos - other.nanos)
+// It panics when the Duration does not fit (more than about 292 years).
+func (i Instant) Since(other Instant) Duration = durationBetween(i, other, "Instant.Since")
+
+// durationBetween is the Duration from b to a; what names the caller in a panic.
+func durationBetween(a Instant, b Instant, what string) Duration =
+    Duration(nanos = countOf(subChecked(a.sec, b.sec, what), a.nsec - b.nsec, 1000000000, 9223372036, what))
 
 // IsBefore returns true if this Instant is before another.
-func (i Instant) IsBefore(other Instant) bool = i.nanos < other.nanos
+func (i Instant) IsBefore(other Instant) bool = i.sec < other.sec || (i.sec == other.sec && i.nsec < other.nsec)
 
 // IsAfter returns true if this Instant is after another.
-func (i Instant) IsAfter(other Instant) bool = i.nanos > other.nanos
+func (i Instant) IsAfter(other Instant) bool = other.IsBefore(i)
 
 // Equals returns true if two Instants represent the same moment.
-func (i Instant) Equals(other Instant) bool = i.nanos == other.nanos
+func (i Instant) Equals(other Instant) bool = i.sec == other.sec && i.nsec == other.nsec
 
 // Compare compares two instants.
 // Returns -1 if i < other, 0 if i == other, 1 if i > other.
-func (i Instant) Compare(other Instant) int {
-    if i.nanos < other.nanos {
-        return -1
-    }
-    if i.nanos > other.nanos {
-        return 1
-    }
-    return 0
-}
+func (i Instant) Compare(other Instant) int =
+    if (i.sec != other.sec) { if (i.sec < other.sec) -1 else 1 }
+    else if (i.nsec < other.nsec) -1 else if (i.nsec > other.nsec) 1 else 0
 
 // Min returns the earlier of two instants.
-func (i Instant) Min(other Instant) Instant = if (i.nanos < other.nanos) i else other
+func (i Instant) Min(other Instant) Instant = if (i.IsBefore(other)) i else other
 
 // Max returns the later of two instants.
-func (i Instant) Max(other Instant) Instant = if (i.nanos > other.nanos) i else other
+func (i Instant) Max(other Instant) Instant = if (i.IsAfter(other)) i else other
 
 // Instant accessors
 
 // UnixSeconds returns the Unix timestamp in whole seconds, rounded down like
 // Go's time.Time.Unix: an instant before 1970 that is not on a whole second
 // gives the second it falls in, not the one after it.
-func (i Instant) UnixSeconds() int64 = floorDiv(i.nanos, 1000000000)
+func (i Instant) UnixSeconds() int64 = i.sec
 
 // UnixMillis returns the Unix timestamp in whole milliseconds, rounded down
-// like Go's time.Time.UnixMilli.
-func (i Instant) UnixMillis() int64 = floorDiv(i.nanos, 1000000)
+// like Go's time.Time.UnixMilli. It panics when the count does not fit in an
+// int64 (beyond about 292 million years from 1970).
+func (i Instant) UnixMillis() int64 = countOf(i.sec, i.nsec / 1000000, 1000, 9223372036854775, "UnixMillis")
 
-// floorDiv divides n by a positive d, rounding toward negative infinity.
-func floorDiv(n int64, d int64) int64 = if (n % d < 0) n / d - 1 else n / d
-
-// UnixNanos returns the Unix timestamp in nanoseconds.
-func (i Instant) UnixNanos() int64 = i.nanos
+// UnixNanos returns the Unix timestamp in nanoseconds. It panics when the
+// count does not fit in an int64 (outside about 1677-09-21 to 2262-04-11 UTC).
+func (i Instant) UnixNanos() int64 = countOf(i.sec, i.nsec, 1000000000, 9223372036, "UnixNanos")
 
 // ToGoTime converts to Go time.Time in UTC.
-func (i Instant) ToGoTime() time.Time = time.Unix(0, i.nanos).UTC()
+func (i Instant) ToGoTime() time.Time = time.Unix(i.sec, i.nsec).UTC()
 
 // Format formats the Instant using the given layout.
 func (i Instant) Format(layout string) string = i.ToGoTime().Format(layout)
@@ -268,7 +400,7 @@ func (i Instant) Minute() int = i.ToGoTime().Minute()
 func (i Instant) Second() int = i.ToGoTime().Second()
 
 // Nanosecond returns the nanosecond (0-999999999).
-func (i Instant) Nanosecond() int = i.ToGoTime().Nanosecond()
+func (i Instant) Nanosecond() int = int(i.nsec)
 
 // Weekday returns the day of the week (0=Sunday, 6=Saturday).
 func (i Instant) Weekday() int = int(i.ToGoTime().Weekday())
