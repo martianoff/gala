@@ -419,6 +419,19 @@ func As[T any](obj any) (T, bool) {
 	return zero, false
 }
 
+// AsInstance is As for I, the marker interface every instance of a generic
+// GALA type implements (a wildcard typed pattern, `case t: Tuple[_, _]`), on a
+// value of type any: a pointer to an instance has the marker's method too, but
+// is no instance, and calling it through a nil one would panic.
+func AsInstance[I any](obj any) (I, bool) {
+	v, ok := As[I](obj)
+	if !ok || reflect.TypeOf(any(v)).Kind() == reflect.Pointer {
+		var zero I
+		return zero, false
+	}
+	return v, true
+}
+
 // EqualComparable is GALA's == on two values of a type parameter constrained
 // by comparable: the transpiler lowers `a == b` on such a parameter to it.
 // They are equal when Go's == says so, or by their Equal method

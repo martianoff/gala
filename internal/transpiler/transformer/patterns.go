@@ -891,9 +891,13 @@ func (t *galaASTTransformer) transformWildcardTypedPattern(name string, base ast
 	instName := t.nextTempVar()
 
 	// inst, ok := std.As[WrapInstance](obj) — like a type pattern, it looks
-	// through std's transparent wrappers.
-	assign1 := t.patternDefine([]string{instName, okName}, []patternType{exprType(iface), boolPatternType},
-		t.stdAsCall(iface, objExpr))
+	// through std's transparent wrappers. On `any`, std.AsInstance also
+	// turns away a pointer to an instance, which has the marker's method.
+	asCall := t.stdAsCall(iface, objExpr)
+	if unknown != nil && !unknown.typeParam {
+		asCall = &ast.CallExpr{Fun: &ast.IndexExpr{X: t.stdIdent("AsInstance"), Index: iface}, Args: []ast.Expr{objExpr}}
+	}
+	assign1 := t.patternDefine([]string{instName, okName}, []patternType{exprType(iface), boolPatternType}, asCall)
 
 	// name := obj (keep original concrete type). An `any` subject the test
 	// looked through a transparent wrapper of binds the instance it found.
@@ -969,9 +973,9 @@ func (t *galaASTTransformer) wildcardMemberError(base ast.Expr, m memberSrc) err
 		return nil
 	}
 	// A type parameter's constraint may give it a method of the pattern's
-	// type's name, one that is called (never a field); one it may not be
-	// known to is left to Go.
-	if w.typeParam && (m.called || !slices.Contains(w.meta.FieldNames, name)) {
+	// type's member's name (never a field); one it may not be known to is
+	// left to Go.
+	if w.typeParam {
 		if has, known := t.typeParamHasMethod(t.followAliasChain(w.subject), name); has || !known {
 			return nil
 		}

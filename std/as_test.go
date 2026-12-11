@@ -117,3 +117,21 @@ type pairHolder struct {
 	Tuple[int, string]
 	Extra int
 }
+
+// TestAsInstance pins that AsInstance, the test of a wildcard typed pattern on
+// a value of type any, takes an instance, also inside an Immutable, and turns
+// away a pointer to one, which has the marker's method too: a nil one would
+// panic its call.
+func TestAsInstance(t *testing.T) {
+	_, ok := AsInstance[Shaper](Rect{Width: 2, Height: 3})
+	assert.True(t, ok)
+	_, ok = AsInstance[Shaper](NewImmutable(Rect{Width: 2, Height: 3}))
+	assert.True(t, ok)
+	_, ok = AsInstance[Shaper](&Rect{Width: 2, Height: 3})
+	assert.False(t, ok)
+	var nilRect *Rect
+	_, ok = AsInstance[Shaper](nilRect)
+	assert.False(t, ok)
+	_, ok = AsInstance[Shaper](3)
+	assert.False(t, ok)
+}
