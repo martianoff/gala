@@ -61,13 +61,16 @@ import (
 //     necessarily at, the GALA code.
 //   - Exact after a lambda when the construct holding it (a statement the
 //     next one of its block follows, a function or top-level declaration,
-//     or an if-expression's condition) ends on the line the lambda ends on,
-//     and any lambda around it is exact too: its body ends in the marker of
-//     that line (lambdaTailLine, endBranchingCalls). Elsewhere (a block's
-//     last statement, one an `also` or `bind` follows, a match arm, an
-//     if-expression branch, an if statement's condition, a `bind`, `also` or
-//     `use`, a parameter's default, a named argument, a partial function, a
-//     for header) Go counts on as before.
+//     an enclosing lambda, or an if-expression's condition) ends on the
+//     line the lambda ends on, and every function literal around it ends in
+//     a marker too: its body ends in the marker of that line (lambdaTailLine,
+//     endBranchingCalls). Elsewhere (a block's last statement, one an `also`
+//     or `bind` follows, a match arm, an if-expression branch, an if
+//     statement's condition, a `bind`, `also` or `use`, a parameter's
+//     default, a named argument, a partial function, a for header, a string
+//     interpolation, a thunk an argument is lifted into) Go counts on as
+//     before. A default argument a call fills in after a lambda written over
+//     several lines reports the call's last line.
 //   - Approximate after a lambda when the code after it runs onto later
 //     lines: Go puts that code on one line, which counts on from the marker
 //     in the lambda's body.
@@ -335,10 +338,9 @@ func nextCodeText(n native.GalaNodeRef) string {
 // endBranchingCalls ends the body of each function literal a match or
 // if-expression whose value is used lowered to (recordBranchingCall), and of
 // each lambda (recordLambdaEnd), in the line marker of the line the construct
-// ends on. The
-// markers of its branches and arms, or of the lambda's body, reset Go's line
-// counter inside the literal, and the Go code after it, on the line that
-// closes the literal, would count on from the last of them:
+// ends on. The markers of its branches and arms, or of the lambda's body,
+// reset Go's line counter inside the literal, and the Go code after it, on
+// the line that closes the literal, would count on from the last of them:
 // `(if (c) a else b) + 100 / n` would report a panic in `100 / n` on the else
 // branch's line plus one, `reg(() => n) || 10 / d == 0` one in `10 / d` on
 // the line after the lambda's. The marker is added once the file is
