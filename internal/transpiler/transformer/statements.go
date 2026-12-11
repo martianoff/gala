@@ -344,7 +344,7 @@ func (t *galaASTTransformer) lowerAssignment(d assignDecl) (ast.Stmt, error) {
 
 // assignsBox reports whether target, lowered to lowered, is a var written
 // Immutable[T], whose Go var is the box: one named directly (markBoxVar), or
-// a `var` field of that type (`s.u`). Another package's var is not assigned.
+// a selected `var` of that type that is no immutable field (`s.u`).
 func (t *galaASTTransformer) assignsBox(target exprSrc, lowered ast.Expr) bool {
 	if name := target.bareIdent(); name != "" {
 		return t.isBoxVar(name)
