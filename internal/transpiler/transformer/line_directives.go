@@ -58,12 +58,14 @@ import (
 //     the tests of its arms and a `bind` chain's plumbing count on from the
 //     marker above them, so a panic there reports a line near, not
 //     necessarily at, the GALA code.
-//   - Exact after a lambda when the statement, declaration, match arm,
-//     if-expression branch or if condition holding it ends on the line the
-//     lambda ends on, and any lambda around it is exact too: its body ends
-//     in the marker of that line (lambdaTailLine, endBranchingCalls). Not in
-//     a parameter's default, a named argument, a partial function or a for
-//     header, which count on as before.
+//   - Exact after a lambda when the construct holding it (a statement the
+//     next one of its block follows, a function or top-level declaration,
+//     or an if condition) ends on the line the lambda ends on, and any lambda
+//     around it is exact too: its body ends in the marker of that line
+//     (lambdaTailLine, endBranchingCalls). Elsewhere (a block's last
+//     statement, a match arm, an if-expression branch, a parameter's default,
+//     a named argument, a partial function, a for header) Go counts on as
+//     before.
 //   - Approximate after a lambda when the code after it runs onto later
 //     lines: Go puts that code on one line, which counts on from the marker
 //     in the lambda's body.
@@ -255,11 +257,12 @@ func (t *galaASTTransformer) lambdaTailLine(at srcNode) int {
 }
 
 // tailBound is the nearest construct holding the lambda n whose lowering ends
-// the Go statement n's func literal sits in, or whose parts after n are
-// marked on their own: a statement or declaration, a match arm, an
-// if-expression branch, an enclosing lambda, or the condition of an if. ok is
-// false for a lambda in a parameter's default, a named argument or a for
-// header's clauses.
+// the Go statement n's func literal sits in, and whose Go code is followed by
+// code with a marker of its own: a statement the next statement of its block
+// follows, a function or top-level declaration, an enclosing lambda, or the
+// condition of an if. ok is false for a lambda in a parameter's default, a
+// named argument, a for header's clauses, a match arm, an if-expression
+// branch, or a block's last statement.
 func tailBound(n native.GalaNodeRef) (bound native.GalaNodeRef, ok bool) {
 	for cur := n.Parent(); cur.Ok(); cur = cur.Parent() {
 		switch cur.Kind() {
@@ -275,12 +278,21 @@ func tailBound(n native.GalaNodeRef) (bound native.GalaNodeRef, ok bool) {
 			// Go keeps a for header's condition and post on the line of its
 			// init.
 			return native.GalaNodeRef{}, false
+		case native.GalaKIND_caseClause, native.GalaKIND_ifExprBranch:
+			// The next arm's test, or an `else if` condition, follows with
+			// no marker of its own.
+			return native.GalaNodeRef{}, false
+		case native.GalaKIND_functionDeclaration, native.GalaKIND_topLevelDeclaration, native.GalaKIND_lambdaExpression:
+			return cur, true
 		case native.GalaKIND_statement, native.GalaKIND_simpleStatement, native.GalaKIND_returnStatement,
 			native.GalaKIND_valDeclaration, native.GalaKIND_varDeclaration, native.GalaKIND_bindDeclaration,
-			native.GalaKIND_alsoDeclaration, native.GalaKIND_useDeclaration, native.GalaKIND_functionDeclaration,
-			native.GalaKIND_topLevelDeclaration, native.GalaKIND_caseClause, native.GalaKIND_ifExprBranch,
-			native.GalaKIND_lambdaExpression:
-			if p := cur.Parent(); p.Ok() && p.Kind() == native.GalaKIND_forClause {
+			native.GalaKIND_alsoDeclaration, native.GalaKIND_useDeclaration:
+			// Only a statement the next statement of its block follows,
+			// which carries its own marker: after a block's last one comes
+			// unmarked Go (`} else if c {`).
+			// A match arm's or if-expression branch's body is a statement
+			// of its own.
+			if p := cur.Parent(); p.Ok() && (p.Kind() == native.GalaKIND_forClause || p.Kind() == native.GalaKIND_caseClause || p.Kind() == native.GalaKIND_ifExprBranch) || lastInBlock(cur) {
 				return native.GalaNodeRef{}, false
 			}
 			return cur, true
@@ -291,6 +303,21 @@ func tailBound(n native.GalaNodeRef) (bound native.GalaNodeRef, ok bool) {
 		}
 	}
 	return native.GalaNodeRef{}, false
+}
+
+// lastInBlock reports whether the statement n is the last of its block: the
+// first token after it closes the block.
+func lastInBlock(n native.GalaNodeRef) bool {
+	tree := n.Tree()
+	for i := n.StopIndex() + 1; i < len(tree.Tokens); i++ {
+		switch text := strings.TrimSpace(tree.Text(i)); text {
+		case "", ";":
+			continue
+		default:
+			return text == "}"
+		}
+	}
+	return true
 }
 
 // endBranchingCalls ends the body of each function literal a match or

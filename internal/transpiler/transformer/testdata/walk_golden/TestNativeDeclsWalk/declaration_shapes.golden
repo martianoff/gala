@@ -113,6 +113,5 @@ func main() {
 	fmt.Println(Radix{base: std.NewImmutable(10)}.Name(), forward(func() int {
 //line $DIR/main.gala:47
 		return 1
-//line $DIR/main.gala:47
 	}), sum(1, 2, 3), destructure(), counter)
 }
