@@ -1,0 +1,24 @@
+package main
+
+// An if-expression whose branches are untyped constants takes the type of
+// the opaque slot it fills, as a Go assignment converts each constant: a
+// function result, a val, a lambda's result and a placeholder lambda's all
+// accept `if (c) 1 else 0` where an opaque type over an integer is expected.
+
+opaque type Millis int64
+
+func fold[U any](zero U, f func(int) U) U = f(2)
+
+func pick(c bool) Millis = if (c) 1 else 0
+
+func apply(f func(int) Millis) Millis = f(2)
+
+func main() {
+    Println(pick(true))
+    val m Millis = if (pick(false) == Millis(1)) 1 else 0
+    Println(m)
+    Println(apply((x) => if (x > 0) 1 else 0))
+    Println(apply(if (_ > 0) 1 else 0))
+    val zm Millis = 0
+    Println(fold(zm, if (_ > 0) 1 else 0))
+}

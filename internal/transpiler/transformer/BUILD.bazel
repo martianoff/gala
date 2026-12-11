@@ -334,6 +334,7 @@ go_test(
         "nocopy_receiver_test.go",
         "none_expected_type_test.go",
         "none_qualified_downward_inference_test.go",
+        "opaque_const_branches_test.go",
         "opaque_pattern_test.go",
         "opaque_test.go",
         "option_test.go",
