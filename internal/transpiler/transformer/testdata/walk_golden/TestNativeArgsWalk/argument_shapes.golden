@@ -81,16 +81,19 @@ func args(p P) int {
 	var a = apply(func(v int) int {
 //line $DIR/main.gala:25
 		return v + 1
+//line $DIR/main.gala:25
 	}, 2)
 //line $DIR/main.gala:26
 	var b = apply(func(__p0 int) int {
 //line $DIR/main.gala:26
 		return __p0 * 2
+//line $DIR/main.gala:26
 	}, 3)
 //line $DIR/main.gala:27
 	var c = apply(func(v int) int {
 //line $DIR/main.gala:27
 		return v
+//line $DIR/main.gala:27
 	}, p.x.Get())
 //line $DIR/main.gala:28
 	var d = strconv.Itoa(a) + strings.Repeat("ü", 2)
@@ -100,6 +103,7 @@ func args(p P) int {
 	var f = run(func() int {
 //line $DIR/main.gala:30
 		return c + 1
+//line $DIR/main.gala:30
 	}) + run(func() int {
 //line $DIR/main.gala:30
 		return c * 2
@@ -108,6 +112,7 @@ func args(p P) int {
 	var g = std.Option_Map(std.Some[int]{}.Apply(a), func(__p0 int) int {
 //line $DIR/main.gala:31
 		return __p0 + 1
+//line $DIR/main.gala:31
 	}).GetOrElse(0)
 //line $DIR/main.gala:32
 	var _tmp_1 int
@@ -132,6 +137,7 @@ func args(p P) int {
 			panic(_err)
 		}
 		return _v0
+//line $DIR/main.gala:38
 	}).GetOrElse(0)
 //line $DIR/main.gala:39
 	return a + b + c + utf8.RuneCountInString(d) + e + f + g + h + t

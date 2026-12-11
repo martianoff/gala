@@ -149,7 +149,7 @@ func TestLambdaReturnsGoResults(t *testing.T) {
 		{
 			name:     "a Go call body is returned as it is",
 			body:     `func five() int = run(() => strconv.Atoi("5"))`,
-			contains: []string{"run(func() (int, error) {\n//line go_results_return_test.gala:25\n\t\treturn strconv.Atoi(\"5\")\n\t})"},
+			contains: []string{"run(func() (int, error) {\n//line go_results_return_test.gala:25\n\t\treturn strconv.Atoi(\"5\")\n//line go_results_return_test.gala:25\n\t})"},
 			absent:   []string{"GoTry(strconv"},
 		},
 		{
@@ -168,7 +168,7 @@ func TestLambdaReturnsGoResults(t *testing.T) {
 		{
 			name:     "a generic Go callee's results are the lambda's",
 			body:     "func once() int {\n    val get = sync.OnceValues(() => strconv.Atoi(\"5\"))\n    val n, _ = get()\n    n\n}",
-			contains: []string{"sync.OnceValues(func() (int, error) {\n//line go_results_return_test.gala:26\n\t\treturn strconv.Atoi(\"5\")\n\t})"},
+			contains: []string{"sync.OnceValues(func() (int, error) {\n//line go_results_return_test.gala:26\n\t\treturn strconv.Atoi(\"5\")\n//line go_results_return_test.gala:26\n\t})"},
 			absent:   []string{"T1", "T2"},
 		},
 		{
@@ -304,7 +304,7 @@ func TestGoCallbackReturnsGoResults(t *testing.T) {
 		{
 			name:     "value-and-error callback with a Go call body",
 			body:     `func five() int = callback.RunWith(() => strconv.Atoi("5"))`,
-			want:     "callback.RunWith(func() (int, error) {\n//line main.gala:10\n\t\treturn strconv.Atoi(\"5\")\n\t})",
+			want:     "callback.RunWith(func() (int, error) {\n//line main.gala:10\n\t\treturn strconv.Atoi(\"5\")\n//line main.gala:10\n\t})",
 			unlifted: true,
 		},
 		{

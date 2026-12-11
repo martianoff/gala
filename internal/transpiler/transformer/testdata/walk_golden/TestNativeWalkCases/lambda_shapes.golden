@@ -18,12 +18,14 @@ type Handler = func(int) int
 var inc = std.NewImmutable(func(x int) int {
 //line $DIR/main.gala:12
 	return x + 1
+//line $DIR/main.gala:12
 })
 
 //line $DIR/main.gala:14
 var twice std.Immutable[Handler] = std.NewImmutable[Handler](func(x int) int {
 //line $DIR/main.gala:14
 	return x * 2
+//line $DIR/main.gala:14
 })
 
 //line $DIR/main.gala:16
@@ -38,6 +40,7 @@ func main() {
 	var add = func(a int, b int) int {
 //line $DIR/main.gala:19
 		return a + b
+//line $DIR/main.gala:19
 	}
 //line $DIR/main.gala:20
 	var block = func(x int) int {
@@ -50,11 +53,13 @@ func main() {
 		}
 //line $DIR/main.gala:25
 		return y * 2
+//line $DIR/main.gala:26
 	}
 //line $DIR/main.gala:27
 	var say = func(s string) {
 //line $DIR/main.gala:28
 		fmt.Println(s)
+//line $DIR/main.gala:29
 	}
 //line $DIR/main.gala:30
 	var nested = func(x int) func(int) int {
@@ -62,7 +67,9 @@ func main() {
 		return func(y int) int {
 //line $DIR/main.gala:30
 			return x + y
+//line $DIR/main.gala:30
 		}
+//line $DIR/main.gala:30
 	}
 //line $DIR/main.gala:31
 	var xs = ArrayOf(1, 2, 3)
@@ -70,11 +77,13 @@ func main() {
 	var doubled = Array_Map(xs, func(x int) int {
 //line $DIR/main.gala:32
 		return x * 2
+//line $DIR/main.gala:32
 	})
 //line $DIR/main.gala:33
 	var sum = Array_FoldLeft(xs, 0, func(acc int, x int) int {
 //line $DIR/main.gala:33
 		return acc + x
+//line $DIR/main.gala:33
 	})
 //line $DIR/main.gala:34
 	xs.ForEach(func(x int) {
@@ -82,6 +91,7 @@ func main() {
 		var label = "ünï"
 //line $DIR/main.gala:36
 		fmt.Println(label, x)
+//line $DIR/main.gala:37
 	})
 //line $DIR/main.gala:38
 	var bump = func(n int) int {
@@ -89,6 +99,7 @@ func main() {
 		n = n + 1
 //line $DIR/main.gala:40
 		return n
+//line $DIR/main.gala:41
 	}
 //line $DIR/main.gala:42
 	var bumped = Array_Map(xs, func(x int) int {
@@ -96,6 +107,7 @@ func main() {
 		x = x + 1
 //line $DIR/main.gala:44
 		return x
+//line $DIR/main.gala:45
 	})
 //line $DIR/main.gala:46
 	var shared = 5
@@ -103,6 +115,7 @@ func main() {
 	var f = Future[int]{}.Apply(func() int {
 //line $DIR/main.gala:47
 		return shared + 1
+//line $DIR/main.gala:47
 	})
 //line $DIR/main.gala:48
 	var g = Future[int]{}.Apply(func() int {
@@ -113,6 +126,7 @@ func main() {
 	var tried = std.Try[string]{}.Apply(func() string {
 //line $DIR/main.gala:49
 		return os.Getenv("HOME")
+//line $DIR/main.gala:49
 	})
 //line $DIR/main.gala:50
 	var parsed = std.Try[int]{}.Apply(func() int {
@@ -126,14 +140,17 @@ func main() {
 			}
 			return _v0
 		}
+//line $DIR/main.gala:53
 	})
 //line $DIR/main.gala:54
 	var noop = func() {
+//line $DIR/main.gala:54
 	}
 //line $DIR/main.gala:55
 	fmt.Println(inc.Get()(1), twice.Get()(2), apply(func(x int) int {
 //line $DIR/main.gala:55
 		return x - 1
+//line $DIR/main.gala:55
 	}, 3), add(1, 2), block(1), nested(1)(2), doubled, sum, bump(1), bumped, f.Get(), g.Get(), tried.IsSuccess(), parsed.IsSuccess())
 //line $DIR/main.gala:56
 	say("ü")

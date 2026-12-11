@@ -6360,6 +6360,14 @@ gala_exec_test(
     expected = "block_end_line_markers.out",
 )
 
+# A panic in the code after a lambda, in the same expression, reports the
+# GALA line it happens on.
+gala_exec_test(
+    name = "lambda_end_line_markers",
+    src = "lambda_end_line_markers.gala",
+    expected = "lambda_end_line_markers.out",
+)
+
 # A panic in an expression-bodied function, method or lambda reports the GALA
 # line of its expression.
 gala_exec_test(

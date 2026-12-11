@@ -352,11 +352,13 @@ func bodies() int {
 	var add = func(a int, b int) int {
 //line $DIR/main.gala:56
 		return a + b
+//line $DIR/main.gala:56
 	}
 //line $DIR/main.gala:57
 	var wrap = func(n int) Box {
 //line $DIR/main.gala:57
 		return Box{label: std.NewImmutable("w"), size: n}
+//line $DIR/main.gala:57
 	}
 //line $DIR/main.gala:58
 	var pick = func(s Shape) int {
@@ -381,6 +383,7 @@ func bodies() int {
 			}
 //line $DIR/main.gala:61
 		}
+//line $DIR/main.gala:61
 	}
 //line $DIR/main.gala:62
 	return add(1, 2) + wrap(3).size + pick(Circle{}.Apply(4))

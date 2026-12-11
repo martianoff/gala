@@ -4,8 +4,10 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
+	"slices"
 	"strings"
 
+	"martianoff/gala/internal/parser/native"
 	"martianoff/gala/internal/transpiler"
 )
 
@@ -57,11 +59,25 @@ import (
 //     the tests of its arms and a `bind` chain's plumbing count on from the
 //     marker above them, so a panic there reports a line near, not
 //     necessarily at, the GALA code.
-//   - Approximate after a lambda or thunk inside a statement: the markers in
-//     its body reset Go's line counter in the middle of the enclosing
+//   - Exact after a lambda when the construct holding it (a statement the
+//     next one of its block follows, a function or top-level declaration,
+//     an enclosing lambda, or an if-expression's condition) ends on the
+//     line the lambda ends on, and every function literal around it ends in
+//     a marker too: its body ends in the marker of that line (lambdaTailLine,
+//     endBranchingCalls). Elsewhere (a block's last statement, one an `also`
+//     or `bind` follows, a match arm, an if-expression branch, an if
+//     statement's condition, a `bind`, `also` or `use`, a parameter's
+//     default, a named argument, a partial function, a for header, a string
+//     interpolation, a thunk an argument is lifted into) Go counts on as
+//     before. A default argument a call fills in after a lambda written over
+//     several lines reports the call's last line.
+//   - Approximate after a lambda when the code after it runs onto later
+//     lines: Go puts that code on one line, which counts on from the marker
+//     in the lambda's body.
+//   - Approximate after a thunk an argument is lifted into: the marker in its
+//     body resets Go's line counter in the middle of the enclosing
 //     statement, so the Go lines of that statement after the func literal
-//     count on from the lambda's line, not the statement's. Block lambdas
-//     have always done this; expression lambdas and thunks do too.
+//     count on from the argument's line.
 //
 // These approximations are accepted limitations of this slice.
 
@@ -197,33 +213,188 @@ func (t *galaASTTransformer) stopLine(at srcNode) int {
 	return int(tree.Token(i).Line) + strings.Count(tree.Text(i), "\n")
 }
 
+// recordLambdaEnd records the GALA line at, a lambda lowered to fn, ends on,
+// for endBranchingCalls to end fn's body in its marker, when that line is
+// exact for the Go code after fn (lambdaTailLine).
+func (t *galaASTTransformer) recordLambdaEnd(fn *ast.FuncLit, at srcNode) {
+	end := t.lambdaTailLine(at)
+	if end <= 0 {
+		return
+	}
+	if t.lambdaEnds == nil {
+		t.lambdaEnds = make(map[*ast.FuncLit]int)
+	}
+	t.lambdaEnds[fn] = end
+}
+
+// lambdaTailLine is the line the lambda at ends on, when the code after it
+// in the same Go statement is all on that line: the construct holding at
+// whose Go code shares at's statement (tailBound) ends on it too. Go puts that
+// code on the line closing the func literal, under one line, so where the
+// GALA code after the lambda runs onto later lines no one line is right for
+// it, and the lambda gets no end marker (0): Go counts on from its body's
+// marker, as it always has. 0 too for a lambda in a parameter's default,
+// lowered at each call, or when markers are off.
+func (t *galaASTTransformer) lambdaTailLine(at srcNode) int {
+	end := t.stopLine(at)
+	if end <= 0 || t.loweringDefault != nil {
+		return 0
+	}
+	bound, ok := tailBound(at.node)
+	if !ok || t.stopLine(srcNode{node: bound}) != end {
+		return 0
+	}
+	// An enclosing lambda without its own end marker would count the code
+	// after it on from this one's: each must be marked too. A partial
+	// function literal never is.
+	for cur := at.node.Parent(); cur.Ok(); cur = cur.Parent() {
+		if cur.Kind() == native.GalaKIND_partialFunctionLiteral {
+			return 0
+		}
+		if cur.Kind() == native.GalaKIND_lambdaExpression {
+			if t.lambdaTailLine(srcNode{node: cur}) == 0 {
+				return 0
+			}
+			break
+		}
+	}
+	return end
+}
+
+// tailBound is the nearest construct holding the lambda n whose lowering ends
+// the Go statement n's func literal sits in, and whose Go code is followed by
+// code with a marker of its own: a statement the next statement of its block
+// follows (not an `also` or `bind`), a function or top-level declaration, an
+// enclosing lambda, or the condition of an if-expression. ok is false for a
+// lambda in a parameter's default, a named argument, a for header's clauses,
+// a match arm, an if-expression branch, a `bind`, `also` or `use`, an if
+// statement's condition, or a block's last statement.
+func tailBound(n native.GalaNodeRef) (bound native.GalaNodeRef, ok bool) {
+	for cur := n.Parent(); cur.Ok(); cur = cur.Parent() {
+		switch cur.Kind() {
+		case native.GalaKIND_paramDefault:
+			return native.GalaNodeRef{}, false
+		case native.GalaKIND_argument:
+			// A named argument (`f = () => n`) may be reordered, so code
+			// written before the lambda can follow its func literal.
+			if i := cur.StartIndex(); i+1 < len(cur.Tree().Tokens) && cur.Tree().Text(i+1) == "=" {
+				return native.GalaNodeRef{}, false
+			}
+		case native.GalaKIND_ifStatement:
+			// Its then-block may hold no statement before an unmarked
+			// `else if`.
+			return native.GalaNodeRef{}, false
+		case native.GalaKIND_forClause:
+			// Go keeps a for header's condition and post on the line of its
+			// init.
+			return native.GalaNodeRef{}, false
+		case native.GalaKIND_caseClause, native.GalaKIND_ifExprBranch:
+			// The next arm's test, or an `else if` condition, follows with
+			// no marker of its own.
+			return native.GalaNodeRef{}, false
+		case native.GalaKIND_functionDeclaration, native.GalaKIND_topLevelDeclaration, native.GalaKIND_lambdaExpression:
+			return cur, true
+		case native.GalaKIND_bindDeclaration, native.GalaKIND_alsoDeclaration, native.GalaKIND_useDeclaration:
+			// The statements after one are lowered into its continuation,
+			// an `also` with no marker of its own.
+			return native.GalaNodeRef{}, false
+		case native.GalaKIND_statement, native.GalaKIND_simpleStatement, native.GalaKIND_returnStatement,
+			native.GalaKIND_valDeclaration, native.GalaKIND_varDeclaration:
+			// Only a statement the next statement of its block follows,
+			// which carries its own marker: after a block's last one comes
+			// unmarked Go (`} else if c {`), and so after one an `also` or
+			// `bind` follows. A match arm's or if-expression branch's body
+			// is a statement of its own.
+			if p := cur.Parent(); p.Ok() && (p.Kind() == native.GalaKIND_forClause || p.Kind() == native.GalaKIND_caseClause || p.Kind() == native.GalaKIND_ifExprBranch) {
+				return native.GalaNodeRef{}, false
+			}
+			if next := nextCodeText(cur); next == "}" || next == "also" || next == "bind" || next == "" {
+				return native.GalaNodeRef{}, false
+			}
+			return cur, true
+		case native.GalaKIND_expression:
+			// An if-expression's branches carry their own markers; an if
+			// statement's then-block may hold none.
+			if p := cur.Parent(); p.Ok() && p.Kind() == native.GalaKIND_ifExpression {
+				return cur, true
+			}
+		}
+	}
+	return native.GalaNodeRef{}, false
+}
+
+// nextCodeText is the text of the first token after n that is code, not a
+// blank or `;`, or "" at the end of the file.
+func nextCodeText(n native.GalaNodeRef) string {
+	tree := n.Tree()
+	for i := n.StopIndex() + 1; i < len(tree.Tokens); i++ {
+		if text := strings.TrimSpace(tree.Text(i)); text != "" && text != ";" {
+			return text
+		}
+	}
+	return ""
+}
+
 // endBranchingCalls ends the body of each function literal a match or
-// if-expression whose value is used lowered to (recordBranchingCall) in the
-// line marker of the line the construct ends on. The markers of its branches
-// and arms reset Go's line counter inside the literal, and the Go code after
-// the call, on the line that closes the literal, would count on from the last
-// of them: `(if (c) a else b) + 100 / n` would report a panic in `100 / n`
-// on the else branch's line plus one. The marker is added once the file is
+// if-expression whose value is used lowered to (recordBranchingCall), and of
+// each lambda (recordLambdaEnd), in the line marker of the line the construct
+// ends on. The markers of its branches and arms, or of the lambda's body,
+// reset Go's line counter inside the literal, and the Go code after it, on
+// the line that closes the literal, would count on from the last of them:
+// `(if (c) a else b) + 100 / n` would report a panic in `100 / n` on the else
+// branch's line plus one, `reg(() => n) || 10 / d == 0` one in `10 / d` on
+// the line after the lambda's. The marker is added once the file is
 // complete: no lowering reads the literal's body after that, so none takes
 // the marker for the body's trailing statement. The file is walked, as
 // checkBranchingCalls walks it, so a lowering built for an alternative and
 // then thrown away is left alone.
 func (t *galaASTTransformer) endBranchingCalls(file *ast.File) {
-	if len(t.branchingCalls) == 0 {
+	if len(t.branchingCalls) == 0 && len(t.lambdaEnds) == 0 {
 		return
 	}
-	ast.Inspect(file, func(n ast.Node) bool {
-		call, ok := n.(*ast.CallExpr)
-		if !ok {
+	// The function literals that end in a marker. A lambda's marker is added
+	// only where each function literal around it ends in one too: the
+	// marker would otherwise reset Go's line counter inside a literal (a
+	// thunk an argument is lifted into, a lambda whose code after it runs on)
+	// whose code after it counts on from there.
+	ended := make(map[*ast.FuncLit]bool)
+	for call, site := range t.branchingCalls {
+		if lit, isLit := call.Fun.(*ast.FuncLit); isLit && site.end > 0 {
+			ended[lit] = true
+		}
+	}
+	var enclosing []*ast.FuncLit
+	var visit func(n ast.Node) bool
+	visit = func(n ast.Node) bool {
+		lit, isLit := n.(*ast.FuncLit)
+		if !isLit {
 			return true
 		}
-		if lit, isLit := call.Fun.(*ast.FuncLit); isLit {
-			if end := t.branchingCalls[call].end; end > 0 {
-				lit.Body.List = append(lit.Body.List, lineMarkerStmt(end))
+		if end := t.lambdaEnds[lit]; end > 0 && lit.Body != nil && !slices.ContainsFunc(enclosing, func(e *ast.FuncLit) bool { return !ended[e] }) {
+			ended[lit] = true
+			lit.Body.List = append(lit.Body.List, lineMarkerStmt(end))
+		}
+		enclosing = append(enclosing, lit)
+		ast.Inspect(lit.Body, func(m ast.Node) bool {
+			if m == lit.Body {
+				return true
+			}
+			return visit(m)
+		})
+		enclosing = enclosing[:len(enclosing)-1]
+		return false
+	}
+	ast.Inspect(file, func(n ast.Node) bool {
+		if call, ok := n.(*ast.CallExpr); ok {
+			if lit, isLit := call.Fun.(*ast.FuncLit); isLit {
+				if end := t.branchingCalls[call].end; end > 0 {
+					lit.Body.List = append(lit.Body.List, lineMarkerStmt(end))
+				}
 			}
 		}
 		return true
 	})
+	ast.Inspect(file, visit)
 }
 
 // withLead is expr with its body led by mark, an expression's line marker
