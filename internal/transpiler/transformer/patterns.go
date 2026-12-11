@@ -744,15 +744,17 @@ func (t *galaASTTransformer) transformTypedPattern(pat patSrc, objExpr ast.Expr,
 		if transpiler.IsUnusable(objType) {
 			objType = t.getExprTypeName(objExpr)
 		}
-		if !transpiler.IsUnusableOrAny(objType) && !t.isTypeParamSubject(objType) {
+		typeParam := !transpiler.IsUnusable(objType) && t.isTypeParamSubject(t.followAliasChain(objType))
+		switch {
+		case transpiler.IsUnusable(objType):
+			// A subject whose type is not known keeps the assertion.
+		case !objType.IsAny() && !typeParam:
 			return t.transformWildcardTypedPattern(name, baseExpr, baseName, objExpr, objType, nil)
-		}
-		if meta := t.instanceMarkerMeta(typeExpr, baseName); meta != nil {
-			if transpiler.IsUnusable(objType) {
-				objType = anyTypeArg
+		default:
+			if meta := t.instanceMarkerMeta(typeExpr, baseName); meta != nil {
+				return t.transformWildcardTypedPattern(name, baseExpr, baseName, objExpr, objType,
+					&wildcardBinding{written: pat.typedType().sourceText(), meta: meta, subject: objType, typeParam: typeParam})
 			}
-			return t.transformWildcardTypedPattern(name, baseExpr, baseName, objExpr, objType,
-				&wildcardBinding{written: pat.typedType().sourceText(), meta: meta, typeParam: t.isTypeParamSubject(objType)})
 		}
 	}
 
@@ -895,12 +897,31 @@ func (t *galaASTTransformer) transformWildcardTypedPattern(name string, base ast
 
 // wildcardBinding is a name a wildcard typed pattern binds on a subject whose
 // type names no instance (`case t: Tuple[_, _]` on `any`): the pattern's type
-// as written, the metadata of the type it names, and whether the subject is
-// of a type parameter, whose constraint may give the binding methods.
+// as written, the metadata of the type it names, the subject's type, and
+// whether that is a type parameter, whose constraint may give the binding
+// methods.
 type wildcardBinding struct {
 	written   string
 	meta      *transpiler.TypeMetadata
+	subject   transpiler.Type
 	typeParam bool
+}
+
+// typeParamHasMethod reports whether a value of typ, a type parameter in
+// scope, has the method name through its constraint, and whether that is
+// known: a parameter constrained by `any`, `comparable` or a type set has no
+// methods, and so does one with no recorded constraint; one constrained by an
+// interface whose methods cannot be read is not known.
+func (t *galaASTTransformer) typeParamHasMethod(typ transpiler.Type, name string) (has, known bool) {
+	_, c, ok := t.constrainedTypeParam(typ)
+	if !ok || !transpiler.IsInterfaceConstraint(c) {
+		return false, true
+	}
+	methods, ok := t.requiredMethods(c)
+	if !ok {
+		return false, false
+	}
+	return slices.ContainsFunc(methods(), func(m ifaceMethod) bool { return m.name == name }), true
 }
 
 // wildcardMemberError is GALA-E0147 for the member name of base when base
@@ -921,10 +942,15 @@ func (t *galaASTTransformer) wildcardMemberError(base ast.Expr, m memberSrc) err
 		return nil
 	}
 	name := m.ident()
-	// A type parameter's constraint may give it a method of the pattern's
-	// type's name; never a field.
-	if w.typeParam && !slices.Contains(w.meta.FieldNames, name) || !t.hasMemberOrGoMethod(w.meta, name) {
+	if !t.hasMemberOrGoMethod(w.meta, name) {
 		return nil
+	}
+	// A type parameter's constraint may give it a method of the pattern's
+	// type's name (never a field); one it may not be known to is left to Go.
+	if w.typeParam && !slices.Contains(w.meta.FieldNames, name) {
+		if has, known := t.typeParamHasMethod(t.followAliasChain(w.subject), name); has || !known {
+			return nil
+		}
 	}
 	at := m.identAt().rng()
 	return spanErrorAt(galaerr.CodeWildcardInstanceMember, at, at,

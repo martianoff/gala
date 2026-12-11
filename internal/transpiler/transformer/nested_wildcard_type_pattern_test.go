@@ -163,6 +163,8 @@ func TestWildcardTypePatternOnUnknownSubject(t *testing.T) {
 		"func f(v any) string = v match {\n    case t: Tuple[_, _] => s\"${t.V1}\"\n    case _ => \"\"\n}\n",
 		"func f(v any) string = v match {\n    case w: Wrap[_] => s\"${w.V}\"\n    case _ => \"\"\n}\n",
 		"func f[T any](v T) string = v match {\n    case t: Tuple[_, _] => s\"${t.V2}\"\n    case _ => \"\"\n}\n",
+		// A method the constraint does not give.
+		"func (w Wrap[T]) Get() T = w.V\n\nfunc f[T any](v T) string = v match {\n    case w: Wrap[_] => s\"${w.Get()}\"\n    case _ => \"\"\n}\n",
 	} {
 		_, err := trans.Transpile(decls+src, "wildcard_any_test.gala")
 		require.Error(t, err, src)
