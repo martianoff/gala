@@ -748,7 +748,7 @@ func (t *galaASTTransformer) transformTypedPattern(pat patSrc, objExpr ast.Expr,
 		switch {
 		case transpiler.IsUnusable(objType):
 			// A subject whose type is not known keeps the assertion.
-		case !objType.IsAny() && !typeParam:
+		case !t.followAliasChain(objType).IsAny() && !typeParam:
 			return t.transformWildcardTypedPattern(name, baseExpr, baseName, objExpr, objType, nil)
 		case !allWildcardTypeArgs(pat.typedType()):
 			// A type argument written (`Tuple[int, _]`, `Wrap[any]`) is

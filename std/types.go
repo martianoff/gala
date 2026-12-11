@@ -420,13 +420,23 @@ func As[T any](obj any) (T, bool) {
 }
 
 // AsInstance is As for I, the marker interface every instance of a generic
-// GALA type implements (a wildcard typed pattern, `case t: Tuple[_, _]`), on a
-// value of type any: a pointer to an instance has the marker's method too, but
-// is no instance, and calling it through a nil one would panic.
+// GALA type implements (`TupleInstance` for `case t: Tuple[_, _]`), on a value
+// of type any. Go matches an interface by its methods, so it also checks that
+// the value is an instance of that type: the type the marker is named for
+// (`Tuple`, `_` prefix and `Instance` suffix dropped), declared in the
+// marker's package, and no pointer. Another type may have a method of the
+// marker's name (`collection_mutable.Array`'s `IsArray`), and calling the
+// marker through a nil pointer to an instance would panic.
 func AsInstance[I any](obj any) (I, bool) {
+	var zero I
 	v, ok := As[I](obj)
-	if !ok || reflect.TypeOf(any(v)).Kind() == reflect.Pointer {
-		var zero I
+	if !ok {
+		return zero, false
+	}
+	found, marker := reflect.TypeOf(any(v)), reflect.TypeOf((*I)(nil)).Elem()
+	name, _, _ := strings.Cut(found.Name(), "[")
+	if found.Kind() == reflect.Pointer || found.PkgPath() != marker.PkgPath() ||
+		name != strings.TrimSuffix(strings.TrimPrefix(marker.Name(), "_"), "Instance") {
 		return zero, false
 	}
 	return v, true
