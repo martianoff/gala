@@ -511,21 +511,23 @@ func (t *galaASTTransformer) lowerTailArg(e exprSrc, paramType transpiler.Type, 
 
 // byNameValue reports whether arg, an argument for a parameter of the
 // function type ft, is surely a value the parameter takes by name rather than
-// the function itself: a void call for a `func()`, or for a `func() R`, R no
-// function type, a value of type R as written or an untyped constant where R
-// is a predeclared type. The types are compared as spelled, which a type
-// naming itself (`type Loop func() Loop`) cannot send into endless recursion.
-// A value of any other or unknown type is left to Go.
+// the function itself. For a `func()`: a void call, or a value surely of no
+// function type (staticNoFunc). For a `func() R`, R no function type: a value
+// of type R as written, an untyped constant where R is a predeclared type, or,
+// where R is an interface (`error`, `any`), a value surely of no function
+// type. The types are compared as spelled, which a type naming itself
+// (`type Loop func() Loop`) cannot send into endless recursion. A value of any
+// other or unknown type is left to Go.
 func (t *galaASTTransformer) byNameValue(arg ast.Expr, ft *transpiler.FuncType) bool {
 	if len(ft.Params) != 0 || len(ft.Results) > 1 {
 		return false
 	}
 	typ := t.getExprTypeName(arg)
-	if typ == nil || transpiler.IsUnusable(typ) {
+	if transpiler.IsUnusable(typ) {
 		return false
 	}
 	if len(ft.Results) == 0 {
-		return typ.IsVoid()
+		return typ.IsVoid() || t.staticNoFunc(typ)
 	}
 	result := ft.Results[0]
 	if t.resolveTranspilerTypeAsFuncType(result) != nil {
@@ -534,8 +536,49 @@ func (t *galaASTTransformer) byNameValue(arg ast.Expr, ft *transpiler.FuncType) 
 	if typ.String() == result.String() {
 		return true
 	}
+	if t.isInterfaceType(result) && t.staticNoFunc(typ) {
+		return true
+	}
 	_, isBasic := result.(transpiler.BasicType)
 	return isBasic && transpiler.IsPrimitiveType(result.String()) && t.isUntypedConstArg(arg)
+}
+
+// staticNoFunc reports whether typ is surely no function type, so a value of
+// it cannot fill a function parameter itself: a pointer, a predeclared type
+// (`any` and `error` included: their values are no function statically), a
+// data type nonCallableType knows, a GALA interface or struct (one with an
+// Apply method too), or a Go named type whose underlying type is no function.
+// A type parameter, an unresolved name, a Go alias and a type defined over a
+// function type are not.
+func (t *galaASTTransformer) staticNoFunc(typ transpiler.Type) bool {
+	switch v := typ.(type) {
+	case transpiler.PointerType:
+		return true
+	case transpiler.BasicType:
+		if transpiler.IsPrimitiveType(v.Name) {
+			return true
+		}
+	case transpiler.NamedType, transpiler.GenericType:
+	default:
+		return false
+	}
+	if t.nonCallableType(typ, nil) {
+		return true
+	}
+	name := typ.BaseName()
+	if transpiler.IsUnusable(typ) || t.resolveTranspilerTypeAsFuncType(typ) != nil || t.isActiveTypeParam(name) {
+		return false
+	}
+	if meta := t.getTypeMeta(name); meta != nil {
+		return meta.IsInterface || meta.IsSealed || meta.IsShorthand || len(meta.FieldNames) > 0
+	}
+	if t.goTypeInfo != nil {
+		if td := t.goTypeInfo.GetTypeData(t.goTypeKey(name)); td != nil && td.Kind == "named" {
+			_, isFunc := td.Underlying.(transpiler.FuncType)
+			return !isFunc
+		}
+	}
+	return false
 }
 
 // isLiteralExpr reports whether e is a basic literal, possibly signed or

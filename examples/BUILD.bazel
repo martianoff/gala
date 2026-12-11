@@ -336,6 +336,12 @@ gala_exec_test(
 )
 
 gala_exec_test(
+    name = "tco_by_name_interface_result",
+    src = "tco_by_name_interface_result.gala",
+    expected = "tco_by_name_interface_result.out",
+)
+
+gala_exec_test(
     name = "tco_deep_sum",
     src = "tco_deep_sum.gala",
     expected = "tco_deep_sum.out",
