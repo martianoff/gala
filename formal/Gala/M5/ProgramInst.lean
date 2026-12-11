@@ -2,7 +2,7 @@
   # M5 step 5a2: the whole-program theorems on corpus programs
 
   `examples/tco_factorial.gala`, whole: `lowerProgram` accepts it (`fact_lowerProgram`, the
-  file the transpiler emits: `import "fmt"`, `factorial`'s loop, `main`), galaspec's run ends
+  file the transpiler emitted before tail-call temporaries were typed: `import "fmt"`, `factorial`'s loop, `main`), galaspec's run ends
   normally printing `3628800` (`fact_spec_run`, ten iterations through the unfolding lemmas:
   `eval` is well-founded, so the kernel does not compute it), and so GoCore's does, with every
   depth and fuel from `12 * 120 + 3` on (`fact_program`, from `program_correct_gc`).
@@ -22,7 +22,7 @@ open Gala.GoCore.Full
 
 /-! ## `tco_factorial`: the lowering -/
 
-/-- `factorial`'s loop, as the transpiler emits it:
+/-- `factorial`'s loop, as the transpiler emitted it before tail-call temporaries were typed:
 ```go
 func factorial(n int, acc int) int {
 	for {
@@ -87,7 +87,7 @@ theorem fact_lowerFuns : lowerFuns 11 factDs = some factFs := by
     show (sigOf (structTable factDs) (sealedTable factDs) factMainF).isSome = false from rfl, fact_lowerOne, factFs]
 
 open Hoist in
-/-- **`lowerProgram` accepts `tco_factorial`**: its file is the transpiler's. -/
+/-- **`lowerProgram` accepts `tco_factorial`** (its file: `factQ_eq`). -/
 theorem fact_lowerProgram : lowerProgram 11 factProg = some factQ := by
   have hb : body3Ss factMainGo = true := by
     simp [body3Ss, body3S, printS, ccB, ccBs, canonFmt, canon, canonArgs, triggers, mkNode, innerEffect,
@@ -111,7 +111,9 @@ theorem fact_lowerProgram : lowerProgram 11 factProg = some factQ := by
     show factDs.funcs.lookup "main" = some factMainF from rfl, factQ, show factDs.unsupported = [] from rfl]
   decide
 
-/-- The lowered file is `MainInst`'s `factProgGo`, the transpiler's Go for `tco_factorial`. -/
+/-- The lowered file is `MainInst`'s `factProgGo`, the transpiler's Go for `tco_factorial` from
+    before tail-call temporaries were typed; today's CLI writes `var _tmp_1 int = n - 1`, which
+    M6's first step realigns. -/
 theorem factQ_eq : factQ = factProgGo := rfl
 
 /-! ## `tco_factorial`: galaspec's run
