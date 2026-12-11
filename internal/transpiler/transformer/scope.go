@@ -57,6 +57,9 @@ type scope struct {
 	// certain records the names whose type the transformer knows as Go does
 	// (see markCertainType). Allocated on first use.
 	certain map[string]bool
+	// boxVars records the vars written `Immutable[T]` (see markBoxVar).
+	// Allocated on first use.
+	boxVars map[string]bool
 	// lambda marks the scope a function literal pushes for its parameters
 	// and body (a lambda, a partial function, a placeholder lambda): a name
 	// bound outside it is captured. tryRegion marks the lambda that is the
@@ -105,6 +108,7 @@ func (t *galaASTTransformer) addVal(name string, typeName transpiler.Type) {
 		delete(t.currentScope.boxedVals, name)
 		delete(t.currentScope.inout, name)
 		delete(t.currentScope.certain, name)
+		delete(t.currentScope.boxVars, name)
 	}
 	t.recordLSPVarType(name, typeName)
 }
@@ -130,6 +134,7 @@ func (t *galaASTTransformer) addVar(name string, typeName transpiler.Type) {
 		delete(t.currentScope.boxedVals, name)
 		delete(t.currentScope.inout, name)
 		delete(t.currentScope.certain, name)
+		delete(t.currentScope.boxVars, name)
 	}
 	t.recordLSPVarType(name, typeName)
 }
@@ -165,6 +170,25 @@ func (t *galaASTTransformer) markCertainParam(name string, declared transpiler.T
 func (t *galaASTTransformer) hasCertainType(name string) bool {
 	s := t.bindingScope(name)
 	return s != nil && s.certain[name]
+}
+
+// markBoxVar records that the var name, just bound in the current scope, is
+// written `Immutable[T]`: its Go var is the box, so a value it is given is
+// taken as it is, never unwrapped (#1660).
+func (t *galaASTTransformer) markBoxVar(name string) {
+	if t.currentScope == nil {
+		return
+	}
+	if t.currentScope.boxVars == nil {
+		t.currentScope.boxVars = make(map[string]bool)
+	}
+	t.currentScope.boxVars[name] = true
+}
+
+// isBoxVar reports whether name resolves to a var markBoxVar recorded.
+func (t *galaASTTransformer) isBoxVar(name string) bool {
+	s := t.bindingScope(name)
+	return s != nil && s.boxVars[name]
 }
 
 // certainInitType reports whether a val or var declared with annot (nil for

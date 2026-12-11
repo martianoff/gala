@@ -291,8 +291,15 @@ func (t *galaASTTransformer) lowerAssignment(d assignDecl) (ast.Stmt, error) {
 		}
 	}
 
+	// A var written `Immutable[T]` takes the box as it is (#1660).
+	lhsName, single := singleAssignmentLHSName(targets)
+	keepBox := single && !discard && t.isBoxVar(lhsName)
 	unwrappedRhs := make([]ast.Expr, len(rhsExprs))
 	for i, r := range rhsExprs {
+		if keepBox {
+			unwrappedRhs[i] = r
+			continue
+		}
 		unwrappedRhs[i] = t.unwrapImmutable(r)
 	}
 	// `a, err = goCall()` takes the call's results one by one, each filling

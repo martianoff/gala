@@ -1,0 +1,32 @@
+package main
+
+// A var written with the type `Immutable[T]` holds the box itself, as its Go
+// var does: its initializer and the values assigned to it are taken as they
+// are, never unwrapped with `.Get()`. Reads of it are as before: returned or
+// copied into another binding, it stays the box. A var whose type is
+// inferred from a boxed value takes the value inside, as before.
+
+val boxed = 4.5
+
+func mk() Immutable[float64] = NewImmutable(0.5)
+
+func boxOf(n int) Immutable[int] {
+    var b Immutable[int] = NewImmutable(n)
+    return b
+}
+
+func main() {
+    var u Immutable[float64]
+    Println(u)
+    u = mk()
+    Println(u)
+    var w Immutable[float64] = NewImmutable(1.5)
+    w = NewImmutable(2.0)
+    Println(w)
+    val copied = w
+    Println(copied)
+    Println(boxOf(7))
+    var x = boxed
+    x = x + 1
+    Println(x)
+}
