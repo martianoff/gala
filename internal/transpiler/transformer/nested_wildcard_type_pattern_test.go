@@ -145,12 +145,17 @@ func TestWildcardTypePatternOnUnknownSubject(t *testing.T) {
 		{"any subject, std type", "func f(v any) string = v match {\n    case t: Tuple[_, _] => s\"$t\"\n    case _ => \"\"\n}\n", "std.As[std.TupleInstance]("},
 		{"any subject, local type", "func f(v any) string = v match {\n    case w: Wrap[_] => s\"$w\"\n    case _ => \"\"\n}\n", "std.As[WrapInstance]("},
 		{"type parameter subject", "func f[T any](v T) string = v match {\n    case t: Tuple[_, _] => s\"$t\"\n    case _ => \"\"\n}\n", "std.As[std.TupleInstance]("},
+		// A method the type parameter's constraint gives is the binding's.
+		{"constraint method on a type parameter subject", "type Named interface {\n    Name() string\n}\n\nfunc (w Wrap[T]) Name() string = \"wrap\"\n\nfunc f[T Named](v T) string = v match {\n    case w: Wrap[_] => w.Name()\n    case _ => v.Name()\n}\n", "std.As[WrapInstance]("},
+		// An opaque type has no marker: it keeps the assertion.
+		{"opaque type", "opaque type Id[T any] int64\n\nfunc f(v any) string = v match {\n    case i: Id[_] => s\"id $i\"\n    case _ => \"\"\n}\n", "Id[any]"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			out, err := trans.Transpile(decls+tc.src, "wildcard_any_test.gala")
 			require.NoError(t, err)
 			assert.Contains(t, out, tc.want)
 			assert.NotContains(t, out, "[any, any]]")
+			assert.NotContains(t, out, "IdInstance")
 		})
 	}
 

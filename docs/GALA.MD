@@ -2134,7 +2134,7 @@ val msg = Failure[int](Tagged(Tag = "x")) match {
 }
 ```
 
-On a value typed `any`, or of a type parameter, `Name[_]` matches every instantiation too, and the binding keeps that type: the instantiation's type arguments are not known there, so reading a field or calling a method of `Name` through it is [GALA-E0147](errors/GALA-E0147.md). Write the type arguments (`case t: Tuple[int, string]`) to read its members.
+On a value typed `any`, or of a type parameter, `Name[_]` of a generic struct or sealed type matches every instantiation too, and the binding keeps that type: the instantiation's type arguments are not known there, so reading a field of `Name` through it, or on `any` calling one of its methods, is [GALA-E0147](errors/GALA-E0147.md). Write the type arguments (`case t: Tuple[int, string]`) to read its members. Any other generic type there (an interface, an opaque type, a Go type) is asserted as `Name[any]`, which matches only a `Name[any]`.
 
 #### Extractors and `Unapply`
 GALA follows Scala semantics for extractors. When a struct or object is used as a pattern, its `Unapply` method is called with the matched object as an argument.

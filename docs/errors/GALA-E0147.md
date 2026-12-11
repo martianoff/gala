@@ -1,10 +1,11 @@
 # GALA-E0147 — Member of a wildcard instance whose type arguments are unknown
 
-**When it fires.** A wildcard typed pattern (`case t: Tuple[_, _]`,
-`case w: Wrap[_]`) matches a subject whose type names no instance of the
-pattern's type: a value of type `any`, or of a type parameter. The arm then
-reads a field of the pattern's type, or calls one of its methods, through
-the name the pattern binds.
+**When it fires.** A wildcard typed pattern of a generic struct or sealed
+type (`case t: Tuple[_, _]`, `case w: Wrap[_]`) matches a subject whose type
+names no instance of the pattern's type: a value of type `any`, or of a type
+parameter. The arm then reads a field of the pattern's type through the name
+the pattern binds, or, on `any`, calls one of its methods. A method that a
+type parameter's constraint provides can still be called.
 
 The pattern holds for an instance of any type arguments. They are not known
 in the arm, so the name keeps the subject's type, which has none of the

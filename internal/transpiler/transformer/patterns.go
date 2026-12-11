@@ -745,13 +745,14 @@ func (t *galaASTTransformer) transformTypedPattern(pat patSrc, objExpr ast.Expr,
 			objType = t.getExprTypeName(objExpr)
 		}
 		if !transpiler.IsUnusableOrAny(objType) && !t.isTypeParamSubject(objType) {
-			return t.transformWildcardTypedPattern(name, baseExpr, baseName, objExpr, objType, "")
+			return t.transformWildcardTypedPattern(name, baseExpr, baseName, objExpr, objType, nil)
 		}
-		if t.hasInstanceMarker(typeExpr) {
+		if meta := t.instanceMarkerMeta(typeExpr, baseName); meta != nil {
 			if transpiler.IsUnusable(objType) {
 				objType = anyTypeArg
 			}
-			return t.transformWildcardTypedPattern(name, baseExpr, baseName, objExpr, objType, pat.typedType().sourceText())
+			return t.transformWildcardTypedPattern(name, baseExpr, baseName, objExpr, objType,
+				&wildcardBinding{written: pat.typedType().sourceText(), meta: meta, typeParam: t.isTypeParamSubject(objType)})
 		}
 	}
 
@@ -816,21 +817,28 @@ func (t *galaASTTransformer) isWildcardGenericType(typeExpr ast.Expr) (ast.Expr,
 	return nil, "", false
 }
 
-// hasInstanceMarker reports whether typeExpr, a wildcard generic pattern's
-// type, names a generic type declared in GALA, which is generated with the
-// marker interface transformWildcardTypedPattern tests (generateInstanceMarker).
-func (t *galaASTTransformer) hasInstanceMarker(typeExpr ast.Expr) bool {
+// instanceMarkerMeta is the metadata of baseName, the type typeExpr, a
+// wildcard generic pattern's type, names, when it is a generic struct or
+// sealed type declared in GALA: those are generated with the marker interface
+// transformWildcardTypedPattern tests (generateInstanceMarker). An
+// interface, an opaque type and an alias of another type (whose metadata is
+// that type's) have none; nil for those.
+func (t *galaASTTransformer) instanceMarkerMeta(typeExpr ast.Expr, baseName string) *transpiler.TypeMetadata {
 	meta := t.getTypeMeta(t.resolveType(t.getBaseTypeName(typeExpr)).String())
-	return meta != nil && declaredInGala(meta) && len(meta.TypeParams) > 0 && !meta.IsInterface
+	if meta == nil || !declaredInGala(meta) || len(meta.TypeParams) == 0 || meta.IsInterface || meta.IsOpaque ||
+		stripPackagePrefix(meta.Name) != baseName {
+		return nil
+	}
+	return meta
 }
 
 // transformWildcardTypedPattern generates code for wildcard generic patterns
 // like w: Wrap[_]. Instead of using As[Wrap[any]], it uses the marker
 // interface check, qualified as the pattern's type base is (`std.Tuple`'s is
 // `std.TupleInstance`). The binding keeps the subject's type, objType. On a
-// subject whose type names no instance, written is the pattern's type as
-// written, and the binding's members are GALA-E0147 (wildcardMemberError).
-func (t *galaASTTransformer) transformWildcardTypedPattern(name string, base ast.Expr, baseName string, objExpr ast.Expr, objType transpiler.Type, written string) (ast.Expr, []ast.Stmt, error) {
+// subject whose type names no instance, unknown records the pattern, and the
+// binding's members are GALA-E0147 (wildcardMemberError).
+func (t *galaASTTransformer) transformWildcardTypedPattern(name string, base ast.Expr, baseName string, objExpr ast.Expr, objType transpiler.Type, unknown *wildcardBinding) (ast.Expr, []ast.Stmt, error) {
 	var iface ast.Expr
 	if sel, ok := base.(*ast.SelectorExpr); ok {
 		iface = &ast.SelectorExpr{X: sel.X, Sel: ast.NewIdent(baseName + "Instance")}
@@ -847,11 +855,11 @@ func (t *galaASTTransformer) transformWildcardTypedPattern(name string, base ast
 	// The variable keeps its original type from objExpr
 	// We just need to verify it's an instance of the generic type
 	t.addVar(name, objType)
-	if written != "" && t.currentScope != nil {
+	if unknown != nil && t.currentScope != nil {
 		if t.currentScope.wildcardOf == nil {
 			t.currentScope.wildcardOf = map[string]wildcardBinding{}
 		}
-		t.currentScope.wildcardOf[name] = wildcardBinding{written: written, typeExpr: base}
+		t.currentScope.wildcardOf[name] = *unknown
 	}
 
 	okName := t.nextTempVar()
@@ -862,8 +870,13 @@ func (t *galaASTTransformer) transformWildcardTypedPattern(name string, base ast
 	assign1 := t.patternDefine([]string{instName, okName}, []patternType{exprType(iface), boolPatternType},
 		t.stdAsCall(iface, objExpr))
 
-	// name := obj (keep original concrete type)
-	assign2 := t.patternDefine([]string{name}, []patternType{t.lazyKnownType(objType)}, objExpr)
+	// name := obj (keep original concrete type). An `any` subject the test
+	// looked through a transparent wrapper of binds the instance it found.
+	var value ast.Expr = objExpr
+	if unknown != nil && !unknown.typeParam {
+		value = &ast.CallExpr{Fun: ast.NewIdent("any"), Args: []ast.Expr{ast.NewIdent(instName)}}
+	}
+	assign2 := t.patternDefine([]string{name}, []patternType{t.lazyKnownType(objType)}, value)
 
 	// Condition: ok && inst.IsWrap()
 	cond := &ast.BinaryExpr{
@@ -882,10 +895,12 @@ func (t *galaASTTransformer) transformWildcardTypedPattern(name string, base ast
 
 // wildcardBinding is a name a wildcard typed pattern binds on a subject whose
 // type names no instance (`case t: Tuple[_, _]` on `any`): the pattern's type
-// as written, and its base as lowered.
+// as written, the metadata of the type it names, and whether the subject is
+// of a type parameter, whose constraint may give the binding methods.
 type wildcardBinding struct {
-	written  string
-	typeExpr ast.Expr
+	written   string
+	meta      *transpiler.TypeMetadata
+	typeParam bool
 }
 
 // wildcardMemberError is GALA-E0147 for the member name of base when base
@@ -906,8 +921,9 @@ func (t *galaASTTransformer) wildcardMemberError(base ast.Expr, m memberSrc) err
 		return nil
 	}
 	name := m.ident()
-	meta := t.getTypeMeta(t.resolveType(t.getBaseTypeName(w.typeExpr)).String())
-	if meta == nil || !t.hasMemberOrGoMethod(meta, name) {
+	// A type parameter's constraint may give it a method of the pattern's
+	// type's name; never a field.
+	if w.typeParam && !slices.Contains(w.meta.FieldNames, name) || !t.hasMemberOrGoMethod(w.meta, name) {
 		return nil
 	}
 	at := m.identAt().rng()
