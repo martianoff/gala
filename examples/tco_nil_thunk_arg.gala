@@ -4,12 +4,12 @@ package main
 // does in a plain call, so every level sees "nil-result".
 func check(n int, f func() error) string = if (n == 0) (if (f() == nil) "nil-result" else "err") else check(n - 1, nil)
 
-// count passes nil on a hundred million levels deep: the nil thunk captures
-// nothing, so it stays a loop in constant stack.
+// count passes nil on a million levels deep: the nil thunk captures nothing,
+// so it stays a loop (the self-tail-call tests pin the loop itself).
 func count(n int, f func() error) int = if (n == 0) 0 else count(n - 1, nil)
 
 func main() {
     Println(check(0, nil))
     Println(check(2, nil))
-    Println(count(100000000, nil))
+    Println(count(1000000, nil))
 }
