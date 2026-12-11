@@ -33,6 +33,8 @@ func opNextLine(n int, d int) bool {
     r
 }
 
+func nested(n int, d int) int = pick(() => pick(() => n, 0), 100 / d)
+
 // panicsAt reports whether the first GALA frame of the stack of the panic
 // err came from, the one that panicked, is at the given .gala line. The file
 // name is not matched, so the example can be run under any name.
@@ -46,4 +48,5 @@ func main() {
     Println(s"an argument on the line after a lambda: ${panicsAt(Try(argNextLine(1, 0)).GetError(), 25)}")
     Println(s"a call on the line after a lambda: ${panicsAt(Try(chainNextLine(None[int](), 0)).GetError(), 28)}")
     Println(s"an operator on the line after a lambda: ${panicsAt(Try(opNextLine(1, 0)).GetError(), 32)}")
+    Println(s"after nested lambdas: ${panicsAt(Try(nested(1, 0)).GetError(), 36)}")
 }

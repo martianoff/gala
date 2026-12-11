@@ -234,6 +234,16 @@ func (t *galaASTTransformer) lambdaTailLine(at srcNode) int {
 	if !ok || t.stopLine(srcNode{node: bound}) != end {
 		return 0
 	}
+	// An enclosing lambda without its own end marker would count the code
+	// after it on from this one's: each must be marked too.
+	for cur := at.node.Parent(); cur.Ok(); cur = cur.Parent() {
+		if cur.Kind() == native.GalaKIND_lambdaExpression {
+			if t.lambdaTailLine(srcNode{node: cur}) == 0 {
+				return 0
+			}
+			break
+		}
+	}
 	return end
 }
 
@@ -241,12 +251,18 @@ func (t *galaASTTransformer) lambdaTailLine(at srcNode) int {
 // the Go statement n's func literal sits in, or whose parts after n are
 // marked on their own: a statement or declaration, a match arm, an
 // if-expression branch, an enclosing lambda, or the condition of an if. ok is
-// false for a lambda in a parameter's default.
+// false for a lambda in a parameter's default or in a named argument.
 func tailBound(n native.GalaNodeRef) (bound native.GalaNodeRef, ok bool) {
 	for cur := n.Parent(); cur.Ok(); cur = cur.Parent() {
 		switch cur.Kind() {
 		case native.GalaKIND_paramDefault:
 			return native.GalaNodeRef{}, false
+		case native.GalaKIND_argument:
+			// A named argument (`f = () => n`) may be reordered, so code
+			// written before the lambda can follow its func literal.
+			if i := cur.StartIndex(); i+1 < len(cur.Tree().Tokens) && cur.Tree().Text(i+1) == "=" {
+				return native.GalaNodeRef{}, false
+			}
 		case native.GalaKIND_statement, native.GalaKIND_simpleStatement, native.GalaKIND_returnStatement,
 			native.GalaKIND_valDeclaration, native.GalaKIND_varDeclaration, native.GalaKIND_bindDeclaration,
 			native.GalaKIND_alsoDeclaration, native.GalaKIND_useDeclaration, native.GalaKIND_functionDeclaration,
