@@ -1187,16 +1187,29 @@ func (a Array[T]) SortBy[K comparable](f func(T) K) Array[T] {
 // Returns the array with the first n elements removed.
 func (a Array[T]) SeqDrop(n int) any = a.Drop(n)
 
+// emptiable is a collection that tells whether it is empty, whatever its
+// element type: what an extractor of `any` reads of an `Array[_]`, whose
+// element type it does not know.
+type emptiable interface {
+    IsEmpty() bool
+}
+
 // ArrayEmpty extractor for pattern matching
 type ArrayEmpty struct {}
 func (ae ArrayEmpty) Unapply(a any) Option[bool] = a match {
-    case arr: Array[_] if arr.length == 0 => Some[bool](true)
+    case arr: Array[_] => arr match {
+        case e: emptiable if e.IsEmpty() => Some[bool](true)
+        case _ => None[bool]()
+    }
     case _ => None[bool]()
 }
 
 // ArrayNonEmpty extractor for pattern matching
 type ArrayNonEmpty struct {}
 func (ane ArrayNonEmpty) Unapply(a any) Option[any] = a match {
-    case arr: Array[_] if arr.length > 0 => Some[any](arr)
+    case arr: Array[_] => arr match {
+        case e: emptiable if !e.IsEmpty() => Some[any](arr)
+        case _ => None[any]()
+    }
     case _ => None[any]()
 }

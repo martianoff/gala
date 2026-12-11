@@ -734,17 +734,24 @@ func (t *galaASTTransformer) transformTypedPattern(pat patSrc, objExpr ast.Expr,
 			"match the nullable pointer type (`case p: *T`) and pass it through RequirePtr(p) or OptionPtrOf(p)")
 	}
 
-	// Check if this is a wildcard generic pattern (e.g., Wrap[_] -> Wrap[any])
-	// Only use interface-based matching when objExpr has a concrete generic type,
-	// not when it's 'any' (because we need field access which requires concrete type)
-	if baseName, isWildcard := t.isWildcardGenericType(typeExpr); isWildcard {
+	// A wildcard generic pattern (`Wrap[_]`, lowered Wrap[any]) holds for
+	// every instance of the type: it tests the type's marker interface. On a
+	// subject whose type names no instance (`any`, a type parameter) the
+	// binding keeps that type, and the instance's members are GALA-E0147
+	// (#1644); a type with no marker (a Go type) keeps the assertion.
+	if baseExpr, baseName, isWildcard := t.isWildcardGenericType(typeExpr); isWildcard {
 		objType := matchedType
 		if transpiler.IsUnusable(objType) {
 			objType = t.getExprTypeName(objExpr)
 		}
-		// Only use interface check if the object has a concrete generic type (not any/interface)
-		if !transpiler.IsUnusableOrAny(objType) {
-			return t.transformWildcardTypedPattern(name, baseName, objExpr, objType)
+		if !transpiler.IsUnusableOrAny(objType) && !t.isTypeParamSubject(objType) {
+			return t.transformWildcardTypedPattern(name, baseExpr, baseName, objExpr, objType, "")
+		}
+		if t.hasInstanceMarker(typeExpr) {
+			if transpiler.IsUnusable(objType) {
+				objType = anyTypeArg
+			}
+			return t.transformWildcardTypedPattern(name, baseExpr, baseName, objExpr, objType, pat.typedType().sourceText())
 		}
 	}
 
@@ -782,65 +789,78 @@ func (t *galaASTTransformer) transformTypedPattern(pat patSrc, objExpr ast.Expr,
 	return ast.NewIdent(okName), []ast.Stmt{assign}, nil
 }
 
-// isWildcardGenericType checks if typeExpr is a generic type with wildcard (any) type parameters.
-// Returns the base type name and true if it's a wildcard generic pattern.
-func (t *galaASTTransformer) isWildcardGenericType(typeExpr ast.Expr) (string, bool) {
-	// Check for IndexExpr: Wrap[any]
-	if idx, ok := typeExpr.(*ast.IndexExpr); ok {
+// isWildcardGenericType checks if typeExpr is a generic type with wildcard
+// (any) type parameters. It returns the base type as lowered (`Wrap`,
+// `std.Tuple`), its name, and true if it's a wildcard generic pattern.
+func (t *galaASTTransformer) isWildcardGenericType(typeExpr ast.Expr) (ast.Expr, string, bool) {
+	var base ast.Expr
+	switch idx := typeExpr.(type) {
+	case *ast.IndexExpr:
 		if ident, ok := idx.Index.(*ast.Ident); ok && ident.Name == "any" {
-			if baseIdent, ok := idx.X.(*ast.Ident); ok {
-				return baseIdent.Name, true
-			}
-			if sel, ok := idx.X.(*ast.SelectorExpr); ok {
-				return sel.Sel.Name, true
-			}
+			base = idx.X
+		}
+	case *ast.IndexListExpr:
+		if slices.ContainsFunc(idx.Indices, func(index ast.Expr) bool {
+			ident, ok := index.(*ast.Ident)
+			return ok && ident.Name == "any"
+		}) {
+			base = idx.X
 		}
 	}
-	// Check for IndexListExpr: Wrap[any, any]
-	if idx, ok := typeExpr.(*ast.IndexListExpr); ok {
-		hasAny := false
-		for _, index := range idx.Indices {
-			if ident, ok := index.(*ast.Ident); ok && ident.Name == "any" {
-				hasAny = true
-				break
-			}
-		}
-		if hasAny {
-			if baseIdent, ok := idx.X.(*ast.Ident); ok {
-				return baseIdent.Name, true
-			}
-			if sel, ok := idx.X.(*ast.SelectorExpr); ok {
-				return sel.Sel.Name, true
-			}
-		}
+	switch b := base.(type) {
+	case *ast.Ident:
+		return b, b.Name, true
+	case *ast.SelectorExpr:
+		return b, b.Sel.Name, true
 	}
-	return "", false
+	return nil, "", false
 }
 
-// transformWildcardTypedPattern generates code for wildcard generic patterns like w: Wrap[_].
-// Instead of using As[Wrap[any]], it uses the marker interface check. The
-// binding keeps the subject's type, objType.
-func (t *galaASTTransformer) transformWildcardTypedPattern(name, baseName string, objExpr ast.Expr, objType transpiler.Type) (ast.Expr, []ast.Stmt, error) {
-	interfaceName := baseName + "Instance"
-	// Use the actual generated interface name if it was renamed to avoid collision
-	if t.instanceInterfaceNames != nil {
+// hasInstanceMarker reports whether typeExpr, a wildcard generic pattern's
+// type, names a generic type declared in GALA, which is generated with the
+// marker interface transformWildcardTypedPattern tests (generateInstanceMarker).
+func (t *galaASTTransformer) hasInstanceMarker(typeExpr ast.Expr) bool {
+	meta := t.getTypeMeta(t.resolveType(t.getBaseTypeName(typeExpr)).String())
+	return meta != nil && declaredInGala(meta) && len(meta.TypeParams) > 0 && !meta.IsInterface
+}
+
+// transformWildcardTypedPattern generates code for wildcard generic patterns
+// like w: Wrap[_]. Instead of using As[Wrap[any]], it uses the marker
+// interface check, qualified as the pattern's type base is (`std.Tuple`'s is
+// `std.TupleInstance`). The binding keeps the subject's type, objType. On a
+// subject whose type names no instance, written is the pattern's type as
+// written, and the binding's members are GALA-E0147 (wildcardMemberError).
+func (t *galaASTTransformer) transformWildcardTypedPattern(name string, base ast.Expr, baseName string, objExpr ast.Expr, objType transpiler.Type, written string) (ast.Expr, []ast.Stmt, error) {
+	var iface ast.Expr
+	if sel, ok := base.(*ast.SelectorExpr); ok {
+		iface = &ast.SelectorExpr{X: sel.X, Sel: ast.NewIdent(baseName + "Instance")}
+	} else {
+		interfaceName := baseName + "Instance"
+		// Use the actual generated interface name if it was renamed to avoid collision
 		if actual, ok := t.instanceInterfaceNames[baseName]; ok {
 			interfaceName = actual
 		}
+		iface = ast.NewIdent(interfaceName)
 	}
 	methodName := "Is" + baseName
 
 	// The variable keeps its original type from objExpr
 	// We just need to verify it's an instance of the generic type
 	t.addVar(name, objType)
+	if written != "" && t.currentScope != nil {
+		if t.currentScope.wildcardOf == nil {
+			t.currentScope.wildcardOf = map[string]wildcardBinding{}
+		}
+		t.currentScope.wildcardOf[name] = wildcardBinding{written: written, typeExpr: base}
+	}
 
 	okName := t.nextTempVar()
 	instName := t.nextTempVar()
 
 	// inst, ok := std.As[WrapInstance](obj) — like a type pattern, it looks
 	// through std's transparent wrappers.
-	assign1 := t.patternDefine([]string{instName, okName}, []patternType{exprType(ast.NewIdent(interfaceName)), boolPatternType},
-		t.stdAsCall(ast.NewIdent(interfaceName), objExpr))
+	assign1 := t.patternDefine([]string{instName, okName}, []patternType{exprType(iface), boolPatternType},
+		t.stdAsCall(iface, objExpr))
 
 	// name := obj (keep original concrete type)
 	assign2 := t.patternDefine([]string{name}, []patternType{t.lazyKnownType(objType)}, objExpr)
@@ -858,6 +878,42 @@ func (t *galaASTTransformer) transformWildcardTypedPattern(name, baseName string
 	}
 
 	return cond, []ast.Stmt{assign1, assign2}, nil
+}
+
+// wildcardBinding is a name a wildcard typed pattern binds on a subject whose
+// type names no instance (`case t: Tuple[_, _]` on `any`): the pattern's type
+// as written, and its base as lowered.
+type wildcardBinding struct {
+	written  string
+	typeExpr ast.Expr
+}
+
+// wildcardMemberError is GALA-E0147 for the member name of base when base
+// names a wildcardBinding and the pattern's type has a field or method of
+// that name: the binding is of the subject's type, since the instance's type
+// arguments are not known, so it has none of them. nil otherwise.
+func (t *galaASTTransformer) wildcardMemberError(base ast.Expr, m memberSrc) error {
+	id, ok := base.(*ast.Ident)
+	if !ok {
+		return nil
+	}
+	s := t.bindingScope(id.Name)
+	if s == nil {
+		return nil
+	}
+	w, ok := s.wildcardOf[id.Name]
+	if !ok {
+		return nil
+	}
+	name := m.ident()
+	meta := t.getTypeMeta(t.resolveType(t.getBaseTypeName(w.typeExpr)).String())
+	if meta == nil || !t.hasMemberOrGoMethod(meta, name) {
+		return nil
+	}
+	at := m.identAt().rng()
+	return spanErrorAt(galaerr.CodeWildcardInstanceMember, at, at,
+		fmt.Sprintf("%s matched `%s`, whose type arguments are not known here, so %s has no %s", id.Name, w.written, id.Name, name),
+		"write the instance's type arguments in place of each `_` to read its members")
 }
 
 // isDirectStructMatch checks if the pattern type directly matches the container type

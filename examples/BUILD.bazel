@@ -237,6 +237,15 @@ gala_exec_test(
     expected = "method_type_param_named_like_receiver.out",
 )
 
+# A wildcard typed pattern holds for every instance on a subject of type any
+# or of a type parameter too (#1644).
+gala_exec_test(
+    name = "wildcard_type_pattern_on_any",
+    src = "wildcard_type_pattern_on_any.gala",
+    expected = "wildcard_type_pattern_on_any.out",
+    deps = ["//collection_immutable"],
+)
+
 # The same for a companion Apply called with some type arguments written.
 gala_exec_test(
     name = "apply_param_from_slot",

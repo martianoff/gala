@@ -1245,6 +1245,13 @@ const (
 	// once; such code used to pass every GALA check and fail `go build` ("got
 	// 2 type arguments but want 1").
 	CodeMethodTypeArgConflict ErrorCode = "GALA-E0146"
+
+	// E0147: a member of the pattern's type read through the name a wildcard
+	// typed pattern binds on a subject whose type names no instance
+	// (`case t: Tuple[_, _] => t.V1` with `v any`). The pattern holds for an
+	// instance of any type arguments, which are not known there, so the
+	// binding keeps the subject's type, which has no such member.
+	CodeWildcardInstanceMember ErrorCode = "GALA-E0147"
 )
 
 // InternalTransformerPanicHint is the hint attached to every GALA-E0017.

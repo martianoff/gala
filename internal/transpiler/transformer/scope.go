@@ -72,6 +72,10 @@ type scope struct {
 	// localTypes records the names the type declarations of the block declare
 	// (see scopeLocalTypeName). Allocated on first use.
 	localTypes map[string]bool
+	// wildcardOf records the names a wildcard typed pattern binds on a subject
+	// whose type it does not know (`case t: Tuple[_, _]` on `any`), by the
+	// pattern (see transformWildcardTypedPattern). Allocated on first use.
+	wildcardOf map[string]wildcardBinding
 	// onPop runs, last first, when the scope is popped: it puts back what a
 	// declaration scoped to the block replaced, such as the metadata a local
 	// type declaration registers (see lowerLocalTypeDecl).
@@ -109,6 +113,7 @@ func (t *galaASTTransformer) addVal(name string, typeName transpiler.Type) {
 		delete(t.currentScope.inout, name)
 		delete(t.currentScope.certain, name)
 		delete(t.currentScope.boxVars, name)
+		delete(t.currentScope.wildcardOf, name)
 	}
 	t.recordLSPVarType(name, typeName)
 }
@@ -135,6 +140,7 @@ func (t *galaASTTransformer) addVar(name string, typeName transpiler.Type) {
 		delete(t.currentScope.inout, name)
 		delete(t.currentScope.certain, name)
 		delete(t.currentScope.boxVars, name)
+		delete(t.currentScope.wildcardOf, name)
 	}
 	t.recordLSPVarType(name, typeName)
 }

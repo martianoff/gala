@@ -132,3 +132,35 @@ struct Plain(Err error)
 		})
 	}
 }
+
+// TestWildcardTypePatternOnUnknownSubject pins that a wildcard typed pattern
+// on a subject whose type names no instance (`any`, a type parameter) tests
+// the type's marker interface, a std type's qualified, so it holds for every
+// instance (#1644), and that the binding, which keeps the subject's type, has
+// none of the instance's members: reading one is GALA-E0147.
+func TestWildcardTypePatternOnUnknownSubject(t *testing.T) {
+	trans := newDefaultsTranspiler()
+	const decls = "package main\n\nstruct Wrap[T any](V T)\n\n"
+	for _, tc := range []struct{ name, src, want string }{
+		{"any subject, std type", "func f(v any) string = v match {\n    case t: Tuple[_, _] => s\"$t\"\n    case _ => \"\"\n}\n", "std.As[std.TupleInstance]("},
+		{"any subject, local type", "func f(v any) string = v match {\n    case w: Wrap[_] => s\"$w\"\n    case _ => \"\"\n}\n", "std.As[WrapInstance]("},
+		{"type parameter subject", "func f[T any](v T) string = v match {\n    case t: Tuple[_, _] => s\"$t\"\n    case _ => \"\"\n}\n", "std.As[std.TupleInstance]("},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := trans.Transpile(decls+tc.src, "wildcard_any_test.gala")
+			require.NoError(t, err)
+			assert.Contains(t, out, tc.want)
+			assert.NotContains(t, out, "[any, any]]")
+		})
+	}
+
+	for _, src := range []string{
+		"func f(v any) string = v match {\n    case t: Tuple[_, _] => s\"${t.V1}\"\n    case _ => \"\"\n}\n",
+		"func f(v any) string = v match {\n    case w: Wrap[_] => s\"${w.V}\"\n    case _ => \"\"\n}\n",
+		"func f[T any](v T) string = v match {\n    case t: Tuple[_, _] => s\"${t.V2}\"\n    case _ => \"\"\n}\n",
+	} {
+		_, err := trans.Transpile(decls+src, "wildcard_any_test.gala")
+		require.Error(t, err, src)
+		assert.Contains(t, err.Error(), "GALA-E0147", src)
+	}
+}

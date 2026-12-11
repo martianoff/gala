@@ -2134,7 +2134,7 @@ val msg = Failure[int](Tagged(Tag = "x")) match {
 }
 ```
 
-A value typed `any` is the exception: there `Name[_]` asserts to `Name[any]`, so its fields can be read, and it matches only a `Name[any]`.
+On a value typed `any`, or of a type parameter, `Name[_]` matches every instantiation too, and the binding keeps that type: the instantiation's type arguments are not known there, so reading a field or calling a method of `Name` through it is [GALA-E0147](errors/GALA-E0147.md). Write the type arguments (`case t: Tuple[int, string]`) to read its members.
 
 #### Extractors and `Unapply`
 GALA follows Scala semantics for extractors. When a struct or object is used as a pattern, its `Unapply` method is called with the matched object as an argument.

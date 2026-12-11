@@ -898,13 +898,19 @@ func (s TreeSet[T]) SortBy[K comparable](f func(T) K) Array[T] = s.ToArray().Sor
 // TreeSetEmpty extractor for pattern matching on empty sets.
 type TreeSetEmpty struct {}
 func (tse TreeSetEmpty) Unapply(s any) Option[bool] = s match {
-    case set: TreeSet[_] if set.size == 0 => Some[bool](true)
+    case set: TreeSet[_] => set match {
+        case e: emptiable if e.IsEmpty() => Some[bool](true)
+        case _ => None[bool]()
+    }
     case _ => None[bool]()
 }
 
 // TreeSetNonEmpty extractor for pattern matching on non-empty sets.
 type TreeSetNonEmpty struct {}
 func (tsne TreeSetNonEmpty) Unapply(s any) Option[any] = s match {
-    case set: TreeSet[_] if set.size > 0 => Some[any](set)
+    case set: TreeSet[_] => set match {
+        case e: emptiable if !e.IsEmpty() => Some[any](set)
+        case _ => None[any]()
+    }
     case _ => None[any]()
 }
