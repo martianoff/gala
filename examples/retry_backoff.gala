@@ -46,4 +46,6 @@ func main() {
     // overflowing the Duration.
     val uncapped = ExponentialBackoff(Seconds(1), Nanoseconds(9223372036854775807))
     Println(uncapped(3), uncapped(40) == Nanoseconds(9223372036854775807), uncapped(100) == Nanoseconds(9223372036854775807))
+    // The first delay is capped too, and a zero initial delay stays zero.
+    Println(ExponentialBackoff(Seconds(10), Seconds(5))(0), ExponentialBackoff(ZeroDuration(), Seconds(5))(3))
 }

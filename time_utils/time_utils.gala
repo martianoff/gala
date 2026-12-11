@@ -91,8 +91,10 @@ func floorMod(n int64, d int64) int64 = if (n % d < 0) n % d + d else n % d
 // from year 1 internally, 62135596800 seconds before the Unix epoch.
 func maxUnixSeconds() int64 = 9223371974719179007
 
-// minUnixSeconds is the earliest Unix second whose calendar date Go computes
-// (the start of its absolute year -292277022399); an earlier time.Time wraps.
+// minUnixSeconds is the earliest Unix second an Instant holds: the start of
+// year -292277022399. Go computes the calendar from there on in every
+// supported version (newer ones reach a little earlier); before it, Year,
+// Format and the truncations can wrap.
 func minUnixSeconds() int64 = -9223372028715321600
 
 // countOf is sec seconds plus sub, in units of which a second holds perSecond
@@ -138,7 +140,7 @@ func ZeroDuration() Duration = Duration(nanos = int64(0))
 
 // Between calculates the Duration between two Instants.
 // It panics when the Duration does not fit (more than about 292 years).
-func Between(start Instant, end Instant) Duration = end.Since(start)
+func Between(start Instant, end Instant) Duration = durationBetween(end, start, "Between")
 
 // FromGoDuration converts a Go time.Duration to Duration.
 func FromGoDuration(d time.Duration) Duration = Duration(nanos = int64(d))
@@ -156,7 +158,9 @@ func (d Duration) Multiply(factor int64) Duration = Duration(nanos = mulChecked(
 
 // Divide divides by a divisor.
 func (d Duration) Divide(divisor int64) Duration =
-    if (divisor == 0) d else if (divisor == -1) d.Negate() else Duration(nanos = d.nanos / divisor)
+    if (divisor == 0) d
+    else if (divisor == -1) Duration(nanos = subChecked(0, d.nanos, "Duration.Divide"))
+    else Duration(nanos = d.nanos / divisor)
 
 // Abs returns the absolute value.
 // As Go's time.Duration.Abs, the smallest Duration, whose negation does not
@@ -243,7 +247,7 @@ func FromUnixNanos(nanos int64) Instant =
     Instant(sec = floorDiv(nanos, 1000000000), nsec = floorMod(nanos, 1000000000))
 
 // FromGoTime creates an Instant from Go time.Time. It is exact, and panics for a
-// time before year -292277022399, whose calendar Go does not compute.
+// time before year -292277022399 (minUnixSeconds).
 func FromGoTime(t time.Time) Instant {
     val secs = t.Unix()
     if secs > maxUnixSeconds() || secs < minUnixSeconds() {
@@ -313,12 +317,15 @@ func carryOf(rawNsec int64) int64 =
 
 // Until calculates the Duration from this Instant to another.
 // It panics when the Duration does not fit (more than about 292 years).
-func (i Instant) Until(other Instant) Duration = other.Since(i)
+func (i Instant) Until(other Instant) Duration = durationBetween(other, i, "Instant.Until")
 
 // Since calculates the Duration from another Instant to this one.
 // It panics when the Duration does not fit (more than about 292 years).
-func (i Instant) Since(other Instant) Duration =
-    Duration(nanos = countOf(subChecked(i.sec, other.sec, "Instant.Since"), i.nsec - other.nsec, 1000000000, 9223372036, "Instant.Since"))
+func (i Instant) Since(other Instant) Duration = durationBetween(i, other, "Instant.Since")
+
+// durationBetween is the Duration from b to a; what names the caller in a panic.
+func durationBetween(a Instant, b Instant, what string) Duration =
+    Duration(nanos = countOf(subChecked(a.sec, b.sec, what), a.nsec - b.nsec, 1000000000, 9223372036, what))
 
 // IsBefore returns true if this Instant is before another.
 func (i Instant) IsBefore(other Instant) bool = i.sec < other.sec || (i.sec == other.sec && i.nsec < other.nsec)

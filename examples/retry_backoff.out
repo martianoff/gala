@@ -3,3 +3,4 @@ Failure(always fails)
 Success(42)
 Success(recovered)
 8s true true
+5s 0s
