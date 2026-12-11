@@ -19,6 +19,10 @@ func unwrap(f GThunk[GThunk[int]]) GThunk[int] = f()
 // so l is run's thunk value, lifted.
 func keep[U any](l GThunk[U]) GThunk[U] = run(l)
 
+// erase returns run's value as an any, which binds run's T to any: l, a
+// GThunk[U], is run's own function, which run calls.
+func erase[U any](l GThunk[U]) any = run(l)
+
 func main() {
     Println(pass(() => "x"))
     Println(pass(() => 3))
@@ -27,4 +31,5 @@ func main() {
     Println(run[GThunk[int]](g)())
     Println(unwrap(g)())
     Println(keep(g)())
+    Println(erase(g))
 }
