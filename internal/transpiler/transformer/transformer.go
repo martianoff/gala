@@ -1178,6 +1178,9 @@ func (t *galaASTTransformer) bindForwardAliases(name string) func() {
 // declaration spelled like it hides it (bindTypeParams), as it would before
 // the alias is declared.
 func (t *galaASTTransformer) bindAllForwardAliases() func() {
+	if len(t.fileAliasDecls) == 0 {
+		return func() {}
+	}
 	var restores []func()
 	t.forwardAliases = map[string]bool{}
 	for name := range t.fileAliasDecls {
@@ -1187,14 +1190,6 @@ func (t *galaASTTransformer) bindAllForwardAliases() func() {
 	}
 	for name := range t.fileAliasDecls {
 		restores = append(restores, t.bindForwardAliases(name))
-	}
-	// Each forward alias names the end of its chain, so a type parameter
-	// that hides a link (`type W T2` read where T2 is a type parameter)
-	// does not cut it short.
-	for name := range t.forwardAliases {
-		if target, ok := t.typeAliases[name]; ok {
-			t.typeAliases[name] = t.followAliasChain(target)
-		}
 	}
 	return func() {
 		for i := len(restores) - 1; i >= 0; i-- {

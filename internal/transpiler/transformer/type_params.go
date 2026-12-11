@@ -96,7 +96,7 @@ func (t *galaASTTransformer) bindTypeParams(params ...*ast.Field) func() {
 				// declaration (bindAllForwardAliases), is no alias here: the
 				// type parameter hides it, as when it is not yet declared.
 				if t.forwardAliases[n.Name] {
-					unshadow = append(unshadow, saveEntry(t.typeAliases, n.Name))
+					unshadow = append(unshadow, t.hideForwardAlias(n.Name)...)
 				}
 			}
 		}
@@ -120,6 +120,43 @@ func (t *galaASTTransformer) bindTypeParams(params ...*ast.Field) func() {
 			unshadow[i]()
 		}
 	}
+}
+
+// hideForwardAlias takes name, a forward-bound alias (bindAllForwardAliases)
+// a type parameter of the name hides, out of t.typeAliases. Every other
+// forward alias whose chain passes through it is first bound to the end of
+// that chain (`type W T2` to T2's target), which the type parameter would
+// otherwise cut short. It returns the functions that put each back.
+func (t *galaASTTransformer) hideForwardAlias(name string) []func() {
+	var restores []func()
+	for other := range t.forwardAliases {
+		if other == name {
+			continue
+		}
+		target, ok := t.typeAliases[other]
+		if !ok || !t.chainPasses(target, name) {
+			continue
+		}
+		end := t.followAliasChain(target)
+		restores = append(restores, saveEntry(t.typeAliases, other))
+		t.typeAliases[other] = end
+	}
+	return append(restores, saveEntry(t.typeAliases, name))
+}
+
+// chainPasses reports whether the alias chain from typ names name on the way.
+func (t *galaASTTransformer) chainPasses(typ transpiler.Type, name string) bool {
+	for hop := 0; hop <= len(t.typeAliases) && typ != nil; hop++ {
+		if typ.BaseName() == name {
+			return true
+		}
+		next, ok := t.aliasTarget(typ)
+		if !ok || next.BaseName() == typ.BaseName() {
+			return false
+		}
+		typ = next
+	}
+	return false
 }
 
 // constrainReceiverTypeParams records the constraints of the type parameters

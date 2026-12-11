@@ -7,7 +7,8 @@ import . "martianoff/gala/collection_immutable"
 // lambda returning it takes its type, a match on a sealed type's alias
 // covers its cases, and `==` on it compares as on the type it names, with
 // that type's Equal. A type parameter named like such an alias is the type
-// parameter, as it is before the alias is declared.
+// parameter, as it is before the alias is declared, and a method of an alias
+// in between is reached through one declared further down.
 
 func get(ws Array[Wrapper]) Array[int] = ws.Map((x) => x.Value)
 
@@ -22,13 +23,26 @@ func (m *Money) String() string = s"$$${m.Cents / 100}"
 
 func show[T any](x T) string = s"v=$x"
 
+type Mid Inner
+
+type Inner struct {
+    V int
+}
+
+func (m Mid) Twice() int = m.V * 2
+
+func twice(o Outer) int = o.Twice()
+
 func main() {
     Println(get(mk()))
     Println(ArrayOf(Wrapper(1)).Map((x) => x.Value))
     Println(describe(Figure(Square(2.0))))
     Println(Mod(4) == Mod(14))
     Println(show(Money(250)))
+    Println(twice(Outer(5)))
 }
+
+type Outer Mid
 
 type Wrapper Box
 
