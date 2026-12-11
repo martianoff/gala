@@ -696,6 +696,9 @@ type slot struct {
 	// declaredResults: the results of declared, a thunk, as the type the
 	// call's value fills may bind them (declaredThunkResults).
 	declaredResults []transpiler.Type
+	// slotUnknown: nothing says what type the call's value fills (an
+	// unannotated val, an interpolation), so its result binds nothing.
+	slotUnknown bool
 	// tryThunk: the slot is the thunk parameter of Try(...), which turns an
 	// error into a Failure, so a Go call there yields its plain value and
 	// panics on the error rather than producing a Try (see tryThunkValue).
