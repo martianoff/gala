@@ -4,6 +4,14 @@ struct MyErr(msg string)
 
 func (e MyErr) Error() string = e.msg
 
+type Shape interface {
+    Area() int
+}
+
+struct Sq(side int)
+
+func (s Sq) Area() int = s.side * s.side
+
 func side(n int) int {
     Println(s"side $n")
     n
@@ -13,20 +21,21 @@ func side(n int) int {
 // is the last call's error, e1.
 func le(n int, f func() error) error = if (n == 0) f() else le(n - 1, MyErr(s"e$n"))
 
-// la passes an int by name for a func() any: f() gives 10.
-func la(n int, f func() any) any = if (n == 0) f() else la(n - 1, n * 10)
+// ls passes a Sq by name for a func() Shape: the last one is Sq(10), whose
+// area is 100.
+func ls(n int, f func() Shape) int = if (n == 0) f().Area() else ls(n - 1, Sq(n * 10))
 
 // lv passes a call by name for a func(): only the last one runs, printing
 // side 1.
 func lv(n int, f func()) int = if (n == 0) { f(); 0 } else lv(n - 1, side(n))
 
-// relay passes its func() any on as it is: it stays a loop, a hundred million
-// levels deep.
-func relay(n int, f func() any) any = if (n == 0) f() else relay(n - 1, f)
+// relay passes its func() Shape on as it is: it stays a loop, a hundred
+// million levels deep.
+func relay(n int, f func() Shape) int = if (n == 0) f().Area() else relay(n - 1, f)
 
 func main() {
     Println(le(2, MyErr("x")))
-    Println(la(2, 0))
+    Println(ls(2, Sq(1)))
     Println(lv(2, side(0)))
-    Println(relay(100000000, 7))
+    Println(relay(100000000, Sq(7)))
 }
