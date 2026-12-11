@@ -1,0 +1,61 @@
+package main
+
+import (
+    "runtime/debug"
+    st "martianoff/gala/stream"
+)
+
+// A stream built by many Concat or Append calls is read in a loop, so its
+// length does not grow the stack. The stack is capped at 4 MB to keep the
+// input small: half a million Append calls nested that many tail thunks.
+func deepAppend() {
+    var s = st.Empty[int]()
+    for i := 0; i < 500000; i++ {
+        s = s.Append(i)
+    }
+    Println(s.Head(), s.Drop(1).Head(), s.Drop(499999).Head(), s.Count())
+}
+
+// Concat on both sides, nested: s(k) = Of(k) ++ s(k-1) ++ Of(-k).
+func deepNested() {
+    var s = st.Empty[int]()
+    for i := 1; i <= 200000; i++ {
+        s = st.Of(i).Concat(s).Concat(st.Of(-i))
+    }
+    Println(s.Take(3).MkString(","), s.Drop(199999).Take(2).MkString(","), s.Count())
+}
+
+// Prepend and Append alternated: p(k) = k :: p(k-1) ++ [k].
+func prependAppend() {
+    var s = st.Empty[int]()
+    for i := 0; i < 200000; i++ {
+        s = s.Prepend(i).Append(i)
+    }
+    Println(s.Take(2).MkString(","), s.Drop(199999).Take(2).MkString(","), s.Count())
+}
+
+// Concat keeps the order of its segments, skips empty ones, and still leaves
+// the last segment unforced until it is reached.
+func semantics() {
+    val e = st.Empty[int]()
+    Println(st.Of(1, 2).Concat(e).Concat(st.Of(3)).Concat(e).Concat(st.Of(4, 5)).MkString(","))
+    Println(e.Concat(e).Concat(st.Of(9)).MkString(","), e.Concat(e).IsEmpty())
+    // Concat onto a stream that is already part read.
+    val ab = st.Of(1, 2, 3).Concat(st.Of(4))
+    Println(ab.Tail().Concat(st.Of(5)).MkString(","), ab.MkString(","))
+    var forced = 0
+    val last = st.Suspend(() => {
+        forced = forced + 1
+        st.Of(7)
+    })
+    val s = st.Of(1).Concat(st.Of(2)).Concat(last)
+    Println(forced, s.Head(), forced, s.Drop(1).Head(), forced, s.Drop(2).Head(), forced)
+}
+
+func main() {
+    debug.SetMaxStack(4 << 20)
+    deepAppend()
+    deepNested()
+    prependAppend()
+    semantics()
+}

@@ -96,3 +96,32 @@ func BenchmarkStreamSkipFilterAll(b *testing.B) {
 		return s.Filter(func(x int) bool { return x%2 == 0 }).Count()
 	})
 }
+
+// A stream built by n Append calls, then read to the end.
+func BenchmarkStreamAppendBuilt(b *testing.B) {
+	for _, n := range []int{8, 100, 1000} {
+		b.Run(fmt.Sprintf("n=%d", n), func(b *testing.B) {
+			b.ReportAllocs()
+			for i := 0; i < b.N; i++ {
+				s := Empty[int]()
+				for j := 0; j < n; j++ {
+					s = s.Append(j)
+				}
+				sinkInt = s.Count()
+			}
+		})
+	}
+}
+
+// Reading Range(0, n).Concat(Of(-1)): every element of the first segment passes
+// through Concat.
+func BenchmarkStreamConcatRead(b *testing.B) {
+	for _, n := range streamSkipSizes {
+		b.Run(fmt.Sprintf("n=%d", n), func(b *testing.B) {
+			b.ReportAllocs()
+			for i := 0; i < b.N; i++ {
+				sinkInt = Range(0, n).Concat(Of(-1)).Count()
+			}
+		})
+	}
+}

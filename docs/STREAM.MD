@@ -192,7 +192,7 @@ Combine streams:
 ```gala
 val s = Of(1, 2).Concat(Of(3, 4))     // 1, 2, 3, 4
 val s2 = Of(2, 3).Prepend(1)          // 1, 2, 3 (O(1))
-val s3 = Of(1, 2).Append(3)           // 1, 2, 3 (must traverse)
+val s3 = Of(1, 2).Append(3)           // 1, 2, 3
 ```
 
 ### Intersperse

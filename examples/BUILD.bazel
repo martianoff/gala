@@ -1325,6 +1325,14 @@ gala_exec_test(
     ],
 )
 
+# A stream built by many Concat/Append calls is read within a 4 MB stack.
+gala_exec_test(
+    name = "stream_concat_flat",
+    src = "stream_concat_flat.gala",
+    expected = "stream_concat_flat.out",
+    deps = ["//stream"],
+)
+
 # List and Stream operations stay within a 4 MB stack on half a million
 # elements: none recurses once per element.
 gala_exec_test(
