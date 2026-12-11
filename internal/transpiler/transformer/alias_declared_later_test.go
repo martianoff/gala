@@ -7,10 +7,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestAliasDeclaredLater pins that a function sees an alias the file declares
-// further down as it sees one declared above it: a field read through it is
-// unwrapped (`x.Value.Get()`, a lambda returning it typed `int`), and a match
-// on a sealed type's alias covers its cases with no default (#1661).
+// TestAliasDeclaredLater pins that a declaration sees an alias the file
+// declares further down as it sees one declared above it (#1661): a field
+// read through it is unwrapped, a match on a sealed type's alias covers its
+// cases with no default, `==` on a sealed value whose case field is such an
+// alias of a function type is GALA-E0084 as with the alias above, and a type
+// parameter of a declaration is not cut short by a forward alias that names
+// another forward alias of the type parameter's name.
 func TestAliasDeclaredLater(t *testing.T) {
 	tests := []struct{ name, src, want string }{
 		{"a field read through the alias", `package main
@@ -45,6 +48,18 @@ sealed type Shape {
     case Square(S float64)
 }
 `, "func describe(f Figure) string"},
+		{"a forward chain through a type parameter's name", `package main
+
+func eqW[T2 any](a W, b W, t T2) bool = a == b
+
+func main() {
+    Println(eqW(W(1), W(1), "x"))
+}
+
+type W T2
+
+type T2 int
+`, "func eqW[T2 any](a W, b W, t T2) bool"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -53,4 +68,25 @@ sealed type Shape {
 			assert.Contains(t, out, tt.want)
 		})
 	}
+	t.Run("== on a sealed value with a forward function alias field", func(t *testing.T) {
+		_, err := transpileForVoidPlaceholder(t, `package main
+
+type Handler func(int) int
+
+sealed type Ev {
+    case Got(h Fn)
+    case Nothing()
+}
+
+func main() {
+    val f Fn = (x int) => x + 1
+    val e Ev = Got(f)
+    Println(e == Nothing())
+}
+
+type Fn Handler
+`)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "GALA-E0084")
+	})
 }

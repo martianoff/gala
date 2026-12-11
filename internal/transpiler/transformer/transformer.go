@@ -644,6 +644,7 @@ func (t *galaASTTransformer) transform(richAST *transpiler.RichAST, collectLSPMe
 		return nil, nil, nil
 	}
 	t.fileAliasDecls = t.aliasDeclsNative(decls)
+	t.forwardAliases = nil
 
 	for _, td := range decls {
 		// A function, val or var sees every alias the file declares, one
@@ -1186,6 +1187,14 @@ func (t *galaASTTransformer) bindAllForwardAliases() func() {
 	}
 	for name := range t.fileAliasDecls {
 		restores = append(restores, t.bindForwardAliases(name))
+	}
+	// Each forward alias names the end of its chain, so a type parameter
+	// that hides a link (`type W T2` read where T2 is a type parameter)
+	// does not cut it short.
+	for name := range t.forwardAliases {
+		if target, ok := t.typeAliases[name]; ok {
+			t.typeAliases[name] = t.followAliasChain(target)
+		}
 	}
 	return func() {
 		for i := len(restores) - 1; i >= 0; i-- {

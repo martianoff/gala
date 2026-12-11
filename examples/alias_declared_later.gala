@@ -4,8 +4,10 @@ import . "martianoff/gala/collection_immutable"
 
 // An alias declared further down the file is seen through as one declared
 // above it: a field read on a value of the alias is unwrapped and typed, a
-// lambda returning it takes its type, and a match on a sealed type's alias
-// covers its cases.
+// lambda returning it takes its type, a match on a sealed type's alias
+// covers its cases, and `==` on it compares as on the type it names, with
+// that type's Equal. A type parameter named like such an alias is the type
+// parameter, as it is before the alias is declared.
 
 func get(ws Array[Wrapper]) Array[int] = ws.Map((x) => x.Value)
 
@@ -14,10 +16,18 @@ func describe(f Figure) string = f match {
     case Square(x) => s"s $x"
 }
 
+struct Money(Cents int)
+
+func (m *Money) String() string = s"$$${m.Cents / 100}"
+
+func show[T any](x T) string = s"v=$x"
+
 func main() {
     Println(get(mk()))
     Println(ArrayOf(Wrapper(1)).Map((x) => x.Value))
     Println(describe(Figure(Square(2.0))))
+    Println(Mod(4) == Mod(14))
+    Println(show(Money(250)))
 }
 
 type Wrapper Box
@@ -32,5 +42,15 @@ sealed type Shape {
     case Circle(R float64)
     case Square(S float64)
 }
+
+type Mod Ring
+
+type Ring struct {
+    N int
+}
+
+func (r Ring) Equal(o Ring) bool = r.N % 10 == o.N % 10
+
+type T int
 
 func mk() Array[Wrapper] = ArrayOf(Wrapper(1), Wrapper(2))
