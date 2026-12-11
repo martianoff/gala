@@ -328,12 +328,12 @@ func main() {
 
 | Method | Return Type | Description |
 |--------|-------------|-------------|
-| `Plus(other)` | `Duration` | Add two durations |
-| `Minus(other)` | `Duration` | Subtract duration |
-| `Multiply(factor)` | `Duration` | Multiply by factor |
-| `Divide(divisor)` | `Duration` | Divide by divisor |
-| `Abs()` | `Duration` | Absolute value |
-| `Negate()` | `Duration` | Negate duration |
+| `Plus(other)` | `Duration` | Add two durations; panics on overflow |
+| `Minus(other)` | `Duration` | Subtract duration; panics on overflow |
+| `Multiply(factor)` | `Duration` | Multiply by factor; panics on overflow |
+| `Divide(divisor)` | `Duration` | Divide by divisor; panics on overflow (smallest Duration / -1) |
+| `Abs()` | `Duration` | Absolute value; the smallest Duration gives the largest, as in Go |
+| `Negate()` | `Duration` | Negate duration; panics on overflow |
 | `IsZero()` | `bool` | Check if zero |
 | `IsPositive()` | `bool` | Check if positive |
 | `IsNegative()` | `bool` | Check if negative |
@@ -353,10 +353,10 @@ func main() {
 
 | Method | Return Type | Description |
 |--------|-------------|-------------|
-| `Plus(d)` | `Instant` | Add duration |
-| `Minus(d)` | `Instant` | Subtract duration |
-| `Until(other)` | `Duration` | Duration to other instant |
-| `Since(other)` | `Duration` | Duration from other instant |
+| `Plus(d)` | `Instant` | Add duration; panics outside the Instant range |
+| `Minus(d)` | `Instant` | Subtract duration; panics outside the Instant range |
+| `Until(other)` | `Duration` | Duration to other instant; panics past about ±292 years |
+| `Since(other)` | `Duration` | Duration from other instant; panics past about ±292 years |
 | `IsBefore(other)` | `bool` | Check if before |
 | `IsAfter(other)` | `bool` | Check if after |
 | `Equals(other)` | `bool` | Check equality |
@@ -394,17 +394,17 @@ func main() {
 | Function | Return Type | Description |
 |----------|-------------|-------------|
 | `Nanoseconds(n)` | `Duration` | Create from nanoseconds |
-| `Microseconds(n)` | `Duration` | Create from microseconds |
-| `Milliseconds(n)` | `Duration` | Create from milliseconds |
-| `Seconds(n)` | `Duration` | Create from seconds |
-| `Minutes(n)` | `Duration` | Create from minutes |
-| `Hours(n)` | `Duration` | Create from hours |
-| `Days(n)` | `Duration` | Create from days |
+| `Microseconds(n)` | `Duration` | Create from microseconds; panics on overflow |
+| `Milliseconds(n)` | `Duration` | Create from milliseconds; panics on overflow |
+| `Seconds(n)` | `Duration` | Create from seconds; panics on overflow |
+| `Minutes(n)` | `Duration` | Create from minutes; panics on overflow |
+| `Hours(n)` | `Duration` | Create from hours; panics on overflow |
+| `Days(n)` | `Duration` | Create from days; panics on overflow |
 | `ZeroDuration()` | `Duration` | Zero duration |
-| `Between(start, end)` | `Duration` | Duration between instants |
+| `Between(start, end)` | `Duration` | Duration between instants; panics past about ±292 years |
 | `FromGoDuration(d)` | `Duration` | From Go duration |
 | `Now()` | `Instant` | Current instant |
-| `FromUnixSeconds(s)` | `Instant` | From Unix seconds |
+| `FromUnixSeconds(s)` | `Instant` | From Unix seconds; panics outside the Instant range |
 | `FromUnixMillis(ms)` | `Instant` | From Unix milliseconds |
 | `FromUnixNanos(ns)` | `Instant` | From Unix nanoseconds |
 | `FromGoTime(t)` | `Instant` | From Go time.Time |

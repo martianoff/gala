@@ -260,9 +260,10 @@ func FromGoTime(t time.Time) Instant {
 func UnixEpoch() Instant = Instant(sec = int64(0), nsec = int64(0))
 
 // Parse parses a time string with the given layout.
-// It is None when value does not parse, and when layout has no year (no 2006
-// or 06 element, as in time.Kitchen): Go reads such a value as a time in year
-// 0, which is not the date meant.
+// It is None when value does not parse, and when layout has no year, as
+// time.Kitchen has none: Go reads such a value as a time in year 0, which is not
+// the date meant. A layout counts as having a year when its text contains "06"
+// (the 2006 and 06 elements); literal text with "06" in it counts too.
 func Parse(layout string, value string) Option[Instant] =
     if (strings.Contains(layout, "06")) time.Parse(layout, value).ToOption().Map(FromGoTime) else None()
 
@@ -284,11 +285,9 @@ func (i Instant) Plus(d Duration) Instant {
     val carry = carryOf(rawNsec)
     val sec = i.sec + d.nanos / 1000000000 + carry
     // A positive d never lowers sec and a negative one never raises it, unless
-    // it wrapped past the int64 range of seconds.
-    if (d.nanos > 0 && sec < i.sec) || (d.nanos < 0 && sec > i.sec) {
-        overflow("Instant.Plus")
-    }
-    if sec > maxUnixSeconds() || sec < minUnixSeconds() {
+    // it wrapped past the int64 range of seconds, which is outside the range too.
+    val wrapped = (d.nanos > 0 && sec < i.sec) || (d.nanos < 0 && sec > i.sec)
+    if wrapped || sec > maxUnixSeconds() || sec < minUnixSeconds() {
         outsideTimeRange("Instant.Plus")
     }
     Instant(sec = sec, nsec = rawNsec - carry * 1000000000)
@@ -301,10 +300,8 @@ func (i Instant) Minus(d Duration) Instant {
     val sec = i.sec - d.nanos / 1000000000 + carry
     // Subtracting a positive d never raises sec and a negative one never lowers
     // it, unless it wrapped past the int64 range of seconds.
-    if (d.nanos > 0 && sec > i.sec) || (d.nanos < 0 && sec < i.sec) {
-        overflow("Instant.Minus")
-    }
-    if sec > maxUnixSeconds() || sec < minUnixSeconds() {
+    val wrapped = (d.nanos > 0 && sec > i.sec) || (d.nanos < 0 && sec < i.sec)
+    if wrapped || sec > maxUnixSeconds() || sec < minUnixSeconds() {
         outsideTimeRange("Instant.Minus")
     }
     Instant(sec = sec, nsec = rawNsec - carry * 1000000000)
