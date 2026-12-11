@@ -585,22 +585,68 @@ func lineAbove(t *testing.T, goCode, needle string) string {
 // after its func literal is all on that line and marked code follows it.
 // needle is the Go text after the literal's closing brace.
 func TestLineDirectives_LambdaEndMarker(t *testing.T) {
-	const helpers = "func reg(f func() int) bool = f() < 0\n\nfunc pick(f func() int, v int) int = f() + v\n\nfunc h(f func() int = () => 1) int = f()\n\n"
+	const helpers = `func reg(f func() int) bool = f() < 0
+
+func pick(f func() int, v int) int = f() + v
+
+func h(f func() int = () => 1) int = f()
+
+`
 	cases := []struct {
 		name   string
 		body   string
 		needle string
 		marked bool
 	}{
-		{name: "if condition", body: "func g(n int, d int) int = if (reg(() => n) || 10 / d == 0) 0 else 1\n", needle: "}) || 10/d == 0", marked: true},
-		{name: "argument of an expression body", body: "func g(n int, d int) int = pick(() => n, 100 / d)\n", needle: "}, 100/d)", marked: true},
-		{name: "code after it on the next line", body: "func g(n int, d int) int = pick(() => n,\n    100 / d)\n", needle: "}, 100/d)"},
-		{name: "named argument", body: "func g(n int, d int) int = pick(v = 100 / d, f = () => n)\n", needle: "}, 100/d)"},
-		{name: "for header", body: "func g(n int, d int) int {\n    var s = 0\n    for i := pick(() => n, 0); i < 100 / d; i++ {\n        s = s + i\n    }\n    s\n}\n", needle: "}, 0); i < 100/d; i++ {"},
-		{name: "a block's last statement", body: "func g(n int, d int) int {\n    var r = 0\n    if (n == 1) {\n        r = pick(() => n, 7)\n    } else if (10 / d == 0) {\n        r = 2\n    }\n    r\n}\n", needle: "}, 7)"},
-		{name: "match arm", body: "func g(n int, d int) int = n match {\n    case 1 => pick(() => n, 7)\n    case _ => 100 / d\n}\n", needle: "}, 7)"},
-		{name: "parameter default", body: "func g(n int, d int) int = h() + 100 / d\n", needle: "}) + 100/d"},
-		{name: "if statement condition", body: "func g(n int, d int) int {\n    var r = 0\n    if (reg(() => n)) {\n    } else if (100 / d == 0) {\n        r = 1\n    }\n    r\n}\n", needle: "}) {"},
+		{name: "if condition", body: `func g(n int, d int) int = if (reg(() => n) || 10 / d == 0) 0 else 1
+`, needle: "}) || 10/d == 0", marked: true},
+		{name: "argument of an expression body", body: `func g(n int, d int) int = pick(() => n, 100 / d)
+`, needle: "}, 100/d)", marked: true},
+		{name: "code after it on the next line", body: `func g(n int, d int) int = pick(() => n,
+    100 / d)
+`, needle: "}, 100/d)"},
+		{name: "named argument", body: `func g(n int, d int) int = pick(v = 100 / d, f = () => n)
+`, needle: "}, 100/d)"},
+		{name: "for header", body: `func g(n int, d int) int {
+    var s = 0
+    for i := pick(() => n, 0); i < 100 / d; i++ {
+        s = s + i
+    }
+    s
+}
+`, needle: "}, 0); i < 100/d; i++ {"},
+		{name: "a block's last statement", body: `func g(n int, d int) int {
+    var r = 0
+    if (n == 1) {
+        r = pick(() => n, 7)
+    } else if (10 / d == 0) {
+        r = 2
+    }
+    r
+}
+`, needle: "}, 7)"},
+		{name: "match arm", body: `func g(n int, d int) int = n match {
+    case 1 => pick(() => n, 7)
+    case _ => 100 / d
+}
+`, needle: "}, 7)"},
+		{name: "parameter default", body: `func g(n int, d int) int = h() + 100 / d
+`, needle: "}) + 100/d"},
+		{name: "if statement condition", body: `func g(n int, d int) int {
+    var r = 0
+    if (reg(() => n)) {
+    } else if (100 / d == 0) {
+        r = 1
+    }
+    r
+}
+`, needle: "}) {"},
+		{name: "inside an argument lifted into a thunk", body: `func g(n int, d int) bool =
+    Try(pick(() => {
+        n
+        // done
+    }, 0)).IsFailure() || 10 / d == 0
+`, needle: "}, 0)"},
 	}
 	trans := newLineDirectiveTranspiler()
 	for _, tc := range cases {

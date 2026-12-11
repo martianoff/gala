@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
+	"slices"
 	"strings"
 
 	"martianoff/gala/internal/parser/native"
@@ -276,6 +277,10 @@ func tailBound(n native.GalaNodeRef) (bound native.GalaNodeRef, ok bool) {
 			if i := cur.StartIndex(); i+1 < len(cur.Tree().Tokens) && cur.Tree().Text(i+1) == "=" {
 				return native.GalaNodeRef{}, false
 			}
+		case native.GalaKIND_ifStatement:
+			// Its then-block may hold no statement before an unmarked
+			// `else if`.
+			return native.GalaNodeRef{}, false
 		case native.GalaKIND_forClause:
 			// Go keeps a for header's condition and post on the line of its
 			// init.
@@ -345,21 +350,49 @@ func (t *galaASTTransformer) endBranchingCalls(file *ast.File) {
 	if len(t.branchingCalls) == 0 && len(t.lambdaEnds) == 0 {
 		return
 	}
+	// The function literals that end in a marker. A lambda's marker is added
+	// only where each function literal around it ends in one too: the
+	// marker would otherwise reset Go's line counter inside a literal (a
+	// thunk an argument is lifted into, a lambda whose code after it runs on)
+	// whose code after it counts on from there.
+	ended := make(map[*ast.FuncLit]bool)
+	for call, site := range t.branchingCalls {
+		if lit, isLit := call.Fun.(*ast.FuncLit); isLit && site.end > 0 {
+			ended[lit] = true
+		}
+	}
+	var enclosing []*ast.FuncLit
+	var visit func(n ast.Node) bool
+	visit = func(n ast.Node) bool {
+		lit, isLit := n.(*ast.FuncLit)
+		if !isLit {
+			return true
+		}
+		if end := t.lambdaEnds[lit]; end > 0 && lit.Body != nil && !slices.ContainsFunc(enclosing, func(e *ast.FuncLit) bool { return !ended[e] }) {
+			ended[lit] = true
+			lit.Body.List = append(lit.Body.List, lineMarkerStmt(end))
+		}
+		enclosing = append(enclosing, lit)
+		ast.Inspect(lit.Body, func(m ast.Node) bool {
+			if m == lit.Body {
+				return true
+			}
+			return visit(m)
+		})
+		enclosing = enclosing[:len(enclosing)-1]
+		return false
+	}
 	ast.Inspect(file, func(n ast.Node) bool {
-		switch n := n.(type) {
-		case *ast.CallExpr:
-			if lit, isLit := n.Fun.(*ast.FuncLit); isLit {
-				if end := t.branchingCalls[n].end; end > 0 {
+		if call, ok := n.(*ast.CallExpr); ok {
+			if lit, isLit := call.Fun.(*ast.FuncLit); isLit {
+				if end := t.branchingCalls[call].end; end > 0 {
 					lit.Body.List = append(lit.Body.List, lineMarkerStmt(end))
 				}
-			}
-		case *ast.FuncLit:
-			if end := t.lambdaEnds[n]; end > 0 && n.Body != nil {
-				n.Body.List = append(n.Body.List, lineMarkerStmt(end))
 			}
 		}
 		return true
 	})
+	ast.Inspect(file, visit)
 }
 
 // withLead is expr with its body led by mark, an expression's line marker
