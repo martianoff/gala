@@ -156,7 +156,7 @@ func (t *galaASTTransformer) isTryThunk(l lambdaSrc) bool {
 // It returns the func literal without the nil checks of its Ptr parameters
 // (entryChecks): finishLambda puts them first in the body, above the line
 // marker of an expression body.
-func (t *galaASTTransformer) lowerLambda(l lambdaSrc, expectedRetType ast.Expr, expectedParamTypes []transpiler.Type, variadic, requireTypedParams, declaredResult bool, goResults *goResultsBody) (lit *ast.FuncLit, entryChecks []ast.Stmt, err error) {
+func (t *galaASTTransformer) lowerLambda(l lambdaSrc, expectedRetType ast.Expr, expectedParamTypes []transpiler.Type, variadic, requireTypedParams, declaredResult, fixedParams bool, goResults *goResultsBody) (lit *ast.FuncLit, entryChecks []ast.Stmt, err error) {
 	if t.onNativeLambda != nil && l.node.Ok() {
 		t.onNativeLambda(l.node.GalaNodeRef)
 	}
@@ -200,7 +200,12 @@ func (t *galaASTTransformer) lowerLambda(l lambdaSrc, expectedRetType ast.Expr, 
 			// so, and its body sees the slice of T.
 			variadicParam := variadic && !p.isInout && i == len(expectedParamTypes)-1 && i == len(params)-1
 			typeApplied := false
-			if !p.typ.ok() {
+			// The wildcard `(z _)` takes the slot's parameter type where the
+			// callee writes it (fixedParams, #1658). Elsewhere it stays as
+			// lowerParam lowered it, `any`, from which Go infers a type
+			// parameter itself.
+			wildcard := fixedParams && p.typ.ok() && p.typ.typeText() == "_"
+			if !p.typ.ok() || wildcard && expType != nil && !unresolvedSlot && !expType.IsAny() {
 				if expType != nil && !unresolvedSlot && !expType.IsAny() {
 					typeExpr := t.typeToExpr(expType)
 					field.Type = typeExpr
@@ -221,7 +226,8 @@ func (t *galaASTTransformer) lowerLambda(l lambdaSrc, expectedRetType ast.Expr, 
 						t.addParam(p.name, expType, p.isVar)
 						t.markInferredParam(p.name)
 					}
-					if t.lspVarTypes != nil && t.loweringDefault == nil {
+					// The user wrote a type, `_`, where the hint would go.
+					if t.lspVarTypes != nil && t.loweringDefault == nil && !wildcard {
 						line, col := p.nameAt.start()
 						t.lspLambdaParamHints = append(t.lspLambdaParamHints, transpiler.LambdaParamHint{
 							Line:   line,

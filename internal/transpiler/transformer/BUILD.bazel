@@ -294,6 +294,7 @@ go_test(
         "lambda_expected_type_test.go",
         "lambda_param_receiver_test.go",
         "lambda_return_slot_test.go",
+        "lambda_wildcard_param_test.go",
         "line_directives_test.go",
         "literals_test.go",
         "local_type_shadows_std_test.go",

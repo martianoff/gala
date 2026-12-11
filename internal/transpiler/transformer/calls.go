@@ -3250,6 +3250,9 @@ func (t *galaASTTransformer) lowerFunctionArg(
 	if !v.lambda.ok() && t.isPlaceholderLambdaArg(v.expr, expected) {
 		s.settledResult = t.settledFuncResult(callCtx, paramIdx, at)
 	}
+	// Read only by a lambda's wildcard parameter (`(z _)`, see lowerLambda),
+	// for the argument's lambda or one in a parenthesized value.
+	s.fixedParams = t.declaredFixedParams(callCtx, paramIdx)
 	// A parameter `f func(A) B` (or `Sendable[func(A) B]`, positional or
 	// named) whose type parameters no other argument binds has no expected
 	// type (see funcSlotType), but it still takes a function with one result.
@@ -7073,7 +7076,7 @@ func (t *galaASTTransformer) lowerLambdaArg(l lambdaSrc, s slot, strict bool) (a
 		expectedParamTypes = slices.Repeat([]transpiler.Type{s.typ}, l.paramCount())
 	}
 	b := t.goResultsBodyFor(s.typ, "this lambda").withBody(l.expression())
-	lit, checks, err := t.lowerLambda(l, expectedRetType, expectedParamTypes, variadic, strict, declaredResult, b)
+	lit, checks, err := t.lowerLambda(l, expectedRetType, expectedParamTypes, variadic, strict, declaredResult, s.fixedParams, b)
 	if err != nil {
 		return nil, err
 	}
@@ -7275,6 +7278,31 @@ func (t *galaASTTransformer) declaredOwnResult(declared transpiler.Type, typePar
 	}
 	ft := t.resolveTranspilerTypeAsFuncType(declared)
 	return ft != nil && len(ft.Results) == 1 && !typeMentionsTypeParam(ft.Results[0], typeParams)
+}
+
+// declaredFixedParams reports whether the parameter paramIdx of the call's
+// callee is a function whose parameter types the callee writes, none naming
+// one of its type parameters: a GALA function's, or any of a non-generic Go
+// function's. A lambda filling it takes them as they are, where one bound
+// by the call's inference may be typed otherwise than Go infers it (#1658).
+func (t *galaASTTransformer) declaredFixedParams(callCtx functionCallContext, paramIdx int) bool {
+	switch {
+	case callCtx.funcMeta != nil:
+		if paramIdx < 0 || paramIdx >= len(callCtx.funcMeta.ParamTypes) {
+			return false
+		}
+		param := callCtx.funcMeta.ParamTypes[paramIdx]
+		if inner, isSendable := transpiler.UnwrapSendable(param); isSendable {
+			param = inner
+		}
+		ft := t.resolveTranspilerTypeAsFuncType(param)
+		return ft != nil && !slices.ContainsFunc(ft.Params, func(p transpiler.Type) bool {
+			return typeMentionsTypeParam(p, callCtx.funcMeta.TypeParams)
+		})
+	case callCtx.goSig != nil:
+		return len(callCtx.goSig.TypeParams) == 0
+	}
+	return false
 }
 
 // methodSettledResult reports whether the parameter paramIdx of method mm is

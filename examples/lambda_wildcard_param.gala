@@ -1,0 +1,19 @@
+package main
+
+// A lambda parameter typed with the wildcard `_`, in a lambda passed to a
+// GALA function or a non-generic Go function, takes the parameter type the
+// callee declares for the function it fills: `(z _) => z * 2` passed for a
+// `func(float64) float64` is a `func(z float64) float64`.
+
+import "strings"
+
+func apply(g func(float64) float64, x float64) float64 = g(x)
+
+func two(f func(int, string) string) string = f(1, "a")
+
+func main() {
+    Println(apply((z _) => z * 2, 2.0))
+    Println(two((a _, b _) => s"$a$b"))
+    Println(apply(((z _) => z + 1), 2.0))
+    Println(strings.FieldsFunc("a b", (r _) => r == ' ').Size())
+}
