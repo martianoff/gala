@@ -2,7 +2,7 @@
   # M5 step 5a2: the whole-program theorems on corpus programs
 
   `examples/tco_factorial.gala`, whole: `lowerProgram` accepts it (`fact_lowerProgram`, the
-  file the transpiler emits: `import "fmt"`, `factorial`'s loop, `main`), galaspec's run ends
+  file the transpiler emitted before tail-call temporaries were typed: `import "fmt"`, `factorial`'s loop, `main`), galaspec's run ends
   normally printing `3628800` (`fact_spec_run`, ten iterations through the unfolding lemmas:
   `eval` is well-founded, so the kernel does not compute it), and so GoCore's does, with every
   depth and fuel from `12 * 120 + 3` on (`fact_program`, from `program_correct_gc`).
@@ -22,7 +22,7 @@ open Gala.GoCore.Full
 
 /-! ## `tco_factorial`: the lowering -/
 
-/-- `factorial`'s loop, as the transpiler emits it:
+/-- `factorial`'s loop, as the transpiler emitted it before tail-call temporaries were typed:
 ```go
 func factorial(n int, acc int) int {
 	for {

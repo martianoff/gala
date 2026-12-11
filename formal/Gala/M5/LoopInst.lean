@@ -2,7 +2,7 @@
   # M5, step 3c: the self-tail-call loop on the transpiler's shape, and a run of it
 
   The reference lowering `lowerFun` computed on a function the transformer loops, next to
-  the Go the transpiler emits for it (`gala transpile`, built from master, `//line`
+  the Go the transpiler emitted for it before tail-call temporaries were typed (`gala transpile`, `//line`
   comments dropped); its refusals where a parameter or a called function is named as the
   transformer's temporaries; and `calls_correct` on `sw(1, 2, 2)`, every hypothesis
   discharged, galaspec's run computed to end with `-1` after two iterations that swap the
@@ -69,7 +69,7 @@ def swGo : List Stmt :=
          .assign "=" [.ident "a", .ident "b", .ident "n"] [.ident (tmpName 0), .ident (tmpName 1), .ident (tmpName 2)],
          .branch "continue"]))]]
 
-/-- **The loop, as the transpiler emits it.** -/
+/-- **The loop, as the transpiler emitted it before tail-call temporaries were typed.** -/
 theorem sw_lowerFun : lowerFun 11 swSg "sw" swF = some swGo := rfl
 
 /-! ## Temporaries' names: the lowering refuses a collision (M6 renames temporaries) -/

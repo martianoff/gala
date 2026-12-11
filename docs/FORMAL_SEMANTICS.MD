@@ -592,7 +592,9 @@ column lists what each milestone's claim rests on beyond them.
   loop). Where the transformer loops a function (its body an `if` used as a value, through
   nested `if`s, with a leaf that calls the function itself with an argument per
   parameter), it emits `for { .. }`: an `if` is `if c { .. } else { .. }`, the self-call
-  leaf stores each argument in a temporary (`_tmp_1 := ..`), assigns the parameters from
+  leaf stores each argument in a temporary (`var _tmp_1 T = ..`, `T` the parameter's type,
+  since the transformer typed them; the lowering still writes `_tmp_1 := ..`, which M6's first
+  step realigns), assigns the parameters from
   them at once and `continue`s, and any other leaf is `return` of its value. (A parameter
   the transformer carries, one that something in the iteration may keep, as
   `carryCaptured` decides, is instead redeclared at the top of each iteration from a
@@ -1275,7 +1277,10 @@ Each step is its own pull request with a theorem.
      numbers a self-tail-call loop's temporaries across the program (`_tmp_5`, `_tmp_6`
      in the program's third loop, and on through each later step of the same loop); M5's
      lowering numbers each step's from `_tmp_1` (step 3c).
-  2. *An embedded string literal as text (step 5b).* Core marks an interpolation's
+  2. *Typed loop temporaries.* Since the transformer types its tail-call temporaries it
+     writes `var _tmp_1 int = n - 1` where the lowering writes `_tmp_1 := n - 1`. M6's
+     first step makes the lowering write the CLI's form, so this needs no lemma.
+  3. *An embedded string literal as text (step 5b).* Core marks an interpolation's
      literal run and an embedded string literal (`s"a${"b"}c"`) the same way, a string
      literal part, so M5's lowering writes `"b"` into the format string as text (`%`
      doubled), while the transformer writes `%s` with `"b"` as an argument. Both print the
@@ -1715,7 +1720,8 @@ below; this is their order and where they stand.
     with their measure in the step 5 design: printing as a statement outside `main` and
     unit-result functions called as statements (5c, conditional on a program gain),
     printing structs and sealed values, package-level variables, `f"..."` format specs.
-- **M6:** per-program translation validation, with the six normalization lemmas M3 left (for the pattern forms M5 does not lower),
+- **M6:** per-program translation validation. Its first step realigns the lowering's loop
+  temporaries with the CLI's typed ones (`var _tmp_1 int = ..`). Then come the six normalization lemmas M3 left (for the pattern forms M5 does not lower),
   the temporaries' renaming M5 step 3c adds, the embedded string literal step 5b writes as
   text (where the CLI writes `%s` and an argument), and the order obligations M5 leaves (real
   gc's copying, below).
