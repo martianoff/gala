@@ -1706,17 +1706,20 @@ func (t *galaASTTransformer) unifyTypes(pattern, concrete transpiler.Type, typeP
 	return t.unifyForInference(pattern, concrete, typeParams, substitution)
 }
 
-// unwrapOptionType unwraps Option[X] to return X
-func (t *galaASTTransformer) unwrapOptionType(typ transpiler.Type) transpiler.Type {
+// isOptionType reports whether typ is an Option[X].
+func isOptionType(typ transpiler.Type) bool {
 	genType, ok := typ.(transpiler.GenericType)
 	if !ok {
-		return transpiler.NilType{}
+		return false
 	}
 	baseName := genType.Base.BaseName()
-	if baseName == "Option" || baseName == "std.Option" {
-		if len(genType.Params) > 0 {
-			return genType.Params[0]
-		}
+	return baseName == "Option" || baseName == "std.Option"
+}
+
+// unwrapOptionType unwraps Option[X] to return X
+func (t *galaASTTransformer) unwrapOptionType(typ transpiler.Type) transpiler.Type {
+	if genType, ok := typ.(transpiler.GenericType); ok && isOptionType(typ) && len(genType.Params) > 0 {
+		return genType.Params[0]
 	}
 	return transpiler.NilType{}
 }
@@ -1733,14 +1736,7 @@ func (t *galaASTTransformer) isDirectUnapplyReturnType(typ transpiler.Type) bool
 	if basic, ok := typ.(transpiler.BasicType); ok && basic.Name == "bool" {
 		return true
 	}
-	// Check for Option[T]
-	if genType, ok := typ.(transpiler.GenericType); ok {
-		baseName := genType.Base.BaseName()
-		if baseName == "Option" || baseName == "std.Option" {
-			return true
-		}
-	}
-	return false
+	return isOptionType(typ)
 }
 
 // wrapWithTypeAssertion wraps an expression with a type assertion.

@@ -160,3 +160,19 @@ func TestPartialFunctionWithSuffixArgument(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, got, "func(_pf_arg std.Option[int]) std.Option[int] {")
 }
+
+// TestPartialFunctionForNonOptionResult checks that a partial-function
+// literal filling a slot whose function returns no Option is a GALA error at
+// the literal, not Go code that fails to compile: the literal returns an
+// Option, which a `func(int) int` cannot take.
+func TestPartialFunctionForNonOptionResult(t *testing.T) {
+	trans := newTranspiler()
+	for _, body := range []string{
+		"func apply(f func(int) int, x int) int = f(x)\n\nfunc main() {\n    Println(apply({ case x => x * 2 }, 3))\n}",
+		"func main() {\n    val f func(int) string = { case 1 => \"one\" }\n    Println(f(1))\n}",
+	} {
+		_, err := trans.Transpile("package main\n\n"+body+"\n", "main.gala")
+		require.Error(t, err, body)
+		assert.Contains(t, err.Error(), "a partial function literal is a function returning an Option", body)
+	}
+}
