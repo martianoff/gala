@@ -22,7 +22,7 @@ import . "martianoff/gala/time_utils"
 
 ## Duration
 
-`Duration` represents a length of time stored as nanoseconds. All operations return new Duration values (immutable).
+`Duration` represents a length of time stored as nanoseconds, like Go's `time.Duration` (about ±292 years). All operations return new Duration values (immutable); one whose result does not fit panics rather than wrap.
 
 ### Creating Durations
 
@@ -92,7 +92,7 @@ d.String()                  // "2h30m0s"
 
 ## Instant
 
-`Instant` represents a specific moment in time stored as nanoseconds since Unix epoch. All operations return new Instant values (immutable).
+`Instant` represents a specific moment in time, stored as seconds and nanoseconds since the Unix epoch like Go's `time.Time`. All operations return new Instant values (immutable).
 
 ### Creating Instants
 
@@ -118,9 +118,13 @@ val nano = ParseRFC3339Nano("2024-01-15T10:30:00.123456789Z")
 val custom = Parse("2006-01-02 15:04", "2024-01-15 15:04") // Option[Instant]
 ```
 
-An `Instant` holds an `int64` nanosecond count, so it covers about 1677-09-21 to
-2262-04-11 UTC. `Parse` and its variants give `None` for a time outside that range,
-including a layout without a year such as `time.Kitchen`, which parses to year 0.
+An `Instant` holds seconds and nanoseconds, as Go's `time.Time` does, so it covers every
+time Go can represent: conversions, parsing, truncation and `Plus`/`Minus` are exact.
+`Parse` gives `None` for a layout without a year, such as `time.Kitchen`, which Go would
+read as year 0. The `int64` counts — `UnixNanos()` (about 1677-09-21 to 2262-04-11 UTC),
+`UnixMillis()`, and a `Duration` (about ±292 years, as from `Between`, `Since`, `Until` or
+the `Duration` constructors and arithmetic) — panic when the count does not fit, rather
+than wrap.
 
 ### Instant Operations
 
@@ -359,7 +363,7 @@ func main() {
 | `Max(other)` | `Instant` | Later instant |
 | `UnixSeconds()` | `int64` | Unix seconds, rounded down like Go's `Unix()` |
 | `UnixMillis()` | `int64` | Unix milliseconds, rounded down like Go's `UnixMilli()` |
-| `UnixNanos()` | `int64` | Unix nanoseconds |
+| `UnixNanos()` | `int64` | Unix nanoseconds; panics outside about 1677–2262 |
 | `ToGoTime()` | `time.Time` | Convert to Go time |
 | `Format(layout)` | `string` | Format with layout |
 | `FormatISO()` | `string` | ISO 8601 format |
