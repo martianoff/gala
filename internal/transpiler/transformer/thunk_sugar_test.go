@@ -739,3 +739,28 @@ func main() {
 	assert.Contains(t, bare, "mk[int](nil)")
 	assert.Equal(t, bare, strings.ReplaceAll(lower("(nil)"), "(nil)", "nil"))
 }
+
+// A value of the parameter's own generic function type is passed as itself
+// where the call's slot binds the thunk's result to another type: `any`
+// binds run's T, and l, a GThunk[U], is run's function, not a value of T.
+func TestThunkSugar_OwnFunctionTypeWithErasedResult(t *testing.T) {
+	trans := newThunkSugarTranspiler()
+
+	input := `package main
+
+type GThunk[T any] func() T
+
+func run[T any](f GThunk[T]) T = f()
+
+func erase[U any](l GThunk[U]) any = run(l)
+
+func main() {
+    val g GThunk[int] = () => 7
+    Println(erase(g))
+}`
+
+	out, err := trans.Transpile(input, "")
+	require.NoError(t, err)
+	assert.Contains(t, out, "return run(l)", "l must be passed as itself; generated:\n%s", out)
+	assert.NotContains(t, out, "func() GThunk[U] {", "l must not be lifted into a thunk; generated:\n%s", out)
+}

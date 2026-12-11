@@ -3246,6 +3246,10 @@ func (t *galaASTTransformer) lowerFunctionArg(
 		}
 	}
 	s := slot{typ: expected, open: callCtx.typeArgPlaceholders, tryThunk: tryThunk}
+	if callCtx.funcMeta != nil && paramIdx >= 0 && paramIdx < len(callCtx.funcMeta.ParamTypes) {
+		s.declared = callCtx.funcMeta.ParamTypes[paramIdx]
+		s.declaredResults = t.declaredThunkResults(s.declared, callCtx)
+	}
 	// Read only by a placeholder lambda filling the slot (knownPlaceholderResult).
 	if !v.lambda.ok() && t.isPlaceholderLambdaArg(v.expr, expected) {
 		s.settledResult = t.settledFuncResult(callCtx, paramIdx, at)
@@ -7639,7 +7643,11 @@ func (t *galaASTTransformer) transformArgument(e exprSrc, s slot, strict bool) (
 	// `Future(doSomething())` means `Future(() => doSomething())`. Lambdas and
 	// placeholder lambdas are handled by the earlier branches, so only bare
 	// expressions reach here.
-	// The thunk's body is led by e's line marker.
+	// The thunk's body is led by e's line marker. A value of the parameter's
+	// own named function type is passed as itself.
+	if t.ofDeclaredFuncType(expr, s, expectedType) {
+		return expr, nil
+	}
 	if wrapped, ok := t.wrapExprAsThunkIfNeeded(expr, expectedType, s.tryThunk, t.exprMark(e), byName); ok {
 		// A fallible Go call returned where `func() <basic>` is expected is
 		// GALA-E0049, as in a lambda's body (#1555). Only a predeclared basic
@@ -7666,6 +7674,86 @@ func (t *galaASTTransformer) transformArgument(e exprSrc, s slot, strict bool) (
 func isPredeclaredValueType(typ transpiler.Type) bool {
 	b, ok := typ.(transpiler.BasicType)
 	return ok && transpiler.IsPrimitiveType(b.Name) && b.Name != "any" && b.Name != "error"
+}
+
+// declaredThunkResults are the results of declared, a free function's
+// parameter type, when it is a thunk (`GThunk[T]`, an alias of `func() T`),
+// as the type the call's value fills may bind them: `T` is `Lazy[U]` where
+// `force[T](l Lazy[T]) T` fills a `Lazy[U]`. A call filling a by-name slot
+// (`Try(force(l))`) may fill either that thunk or its result, so both are
+// read. None when it is no such thunk, or the call's slot is unknown or
+// binds nothing in the result.
+func (t *galaASTTransformer) declaredThunkResults(declared transpiler.Type, callCtx functionCallContext) []transpiler.Type {
+	fm := callCtx.funcMeta
+	if transpiler.ContainsUnusable(callCtx.slotType) || transpiler.IsUnusable(fm.ReturnType) || len(fm.TypeParams) == 0 {
+		return nil
+	}
+	ft := t.resolveTranspilerTypeAsFuncType(declared)
+	if ft == nil || len(ft.Params) != 0 || len(ft.Results) != 1 {
+		return nil
+	}
+	fills := []transpiler.Type{callCtx.slotType}
+	if thunk := t.resolveTranspilerTypeAsFuncType(callCtx.slotType); thunk != nil && len(thunk.Params) == 0 && len(thunk.Results) == 1 {
+		fills = append(fills, thunk.Results[0])
+	}
+	var results []transpiler.Type
+	for _, fill := range fills {
+		bound := map[string]transpiler.Type{}
+		if t.unifyTypes(fm.ReturnType, fill, fm.TypeParams, bound) && len(bound) > 0 {
+			results = append(results, t.substituteTranspilerTypeParams(ft.Results[0], bound))
+		}
+	}
+	return results
+}
+
+// sameFuncOrType reports whether a and b are the same type as spelled, or
+// name the same function type through aliases (`GThunk[U]` and `func() U`).
+func (t *galaASTTransformer) sameFuncOrType(a, b transpiler.Type) bool {
+	if a.String() == b.String() {
+		return true
+	}
+	fa, fb := t.resolveTranspilerTypeAsFuncType(a), t.resolveTranspilerTypeAsFuncType(b)
+	return fa != nil && fb != nil && fa.String() == fb.String()
+}
+
+// ofDeclaredFuncType reports whether expr's type is the named function type
+// s.declared, a free function's parameter type as the callee writes it
+// (`GThunk[T]`, an alias of `func() T`), where slotType's result still names
+// a type parameter and the slot the call itself fills binds that result
+// (s.declaredResults) to types other than expr's: expr is then a function
+// value passed as itself (`pass[T](f GThunk[T]) T = run(f)`). A value whose
+// type is the thunk's result (a `Lazy[U]` where `force(l)` fills a
+// `Lazy[U]`), or where the call's slot is unknown, is a by-name value, lifted
+// as ever. Once the slot is `func() T`, its result naming a type parameter
+// leaves wrapExprAsThunkIfNeeded undecided between the two.
+func (t *galaASTTransformer) ofDeclaredFuncType(expr ast.Expr, s slot, slotType transpiler.Type) bool {
+	switch s.declared.(type) {
+	case transpiler.NamedType, transpiler.GenericType:
+	default:
+		return false
+	}
+	// Only where the call's own slot says what the thunk returns: else the
+	// value is read as on master. Checked before expr's type is looked up,
+	// which records a type it cannot resolve.
+	if len(s.declaredResults) == 0 {
+		return false
+	}
+	ft, ok := slotType.(transpiler.FuncType)
+	if !ok || len(ft.Results) != 1 {
+		return false
+	}
+	result := ft.Results[0]
+	if transpiler.IsUnusable(result) || !t.hasTypeParams(result) {
+		return false
+	}
+	typ := t.getExprTypeName(expr)
+	if transpiler.IsUnusable(typ) || typ.BaseName() != s.declared.BaseName() {
+		return false
+	}
+	if slices.ContainsFunc(s.declaredResults, func(r transpiler.Type) bool { return t.sameFuncOrType(typ, r) }) {
+		return false
+	}
+	return !t.sameFuncOrType(typ, result)
 }
 
 // wrapExprAsThunkIfNeeded implements by-name / thunk sugar. When the call-site

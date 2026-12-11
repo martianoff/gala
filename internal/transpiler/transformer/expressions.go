@@ -688,6 +688,14 @@ func (s slot) closedType() transpiler.Type {
 // way the value is lowered: an open, by-name or discarded slot.
 type slot struct {
 	typ transpiler.Type
+	// declared: a free function's parameter type as the callee writes it,
+	// before its type parameters are substituted and its aliases followed,
+	// which typ has lost (see ofDeclaredFuncType); nil for any other slot,
+	// which the check leaves alone.
+	declared transpiler.Type
+	// declaredResults: the results of declared, a thunk, as the type the
+	// call's value fills may bind them (declaredThunkResults).
+	declaredResults []transpiler.Type
 	// tryThunk: the slot is the thunk parameter of Try(...), which turns an
 	// error into a Failure, so a Go call there yields its plain value and
 	// panics on the error rather than producing a Try (see tryThunkValue).

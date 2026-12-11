@@ -351,6 +351,12 @@ gala_exec_test(
 )
 
 gala_exec_test(
+    name = "generic_functype_passthrough",
+    src = "generic_functype_passthrough.gala",
+    expected = "generic_functype_passthrough.out",
+)
+
+gala_exec_test(
     name = "tco_deep_sum",
     src = "tco_deep_sum.gala",
     expected = "tco_deep_sum.out",
