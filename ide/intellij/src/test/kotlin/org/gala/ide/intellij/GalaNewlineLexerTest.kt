@@ -5,6 +5,7 @@ import org.antlr.v4.runtime.CharStreams
 import org.antlr.v4.runtime.CommonTokenStream
 import org.antlr.v4.runtime.RecognitionException
 import org.antlr.v4.runtime.Recognizer
+import org.gala.ide.intellij.parser.galaLexer
 import org.gala.ide.intellij.parser.galaParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -165,5 +166,17 @@ class GalaNewlineLexerTest {
         val (_, starErrors) = parse("package main\n\nfunc f() {\n    val x = 1\n    *}\n")
         assertTrue(starErrors.isNotEmpty())
         starErrors.forEach { assertTrue(it, !it.contains("NL_")) }
+    }
+
+    // The plugin lexes UTF-16 code units, as the IntelliJ adaptor feeds them:
+    // a rune outside the BMP is a surrogate pair there, alone or in ${...}.
+    @Test
+    fun runeOutsideBmpLexesFromUtf16() {
+        for ((src, type) in listOf("'😀'" to galaLexer.CHAR_LIT, "s\"\${f('😀')}\"" to galaLexer.INTERPOLATED_STRING)) {
+            @Suppress("DEPRECATION")
+            val tokens = galaLexer(org.antlr.v4.runtime.ANTLRInputStream(src)).allTokens
+            assertEquals(src, 1, tokens.size)
+            assertEquals(src, type, tokens[0].type)
+        }
     }
 }

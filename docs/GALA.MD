@@ -4668,7 +4668,15 @@ Println(s"nums: ${nums.MkString(", ")}")                // nums: 1, 2, 3
 
 // Escaped quotes inside ${...} expressions
 val sub = s"${r.CtxGet(\"jwt-sub\").GetOrElse(\"none\")}"
+
+// Rune literals and raw strings too: a brace or quote in one neither closes, nests nor opens
+Println(s"${strings.IndexRune("a}b", '}')}")             // 1
+Println(s"${strings.Count(`it's {x}`, `'`)}")            // 1
 ```
+
+A string in the escaped-quote form, `${f(\"it's {\")}`, is opaque in the same way. Outside a
+string literal, a `'` inside `${...}` always starts a rune literal and a backquote a raw string,
+so an apostrophe in a comment there (`${x /* it's */}`) is a syntax error.
 
 #### `Println` / `Print`
 
