@@ -552,7 +552,10 @@ the interpolation it is in from lowering, `lowerC`), and imports `fmt` exactly w
 lowered body calls it (`withFmt`, the one place the flag is decided; `lowerProg_fmt`). -/
 
 mutual
-/-- Whether lowered code calls a function of the package it imports as `fmt`. -/
+/-- Whether lowered code calls a function of the package it imports as `fmt`. It scans the
+    places the lowering writes code in (a `for` is written with no init, condition or post,
+    an `if` with no init); a lowering that wrote a `fmt` call elsewhere would be refused by
+    `withFmt`, never left without the import. -/
 def fmtE : Expr → Bool
   | .call (.selector (.ident "fmt") _) _ _ => true
   | .call f as _ => fmtE f || fmtEs as

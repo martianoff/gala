@@ -1660,7 +1660,7 @@ below; this is their order and where they stand.
     M3 had proved and M5 does not lower yet are tested only
     ([COVERAGE.md](../formal/COVERAGE.md)). Re-measure the value-position `match` and the
     typed `val` after step 5, which lifts printing and calls.
-  - Step 5, **done**: `main` and printing, the theorems for whole programs, and
+  - Step 5, **done** (an optional 5c, below, only if it gains a program): `main` and printing, the theorems for whole programs, and
     interpolation.
     5a1, `main` and `Println`: proved. `lowerMain` lowers `main`'s body (step 3's
     statements, calls of the lowered functions in their expressions, and `Println` of
@@ -1709,7 +1709,8 @@ below; this is their order and where they stand.
     unit-result functions called as statements (5c, conditional on a program gain),
     printing structs and sealed values, package-level variables, `f"..."` format specs.
 - **M6:** per-program translation validation, with the six normalization lemmas M3 left (for the pattern forms M5 does not lower),
-  the temporaries' renaming M5 step 3c adds, and the order obligations M5 leaves (real
+  the temporaries' renaming M5 step 3c adds, the embedded string literal step 5b writes as
+  text (where the CLI writes `%s` and an argument), and the order obligations M5 leaves (real
   gc's copying, below).
 - **M7:** widening, S2 first, each construct family in galaspec, GoCore, the reference
   lowering and the validator together.

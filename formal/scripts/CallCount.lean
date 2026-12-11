@@ -346,9 +346,9 @@ def main (args : List String) : IO UInt32 := do
       if (ds.funcs.any fun (_, F) => (sigOf (structTable ds) (sealedTable ds) F).isSome) then
         let k := if !namesOK ds then "program-refused-names"
           else if !sealedOK ds then "program-refused-sealed-names"
-          else match lowerFuns K ds with
+          else match withFmt usesFmt (fmOK ds) (fun u => lowerFuns K ds u) with
           | none => "program-refused-lowering"
-          | some lfs => if fitsAll (progStructs ds) (progSealeds ds) lfs then "program-lowered" else "program-refused-fit"
+          | some (u, lfs) => if fitsAll (progStructs ds) (progSealeds ds) lfs u then "program-lowered" else "program-refused-fit"
         counts := counts.insert k (counts.getD k 0 + 1)
       let rs := ds.funcs.map fun (f, F) =>
         (f, if f == "main" && F.result.isNone then mainReason ds sg fs F else reason ds globals sg0 sg fs f F)
