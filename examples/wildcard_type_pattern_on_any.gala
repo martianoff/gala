@@ -28,8 +28,15 @@ func setSize(s HashSet[string]) string = s match {
     case _ => "neither"
 }
 
+func treeSize(s TreeSet[int]) string = s match {
+    case TreeSetEmpty(_) => "empty"
+    case TreeSetNonEmpty(_) => "non-empty"
+    case _ => "neither"
+}
+
 func main() {
     Println(describe(3), describe((1, "a")), describe(Wrap(2.5)))
     Println(size(EmptyArray[int]()), size(ArrayOf(1, 2)))
     Println(setSize(EmptyHashSet[string]()), setSize(HashSetOf("x")))
+    Println(treeSize(EmptyTreeSet[int]()), treeSize(TreeSetOf(3, 1)))
 }

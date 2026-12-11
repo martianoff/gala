@@ -758,7 +758,7 @@ func (t *galaASTTransformer) transformTypedPattern(pat patSrc, objExpr ast.Expr,
 				return t.transformWildcardTypedPattern(name, baseExpr, baseName, objExpr, objType, nil)
 			}
 		default:
-			if meta := t.instanceMarkerMeta(typeExpr, baseName); meta != nil {
+			if meta := t.instanceMarkerMeta(typeExpr, baseExpr, baseName); meta != nil {
 				return t.transformWildcardTypedPattern(name, baseExpr, baseName, objExpr, objType,
 					&wildcardBinding{written: pat.typedType().sourceText(), meta: meta, subject: objType, typeParam: typeParam})
 			}
@@ -838,16 +838,16 @@ func allWildcardTypeArgs(s typeSrc) bool {
 // sealed type declared in GALA: those are generated with the marker interface
 // transformWildcardTypedPattern tests (generateInstanceMarker). An
 // interface, an opaque type and an alias of another type (whose metadata is
-// that type's) have none; nil for those.
-func (t *galaASTTransformer) instanceMarkerMeta(typeExpr ast.Expr, baseName string) *transpiler.TypeMetadata {
+// that type's) have none; nil for those. A type of another package, base
+// qualified, whose marker a type of the marker's name renamed
+// (generateInstanceMarker) has none this package can name.
+func (t *galaASTTransformer) instanceMarkerMeta(typeExpr, base ast.Expr, baseName string) *transpiler.TypeMetadata {
 	meta := t.getTypeMeta(t.resolveType(t.getBaseTypeName(typeExpr)).String())
 	if meta == nil || !declaredInGala(meta) || len(meta.TypeParams) == 0 || meta.IsInterface || meta.IsOpaque ||
 		stripPackagePrefix(meta.Name) != baseName {
 		return nil
 	}
-	// A type of the marker's name beside it renames the marker
-	// (generateInstanceMarker), which another package cannot name.
-	if t.getTypeMeta(meta.Name+"Instance") != nil {
+	if _, qualified := base.(*ast.SelectorExpr); qualified && t.getTypeMeta(meta.Name+"Instance") != nil {
 		return nil
 	}
 	return meta
@@ -865,9 +865,13 @@ func (t *galaASTTransformer) transformWildcardTypedPattern(name string, base ast
 		iface = &ast.SelectorExpr{X: sel.X, Sel: ast.NewIdent(baseName + "Instance")}
 	} else {
 		interfaceName := baseName + "Instance"
-		// Use the actual generated interface name if it was renamed to avoid collision
+		// Use the actual generated interface name if it was renamed to avoid
+		// collision, in this file or, by the same rule, in another of the
+		// package's (generateInstanceMarker).
 		if actual, ok := t.instanceInterfaceNames[baseName]; ok {
 			interfaceName = actual
+		} else if t.getTypeMeta(interfaceName) != nil {
+			interfaceName = "_" + interfaceName
 		}
 		iface = ast.NewIdent(interfaceName)
 	}
