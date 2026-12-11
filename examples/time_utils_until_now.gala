@@ -1,0 +1,22 @@
+package main
+
+import tu "martianoff/gala/time_utils"
+
+// UntilNow is the time left until an instant: positive for one in the future,
+// negative for one in the past. SinceNow is the time since: the opposite sign.
+func main() {
+    val now = tu.Now()
+    val future = now.Plus(tu.Hours(1))
+    val past = now.Minus(tu.Hours(1))
+    val left = future.UntilNow()
+    Println("future UntilNow positive:", left.IsPositive())
+    Println("past UntilNow negative:", past.UntilNow().IsNegative())
+    Println("future SinceNow negative:", future.SinceNow().IsNegative())
+    Println("past SinceNow positive:", past.SinceNow().IsPositive())
+    // About an hour, with a minute's slack either way: Instant is wall-clock
+    // time, so a slow run or a clock step moves it a little.
+    Println("future UntilNow about 1h:", aboutAnHour(left))
+    Println("past SinceNow about 1h:", aboutAnHour(past.SinceNow()))
+}
+
+func aboutAnHour(d tu.Duration) bool = d.Compare(tu.Minutes(59)) > 0 && d.Compare(tu.Minutes(61)) < 0

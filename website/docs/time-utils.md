@@ -386,8 +386,8 @@ func main() {
 | `TruncateToMinute()` | `Instant` | Truncate to minute |
 | `TruncateToHour()` | `Instant` | Truncate to hour |
 | `TruncateToDay()` | `Instant` | Truncate to day |
-| `SinceNow()` | `Duration` | Duration since now |
-| `UntilNow()` | `Duration` | Duration until now |
+| `SinceNow()` | `Duration` | Duration since the instant (negative if it is in the future) |
+| `UntilNow()` | `Duration` | Duration until the instant (negative if it is in the past) |
 
 ### Constructor Functions
 

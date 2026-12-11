@@ -3150,6 +3150,15 @@ gala_exec_test(
     ],
 )
 
+# time_utils: UntilNow is the time left until the instant, SinceNow the time
+# since it, so the two have opposite signs.
+gala_exec_test(
+    name = "time_utils_until_now",
+    src = "time_utils_until_now.gala",
+    expected = "time_utils_until_now.out",
+    deps = ["//time_utils"],
+)
+
 # Verification example for the `path` stdlib package.
 gala_exec_test(
     name = "path_basics",
