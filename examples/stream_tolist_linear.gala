@@ -1,0 +1,12 @@
+package main
+
+import st "martianoff/gala/stream"
+
+// Stream.ToList is linear in the stream's length, so collecting 300 000
+// elements is quick.
+func main() {
+    val l = st.Range(0, 300000).ToList()
+    Println(l.Size(), l.Head(), l.Last())
+    Println(st.Range(0, 5).Map(_ * 2).ToList())
+    Println(st.Empty[int]().ToList())
+}

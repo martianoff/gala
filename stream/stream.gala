@@ -371,20 +371,8 @@ func (s Stream[T]) ToArray() Array[T] {
 
 // ToList forces evaluation and collects elements into a List.
 // WARNING: Will not terminate for infinite streams!
-func (s Stream[T]) ToList() List[T] {
-    var result = EmptyList[T]()
-    var current = s
-    for current.NonEmpty() {
-        current match {
-            case StreamCons(h, tail) => {
-                result = result.Append(h)
-                current = tail
-            }
-            case _ => {}
-        }
-    }
-    return result
-}
+// O(n): it prepends each element, then reverses the list once.
+func (s Stream[T]) ToList() List[T] = s.Fold(EmptyList[T](), (acc, x) => acc.Prepend(x)).Reverse()
 
 // ForEach applies a function to each element for side effects.
 // WARNING: Will not terminate for infinite streams!
