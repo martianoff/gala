@@ -7732,8 +7732,10 @@ func (t *galaASTTransformer) ofDeclaredFuncType(expr ast.Expr, s slot, slotType 
 	default:
 		return false
 	}
-	typ := t.getExprTypeName(expr)
-	if transpiler.IsUnusable(typ) || typ.BaseName() != s.declared.BaseName() {
+	// Only where the call's own slot says what the thunk returns: else the
+	// value is read as on master. Checked before expr's type is looked up,
+	// which records a type it cannot resolve.
+	if len(s.declaredResults) == 0 {
 		return false
 	}
 	ft, ok := slotType.(transpiler.FuncType)
@@ -7744,9 +7746,11 @@ func (t *galaASTTransformer) ofDeclaredFuncType(expr ast.Expr, s slot, slotType 
 	if transpiler.IsUnusable(result) || !t.hasTypeParams(result) {
 		return false
 	}
-	// Only where the call's own slot says what the thunk returns, and it is
-	// not the value's type: else the value is read as on master.
-	if len(s.declaredResults) == 0 || slices.ContainsFunc(s.declaredResults, func(r transpiler.Type) bool { return t.sameFuncOrType(typ, r) }) {
+	typ := t.getExprTypeName(expr)
+	if transpiler.IsUnusable(typ) || typ.BaseName() != s.declared.BaseName() {
+		return false
+	}
+	if slices.ContainsFunc(s.declaredResults, func(r transpiler.Type) bool { return t.sameFuncOrType(typ, r) }) {
 		return false
 	}
 	return !t.sameFuncOrType(typ, result)
