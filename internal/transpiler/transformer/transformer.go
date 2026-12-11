@@ -121,6 +121,7 @@ type galaASTTransformer struct {
 	typeAliases            map[string]transpiler.Type                    // type alias name -> underlying type (e.g., "Handler" -> func(string) Future[string])
 	fileTypeDeclTargets    map[string]transpiler.Type                    // this file's `type X Y` declarations, name -> target parsed as written; complete before any declaration is transformed
 	fileAliasDecls         map[string]typeDecl                           // this file's top-level non-generic `type X Y` declarations by name; see bindForwardAliases
+	forwardAliases         map[string]bool                               // the names of fileAliasDecls bound for the declaration being lowered though declared further down; see bindAllForwardAliases
 	hasOpaque              bool                                          // some known type is an opaque type; gates every opaque-type check
 	ptrReceiverMethods     map[string]bool                               // names of the known methods on a Ptr receiver; gates the receiver nullability checks
 	ptrConstraintMethods   map[string][]string                           // memo of ptrConstraint: a type-parameter constraint to its methods on a Ptr receiver
@@ -1171,8 +1172,18 @@ func (t *galaASTTransformer) bindForwardAliases(name string) func() {
 // declares that is not bound yet, so a field read, a match or a lambda
 // result through one declared further down resolves as through one above.
 // The returned func takes the bindings back out.
+//
+// A name it binds is recorded in forwardAliases, so a type parameter of the
+// declaration spelled like it hides it (bindTypeParams), as it would before
+// the alias is declared.
 func (t *galaASTTransformer) bindAllForwardAliases() func() {
 	var restores []func()
+	t.forwardAliases = map[string]bool{}
+	for name := range t.fileAliasDecls {
+		if _, walked := t.typeAliases[name]; !walked {
+			t.forwardAliases[name] = true
+		}
+	}
 	for name := range t.fileAliasDecls {
 		restores = append(restores, t.bindForwardAliases(name))
 	}
@@ -1180,6 +1191,7 @@ func (t *galaASTTransformer) bindAllForwardAliases() func() {
 		for i := len(restores) - 1; i >= 0; i-- {
 			restores[i]()
 		}
+		t.forwardAliases = nil
 	}
 }
 

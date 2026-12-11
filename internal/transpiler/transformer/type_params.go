@@ -86,11 +86,18 @@ func (t *galaASTTransformer) isUnboundTypeParam(name string) bool {
 // of the list is bound, since it may name any of them.
 func (t *galaASTTransformer) bindTypeParams(params ...*ast.Field) func() {
 	var added []string
+	var unshadow []func()
 	for _, field := range params {
 		for _, n := range field.Names {
 			if !t.activeTypeParams[n.Name] {
 				t.activeTypeParams[n.Name] = true
 				added = append(added, n.Name)
+				// An alias of the name declared further down, bound for the
+				// declaration (bindAllForwardAliases), is no alias here: the
+				// type parameter hides it, as when it is not yet declared.
+				if t.forwardAliases[n.Name] {
+					unshadow = append(unshadow, saveEntry(t.typeAliases, n.Name))
+				}
 			}
 		}
 	}
@@ -108,6 +115,9 @@ func (t *galaASTTransformer) bindTypeParams(params ...*ast.Field) func() {
 		for _, name := range added {
 			delete(t.activeTypeParams, name)
 			delete(t.typeParamConstraints, name)
+		}
+		for i := len(unshadow) - 1; i >= 0; i-- {
+			unshadow[i]()
 		}
 	}
 }
