@@ -29,9 +29,15 @@ type Instant struct {
     nsec int64
 }
 
-// overflow panics because the result of what does not fit.
+// overflow panics, reporting that the result of what does not fit in an int64.
 func overflow(what string) {
     go_builtins.Panic(s"time_utils: $what overflows int64")
+}
+
+// pastTimeRange panics, reporting that the result of what is later than any
+// time a time.Time can hold.
+func pastTimeRange(what string) {
+    go_builtins.Panic(s"time_utils: $what is past the latest time a time.Time can hold")
 }
 
 // addChecked returns a + b, panicking when it does not fit in an int64.
@@ -215,7 +221,7 @@ func Now() Instant = FromGoTime(time.Now())
 // maxUnixSeconds, the latest second a time.Time can hold.
 func FromUnixSeconds(secs int64) Instant {
     if secs > maxUnixSeconds() {
-        overflow("FromUnixSeconds")
+        pastTimeRange("FromUnixSeconds")
     }
     Instant(sec = secs, nsec = int64(0))
 }
@@ -228,8 +234,16 @@ func FromUnixMillis(millis int64) Instant =
 func FromUnixNanos(nanos int64) Instant =
     Instant(sec = floorDiv(nanos, 1000000000), nsec = floorMod(nanos, 1000000000))
 
-// FromGoTime creates an Instant from Go time.Time. It is exact for every time.
-func FromGoTime(t time.Time) Instant = Instant(sec = t.Unix(), nsec = int64(t.Nanosecond()))
+// FromGoTime creates an Instant from Go time.Time. It is exact for every time
+// but the earliest 62135596800 seconds a time.Time can hold (about 1970 years
+// before year -292277022399), whose Unix seconds Go wraps; for those it panics.
+func FromGoTime(t time.Time) Instant {
+    val secs = t.Unix()
+    if secs > maxUnixSeconds() {
+        go_builtins.Panic("time_utils: FromGoTime: the time is earlier than an Instant can hold")
+    }
+    Instant(sec = secs, nsec = int64(t.Nanosecond()))
+}
 
 // UnixEpoch returns the Unix epoch (January 1, 1970 UTC).
 func UnixEpoch() Instant = Instant(sec = int64(0), nsec = int64(0))
@@ -255,41 +269,40 @@ func ParseRFC3339Nano(value string) Option[Instant] = Parse(time.RFC3339Nano, va
 // Plus adds a Duration to the Instant.
 func (i Instant) Plus(d Duration) Instant {
     // Written out rather than through the checked helpers: this is a hot path.
-    var sec = i.sec + d.nanos / 1000000000
-    var nsec = i.nsec + d.nanos % 1000000000
-    if nsec >= 1000000000 {
-        nsec = nsec - 1000000000
-        sec = sec + 1
-    } else if nsec < 0 {
-        nsec = nsec + 1000000000
-        sec = sec - 1
-    }
+    val rawNsec = i.nsec + d.nanos % 1000000000
+    val carry = carryOf(rawNsec)
+    val sec = i.sec + d.nanos / 1000000000 + carry
     // A positive d never lowers sec and a negative one never raises it, unless
     // it wrapped past the int64 range of seconds.
-    if (d.nanos > 0 && sec < i.sec) || (d.nanos < 0 && sec > i.sec) || sec > maxUnixSeconds() {
+    if (d.nanos > 0 && sec < i.sec) || (d.nanos < 0 && sec > i.sec) {
         overflow("Instant.Plus")
     }
-    Instant(sec = sec, nsec = nsec)
+    if sec > maxUnixSeconds() {
+        pastTimeRange("Instant.Plus")
+    }
+    Instant(sec = sec, nsec = rawNsec - carry * 1000000000)
 }
 
 // Minus subtracts a Duration from the Instant.
 func (i Instant) Minus(d Duration) Instant {
-    var sec = i.sec - d.nanos / 1000000000
-    var nsec = i.nsec - d.nanos % 1000000000
-    if nsec >= 1000000000 {
-        nsec = nsec - 1000000000
-        sec = sec + 1
-    } else if nsec < 0 {
-        nsec = nsec + 1000000000
-        sec = sec - 1
-    }
+    val rawNsec = i.nsec - d.nanos % 1000000000
+    val carry = carryOf(rawNsec)
+    val sec = i.sec - d.nanos / 1000000000 + carry
     // Subtracting a positive d never raises sec and a negative one never lowers
     // it, unless it wrapped past the int64 range of seconds.
-    if (d.nanos > 0 && sec > i.sec) || (d.nanos < 0 && sec < i.sec) || sec > maxUnixSeconds() {
+    if (d.nanos > 0 && sec > i.sec) || (d.nanos < 0 && sec < i.sec) {
         overflow("Instant.Minus")
     }
-    Instant(sec = sec, nsec = nsec)
+    if sec > maxUnixSeconds() {
+        pastTimeRange("Instant.Minus")
+    }
+    Instant(sec = sec, nsec = rawNsec - carry * 1000000000)
 }
+
+// carryOf is the whole seconds a nanosecond sum in (-1e9, 2e9) carries: -1, 0
+// or 1.
+func carryOf(rawNsec int64) int64 =
+    if (rawNsec >= 1000000000) int64(1) else if (rawNsec < 0) int64(-1) else int64(0)
 
 // Until calculates the Duration from this Instant to another.
 // It panics when the Duration does not fit (more than about 292 years).
