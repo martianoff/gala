@@ -115,7 +115,7 @@ theorem w996_fitsAll : fitsAll [] [("Shape", circCases)] w996Fs = true := by
 /-- **`lowerProg` lowers the program**: `Shape` with its one case and `area`, beside the
     standard library's excerpt. -/
 theorem w996_lowerProg : lowerProg 200 w996Ds = some (progOf [] [("Shape", circCases)] w996Fs) := by
-  simp [lowerProg, show namesOK w996Ds = true by decide, w996_sealedOK, w996_lowerFuns,
+  simp [lowerProg, show namesOK w996Ds = true by decide, w996_sealedOK, withFmt_lowerFuns w996_lowerFuns (by decide),
     show progSealeds w996Ds = [("Shape", circCases)] from rfl, show progStructs w996Ds = [] from rfl, w996_fitsAll]
 
 def w996Call : Spec.Expr := .call (.name "area") [.call (.name "Circle") [.lit (.int 3)], .lit (.int 7)]
@@ -215,7 +215,7 @@ theorem w996_spec_10 : ∃ s', (Spec.eval w996Ds 9 w996Call).run.run { pick996Co
 theorem w996_gocore_10 (g : St) (hc : g.cells = #[])
     (ht : g.types = #[]) (ho : g.out = "") (hg : (progSigs w996Ds).S * 32 ≤ g.steps) (N : Nat) (hN : N ≥ 200 * 9) :
     ∃ g', (evalExpr (buildCtx (progOf [] [("Shape", circCases)] w996Fs)) N pick996Env w996CallG).run.run g = (.ok (.int intTy 10), g') := by
-  have hF := lowerProg_funRel w996_lowerProg
+  have hF := lowerProg_funRelF w996_lowerProg
   have h := calls_correct w996Ds (buildCtx (progOf [] [("Shape", circCases)] w996Fs)) "main" 200 (progSigs w996Ds) hF (by omega) (fun _ => none) w996Call .int
     w996CallG w996_lowerC { pick996Core with steps := 32 } g pick996Env (empty_inv3 hF (fun S fs h => by simp [progSigs, structTable, w996Ds, w996Ds0] at h) g hc ht ho) hg 9 N hN
   obtain ⟨s', hspec⟩ := w996_spec_10
@@ -312,7 +312,7 @@ theorem gz_fitsAll : fitsAll [] shapeSes gzFs = true := by
 /-- **`lowerProg` lowers the program**: `Shape`'s declarations, `mkCircle`, `circW` and
     `gz`, beside the standard library's excerpt. -/
 theorem gz_lowerProg : lowerProg 200 gzDs = some (progOf [] shapeSes gzFs) := by
-  simp [lowerProg, show namesOK gzDs = true by decide, gz_sealedOK, gz_lowerFuns,
+  simp [lowerProg, show namesOK gzDs = true by decide, gz_sealedOK, withFmt_lowerFuns gz_lowerFuns (by decide),
     show progSealeds gzDs = shapeSes from rfl, show progStructs gzDs = [] from rfl, gz_fitsAll]
 
 def gzCall : Spec.Expr := .call (.name "gz") [.call (.name "Circle") [.lit (.int 3)], .lit (.int 0)]
@@ -378,7 +378,7 @@ theorem gz_spec_2 : ∃ s', (Spec.eval gzDs 9 gzCall).run.run { pick996Core with
 theorem gz_gocore_2 (g : St) (hc : g.cells = #[])
     (ht : g.types = #[]) (ho : g.out = "") (hg : (progSigs gzDs).S * 30 ≤ g.steps) (N : Nat) (hN : N ≥ 200 * 9) :
     ∃ g', (evalExpr (buildCtx (progOf [] shapeSes gzFs)) N pick996Env gzCallG).run.run g = (.ok (.int intTy 2), g') := by
-  have hF := lowerProg_funRel gz_lowerProg
+  have hF := lowerProg_funRelF gz_lowerProg
   have h := calls_correct gzDs (buildCtx (progOf [] shapeSes gzFs)) "main" 200 (progSigs gzDs) hF (by omega) (fun _ => none) gzCall .int
     gzCallG gz_lowerC { pick996Core with steps := 30 } g pick996Env
     (empty_inv3 hF (fun S fs h => by simp [progSigs, structTable, gzDs, shapeDs] at h) g hc ht ho) hg 9 N hN

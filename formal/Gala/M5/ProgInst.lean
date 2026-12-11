@@ -87,12 +87,12 @@ theorem evenOdd_lowerProg : lowerProg 11 evenOddDs = some (progOf [] [] evenOddF
       List.forIn_nil, List.foldl_cons, List.foldl_nil, id_pure, idb,
       Std.HashMap.getElem?_insert, isTypeObj, resultCount, beq_iff_eq,
       Std.HashMap.get?_eq_getElem?, Std.HashMap.contains_insert, Option.bind_some]
-  simp [lowerProg, hn, hl, hfit, show progStructs evenOddDs = [] from rfl, show progSealeds evenOddDs = [] from rfl, show sealedOK evenOddDs = true by decide]
+  simp [lowerProg, hn, withFmt_lowerFuns hl (by decide), hfit, show progStructs evenOddDs = [] from rfl, show progSealeds evenOddDs = [] from rfl, show sealedOK evenOddDs = true by decide]
 
 /-- **Two functions calling each other**: the context GoCore builds from the lowered
     program declares both, as `FunRel` requires. -/
 theorem evenOdd_funRel : FunRel 11 evenOddSg evenOddDs (buildCtx (progOf [] [] evenOddFs)) "main" := by
-  have h := lowerProg_funRel evenOdd_lowerProg
+  have h := lowerProg_funRelF evenOdd_lowerProg
   rwa [evenOdd_progSigs] at h
 
 theorem evenOdd_gc : Order.gc (progOf [] [] evenOddFs) = progOf [] [] evenOddFs := lowerProg_gc evenOdd_lowerProg

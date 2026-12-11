@@ -234,7 +234,7 @@ def reason (ds : Decls) (globals : List String) (sg0 sg : Sigs) (fs : List (Stri
     | some lb =>
       if !body3Ss lb then (if lb.any hasStructS then "order-predicate-struct" else "order-predicate")
       else if (GoCore.Full.Hoist.chSs (fun _ _ => false) false lb).any names.contains then "changeable-param"
-      else if !fitsSs (gcScope (progOf (progStructs ds) (progSealeds ds) fs) "main" 0 none [] (lowerSigOf xks ρ) lb) lb then "not-fit"
+      else if !fitsSs (gcScope (progOf (progStructs ds) (progSealeds ds) fs (usesFmt fs)) "main" 0 none [] (lowerSigOf xks ρ) lb) lb then "not-fit"
       else if loopGate f names.length F.body then "lowered-step3c"
       else if usesIf F.body then "lowered-step3b" else "lowered"
     | none =>
@@ -281,19 +281,14 @@ def reason (ds : Decls) (globals : List String) (sg0 sg : Sigs) (fs : List (Stri
       else "body-shape"
 
 /-- The lowered program with `main` added: its body declared in `main`'s file, which also
-    imports `fmt` (step 5a1; step 5a2's `lowerProgram`). -/
-partial def printsS : GoCore.Full.Stmt → Bool
-  | .expr (.call (.selector (.ident "fmt") _) _ _) => true
-  | .block ss => ss.any printsS
-  | .if_ _ _ b els => b.any printsS || (els.map printsS).getD false
-  | _ => false
-
+    imports `fmt` where `main` calls it (step 5a1; step 5a2's `lowerProgram`). -/
 def withMain (p : GoCore.Full.Program) (lb : List GoCore.Full.Stmt) : GoCore.Full.Program :=
   match p.packages with
   | pk :: rest => match pk.files with
     | [f] =>
       -- The CLI imports `fmt` only where it calls it (Go rejects an unused import).
-      let f' : GoCore.Full.File := ⟨f.name, f.imports ++ (if lb.any printsS then [⟨"", "fmt"⟩] else []),
+      let f' : GoCore.Full.File := ⟨f.name, f.imports ++
+        (if fmtSs lb && !f.imports.any (·.path == "fmt") then [⟨"", "fmt"⟩] else []),
         f.decls ++ [.func "main" none [] (.mk [] [] false) (some lb)]⟩
       ⟨{ pk with files := [f'] } :: rest⟩
     | _ => p
@@ -306,7 +301,7 @@ def mainReason (ds : Decls) (sg : Sigs) (fs : List (String × GoCore.Full.Sig ×
   | none => "main-refused"
   | some lb =>
     if !body3Ss lb then "main-order-predicate"
-    else if !fitsSs (gcScope (withMain (progOf (progStructs ds) (progSealeds ds) fs) lb) "main" 0 none []
+    else if !fitsSs (gcScope (withMain (progOf (progStructs ds) (progSealeds ds) fs (usesFmt fs)) lb) "main" 0 none []
         (.mk [] [] false) lb) lb then "main-not-fit"
     else "main-lowered"
 
@@ -339,7 +334,8 @@ def main (args : List String) : IO UInt32 := do
       let p := foldConstants p
       let (ds, gs) := collect p
       let globals := gs.flatMap (·.names)
-      let sg0 := progSigs ds
+      -- Step 5b: code may call `fmt` where nothing of the program is named `fmt`.
+      let sg0 := progSigs ds (fmOK ds)
       let sg := fixSigs ds sg0 (ds.funcs.filterMap fun (f, _) => (sg0 f).map fun _ => f)
       let fs := ds.funcs.filterMap fun (f, F) => do
         let _ ← sg f
@@ -350,9 +346,9 @@ def main (args : List String) : IO UInt32 := do
       if (ds.funcs.any fun (_, F) => (sigOf (structTable ds) (sealedTable ds) F).isSome) then
         let k := if !namesOK ds then "program-refused-names"
           else if !sealedOK ds then "program-refused-sealed-names"
-          else match lowerFuns K ds with
+          else match withFmt usesFmt (fmOK ds) (fun u => lowerFuns K ds u) with
           | none => "program-refused-lowering"
-          | some lfs => if fitsAll (progStructs ds) (progSealeds ds) lfs then "program-lowered" else "program-refused-fit"
+          | some (u, lfs) => if fitsAll (progStructs ds) (progSealeds ds) lfs u then "program-lowered" else "program-refused-fit"
         counts := counts.insert k (counts.getD k 0 + 1)
       let rs := ds.funcs.map fun (f, F) =>
         (f, if f == "main" && F.result.isNone then mainReason ds sg fs F else reason ds globals sg0 sg fs f F)

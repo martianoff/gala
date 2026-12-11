@@ -70,8 +70,10 @@ def fitsE (s : Scope) : Expr → Bool
       singleResult s (.ident f) && fitsEs s args
   | .call (.funcLit sig b) args _ => resultCount sig == 1 && fitsSs (litScope s sig) b && fitsEs s args
   | .call (.selector (.ident q) m) args _ => isCallKind (callKind s (.selector (.ident q) m)) &&
-      singleResult s (.selector (.ident q) m) && !isFmtFunc s (.selector (.ident q) m) &&
-      (if q = "std" then isPkgFunc s (.selector (.ident q) m) else (s.import? q).isNone && !changeableName s q) &&
+      singleResult s (.selector (.ident q) m) && (isFmtFunc s (.selector (.ident q) m) == (q == "fmt")) &&
+      (if q = "std" then isPkgFunc s (.selector (.ident q) m)
+        else if q = "fmt" then m == "Sprintf" && isPkgFunc s (.selector (.ident q) m)
+        else (s.import? q).isNone && !changeableName s q) &&
       fitsEs s args
   | .call (.selector (.composite t elts) m) args _ => isCallKind (callKind s (.selector (.composite t elts) m)) &&
       singleResult s (.selector (.composite t elts) m) && isMethodSel s (.selector (.composite t elts) m) &&
@@ -152,13 +154,19 @@ theorem fitsE_sound (s : Scope) : ∀ e, fitsE s e = true → FitsE s e
   | .call (.selector y m) args _, h => by
     by_cases hi : ∃ q, y = .ident q
     · obtain ⟨q, rfl⟩ := hi
-      simp only [fitsE, FitsE, Bool.and_eq_true, Bool.not_eq_true'] at h ⊢
-      refine ⟨isCallKind_eq h.1.1.1.1, h.1.1.1.2, h.1.1.2, ?_, fitsEs_sound s args h.2⟩
+      simp only [fitsE, FitsE, Bool.and_eq_true] at h ⊢
+      refine ⟨isCallKind_eq h.1.1.1.1, h.1.1.1.2, by simpa using h.1.1.2, ?_, fitsEs_sound s args h.2⟩
       have h2 := h.1.2
       split at h2
       · simpa [*] using h2
-      · simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, Bool.not_eq_true'] at h2
-        simp [*]
+      · split at h2
+        · rename_i hqf
+          subst hqf
+          simp only [Bool.and_eq_true, beq_iff_eq] at h2
+          obtain ⟨rfl, h3⟩ := h2
+          simp [h3]
+        · simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, Bool.not_eq_true'] at h2
+          simp [*]
     · by_cases hcm : ∃ t es, y = .composite t es
       · obtain ⟨t, es, rfl⟩ := hcm
         simp only [fitsE, FitsE, Bool.and_eq_true] at h ⊢
@@ -358,14 +366,15 @@ def progS (ds : Spec.Decls) : Nat :=
 /-- What the lowering knows of a program: the signatures of its functions of the lowered
     kinds (`sigOf`, its structs and sealed types those of the tables), its structs
     (`structTable`), its sealed types and their cases, and its step factor (`progS`). -/
-def progSigs (ds : Spec.Decls) : Sigs :=
+def progSigs (ds : Spec.Decls) (fm : Bool := false) : Sigs :=
   { fn := fun f => (ds.funcs.lookup f).bind fun F =>
       (sigOf (structTable ds) (sealedTable ds) F).map fun (xks, ρ) => (xks.map (·.2), ρ)
     st := structTable ds
     se := sealedTable ds
     ce := caseTable ds
     S := progS ds
-    S_pos := by unfold progS; split <;> omega }
+    S_pos := by unfold progS; split <;> omega
+    fm := fm }
 
 /-- **A program with no struct and no sealed type**: its `progSigs` is `Sigs.ofFn` of its
     signatures. -/
@@ -379,10 +388,10 @@ theorem progSigs_ofFn {ds : Spec.Decls} {fn : String → Option (List Kind × Ki
   have h5 : progS ds = 1 := by simp [progS, progSealeds, hse]
   unfold progSigs at h1 ⊢
   simp only [Sigs.ofFn, Sigs.mk.injEq]
-  exact ⟨h1, h2, h3, h4, h5⟩
+  exact ⟨h1, h2, h3, h4, h5, trivial⟩
 
 /-- **The step factor of a lowered program** is `progS`. -/
-theorem progSigs_S (ds : Spec.Decls) : (progSigs ds).S = progS ds := rfl
+theorem progSigs_S (ds : Spec.Decls) (fm : Bool := false) : (progSigs ds fm).S = progS ds := rfl
 
 /-- A program with no sealed type of the table runs at the step-3 and step-4a counts
     (`calls_correct_one`). -/
@@ -528,9 +537,101 @@ def sealedOK (ds : Spec.Decls) : Bool :=
     ((progSealeds ds).all fun x => !x.1.toList.contains '_' &&
       x.2.all fun c => !c.1.toList.contains '_' && c.2.2.all fun f => !goPredeclared.contains f.1)
 
-/-- The functions of the lowered kinds, each lowered. -/
-def lowerFuns (K : Nat) (ds : Spec.Decls) : Option (List (String × Sig × List Stmt)) :=
-  (ds.funcs.filter fun x => (sigOf (structTable ds) (sealedTable ds) x.2).isSome).mapM fun x => lowerOne K (progSigs ds) x.1 x.2
+/-- The functions of the lowered kinds, each lowered, their code allowed to call `fmt` with
+    `fm` (step 5b). -/
+def lowerFuns (K : Nat) (ds : Spec.Decls) (fm : Bool := false) : Option (List (String × Sig × List Stmt)) :=
+  (ds.funcs.filter fun x => (sigOf (structTable ds) (sealedTable ds) x.2).isSome).mapM fun x =>
+    lowerOne K (progSigs ds fm) x.1 x.2
+
+/-! ### The `fmt` import (step 5b)
+
+The transformer imports `fmt` where the code it writes calls it (`fmtPackage`), under the
+name `fmt` unless something in scope has it. The lowering lowers with `fmt` allowed when no
+function, struct, sealed type or case is named `fmt` (`fmOK`; a local of that name keeps
+the interpolation it is in from lowering, `lowerC`), and imports `fmt` exactly when a
+lowered body calls it (`withFmt`, the one place the flag is decided; `lowerProg_fmt`). -/
+
+mutual
+/-- Whether lowered code calls a function of the package it imports as `fmt`. It scans the
+    places the lowering writes code in (a `for` is written with no init, condition or post,
+    an `if` with no init); a lowering that wrote a `fmt` call elsewhere would be refused by
+    `withFmt`, never left without the import. -/
+def fmtE : Expr → Bool
+  | .call (.selector (.ident "fmt") _) _ _ => true
+  | .call f as _ => fmtE f || fmtEs as
+  | .paren x | .unary _ x | .star x | .selector x _ => fmtE x
+  | .binary _ x y => fmtE x || fmtE y
+  | .composite _ es => fmtEs es
+  | .keyValue _ v => fmtE v
+  | .funcLit _ b => fmtSs b
+  | _ => false
+def fmtEs : List Expr → Bool
+  | [] => false
+  | e :: es => fmtE e || fmtEs es
+def fmtSs : List Stmt → Bool
+  | [] => false
+  | s :: ss => fmtS s || fmtSs ss
+def fmtS : Stmt → Bool
+  | .block ss => fmtSs ss
+  | .decl (.value _ [.mk _ _ vs]) => fmtEs vs
+  | .expr x => fmtE x
+  | .assign _ _ r => fmtEs r
+  | .ret es => fmtEs es
+  | .if_ _ c b (some e) => fmtE c || fmtSs b || fmtS e
+  | .if_ _ c b none => fmtE c || fmtSs b
+  | .for_ _ _ _ b => fmtSs b
+  | _ => false
+end
+
+/-- Whether some lowered body calls `fmt`. -/
+def usesFmt (fs : List (String × Sig × List Stmt)) : Bool := fs.any fun d => fmtSs d.2.2
+
+/-- No function, struct, sealed type or case of the program is named `fmt`: the file can
+    import `fmt` under its own name. -/
+def fmOK (ds : Spec.Decls) : Bool :=
+  (ds.funcs.lookup "fmt").isNone && (ds.structs.lookup "fmt").isNone && (ds.sealeds.lookup "fmt").isNone &&
+    (ds.variant? "fmt").isNone
+
+/-- **The `fmt` flag, decided** (step 5b): the code lowered (`low`) with `fmt` allowed where
+    the program lets the file import it (`ok`); if some body calls `fmt` (`uses`), that, the
+    flag set; else the code lowered again with `fmt` not allowed, which calls no `fmt`
+    either (a lowering under the smaller flag is the same under the larger, `lowerC_monoS`,
+    so the two agree). The flag is then exactly whether the code calls `fmt`
+    (`withFmt_some`). -/
+def withFmt {α : Type} (uses : α → Bool) (ok : Bool) (low : Bool → Option α) : Option (Bool × α) :=
+  match low ok with
+  | some a =>
+    if uses a then (if ok then some (true, a) else none)
+    else match low false with
+      | some a' => if uses a' then none else some (false, a')
+      | none => none
+  | none => none
+
+theorem withFmt_some {α : Type} {uses : α → Bool} {ok : Bool} {low : Bool → Option α} {u : Bool} {a : α}
+    (h : withFmt uses ok low = some (u, a)) : low u = some a ∧ uses a = u := by
+  unfold withFmt at h
+  split at h
+  · rename_i a0 h0
+    split at h
+    · rename_i hu
+      split at h
+      · rename_i hok; cases h; subst hok; exact ⟨h0, hu⟩
+      · cases h
+    · split at h
+      · rename_i a1 h1
+        split at h
+        · cases h
+        · rename_i hu1; cases h; exact ⟨h1, by simpa using hu1⟩
+      · cases h
+  · cases h
+
+/-- Whether a program's first file imports `fmt`. -/
+def progFmt (p : Program) : Bool :=
+  match p.packages with
+  | pk :: _ => match pk.files with
+    | f :: _ => f.imports.any (·.path == "fmt")
+    | [] => false
+  | [] => false
 
 /-- A method's body is `Body3` and fits the scope gc's rewrite gives it in program `p`
     (package `pkg`, file `fi`, receiver `recv`). -/
@@ -563,27 +664,72 @@ def fitsAll (sts : List (String × Fields)) (ses : List (String × Cases)) (fs :
 /-- The program's lowering: see the module docstring. -/
 def lowerProg (K : Nat) (ds : Spec.Decls) : Option Program :=
   if namesOK ds && sealedOK ds then
-    match lowerFuns K ds with
-    | some fs => if fitsAll (progStructs ds) (progSealeds ds) fs then
-        some (progOf (progStructs ds) (progSealeds ds) fs) else none
+    match withFmt usesFmt (fmOK ds) (fun u => lowerFuns K ds u) with
+    | some (u, fs) => if fitsAll (progStructs ds) (progSealeds ds) fs u then
+        some (progOf (progStructs ds) (progSealeds ds) fs u) else none
     | none => none
   else none
 
-/-- What a lowering that succeeds gives: the checks passed, and the lowered functions. -/
+/-- What a lowering that succeeds gives: the checks passed, the lowered functions, and the
+    `fmt` flag, which is whether some lowered body calls `fmt`. -/
 theorem lowerProg_some {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerProg K ds = some p) :
-    ∃ fs, namesOK ds = true ∧ sealedOK ds = true ∧ lowerFuns K ds = some fs ∧
-      fitsAll (progStructs ds) (progSealeds ds) fs = true ∧ p = progOf (progStructs ds) (progSealeds ds) fs := by
+    ∃ fs u, namesOK ds = true ∧ sealedOK ds = true ∧ lowerFuns K ds u = some fs ∧ usesFmt fs = u ∧
+      fitsAll (progStructs ds) (progSealeds ds) fs u = true ∧ p = progOf (progStructs ds) (progSealeds ds) fs u := by
   unfold lowerProg at h
   split at h
   · rename_i hok
     simp only [Bool.and_eq_true] at hok
     split at h
-    · rename_i fs hfs
+    · rename_i u fs hw
+      obtain ⟨hfs, hu⟩ := withFmt_some hw
       split at h
-      · rename_i hfit; cases h; exact ⟨fs, hok.1, hok.2, hfs, hfit, rfl⟩
+      · rename_i hfit; cases h; exact ⟨fs, u, hok.1, hok.2, hfs, hu, hfit, rfl⟩
       · cases h
     · cases h
   · cases h
+
+/-- A program of lowered functions with `fmt` flag `u` imports `fmt` exactly when `u`. -/
+theorem progFmt_progOf (sts : List (String × Fields)) (ses : List (String × Cases))
+    (fs : List (String × Sig × List Stmt)) (u : Bool) : progFmt (progOf sts ses fs u) = u := by
+  cases u <;> cases h : usesStd sts ses <;> simp [progFmt, progOf, mainPkg, h, fmtImport, stdImport] <;> decide
+
+/-- **The `fmt` import, pinned** (step 5b): a lowered program imports `fmt` exactly when some
+    lowered body calls it. -/
+theorem lowerProg_fmt {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerProg K ds = some p) :
+    ∃ fs, p = progOf (progStructs ds) (progSealeds ds) fs (progFmt p) ∧
+      (progFmt p = true ↔ ∃ d ∈ fs, fmtSs d.2.2 = true) := by
+  obtain ⟨fs, u, -, -, -, hu, -, rfl⟩ := lowerProg_some h
+  rw [progFmt_progOf]
+  exact ⟨fs, rfl, by rw [← hu]; simp [usesFmt]⟩
+
+/-- **A lowering with `fmt` not allowed is the same with it allowed** (`lowerFun_monoS`). -/
+theorem lowerFuns_fm {K : Nat} {ds : Spec.Decls} {fs : List (String × Sig × List Stmt)}
+    (h : lowerFuns K ds = some fs) (fm : Bool) : lowerFuns K ds fm = some fs := by
+  unfold lowerFuns at h ⊢
+  have hS : SigsLe (progSigs ds) (progSigs ds fm) := ⟨rfl, rfl, rfl, rfl, Nat.le_refl _, fun h => by cases h⟩
+  have key : ∀ (l : List (String × Spec.Func)) (fs : List (String × Sig × List Stmt)),
+      l.mapM (fun x => lowerOne K (progSigs ds) x.1 x.2) = some fs →
+      l.mapM (fun x => lowerOne K (progSigs ds fm) x.1 x.2) = some fs := by
+    intro l
+    induction l with
+    | nil => intro fs h; exact h
+    | cons x l ih =>
+      intro fs h
+      simp only [List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
+        Option.some.injEq] at h ⊢
+      obtain ⟨y, hy, ys, hys, rfl⟩ := h
+      refine ⟨y, ?_, ys, ih ys hys, rfl⟩
+      simp only [lowerOne, Option.bind_eq_bind, Option.bind_eq_some_iff] at hy ⊢
+      obtain ⟨sig, hsig, lb, hlb, hy⟩ := hy
+      exact ⟨sig, hsig, lb, lowerFun_monoS hS x.1 x.2 lb hlb, hy⟩
+  exact key _ fs h
+
+/-- Functions whose lowering calls no `fmt`: the flag is `false`, the bodies those of the
+    lowering with `fmt` not allowed. -/
+theorem withFmt_lowerFuns {K : Nat} {ds : Spec.Decls} {fs : List (String × Sig × List Stmt)}
+    (hl : lowerFuns K ds = some fs) (hu : usesFmt fs = false) :
+    withFmt usesFmt (fmOK ds) (fun u => lowerFuns K ds u) = some (false, fs) := by
+  simp [withFmt, lowerFuns_fm hl, hu]
 
 /-! ## `buildCtx` of a lowered program -/
 
@@ -1374,9 +1520,9 @@ theorem variant_of {L : List (String × List Spec.Variant)} (hn : (L.flatMap (fu
     with each case's type, tag constant and `Apply`, beside the standard library's excerpt,
     and `main`'s file imports it. -/
 theorem progOf_funRel0 {K : Nat} {ds : Spec.Decls} {fs0 : List (String × Sig × List Stmt)} (hok : namesOK ds = true)
-    (hsok : sealedOK ds = true) (hfs : lowerFuns K ds = some fs0) (ex : List (String × Sig × List Stmt))
-    (hex : ∀ y ∈ ex, reservedNames.contains y.1 = false) (hexnd : (declKeys ds ++ ex.map (·.1)).Nodup) (fmt : Bool) :
-    FunRel0 K (progSigs ds) ds (buildCtx (progOf (progStructs ds) (progSealeds ds) (fs0 ++ ex) fmt)) "main" := by
+    (hsok : sealedOK ds = true) {fmt : Bool} (hfs : lowerFuns K ds fmt = some fs0) (ex : List (String × Sig × List Stmt))
+    (hex : ∀ y ∈ ex, reservedNames.contains y.1 = false) (hexnd : (declKeys ds ++ ex.map (·.1)).Nodup) :
+    FunRel0 K (progSigs ds fmt) ds (buildCtx (progOf (progStructs ds) (progSealeds ds) (fs0 ++ ex) fmt)) "main" := by
   generalize hfsdef : fs0 ++ ex = fs
   simp only [namesOK, Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq, List.any_eq_false,
     List.all_eq_true] at hok
@@ -1449,7 +1595,7 @@ theorem progOf_funRel0 {K : Nat} {ds : Spec.Decls} {fs0 : List (String × Sig ×
   have hmainOK : usesStd sts ses = true → MainOK (buildCtx (progOf sts ses fs fmt)) (buildPkg names (mainPkg sts ses fs fmt)) 0 :=
     fun hu => ⟨hmain, himp0 hu, hnames3⟩
   -- the struct table's structs are the declared ones
-  have hsts' : ∀ S fs', (progSigs ds).st S = some fs' → (S, fs') ∈ sts ∧ usesStd sts ses = true := by
+  have hsts' : ∀ S fs', (progSigs ds fmt).st S = some fs' → (S, fs') ∈ sts ∧ usesStd sts ses = true := by
     intro S fs' hS
     have hm : (S, fs') ∈ sts := hsts ▸ progStructs_mem hS
     exact ⟨hm, by cases sts with | nil => cases hm | cons _ _ => rfl⟩
@@ -1508,7 +1654,7 @@ theorem progOf_funRel0 {K : Nat} {ds : Spec.Decls} {fs0 : List (String × Sig ×
     refine ⟨⟨buildPkg names (mainPkg sts ses fs fmt), 0,
       { toMainOK := hmainOK hne, decl := hdP, local_ := hloc,
         fields := fields_decl hdeclT hdeclS fsP (structTable_closed hP) }⟩, by simpa using hnd'⟩
-  refine ⟨by decide, ?_, ⟨_, hmain, ?_, ?_⟩, ?_, ?_, ?_, ?_⟩
+  refine ⟨by decide, ?_, ⟨_, hmain, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_⟩
   · -- no called name is a temporary's
     intro f hf
     unfold progSigs at hf
@@ -1533,7 +1679,7 @@ theorem progOf_funRel0 {K : Nat} {ds : Spec.Decls} {fs0 : List (String × Sig ×
     obtain ⟨y, hy0, hly⟩ := mapM_some_mem hfs hmem
     have hy : y ∈ fs := by rw [← hfsdef]; exact List.mem_append_left _ hy0
     obtain ⟨xks', ρ', hs', hsig', hl, -⟩ := lowerOne_some hly
-    rw [show (progSigs ds).st = structTable ds from rfl, show (progSigs ds).se = sealedTable ds from rfl,
+    rw [show (progSigs ds fmt).st = structTable ds from rfl, show (progSigs ds fmt).se = sealedTable ds from rfl,
       show (f, F).snd = F from rfl, hs] at hs'
     cases hs'
     have hy1 : y.1 = f := lowerOne_fst hly
@@ -1626,15 +1772,43 @@ theorem progOf_funRel0 {K : Nat} {ds : Spec.Decls} {fs0 : List (String × Sig ×
         rfl
       subst hfi
       cases fmt <;> simp [importOf, calleeEnv, hmain', himps, hne, hin hne, hfmtN, List.lookup]
+  · -- with `fmt` allowed: no package is `fmt`, and `main`'s file imports it
+    intro hfmt
+    change fmt = true at hfmt
+    subst hfmt
+    refine ⟨?_, ?_⟩
+    · simp only [buildCtx, Std.HashMap.get?_eq_getElem?]
+      rw [foldl_insert_not_mem]
+      · simp
+      · intro pk hpk
+        simp only [progOf, List.mem_cons] at hpk
+        rcases hpk with rfl | hpk
+        · simp [mainPkg]
+        · split at hpk
+          · simp only [List.mem_singleton] at hpk; subst hpk
+            unfold stdOf; split <;> simp [stdExcerpt, stdExcerptS]
+          · simp at hpk
+    · intro p' f fi tps sig b hp hf
+      rw [hmain] at hp
+      cases hp
+      rw [hlook] at hf
+      rcases insAll_val _ hf with h0 | ⟨e, he, hdo⟩
+      · simp at h0
+      · have hfi : fi = 0 := by
+          rcases entries_file0 he with ⟨s', hs'⟩ | ⟨_, _, _, hs'⟩ | ⟨_, _, _, hs'⟩ <;> rw [hs'] at hdo <;> cases hdo
+          rfl
+        subst hfi
+        simp [importOf, calleeEnv, hmain', himps, hfmtN, List.lookup]
 
 theorem declKeys_nodup {ds : Spec.Decls} (hsok : sealedOK ds = true) : (declKeys ds).Nodup := by
   simp only [sealedOK, Bool.and_eq_true, decide_eq_true_eq] at hsok
   exact hsok.1.1.1.1.1.1.1
 
 theorem lowerProg_funRel0 {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerProg K ds = some p) :
-    FunRel0 K (progSigs ds) ds (buildCtx p) "main" := by
-  obtain ⟨fs, hok, hsok, hfs, -, rfl⟩ := lowerProg_some h
-  have := progOf_funRel0 hok hsok hfs [] (by simp) (by simpa using declKeys_nodup hsok) false
+    FunRel0 K (progSigs ds (progFmt p)) ds (buildCtx p) "main" := by
+  obtain ⟨fs, u, hok, hsok, hfs, -, -, rfl⟩ := lowerProg_some h
+  have := progOf_funRel0 hok hsok hfs [] (by simp) (by simpa using declKeys_nodup hsok)
+  rw [progFmt_progOf]
   simpa using this
 
 theorem tagName_ne_v (T C : String) : tagName T C ≠ "v" := by
@@ -1681,15 +1855,14 @@ theorem find_case : ∀ {L : List (String × Cases)}, (L.flatMap fun x => x.2.ma
     (`StdOptOK`), `main` declares the type (`SealedOK`) and the case with its `Unapply`
     as the transformer writes them, and no other case has its tag (`UnapplyOK`). -/
 theorem progOf_unapply {K : Nat} {ds : Spec.Decls} {fs0 : List (String × Sig × List Stmt)} (hok : namesOK ds = true)
-    (hsok : sealedOK ds = true) (hfs : lowerFuns K ds = some fs0) (ex : List (String × Sig × List Stmt))
-    (hex : ∀ y ∈ ex, reservedNames.contains y.1 = false) (hexnd : (declKeys ds ++ ex.map (·.1)).Nodup) (fmt : Bool)
-    {T : String} {cs : Cases} (hT : sealedTable ds T = some cs) {C : String} {tag : Nat} {fl : List (String × BKind)}
+    (hsok : sealedOK ds = true) {fmt : Bool} (hfs : lowerFuns K ds fmt = some fs0) (ex : List (String × Sig × List Stmt))
+    (hex : ∀ y ∈ ex, reservedNames.contains y.1 = false) (hexnd : (declKeys ds ++ ex.map (·.1)).Nodup) {T : String} {cs : Cases} (hT : sealedTable ds T = some cs) {C : String} {tag : Nat} {fl : List (String × BKind)}
     (hlk : cs.lookup C = some (tag, fl)) :
     ∃ pstd pm fi, StdOptOK (buildCtx (progOf (progStructs ds) (progSealeds ds) (fs0 ++ ex) fmt)) pstd ∧
       SealedOK (buildCtx (progOf (progStructs ds) (progSealeds ds) (fs0 ++ ex) fmt)) pm fi T cs ∧
       ((sealedTys cs).map (·.1)).Nodup ∧
       UnapplyOK (buildCtx (progOf (progStructs ds) (progSealeds ds) (fs0 ++ ex) fmt)) pm T C cs tag fl := by
-  have hFR := progOf_funRel0 hok hsok hfs ex hex hexnd fmt
+  have hFR := progOf_funRel0 hok hsok hfs ex hex hexnd
   obtain ⟨-, ⟨⟨pm0, fi, hSOK⟩, hndT⟩, -, -⟩ := hFR.sealeds T cs hT
   generalize hfsdef : fs0 ++ ex = fs at hFR hSOK ⊢
   simp only [namesOK, Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq, List.any_eq_false,
@@ -1707,7 +1880,7 @@ theorem progOf_unapply {K : Nat} {ds : Spec.Decls} {fs0 : List (String × Sig ×
     | nil => exact absurd hs hne
     | cons _ _ => rfl
   -- the case, from `FunRel.cases`
-  have hce : (progSigs ds).ce C = some (T, cs) := find_case hndC' hm (by simp [hlk])
+  have hce : (progSigs ds fmt).ce C = some (T, cs) := find_case hndC' hm (by simp [hlk])
   obtain ⟨-, pm, tag', fl', v, hpmain, hcase, -⟩ := hFR.cases C T cs hce
   have hlk' := hcase.look
   rw [hlk] at hlk'
@@ -1796,23 +1969,33 @@ theorem lowerProg_unapply {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerPr
     (hlk : cs.lookup C = some (tag, fl)) :
     ∃ pstd pm fi, StdOptOK (buildCtx p) pstd ∧ SealedOK (buildCtx p) pm fi T cs ∧
       ((sealedTys cs).map (·.1)).Nodup ∧ UnapplyOK (buildCtx p) pm T C cs tag fl := by
-  obtain ⟨fs, hok, hsok, hfs, -, rfl⟩ := lowerProg_some h
-  have := progOf_unapply hok hsok hfs [] (by simp) (by simpa using declKeys_nodup hsok) false hT hlk
+  obtain ⟨fs, u, hok, hsok, hfs, -, -, rfl⟩ := lowerProg_some h
+  have := progOf_unapply hok hsok hfs [] (by simp) (by simpa using declKeys_nodup hsok) hT hlk
   rw [List.append_nil] at this
   exact this
 
 theorem progOf_funRel {K : Nat} {ds : Spec.Decls} {fs0 : List (String × Sig × List Stmt)} (hok : namesOK ds = true)
-    (hsok : sealedOK ds = true) (hfs : lowerFuns K ds = some fs0) (ex : List (String × Sig × List Stmt))
-    (hex : ∀ y ∈ ex, reservedNames.contains y.1 = false) (hexnd : (declKeys ds ++ ex.map (·.1)).Nodup) (fmt : Bool) :
-    FunRel K (progSigs ds) ds (buildCtx (progOf (progStructs ds) (progSealeds ds) (fs0 ++ ex) fmt)) "main" :=
-  { progOf_funRel0 hok hsok hfs ex hex hexnd fmt with
-    unapply := fun _ _ _ _ _ hT hlk => progOf_unapply hok hsok hfs ex hex hexnd fmt hT hlk }
+    (hsok : sealedOK ds = true) {fmt : Bool} (hfs : lowerFuns K ds fmt = some fs0) (ex : List (String × Sig × List Stmt))
+    (hex : ∀ y ∈ ex, reservedNames.contains y.1 = false) (hexnd : (declKeys ds ++ ex.map (·.1)).Nodup) :
+    FunRel K (progSigs ds fmt) ds (buildCtx (progOf (progStructs ds) (progSealeds ds) (fs0 ++ ex) fmt)) "main" :=
+  { progOf_funRel0 hok hsok hfs ex hex hexnd with
+    unapply := fun _ _ _ _ _ hT hlk => progOf_unapply hok hsok hfs ex hex hexnd hT hlk }
 
+/-- **`FunRel` for a lowered program**, its code allowed to call `fmt` exactly where the
+    file imports it (`progFmt`; `false` for a program whose bodies call no `fmt`). -/
 theorem lowerProg_funRel {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerProg K ds = some p) :
-    FunRel K (progSigs ds) ds (buildCtx p) "main" := by
-  obtain ⟨fs, hok, hsok, hfs, -, rfl⟩ := lowerProg_some h
-  have := progOf_funRel hok hsok hfs [] (by simp) (by simpa using declKeys_nodup hsok) false
+    FunRel K (progSigs ds (progFmt p)) ds (buildCtx p) "main" := by
+  obtain ⟨fs, u, hok, hsok, hfs, -, -, rfl⟩ := lowerProg_some h
+  have := progOf_funRel hok hsok hfs [] (by simp) (by simpa using declKeys_nodup hsok)
+  rw [progFmt_progOf]
   simpa using this
+
+/-- `lowerProg_funRel` for a program whose bodies call no `fmt`. -/
+theorem lowerProg_funRelF {K : Nat} {ds : Spec.Decls} {sts : List (String × Fields)} {ses : List (String × Cases)}
+    {fs : List (String × Sig × List Stmt)} (h : lowerProg K ds = some (progOf sts ses fs)) :
+    FunRel K (progSigs ds) ds (buildCtx (progOf sts ses fs)) "main" := by
+  have := lowerProg_funRel h
+  rwa [progFmt_progOf] at this
 
 /-! ## gc's order leaves a lowered program as written -/
 
@@ -1968,10 +2151,10 @@ theorem gc_progOf (sts : List (String × Fields)) (ses : List (String × Cases))
     unchanged (`gc_runs3`'s argument, for the whole program). -/
 theorem lowerProg_gc {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerProg K ds = some p) :
     Order.gc p = p := by
-  obtain ⟨fs, -, -, hfs, hfit, rfl⟩ := lowerProg_some h
+  obtain ⟨fs, u, -, -, hfs, -, hfit, rfl⟩ := lowerProg_some h
   simp only [fitsAll, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, List.isEmpty_iff] at hfit
   obtain ⟨⟨hf1, hf2⟩, hf3⟩ := hfit
-  refine gc_progOf _ _ fs false (fun d hd => ?_) (fun d hd => fitsSs_sound _ _ (hf1 d hd))
+  refine gc_progOf _ _ fs u (fun d hd => ?_) (fun d hd => fitsSs_sound _ _ (hf1 d hd))
     (fun x hx c hc => bodyFits_sound (hf2 x hx c hc).1) (fun x hx c hc => bodyFits_sound (hf2 x hx c hc).2)
     (fun hne => by
       rcases hf3 with he | ⟨⟨⟨hS, hN⟩, hI⟩, hD⟩

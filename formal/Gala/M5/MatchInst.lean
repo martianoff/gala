@@ -116,7 +116,7 @@ theorem area_fitsAll : fitsAll [] shapeSes areaFs = true := by
 /-- **`lowerProg` lowers the program**: `Shape`'s declarations, `mkCircle`, `circW` and
     `area`, beside the standard library's excerpt. -/
 theorem area_lowerProg : lowerProg 200 areaDs = some (progOf [] shapeSes areaFs) := by
-  simp [lowerProg, show namesOK areaDs = true by decide, area_sealedOK, area_lowerFuns,
+  simp [lowerProg, show namesOK areaDs = true by decide, area_sealedOK, withFmt_lowerFuns area_lowerFuns (by decide),
     show progSealeds areaDs = shapeSes from rfl, show progStructs areaDs = [] from rfl, area_fitsAll]
 
 /-! ## #996's scoping, through the theorems
@@ -166,7 +166,7 @@ theorem empty_inv3 {K : Nat} {cx : Ctx} {ds : Spec.Decls} (hF : FunRel K (progSi
     Inv3 cx "main" (progSigs ds) (fun _ => none) pick996Core g pick996Env := by
   obtain ⟨p, hpk, hobjs, -⟩ := hF.pkg
   refine ⟨⟨(fun _ _ h => by cases h), ho.symm, ?_⟩, rfl, rfl, fun x _ => ⟨rfl, fun _ => by simp [pick996Env, Env.lookup]⟩,
-    fun _ _ => rfl, by simp [hc, ht], fun S fs h => (hst S fs h).elim⟩
+    fun _ _ => rfl, by simp [hc, ht], fun S fs h => (hst S fs h).elim, fun h => by cases h⟩
   refine ⟨rfl, fun x hx => ?_⟩
   have ho : p.objs.get? x = none := hobjs x (by simp only [List.mem_cons] at hx ⊢; rcases hx with h | h | h <;> simp_all)
   have hexp : exported x = false := by
@@ -353,7 +353,7 @@ theorem pick_fitsAll : fitsAll [] shapeSes pickFs = true := by
 /-- **`lowerProg` lowers the program**: `Shape`'s declarations, `mkCircle`, `circW` and
     `pick`, beside the standard library's excerpt. -/
 theorem pick_lowerProg : lowerProg 200 pick996Ds = some (progOf [] shapeSes pickFs) := by
-  simp [lowerProg, show namesOK pick996Ds = true by decide, pick_sealedOK, pick_lowerFuns,
+  simp [lowerProg, show namesOK pick996Ds = true by decide, pick_sealedOK, withFmt_lowerFuns pick_lowerFuns (by decide),
     show progSealeds pick996Ds = shapeSes from rfl, show progStructs pick996Ds = [] from rfl, pick_fitsAll]
 
 /-- **`pick(Circle(3), 7)` gives `10` in GoCore**, as in galaspec (`pick_spec_10`):
@@ -362,7 +362,7 @@ theorem pick_lowerProg : lowerProg 200 pick996Ds = some (progOf [] shapeSes pick
 theorem pick_gocore_10 (g : St) (hc : g.cells = #[])
     (ht : g.types = #[]) (ho : g.out = "") (hg : (progSigs pick996Ds).S * 30 ≤ g.steps) (N : Nat) (hN : N ≥ 200 * 9) :
     ∃ g', (evalExpr (buildCtx (progOf [] shapeSes pickFs)) N pick996Env pick996CallG).run.run g = (.ok (.int intTy 10), g') := by
-  have hF := lowerProg_funRel pick_lowerProg
+  have hF := lowerProg_funRelF pick_lowerProg
   have h := calls_correct pick996Ds (buildCtx (progOf [] shapeSes pickFs)) "main" 200 (progSigs pick996Ds) hF (by omega) (fun _ => none) pick996Call .int
     pick996CallG pick996_lowerC { pick996Core with steps := 30 } g pick996Env (empty_inv3 hF (fun S fs h => by simp [progSigs, structTable, pick996Ds, shapeDs] at h) g hc ht ho) hg 9 N hN
   obtain ⟨s', hspec⟩ := pick_spec_10

@@ -164,12 +164,12 @@ theorem sw_lowerProg : lowerProg 11 swDs = some (progOf [] [] swFs) := by
       chEs, chOS, chOE, isVarObj, buildCtx, buildPkg, progOf, mainPkg, mainDecls, usesStd, funDecl, Id.run, List.forIn_cons,
       List.forIn_nil, List.foldl_cons, List.foldl_nil, id_pure, idb,
       Std.HashMap.getElem?_insert, declaredBy, sw_tmps.1, sw_tmps.2.1, sw_tmps.2.2]
-  simp [lowerProg, hn, sw_lowerFuns, hfit, show progStructs swDs = [] from rfl, show progSealeds swDs = [] from rfl, show sealedOK swDs = true by decide]
+  simp [lowerProg, hn, withFmt_lowerFuns sw_lowerFuns (by decide), hfit, show progStructs swDs = [] from rfl, show progSealeds swDs = [] from rfl, show sealedOK swDs = true by decide]
 
 /-- `sw`'s `FunRel`, from the context of the lowered program (`lowerProg_funRel`), which is
     the context above (`sw_buildCtx`). -/
 theorem sw_funRel : FunRel 11 swSg swDs swCtx "main" := by
-  have h := lowerProg_funRel sw_lowerProg
+  have h := lowerProg_funRelF sw_lowerProg
   rwa [sw_buildCtx, sw_progSigs] at h
 
 def swCall : Spec.Expr := .call (.name "sw") [.lit (.int 1), .lit (.int 2), .lit (.int 2)]
@@ -179,7 +179,7 @@ theorem sw_lowerC : lowerC 11 swSg (fun _ => none) swCall = some (.int, swCallG)
 
 theorem sw_inv3 (k : Nat) : Inv3 swCtx "main" swSg (fun _ => none) incCore { incSt with steps := k } incEnv := by
   refine ⟨⟨(fun _ _ h => by cases h), rfl, ?_⟩, rfl, rfl, fun x _ => ⟨rfl, fun _ => by simp [incEnv, Env.lookup]⟩,
-    fun _ _ => rfl, rfl, fun _ _ h => nomatch h⟩
+    fun _ _ => rfl, rfl, (fun _ _ h => nomatch h), fun h => nomatch h⟩
   refine ⟨rfl, fun x hx => ?_⟩
   have ho : swPkg.objs.get? x = none := by
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hx

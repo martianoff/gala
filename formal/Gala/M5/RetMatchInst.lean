@@ -65,7 +65,7 @@ theorem env_fitsAll : fitsAll [] [] envFs = true := by
 
 /-- **`lowerProg` lowers the program.** -/
 theorem env_lowerProg : lowerProg 200 envDs = some (progOf [] [] envFs) := by
-  simp [lowerProg, show namesOK envDs = true by decide, show sealedOK envDs = true by decide, env_lowerFuns,
+  simp [lowerProg, show namesOK envDs = true by decide, show sealedOK envDs = true by decide, withFmt_lowerFuns env_lowerFuns (by decide),
     show progSealeds envDs = [] from rfl, show progStructs envDs = [] from rfl, env_fitsAll]
 
 def envCall (s : String) : Spec.Expr := .call (.name "describeEnv") [.lit (.str s)]
@@ -77,12 +77,6 @@ set_option exponentiation.threshold 1024 in
 theorem env_lowerC : lowerC 200 (progSigs envDs) (fun _ => none) (envCall "HOME") =
     some (.str, envCallG "HOME") := by
   with_unfolding_all rfl
-
-theorem eval_lit_str_run (ds : Spec.Decls) (d k : Nat) (x : String) (s : Spec.St) (hs : s.steps = k + 1) :
-    (Spec.eval ds (d + 1) (.lit (.str x))).run.run s = (.ok (.str x), { s with steps := k }) := by
-  rw [Spec.eval.eq_def]
-  simp [tick_succ s k hs]
-  rfl
 
 /-- `describeEnv`'s body from the frame `key = "HOME"`: the block, the `return`, the `match`,
     its first arm. -/
@@ -101,7 +95,7 @@ theorem env_body_home (k : Nat) :
   rw [show ∀ c : Spec.Core, (Spec.deref (.str "HOME")).run.run c = (.ok (.str "HOME"), c) from fun _ => rfl]
   simp only
   rw [evalCases_hit envDs 5 _ _ _ _ _ [] (matchPat_lit (kb := .str) rfl (by decide) _)]
-  rw [eval_lit_str_run envDs 4 (k + 3) _ _ rfl]
+  rw [eval_strLit_run envDs 4 (k + 3) _ _ rfl]
   exact ⟨_, rfl⟩
 
 theorem env_resolve : Spec.resolve envDs [] [] "describeEnv" = .func envF := by
@@ -113,7 +107,7 @@ theorem env_args :
   rw [Spec.funcArgs.eq_def]
   rw [bindArgs_pos envDs 8 _ _ _ _ (by intro x hx; simp at hx; rcases hx with rfl; rfl) rfl
     (by intro j hj; simp [envF] at hj; rcases (by omega : j = 0) with rfl; exact ⟨_, rfl⟩)]
-  rw [evalList_cons_run, eval_lit_str_run envDs 7 28 _ _ rfl]
+  rw [evalList_cons_run, eval_strLit_run envDs 7 28 _ _ rfl]
   simp only
   rw [evalList_nil_run]
 
@@ -143,7 +137,7 @@ theorem env_gocore_home (g : St) (hc : g.cells = #[])
     (ht : g.types = #[]) (ho : g.out = "") (hg : (progSigs envDs).S * 30 ≤ g.steps) (N : Nat) (hN : N ≥ 200 * 9) :
     ∃ ty g', (evalExpr (buildCtx (progOf [] [] envFs)) N pick996Env (envCallG "HOME")).run.run g =
       (.ok (.str ty "home directory"), g') := by
-  have hF := lowerProg_funRel env_lowerProg
+  have hF := lowerProg_funRelF env_lowerProg
   have h := calls_correct envDs (buildCtx (progOf [] [] envFs)) "main" 200 (progSigs envDs) hF (by omega) (fun _ => none) (envCall "HOME")
     .str (envCallG "HOME") env_lowerC { pick996Core with steps := 30 } g pick996Env
     (empty_inv3 hF (fun S fs h => by simp [progSigs, structTable, envDs] at h) g hc ht ho) hg 9 N hN

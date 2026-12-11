@@ -133,14 +133,14 @@ theorem tw_lowerProg : lowerProg 11 twDs = some (progOf twSts [] twFs) := by
   have hfit : fitsAll twSts [] twFs = true :=
     fitsAll_of (by simp [twFs]) (by decide) fun M F hC hE hA hT _ => by
       fits_eval [twFs, twSts, mkBody, tnBody, ptFields, tallyFields, Fields.specs, fieldTyE, typeDecl, hC, hE, hA, hT]
-  simp [lowerProg, hn, tw_lowerFuns, tw_progStructs, hfit, show progSealeds twDs = [] from rfl, show sealedOK twDs = true by decide]
+  simp [lowerProg, hn, withFmt_lowerFuns tw_lowerFuns (by decide), tw_progStructs, hfit, show progSealeds twDs = [] from rfl, show sealedOK twDs = true by decide]
 
 /-- **`FunRel` with a struct table that is not empty**: from the context of the lowered
     program, `FunRel.structs` (`Point` and `Tally` declared in `main` as the transformer
     writes them, the standard library's excerpt beside them) and `FunRel.std` (`main`'s
     file imports it). -/
 theorem tw_funRel : FunRel 11 (progSigs twDs) twDs (buildCtx (progOf twSts [] twFs)) "main" :=
-  lowerProg_funRel tw_lowerProg
+  lowerProg_funRelF tw_lowerProg
 
 /-- **gc's model leaves the program as written**, the standard library's excerpt included. -/
 theorem tw_gc : Order.gc (progOf twSts [] twFs) = progOf twSts [] twFs := lowerProg_gc tw_lowerProg
@@ -166,11 +166,11 @@ theorem pt_lowerProg : lowerProg 11 ptDs = some (progOf ptSts [] ptFs) := by
   have hfit : fitsAll ptSts [] ptFs = true :=
     fitsAll_of (by simp [ptFs]) (by decide) fun M F hC hE hA hT _ => by
       fits_eval [ptFs, ptSts, mkBody, pxBody, ptFields, tallyFields, Fields.specs, fieldTyE, typeDecl, hC, hE, hA, hT]
-  simp [lowerProg, hn, pt_lowerFuns, hps, hfit, show progSealeds ptDs = [] from rfl, show sealedOK ptDs = true by decide]
+  simp [lowerProg, hn, withFmt_lowerFuns pt_lowerFuns (by decide), hps, hfit, show progSealeds ptDs = [] from rfl, show sealedOK ptDs = true by decide]
 
 /-- **`FunRel` for `mk` and `px`'s program**, from the context of the lowered program. -/
 theorem pt_funRel : FunRel 11 (progSigs ptDs) ptDs (buildCtx (progOf ptSts [] ptFs)) "main" :=
-  lowerProg_funRel pt_lowerProg
+  lowerProg_funRelF pt_lowerProg
 
 /-- **gc's model leaves `mk` and `px`'s program as written**, `px`'s `Get` call included. -/
 theorem pt_gc : Order.gc (progOf ptSts [] ptFs) = progOf ptSts [] ptFs := lowerProg_gc pt_lowerProg

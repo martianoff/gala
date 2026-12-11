@@ -461,7 +461,7 @@ theorem leaf_cont (hL : LoopFn ds K sg f F xks ρ st) (hE0 : EnvOK cx P sg xks e
     (paramCells_mono hpc hgf.2.2.1)
     (fun x k' c hk' hc => by obtain ⟨c', hc', -, -, -, hsz⟩ := hcell x k' hk'; rw [hc] at hc'; cases hc'; exact hsz)
     (fun f' hf' => by rw [hgl1]; exact hi.globals f' hf') (by rw [ho1]; exact hi.inv.out.trans (gframe_out hgf).symm)
-    hi'.sync hE0.std
+    hi'.sync hE0.std hE0.fmt
   have hgP : GFrameP n g (storeAll g' (mkAsg env0 0 xks ws)) := gframeP_trans (gframeP_of hgf)
     (gframeP_storeAll g' _ (fun a ha => by
       obtain ⟨m', x, k', w, hx, hw, rfl⟩ := mem_mkAsg env0 0 xks ws a ha

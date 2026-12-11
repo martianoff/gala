@@ -270,7 +270,24 @@ def requiredTheorems : List Name := [
   `Gala.M5.spinM_lowerProgram,
   `Gala.M5.spinM_spec_diverges,
   `Gala.M5.spin_program_diverges,
-  `Gala.M5.scanFmtArgs_eq
+  `Gala.M5.scanFmtArgs_eq,
+  `Gala.M5.sprintf_correct,
+  `Gala.M5.sprintf_inst,
+  `Gala.M5.lowerProg_fmt,
+  `Gala.M5.lowerProgram_fmt,
+  `Gala.M5.lowerMain_fmt,
+  `Gala.M5.pct_lowerC,
+  `Gala.M5.pct_spec_ok,
+  `Gala.M5.pct_gocore,
+  `Gala.M5.sinc_lowerC,
+  `Gala.M5.sinc_fmt,
+  `Gala.M5.sinc_funRel,
+  `Gala.M5.sinc_spec_ok,
+  `Gala.M5.sinc_gocore,
+  `Gala.M5.cmp_body3,
+  `Gala.M5.cmp_not_body3,
+  `Gala.M5.cmpOk_lowerC,
+  `Gala.M5.cmpBad_lowerC
 ]
 
 /-- The library's modules: `Gala` plus one module per `.lean` file under `Gala/`. -/

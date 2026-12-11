@@ -102,10 +102,12 @@ theorem fact_lowerProgram : lowerProgram 11 factProg = some factQ := by
       Std.HashMap.getD_insert, Std.HashMap.getD_empty, fmt_split, Scope.qualified?, Std.HashMap.get?_eq_getElem?,
       List.forIn_cons, List.forIn_nil, List.foldl_cons, List.foldl_nil, id_pure, idb,
       Std.HashMap.getElem?_insert, Std.HashMap.getElem_insert, declaredBy, sw_tmps.1, sw_tmps.2.1]
-  have hp : mainPrints factMainF = true := rfl
+  have hm : lowerMain 11 factDs (progSigs factDs true) factMainF = some factMainGo := by
+    show lowerMain 11 factDs { progSigs factDs with fm := true } factMainF = _
+    rw [fact_progSigs]; rfl
   simp [lowerProgram, fact_collect, show namesOK factDs = true by decide, show sealedOK factDs = true by decide,
-    fact_lowerFuns, fact_progSigs, factMain_lowerMain,
-    hb, hfit, hp, show progStructs factDs = [] from rfl, show progSealeds factDs = [] from rfl,
+    withFmt_lowerAll (by decide) (lowerFuns_fm fact_lowerFuns true) hm (by rfl),
+    hb, hfit, show progStructs factDs = [] from rfl, show progSealeds factDs = [] from rfl,
     show factDs.funcs.lookup "main" = some factMainF from rfl, factQ, show factDs.unsupported = [] from rfl]
   decide
 
@@ -353,10 +355,12 @@ theorem spinM_lowerProgram : lowerProgram 11 spinProg = some spinQ := by
       Std.HashMap.getD_insert, Std.HashMap.getD_empty, fmt_split, Scope.qualified?, Std.HashMap.get?_eq_getElem?,
       List.forIn_cons, List.forIn_nil, List.foldl_cons, List.foldl_nil, id_pure, idb,
       Std.HashMap.getElem?_insert, Std.HashMap.getElem_insert, declaredBy, sw_tmps.1]
-  have hp : mainPrints spinMainF = true := rfl
+  have hm : lowerMain 11 spinMDs (progSigs spinMDs true) spinMainF = some spinMainGo := by
+    show lowerMain 11 spinMDs { progSigs spinMDs with fm := true } spinMainF = _
+    rw [spinM_progSigs]; rfl
   simp [lowerProgram, spinM_collect, show namesOK spinMDs = true by decide, show sealedOK spinMDs = true by decide,
-    spinM_lowerFuns, spinM_progSigs, spinMain_lowerMain,
-    hb, hfit, hp, show progStructs spinMDs = [] from rfl, show progSealeds spinMDs = [] from rfl,
+    withFmt_lowerAll (by decide) (lowerFuns_fm spinM_lowerFuns true) hm (by rfl),
+    hb, hfit, show progStructs spinMDs = [] from rfl, show progSealeds spinMDs = [] from rfl,
     show spinMDs.funcs.lookup "main" = some spinMainF from rfl, spinQ, show spinMDs.unsupported = [] from rfl]
   decide
 

@@ -105,15 +105,6 @@ def printS (las : List Expr) : Stmt := .expr (.call (.selector (.ident "fmt") "P
 
 section GoPrint
 
-theorem typeOf_fmt (cx : Ctx) (n : Nat) (env : Env) (f : String) (g : St)
-    (hl : env.lookup "fmt" = none) (hi : importOf cx env "fmt" = some "fmt") (hp : cx.pkgs.get? "fmt" = none)
-    (hf : f ≠ "Stringer") :
-    (typeOf? cx (n + 1) env (.selector (.ident "fmt") f)).run.run g = (.ok none, g) := by
-  rw [typeOf?]
-  have hp' : cx.pkgs["fmt"]? = none := by simpa [Std.HashMap.get?_eq_getElem?] using hp
-  simp [hl, hi, hp', libType?, hf]
-  rfl
-
 /-- GoCore's `fmt.Println(args)` statement, `fmt` the file's import of the package `fmt`
     (which the program does not hold) and no local: the arguments, then `fmtCall`. -/
 theorem exec_print_run (cx : Ctx) (n : Nat) (env : Env) (las : List Expr) (g : St)
@@ -322,7 +313,7 @@ theorem inv3_frameO {cx : Ctx} {P : String} {sg : Sigs} {κ : String → Option 
     {g g' : St} {env : Env} (hi : Inv3 cx P sg κ c g env) (hs : SFrameO c c') (hg : GFrameO g g')
     (ho : c'.out = g'.out) : Inv3 cx P sg κ c' g' env := by
   obtain ⟨hl, hgl⟩ := sframeO_parts hs
-  refine ⟨⟨locRel_mono hi.inv.loc hs.1 hl hg.1, ho, hi.inv.pre⟩, hi.pkg, hi.tenv, ?_, ?_, ?_, hi.std⟩
+  refine ⟨⟨locRel_mono hi.inv.loc hs.1 hl hg.1, ho, hi.inv.pre⟩, hi.pkg, hi.tenv, ?_, ?_, ?_, hi.std, hi.fmt⟩
   · intro x hx; rw [hl]; exact hi.closed x hx
   · intro f hf; rw [hgl]; exact hi.globals f hf
   · have := hg.2.2.2.1; have := hi.sync; omega

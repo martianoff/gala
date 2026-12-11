@@ -1031,8 +1031,8 @@ outside every claim already. For every `p` and `q` with `lower p = some q`, rela
    `unsupported`, where nothing is claimed).
 
 **The M5 statement**, proved for every program `lowerProgram` accepts; on the corpus
-that is 5 programs, measured by CallCount; `tco_factorial` is pinned as an instance
-(step 5a2, `formal/Gala/M5/Program.lean`):
+that is 6 programs, measured by CallCount; `tco_factorial` is pinned as an instance
+(step 5a2, `formal/Gala/M5/Program.lean`; step 5b added interpolation):
 
 ```lean
 theorem program_correct_gc {K : Nat} (hK : 11 ≤ K) {p : Spec.Program} {q : Program} (hq : lowerProgram K p = some q)
@@ -1046,7 +1046,8 @@ theorem program_diverge_gc {K : Nat} (hK : 11 ≤ K) {p : Spec.Program} {q : Pro
 
 - `lower` is `lowerProgram K`: `lowerProg`'s file (the functions of the lowered kinds, the
   structs and sealed types, the standard library's excerpt) with `main` as `lowerMain`
-  lowers it and `import "fmt"` where `main` prints. It refuses a package-level variable
+  lowers it and `import "fmt"` exactly where a lowered body calls `fmt` (`main`'s
+  `Println`, an interpolation's `fmt.Sprintf`; `lowerProgram_fmt`). It refuses a package-level variable
   and any declaration outside the subset, an import included, so the theorems are about
   programs without package-level state. `K ≥ 11` is the lowering's constant: GoCore's
   depth per galaspec level, which also bounds what it takes (the depth of call-free
@@ -1064,8 +1065,9 @@ theorem program_diverge_gc {K : Nat} (hK : 11 ≤ K) {p : Spec.Program} {q : Pro
   galaspec's `Println`, not with Go. That `lowerProgram` is what the transformer writes
   is M6. Each instance compares it with the CLI's Go: `factQ_eq` shows `tco_factorial`'s
   lowered file is the transpiler's, by `rfl`.
-- The 5 programs `lowerProgram` accepts: `hex_literals`, `match_nested_subject_unread`,
-  `tco_deep_sum`, `tco_factorial` and `tco_match_self_call`. The 3 without a `match` lower at `K = 11`.
+- The 6 programs `lowerProgram` accepts: `hex_literals`, `if_expression_block` (step 5b),
+  `match_nested_subject_unread`, `tco_deep_sum`, `tco_factorial` and `tco_match_self_call`. 3 lower at
+  `K = 11` (a `match` of `m` arms needs `16 * m + 100 ≤ K`, a format string of `n` characters `n + 9 ≤ K`).
   47 programs declare a package-level variable. Instances: `fact_program` (`tco_factorial`:
   GoCore's run, from depth and fuel 1443 on, ends normally printing `3628800`, from
   galaspec's run computed through ten iterations) and `spin_program_diverges` (a `main`
@@ -1269,6 +1271,12 @@ Each step is its own pull request with a theorem.
      numbers a self-tail-call loop's temporaries across the program (`_tmp_5`, `_tmp_6`
      in the program's third loop, and on through each later step of the same loop); M5's
      lowering numbers each step's from `_tmp_1` (step 3c).
+  2. *An embedded string literal as text (step 5b).* Core marks an interpolation's
+     literal run and an embedded string literal (`s"a${"b"}c"`) the same way, a string
+     literal part, so M5's lowering writes `"b"` into the format string as text (`%`
+     doubled), while the transformer writes `%s` with `"b"` as an argument. Both print the
+     same text; the lemma is that `fmt.Sprintf` reads `%s` of a string constant as the
+     string. Marking embedded literals apart in the Core export would remove it instead.
 - **What it removes:** the transformer from the trusted base, for each validated program.
 - **Risk:** the transformer's output must be normalized before comparison; a validator
   that is too strict rejects correct output and stalls coverage.
@@ -1655,7 +1663,8 @@ below; this is their order and where they stand.
     M3 had proved and M5 does not lower yet are tested only
     ([COVERAGE.md](../formal/COVERAGE.md)). Re-measure the value-position `match` and the
     typed `val` after step 5, which lifts printing and calls.
-  - Step 5, **in progress**: `main` and printing, then the theorems for whole programs.
+  - Step 5, **done** (an optional 5c, below, only if it gains a program): `main` and printing, the theorems for whole programs, and
+    interpolation.
     5a1, `main` and `Println`: proved. `lowerMain` lowers `main`'s body (step 3's
     statements, calls of the lowered functions in their expressions, and `Println` of
     `int`, `bool` and `string` values as the CLI's `fmt.Println(..)`, in a file that
@@ -1681,9 +1690,30 @@ below; this is their order and where they stand.
     or a case's (`Inv3.globals`), and the file imports `std` where the lowering knows a
     struct (`Inv3.std`). 5 programs lower whole. Re-measured: a `match` used as a value
     (2 functions, 0 programs held back) and a `match` as a statement (2 functions, 1
-    program). Next, 5b, interpolation.
+    program).
+    5b, interpolation: proved. `lowerC` lowers `s"..."` whose embedded expressions are of
+    a base kind, anywhere it lowers an expression, as the CLI writes it: the plain literal
+    with no embedded expression, else `fmt.Sprintf` of the format string (runs with `%`
+    doubled, `%d`, `%t` or `%s` per part) and the parts. `sprintf_correct` relates GoCore's
+    `fmt.Sprintf` model to galaspec's interpolation on base values (two models, the first
+    trusted and tested); the expression, body and divergence theorems cover the new case
+    with their statements unchanged. The file imports `fmt` exactly when a lowered body
+    calls it, decided in one place (`withFmt`; `lowerProg_fmt`, `lowerProgram_fmt`). gc's
+    order: a `fmt` call's arguments are read as Hoist's model reads them, a comparison an
+    O-node of its own, so `Body3` refuses an interpolation only where gc's model would
+    rewrite it (`cmp_body3`, `cmp_not_body3`). An embedded string literal is written as
+    text, not `%s` and an argument: an M6 normalization. Pinned through `calls_correct`:
+    `s"100% sure"` and `s"${inc(5)} and ${7}"` (`6 and 7` on both sides). Of `examples/`,
+    113 functions lower (88 before) and `lowerProgram` accepts 6 programs
+    (`if_expression_block` added; its galaspec run is not pinned, `tco_factorial` remains
+    the pinned whole program). Re-measured: a `match` used as a value holds back 2
+    functions and no program, a `match` as a statement 2 functions and 1 program. Deferred,
+    with their measure in the step 5 design: printing as a statement outside `main` and
+    unit-result functions called as statements (5c, conditional on a program gain),
+    printing structs and sealed values, package-level variables, `f"..."` format specs.
 - **M6:** per-program translation validation, with the six normalization lemmas M3 left (for the pattern forms M5 does not lower),
-  the temporaries' renaming M5 step 3c adds, and the order obligations M5 leaves (real
+  the temporaries' renaming M5 step 3c adds, the embedded string literal step 5b writes as
+  text (where the CLI writes `%s` and an argument), and the order obligations M5 leaves (real
   gc's copying, below).
 - **M7:** widening, S2 first, each construct family in galaspec, GoCore, the reference
   lowering and the validator together.

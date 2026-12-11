@@ -143,8 +143,10 @@ theorem lowerC_simple {K : Nat} {sg : Sigs} {κ : String → Option Kind} :
   | .call (.unsupported _) _, _, _, h
   | .tuple _, _, _, h | .mtch .., _, _, h
   | .block _, _, _, h | .ifStmt .., _, _, h | .ret _, _, _, h | .assign .., _, _, h | .incdec .., _, _, h
-  | .decl .., _, _, h | .interp _, _, _, h | .lambda .., _, _, h | .named .., _, _, h
+  | .decl .., _, _, h | .lambda .., _, _, h | .named .., _, _, h
   | .unsupported _, _, _, h => by simp [lowerC] at h
+  | .interp _, _, _, h => by
+    obtain ⟨-, _, _, -, ⟨-, rfl⟩ | ⟨-, -, -, -, rfl⟩⟩ := lowerC_interp h <;> rfl
 
 end Shapes
 
@@ -242,7 +244,8 @@ theorem inv3_tmp {cx : Ctx} {P : String} {sg : Sigs} {κ : String → Option Kin
   have hy := tmpName_ne_us i
   refine ⟨⟨?_, hi.inv.out, predeclared_bind hi.inv.pre _ _ hy (tmpName_ne_true i) (tmpName_ne_false i)⟩,
     (env_bind_parts env _ _).1.trans hi.pkg, (env_bind_parts env _ _).2.trans hi.tenv, ?_, hi.globals,
-    by simp [declG, hi.sync], fun S fs hs => (importOf_bind cx env _ _ "std").trans (hi.std S fs hs)⟩
+    by simp [declG, hi.sync], fun S fs hs => (importOf_bind cx env _ _ "std").trans (hi.std S fs hs),
+    fun hm => (importOf_bind cx env _ _ "fmt").trans (hi.fmt hm)⟩
   · intro x k hk
     have hxt : x ≠ tmpName i := by
       intro he; have := hnt x (by rw [hk]; rfl); rw [he, isTmp_tmpName] at this; cases this
@@ -882,7 +885,8 @@ theorem inv3_tmpBind {cx : Ctx} {P : String} {sg : Sigs} {κ : String → Option
   have hyf : t ≠ "false" := by intro e; subst e; simp [isTmp] at ht
   refine ⟨⟨?_, hi.inv.out, predeclared_bind hi.inv.pre _ _ hy hyt hyf⟩,
     (env_bind_parts env _ _).1.trans hi.pkg, (env_bind_parts env _ _).2.trans hi.tenv, ?_, hi.globals,
-    hi.sync, fun S fs hs => (importOf_bind cx env _ _ "std").trans (hi.std S fs hs)⟩
+    hi.sync, fun S fs hs => (importOf_bind cx env _ _ "std").trans (hi.std S fs hs),
+    fun hm => (importOf_bind cx env _ _ "fmt").trans (hi.fmt hm)⟩
   · intro x k hk
     have hxt : x ≠ t := by intro he; subst he; rw [hκ] at hk; cases hk
     obtain ⟨b, cell, v, w', hb, hv, hcell, hw', rest⟩ := hi.inv.loc x k hk
