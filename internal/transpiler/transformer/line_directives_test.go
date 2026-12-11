@@ -600,6 +600,7 @@ func TestLineDirectives_LambdaEndMarker(t *testing.T) {
 		{name: "a block's last statement", body: "func g(n int, d int) int {\n    var r = 0\n    if (n == 1) {\n        r = pick(() => n, 7)\n    } else if (10 / d == 0) {\n        r = 2\n    }\n    r\n}\n", needle: "}, 7)"},
 		{name: "match arm", body: "func g(n int, d int) int = n match {\n    case 1 => pick(() => n, 7)\n    case _ => 100 / d\n}\n", needle: "}, 7)"},
 		{name: "parameter default", body: "func g(n int, d int) int = h() + 100 / d\n", needle: "}) + 100/d"},
+		{name: "if statement condition", body: "func g(n int, d int) int {\n    var r = 0\n    if (reg(() => n)) {\n    } else if (100 / d == 0) {\n        r = 1\n    }\n    r\n}\n", needle: "}) {"},
 	}
 	trans := newLineDirectiveTranspiler()
 	for _, tc := range cases {
