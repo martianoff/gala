@@ -295,7 +295,7 @@ func (t *galaASTTransformer) lowerAssignment(d assignDecl) (ast.Stmt, error) {
 	// tuple assignment too (`a, n = NewImmutable(3), 4`).
 	unwrappedRhs := make([]ast.Expr, len(rhsExprs))
 	for i, r := range rhsExprs {
-		if len(rhsExprs) == len(targets) && !discards[i] && t.assignsBox(targets[i], lhsExprs[i]) {
+		if d.op == "=" && len(rhsExprs) == len(targets) && !discards[i] && t.assignsBox(targets[i], lhsExprs[i]) {
 			unwrappedRhs[i] = t.asBox(r)
 			continue
 		}

@@ -209,8 +209,13 @@ func (t *galaASTTransformer) isBoxVarRead(e ast.Expr) bool {
 // as it is. A box for a slot of another type (`Immutable[any]`) is wrapped as
 // any other value is.
 func (t *galaASTTransformer) isBoxOf(e ast.Expr, elem transpiler.Type) bool {
-	if !t.isBoxVarRead(e) || elem == nil {
+	if !t.isBoxVarRead(e) {
 		return false
+	}
+	// A slot whose element type is not known yet, or is a callee's type
+	// parameter (`Immutable[U]`), takes the box as its own.
+	if elem == nil || transpiler.IsUnusable(elem) || t.mentionsUnboundTypeParam(elem) {
+		return true
 	}
 	// A package-level box var's binding is typed as the box (registerPackageVal).
 	typ := t.getExprTypeName(e)
@@ -222,11 +227,23 @@ func (t *galaASTTransformer) isBoxOf(e ast.Expr, elem transpiler.Type) bool {
 }
 
 // asBox is r, a lowered value a var written Immutable[T] takes, as that box:
-// a package-level val read through its box (`pv.Get()`) gives the box itself.
+// a package-level val read through its box (`pv.Get()`, `other.Seed.Get()`)
+// gives the box itself.
 func (t *galaASTTransformer) asBox(r ast.Expr) ast.Expr {
-	if sel := immutableGetReceiver(r); sel != nil {
-		if id, ok := sel.X.(*ast.Ident); ok && t.isBoxedVal(id.Name) {
-			return id
+	sel := immutableGetReceiver(r)
+	if sel == nil {
+		return r
+	}
+	switch x := sel.X.(type) {
+	case *ast.Ident:
+		if t.isBoxedVal(x.Name) {
+			return x
+		}
+	case *ast.SelectorExpr:
+		if pkg, ok := x.X.(*ast.Ident); ok {
+			if pv := t.importedPackageVal(pkg.Name, x.Sel.Name); pv != nil && pv.IsVal {
+				return x
+			}
 		}
 	}
 	return r

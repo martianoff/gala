@@ -32,6 +32,8 @@ struct Held(b Immutable[float64])
 struct Slot(var u Immutable[float64])
 
 struct Ev(payload any)
+
+func showAny[U any](b Immutable[U]) string = s"${b.Get()}"
 `
 	tests := []struct{ name, body, want, notWant string }{
 		{"an initializer", "var v Immutable[float64] = mk()\n    Println(v.Get())", "var v std.Immutable[float64] = mk()", "mk().Get()"},
@@ -42,7 +44,9 @@ struct Ev(payload any)
 		{"an initializer of a boxed val", "var u Immutable[float64] = boxed\n    Println(u)", "var u std.Immutable[float64] = boxed\n", "boxed.Get()"},
 		{"an Immutable parameter", "var w Immutable[float64] = mk()\n    Println(show(w))", "show(w)", "NewImmutable[float64](w)"},
 		{"a constructor field", "var w Immutable[float64] = mk()\n    Println(Held(w))", "Held{b: w}", "NewImmutable(w)"},
-		{"a field of another type", "var w Immutable[float64] = mk()\n    Println(Ev(w))", "NewImmutable[any](w)", ""},
+		{"a tuple element", "var w Immutable[float64] = mk()\n    val p = (w, 2)\n    Println(p)", "V1: w,", "NewImmutable(w)"},
+		{"a generic Immutable parameter", "var w Immutable[float64] = mk()\n    Println(showAny(w))", "(w))", "NewImmutable["},
+		{"a field of another type","var w Immutable[float64] = mk()\n    Println(Ev(w))", "NewImmutable[any](w)", ""},
 		{"a var field","var s = Slot(mk())\n    s.u = mk()\n    Println(s.u)", "s.u = mk()", "mk().Get()"},
 		{"a package var assigned before its declaration", "set()\n    Println(pv)\n}\n\nfunc set() {\n    pv = mk()\n}\n\nvar pv Immutable[float64] = mk()\n\nfunc unused() {", "pv = mk()", "mk().Get()"},
 		{"a method of a generic box var", "Println(firstOf(1))\n}\n\nfunc firstOf[T any](x T) T {\n    var u Immutable[T] = NewImmutable(x)\n    u.Get()\n}\n\nfunc unused() {", "return u.Get()", ""},

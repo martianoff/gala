@@ -8,9 +8,9 @@ package main
 //
 // The box is kept everywhere it goes: in a tuple assignment, into a var
 // inferred from a box var, from a package-level val, into an `Immutable[T]`
-// parameter or field, into a `var` field of that type, and into a
-// package-level box var assigned before its declaration. Its methods are the
-// box's, in generic code too (#1660).
+// parameter or field (a generic one too), into a tuple, into a `var` field of
+// that type, and into a package-level box var assigned before its
+// declaration. Its methods are the box's, in generic code too (#1660).
 
 val boxed = 4.5
 
@@ -25,6 +25,8 @@ var total Immutable[int] = NewImmutable(1)
 val seed = 3
 
 func show(b Immutable[int]) string = s"<${b.Get()}>"
+
+func showEach[U any](b Immutable[U]) string = s"[${b.Get()}]"
 
 struct Held(b Immutable[int])
 
@@ -64,6 +66,9 @@ func main() {
     var fromVal Immutable[int] = seed
     Println(fromVal)
     Println(show(a))
+    Println(showEach(a))
+    val pair = (a, 2)
+    Println(pair)
     val h = Held(a)
     Println(h.b)
     var s = Slot(NewImmutable(5))
