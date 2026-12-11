@@ -1250,10 +1250,12 @@ func isSequenceLine(content string) bool {
 
 // addMappingPairs adds to m the "key: value" pairs whose keys start at
 // column indent, from lines[start] on, and returns the index of the first
-// line that is not part of them. seen holds the line of each key m already
-// has; a key that repeats one panics, as mapping keys are unique (YAML 1.2,
-// section 3.2.1.1).
-func addMappingPairs(m *yNode, lines []pLine, start, indent int, seen map[string]int) int {
+// line that is not part of them. m already holds one pair, whose key is on
+// line firstLine. A key that repeats one panics, as mapping keys are unique
+// (YAML 1.2, section 3.2.1.1); keys are compared as text, as the decoder
+// reads them.
+func addMappingPairs(m *yNode, lines []pLine, start, indent, firstLine int) int {
+	var seen map[string]int // the line of each key; made at the second key
 	i := start
 	for i < len(lines) {
 		line := lines[i]
@@ -1268,6 +1270,9 @@ func addMappingPairs(m *yNode, lines []pLine, start, indent int, seen map[string
 			break
 		}
 		key, valueOnLine := splitKeyValue(line.raw, line.lineNum)
+		if seen == nil {
+			seen = map[string]int{m.mapKeys[0]: firstLine}
+		}
 		if first, dup := seen[key]; dup {
 			panic(fmt.Sprintf("yaml: mapping key %q at line %d is already defined at line %d",
 				key, line.lineNum, first))
@@ -1392,7 +1397,7 @@ func tabBeforeItemCollection(sep string, lineNum int) {
 func parseCompactMapping(lines []pLine, start, keyIndent int, key, value string) (*yNode, int) {
 	first, i := parseMappingValue(lines, start, keyIndent, value)
 	m := &yNode{kind: yMap, mapKeys: []string{key}, mapVals: []*yNode{first}}
-	return m, addMappingPairs(m, lines, i, keyIndent, map[string]int{key: lines[start].lineNum})
+	return m, addMappingPairs(m, lines, i, keyIndent, lines[start].lineNum)
 }
 
 func splitKeyValue(line string, lineNum int) (string, string) {
@@ -1628,10 +1633,7 @@ func (p *flowParser) collection(depth int) *yNode {
 		node.kind = yMap
 	}
 	p.i++
-	var seen map[string]bool // keys of a mapping so far: they are unique
-	if node.kind == yMap {
-		seen = map[string]bool{}
-	}
+	var seen map[string]bool // a mapping's keys so far, which are unique; made at the first key
 	for {
 		p.skipWhite()
 		if p.i >= len(p.s) || p.atComment() {
@@ -1649,6 +1651,9 @@ func (p *flowParser) collection(depth int) *yNode {
 			if seen[key] {
 				p.i = at
 				p.fail(fmt.Sprintf("mapping key %q is already defined", key))
+			}
+			if seen == nil {
+				seen = map[string]bool{}
 			}
 			seen[key] = true
 			node.mapKeys = append(node.mapKeys, key)
