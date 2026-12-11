@@ -633,7 +633,7 @@ theorem parts_sf (d : Nat) (ihE : ExprSim ds cx P K sg d) (ih : ExprSF ds cx P K
       simp only at h
       split at h
       · rename_i hb
-        simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq,
+        simp only [Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq,
           Prod.mk.injEq] at h
         obtain ⟨⟨ps', las'⟩, hr, rfl, rfl⟩ := h
         have hIA := ih κ e k l hl s g env hi M hM

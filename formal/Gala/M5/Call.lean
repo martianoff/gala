@@ -2891,7 +2891,7 @@ theorem parts_sim (d : Nat) (ih : ExprSim ds cx P K sg d) (κ : String → Optio
       simp only at h
       split at h
       · rename_i hb
-        simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq,
+        simp only [Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq,
           Prod.mk.injEq] at h
         obtain ⟨⟨ps', las'⟩, hr, rfl, rfl⟩ := h
         have hA := ih κ e k l hl s g env hi hsg M hM
@@ -3012,7 +3012,7 @@ theorem evalArgs_fmt (M : Nat) (env : Env) (f : String) (las : List Expr) (hne :
     cases r with
     | error => rfl
     | ok w =>
-      simp only [grun_bind]
+      simp only
       rcases (as.mapM (evalExpr cx (M + 1) env)).run.run g1 with ⟨r2, g2⟩
       cases r2 <;> rfl
 
@@ -6688,17 +6688,17 @@ theorem lowerParts_monoKS (hKK : K ≤ K') (hS : SigsLe sg sg') (κ : String →
     simp only [lowerParts] at h ⊢
     split at h
     · rename_i x hx
-      simp only [hx, Option.map_eq_some_iff] at h ⊢
+      simp only [Option.map_eq_some_iff] at h ⊢
       obtain ⟨q, hq, rfl⟩ := h
       exact ⟨q, lowerParts_monoKS hKK hS κ es q hq, rfl⟩
     · rename_i hx
-      simp only [hx, Option.bind_eq_bind, Option.bind_eq_some_iff] at h ⊢
+      simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h ⊢
       obtain ⟨p, hp, h⟩ := h
       refine ⟨p, lowerC_monoKS hKK hS κ e p hp, ?_⟩
       split at h
       · rename_i hb
         simp only [hb, ite_true]
-        simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h ⊢
+        simp only [Option.bind_eq_some_iff] at h ⊢
         obtain ⟨q, hq, h⟩ := h
         exact ⟨q, lowerParts_monoKS hKK hS κ es q hq, h⟩
       · cases h

@@ -78,12 +78,6 @@ theorem env_lowerC : lowerC 200 (progSigs envDs) (fun _ => none) (envCall "HOME"
     some (.str, envCallG "HOME") := by
   with_unfolding_all rfl
 
-theorem eval_lit_str_run (ds : Spec.Decls) (d k : Nat) (x : String) (s : Spec.St) (hs : s.steps = k + 1) :
-    (Spec.eval ds (d + 1) (.lit (.str x))).run.run s = (.ok (.str x), { s with steps := k }) := by
-  rw [Spec.eval.eq_def]
-  simp [tick_succ s k hs]
-  rfl
-
 /-- `describeEnv`'s body from the frame `key = "HOME"`: the block, the `return`, the `match`,
     its first arm. -/
 theorem env_body_home (k : Nat) :
@@ -101,7 +95,7 @@ theorem env_body_home (k : Nat) :
   rw [show ∀ c : Spec.Core, (Spec.deref (.str "HOME")).run.run c = (.ok (.str "HOME"), c) from fun _ => rfl]
   simp only
   rw [evalCases_hit envDs 5 _ _ _ _ _ [] (matchPat_lit (kb := .str) rfl (by decide) _)]
-  rw [eval_lit_str_run envDs 4 (k + 3) _ _ rfl]
+  rw [eval_strLit_run envDs 4 (k + 3) _ _ rfl]
   exact ⟨_, rfl⟩
 
 theorem env_resolve : Spec.resolve envDs [] [] "describeEnv" = .func envF := by
@@ -113,7 +107,7 @@ theorem env_args :
   rw [Spec.funcArgs.eq_def]
   rw [bindArgs_pos envDs 8 _ _ _ _ (by intro x hx; simp at hx; rcases hx with rfl; rfl) rfl
     (by intro j hj; simp [envF] at hj; rcases (by omega : j = 0) with rfl; exact ⟨_, rfl⟩)]
-  rw [evalList_cons_run, eval_lit_str_run envDs 7 28 _ _ rfl]
+  rw [evalList_cons_run, eval_strLit_run envDs 7 28 _ _ rfl]
   simp only
   rw [evalList_nil_run]
 

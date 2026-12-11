@@ -202,7 +202,7 @@ theorem lowerProgram_funRel {K : Nat} {p : Spec.Program} {q : Program} (h : lowe
   obtain ⟨ds, F, fs, lb, u, hc, -, hok, hsok, hm, -, hfs, -, -, -, -, rfl⟩ := lowerProgram_some h
   rw [progFmt_progOf]
   exact ⟨ds, hc, progOf_funRel hok hsok hfs [mainEntry lb] (by simp [mainEntry, reservedNames])
-    (mainEntry_nodup hsok hm lb) u id⟩
+    (mainEntry_nodup hsok hm lb)⟩
 
 /-- **gc's model leaves a lowered whole program as written** (`lowerProg_gc`'s argument, with
     `main`'s body checked as the others). -/
@@ -537,7 +537,7 @@ theorem program_setup {K : Nat} {p : Spec.Program} {q : Program} (hq : lowerProg
   obtain ⟨ds, F, fs, lb, u, hc, hu, hok, hsok, hm, hF, hfs, hlb, -, huses, -, rfl⟩ := lowerProgram_some hq
   rw [progFmt_progOf]
   have hFR := progOf_funRel hok hsok hfs [mainEntry lb] (by simp [mainEntry, reservedNames])
-    (mainEntry_nodup hsok hm lb) u id
+    (mainEntry_nodup hsok hm lb)
   obtain ⟨hmainC, ⟨pm, hpk, hobj⟩, hnov, hfpk, hfimp⟩ := progOf_ctx hok hsok hfs hm lb u
   have hpu : mainPrints F = true → u = true := fun hp => by
     rw [← huses]; simp [usesFmt, mainEntry, lowerMain_fmt hlb hp]

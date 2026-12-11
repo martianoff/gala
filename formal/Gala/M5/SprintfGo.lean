@@ -146,7 +146,7 @@ def fmtLit (ps : List IPart) : String := String.ofList (fmtChars ps)
 /-- **GoCore's `fmt.Sprintf`** on the lowered format string and arguments returns the parts'
     text and leaves the state as it was (no output, no step). -/
 theorem fmtCall_sprintf (c : Ctx) (g : St) {ps : List IPart} {vs : List Spec.Val} {ws : List Val}
-    (h : IRel ps vs ws) (n : Nat) (hn : 6 + (fmtChars ps).length ≤ n) (t : Ty := .string) :
+    (h : IRel ps vs ws) (n : Nat) (hn : 6 + (fmtChars ps).length ≤ n) (t : Ty) :
     (fmtCall c (n + 1) "Sprintf" (.str t (fmtLit ps) :: ws)).run.run g =
       (.ok [.str .string (interpText vs)], g) := by
   have hs := sprintf_parts c g h n hn
@@ -174,7 +174,7 @@ theorem interp_base (ds : Spec.Decls) : ∀ {ps : List IPart} {vs : List Spec.Va
     by kind), which returns it without output or step. Both are models: GoCore's `fmt` is
     trusted and tested against `go run`; this shows the two models agree, not that Go does. -/
 theorem sprintf_correct (ds : Spec.Decls) (c : Ctx) (g : St) {ps : List IPart} {vs : List Spec.Val}
-    {ws : List Val} (h : IRel ps vs ws) (n : Nat) (hn : 7 + (fmtChars ps).length ≤ n) (ft : Ty := .string) :
+    {ws : List Val} (h : IRel ps vs ws) (n : Nat) (hn : 7 + (fmtChars ps).length ≤ n) (ft : Ty) :
     ∃ t, Spec.Print.interp ds vs = .ok t ∧
       (fmtCall c n "Sprintf" (.str ft (fmtLit ps) :: ws)).run.run g = (.ok [.str .string t], g) := by
   obtain ⟨n, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
@@ -207,7 +207,7 @@ theorem sprintf_inst (c : Ctx) (g : St) :
       [.int intTy (-42), .bool .bool true, .str .string "héllo"] :=
     .run _ (.arg _ (.int _ (by decide)) trivial (.run _ (.arg _ (.bool _) trivial (.run _
       (.arg _ (.str _) trivial .nil)))))
-  obtain ⟨t, ht, hg⟩ := sprintf_correct printDs c g h 40 (by decide)
+  obtain ⟨t, ht, hg⟩ := sprintf_correct printDs c g h 40 (by decide) .string
   have h' : Spec.Print.interp printDs [.str "n=", .int (-42), .str "% done ", .bool true, .str " ", .str "héllo"] =
       .ok "n=-42% done true héllo" := rfl
   rw [h'] at ht; cases ht

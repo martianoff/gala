@@ -36,6 +36,7 @@ import Gala.M5.LitInst
 import Gala.M5.RetMatchInst
 import Gala.M5.MainInst
 import Gala.M5.ProgramInst
+import Gala.M5.InterpInst
 
 namespace Gala.Statements
 
@@ -1069,7 +1070,7 @@ theorem fitsSs_sound : ∀ (s : Hoist.Scope) (ss : List Stmt), fitsSs s ss = tru
 
 open Gala Gala.M5 GoCore.Full in
 theorem lowerProg_funRel : ∀ {K : Nat} {ds : Spec.Decls} {p : Program}, lowerProg K ds = some p →
-    FunRel K (progSigs ds) ds (buildCtx p) "main" :=
+    FunRel K (progSigs ds (progFmt p)) ds (buildCtx p) "main" :=
   Gala.M5.lowerProg_funRel
 
 open Gala Gala.M5 GoCore.Full in
@@ -1588,7 +1589,7 @@ theorem main_fuel : ∀ (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg 
 
 open Gala Gala.M5 GoCore.Full in
 theorem lowerProgram_funRel : ∀ {K : Nat} {p : Spec.Program} {q : Program}, lowerProgram K p = some q →
-    ∃ ds, Spec.collect (Spec.foldConstants p) = (ds, []) ∧ FunRel K (progSigs ds) ds (buildCtx q) "main" :=
+    ∃ ds, Spec.collect (Spec.foldConstants p) = (ds, []) ∧ FunRel K (progSigs ds (progFmt q)) ds (buildCtx q) "main" :=
   Gala.M5.lowerProgram_funRel
 
 open Gala Gala.M5 GoCore.Full in
@@ -1647,5 +1648,90 @@ theorem spinM_spec_diverges : ∀ n, (Spec.run spinProg n).1 = .fuel :=
 open Gala Gala.M5 GoCore.Full in
 theorem spin_program_diverges : ∀ m, (runProgramAt .gc spinQ m m).1 = .fuel :=
   Gala.M5.spin_program_diverges
+
+open Gala Gala.M5 GoCore.Full in
+theorem sprintf_correct : ∀ (ds : Spec.Decls) (c : Ctx) (g : St) {ps : List IPart} {vs : List Spec.Val}
+    {ws : List Val}, IRel ps vs ws → ∀ (n : Nat), 7 + (fmtChars ps).length ≤ n → ∀ (ft : Ty),
+    ∃ t, Spec.Print.interp ds vs = .ok t ∧
+      (fmtCall c n "Sprintf" (.str ft (fmtLit ps) :: ws)).run.run g = (.ok [.str .string t], g) :=
+  Gala.M5.sprintf_correct
+
+open Gala Gala.M5 GoCore.Full in
+theorem sprintf_inst : ∀ (c : Ctx) (g : St),
+    fmtLit sprintfPs = "n=%d%% done %t %s" ∧
+    Spec.Print.interp printDs [.str "n=", .int (-42), .str "% done ", .bool true, .str " ", .str "héllo"] =
+      .ok "n=-42% done true héllo" ∧
+    (fmtCall c 40 "Sprintf" [.str .string "n=%d%% done %t %s", .int intTy (-42), .bool .bool true,
+      .str .string "héllo"]).run.run g = (.ok [.str .string "n=-42% done true héllo"], g) :=
+  Gala.M5.sprintf_inst
+
+open Gala Gala.M5 GoCore.Full in
+theorem lowerProg_fmt : ∀ {K : Nat} {ds : Spec.Decls} {p : Program}, lowerProg K ds = some p →
+    ∃ fs, p = progOf (progStructs ds) (progSealeds ds) fs (progFmt p) ∧
+      (progFmt p = true ↔ ∃ d ∈ fs, fmtSs d.2.2 = true) :=
+  Gala.M5.lowerProg_fmt
+
+open Gala Gala.M5 GoCore.Full in
+theorem lowerProgram_fmt : ∀ {K : Nat} {p : Spec.Program} {q : Program}, lowerProgram K p = some q →
+    ∃ ds fs, q = progOf (progStructs ds) (progSealeds ds) fs (progFmt q) ∧
+      (progFmt q = true ↔ ∃ d ∈ fs, fmtSs d.2.2 = true) :=
+  Gala.M5.lowerProgram_fmt
+
+open Gala Gala.M5 GoCore.Full in
+theorem lowerMain_fmt : ∀ {K : Nat} {ds : Spec.Decls} {sg : Sigs} {F : Spec.Func} {lb : List Stmt},
+    lowerMain K ds sg F = some lb → mainPrints F = true → fmtSs lb = true :=
+  Gala.M5.lowerMain_fmt
+
+open Gala Gala.M5 GoCore.Full in
+theorem pct_lowerC : lowerC 11 incSg (fun _ => none) pctE = some (.str, .strLit "100% sure") :=
+  Gala.M5.pct_lowerC
+
+open Gala Gala.M5 GoCore.Full in
+theorem pct_spec_ok : (Spec.eval incDs 2 pctE).run.run { incCore with steps := 10 } =
+    (.ok (.str "100% sure"), { incCore with steps := 8 }) :=
+  Gala.M5.pct_spec_ok
+
+open Gala Gala.M5 GoCore.Full in
+theorem pct_gocore : ∃ t g', (evalExpr incCtx 22 incEnv (.strLit "100% sure")).run.run incSt =
+    (.ok (.str t "100% sure"), g') :=
+  Gala.M5.pct_gocore
+
+open Gala Gala.M5 GoCore.Full in
+theorem sinc_lowerC : lowerC 20 fmtSg (fun _ => none) sincE = some (.str, sincG) :=
+  Gala.M5.sinc_lowerC
+
+open Gala Gala.M5 GoCore.Full in
+theorem sinc_fmt : fmtLit sincPs = "%d and %d" :=
+  Gala.M5.sinc_fmt
+
+open Gala Gala.M5 GoCore.Full in
+theorem sinc_funRel : FunRel 20 fmtSg incDs (buildCtx fmtQ) "main" :=
+  Gala.M5.sinc_funRel
+
+open Gala Gala.M5 GoCore.Full in
+theorem sinc_spec_ok : (Spec.eval incDs 5 sincE).run.run { incCore with steps := 11 } =
+    (.ok (.str "6 and 7"), { incCore with steps := 3 }) :=
+  Gala.M5.sinc_spec_ok
+
+open Gala Gala.M5 GoCore.Full in
+theorem sinc_gocore : ∃ t g', (evalExpr (buildCtx fmtQ) 100 incEnv sincG).run.run sincSt =
+    (.ok (.str t "6 and 7"), g') :=
+  Gala.M5.sinc_gocore
+
+open Gala Gala.M5 GoCore.Full in
+theorem cmp_body3 : body3Ss [.ret [cmpOkG]] = true :=
+  Gala.M5.cmp_body3
+
+open Gala Gala.M5 GoCore.Full in
+theorem cmp_not_body3 : body3Ss [.ret [cmpBadG]] = false :=
+  Gala.M5.cmp_not_body3
+
+open Gala Gala.M5 GoCore.Full in
+theorem cmpOk_lowerC : lowerC 40 fmtSg xyKappa cmpOkE = some (.str, cmpOkG) :=
+  Gala.M5.cmpOk_lowerC
+
+open Gala Gala.M5 GoCore.Full in
+theorem cmpBad_lowerC : lowerC 40 fmtSg xyKappa cmpBadE = some (.str, cmpBadG) :=
+  Gala.M5.cmpBad_lowerC
 
 end Gala.Statements

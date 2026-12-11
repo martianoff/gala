@@ -37,6 +37,7 @@ theorem pct_calls (steps d : Nat) (hs : steps ≤ 10) :
 /-- galaspec's text: `100% sure`. -/
 theorem pct_spec_ok : (Spec.eval incDs 2 pctE).run.run { incCore with steps := 10 } =
     (.ok (.str "100% sure"), { incCore with steps := 8 }) := by
+  show (Spec.eval incDs (1 + 1) (.interp [.lit (.str "100% sure")])).run.run _ = _
   rw [eval_interp_run incDs 1 9 _ _ rfl, evalList_cons_run, eval_strLit_run incDs 0 8 _ _ rfl]
   simp only
   rw [evalList_nil_run]
@@ -70,6 +71,7 @@ theorem sinc_fmt : fmtLit sincPs = "%d and %d" := by decide
 theorem inc_progSigsF : progSigs incDs true = fmtSg := by
   rw [← show { progSigs incDs with fm := true } = progSigs incDs true from rfl, inc_progSigs]; rfl
 
+open Hoist in
 theorem inc_lowerFuns20 : lowerFuns 20 incDs true = some incFs := by
   have hf : incDs.funcs = [("inc", incF)] := rfl
   have h3 : body3Ss incBody = true := by simp [body3Ss, body3S, ccB, canon, triggers, isNonzeroLit, isLit, incBody]
@@ -85,14 +87,14 @@ def fmtQ : Program := progOf [] [] incFs true
 
 /-- **`FunRel` with `fmt` allowed**: the file imports it, and no package is `fmt`. -/
 theorem sinc_funRel : FunRel 20 fmtSg incDs (buildCtx fmtQ) "main" := by
-  have h := progOf_funRel (by decide) (by decide) inc_lowerFuns20 [] (by simp) (by decide) true id
+  have h := progOf_funRel (by decide) (by decide) inc_lowerFuns20 [] (by simp) (by decide)
   rw [inc_progSigsF] at h
-  simpa [fmtQ] using h
+  simpa [fmtQ, show progStructs incDs = [] from rfl, show progSealeds incDs = [] from rfl] using h
 
 theorem fmtQ_main : (buildCtx fmtQ).pkgs.get? "main" =
     some { incPkg with imports := #[[("fmt", "fmt")]] } := by
   simp [buildCtx, fmtQ, progOf, mainPkg, mainDecls, usesStd, incFs, incPkg, buildPkg, funDecl, fmtImport,
-    importName, fmt_split, Std.HashMap.fold_eq_foldl_toList]
+    importName, fmt_split, Std.HashMap.fold_eq_foldl_toList, Std.HashMap.getD_insert]
 
 /-- GoCore's state, with steps for galaspec's eleven. -/
 def sincSt : St := { incSt with steps := 20 }
@@ -100,7 +102,9 @@ def sincSt : St := { incSt with steps := 20 }
 theorem sinc_inv3 : Inv3 (buildCtx fmtQ) "main" fmtSg (fun _ => none) incCore sincSt incEnv := by
   have hpk : (buildCtx fmtQ).pkgs.get? incEnv.pkg = some { incPkg with imports := #[[("fmt", "fmt")]] } := fmtQ_main
   refine ⟨⟨(fun _ _ h => by cases h), rfl, ?_⟩, rfl, rfl, fun x _ => ⟨rfl, fun _ => by simp [incEnv, Env.lookup]⟩,
-    fun _ _ => rfl, rfl, (fun _ _ h => nomatch h), fun _ => by simp [importOf, hpk, incEnv, List.lookup]⟩
+    fun _ _ => rfl, rfl, (fun _ _ h => nomatch h), fun _ => by
+      show ((buildCtx fmtQ).pkgs.get? incEnv.pkg).bind _ = _
+      rw [hpk]; rfl⟩
   refine ⟨rfl, fun x hx => ?_⟩
   have ho : ({ incPkg with imports := #[[("fmt", "fmt")]] } : PkgCtx).objs.get? x = none := by
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
@@ -121,6 +125,7 @@ theorem sinc_calls (steps d : Nat) (hs : steps ≤ 20) :
 /-- galaspec's text: `6 and 7`, `inc(5)` evaluated first. -/
 theorem sinc_spec_ok : (Spec.eval incDs 5 sincE).run.run { incCore with steps := 11 } =
     (.ok (.str "6 and 7"), { incCore with steps := 3 }) := by
+  show (Spec.eval incDs (4 + 1) (.interp [incCall, .lit (.str " and "), .lit (.int 7)])).run.run _ = _
   rw [eval_interp_run incDs 4 10 _ _ rfl, evalList_cons_run, inc_spec_ok]
   simp only
   rw [evalList_cons_run, eval_strLit_run incDs 3 4 _ _ rfl]
@@ -133,8 +138,10 @@ theorem sinc_spec_ok : (Spec.eval incDs 5 sincE).run.run { incCore with steps :=
   simp only
   rw [evalList_nil_run]
   simp only
-  rw [interp_tail_run incDs (IRel.arg .int (.int 6 (by decide)) trivial (IRel.run " and "
-    (IRel.arg .int (.int 7 (by decide)) trivial IRel.nil)) (ws := [.int intTy 6, .int intTy 7]))]
+  have hir : IRel sincPs [.int 6, .str " and ", .int 7] [.int intTy 6, .int intTy 7] :=
+    IRel.arg (v := .int 6) .int (.int 6 (by decide)) trivial (IRel.run " and "
+      (IRel.arg (v := .int 7) .int (.int 7 (by decide)) trivial IRel.nil))
+  rw [interp_tail_run incDs hir]
   rfl
 
 /-- **`s"${inc(5)} and ${7}"` through `calls_correct`**: GoCore's `fmt.Sprintf` gives
@@ -155,18 +162,26 @@ def cmpOkE : Spec.Expr :=
 def cmpBadE : Spec.Expr :=
   .interp [.binary "/" (.name "x") (.name "y"), .binary "<" (.call (.name "inc") [.name "x"]) (.lit (.int 3))]
 
+def cmpOkG : Expr := sprintfE [.arg .bool, .arg .int]
+  [.binary "<" (.binary "/" (.ident "x") (.ident "y")) (.intLit 3), .call (.ident "inc") [.ident "x"] false]
+def cmpBadG : Expr := sprintfE [.arg .int, .arg .bool]
+  [.binary "/" (.ident "x") (.ident "y"), .binary "<" (.call (.ident "inc") [.ident "x"] false) (.intLit 3)]
+
+theorem cmpOk_lowerC : lowerC 40 fmtSg xyKappa cmpOkE = some (.str, cmpOkG) := rfl
+theorem cmpBad_lowerC : lowerC 40 fmtSg xyKappa cmpBadE = some (.str, cmpBadG) := rfl
+
 open Hoist in
 /-- **A comparison argument is copied at its place**: `s"${x / y < 3}${inc(x)}"` is `Body3`,
-    the division inside the comparison's O-node, before no call of its level. -/
-theorem cmp_body3 : ∃ le, lowerC 40 fmtSg xyKappa cmpOkE = some (.str, le) ∧ body3Ss [.ret [le]] = true := by
-  refine ⟨_, rfl, ?_⟩
-  decide
+    the division inside the comparison's O-node, before no call of its own level. -/
+theorem cmp_body3 : body3Ss [.ret [cmpOkG]] = true := by
+  simp [cmpOkG, sprintfE, body3Ss, body3S, ccB, ccBs, canonFmt, canon, canonArgs, triggers, mkNode, innerEffect,
+    innerPanics, isBoolOp, isNonzeroLit, PK.differs]
 
 open Hoist in
 /-- **... and refused where the trigger fires**: in `s"${x / y}${inc(x) < 3}"` the division
     is read before the call inside the comparison: not `Body3`. -/
-theorem cmp_not_body3 : ∃ le, lowerC 40 fmtSg xyKappa cmpBadE = some (.str, le) ∧ body3Ss [.ret [le]] = false := by
-  refine ⟨_, rfl, ?_⟩
-  decide
+theorem cmp_not_body3 : body3Ss [.ret [cmpBadG]] = false := by
+  simp [cmpBadG, sprintfE, body3Ss, body3S, ccB, ccBs, canonFmt, canon, canonArgs, triggers, mkNode, innerEffect,
+    innerPanics, isBoolOp, isNonzeroLit, PK.differs]
 
 end Gala.M5

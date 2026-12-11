@@ -281,20 +281,14 @@ def reason (ds : Decls) (globals : List String) (sg0 sg : Sigs) (fs : List (Stri
       else "body-shape"
 
 /-- The lowered program with `main` added: its body declared in `main`'s file, which also
-    imports `fmt` (step 5a1; step 5a2's `lowerProgram`). -/
-partial def printsS : GoCore.Full.Stmt → Bool
-  | .expr (.call (.selector (.ident "fmt") _) _ _) => true
-  | .block ss => ss.any printsS
-  | .if_ _ _ b els => b.any printsS || (els.map printsS).getD false
-  | _ => false
-
+    imports `fmt` where `main` calls it (step 5a1; step 5a2's `lowerProgram`). -/
 def withMain (p : GoCore.Full.Program) (lb : List GoCore.Full.Stmt) : GoCore.Full.Program :=
   match p.packages with
   | pk :: rest => match pk.files with
     | [f] =>
       -- The CLI imports `fmt` only where it calls it (Go rejects an unused import).
       let f' : GoCore.Full.File := ⟨f.name, f.imports ++
-        (if lb.any printsS && !f.imports.any (·.path == "fmt") then [⟨"", "fmt"⟩] else []),
+        (if fmtSs lb && !f.imports.any (·.path == "fmt") then [⟨"", "fmt"⟩] else []),
         f.decls ++ [.func "main" none [] (.mk [] [] false) (some lb)]⟩
       ⟨{ pk with files := [f'] } :: rest⟩
     | _ => p
