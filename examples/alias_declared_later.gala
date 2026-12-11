@@ -37,6 +37,15 @@ func twice(o Outer) int = o.Twice()
 // links, and the method of Hop, in place.
 func thriceIn[Mid2 any](w Top, m Mid2) int = w.Thrice()
 
+// A local type named like a link of a chain declared further down hides
+// that link only: Count stays the top-level count below.
+func localName(c Count) string {
+    type Num string
+    val s Num = "z"
+    val n = c + 1
+    s"$n $s"
+}
+
 type Top Hop
 
 type Hop Mid2
@@ -57,7 +66,12 @@ func main() {
     Println(show(Money(250)))
     Println(twice(Outer(5)))
     Println(thriceIn(Top(4), "x"))
+    Println(localName(Count(4)))
 }
+
+type Count Num
+
+type Num int
 
 type Outer Mid
 
