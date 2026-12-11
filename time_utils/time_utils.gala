@@ -18,9 +18,10 @@ type Duration struct {
 
 // Instant represents an instant in time: whole seconds since the Unix epoch and
 // the nanoseconds within that second (0 to 999999999), as Go's time.Time holds
-// it. It covers every time a time.Time can hold (Unix seconds up to
-// maxUnixSeconds), so converting to and from time.Time, parsing, truncating and
-// adding a Duration are exact; one that would go past that panics.
+// it. It covers the Unix seconds minUnixSeconds to maxUnixSeconds (about years
+// -292277022399 to 292277024627), the times whose calendar Go computes, so
+// converting to and from time.Time, parsing, truncating and adding a Duration
+// are exact; a result outside that range panics.
 // All operations return new Instant values (immutable). UnixNanos, UnixMillis
 // and the Duration between two Instants are int64 counts; each panics when its
 // count does not fit, rather than wrap.
@@ -34,10 +35,10 @@ func overflow(what string) {
     go_builtins.Panic(s"time_utils: $what overflows int64")
 }
 
-// pastTimeRange panics, reporting that the result of what is later than any
-// time a time.Time can hold.
-func pastTimeRange(what string) {
-    go_builtins.Panic(s"time_utils: $what is past the latest time a time.Time can hold")
+// outsideTimeRange panics, reporting that the result of what is outside the
+// times an Instant holds.
+func outsideTimeRange(what string) {
+    go_builtins.Panic(s"time_utils: $what is outside the times an Instant holds")
 }
 
 // addChecked returns a + b, panicking when it does not fit in an int64.
@@ -89,6 +90,10 @@ func floorMod(n int64, d int64) int64 = if (n % d < 0) n % d + d else n % d
 // maxUnixSeconds is the latest Unix second a time.Time can hold: Go counts
 // from year 1 internally, 62135596800 seconds before the Unix epoch.
 func maxUnixSeconds() int64 = 9223371974719179007
+
+// minUnixSeconds is the earliest Unix second whose calendar date Go computes
+// (the start of its absolute year -292277022399); an earlier time.Time wraps.
+func minUnixSeconds() int64 = -9223372028715321600
 
 // countOf is sec seconds plus sub, in units of which a second holds perSecond
 // and |sub| < perSecond, as one int64 count. It panics when the count does not
@@ -154,7 +159,10 @@ func (d Duration) Divide(divisor int64) Duration =
     if (divisor == 0) d else if (divisor == -1) d.Negate() else Duration(nanos = d.nanos / divisor)
 
 // Abs returns the absolute value.
-func (d Duration) Abs() Duration = if (d.nanos < 0) d.Negate() else d
+// As Go's time.Duration.Abs, the smallest Duration, whose negation does not
+// fit, gives the largest.
+func (d Duration) Abs() Duration =
+    if (d.nanos == math.MinInt64) Duration(nanos = math.MaxInt64) else if (d.nanos < 0) d.Negate() else d
 
 // Negate returns the negated duration.
 func (d Duration) Negate() Duration = Duration(nanos = subChecked(0, d.nanos, "Duration.Negate"))
@@ -217,11 +225,11 @@ func (d Duration) String() string = d.ToGoDuration().String()
 // Now returns the current instant.
 func Now() Instant = FromGoTime(time.Now())
 
-// FromUnixSeconds creates an Instant from Unix seconds. It panics past
-// maxUnixSeconds, the latest second a time.Time can hold.
+// FromUnixSeconds creates an Instant from Unix seconds. It panics outside
+// minUnixSeconds to maxUnixSeconds.
 func FromUnixSeconds(secs int64) Instant {
-    if secs > maxUnixSeconds() {
-        pastTimeRange("FromUnixSeconds")
+    if secs > maxUnixSeconds() || secs < minUnixSeconds() {
+        outsideTimeRange("FromUnixSeconds")
     }
     Instant(sec = secs, nsec = int64(0))
 }
@@ -234,13 +242,12 @@ func FromUnixMillis(millis int64) Instant =
 func FromUnixNanos(nanos int64) Instant =
     Instant(sec = floorDiv(nanos, 1000000000), nsec = floorMod(nanos, 1000000000))
 
-// FromGoTime creates an Instant from Go time.Time. It is exact for every time
-// but the earliest 62135596800 seconds a time.Time can hold (about 1970 years
-// before year -292277022399), whose Unix seconds Go wraps; for those it panics.
+// FromGoTime creates an Instant from Go time.Time. It is exact, and panics for a
+// time before year -292277022399, whose calendar Go does not compute.
 func FromGoTime(t time.Time) Instant {
     val secs = t.Unix()
-    if secs > maxUnixSeconds() {
-        go_builtins.Panic("time_utils: FromGoTime: the time is earlier than an Instant can hold")
+    if secs > maxUnixSeconds() || secs < minUnixSeconds() {
+        outsideTimeRange("FromGoTime")
     }
     Instant(sec = secs, nsec = int64(t.Nanosecond()))
 }
@@ -277,8 +284,8 @@ func (i Instant) Plus(d Duration) Instant {
     if (d.nanos > 0 && sec < i.sec) || (d.nanos < 0 && sec > i.sec) {
         overflow("Instant.Plus")
     }
-    if sec > maxUnixSeconds() {
-        pastTimeRange("Instant.Plus")
+    if sec > maxUnixSeconds() || sec < minUnixSeconds() {
+        outsideTimeRange("Instant.Plus")
     }
     Instant(sec = sec, nsec = rawNsec - carry * 1000000000)
 }
@@ -293,8 +300,8 @@ func (i Instant) Minus(d Duration) Instant {
     if (d.nanos > 0 && sec > i.sec) || (d.nanos < 0 && sec < i.sec) {
         overflow("Instant.Minus")
     }
-    if sec > maxUnixSeconds() {
-        pastTimeRange("Instant.Minus")
+    if sec > maxUnixSeconds() || sec < minUnixSeconds() {
+        outsideTimeRange("Instant.Minus")
     }
     Instant(sec = sec, nsec = rawNsec - carry * 1000000000)
 }

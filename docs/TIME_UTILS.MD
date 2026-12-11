@@ -105,8 +105,10 @@ val nano = ParseRFC3339Nano("2024-01-15T10:30:00.123456789Z")
 val custom = Parse("2006-01-02 15:04", "2024-01-15 15:04") // Option[Instant]
 ```
 
-An `Instant` holds seconds and nanoseconds, as Go's `time.Time` does, so it covers every
-time Go can represent: conversions, parsing, truncation and `Plus`/`Minus` are exact.
+An `Instant` holds seconds and nanoseconds, as Go's `time.Time` does. It covers about
+years -292277022399 to 292277024627, every time whose calendar Go computes:
+conversions, parsing, truncation and `Plus`/`Minus` are exact, and a result outside
+that range panics.
 `Parse` gives `None` for a layout without a year, such as `time.Kitchen`, which Go would
 read as year 0. The `int64` counts — `UnixNanos()` (about 1677-09-21 to 2262-04-11 UTC),
 `UnixMillis()`, and a `Duration` (about ±292 years, as from `Between`, `Since`, `Until` or

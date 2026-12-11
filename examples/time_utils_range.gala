@@ -52,6 +52,9 @@ func overflows() {
     panics("Hours(2562047)", Try(tu.Hours(2562047)).Map((_) => Void{}))
     panics("Hours(2562048)", Try(tu.Hours(2562048)).Map((_) => Void{}))
     panics("FromUnixSeconds(MaxInt64)", Try(tu.FromUnixSeconds(9223372036854775807)).Map((_) => Void{}))
+    panics("FromUnixSeconds(MinInt64)", Try(tu.FromUnixSeconds(-9223372036854775807 - 1)).Map((_) => Void{}))
+    // As Go's Duration.Abs, the smallest Duration's absolute value is the largest.
+    Println(tu.Nanoseconds(-9223372036854775807 - 1).Abs() == tu.Nanoseconds(9223372036854775807))
 }
 
 // UnixSeconds and UnixMillis round down like Go's Unix and UnixMilli, so an

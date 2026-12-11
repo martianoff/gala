@@ -25,6 +25,8 @@ Days(106751) + 1 day true
 Hours(2562047) false
 Hours(2562048) true
 FromUnixSeconds(MaxInt64) true
+FromUnixSeconds(MinInt64) true
+true
 -1 -1 -1 -1 -1 1969
 -999999999 -1 -1 -1000 -1000 1969
 -1000000000 -1 -1 -1000 -1000 1969

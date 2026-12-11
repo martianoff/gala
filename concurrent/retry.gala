@@ -34,6 +34,9 @@ func ConstantBackoff(d Duration) func(int) Duration =
 // overflows, whatever max is. A non-positive initial delay stays as it is.
 func ExponentialBackoff(initial Duration, max Duration) func(int) Duration =
     (attempt) => {
+        if initial.Compare(max) > 0 {
+            return max
+        }
         var d = initial
         for i := 0; i < attempt && d.IsPositive(); i++ {
             if d.Compare(max.Divide(2)) > 0 { return max }
