@@ -540,13 +540,10 @@ type Wrap[T any] struct {
     Value T
 }
 
-// Define an extractor object
-type Wrapper struct {}
-func (w Wrapper) Apply[T any](v T) Wrap[T] = Wrap[T](Value = v)
-func (w Wrapper) Unapply(o any) Option[any] = o match {
-    case wi: Wrap[_] => Some[any](wi.Value)
-    case _           => None[any]()
-}
+// Define a generic extractor object
+type Wrapper[T any] struct {}
+func (w Wrapper[T]) Apply(v T) Wrap[T] = Wrap[T](Value = v)
+func (w Wrapper[T]) Unapply(o Wrap[T]) Option[T] = Some[T](o.Value)
 
 func main() {
     // 1. Matching specific generic type
