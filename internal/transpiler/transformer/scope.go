@@ -204,6 +204,23 @@ func (t *galaASTTransformer) isBoxVarRead(e ast.Expr) bool {
 	return ok && t.isBoxVar(id.Name)
 }
 
+// isBoxOf reports whether e, a lowered expression, reads a var markBoxVar
+// recorded whose element type is elem: the box an Immutable[elem] slot takes
+// as it is. A box for a slot of another type (`Immutable[any]`) is wrapped as
+// any other value is.
+func (t *galaASTTransformer) isBoxOf(e ast.Expr, elem transpiler.Type) bool {
+	if !t.isBoxVarRead(e) || elem == nil {
+		return false
+	}
+	// A package-level box var's binding is typed as the box (registerPackageVal).
+	typ := t.getExprTypeName(e)
+	if gen, ok := typ.(transpiler.GenericType); ok && len(gen.Params) == 1 && t.isImmutableType(typ) {
+		typ = gen.Params[0]
+	}
+	same, known := t.identicalTypes(typ, elem)
+	return same && known
+}
+
 // asBox is r, a lowered value a var written Immutable[T] takes, as that box:
 // a package-level val read through its box (`pv.Get()`) gives the box itself.
 func (t *galaASTTransformer) asBox(r ast.Expr) ast.Expr {

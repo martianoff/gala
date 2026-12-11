@@ -295,7 +295,7 @@ func (t *galaASTTransformer) wrapImmutableFieldValueTypes(value ast.Expr, fieldT
 // A var written Immutable[T] (markBoxVar) is the box already: one for a slot
 // of its element type is taken as it is.
 func (t *galaASTTransformer) newImmutableFor(value ast.Expr, target transpiler.Type) ast.Expr {
-	if t.isBoxVarRead(value) && !t.isImmutableType(target) {
+	if t.isBoxOf(value, target) {
 		return value
 	}
 	if typeArg := t.immutableTypeArg(value, target); typeArg != nil {
