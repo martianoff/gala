@@ -42,6 +42,19 @@ struct Holder[B Bumper](b B)
 func (h Holder[B]) Fire() = h.b.Bump()
 `
 
+// respelledReceiverDecls declares generic methods whose type parameter B is
+// constrained by Bumper, on a receiver type a caller instantiates with a type
+// parameter of its own also named B (`Box2[B]`).
+const respelledReceiverDecls = `struct Pair2[X any, Y any](a X, b Y)
+
+struct Box2[T any](v T)
+
+func (b Box2[T]) Use[B Bumper](p Pair2[T, B]) = p.b.Bump()
+
+func (b Box2[T]) Each2[B any](f func(T), p Pair2[T, B]) = f(b.v)
+
+`
+
 // ptrTypeArgSource is a program of ptrReceiverDecls, ptrTypeArgDecls and
 // decls, whose main runs body.
 func ptrTypeArgSource(decls, body string) string {
@@ -159,6 +172,20 @@ func TestPtrTypeArgRejected(t *testing.T) {
 			msg:   "type argument B (Bumper) of bumpIt is *Counter",
 		},
 		{
+			name:  "inferred, of a generic method whose receiver spells its type parameter",
+			decls: respelledReceiverDecls + "func respelled[B any](x Box2[B]) = x.Use(Pair2(x.v, lookup(false)))\n",
+			body:  "respelled(Box2(1))",
+			msg:   "type argument B (Bumper) of Use is *Counter, inferred from Pair2(x.v, lookup(false))",
+		},
+		{
+			// A pointer that may be nil, whatever it holds at run time, as
+			// with the type parameter named apart.
+			name:  "inferred, of a generic method whose receiver spells its type parameter, from a pointer that is not nil",
+			decls: respelledReceiverDecls + "func respelled[B any](x Box2[B]) = x.Use(Pair2(x.v, lookup(true)))\n",
+			body:  "respelled(Box2(1))",
+			msg:   "type argument B (Bumper) of Use is *Counter, inferred from Pair2(x.v, lookup(true))",
+		},
+		{
 			name:  "inferred, of a generic method, from a lambda",
 			decls: "func (r Runner) RunWith[B Bumper](f func() B) = f().Bump()\n",
 			body:  "Runner(0).RunWith(() => lookup(false))",
@@ -226,6 +253,18 @@ func TestPtrTypeArgAllowed(t *testing.T) {
 		{name: "any constraint", body: "Println(same(lookup(false)) == nil)"},
 		{name: "constraint of *T methods", body: "Println(peekIt(lookup(false)))"},
 		{name: "generic method", body: "var c = Counter(0)\n    Runner(0).Run(&c)"},
+		{
+			name:  "generic method whose receiver spells its type parameter",
+			decls: respelledReceiverDecls + "func respelled[B any](x Box2[B]) {\n    var c = Counter(0)\n    x.Use(Pair2(x.v, &c))\n}\n",
+			body:  "respelled(Box2(1))",
+		},
+		{
+			// The reference fills `func(T)`, the caller's own B, not the
+			// method's B the nullable pointer binds.
+			name:  "function reference whose slot names the receiver's respelled type argument",
+			decls: respelledReceiverDecls + "func respelled[B Bumper](x Box2[B]) = x.Each2(bumpIt, Pair2(x.v, lookup(false)))\n",
+			body:  "var c = Counter(0)\n    respelled(Box2(&c))",
+		},
 		{
 			name:  "Ptr of a generic sealed type",
 			decls: "sealed type Job[B Bumper] {\n    case Begin(b B)\n}\n\nfunc start(j Job[Ptr[Counter]]) = Println(\"start\")\n",

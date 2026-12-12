@@ -905,6 +905,35 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 	// constraint needs a Ptr receiver: each argument's bindings are checked
 	// where it is lowered, and the bindings the lambdas and the slot make
 	// once all are lowered.
+	// The type of the method's parameter pi with its own type parameters
+	// renamed (renameTypeParamsApart) and the receiver's type arguments in.
+	paramApart := func(pi int, rename typeSubstMap) transpiler.Type {
+		return t.substituteConcreteTypes(t.substituteInType(methodMeta.ParamTypes[pi], rename), typeMeta.TypeParams, recvTypeArgTypes)
+	}
+	// unifyParam unifies argType with the method's parameter pi, the
+	// receiver's type arguments in, binding into the method's type
+	// parameters. Where the receiver respells them, against the parameter
+	// with them renamed apart (paramApart), so the caller's `U` binds none
+	// of them.
+	unifyParam := func(pi int, argType transpiler.Type, into map[string]transpiler.Type) {
+		if !recvRespelled {
+			t.unifyGoParam(t.substituteConcreteTypes(methodMeta.ParamTypes[pi], typeMeta.TypeParams, recvTypeArgTypes), argType, methodMeta.TypeParams, into)
+			return
+		}
+		renamed := make(map[string]transpiler.Type)
+		t.unifyGoParam(paramApart(pi, apartRename), argType, apartNames, renamed)
+		fromApart(renamed, into)
+	}
+	// paramWith is the method's parameter pi with the receiver's type
+	// arguments and subst's bindings in; where the receiver respells the
+	// method's type parameters, one subst leaves unbound stays renamed apart.
+	paramWith := func(pi int, subst typeSubstMap) transpiler.Type {
+		if !recvRespelled {
+			return t.substituteInType(t.substituteConcreteTypes(methodMeta.ParamTypes[pi], typeMeta.TypeParams, recvTypeArgTypes), subst)
+		}
+		rename, bound, _ := renameTypeParamsApart(methodMeta.TypeParams, subst)
+		return t.substituteInType(paramApart(pi, rename), bound)
+	}
 	var methodOwner typeParamOwner
 	hasPtrConstrained := false
 	if methodMeta != nil && typeMeta != nil {
@@ -927,7 +956,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 			return nil
 		}
 		bound := make(map[string]transpiler.Type)
-		t.unifyGoParam(t.substituteConcreteTypes(methodMeta.ParamTypes[pi], typeMeta.TypeParams, recvTypeArgTypes), argType, methodMeta.TypeParams, bound)
+		unifyParam(pi, argType, bound)
 		return t.checkPtrBoundTypeArgs(methodOwner, len(typeArgs), bound, argSource(at, argType), at)
 	}
 	// The arguments that refer to a generic function, checked once the
@@ -954,11 +983,6 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 	// default type: a lambda argument may need another (see
 	// lowerLambdaOverWeakConst).
 	weakConst := make(map[string]transpiler.Type)
-	// The type of the method's parameter pi with its own type parameters
-	// renamed (renameTypeParamsApart) and the receiver's type arguments in.
-	paramApart := func(pi int, rename typeSubstMap) transpiler.Type {
-		return t.substituteConcreteTypes(t.substituteInType(methodMeta.ParamTypes[pi], rename), typeMeta.TypeParams, recvTypeArgTypes)
-	}
 	if methodMeta != nil && typeMeta != nil && len(methodMeta.TypeParams) > 0 && len(typeArgs) < len(methodMeta.TypeParams) {
 		for i, arg := range slots {
 			pi := methodParamIndex(methodMeta, i)
@@ -1673,7 +1697,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 		if typeMeta == nil || pi < 0 {
 			continue
 		}
-		param := t.substituteInType(t.substituteConcreteTypes(methodMeta.ParamTypes[pi], typeMeta.TypeParams, recvTypeArgTypes), typeSubst)
+		param := paramWith(pi, typeSubst)
 		if err := t.checkPtrFuncRefSlot(ref.expr, param, ref.at); err != nil {
 			return true, nil, err
 		}
