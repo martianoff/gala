@@ -76,19 +76,32 @@ func (t *galaASTTransformer) receiverAddressHint(name string, fixed fixedBinding
 }
 
 // boxVarRoot is the box var operand, a lowered address operand, reads or
-// reaches a field of (`w`, `w.n`, `w.p.n`), or nil. A field reached through
-// a pointer (`w.n` for an Immutable[*P]) is the pointee's, which has an
-// address, so nil.
+// reaches a field or fixed-array element of (`w`, `w.n`, `w.arr[0]`), or
+// nil. A path through a pointer (`w.n` for an Immutable[*P]) reaches the
+// pointee, which has an address, so nil; so does one through a type not
+// resolved, which may be a pointer.
 func (t *galaASTTransformer) boxVarRoot(operand ast.Expr) *ast.Ident {
 	for {
+		operand = ast.Unparen(operand)
 		if box, ok := t.asBox(operand).(*ast.Ident); ok && t.isBoxVar(box.Name) {
 			return box
 		}
-		sel, ok := ast.Unparen(operand).(*ast.SelectorExpr)
-		if !ok || t.selectsThroughPointer(t.getExprTypeName(sel.X)) {
+		var x ast.Expr
+		switch e := operand.(type) {
+		case *ast.SelectorExpr:
+			x = e.X
+			if xType := t.getExprTypeName(x); t.selectsThroughPointer(xType) || transpiler.IsUnusable(xType) {
+				return nil
+			}
+		case *ast.IndexExpr:
+			x = e.X
+			if arr, ok := t.getExprTypeName(x).(transpiler.ArrayType); !ok || !arr.Fixed {
+				return nil
+			}
+		default:
 			return nil
 		}
-		operand = sel.X
+		operand = x
 	}
 }
 

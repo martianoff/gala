@@ -63,6 +63,19 @@ func main() {
 			hint: "declare it `var w P`",
 		},
 		{
+			name: "parenthesized var written Immutable[T]",
+			input: `package main
+
+func deref(p *int) int = *p
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    Println(deref(&(w)))
+}`,
+			msg:  "w holds its value immutably, in an Immutable[int], which has no addressable int",
+			hint: "declare it `var w int`",
+		},
+		{
 			name: "package-level var written Immutable[T] declared later",
 			input: `package main
 
