@@ -1470,10 +1470,16 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 		// evaluates its arguments in written order (call_order.go).
 		if expr, ok := preTransformed[i]; ok {
 			// A box var's address must fit the parameter as written and as
-			// the other arguments bound it.
-			if pi := methodParamIndex(methodMeta, i); pi >= 0 && pi < len(methodParams) {
-				declared := methodParams[pi]
-				if arr, ok := declared.(transpiler.ArrayType); ok && !arr.Fixed && !v.spread && methodMeta.Variadic && pi == len(methodParams)-1 {
+			// the other arguments bound it. A receiver spelled like the
+			// method's own type parameters leaves methodParams unset: the
+			// method's parameter as declared is then asked.
+			params := methodParams
+			if params == nil && methodMeta != nil {
+				params = methodMeta.ParamTypes
+			}
+			if pi := methodParamIndex(methodMeta, i); pi >= 0 && pi < len(params) {
+				declared := params[pi]
+				if arr, ok := declared.(transpiler.ArrayType); ok && !arr.Fixed && !v.spread && methodMeta.Variadic && pi == len(params)-1 {
 					declared = arr.Elem
 				}
 				bound := t.expectedArgType(genMethodCtx, i, v.spread)

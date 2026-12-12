@@ -390,7 +390,7 @@ func (t *galaASTTransformer) lowerValDecl(d bindingDecl) (ast.Decl, error) {
 			t.markCertainType(name)
 		}
 		if boxRead || packageBox {
-			t.markBoxCopy(name)
+			t.markBoxVar(name)
 		}
 		idents = append(idents, t.declaredName(d, "val", id))
 
@@ -804,9 +804,7 @@ func (t *galaASTTransformer) lowerVarDecl(d bindingDecl) (ast.Decl, error) {
 		if certain {
 			t.markCertainType(name)
 		}
-		if boxVar && !d.typ.ok() {
-			t.markBoxCopy(name)
-		} else if boxVar {
+		if boxVar {
 			t.markBoxVar(name)
 		}
 		if len(rhsExprs) == len(namesCtx) {

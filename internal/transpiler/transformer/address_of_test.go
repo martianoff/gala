@@ -73,21 +73,7 @@ func main() {
     var x = w
     Println(deref(&x))
 }`,
-			msg:  "cannot take the address of x: x is a copy of a var written Immutable[int], so it holds its value immutably too",
-			hint: "declare it `var x int`",
-		},
-		{
-			name: "var copied from a var written Immutable[T] given to a *Immutable[T] parameter",
-			input: `package main
-
-func peek(p *Immutable[int]) int = (*p).Get()
-
-func main() {
-    var w Immutable[int] = NewImmutable(1)
-    var x = w
-    Println(peek(&x))
-}`,
-			msg:  "cannot take the address of x: x is a copy of a var written Immutable[int]",
+			msg:  "cannot take the address of x: x holds its value immutably, in an Immutable[int]",
 			hint: "declare it `var x int`",
 		},
 		{
@@ -396,6 +382,53 @@ func main() {
     Println(o.GetOrElse(0) + 1)
 }`,
 			want: "wrap(&w)",
+		},
+		{
+			name: "var copied from a var written Immutable[T] given to a *Immutable[T] parameter",
+			input: `package main
+
+func peek(p *Immutable[int]) int = (*p).Get()
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    var x = w
+    Println(peek(&x))
+}`,
+			want: "peek(&x)",
+		},
+		{
+			name: "var written Immutable[T] given to a generic *Immutable[T] inside a function generic over T",
+			input: `package main
+
+func peek[T any](p *Immutable[T]) T = (*p).Get()
+
+func run[T any](x T) {
+    var w Immutable[int] = NewImmutable(1)
+    Println(peek(&w))
+}
+
+func main() {
+    run("a")
+}`,
+			want: "peek(&w)",
+		},
+		{
+			name: "var written Immutable[T] given to a generic method of a receiver spelled like its type parameter",
+			input: `package main
+
+struct Cell[T any](v T)
+
+func (c Cell[T]) peek[U any](p *Immutable[U]) U = (*p).Get()
+
+func f[U any](c Cell[U]) int {
+    var w Immutable[int] = NewImmutable(1)
+    c.peek(&w)
+}
+
+func main() {
+    Println(f(Cell("a")))
+}`,
+			want: "Cell_peek(c, &w)",
 		},
 		{
 			name: "var written Immutable[T] returned as *Immutable[T]",

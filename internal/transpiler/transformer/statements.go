@@ -412,7 +412,7 @@ func (t *galaASTTransformer) lowerShortVarDecl(d shortVarDecl, mutable bool) (as
 			t.addVal(name, typeName)
 		}
 		if boxRead {
-			t.markBoxCopy(name)
+			t.markBoxVar(name)
 		}
 		lhs = append(lhs, ast.NewIdent(name))
 

@@ -13,9 +13,19 @@ func peek(p *Immutable[int]) int = (*p).Get()
 
 func (c Counter) peek(p *Immutable[int]) int = (*p).Get() + c.base
 
+func peekAny[T any](p *Immutable[T]) T = (*p).Get()
+
+func keep[T any](v Immutable[T]) T = v.Get()
+
 var shared Immutable[int] = NewImmutable(3)
 
 func sharedBox() *Immutable[int] = &shared
+
+// Inside a function generic over its own T, a callee's T is still the callee's.
+func inGeneric[T any](label T) string {
+    var w Immutable[int] = NewImmutable(7)
+    s"${label} ${peekAny(&w)} ${keep(w)}"
+}
 
 func main() {
     var w Immutable[int] = NewImmutable(1)
@@ -28,4 +38,5 @@ func main() {
     h.p = q
     q = &w
     Println(peek(h.p), peek(q))
+    Println(inGeneric("in"))
 }

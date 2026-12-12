@@ -61,9 +61,6 @@ type scope struct {
 	// boxVars records the vars written `Immutable[T]` (see markBoxVar).
 	// Allocated on first use.
 	boxVars map[string]bool
-	// boxCopies records the box vars that copy one (`var x = w`), never
-	// written `Immutable[T]` themselves (see markBoxCopy).
-	boxCopies map[string]bool
 	// lambda marks the scope a function literal pushes for its parameters
 	// and body (a lambda, a partial function, a placeholder lambda): a name
 	// bound outside it is captured. tryRegion marks the lambda that is the
@@ -117,7 +114,6 @@ func (t *galaASTTransformer) addVal(name string, typeName transpiler.Type) {
 		delete(t.currentScope.inout, name)
 		delete(t.currentScope.certain, name)
 		delete(t.currentScope.boxVars, name)
-		delete(t.currentScope.boxCopies, name)
 		delete(t.currentScope.wildcardOf, name)
 	}
 	t.recordLSPVarType(name, typeName)
@@ -145,7 +141,6 @@ func (t *galaASTTransformer) addVar(name string, typeName transpiler.Type) {
 		delete(t.currentScope.inout, name)
 		delete(t.currentScope.certain, name)
 		delete(t.currentScope.boxVars, name)
-		delete(t.currentScope.boxCopies, name)
 		delete(t.currentScope.wildcardOf, name)
 	}
 	t.recordLSPVarType(name, typeName)
@@ -197,25 +192,6 @@ func (t *galaASTTransformer) markBoxVar(name string) {
 	t.currentScope.boxVars[name] = true
 }
 
-// markBoxCopy records that the box var name, just bound in the current scope,
-// copies one (`var x = w`) rather than being written `Immutable[T]`.
-func (t *galaASTTransformer) markBoxCopy(name string) {
-	t.markBoxVar(name)
-	if t.currentScope == nil {
-		return
-	}
-	if t.currentScope.boxCopies == nil {
-		t.currentScope.boxCopies = make(map[string]bool)
-	}
-	t.currentScope.boxCopies[name] = true
-}
-
-// isBoxCopy reports whether name resolves to a box var markBoxCopy recorded.
-func (t *galaASTTransformer) isBoxCopy(name string) bool {
-	s := t.bindingScope(name)
-	return s != nil && s.boxCopies[name]
-}
-
 // isBoxVar reports whether name resolves to a var markBoxVar recorded.
 func (t *galaASTTransformer) isBoxVar(name string) bool {
 	s := t.bindingScope(name)
@@ -252,6 +228,16 @@ func (t *galaASTTransformer) isBoxOf(e ast.Expr, elem transpiler.Type) bool {
 	// A slot whose element type is not known yet, or is a callee's type
 	// parameter (`Immutable[U]`), takes the box as its own.
 	if elem == nil || transpiler.IsUnusable(elem) || t.mentionsUnboundTypeParam(elem) {
+		return true
+	}
+	// So does one naming a type parameter of the function the call is in:
+	// it may be the callee's own of the same name (`peek[T]` called in
+	// `run[T]`). Were it the caller's, Go reports the mismatch, as it would
+	// a read.
+	if typeNameMatches(elem, func(name string) bool {
+		_, bare := splitPackageQualifier(name)
+		return bare == name && t.isActiveTypeParam(name)
+	}) {
 		return true
 	}
 	// A package-level box var's binding is typed as the box (registerPackageVal).

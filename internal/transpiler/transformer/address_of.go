@@ -264,9 +264,6 @@ func (t *galaASTTransformer) boxVarAddressReason(box *ast.Ident) (why, hint stri
 		elem = displayType(typ)
 	}
 	why = fmt.Sprintf("%s holds its value immutably, in an Immutable[%s], which has no addressable %s", box.Name, elem, elem)
-	if t.isBoxCopy(box.Name) {
-		why = fmt.Sprintf("%s is a copy of a var written Immutable[%s], so it holds its value immutably too, which has no addressable %s", box.Name, elem, elem)
-	}
 	return why, addressHint(box.Name, fmt.Sprintf("declare it `var %s %s`", box.Name, elem))
 }
 
