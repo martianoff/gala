@@ -19,6 +19,8 @@ func lift[A any](f func(A) A) func(A) A = f
 
 func id[A any](a A) A = a
 
+func both[A any, B any](f func(A) A, g func(B) B) func(A) A = f
+
 func apply(h func(int) int, n int) int = h(n)
 
 func main() {
@@ -32,6 +34,7 @@ func main() {
 		{name: "a lambda", body: `Println(apply(lift((x) => x * 3), 3))`, contains: "apply(lift(func(x int) int {\n\t\treturn x * 3\n\t}), 3)"},
 		{name: "a typed val", body: "val g func(int) int = lift(_ - 1)\n    Println(g(3))", contains: "lift(func(__p0 int) int {\n\t\treturn __p0 - 1\n\t})"},
 		{name: "a value-typed parameter's placeholder is the slot's", body: `Println(apply(id(_) * 5, 3))`, contains: "apply(func(__p0 int) int {\n\t\treturn id(__p0) * 5\n\t}, 3)"},
+		{name: "a lambda over a type parameter the slot does not give", body: `Println(apply(both(_ * 3, (y) => y), 3))`, wantErr: "GALA-E0033"},
 		{name: "a lambda with no slot", body: "val f = lift((x) => x * 3)\n    Println(f(1))", wantErr: "GALA-E0033"},
 	}
 	for _, tt := range tests {
