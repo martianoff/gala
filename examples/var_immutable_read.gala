@@ -19,6 +19,7 @@ func useLate() {
     h := late
     val k = late
     Println(h + 1, show(h), k * 2, show(k))
+    Println(Some(late), (late, 2))
 }
 
 func main() {
@@ -32,6 +33,7 @@ func main() {
     z0 := w
     Println(z0 + 4, show(z0))
     Println(twice(w))
+    Println(Some(w), (w, w))
     w += 2
     Println(w)
     w++
