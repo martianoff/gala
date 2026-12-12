@@ -84,6 +84,105 @@ type defaultLowering struct {
 	// default. A diagnostic about a default whose own file or position is
 	// unknown goes there (see placeForeignDefaultError, recordBlankRead).
 	useLine, useCol int
+	// unconstrained is set for the lowering transformDefaultExpr tries again
+	// without what the use site's type parameters require, and those nested
+	// in it.
+	unconstrained bool
+}
+
+// root is the lowering at the use site, in the file being transformed: the
+// outermost one of the chain l is in.
+func (l *defaultLowering) root() *defaultLowering {
+	for l.outer != nil {
+		l = l.outer
+	}
+	return l
+}
+
+// unconstrainedCarried reports whether typ names a type parameter of the use
+// site that the default being lowered carries, in a lowering tried without
+// what those require (transformDefaultExpr). One a default nested in it
+// declares a type parameter of the same name for is that one.
+func (t *galaASTTransformer) unconstrainedCarried(typ transpiler.Type) bool {
+	l := t.loweringDefault
+	if l == nil || !l.unconstrained {
+		return false
+	}
+	root := l.root()
+	carried := slices.DeleteFunc(slices.Clone(root.src.carried), func(name string) bool {
+		for d := l; d != root; d = d.outer {
+			if slices.Contains(d.src.typeParams, name) && !slices.Contains(d.src.carried, name) {
+				return true
+			}
+		}
+		return false
+	})
+	return typeMentionsTypeParam(typ, carried)
+}
+
+// emitsTypeParam reports whether typ is a type parameter the generated Go
+// names where the code being lowered is emitted: for a default, the use
+// site's, not those of its own declaration.
+func (t *galaASTTransformer) emitsTypeParam(typ transpiler.Type) bool {
+	params := t.activeTypeParams
+	if t.loweringDefault != nil {
+		params = t.loweringDefault.emitTypeParams
+	}
+	param, ok := typ.(transpiler.BasicType)
+	return ok && params[param.Name]
+}
+
+// trialCheckpoint returns what puts back the scoped state and what a trial
+// lowering adds to the file (captureScopedState, snapshotTrialLowering).
+func (t *galaASTTransformer) trialCheckpoint() func() {
+	restore, undo := t.captureScopedState(), t.snapshotTrialLowering()
+	return func() {
+		restore()
+		undo()
+	}
+}
+
+// transformDefaultExpr lowers the default src at a call or construction
+// site (lowerDefaultExpr). An outermost one that fails is lowered again
+// without what the use site's type parameters it carries require: their
+// constraints, and that a value of a type of its own is none of them. When
+// that does not fail the same way, they made it fail, and it is reported at
+// the use site (useSiteDefaultError).
+func (t *galaASTTransformer) transformDefaultExpr(src defaultSource, useLine, useCol int) (ast.Expr, error) {
+	if t.loweringDefault != nil || t.goCtor != nil || len(src.carried) == 0 {
+		return t.lowerDefaultExpr(src, useLine, useCol, false)
+	}
+	reset := t.trialCheckpoint()
+	expr, err := t.lowerDefaultExpr(src, useLine, useCol, false)
+	var se *galaerr.SemanticError
+	if err == nil || isDefaultCycle(err) || !errors.As(err, &se) {
+		return expr, err
+	}
+	reset()
+	_, retryErr := t.lowerDefaultExpr(src, useLine, useCol, true)
+	reset()
+	var retrySe *galaerr.SemanticError
+	if errors.As(retryErr, &retrySe) && retrySe.Code == se.Code && retrySe.Msg == se.Msg {
+		return nil, err // the default's own failure
+	}
+	return nil, t.useSiteDefaultError(se, src, useLine, useCol)
+}
+
+// useSiteDefaultError reports se at the construction or call at
+// useLine:useCol that leaves out the default src: the default is valid where
+// the type arguments are known (`P[float64](z)` for `Y T = 1`), so the fix
+// is in the generic code that leaves it out (`P[T](z)`).
+func (t *galaASTTransformer) useSiteDefaultError(se *galaerr.SemanticError, src defaultSource, useLine, useCol int) error {
+	use := "call"
+	if src.field {
+		use = "construction"
+	}
+	err := galaerr.NewCodedSemanticError(se.Code, useLine, useCol,
+		fmt.Sprintf("this %s leaves out %s %s of %s, whose default `%s` cannot be lowered for every type argument here: %s",
+			use, src.kind(), src.param, src.owner, oneLine(src.Text), se.Msg),
+		fmt.Sprintf("pass %s explicitly here, or give the default a value Go can write for every type argument", src.param))
+	err.FilePath = t.filePath
+	return err
 }
 
 // shadowedByUse returns a package-level val, var, function or type — or a
@@ -377,7 +476,9 @@ func (t *galaASTTransformer) declaredInDefaultScope(name string, src defaultSour
 	return false
 }
 
-// transformDefaultExpr lowers a default value at a call or construction site.
+// lowerDefaultExpr lowers a default value at a call or construction site,
+// unconstrained by the use site's type parameters it carries when
+// unconstrained is set (see transformDefaultExpr).
 //
 // The declared type is the default's expected type, exactly as it is for an
 // argument passed explicitly: a lambda default takes its parameter and result
@@ -389,7 +490,7 @@ func (t *galaASTTransformer) declaredInDefaultScope(name string, src defaultSour
 // qualifyDefaultExpr). useLine/useCol locate the call or construction: a
 // diagnostic from a default declared in another file is attributed to that
 // file, or to the use site when the declaring file is unknown.
-func (t *galaASTTransformer) transformDefaultExpr(src defaultSource, useLine, useCol int) (ast.Expr, error) {
+func (t *galaASTTransformer) lowerDefaultExpr(src defaultSource, useLine, useCol int, unconstrained bool) (ast.Expr, error) {
 	local := src.Pos.Line > 0 && src.file != "" && t.filePath != "" && filepath.Clean(src.file) == filepath.Clean(t.filePath)
 	prev := t.loweringDefault
 	// The type parameters in scope where the lowered Go is emitted: a default
@@ -401,7 +502,7 @@ func (t *galaASTTransformer) transformDefaultExpr(src defaultSource, useLine, us
 	if err := t.defaultCycle(src, useLine, useCol); err != nil {
 		return nil, err
 	}
-	t.loweringDefault = &defaultLowering{foreign: !local, useScope: t.currentScope, emitTypeParams: useSite, src: src, outer: prev, useLine: useLine, useCol: useCol}
+	t.loweringDefault = &defaultLowering{foreign: !local, useScope: t.currentScope, emitTypeParams: useSite, src: src, outer: prev, useLine: useLine, useCol: useCol, unconstrained: unconstrained || prev != nil && prev.unconstrained}
 	// A default is not written in an interpolation it is lowered in.
 	prevInterp := t.interpolationScope
 	t.interpolationScope = nil
@@ -414,11 +515,14 @@ func (t *galaASTTransformer) transformDefaultExpr(src defaultSource, useLine, us
 	// exception: they are bound, and the default must not read their names.
 	useConstraints := t.typeParamConstraints
 	defer t.onlyTypeParams(append(slices.Clip(src.typeParams), src.carried...))()
-	// In a generic Go constructor's default, the carried ones keep their
-	// constraints: the default is lowered against them, so what Go cannot
-	// write for every type argument of the constructor (`Some(1)` for an
-	// `Option[T]` of a `T any`) makes its field a parameter (goCtorDefault).
-	if t.goCtor != nil {
+	// The carried ones keep their constraints: the default is lowered
+	// against them, so what Go cannot write for every type argument of the
+	// use site (`Some(1)` for an `Option[T]` of a `T any`) is reported at the
+	// use site (transformDefaultExpr), or in a generic Go constructor's
+	// default makes its field a parameter (goCtorDefault). Not at a use site
+	// in a default of another package, which would read the constraints,
+	// spelled in the use site's package, in its own.
+	if !t.loweringDefault.unconstrained && (t.goCtor != nil || !t.loweringForeignDefault()) {
 		for _, name := range src.carried {
 			if c, ok := useConstraints[name]; ok {
 				t.typeParamConstraints[name] = c
@@ -560,6 +664,14 @@ func (src defaultSource) label() string {
 	return src.owner + "." + src.param
 }
 
+// kind is what src is the default of: a "field" or a "parameter".
+func (src defaultSource) kind() string {
+	if src.field {
+		return "field"
+	}
+	return "parameter"
+}
+
 // defaultCycle is GALA-E0135 when src is already being lowered. A default is
 // lowered at every use site that omits its argument, so one whose lowering
 // needs itself again — `b int = f(1)` in `func f(a int, b int = f(1))`, a call
@@ -585,13 +697,9 @@ func (t *galaASTTransformer) defaultCycle(src defaultSource, useLine, useCol int
 		if len(path) > 2 {
 			via = ", through the default of " + strings.Join(path[1:len(path)-1], ", then ")
 		}
-		kind := "parameter"
-		if src.field {
-			kind = "field"
-		}
 		err := galaerr.NewCodedSemanticError(galaerr.CodeDefaultCycle, useLine, useCol,
 			fmt.Sprintf("the default value of %s %s of %s depends on itself%s: %s",
-				kind, src.param, src.owner, via, strings.Join(path, " → ")),
+				src.kind(), src.param, src.owner, via, strings.Join(path, " → ")),
 			"pass the argument explicitly in the call; a call that leaves an argument out takes its default, so expanding this default needs itself again")
 		// Its file is named even when it is the one being transformed, so
 		// that the enclosing lowering of a default from another file
