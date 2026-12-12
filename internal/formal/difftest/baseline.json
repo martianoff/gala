@@ -2,5 +2,11 @@
   "agreeing_examples": 30,
   "gala2lean_agreeing_examples": 80,
   "gocore_agreeing_examples": 30,
-  "gocore_fidelity_agreeing": 393
+  "gocore_fidelity_agreeing": 393,
+  "validated_programs": [
+    "examples/if_expression_block.gala",
+    "examples/tco_deep_sum.gala",
+    "examples/tco_factorial.gala",
+    "examples/tco_match_self_call.gala"
+  ]
 }

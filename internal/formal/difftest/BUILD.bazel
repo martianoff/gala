@@ -16,6 +16,7 @@ go_library(
         "outcome.go",
         "sources.go",
         "spec.go",
+        "validate.go",
         "verdict.go",
     ],
     importpath = "martianoff/gala/internal/formal/difftest",
@@ -68,6 +69,7 @@ go_test(
         "gocore_test.go",
         "lean_test.go",
         "stub_test.go",
+        "validate_test.go",
     ],
     data = [
         ":stdlib_sources",

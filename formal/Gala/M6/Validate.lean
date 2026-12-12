@@ -1,0 +1,142 @@
+/-
+  # M6: translation validation of the transpiler's output
+
+  `validate K p q` decides that the reference lowering of the GALA program `p` (its Core
+  JSON, as galaspec reads it) is exactly the GoCore program `q`, the transpiler's actual Go
+  for `p` read back by the Go AST exporter. Equality is structural and alpha-sensitive:
+  every name, temporaries included, must be the same (`progEq`, proved sound in
+  `Gala.M6.SynEq`). Where it holds, M5's whole-program theorems apply to `q` itself:
+  `validate_correct` and `validate_diverge` are corollaries of `program_correct_gc` and
+  `program_diverge_gc`, whose only hypothesis is the lowering.
+
+  The `validate` executable (`formal/Validate.lean`) runs this on the CLI's output in CI
+  (docs/FORMAL_SEMANTICS.MD, "M6"): it finds the least `K` at which `lowerProgram` accepts
+  `p`, and reports it, since the fuel bound `(K + progS) * n + 3` depends on it.
+-/
+import Gala.M6.SynEq
+import Gala.M5.Program
+
+namespace Gala.M6
+
+open Gala Gala.GoCore.Full Gala.M5
+
+/-- **The validator**: the lowering of `p` at `K` is `q`, decided by `progEq`. -/
+def validate (K : Nat) (p : Spec.Program) (q : Program) : Bool :=
+  match lowerProgram K p with
+  | some q' => progEq q' q
+  | none => false
+
+theorem validate_lower {K : Nat} {p : Spec.Program} {q : Program} (h : validate K p q = true) :
+    lowerProgram K p = some q := by
+  unfold validate at h
+  split at h
+  · rename_i q' hq
+    rw [hq, progEq_sound h]
+  · cases h
+
+/-- **A validated program does what galaspec's run of its source does**: the M5 statement,
+    for the transpiler's own Go `q`. -/
+theorem validate_correct {K : Nat} (hK : 11 ≤ K) {p : Spec.Program} {q : Program}
+    (h : validate K p q = true) (n : Nat)
+    (hend : (Spec.run p n).1 = .ok ∨ ∃ c t, (Spec.run p n).1 = .panic c t) :
+    ∀ m, (K + progS (Spec.collect (Spec.foldConstants p)).1) * n + 3 ≤ m →
+      (runProgramAt .gc q m m).2 = (Spec.run p n).2 ∧ ProgOut (Spec.run p n).1 (runProgramAt .gc q m m).1 :=
+  program_correct_gc hK (validate_lower h) n hend
+
+/-- **A validated program diverges where its source does.** -/
+theorem validate_diverge {K : Nat} (hK : 11 ≤ K) {p : Spec.Program} {q : Program}
+    (h : validate K p q = true) (hdiv : ∀ n, (Spec.run p n).1 = .fuel) :
+    ∀ m, (runProgramAt .gc q m m).1 = .fuel :=
+  program_diverge_gc hK (validate_lower h) hdiv
+
+/-- The checks of `lowerProgram` that do not depend on `K`. -/
+def lowerPre (p : Spec.Program) : Bool :=
+  match Spec.collect (Spec.foldConstants p) with
+  | (ds, gs) => gs.isEmpty && ds.unsupported.isEmpty && namesOK ds && sealedOK ds &&
+      !(declKeys ds).contains "main" && (ds.funcs.lookup "main").isSome
+
+/-- Where `lowerPre` fails, no `K` lowers the program. -/
+theorem lowerPre_false {p : Spec.Program} (h : lowerPre p = false) (K : Nat) : lowerProgram K p = none := by
+  unfold lowerPre at h
+  unfold lowerProgram
+  rcases hc : Spec.collect (Spec.foldConstants p) with ⟨ds, gs⟩
+  rw [hc] at h
+  simp only at h ⊢
+  split
+  · rename_i hok
+    rcases hF : ds.funcs.lookup "main" with _ | F
+    · rfl
+    · exfalso; simp_all
+  · rfl
+
+/-- The least `K` from 11 to `cap` at which the lowering accepts `p`, with the lowering
+    (none at once where a check that does not depend on `K` fails, `lowerPre_false`). -/
+def leastK (p : Spec.Program) (cap : Nat) : Option (Nat × Program) :=
+  if lowerPre p then
+    ((List.range (cap + 1 - 11)).map (· + 11)).findSome? fun K => (lowerProgram K p).map (K, ·)
+  else none
+
+/-! ## The tool's verdict (`formal/Validate.lean`, `validate check`) -/
+
+/-- The main package's files, in the order the document lists them. -/
+def mainFiles (q : Program) : List File :=
+  ((q.packages.find? (·.name == "main")).map (·.files)).getD []
+
+/-- A declaration, as a diagnostic names it. -/
+def declName : Decl → String
+  | .func n _ _ _ _ => s!"func {n}"
+  | .type _ => "type declaration"
+  | .value c _ => if c then "const declaration" else "var declaration"
+  | .unsupported w => s!"unsupported {w}"
+
+/-- The largest `K` the validator tries. -/
+def kCap : Nat := 200
+
+/-- The imports of files, in order, as (name, path). -/
+def importsOf (fs : List File) : List (String × String) :=
+  fs.flatMap fun f => f.imports.map fun i => (i.name, i.path)
+
+/-- Why the lowering `lq` is not the transpiler's `q`, with `progEq` false: the first
+    difference found. -/
+def whyDiffers (lq q : Program) : String :=
+  if lq.packages.length != 1 then
+    s!"the lowering's program has packages besides main: {(lq.packages.map (·.path)).drop 1}"
+  else if importsOf (mainFiles lq) != importsOf (mainFiles q) then
+    s!"imports differ: the transpiler's {importsOf (mainFiles q)}, the lowering's {importsOf (mainFiles lq)}"
+  else
+    let gd := (mainFiles q).flatMap (·.decls)
+    let ld := (mainFiles lq).flatMap (·.decls)
+    match ((ld.zip gd).find? fun (a, b) => a != b) with
+    | some (a, _) => s!"{declName a} differs"
+    | none =>
+      if gd.length != ld.length then s!"{gd.length} declarations, the lowering's {ld.length}"
+      else "the files differ (names or package)"
+
+/-- Why the transpiler's document `q` is not a lone main file, if it is not: the Go of a
+    GALA package it imports (the `std` included) is part of what it runs. -/
+def shapeError (q : Program) : Option String :=
+  match q.packages with
+  | [pk] =>
+    if pk.path != "main" || pk.name != "main" then some "the transpiler's Go is not package main"
+    else if pk.files.length != 1 then some "the transpiler's main package is not one file"
+    else none
+  | pks => some s!"the transpiler's Go has packages besides main: {(pks.filter (·.path != "main")).map (·.path)}"
+
+/-- The verdict line and exit code of `validate check`, on a program's Core JSON `p` and
+    the GoCore JSON `q` of the transpiler's Go for it, every package it runs included:
+    `validated K=<k>` (0) exactly when `q` is one file of package main and `validate k p q`
+    holds at the least `k` the lowering accepts; `rejected K=<k>: <why>` or
+    `not-lowered cap=<kCap>` (1); `incomplete K=<k>` (3) where the derived `==` calls the
+    lowering equal to `q` but `progEq` does not. -/
+def check (p : Gala.Spec.Program) (q : Program) : String × UInt32 :=
+  match leastK p kCap with
+  | none => (s!"not-lowered cap={kCap}", 1)
+  | some (K, lq) =>
+    if lq == q && !progEq lq q then (s!"incomplete K={K}", 3)
+    else match shapeError q with
+      | some why => (s!"rejected K={K}: {why}", 1)
+      | none =>
+        if validate K p q then (s!"validated K={K}", 0)
+        else (s!"rejected K={K}: {whyDiffers lq q}", 1)
+
+end Gala.M6

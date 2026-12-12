@@ -291,6 +291,12 @@ REQUIRED_THEOREMS = [
     "Gala.M5.cmp_not_body3",
     "Gala.M5.cmpOk_lowerC",
     "Gala.M5.cmpBad_lowerC",
+    "Gala.GoCore.Full.progEq_sound",
+    "Gala.M6.validate_correct",
+    "Gala.M6.validate_diverge",
+    "Gala.M6.progEq_refl_fact",
+    "Gala.M6.progEq_refl_sw",
+    "Gala.M6.fact_validates",
 ]
 
 # The modules under Gala/, in dependency order: a module may import only the
@@ -396,6 +402,9 @@ GALA_SRCS = [
     "Gala/M5/Program.lean",
     "Gala/M5/ProgramInst.lean",
     "Gala/M5/InterpInst.lean",
+    "Gala/M6/SynEq.lean",
+    "Gala/M6/Validate.lean",
+    "Gala/M6/ValidateInst.lean",
     "Gala/Statements.lean",
     "Gala.lean",
 ]
@@ -508,8 +517,9 @@ lean_binary(
     deps = [":gocore_main"],
 )
 
-# `validate pin <name> <gocore.json>`: the Go texts the instances pin, checked against
-# the transformer's (M6, Validate.lean). Outside Gala/, like GoCoreMain.lean, so that
+# `validate check <core.json> <gocore.json>`: M6's validator, the transformer's Go
+# against the reference lowering (Gala/M6/Validate.lean); `validate pin <name>
+# <gocore.json>`: the Go texts the instances pin, checked against the transformer's. Outside Gala/, like GoCoreMain.lean, so that
 # the proof check does not see two `main`s. A development and CI tool only.
 lean_library(
     name = "validate_main",

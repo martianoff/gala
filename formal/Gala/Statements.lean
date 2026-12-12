@@ -37,6 +37,7 @@ import Gala.M5.RetMatchInst
 import Gala.M5.MainInst
 import Gala.M5.ProgramInst
 import Gala.M5.InterpInst
+import Gala.M6.ValidateInst
 
 namespace Gala.Statements
 
@@ -1733,5 +1734,33 @@ theorem cmpOk_lowerC : lowerC 40 fmtSg xyKappa cmpOkE = some (.str, cmpOkG) :=
 open Gala Gala.M5 GoCore.Full in
 theorem cmpBad_lowerC : lowerC 40 fmtSg xyKappa cmpBadE = some (.str, cmpBadG) :=
   Gala.M5.cmpBad_lowerC
+
+open Gala GoCore.Full in
+theorem progEq_sound : ∀ {a b : Program}, progEq a b = true → a = b :=
+  Gala.GoCore.Full.progEq_sound
+
+open Gala Gala.M5 Gala.M6 GoCore.Full in
+theorem validate_correct : ∀ {K : Nat}, 11 ≤ K → ∀ {p : Spec.Program} {q : Program}, validate K p q = true →
+    ∀ (n : Nat), ((Spec.run p n).1 = .ok ∨ ∃ c t, (Spec.run p n).1 = .panic c t) →
+    ∀ m, (K + progS (Spec.collect (Spec.foldConstants p)).1) * n + 3 ≤ m →
+      (runProgramAt .gc q m m).2 = (Spec.run p n).2 ∧ ProgOut (Spec.run p n).1 (runProgramAt .gc q m m).1 :=
+  Gala.M6.validate_correct
+
+open Gala Gala.M5 Gala.M6 GoCore.Full in
+theorem validate_diverge : ∀ {K : Nat}, 11 ≤ K → ∀ {p : Spec.Program} {q : Program}, validate K p q = true →
+    (∀ n, (Spec.run p n).1 = .fuel) → ∀ m, (runProgramAt .gc q m m).1 = .fuel :=
+  Gala.M6.validate_diverge
+
+open Gala Gala.M5 Gala.M6 GoCore.Full in
+theorem progEq_refl_fact : progEq factProgGo factProgGo = true :=
+  Gala.M6.progEq_refl_fact
+
+open Gala Gala.M5 Gala.M6 GoCore.Full in
+theorem progEq_refl_sw : progEq swProg swProg = true :=
+  Gala.M6.progEq_refl_sw
+
+open Gala Gala.M5 Gala.M6 GoCore.Full in
+theorem fact_validates : validate 11 factProg factProgGo = true :=
+  Gala.M6.fact_validates
 
 end Gala.Statements

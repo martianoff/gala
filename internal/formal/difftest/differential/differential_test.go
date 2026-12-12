@@ -26,6 +26,12 @@
 // Lake build), with --test_env=GALA_GOCORE_BIN. It needs one either way. It
 // writes the coverage section of formal/COVERAGE.md and a summary to its
 // undeclared outputs (see difftest.Render).
+//
+// Each program that compiles also has its Go checked against the reference
+// lowering of its Core JSON by formal/Validate.lean (M6): --config=formal
+// builds //formal:validate; without the config GALA_VALIDATE_BIN must name one
+// (`lake build validate`), with --test_env=GALA_VALIDATE_BIN. The validated
+// programs must be exactly baseline.json's validated_programs.
 package differential_test
 
 import (
@@ -115,32 +121,46 @@ func leanBin(t *testing.T) string {
 	return ""
 }
 
-// gocoreRlocationEnv names //formal:gocore in the runfiles; the target sets it
-// under --config=formal.
-const gocoreRlocationEnv = "GALA_GOCORE_RLOCATION"
+// The runfiles locations of //formal:gocore and //formal:validate; the target
+// sets them under --config=formal.
+const (
+	gocoreRlocationEnv   = "GALA_GOCORE_RLOCATION"
+	validateRlocationEnv = "GALA_VALIDATE_RLOCATION"
+)
 
-// gocoreBin is the gocore that runs the transformer's Go output: GALA_GOCORE_BIN
-// when set, otherwise the //formal:gocore that --config=formal puts in the
-// runfiles. The run needs one either way.
+// gocoreBin is the gocore that runs the transformer's Go output.
 func gocoreBin(t *testing.T) string {
-	if bin := os.Getenv(difftest.GoCoreEnv); bin != "" {
+	return formalBin(t, "gocore", difftest.GoCoreEnv, gocoreRlocationEnv)
+}
+
+// validateBin is the validator that checks the transformer's Go against the
+// reference lowering.
+func validateBin(t *testing.T) string {
+	return formalBin(t, "validate", difftest.ValidateEnv, validateRlocationEnv)
+}
+
+// formalBin is the //formal:<name> executable: the one binEnv names when set,
+// otherwise the one --config=formal puts in the runfiles at rlocEnv. The run
+// needs one either way.
+func formalBin(t *testing.T, name, binEnv, rlocEnv string) string {
+	if bin := os.Getenv(binEnv); bin != "" {
 		if _, err := os.Stat(bin); err != nil {
-			t.Fatalf("%s=%s: %v", difftest.GoCoreEnv, bin, err)
+			t.Fatalf("%s=%s: %v", binEnv, bin, err)
 		}
 		return bin
 	}
-	if loc := os.Getenv(gocoreRlocationEnv); loc != "" {
+	if loc := os.Getenv(rlocEnv); loc != "" {
 		bin, err := runfiles.Rlocation(loc)
 		if err == nil {
 			_, err = os.Stat(bin)
 		}
 		if err != nil {
-			t.Fatalf("finding //formal:gocore (%s) in the runfiles: %v", loc, err)
+			t.Fatalf("finding //formal:%s (%s) in the runfiles: %v", name, loc, err)
 		}
 		return bin
 	}
-	t.Fatalf("no gocore: run with --config=formal, or point %s at one (`lake build gocore` in formal/)\n"+
-		"and pass --test_env=%s", difftest.GoCoreEnv, difftest.GoCoreEnv)
+	t.Fatalf("no %s: run with --config=formal, or point %s at one (`lake build %s` in formal/)\n"+
+		"and pass --test_env=%s", name, binEnv, name, binEnv)
 	return ""
 }
 
@@ -191,7 +211,7 @@ func TestDifferential(t *testing.T) {
 	// the builtin println) needs no exclusion here.
 	requirePinnedGo(t)
 	h := difftest.Harness{Spec: difftest.Spec{Bin: bin, Fuel: fuel}, Dir: t.TempDir(), Lean: lean,
-		GoCore: difftest.GoCore{Bin: gocoreBin(t)}}
+		GoCore: difftest.GoCore{Bin: gocoreBin(t)}, Validator: difftest.Validator{Bin: validateBin(t)}}
 	var records []difftest.Record
 	results := map[string]difftest.Comparison{}
 	var problems []string
@@ -206,6 +226,7 @@ func TestDifferential(t *testing.T) {
 	}
 	problems = append(problems, difftest.CheckKnown(known, results)...)
 	problems = append(problems, difftest.CheckGoCore(records)...)
+	problems = append(problems, difftest.CheckValidated(baseline.ValidatedPrograms, records)...)
 	problem, note := difftest.CheckBaseline(baseline, records)
 	if problem != "" {
 		problems = append(problems, problem)
@@ -249,6 +270,7 @@ func summarize(records []difftest.Record, rejected int, problems []string, note 
 	if note != "" {
 		fmt.Fprintf(&b, "\n%s\n", note)
 	}
+	b.WriteString("\n" + difftest.RenderValidator(records))
 	if len(problems) > 0 {
 		b.WriteString("\n### Problems\n\n")
 		for _, p := range problems {

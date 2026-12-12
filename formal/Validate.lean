@@ -1,6 +1,18 @@
 /-
-  The `validate` executable: ties the Go texts the instances pin to what the transformer
-  emits today (M6, docs/FORMAL_SEMANTICS.MD). A development and CI tool only.
+  The `validate` executable: M6's translation validator (docs/FORMAL_SEMANTICS.MD, "M6"),
+  and the drift check of the Go texts the instances pin. A development and CI tool only.
+
+      validate check <core.json> <gocore.json>
+
+  reads a GALA program's Core JSON (as galaspec does) and the GoCore JSON of the
+  transpiler's Go for it, main and the GALA packages it imports (as the differential run
+  exports them, without Go's standard library), finds the least `K` from 11 to `kCap` at
+  which `lowerProgram` accepts the program, and decides `validate K p q` there, after
+  rejecting Go that is not one file of package main (`Gala.M6.check`). It prints one line: `validated K=<k>` (exit 0, and
+  `validate_correct` applies to the transpiler's Go at that `K`), `rejected K=<k>: <why>`
+  or `not-lowered cap=<kCap>` (exit 1), or `incomplete K=<k>` (exit 3: the derived `==`
+  calls the two equal where `progEq` does not, a bug in `progEq`). Exit 2 on a usage or
+  input error.
 
       validate pin <name> <gocore.json>
 
@@ -13,16 +25,14 @@
   It lives outside `Gala/`, whose modules the proof check imports all together, so that its
   `main` does not clash with galaspec's.
 -/
+import Gala.Json
 import Gala.GoCore.Json
 import Gala.M5.ProgramInst
+import Gala.M6.Validate
 
 namespace Gala.Validate
 
-open Gala.GoCore.Full Gala.M5
-
-/-- The main package's files, in the order the document lists them. -/
-def mainFiles (q : Program) : List File :=
-  ((q.packages.find? (·.name == "main")).map (·.files)).getD []
+open Gala.GoCore.Full Gala.M5 Gala.M6
 
 /-- What a pin fixes: the whole main package (its files' imports and declarations, in
     order), or some of its function declarations. -/
@@ -37,19 +47,12 @@ def pins : List (String × Pin) :=
     -- `sw`, the loop `sw_lowerFun` pins.
     ("sw", .decls [.func "sw" none [] swSig (some swGo)])]
 
-def declName : Decl → String
-  | .func n _ _ _ _ => s!"func {n}"
-  | .type _ => "type declaration"
-  | .value c _ => if c then "const declaration" else "var declaration"
-  | .unsupported w => s!"unsupported {w}"
-
 /-- The first difference between the transformer's main package and a pin, if any. -/
 def checkPin (q : Program) : Pin → Option String
   | .file p =>
     let got := mainFiles q
     let want := mainFiles p
-    let imps := fun (fs : List File) => fs.map fun f => f.imports.map fun i => (i.name, i.path)
-    if imps got != imps want then some s!"imports differ: {imps got} instead of {imps want}"
+    if importsOf got != importsOf want then some s!"imports differ: {importsOf got} instead of {importsOf want}"
     else
       let gd := got.flatMap (·.decls)
       let wd := want.flatMap (·.decls)
@@ -62,6 +65,16 @@ def checkPin (q : Program) : Pin → Option String
 
 def main (args : List String) : IO UInt32 := do
   match args with
+  | ["check", corePath, goPath] =>
+    match Gala.Spec.Json.parse (← IO.FS.readFile corePath) with
+    | .error e => IO.eprintln s!"validate: {corePath}: {e}"; return 2
+    | .ok p =>
+      match Gala.GoCore.Full.Json.parseProgram (← IO.FS.readFile goPath) with
+      | .error e => IO.eprintln s!"validate: {goPath}: {e}"; return 2
+      | .ok q =>
+        let (line, code) := check p q
+        IO.println line
+        return code
   | ["pin", name, path] =>
     let some pin := pins.lookup name
       | IO.eprintln s!"validate: no pin named {name}"; return 2
@@ -74,7 +87,7 @@ def main (args : List String) : IO UInt32 := do
       | some why =>
         IO.eprintln s!"validate: {name}: the transformer's Go is no longer the pinned text: {why}"
         return 1
-  | _ => IO.eprintln "usage: validate pin <name> <gocore.json>"; return 2
+  | _ => IO.eprintln "usage: validate check <core.json> <gocore.json> | validate pin <name> <gocore.json>"; return 2
 
 end Gala.Validate
 
