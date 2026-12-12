@@ -299,7 +299,7 @@ func (t *galaASTTransformer) lowerCallSuffix(base ast.Expr, c callSrc) (ast.Expr
 							return call, err
 						}
 						base = next
-					} else if len(methodMeta.DefaultExprs) > 0 || t.sealedVariantOf(typeName).parent != nil {
+					} else if parent := t.sealedVariantOf(typeName).parent; len(methodMeta.DefaultExprs) > 0 || parent != nil {
 						// A sealed case with fields, or an Apply with
 						// parameter defaults, called with no arguments goes
 						// through the same path as a call with arguments:
@@ -308,8 +308,15 @@ func (t *galaASTTransformer) lowerCallSuffix(base ast.Expr, c callSrc) (ast.Expr
 						// The slot's type binds a generic case's type
 						// parameters, as for a call with arguments.
 						pending := t.expectedArgTypes.takeFor(c.post.owner)
+						// A case's written type arguments settle its field
+						// defaults, as collectFunctionCallContext has it for a
+						// call with arguments.
+						var settled map[string]bool
+						if parent != nil && len(methodMeta.TypeParams) == 0 {
+							settled = t.writtenCtorTypeParams(base, typeName, parent.TypeParams)
+						}
 						handled, expr, err := t.tryTransformCompanionApplyOrStructCtor(base, typeName, nil, argsSrc{}, pending,
-							sl, sc)
+							settled, sl, sc)
 						if err != nil || handled {
 							return expr, err
 						}
@@ -322,7 +329,7 @@ func (t *galaASTTransformer) lowerCallSuffix(base ast.Expr, c callSrc) (ast.Expr
 						// injects the metadata; otherwise it would read as
 						// constructing the empty struct.
 						handled, expr, err := t.tryTransformCompanionApplyOrStructCtor(base, typeName, nil, argsSrc{}, nil,
-							sl, sc)
+							nil, sl, sc)
 						if err != nil || handled {
 							return expr, err
 						}
@@ -523,6 +530,13 @@ func (t *galaASTTransformer) lowerCallSuffix(base ast.Expr, c callSrc) (ast.Expr
 				if err := t.checkPrivateFieldCtor(base, meta, fields, func(int, string) bool { return false }, c); err != nil {
 					return nil, err
 				}
+				// The type arguments written settle a placeholder default's
+				// result. Taken before structLiteralType, which may add the
+				// slot's, which are not written.
+				var settled map[string]bool
+				if meta != nil {
+					settled = t.writtenCtorTypeParams(base, typeName, meta.TypeParams)
+				}
 				typed, err := t.structLiteralType(base, typeName, resolved, t.expectedArgTypes.peek(), line, col,
 					func([]string, map[string]transpiler.Type, map[string]transpiler.Type) {})
 				if err != nil {
@@ -548,7 +562,7 @@ func (t *galaASTTransformer) lowerCallSuffix(base ast.Expr, c callSrc) (ast.Expr
 				elts, derr := t.fillOmittedStructFields(
 					typeName, resolved, fields,
 					func(int, string) bool { return false },
-					t.structTypeArgSubst(base, resolved),
+					t.structTypeArgSubst(base, resolved), settled,
 					line, col, true, nil)
 				if derr != nil {
 					return nil, derr
@@ -1678,8 +1692,8 @@ func (t *galaASTTransformer) methodDefaultArg(methodMeta *transpiler.MethodMetad
 // companion's Apply is apply, at line/col: a field default, which sees no
 // field of its case (GALA-E0098), so a name spelled like one means what it
 // means outside the case.
-func (t *galaASTTransformer) caseFieldDefault(apply *transpiler.MethodMetadata, i int, companion ast.Expr, companionType transpiler.Type, line, col int) (ast.Expr, error) {
-	return t.lowerMethodDefault(apply, i, nil, false, companion, companionType, nil, nil, line, col)
+func (t *galaASTTransformer) caseFieldDefault(apply *transpiler.MethodMetadata, i int, companion ast.Expr, companionType transpiler.Type, settled map[string]bool, line, col int) (ast.Expr, error) {
+	return t.lowerMethodDefault(apply, i, nil, false, companion, companionType, nil, settled, line, col)
 }
 
 // lowerMethodDefault is methodDefaultArg, with the earlier parameters bound
@@ -1716,12 +1730,11 @@ func (t *galaASTTransformer) lowerMethodDefault(methodMeta *transpiler.MethodMet
 	if recvMeta := t.getTypeMeta(t.resolveStructTypeName(recvType.BaseName())); recvMeta != nil && len(recvMeta.TypeParams) > 0 {
 		typeSubst = receiverTypeSubst(recvMeta.TypeParams, recvType, typeSubst)
 		src.typeParams = append(slices.Clone(recvMeta.TypeParams), src.typeParams...)
-		// A case field's companion is no receiver a certain type settles.
-		settledBy := callSiteReceiver
-		if !bindParams {
-			settledBy = nil
+		// A case field's companion is no receiver a certain type settles:
+		// its type parameters are the case's, which the construction settles.
+		if bindParams {
+			written = t.withReceiverSettled(written, callSiteReceiver, recvMeta.TypeParams)
 		}
-		written = t.withReceiverSettled(written, settledBy, recvMeta.TypeParams)
 	}
 	src.written = written
 	if i < len(methodMeta.ParamTypes) {
@@ -2456,6 +2469,7 @@ func (t *galaASTTransformer) tryTransformCompanionApplyOrStructCtor(
 	args []ast.Expr,
 	list argsSrc,
 	slotType transpiler.Type,
+	settled map[string]bool,
 	line, col int,
 ) (handled bool, result ast.Expr, err error) {
 	spread := slices.ContainsFunc(list.list, argSrc.spread)
@@ -2529,7 +2543,7 @@ func (t *galaASTTransformer) tryTransformCompanionApplyOrStructCtor(
 			return true, nil, t.preferMissingFieldError(err, typeName, resolvedTypeName, fields, func(i int, _ string) bool { return i < len(args) }, line, col)
 		}
 		t.countFieldArgMismatches(typedFun, typeMeta.TypeParams, resolvedTypeName, fields, args, list)
-		lit, err := t.buildStructLiteral(typedFun, typeName, resolvedTypeName, fields, args, false, line, col)
+		lit, err := t.buildStructLiteral(typedFun, typeName, resolvedTypeName, fields, args, false, settled, line, col)
 		return true, lit, err
 	}
 
@@ -2557,7 +2571,7 @@ func (t *galaASTTransformer) tryTransformCompanionApplyOrStructCtor(
 				return true, nil, t.preferMissingFieldError(err, typeName, resolvedTypeName, fields, func(i int, _ string) bool { return i < len(args) }, line, col)
 			}
 			t.countFieldArgMismatches(typedFun, typeMeta.TypeParams, resolvedTypeName, fields, args, list)
-			lit, err := t.buildStructLiteral(typedFun, typeName, resolvedTypeName, fields, args, true, line, col)
+			lit, err := t.buildStructLiteral(typedFun, typeName, resolvedTypeName, fields, args, true, settled, line, col)
 			return true, lit, err
 		}
 		return false, nil, nil
@@ -2732,7 +2746,7 @@ func (t *galaASTTransformer) tryTransformCompanionApplyOrStructCtor(
 		var filled []ast.Expr
 		var err error
 		if variant.parent != nil {
-			filled, err = t.variantApplyArgs(fun, origTypeName, methodMeta, methodMeta.ParamNames, args, nil, line, col)
+			filled, err = t.variantApplyArgs(fun, origTypeName, methodMeta, methodMeta.ParamNames, args, nil, settled, line, col)
 		} else {
 			filled, err = t.fillDefaultArgsMethod(&ast.CompositeLit{Type: fun}, args, methodMeta, t.astTypeToTranspilerType(fun), nil, line, col)
 		}
@@ -2813,7 +2827,7 @@ func (t *galaASTTransformer) positionalCallBuildsStructLiteral(typeMeta *transpi
 // true, excess args are silently dropped (used when the arg count exceeds the
 // field count); otherwise the caller is responsible for matching the counts.
 // Extracted from transformCallWithArgsCtx as part of A1 cont.
-func (t *galaASTTransformer) buildStructLiteral(typeExpr ast.Expr, typeName, resolvedTypeName string, fields []string, args []ast.Expr, truncate bool, line, col int) (ast.Expr, error) {
+func (t *galaASTTransformer) buildStructLiteral(typeExpr ast.Expr, typeName, resolvedTypeName string, fields []string, args []ast.Expr, truncate bool, settled map[string]bool, line, col int) (ast.Expr, error) {
 	immutFlags := t.structImmutFields[resolvedTypeName]
 	fieldTypes := t.structFieldTypes[resolvedTypeName]
 	typeArgSubst := t.structTypeArgSubst(typeExpr, resolvedTypeName)
@@ -2843,7 +2857,7 @@ func (t *galaASTTransformer) buildStructLiteral(typeExpr ast.Expr, typeName, res
 		defaulted, err := t.fillOmittedStructFields(
 			typeName, resolvedTypeName, fields,
 			func(i int, _ string) bool { return i < len(args) },
-			typeArgSubst, line, col, true, nil)
+			typeArgSubst, settled, line, col, true, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -5170,7 +5184,7 @@ func (t *galaASTTransformer) transformCallWithArgsCtx(fun ast.Expr, c callSrc) (
 	// --- Section 10: Companion Apply / positional struct construction ---
 	if typeName != "" && !ownFunc {
 		handled, expr, err := t.tryTransformCompanionApplyOrStructCtor(fun, typeName, args, c.args, pendingExpected,
-			al, ac)
+			callCtx.settledTypeParams, al, ac)
 		if err != nil {
 			return nil, err
 		}
@@ -5288,7 +5302,7 @@ func (t *galaASTTransformer) handleNamedArgsCall(fun ast.Expr, args []ast.Expr, 
 				if meta != nil {
 					apply = meta.Methods["Apply"]
 				}
-				ordered, err := t.variantApplyArgs(variantFun, typeName, apply, variantFieldNames, args, namedArgs, line, col)
+				ordered, err := t.variantApplyArgs(variantFun, typeName, apply, variantFieldNames, args, namedArgs, callCtx.settledTypeParams, line, col)
 				if err != nil {
 					return nil, err
 				}
@@ -5321,7 +5335,7 @@ func (t *galaASTTransformer) handleNamedArgsCall(fun ast.Expr, args []ast.Expr, 
 		if err := t.checkPrivateFieldCtor(fun, meta, fields, provided, c); err != nil {
 			return nil, err
 		}
-		return t.buildStructLiteralWithNamedArgs(fun, typeName, resolvedTypeName, fields, namedArgs, callCtx.slotType, line, col)
+		return t.buildStructLiteralWithNamedArgs(fun, typeName, resolvedTypeName, fields, namedArgs, callCtx.slotType, callCtx.settledTypeParams, line, col)
 	}
 
 	// 4. A Go struct the Go type info describes: one the package's own
@@ -5602,7 +5616,7 @@ func applyCall(companion ast.Expr, args []ast.Expr) ast.Expr {
 // and for a field given neither way its declared default (see the companion
 // Apply's DefaultExprs). A field left out that has no default is reported
 // as for a struct (GALA-E0045).
-func (t *galaASTTransformer) variantApplyArgs(fun ast.Expr, typeName string, apply *transpiler.MethodMetadata, fieldNames []string, args []ast.Expr, namedArgs map[string]ast.Expr, line, col int) ([]ast.Expr, error) {
+func (t *galaASTTransformer) variantApplyArgs(fun ast.Expr, typeName string, apply *transpiler.MethodMetadata, fieldNames []string, args []ast.Expr, namedArgs map[string]ast.Expr, settled map[string]bool, line, col int) ([]ast.Expr, error) {
 	if len(args) > len(fieldNames) {
 		return nil, galaerr.NewCodedSemanticError(galaerr.CodeMissingStructField, line, col,
 			fmt.Sprintf("%q has %d fields, but %d arguments are given", typeName, len(fieldNames), len(args)),
@@ -5629,7 +5643,7 @@ func (t *galaASTTransformer) variantApplyArgs(fun ast.Expr, typeName string, app
 			missing = append(missing, name)
 			continue
 		}
-		val, err := t.caseFieldDefault(apply, i, &ast.CompositeLit{Type: fun}, t.astTypeToTranspilerType(fun), line, col)
+		val, err := t.caseFieldDefault(apply, i, &ast.CompositeLit{Type: fun}, t.astTypeToTranspilerType(fun), settled, line, col)
 		if err != nil {
 			return nil, err
 		}
@@ -5655,6 +5669,7 @@ func (t *galaASTTransformer) buildStructLiteralWithNamedArgs(
 	fields []string,
 	namedArgs map[string]ast.Expr,
 	slotType transpiler.Type,
+	settled map[string]bool,
 	line, col int,
 ) (ast.Expr, error) {
 	immutFlags := t.structImmutFields[resolvedTypeName]
@@ -5705,7 +5720,7 @@ func (t *galaASTTransformer) buildStructLiteralWithNamedArgs(
 	// Fields the call site left out take their declared default; one with no
 	// default is required, and omitting it is an error rather than a silent
 	// Go zero value. See struct_defaults.go.
-	defaulted, err := t.fillOmittedStructFields(typeName, resolvedTypeName, fields, provided, typeArgSubst, line, col, true, nil)
+	defaulted, err := t.fillOmittedStructFields(typeName, resolvedTypeName, fields, provided, typeArgSubst, settled, line, col, true, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -5779,7 +5794,7 @@ func (t *galaASTTransformer) preferMissingFieldError(
 	provided func(i int, fieldName string) bool,
 	line, col int,
 ) error {
-	if _, missingErr := t.fillOmittedStructFields(typeName, resolvedTypeName, fields, provided, nil, line, col, true, nil); missingErr != nil {
+	if _, missingErr := t.fillOmittedStructFields(typeName, resolvedTypeName, fields, provided, nil, nil, line, col, true, nil); missingErr != nil {
 		return missingErr
 	}
 	return inferErr
@@ -6742,6 +6757,16 @@ type sealedVariant struct {
 func (t *galaASTTransformer) sealedVariantOf(typeName string) sealedVariant {
 	pkgQualifier, bareName := splitPackageQualifier(typeName)
 	return sealedVariant{t.findSealedParentForVariant(bareName, pkgQualifier), pkgQualifier, bareName}
+}
+
+// writtenCtorTypeParams names the typeParams the construction fun of the
+// type name writes type arguments for (`Mapper[float64]()`); none through an
+// alias, whose type arguments need not be the type's.
+func (t *galaASTTransformer) writtenCtorTypeParams(fun ast.Expr, name string, typeParams []string) map[string]bool {
+	if _, viaAlias := t.lookupTypeAlias(name); viaAlias {
+		return nil
+	}
+	return writtenTypeParamSet(typeParams, len(t.extractFuncCallTypeArgs(fun)))
 }
 
 // uninferredVariantHint builds the GALA-E0018 remediation hint. args is the
