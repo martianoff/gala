@@ -13,12 +13,17 @@ const tryByNameDecls = `package main
 type GThunk[T any] func() T
 
 func run[T any](f GThunk[T]) T = f()
+
+func runTap[T any](f GThunk[T], tap func(T) int) T = f()
+
+func runOr[T any](f GThunk[T], fallback Option[T] = None()) T = f()
 `
 
 // TestTryByNameGenericCall pins that a generic call filling Try's by-name
 // slot is typed by the Try the slot names. Where that Try holds the thunk
 // type itself, the call's argument is a by-name value of it, in a plain
-// function as in a generic one; where the call already gives the thunk the
+// function as in a generic one, and its other arguments and defaults see
+// that type; where the call already gives the thunk the
 // slot takes, it is passed as itself. The plain-function and pass-as-itself
 // cases used to fail go build.
 //
@@ -32,6 +37,16 @@ func TestTryByNameGenericCall(t *testing.T) {
 			"plain function, slot holds the thunk",
 			"func f(g GThunk[int]) Try[GThunk[int]] = Try(run(g))",
 			"return run(func() GThunk[int] {",
+		},
+		{
+			"another argument sees the thunk type",
+			"func f(g GThunk[int]) Try[GThunk[int]] = Try(runTap(g, (h) => h()))",
+			"func(h GThunk[int]) int",
+		},
+		{
+			"a default sees the thunk type",
+			"func f(g GThunk[int]) Try[GThunk[int]] = Try(runOr(g))",
+			"std.None[GThunk[int]]",
 		},
 		{
 			"generic function, slot holds the thunk",

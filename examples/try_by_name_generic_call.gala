@@ -11,10 +11,19 @@ func run[T any](f GThunk[T]) T = f()
 
 func force[T any](l Lazy[T]) T = l()
 
+func runTap[T any](f GThunk[T], tap func(T) int) T = f()
+
+func runOr[T any](f GThunk[T], fallback Option[T] = None()) T = f()
+
 // run's T is the GThunk[int] the slot names: f is its by-name value.
 func keepInt(f GThunk[int]) Try[GThunk[int]] = Try(run(f))
 
 func keepLazy(l Lazy[int]) Try[Lazy[int]] = Try(force(l))
+
+// The other arguments and the defaults see that T too.
+func keepTap(f GThunk[int]) Try[GThunk[int]] = Try(runTap(f, (g) => g()))
+
+func keepOr(f GThunk[int]) Try[GThunk[int]] = Try(runOr(f))
 
 func keepTry[U any](f GThunk[U]) Try[GThunk[U]] = Try(run(f))
 
@@ -35,6 +44,8 @@ func show[T any](t Try[T], read func(T) int) string = t match {
 func main() {
     Println(show(keepInt(9), (g) => g()))
     Println(show(keepLazy(8), (l) => l()))
+    Println(show(keepTap(3), (g) => g()))
+    Println(show(keepOr(2), (g) => g()))
     Println(show(keepTry(7), (g) => g()))
     Println(show(unwrap(() => () => 6), (v) => v))
     Println(show(direct(5), (v) => v))

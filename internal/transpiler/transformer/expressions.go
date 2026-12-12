@@ -696,15 +696,12 @@ type slot struct {
 	// declaredResults: the results of declared, a thunk, as the type the
 	// call's value fills may bind them (declaredThunkResults).
 	declaredResults []transpiler.Type
-	// callee: the free function whose parameter the slot is; nil for any
-	// other slot.
-	callee *transpiler.FunctionMetadata
-	// callSlot: the type of the slot callee's call fills (see
-	// liftedForSlot). An unusable one says nothing of it (an unannotated
-	// val, an interpolation). A slot known in part, an outer call's thunk
-	// whose type parameter is not bound yet (`Try(force(l))`), is not
-	// unknown: it may still take the thunk's result, so the value there is
-	// lifted as before.
+	// callSlot: for an argument of a free function, the type of the slot
+	// the call fills (see ofDeclaredFuncType). An unusable one says nothing
+	// of it (an unannotated val, an interpolation). A slot known in part, an
+	// outer call's thunk whose type parameter is not bound yet
+	// (`Try(force(l))`), is not unknown: it may still take the thunk's
+	// result, so the value there is lifted as before.
 	callSlot transpiler.Type
 	// tryThunk: the slot is the thunk parameter of Try(...), which turns an
 	// error into a Failure, so a Go call there yields its plain value and
