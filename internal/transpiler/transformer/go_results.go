@@ -760,6 +760,20 @@ func isTryThunkArg(callCtx callContext, nargs, pi int, spread bool, slotType tra
 	return isTryThunkShape(params, ret, pi)
 }
 
+// tryThunkTakes reports whether a Try thunk returning result takes expr as
+// its call: a converted Go call that can fail, run with its error turned
+// into the Failure (see tryThunkValue), whose value result holds. A val
+// bound to such a call, a call that cannot fail, and one whose value is not
+// the thunk's are each the Try or Tuple they are anywhere.
+func (t *galaASTTransformer) tryThunkTakes(expr ast.Expr, result transpiler.Type) bool {
+	res := t.goResults[asCall(expr)]
+	if res == nil || !res.Fails {
+		return false
+	}
+	elem, ok := transpiler.TryElem(res.Type)
+	return ok && !t.cannotHold(result, elem)
+}
+
 // isTryThunkShape reports whether parameter pi of a callee with params and
 // result ret is `func() T` with the callee returning `Try[T]`.
 func isTryThunkShape(params []transpiler.Type, ret transpiler.Type, pi int) bool {

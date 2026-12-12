@@ -12,11 +12,15 @@ import (
 // shape: the thunk returns the call's value and panics on its error, which
 // the Try turns into the Failure (#1570). A method of another shape still
 // reports the call as GALA-E0049, and so does a val bound to the call, which
-// is a Try in a thunk's slot as anywhere.
+// is a Try in a thunk's slot as anywhere, and a call whose value is not the
+// thunk's result.
 func TestTryThunkMethodArg(t *testing.T) {
 	const header = `package main
 
-import "strconv"
+import (
+    "os"
+    "strconv"
+)
 
 struct Runner(n int)
 
@@ -36,6 +40,8 @@ func attempt(f func() int) Try[int] = Try(f)
 
 val top = strconv.Atoi("12")
 
+func home() string = os.Getenv("HOME")
+
 func main() {
     `
 	const thunk = "func() int {\n\t\t_v0, _err := strconv.Atoi(\"12\")\n\t\tif _err != nil {\n\t\t\tpanic(_err)\n\t\t}\n\t\treturn _v0\n\t}"
@@ -53,6 +59,8 @@ func main() {
 		{"a val bound to the call, to a method", "val n = strconv.Atoi(\"12\")\n    Println(Runner(1).Attempt(n))", true},
 		{"a val bound to the call, to a function", "val n = strconv.Atoi(\"12\")\n    Println(attempt(n))", true},
 		{"a top-level val bound to the call", "Println(attempt(top))", true},
+		{"a call whose value is not the thunk's, to a method", `Println(Runner(1).Attempt(os.ReadFile("p")))`, true},
+		{"a call whose value is not the thunk's, to a function", `Println(attempt(os.ReadFile("p")))`, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
