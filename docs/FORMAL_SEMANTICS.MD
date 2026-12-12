@@ -1288,9 +1288,9 @@ Each step is its own pull request with a theorem.
   `n + 9 ≤ K`), `tco_deep_sum` and `tco_factorial` (`K = 11`, the theorems' least) and
   `tco_match_self_call` (`K = 116`: a `match` of `m` arms needs `K ≥ 16m + 100`,
   `matchK`, and its matches have one arm each);
-  `hex_literals` is rejected (the CLI keeps constant expressions the lowering folds) and
-  `match_nested_subject_unread` too (the CLI's Go imports the GALA `std` and its generated
-  `Copy`, `Equal` and `String` methods, which the lowering does not write).
+  `match_nested_subject_unread` is rejected (the CLI's Go imports the GALA `std` and its
+  generated `Copy`, `Equal` and `String` methods, which the lowering does not write).
+  Step 3 adds `hex_literals` (below).
   **What a validated program's guarantee rests on:**
   1. GoCore's fidelity to Go, gc's order on the bodies the lowering accepts included:
      tested by the differential run, not proved.
@@ -1307,6 +1307,54 @@ Each step is its own pull request with a theorem.
 
   Outside coverage, and not trusted: what real gc's copying does in a body `Body3`
   refuses (above); no validated program has one.
+- **Step 3 (done): constant expressions in `main`'s declarations.** The CLI writes a
+  constant expression as the source does (`var sum = 0x10 + 0x01`); galaspec folds it
+  before a run and the lowering writes its value (`var sum = 17`). Go evaluates such an
+  expression exactly, as an untyped constant, and so does GoCore. `validateFold K p q`
+  (`formal/Gala/M6/FoldValidate.lean`) holds when `q` is `lowerProgram K p` except for
+  `main`'s body, whose folded form (`foldSs`, `formal/Gala/M6/Fold.lean`) is the
+  lowering's, and gc's order model leaves `q` as written (`Order.gc q = q`, checked, since
+  M5's `lowerProgram_gc` covers only the lowering's own text). `validateFold_correct` and
+  `validateFold_diverge` are `validate_correct` and `validate_diverge` for such a `q`, with
+  `foldDepthOf q` more depth in the fuel bound (the height of the deepest folded
+  expression). `validate check` decides `validateFold`; a program `validate` accepts, it
+  accepts too (`fact_validatesFold`).
+  - **Scope:** only `main`'s top-level statements of the form `var names = values`, one
+    spec, no type, every value a constant integer expression: integer literals,
+    parentheses, unary `- + ^` and the binary `+ - * / % & | ^ &^ << >>`. A constant
+    expression anywhere else (a typed declaration, `:=`, an argument, a nested block,
+    another function) stays as the CLI writes it, so the program is rejected.
+  - **Exactness:** `cval` is the expression's value as GoCore computes it, over unbounded
+    integers, never wrapped: `/` and `%` truncate toward zero, `>>` is arithmetic, `^x`
+    is `-x - 1` (`FoldInst.lean` pins each against Go's value). It is undefined, so
+    nothing is folded, for a division by zero, a negative shift count, a shift count above
+    512, or an intermediate value of 512 bits or more. gc keeps at least that much
+    precision for integer constants, as galaspec's folding assumes (`Exact.maxBits`), so
+    no folded expression is one gc refuses for its size.
+  - **Side condition, checked per value:** a folded value must fit `int`, the type an
+    untyped integer constant takes in `var x = c`. `int` is 64 bits, in GoCore as in gc on
+    the platforms the differential run uses: part of entry 1 below, not a new trust item.
+    The check is `foldable`'s, not an inference from the CLI's Go having compiled: GoCore
+    gives an untyped constant its default type without checking that it fits, so without
+    it a value past `int` would run in GoCore where gc rejects the program (`2^63` is not
+    folded, `-2^63` is: `foldable_2p63`, `foldable_neg2p63`).
+  - **The proof** stays in the context GoCore builds for the CLI's Go `q`, not the
+    lowering's: the two differ only in `main`'s body, which no lowered function reaches, so
+    M5's context facts hold for `q` too (`program_setup_main`), and `main_correct` and
+    `main_fuel` run the folded body there. `evalExpr_ctree`: GoCore evaluates a constant
+    expression to its untyped value with no effect from its height on, and runs out of
+    fuel below. `execStmts_fold_lit`: where the folded body does not run out of fuel at
+    depth `d`, the CLI's body does exactly the same (result and state) at any depth from
+    `d + foldDepth` on; `execStmts_fold_tree`: where the CLI's body does not run out of
+    fuel, the folded one does the same at the same depth. The first gives the forward
+    statement, the second divergence. The guarantee rests on the same five entries as
+    step 2's.
+  - **The lowering's own literals.** The lowering writes a lone integer literal as it is
+    (`lowerLit`) without checking that it fits `int`; galaspec's run stops `unsupported` at
+    one that does not (`Spec.intLit`), so no claim is made about a run that evaluates it,
+    but one in code no run reaches would be lowered into Go gc rejects. That is the same
+    representability gap on the lowering's side; it is noted here, not closed.
+  - 6 programs validate now: step 2's 5 and `hex_literals` (`K = 11`).
 - **Normalizations M3 left to prove.** M3's model of `match` (retired at M5 step 4d)
   differed from what the transformer emits in six deliberate ways. M5's lowering writes
   the CLI's text for the `match` shapes it covers (checked by `rfl` against the CLI's

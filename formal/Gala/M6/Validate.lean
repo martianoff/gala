@@ -127,8 +127,10 @@ def shapeError (q : Program) : Option String :=
     `validated K=<k>` (0) exactly when `q` is one file of package main and `validate k p q`
     holds at the least `k` the lowering accepts; `rejected K=<k>: <why>` or
     `not-lowered cap=<kCap>` (1); `incomplete K=<k>` (3) where the derived `==` calls the
-    lowering equal to `q` but `progEq` does not. -/
-def check (p : Gala.Spec.Program) (q : Program) : String × UInt32 :=
+    lowering equal to `q` but `progEq` does not. `accept lq q` decides the validator
+    against the lowering `lq` at that `k`, and `why lq q` names a rejection. -/
+def checkWith (accept : Program → Program → Bool) (why : Program → Program → String)
+    (p : Gala.Spec.Program) (q : Program) : String × UInt32 :=
   match leastK p kCap with
   | none => (s!"not-lowered cap={kCap}", 1)
   | some (K, lq) =>
@@ -136,7 +138,11 @@ def check (p : Gala.Spec.Program) (q : Program) : String × UInt32 :=
     else match shapeError q with
       | some why => (s!"rejected K={K}: {why}", 1)
       | none =>
-        if validate K p q then (s!"validated K={K}", 0)
-        else (s!"rejected K={K}: {whyDiffers lq q}", 1)
+        if accept lq q then (s!"validated K={K}", 0)
+        else (s!"rejected K={K}: {why lq q}", 1)
+
+/-- `checkWith` deciding `validate`: `progEq` against the lowering `leastK` found. -/
+def check (p : Gala.Spec.Program) (q : Program) : String × UInt32 :=
+  checkWith progEq whyDiffers p q
 
 end Gala.M6

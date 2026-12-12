@@ -7,9 +7,10 @@
   reads a GALA program's Core JSON (as galaspec does) and the GoCore JSON of the
   transpiler's Go for it, main and the GALA packages it imports (as the differential run
   exports them, without Go's standard library), finds the least `K` from 11 to `kCap` at
-  which `lowerProgram` accepts the program, and decides `validate K p q` there, after
-  rejecting Go that is not one file of package main (`Gala.M6.check`). It prints one line: `validated K=<k>` (exit 0, and
-  `validate_correct` applies to the transpiler's Go at that `K`), `rejected K=<k>: <why>`
+  which `lowerProgram` accepts the program, and decides `validateFold K p q` there (the
+  lowering, with `main`'s top-level constant declarations folded), after rejecting Go that
+  is not one file of package main (`Gala.M6.checkFold`). It prints one line: `validated K=<k>` (exit 0, and
+  `validateFold_correct` applies to the transpiler's Go at that `K`), `rejected K=<k>: <why>`
   or `not-lowered cap=<kCap>` (exit 1), or `incomplete K=<k>` (exit 3: the derived `==`
   calls the two equal where `progEq` does not, a bug in `progEq`). Exit 2 on a usage or
   input error.
@@ -28,7 +29,7 @@
 import Gala.Json
 import Gala.GoCore.Json
 import Gala.M5.ProgramInst
-import Gala.M6.Validate
+import Gala.M6.FoldValidate
 
 namespace Gala.Validate
 
@@ -72,7 +73,7 @@ def main (args : List String) : IO UInt32 := do
       match Gala.GoCore.Full.Json.parseProgram (← IO.FS.readFile goPath) with
       | .error e => IO.eprintln s!"validate: {goPath}: {e}"; return 2
       | .ok q =>
-        let (line, code) := check p q
+        let (line, code) := checkFold p q
         IO.println line
         return code
   | ["pin", name, path] =>
