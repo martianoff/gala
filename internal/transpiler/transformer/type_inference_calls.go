@@ -88,9 +88,10 @@ func (t *galaASTTransformer) inferSelectorExprType(e *ast.SelectorExpr) transpil
 			qualName := pkgName + "." + e.Sel.Name
 			// An imported package-level binding: a var is T, a val the
 			// std.Immutable[T] it lowers to — even with T unknown, so the
-			// unwrap still happens.
+			// unwrap still happens. A val that is the box of a box var
+			// (#1701) is that box, as the box var is.
 			if pv := t.importedPackageVal(x.Name, e.Sel.Name); pv != nil {
-				if !pv.IsVal {
+				if !pv.IsVal || pv.Boxed {
 					return pv.Type
 				}
 				return transpiler.GenericType{

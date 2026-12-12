@@ -6,16 +6,17 @@ import (
 	"martianoff/gala/internal/parser"
 )
 
-// TestInferredBoxVarIsBoxed: a package-level var initialized by a bare
-// reference to a box var is a box too, whichever file declares either and in
-// whichever order, through a chain of such vars. A val, and a var initialized
-// by a plain var, are not.
+// TestInferredBoxVarIsBoxed: a package-level val or var initialized by a bare
+// reference to a box var is a box too (#1686, #1701), whichever file declares
+// either and in whichever order, through a chain of such bindings. A val or
+// var initialized by a plain var is not.
 func TestInferredBoxVarIsBoxed(t *testing.T) {
 	dir := t.TempDir()
 	const mainSrc = "package pv\n\nvar Copied = Total\n\nvar Chain = Copied\n"
 	mainPath := writeGalaFile(t, dir, "a.gala", mainSrc)
 	writeGalaFile(t, dir, "b.gala", "package pv\n\nvar FromMain = Chain\n\n"+
-		"var Total Immutable[int] = NewImmutable(1)\n\nval V = Total\n\nvar Plain = 1\n\nvar FromPlain = Plain\n")
+		"var Total Immutable[int] = NewImmutable(1)\n\nval V = Total\n\nval FromVal = V\n\nvar Plain = 1\n\n"+
+		"var FromPlain = Plain\n\nval ValFromPlain = Plain\n")
 	p := parser.NewAntlrGalaParser()
 	rich, err := NewGalaAnalyzer(p, nil).AnalyzeParsed(p.ParseFile(mainSrc), mainPath)
 	if err != nil {
@@ -29,8 +30,10 @@ func TestInferredBoxVarIsBoxed(t *testing.T) {
 		{"Copied", true},
 		{"Chain", true},
 		{"FromMain", true},
-		{"V", false},
+		{"V", true},
+		{"FromVal", true},
 		{"FromPlain", false},
+		{"ValFromPlain", false},
 	}
 	want := valType(t, rich, "Total")
 	for _, tc := range tests {

@@ -3638,31 +3638,32 @@ type packageDecls struct {
 	// keywordlessFields holds the shorthand fields declared without `val` or
 	// `var`, for markStoredAsDeclared once every alias is known.
 	keywordlessFields []shorthandField
-	// boxRefs holds the package-level vars initialized by a bare reference to
-	// another binding of the package, for markBoxedRefs once every file's are
-	// recorded.
+	// boxRefs holds the package-level vals and vars initialized by a bare
+	// reference to another binding of the package, for markBoxedRefs once
+	// every file's are recorded.
 	boxRefs []packageValRef
 }
 
-// packageValRef is a package-level var, name, whose initializer is a bare
-// reference to the binding op names (`var copied = total`).
+// packageValRef is a package-level val or var, name, whose initializer is a
+// bare reference to the binding op names (`var copied = total`).
 type packageValRef struct {
 	name string
 	op   packageValOperand
 }
 
-// markBoxedRefs marks as a box each var of d.boxRefs whose initializer reads
-// a box var (#1686): its Go var is that box, as a var written Immutable[T]'s
-// is. The box var may be declared after the var, in the same file or
-// another, and may itself be such a var, so this runs once all are recorded,
-// until nothing changes. A var whose type was not known yet takes the box
+// markBoxedRefs marks as a box each val or var of d.boxRefs whose
+// initializer reads a box var (#1686, #1701): its Go var is that box, as a
+// var written Immutable[T]'s is, rather than a box of the box. The box var
+// may be declared after the binding, in the same file or another, and may
+// itself be such a binding, so this runs once all are recorded, until
+// nothing changes. A binding whose type was not known yet takes the box
 // var's.
 func (d *packageDecls) markBoxedRefs(richAST *transpiler.RichAST) {
 	for changed := true; changed; {
 		changed = false
 		for _, ref := range d.boxRefs {
 			pv, src := richAST.PackageVals[ref.name], packageValRefMeta(ref.op, richAST)
-			if pv == nil || pv.IsVal || pv.Boxed || src == nil || !src.Boxed {
+			if pv == nil || pv.Boxed || src == nil || !src.Boxed {
 				continue
 			}
 			pv.Boxed = true

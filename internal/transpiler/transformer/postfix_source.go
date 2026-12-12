@@ -223,6 +223,13 @@ func (t *galaASTTransformer) lowerSuffix(base ast.Expr, p postfixSrc, suffixes [
 		if i == 0 && immutableGetReceiver(base) != nil && t.isBoxVarRead(base) && t.typeHasMethod(withStdPrefix(transpiler.TypeImmutable), s.ident()) {
 			base = t.asBox(base)
 		}
+		// So are those of an imported val that is the box of a box var
+		// (#1701), read by the suffix before (`lib.Pinned.Get()`).
+		if i == 1 && t.typeHasMethod(withStdPrefix(transpiler.TypeImmutable), s.ident()) {
+			if box := t.importedValBox(base); box != nil {
+				base = box
+			}
+		}
 		return t.lowerMember(base, memberSrc{suffixSrc: s, called: next == "(", instantiated: next == "[", slot: slotType(s.ident())})
 	}
 	if s.childCount() >= 2 {

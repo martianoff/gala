@@ -113,6 +113,9 @@ filegroup(
         "newimmutable_nil.gala",
         "package_tuple_destructure/main.gala",
         "package_tuple_destructure/values.gala",
+        "package_val_box_var/lib/lib.gala",
+        "package_val_box_var/main.gala",
+        "package_val_box_var/vals.gala",
         "sealed_done_state_pkg/state/helpers.gala",
         "sealed_done_state_pkg/state/state.gala",
         "slice_unwrap/main.gala",
@@ -2598,6 +2601,25 @@ gala_exec_test(
     name = "tuple_destructuring",
     src = "tuple_destructuring.gala",
     expected = "tuple_destructuring.out",
+)
+
+# A package-level val that reads a box var is that box, read the same from
+# its own file, another file of the package and another package (#1701).
+gala_library(
+    name = "package_val_box_var_lib",
+    srcs = ["package_val_box_var/lib/lib.gala"],
+    importpath = "martianoff/gala/examples/package_val_box_var/lib",
+    visibility = ["//visibility:public"],
+)
+
+gala_exec_test(
+    name = "package_val_box_var",
+    srcs = [
+        "package_val_box_var/main.gala",
+        "package_val_box_var/vals.gala",
+    ],
+    expected = "package_val_box_var/main.out",
+    gala_deps = [":package_val_box_var_lib"],
 )
 
 # A var written `Immutable[T]` holds the box itself (#1660).

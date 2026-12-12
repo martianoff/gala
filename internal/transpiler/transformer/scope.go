@@ -209,18 +209,6 @@ func (t *galaASTTransformer) isBoxVarRead(e ast.Expr) bool {
 	return ok && t.isBoxVar(id.Name)
 }
 
-// readsElemTypedBox reports whether e, a lowered expression, reads a var
-// markBoxVar recorded whose binding is typed by its element: one declared
-// before e in its file. A package-level box var declared later, or in another
-// file, is bound as the box (registerPackageVal).
-func (t *galaASTTransformer) readsElemTypedBox(e ast.Expr) bool {
-	if sel := immutableGetReceiver(e); sel != nil {
-		e = sel.X
-	}
-	id, ok := e.(*ast.Ident)
-	return ok && t.isBoxVar(id.Name) && !t.isImmutableType(t.getType(id.Name))
-}
-
 // readsBox reports whether e, a lowered expression, reads a var markBoxVar
 // recorded as its box: the read is the box when the var is typed by its
 // element. One typed as the box (a package-level box var declared later) is
@@ -821,7 +809,7 @@ func (b binding) String() string {
 func (t *galaASTTransformer) lookupBinding(pkg, name string) (binding, bool) {
 	if pkg != "" {
 		if pv := t.importedPackageVal(pkg, name); pv != nil {
-			return binding{pkg: pkg, name: name, typ: pv.Type, isVal: pv.IsVal || t.importedEmbed(pkg, name), boxed: pv.IsVal}, true
+			return binding{pkg: pkg, name: name, typ: pv.Type, isVal: pv.IsVal || t.importedEmbed(pkg, name), boxed: pv.IsVal && !pv.Boxed}, true
 		}
 		return binding{}, false
 	}
@@ -869,11 +857,51 @@ func (t *galaASTTransformer) bindingRead(b binding) ast.Expr {
 	return id
 }
 
+// isBoxedPackageVal reports whether name is a package-level val of this
+// package that the analyzer marked as the box of the box var it reads
+// (#1701).
+func (t *galaASTTransformer) isBoxedPackageVal(name string) bool {
+	if t.richAST == nil {
+		return false
+	}
+	pv := t.richAST.PackageVals[name]
+	return pv != nil && pv.IsVal && pv.Boxed
+}
+
+// importedValBox is the box `pkg.Name` that e, the lowered read
+// `pkg.Name.Get()`, unwraps, when pkg.Name is an imported val that is the box
+// of a box var (#1701); nil otherwise. Asked only of the suffix that reads
+// pkg.Name (lowerSuffix): a later `.Get()` is a call on what the box holds.
+func (t *galaASTTransformer) importedValBox(e ast.Expr) ast.Expr {
+	get := immutableGetReceiver(e)
+	if get == nil {
+		return nil
+	}
+	sel, ok := get.X.(*ast.SelectorExpr)
+	if !ok {
+		return nil
+	}
+	pkg, ok := sel.X.(*ast.Ident)
+	if !ok {
+		return nil
+	}
+	if pv := t.importedPackageVal(pkg.Name, sel.Sel.Name); pv != nil && pv.IsVal && pv.Boxed {
+		return sel
+	}
+	return nil
+}
+
 // registerPackageVal binds a package-level val/var in the current scope.
 func (t *galaASTTransformer) registerPackageVal(name string, meta *transpiler.PackageValMetadata) {
-	if meta.IsVal {
+	switch {
+	case meta.IsVal && meta.Boxed:
+		// A val that reads a box var is that box (#1701), read as a box
+		// var is.
+		t.addVal(name, meta.Type)
+		t.markBoxVar(name)
+	case meta.IsVal:
 		t.addBoxedVal(name, meta.Type)
-	} else {
+	default:
 		t.addVar(name, meta.Type)
 		if meta.Boxed {
 			t.markBoxVar(name)
