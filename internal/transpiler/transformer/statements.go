@@ -433,6 +433,11 @@ func (t *galaASTTransformer) lowerShortVarDecl(d shortVarDecl, mutable bool) (as
 		lhs = append(lhs, ast.NewIdent(name))
 
 		val := t.unwrapImmutable(rhsExprs[i])
+		if boxRead {
+			// The read is the value in the box (`w.Get()`); the name holds
+			// the box itself.
+			val = t.asBox(rhsExprs[i])
+		}
 		t.bindGoResult(name, val)
 
 		if t.isNoneCall(val) {

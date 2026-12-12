@@ -13,6 +13,14 @@ func twice(n int) int = n * 2
 
 func show(b Immutable[int]) string = s"<${b.Get()}>"
 
+// A name bound from a package-level box var declared later reads as its
+// value too, and still holds the box an Immutable[int] takes.
+func useLate() {
+    h := late
+    val k = late
+    Println(h + 1, show(h), k * 2, show(k))
+}
+
 func main() {
     var w Immutable[int] = NewImmutable(1)
     Println(w + 1)
@@ -20,7 +28,9 @@ func main() {
     var v int = w
     Println(y, v, pg, g + 10)
     val copied = w
-    Println(copied * 3)
+    Println(copied * 3, show(copied))
+    z0 := w
+    Println(z0 + 4, show(z0))
     Println(twice(w))
     w += 2
     Println(w)
@@ -38,4 +48,7 @@ func main() {
     Println(s + "!", s.Get())
     var o Immutable[Option[int]] = NewImmutable(Some(4))
     Println(o.Get(), o.GetOrElse(0))
+    useLate()
 }
+
+var late Immutable[int] = NewImmutable(5)

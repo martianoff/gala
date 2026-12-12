@@ -53,7 +53,7 @@ func showAny[U any](b Immutable[U]) string = s"${b.Get()}"
 		{"a field of another type", "var w Immutable[float64] = mk()\n    Println(Ev(w))", "NewImmutable[any](w.Get())", ""},
 		{"an arithmetic read", "var w Immutable[float64] = mk()\n    Println(w + 1)", "w.Get() + 1", ""},
 		{"a read into a typed val", "var w Immutable[float64] = mk()\n    val y float64 = w\n    Println(y)", "var y float64 = w.Get()", ""},
-		{"a binding inferred from a read", "var w Immutable[float64] = mk()\n    val c = w\n    Println(c * 2)", "var c = w.Get()", ""},
+		{"a binding inferred from a read", "var w Immutable[float64] = mk()\n    val c = w\n    Println(c * 2)", "c.Get() * 2", "var c = w.Get()"},
 		{"a compound assignment", "var w Immutable[float64] = mk()\n    w += 2\n    Println(w)", "w = std.NewImmutable(w.Get() + 2)", "w += 2"},
 		{"an increment", "var n Immutable[int] = NewImmutable(1)\n    n++\n    Println(n)", "n = std.NewImmutable(n.Get() + 1)", "n++"},
 		{"a value of the element type", "val plain = 2.5\n    var u Immutable[float64] = plain\n    u = plain\n    Println(u)", "u = std.NewImmutable(plain)", "var u std.Immutable[float64] = plain\n"},
@@ -65,7 +65,7 @@ func showAny[U any](b Immutable[U]) string = s"${b.Get()}"
 		{"a short declaration of a box var", "var w Immutable[float64] = mk()\n    y := w\n    Println(Held(y))", "Held{b: y}", "NewImmutable(y)"},
 		{"a val shadowing the box var it reads", "var w Immutable[float64] = mk()\n    if true {\n        val w = w\n        Println(show(w))\n    }", "show(w)", "NewImmutable[float64](w)"},
 		{"a short declaration shadowing the box var it reads", "var w Immutable[float64] = mk()\n    if true {\n        w := w\n        Println(show(w))\n    }", "show(w)", "NewImmutable[float64](w)"},
-		{"a val of a later package box var takes its value", "val k = late\n    Println(Held(k), k + 1)\n}\n\nvar late Immutable[float64] = mk()\n\nfunc unused() {", "var k = late.Get()", ""},
+		{"a val of a later package box var is that box", "val k = late\n    Println(Held(k), k + 1)\n}\n\nvar late Immutable[float64] = mk()\n\nfunc unused() {", "Held{b: k}, k.Get()+1", "var k = late.Get()"},
 		{"a package var inferred from a later box var", "set()\n    Println(cp)\n}\n\nfunc set() {\n    cp = mk()\n}\n\nvar cp = late\n\nvar late Immutable[float64] = mk()\n\nfunc unused() {", "cp = mk()", "mk().Get()"},
 	}
 	for _, tt := range tests {
