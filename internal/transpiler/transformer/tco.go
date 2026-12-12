@@ -230,12 +230,13 @@ func selfCall(e exprSrc, funcName string) (callPat, bool) {
 // its default type (`desc(n - 1, 1)` inside `desc[T Number]` calls desc[int],
 // whatever T is). defaults is then each type parameter the constants bind,
 // mapped to that type, when the call as written builds: every default type
-// satisfies its constraint and the result names none of the type parameters
-// (a sum[int] is no sum[T] to return). The step loops only where the type
-// parameters already are those types (see guardDefaultStep). Where Go's call
-// would not build (`1` under `~int64`, a result of type T, a constraint whose
-// type data is missing) defaults is nil and the call stays a loop step, as it
-// builds. A type parameter no argument binds is left alone.
+// satisfies its constraint, the result names none of the type parameters (a
+// sum[int] is no sum[T] to return), and the arguments bind every type
+// parameter. The step loops only where the type parameters already are those
+// types (see guardDefaultStep). Where Go's call would not build (`1` under
+// `~int64`, a result of type T, a type parameter no argument binds, a
+// constraint whose type data is missing) defaults is nil and the call stays a
+// loop step, as it builds.
 func (t *galaASTTransformer) instantiatesAnother(call callPat, tc *tailCtx) (another bool, defaults map[string]transpiler.Type) {
 	fm := tc.generic
 	if fm == nil {
@@ -265,6 +266,13 @@ func (t *galaASTTransformer) instantiatesAnother(call callPat, tc *tailCtx) (ano
 	}
 	if !builds || len(defaults) == 0 || typeMentionsTypeParam(fm.ReturnType, slices.Collect(maps.Keys(defaults))) {
 		return false, nil
+	}
+	// Go's call infers every type parameter from its arguments, or it does
+	// not build (an Option[V] result whose V no argument binds).
+	for _, tp := range fm.TypeParams {
+		if _, byTyped := typed[tp]; !byTyped && defaults[tp] == nil {
+			return false, nil
+		}
 	}
 	return false, defaults
 }
@@ -420,15 +428,20 @@ func (t *galaASTTransformer) buildTailCallStep(
 		return nil, false, nil
 	}
 	args := call.args.list
+	if len(args) != len(tc.paramNames) {
+		return nil, false, nil
+	}
+	// The parameter names that hide a type or package in the body: those
+	// name hygiene does not rename (an `int` parameter becomes `_gala_int`).
+	hiding := slices.DeleteFunc(slices.Clone(tc.paramNames), shadowsGeneratedName)
+	// A type parameter a parameter hides cannot be spelled in the step's
+	// guard (see guardDefaultStep): the call is then the call alone.
 	another, defaults := t.instantiatesAnother(call, tc)
-	if len(args) != len(tc.paramNames) || another {
+	if another || slices.ContainsFunc(hiding, func(p string) bool { return defaults[p] != nil }) {
 		return nil, false, nil
 	}
 
 	rhsExprs := make([]ast.Expr, len(args)) // what each parameter is assigned
-	// The parameter names that hide a type or package in the body: those
-	// name hygiene does not rename (an `int` parameter becomes `_gala_int`).
-	hiding := slices.DeleteFunc(slices.Clone(tc.paramNames), shadowsGeneratedName)
 	stmts := make([]ast.Stmt, 0, len(args)+2)
 	for i, a := range args {
 		// Named arguments (name = expr) are not supported for the rewrite.
@@ -519,7 +532,7 @@ func (t *galaASTTransformer) buildTailCallStep(
 	tc.steps = append(tc.steps, step)
 	stmts = append(stmts, step, &ast.BranchStmt{Tok: token.CONTINUE})
 	if len(defaults) > 0 {
-		return t.guardDefaultStep(e, tc, stmts, defaults, hiding)
+		return t.guardDefaultStep(e, tc, stmts, defaults)
 	}
 	return stmts, true, nil
 }
@@ -533,9 +546,8 @@ func (t *galaASTTransformer) buildTailCallStep(
 //	if any((*T)(nil)) == any((*int)(nil)) { <step> }
 //	return desc(n-1, 1)
 //
-// which runs desc[int] once from a desc[float64] and loops there. Where a
-// parameter hides a name the test spells, e is the call alone.
-func (t *galaASTTransformer) guardDefaultStep(e exprSrc, tc *tailCtx, stmts []ast.Stmt, defaults map[string]transpiler.Type, hiding []string) ([]ast.Stmt, bool, error) {
+// which runs desc[int] once from a desc[float64] and loops there.
+func (t *galaASTTransformer) guardDefaultStep(e exprSrc, tc *tailCtx, stmts []ast.Stmt, defaults map[string]transpiler.Type) ([]ast.Stmt, bool, error) {
 	call, err := t.lowerResultAgainst(e, t.tailResultSlot(tc), false)
 	if err != nil {
 		return nil, false, err
@@ -543,11 +555,7 @@ func (t *galaASTTransformer) guardDefaultStep(e exprSrc, tc *tailCtx, stmts []as
 	ret := &ast.ReturnStmt{Results: []ast.Expr{t.wrapWithAssertion(call, tc.retType)}}
 	var cond ast.Expr
 	for _, tp := range slices.Sorted(maps.Keys(defaults)) {
-		def := defaults[tp].String()
-		if slices.Contains(hiding, tp) || slices.Contains(hiding, def) {
-			return []ast.Stmt{ret}, true, nil
-		}
-		same := &ast.BinaryExpr{X: nilPtrAsAny(tp), Op: token.EQL, Y: nilPtrAsAny(def)}
+		same := &ast.BinaryExpr{X: nilPtrAsAny(tp), Op: token.EQL, Y: nilPtrAsAny(defaults[tp].String())}
 		if cond == nil {
 			cond = same
 		} else {

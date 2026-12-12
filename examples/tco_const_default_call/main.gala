@@ -25,7 +25,8 @@ func count[T go_tilde_constraint_bridge.IntOrFloat](n int, v T) string =
 
 // Where Go's call does not build, the loop is kept, as before: the default
 // type int is not in ~int64's type set, a result of type T is no keep[int]
-// result, and every type parameter the constants bind counts.
+// result, every type parameter the constants bind counts, and no argument
+// binds tagged's V.
 
 func wide[T go_tilde_constraint_bridge.Int64ish](n int, v T) string =
     if (n == 0) fmt.Sprintf("%T %d", v, v) else wide(n - 1, 1)
@@ -35,6 +36,9 @@ func keep[T go_tilde_constraint_bridge.IntOrFloat](n int, v T) T =
 
 func pair[T go_tilde_constraint_bridge.IntOrFloat, U go_tilde_constraint_bridge.IntOrFloat](n int, a T, b U) U =
     if (n == 0) b else pair(n - 1, 1, 2)
+
+func tagged[T go_tilde_constraint_bridge.IntOrFloat, V any](n int, v T) Option[V] =
+    if (n == 0) None[V]() else tagged(n - 1, 1)
 
 func mixed[T go_tilde_constraint_bridge.IntOrFloat, U go_tilde_constraint_bridge.Int64ish](n int, a T, b U) string =
     if (n == 0) fmt.Sprintf("%T %T", a, b) else mixed(n - 1, 1, 1)
@@ -49,4 +53,5 @@ func main() {
     Println(keep(1, 2.5))
     Println(pair(1, 2.5, 3.5))
     Println(mixed(1, 2.5, time.Second))
+    Println(tagged[float64, string](1, 2.5))
 }
