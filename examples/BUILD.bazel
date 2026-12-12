@@ -1486,6 +1486,15 @@ gala_exec_test(
     expected = "placeholder_certain_typed_arg.out",
 )
 
+# A certain type settles a placeholder lambda's result beyond a generic
+# function's argument: a generic method's typed argument and default, a
+# receiver's type arguments, a function value called by name (#1538).
+gala_exec_test(
+    name = "placeholder_certain_method_callee",
+    src = "placeholder_certain_method_callee.gala",
+    expected = "placeholder_certain_method_callee.out",
+)
+
 # A placeholder lambda takes the result a written type argument gives its
 # slot: a generic method's argument and default, a generic function's
 # default, a generic struct's or sealed variant's field (#1538).

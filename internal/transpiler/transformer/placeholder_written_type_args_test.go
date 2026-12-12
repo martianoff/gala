@@ -98,3 +98,44 @@ func toFloat(n int) float64 = float64(n) * 1.5
 		})
 	}
 }
+
+// TestPlaceholderCertainMethodAndCalleeResult pins that a certain type
+// settles a placeholder lambda's basic result beyond a generic function's
+// argument (#1538): a generic method's argument and default, a receiver's
+// type arguments, and the parameters of a function value called by a
+// certain name.
+func TestPlaceholderCertainMethodAndCalleeResult(t *testing.T) {
+	const header = `package main
+
+struct Acc(N int)
+func (a Acc) Fold[U any](zero U, f func(int) U) U = f(a.N)
+func (a Acc) FoldD[U any](zero U, f func(int) U = if (_ > 0) 1 else 0) U = f(a.N)
+
+struct Box[T any](V T)
+func (b Box[T]) Ap(f func(int) T) T = f(1)
+func (b Box[T]) ApD(f func(int) T = if (_ > 0) 1 else 0) T = f(1)
+func (b Box[T]) Fold[U any](zero U, f func(T) U) U = f(b.V)
+
+struct H(G func(func(int) float64) float64)
+
+func app(f func(int) float64) float64 = f(2)
+`
+	tests := []struct{ name, decls, body, want string }{
+		{"a generic method's typed argument", "", "val z = 1.5\n    Println(Acc(6).Fold(z, if (_ > 0) 1 else 0))", "func(__p0 int) float64"},
+		{"a generic method's default", "", "val z = 1.5\n    Println(Acc(6).FoldD(z))", "func(__p0 int) float64"},
+		{"a certain receiver's argument", "", "val b Box[float64] = Box(2.5)\n    Println(b.Ap(if (_ > 0) 1 else 0))", "func(__p0 int) float64"},
+		{"a certain receiver's default", "", "val b Box[float64] = Box(2.5)\n    Println(b.ApD())", "func(__p0 int) float64"},
+		{"a certain receiver's generic method", "", "val b Box[int] = Box(2)\n    val z = 1.5\n    Println(b.Fold(z, if (_ > 0) 1 else 0))", "func(__p0 int) float64"},
+		{"a receiver parameter", "func viaParam(b Box[float64]) float64 = b.Ap(if (_ > 0) 1 else 0)\n", "Println(viaParam(Box(2.5)))", "func(__p0 int) float64"},
+		{"a function-typed parameter", "func hof(g func(func(int) float64) float64) float64 = g(if (_ > 0) 1 else 0)\n", "Println(hof(app))", "func(__p0 int) float64"},
+		{"a function-typed field of a parameter", "func viaField(h H) float64 = h.G(if (_ > 0) 1 else 0)\n", "Println(viaField(H(app)))", "func(__p0 int) float64"},
+		{"a val with a written function type", "", "val g func(func(int) float64) float64 = app\n    Println(g(if (_ > 0) 1 else 0))", "func(__p0 int) float64"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out, err := transpileForVoidPlaceholder(t, header+"\n"+tt.decls+"\nfunc main() {\n    "+tt.body+"\n}\n")
+			require.NoError(t, err)
+			assert.Contains(t, out, tt.want)
+		})
+	}
+}
