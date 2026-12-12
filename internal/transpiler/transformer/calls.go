@@ -3639,7 +3639,9 @@ type functionCallContext struct {
 	weakTypeParams map[string]transpiler.Type
 	// settledTypeParams names the type parameters the call writes type
 	// arguments for, of funcMeta or of the generic struct or sealed type it
-	// constructs. A construction through an alias names none. Of funcMeta's,
+	// constructs; through a generic alias of a struct, those the alias and its
+	// written type arguments fix (structCtorSlotArgs); through an alias of a
+	// sealed type, none. Of funcMeta's,
 	// it also names those an argument of a certain type binds
 	// (certainTypeParams). Any other inferred type argument may be an untyped
 	// constant's binding, or rest on one (a value an earlier such call
@@ -3776,11 +3778,9 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 					// Generic struct: a lambda for a `func(T) T` field must see
 					// the call's type arguments, not the declared `T`.
 					if structMeta := t.getTypeMeta(resolved); structMeta != nil && len(structMeta.TypeParams) > 0 {
-						typeParams, ctorFun, fromSlot := t.structCtorSlotArgs(fun, funcName, resolved, typeMeta.TypeParams, slotType)
+						typeParams, ctorFun, fromSlot, settled := t.structCtorSlotArgs(fun, funcName, resolved, typeMeta.TypeParams, slotType)
 						ctx.structTypeParams = typeParams
-						if _, viaAlias := t.lookupTypeAlias(funcName); !viaAlias {
-							ctx.settledTypeParams = writtenTypeParamSet(typeParams, len(t.extractFuncCallTypeArgs(fun)))
-						}
+						ctx.settledTypeParams = settled
 						ctx.structTypeSubst, ctx.structWeakTypeParams = t.structCtorTypeSubst(ctorFun, typeParams, fields, ctx.structFieldExpectedTypes, structMeta.TypeParamConstraints, args, fromSlot)
 						ctx.structFieldExpectedTypes = t.structFieldSlots(ctx.structFieldDeclared, ctx.structTypeSubst, typeParams)
 					}
@@ -3893,28 +3893,34 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 // names: the fields are the struct's, so its type parameters are, with what
 // the alias and its written type arguments fix of them; an alias of an
 // instantiated generic (`IntH(...)`) is kept as written.
-func (t *galaASTTransformer) structCtorSlotArgs(fun ast.Expr, funcName, resolved string, typeParams []string, slotType transpiler.Type) ([]string, ast.Expr, map[string]transpiler.Type) {
+//
+// settled names the returned type parameters whose type arguments are as
+// written: those fun writes, or, through a generic alias, those the alias
+// and its written type arguments fix (`T` of `MkA[float64](...)` for `type
+// MkA[T any] Mk[T]`). Go takes them as written (settledFuncResult).
+func (t *galaASTTransformer) structCtorSlotArgs(fun ast.Expr, funcName, resolved string, typeParams []string, slotType transpiler.Type) (_ []string, _ ast.Expr, fromSlot map[string]transpiler.Type, settled map[string]bool) {
 	target, isAlias := t.lookupTypeAlias(funcName)
 	if !isAlias {
-		return typeParams, fun, t.slotTypeArgs(slotType, resolved, typeParams)
+		return typeParams, fun, t.slotTypeArgs(slotType, resolved, typeParams), writtenTypeParamSet(typeParams, len(t.extractFuncCallTypeArgs(fun)))
 	}
 	structMeta := t.getTypeMeta(resolved)
 	named, isGeneric := t.aliasedStructType(target, typeParams)
 	if structMeta == nil || !isGeneric || len(named.Params) != len(structMeta.TypeParams) {
-		return typeParams, fun, nil
+		return typeParams, fun, nil, nil
 	}
 	base, written := splitCallFunTypeArgs(fun)
 	if len(written) > len(typeParams) {
 		// More type arguments than the alias takes: Go reports it at the call.
-		return typeParams, fun, nil
+		return typeParams, fun, nil, nil
 	}
-	fromSlot := t.aliasFixedStructArgs(named, structMeta.TypeParams, typeParams, t.writtenTypeArgs(typeParams, written))
+	fromSlot = t.aliasFixedStructArgs(named, structMeta.TypeParams, typeParams, t.writtenTypeArgs(typeParams, written))
+	settled = withSettled(nil, slices.Collect(maps.Keys(fromSlot)))
 	for tp, typ := range t.slotTypeArgs(t.followAliasChain(slotType), resolved, structMeta.TypeParams) {
 		if _, bound := fromSlot[tp]; !bound {
 			fromSlot[tp] = typ
 		}
 	}
-	return structMeta.TypeParams, base, fromSlot
+	return structMeta.TypeParams, base, fromSlot, settled
 }
 
 // explicitTypeArgSubst maps typeParams to a call's explicit type arguments, or
@@ -9084,11 +9090,12 @@ func (t *galaASTTransformer) structCtorTypeSubst(
 //
 // field is the slot's literal field (literalField), nil for none.
 func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotIdx int, field, expected transpiler.Type) (_ transpiler.Type, retype, fieldSlot bool) {
-	if field == nil || callCtx.applyMethodMeta == nil || typeMentionsTypeParam(callCtx.structFieldDeclared[slotIdx], callCtx.structTypeParams) {
-		// A field naming a type parameter of the struct is as the call binds
-		// it, which may be an untyped constant's binding (`G(1, (x) => 2.5)`
-		// binds T to int) or none (`func(T) T`): Apply's parameter types it,
-		// as before.
+	if field == nil || callCtx.applyMethodMeta == nil || typeMentionsTypeParam(callCtx.structFieldDeclared[slotIdx], unwrittenTypeParams(callCtx.structTypeParams, callCtx.settledTypeParams)) {
+		// A field naming a type parameter of the struct the call does not
+		// write is as the call binds it, which may be an untyped constant's
+		// binding (`G(1, (x) => 2.5)` binds T to int) or none (`func(T) T`):
+		// Apply's parameter types it, as before. One it writes is as written
+		// (`Mk[float64](...)`).
 		return nil, false, false
 	}
 	field, _ = transpiler.UnwrapSendable(field)

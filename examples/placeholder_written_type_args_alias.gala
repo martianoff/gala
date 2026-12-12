@@ -1,0 +1,34 @@
+package main
+
+// A placeholder lambda takes the result a written type argument gives a
+// generic struct's field where the call fills it by position through the
+// struct's own Apply, and where it constructs the struct through a generic
+// alias: by name, by position, or with a type argument the alias itself
+// fixes. Go accepts a function literal only of the exact type, so a
+// `func(int) int` is no `func(int) float64`. An inferred type argument keeps
+// the body's type, from which Go infers it.
+
+struct Mk[T any](G func(int) T)
+
+func (m Mk[T]) Apply(g func(int) T) Mk[T] = Mk[T](G = g)
+
+struct Plain[T any](G func(int) T)
+
+type PlainA[T any] Plain[T]
+
+type MkA[T any] Mk[T]
+
+struct P2[A any, B any](G func(int) A, H func(int) B)
+
+type P2A[B any] P2[float64, B]
+
+func main() {
+    Println(Mk[float64](if (_ > 0) 1 else 0).G(3) / 4)
+    Println(PlainA[float64](G = if (_ > 0) 1 else 0).G(3) / 4)
+    Println(PlainA[float64](if (_ > 0) 1 else 0).G(3) / 4)
+    Println(MkA[float64](if (_ > 0) 1 else 0).G(3) / 4)
+    val p = P2A[int](G = if (_ > 0) 1 else 0, H = _ * 2)
+    Println(p.G(3) / 4)
+    Println(p.H(3))
+    Println(PlainA(G = if (_ > 0) 3 else 0).G(3) / 2)
+}
