@@ -8,18 +8,21 @@
   (`Spec.bindArgs`, `Spec.bindDefaults`). `resolveArgs` gives the positional arguments the
   lowering writes, for two shapes only:
 
-  * **in order**: the arguments the call writes fill the first parameters, in written
-    order, named or not, and every later parameter has a literal default. Nothing is
-    evaluated in another order: the written arguments come first on both sides.
+  * **in order**: every argument the call writes is positional and fills the first
+    parameters, and every later parameter has a literal default. Nothing is evaluated in
+    another order: the written arguments come first on both sides.
   * **reordered**: every argument the call writes and every default it uses is a literal
-    (`litArg`). A literal's evaluation is one step and a value, so every order gives the
-    same values and runs out of fuel at the same count; none can panic or print (by
-    `Spec.eval`'s definition, not by assumption).
+    (`litArg`), named or not. A literal's evaluation is one step and a value, so every
+    order gives the same values and runs out of fuel at the same count; none can panic or
+    print (by `Spec.eval`'s definition, not by assumption).
 
   Anything else is refused: a reorder that moves any other expression, a non-literal
   default, and every call `Spec.argSlots` rejects (an argument given twice, an unknown
-  name, a positional argument after a named one) or that leaves out a parameter with no
-  default (`resolveArgs_slots`, `resolveArgs_dflt`).
+  name, a positional argument after a named one, too many arguments) or that leaves out a
+  parameter with no default (`resolveArgs_argSlots_error`, pinned in `ResolveInst.lean`).
+  Named arguments that are not literals, given in order, are refused too: the call case
+  of `lowerC` recurses structurally, so it lowers the written arguments only as they are
+  (`lowerArgs`), followed by literals (`lowerLeafArgs`).
 
   `funcArgs_resolve`: for a function whose parameters have named types, galaspec's
   `funcArgs` on the call's arguments and `evalList` on the resolved ones end alike

@@ -1819,16 +1819,16 @@ theorem foldable_neg2p63 : foldable (neg (.binary "<<" (.intLit 1) (.intLit 63))
   Gala.M6.foldable_neg2p63
 
 open Gala Gala.M5 GoCore.Full in
-theorem funcArgs_resolve (ds : Spec.Decls) (d : Nat) (F : Spec.Func) (args args' : List Spec.Expr)
-    (htys : ∀ j < F.params.length, ∃ t, (F.params.map (·.type)).getD j none = some (.name t))
-    (hr : resolveArgs (some (F.params.map (·.name), F.defaults)) args = some args') (s : Spec.St) :
+theorem funcArgs_resolve : ∀ (ds : Spec.Decls) (d : Nat) (F : Spec.Func) (args args' : List Spec.Expr),
+    (∀ j < F.params.length, ∃ t, (F.params.map (·.type)).getD j none = some (.name t)) →
+    resolveArgs (some (F.params.map (·.name), F.defaults)) args = some args' → ∀ (s : Spec.St),
     AgreeF ((Spec.funcArgs ds d F args).run.run s) ((Spec.evalList ds d args').run.run s) :=
-  Gala.M5.funcArgs_resolve ds d F args args' htys hr s
+  Gala.M5.funcArgs_resolve
 
 open Gala Gala.M5 GoCore.Full in
-theorem resolveArgs_argSlots_error {names : List String} {dflts : List (Option Spec.Expr)} {args : List Spec.Expr}
-    {e : Spec.Stop} (h : Spec.argSlots names args = .error e) : resolveArgs (some (names, dflts)) args = none :=
-  Gala.M5.resolveArgs_argSlots_error h
+theorem resolveArgs_argSlots_error : ∀ {names : List String} {dflts : List (Option Spec.Expr)} {args : List Spec.Expr}
+    {e : Spec.Stop}, Spec.argSlots names args = .error e → resolveArgs (some (names, dflts)) args = none :=
+  Gala.M5.resolveArgs_argSlots_error
 
 open Gala Gala.M5 GoCore.Full in
 theorem resolve_pins :

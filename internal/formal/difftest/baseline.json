@@ -1,11 +1,13 @@
 {
-  "agreeing_examples": 30,
-  "gala2lean_agreeing_examples": 80,
-  "gocore_agreeing_examples": 30,
-  "gocore_fidelity_agreeing": 393,
+  "agreeing_examples": 31,
+  "gala2lean_agreeing_examples": 84,
+  "gocore_agreeing_examples": 31,
+  "gocore_fidelity_agreeing": 447,
   "validated_programs": [
+    "examples/default_params.gala",
     "examples/hex_literals.gala",
     "examples/if_expression_block.gala",
+    "examples/named_args.gala",
     "examples/octal_binary_literals.gala",
     "examples/tco_deep_sum.gala",
     "examples/tco_factorial.gala",
