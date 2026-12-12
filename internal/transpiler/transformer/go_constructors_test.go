@@ -360,6 +360,21 @@ func main() { Println(A[int](0).Y, C[int](0).G(1), E[int](0, OS = 1, Less = 2).Y
 			absent: []string{"func WithAY", "func WithCG", "func WithCD", "func WithEY", "func WithEOS", "func WithELess", "func WithSBY"},
 		},
 		{
+			// A typed value fills no T whatever T's constraint holds.
+			name: "typed defaults of a constrained type parameter",
+			src: `package main
+
+import "cmp"
+
+func someInt() int = 7
+
+struct M[T cmp.Ordered](Z T, Y T = someInt(), Less T = 1 < 2)
+
+func main() { Println(M[int](0, Less = 1).Y) }`,
+			contains: []string{"func NewM[T cmp.Ordered](z T, y T, less T) M[T] {"},
+			absent:   []string{"func WithMY"},
+		},
+		{
 			// A constraint whose types all hold the constant takes it, and
 			// one whose types are all bools takes a constant comparison.
 			name: "a constant default of a type parameter constrained to a number",

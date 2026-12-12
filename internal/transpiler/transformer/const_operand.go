@@ -61,7 +61,7 @@ func (t *galaASTTransformer) checkConstOperand(tok token.Token, leftFrom, leftTo
 // (constMisfit): `3` for a `string`, `1.5` for an `int`.
 func (t *galaASTTransformer) checkConstSlot(expr ast.Expr, typ transpiler.Type, at srcNode) error {
 	if why := t.typeParamConstMisfit(expr, typ); why != "" && t.loweringGoCtorDefault() {
-		return errUntypableDefault
+		t.goCtor.untypable = true
 	} else if why != "" && at.ok() {
 		r := at.rng()
 		return spanErrorAt(galaerr.CodeConstantMisfit, r, r,
