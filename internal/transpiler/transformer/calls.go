@@ -9562,7 +9562,7 @@ func (t *galaASTTransformer) holdsNoFunc(typ transpiler.Type) bool {
 		return false
 	}
 	meta := t.getTypeMeta(typ.BaseName())
-	return meta != nil && !meta.IsInterface && (meta.IsSealed || len(meta.FieldNames) > 0)
+	return meta != nil && (meta.IsSealed || len(meta.FieldNames) > 0)
 }
 
 // literalField is the slot type (structFieldExpectedTypes: the declared type
