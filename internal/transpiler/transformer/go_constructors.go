@@ -655,8 +655,11 @@ func (t *galaASTTransformer) isGoUntypedConst(sel *ast.SelectorExpr) bool {
 // one (`Option[T]`, `func(int) T`, `Seq[T]`). A value of a basic type that
 // may be an untyped constant (mayBeUntypedConst: `1 < 2`, `runtime.GOOS`) is
 // read as the constant (constConstraintMisfit). nil when expr is no such
-// value.
+// value. An alias is read as the type it names, its type arguments
+// substituted: `IntBox[T]` for `type IntBox[T any] Box[int]` is a
+// `Box[int]`.
 func (t *galaASTTransformer) typedIntoTypeParam(expr ast.Expr, typ transpiler.Type) transpiler.Type {
+	typ = t.followAliasChain(typ)
 	names := typeNameMatches(typ, func(name string) bool {
 		_, ok := t.ownTypeParamConstraint(name)
 		return ok

@@ -50,7 +50,7 @@ func (t *galaASTTransformer) typedValueMisfit(expr ast.Expr, typ transpiler.Type
 	if vt == nil {
 		return nil
 	}
-	if _, _, bare := t.constrainedTypeParam(typ); bare {
+	if _, _, bare := t.constrainedTypeParam(t.followAliasChain(typ)); bare {
 		if isNamedValueType(t.followAliasChain(vt)) {
 			return vt
 		}

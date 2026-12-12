@@ -74,6 +74,18 @@ struct S(V int)
 func (s S) Show() string = "s"
 
 func f[T any](z T) Shower[T] = S(1)`,
+		`struct Box[A any](V A)
+
+type IntBox[T any] Box[int]
+
+type IntFn[T any] func(int) int
+
+func f[T any](z T) IntBox[T] {
+    val b = Box(1)
+    b
+}
+
+func g[T any](z T) IntFn[T] = (n) => n + someInt()`,
 		`struct P[T any](Z T, Y T = someInt())
 
 func g[T any](x T, y T = someInt()) T = y

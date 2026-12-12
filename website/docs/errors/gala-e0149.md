@@ -1,6 +1,6 @@
 ---
 layout: default
-title: "GALA-E0149 — Value of Its Own Type Where a Type Parameter Is Expected"
+title: "GALA-E0149 â€” Value of Its Own Type Where a Type Parameter Is Expected"
 description: "GALA-E0149 fires when a generic declaration writes a value of a concrete type (an int, an Option[int]) where its type parameter, or a non-interface type built from one, is expected. Go assigns a type parameter no value of a named type."
 keywords: "gala-e0149, gala cannot use value as T, gala type parameter value, gala generic return concrete type, gala typed value type parameter"
 permalink: /docs/errors/gala-e0149/
@@ -9,7 +9,7 @@ last_modified_at: 2026-12-12
 
 <p class="breadcrumb"><a href="/">Home</a> / <a href="/docs/">Docs</a> / <a href="/docs/errors/">Error Codes</a> / GALA-E0149</p>
 
-# GALA-E0149 — Value of its own type where a type parameter is expected
+# GALA-E0149 â€” Value of its own type where a type parameter is expected
 
 **When it fires.** Inside a generic declaration, a value of a concrete
 type fills a slot whose type is one of the declaration's type parameters
