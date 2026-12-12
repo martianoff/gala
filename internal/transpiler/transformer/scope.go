@@ -225,16 +225,7 @@ func (t *galaASTTransformer) isBoxOf(e ast.Expr, elem transpiler.Type) bool {
 	if !t.isBoxVarRead(e) {
 		return false
 	}
-	// A slot whose element type is not known yet, or is a callee's type
-	// parameter (`Immutable[U]`), takes the box as its own.
-	if elem == nil || transpiler.IsUnusable(elem) || t.mentionsUnboundTypeParam(elem) {
-		return true
-	}
-	// So does one that is a bare type parameter of the function the call is
-	// in: it may be the callee's own of the same name (`peek[T]` called in
-	// `run[T]`). Were it the caller's, Go reports the mismatch, as it would
-	// a read. An element built on one (`Shape[T]`) is compared below.
-	if name := elem.String(); !strings.ContainsAny(name, ".[*") && t.isActiveTypeParam(name) {
+	if t.takesAnyBox(elem) {
 		return true
 	}
 	// A package-level box var's binding is typed as the box (registerPackageVal).
@@ -244,6 +235,32 @@ func (t *galaASTTransformer) isBoxOf(e ast.Expr, elem transpiler.Type) bool {
 	}
 	same, known := t.identicalTypes(typ, elem)
 	return same && known
+}
+
+// boxElemFits reports whether a box of element type have fills a slot whose
+// box element is elem, as isBoxOf decides it for a box var.
+func (t *galaASTTransformer) boxElemFits(have, elem transpiler.Type) bool {
+	if t.takesAnyBox(elem) {
+		return true
+	}
+	same, known := t.identicalTypes(have, elem)
+	return same && known
+}
+
+// takesAnyBox reports whether a slot whose box element is elem takes a box of
+// any element type.
+func (t *galaASTTransformer) takesAnyBox(elem transpiler.Type) bool {
+	// A slot whose element type is not known yet, or is a callee's type
+	// parameter (`Immutable[U]`), takes the box as its own.
+	if elem == nil || transpiler.IsUnusable(elem) || t.mentionsUnboundTypeParam(elem) {
+		return true
+	}
+	// So does one that is a bare type parameter of the function the call is
+	// in: it may be the callee's own of the same name (`peek[T]` called in
+	// `run[T]`). Were it the caller's, Go reports the mismatch, as it would
+	// a read. An element built on one (`Shape[T]`) is compared.
+	name := elem.String()
+	return !strings.ContainsAny(name, ".[*") && t.isActiveTypeParam(name)
 }
 
 // boxForSlot is e, a lowered value filling a slot of type typ, as the box

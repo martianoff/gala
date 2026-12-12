@@ -57,9 +57,14 @@ func (t *galaASTTransformer) binaryOperation(op string, tok token.Token, at srcN
 	}
 	// A box var's address compared (`&w == q`) is taken by an operand that
 	// spells the box (`*Immutable[T]`), as a slot of that type takes it.
+	// Only an operand that is one asks the other's type.
 	if tok == token.EQL || tok == token.NEQ {
-		t.settleBoxAddress(left, t.getExprTypeName(right))
-		t.settleBoxAddress(right, t.getExprTypeName(left))
+		if t.isBoxAddress(left) {
+			t.settleBoxAddress(left, t.getExprTypeName(t.unwrapImmutable(right)))
+		}
+		if t.isBoxAddress(right) {
+			t.settleBoxAddress(right, t.getExprTypeName(t.unwrapImmutable(left)))
+		}
 	}
 	return &ast.BinaryExpr{X: t.unwrapImmutable(left), Op: tok, Y: t.unwrapImmutable(right)}, nil
 }

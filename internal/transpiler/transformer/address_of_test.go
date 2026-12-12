@@ -393,6 +393,30 @@ func main() {
 			want: "read(&w)",
 		},
 		{
+			name: "address of a var written Immutable[T] given to a function value of a named pointer type",
+			input: `package main
+
+type BoxRef *Immutable[int]
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    val read = (p BoxRef) => 7
+    Println(read(&w))
+}`,
+			want: "read(&w)",
+		},
+		{
+			name: "addresses of vars written Immutable[T] given to a variadic function value",
+			input: `package main
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    val count = (ps ...*Immutable[int]) => ps.Size()
+    Println(count(&w, &w))
+}`,
+			want: "count(&w, &w)",
+		},
+		{
 			name: "address of a var written Immutable[T] given to a partial function",
 			input: `package main
 

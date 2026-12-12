@@ -244,12 +244,8 @@ func (t *galaASTTransformer) fitsBoxAddress(expr ast.Expr, typ transpiler.Type) 
 	if box, isIdent := addr.X.(*ast.Ident); isIdent {
 		return t.isBoxOf(box, elem)
 	}
-	// A box var of another package (`lib.W`).
-	if elem == nil || transpiler.IsUnusable(elem) || t.mentionsUnboundTypeParam(elem) {
-		return true
-	}
-	same, known := t.identicalTypes(t.boxVarElem(addr.X), elem)
-	return same && known
+	// A box var of another package (`lib.W`), compared as isBoxOf compares.
+	return t.boxElemFits(t.boxVarElem(addr.X), elem)
 }
 
 // importedBoxVar is e, a lowered read (`lib.W.Get()`) or place (`lib.W`), as

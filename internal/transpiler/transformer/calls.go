@@ -3179,11 +3179,9 @@ func (t *galaASTTransformer) transformFunctionArgs(
 		// A value of function type whose parameter spells a box
 		// (`*Immutable[T]`), such as a lambda or a partial function, takes a
 		// box var's address there (boxAddressForSlot).
-		if transpiler.IsUnusable(expectedType) && !v.spread && slotIdx < len(callCtx.goFuncParamTypes) {
-			if ptr, ok := callCtx.goFuncParamTypes[slotIdx].(transpiler.PointerType); ok {
-				if _, box := t.immutableElemType(ptr.Elem); box {
-					expectedType = ptr
-				}
+		if transpiler.IsUnusable(expectedType) && !v.spread && len(callCtx.goFuncParamTypes) > 0 && t.isBoxVarAddressSrc(v.expr) {
+			if param := t.funcValueBoxParam(fun, callCtx.goFuncParamTypes, slotIdx); param != nil {
+				expectedType = param
 			}
 		}
 		if genericGo && (t.readsGenericGoSlot(v, expectedType) || !v.spread && t.readsGenericGoSlot(v, goSigParamType(goSig, slotIdx))) {
@@ -7962,6 +7960,45 @@ func (t *galaASTTransformer) goNamedFuncSignature(name string) (*transpiler.Func
 	return nil, false
 }
 
+
+// funcValueBoxParam is the parameter slotIdx of fun, a value of function type
+// with parameter types params, when it spells a box (`*Immutable[T]`, also
+// through Ptr or a named pointer type, or the element of a variadic one):
+// a box var's address given there is checked against it
+// (boxAddressForSlot). nil otherwise.
+func (t *galaASTTransformer) funcValueBoxParam(fun ast.Expr, params []transpiler.Type, slotIdx int) transpiler.Type {
+	var param transpiler.Type
+	switch {
+	case slotIdx < len(params)-1:
+		param = params[slotIdx]
+	case slotIdx >= len(params)-1 && len(params) > 0:
+		param = params[len(params)-1]
+		if ft := t.calleeFuncType(fun); ft != nil && ft.Variadic {
+			if arr, ok := param.(transpiler.ArrayType); ok && !arr.Fixed {
+				param = arr.Elem
+			}
+		} else if slotIdx >= len(params) {
+			return nil
+		}
+	default:
+		return nil
+	}
+	view, _ := t.pointerView(param, nil)
+	ptr, ok := view.(transpiler.PointerType)
+	if !ok {
+		return nil
+	}
+	if _, box := t.immutableElemType(ptr.Elem); !box {
+		return nil
+	}
+	return param
+}
+
+// isBoxVarAddressSrc reports whether e, an argument as written, is `&x`:
+// only such an argument may lower to a box var's address.
+func (t *galaASTTransformer) isBoxVarAddressSrc(e exprSrc) bool {
+	return e.ok() && strings.HasPrefix(strings.TrimLeft(e.text(), "( "), "&")
+}
 // calleeFuncType returns the function type of the value a call's callee reads
 // when the callee is a value rather than a declared function: a val, var or
 // parameter (the val through its `.Get()` unwrap), or the result of another

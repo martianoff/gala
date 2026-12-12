@@ -11,6 +11,11 @@ func peek(p *Immutable[int]) int = (*p).Get()
 
 func same(p *Immutable[int], q *Immutable[int]) bool = p == q
 
+func peekAny[T any](p *Immutable[T]) T = (*p).Get()
+
+// Inside a function generic over its own T, a callee's T is still the callee's.
+func inGeneric[T any](label T) string = s"${label} ${peekAny(&lib.Shared)}"
+
 func main() {
     var w Immutable[int] = NewImmutable(1)
     var other Immutable[int] = NewImmutable(1)
@@ -22,4 +27,6 @@ func main() {
     Println(read(&w), pick(&w))
     w = NewImmutable(2)
     Println(peek(&lib.Shared), (*q).Get(), read(&lib.Shared))
+    val count = (ps ...*Immutable[int]) => ps.Size()
+    Println(count(&w, &lib.Shared), inGeneric("in"))
 }
