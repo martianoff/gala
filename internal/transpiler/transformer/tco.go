@@ -477,26 +477,14 @@ func (t *galaASTTransformer) buildTailCallStep(
 	// The parameter names that hide a type or package in the body: those
 	// name hygiene does not rename (an `int` parameter becomes `_gala_int`).
 	hiding := slices.DeleteFunc(slices.Clone(tc.paramNames), shadowsGeneratedName)
-	// A type parameter a parameter hides cannot be spelled in the step's
-	// guard (see guardDefaultStep): the call is then the call alone.
 	another, defaults := t.instantiatesAnother(call, tc)
-	if another || slices.ContainsFunc(hiding, func(p string) bool { return defaults[p] != nil }) {
+	if another {
 		return nil, false, nil
 	}
-	// The guard and the step spell `any` and the default types, which a
-	// binding or type of the package may name: the call is then the call
-	// alone, as Go's call names none of them.
-	if len(defaults) > 0 {
-		shadowed := t.namesSomethingElse("any")
-		for _, d := range defaults {
-			shadowed = shadowed || t.namesSomethingElse(d.String())
-		}
-		if shadowed {
-			return nil, false, nil
-		}
-	}
 	lowered := make([]ast.Expr, len(args))
-	srcs := make([]exprSrc, len(args))
+	// nilThunk[i]: the argument is a `nil` lifted into a thunk (see
+	// lowerTailArg), which captures nothing.
+	nilThunk := make([]bool, len(args))
 	hidden := make([]bool, len(args))
 	// bound[i]: the type parameter the constants bind that parameter i is
 	// of, "" for any other parameter.
@@ -506,7 +494,7 @@ func (t *galaASTTransformer) buildTailCallStep(
 		if err != nil {
 			return nil, false, err
 		}
-		srcs[i] = v.expr
+		nilThunk[i] = t.isParenthesizedNil(v.expr)
 		t.nativeShape(v.expr.node, "tail call")
 		paramType := t.astTypeToTranspilerType(tc.paramTypes[i])
 		arg, err := t.lowerTailArg(v.expr, paramType, hiding)
@@ -538,6 +526,19 @@ func (t *galaASTTransformer) buildTailCallStep(
 			}
 		}
 	}
+	// The guard and the step spell `any`, the default types and the type
+	// parameters, which a binding or type of the package or a parameter may
+	// name: the call is then the call alone, as Go's call names none of
+	// them.
+	if len(defaults) > 0 {
+		shadowed := t.namesSomethingElse("any")
+		for tp, d := range defaults {
+			shadowed = shadowed || slices.Contains(hiding, tp) || t.namesSomethingElse(d.String())
+		}
+		if shadowed {
+			return nil, false, nil
+		}
+	}
 
 	rhsExprs := make([]ast.Expr, len(args)) // what each parameter is assigned
 	stmts := make([]ast.Stmt, 0, len(args)+2)
@@ -557,7 +558,7 @@ func (t *galaASTTransformer) buildTailCallStep(
 		// stays a real call, the normal lowering.
 		// A `nil` lifted into a thunk returning nil (see lowerTailArg)
 		// captures nothing and keeps the loop.
-		if containsFuncLit(arg) && !t.isParenthesizedNil(srcs[i]) {
+		if containsFuncLit(arg) && !nilThunk[i] {
 			return nil, false, nil
 		}
 		// A method value over a parameter (`c.Count`) or its address binds
