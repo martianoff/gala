@@ -290,6 +290,16 @@ func (t *galaASTTransformer) lowerCallSuffix(base ast.Expr, c callSrc) (ast.Expr
 		if typeName != "" && !ownFunc {
 			// Use unified resolution to find type metadata
 			typeMeta := t.getTypeMeta(typeName)
+			if typeMeta != nil && t.aliasApplyHasDefaults(typeName, typeMeta) {
+				// An alias called with no arguments goes to the defaulted
+				// Apply of the type it names, as a call of that type does
+				// (aliasCompanionApplyCall): `MyCfg()` for `type MyCfg Cfg`.
+				pending := t.expectedArgTypes.takeFor(c.post.owner)
+				handled, expr, err := t.tryTransformCompanionApplyOrStructCtor(base, typeName, nil, argsSrc{}, pending, sl, sc)
+				if err != nil || handled {
+					return expr, err
+				}
+			}
 			if typeMeta != nil {
 				if methodMeta, hasApply := typeMeta.Methods["Apply"]; hasApply {
 					// Check if Apply takes zero arguments (zero-arg Apply method like None[T]())
@@ -2501,7 +2511,7 @@ func (t *galaASTTransformer) tryTransformCompanionApplyOrStructCtor(
 	// a construction it would map the value onto the struct's first field.
 	if target, isAlias := t.lookupTypeAlias(origTypeName); isAlias && len(args) == 1 {
 		want := stripPackagePrefix(t.followAliasChain(target).BaseName())
-		if got := t.getExprTypeName(args[0]); !got.IsNil() && want != "" && stripPackagePrefix(got.BaseName()) == want {
+		if got := t.getExprTypeName(args[0]); !got.IsNil() && want != "" && stripPackagePrefix(t.followAliasChain(got).BaseName()) == want {
 			return true, &ast.CallExpr{Fun: fun, Args: args}, nil
 		}
 	}
@@ -2832,6 +2842,12 @@ func (t *galaASTTransformer) aliasCompanionApplyCall(
 	}
 	target = t.followAliasChain(target)
 	targetName := target.BaseName()
+	if _, again := t.lookupTypeAlias(targetName); again {
+		// The named type's name also reads as an alias (`lib.Opt` found as
+		// a local `type Opt lib.Opt[int]` by its bare name): calling it
+		// would come back here.
+		return nil, false, nil
+	}
 	targetMeta := t.getTypeMeta(targetName)
 	if targetMeta == nil {
 		return nil, false, nil
@@ -2850,18 +2866,20 @@ func (t *galaASTTransformer) aliasCompanionApplyCall(
 	targetFun := t.typeToExpr(target)
 	if params := aliasMeta.TypeParams; len(params) > 0 {
 		_, written := splitCallFunTypeArgs(fun)
+		named, ok := t.aliasedStructType(target, params)
 		switch {
-		case len(written) == 0:
-			targetFun = t.typeToExpr(receiverBase(target))
+		case !ok:
+			return nil, false, nil
+		case len(written) == 0 && aliasPassesParamsThrough(named, params):
+			targetFun = t.typeToExpr(named.Base)
 		case len(written) < len(params):
-			// A partial list names alias parameters, not the named type's:
-			// left to the alias's own path rather than dropped.
+			// A partial list names alias parameters, not the named type's,
+			// and an alias that fixes some of the named type's arguments
+			// (`type FPair[B any] Triple[float64, B]`) cannot leave the rest
+			// to the named type's inference without losing them: both are
+			// left to the alias's own path.
 			return nil, false, nil
 		default:
-			named, ok := t.aliasedStructType(target, params)
-			if !ok {
-				return nil, false, nil
-			}
 			targetFun = t.typeToExpr(t.substituteInType(named, t.writtenTypeArgs(params, written[:len(params)])))
 		}
 	}
@@ -2874,6 +2892,40 @@ func (t *galaASTTransformer) aliasCompanionApplyCall(
 		return nil, true, typeNotConstructorError(aliasName, t.constructorHintFor(typeName, qualifiedName, targetMeta), line, col, false)
 	}
 	return call, handled, err
+}
+
+// aliasPassesParamsThrough reports whether the alias's type parameters are
+// the named type's arguments as they are, in order (`type Wrap[T any]
+// Try[T]`), so that a call of the alias infers exactly what a call of the
+// named type does.
+func aliasPassesParamsThrough(named transpiler.GenericType, aliasParams []string) bool {
+	if len(named.Params) != len(aliasParams) {
+		return false
+	}
+	for i, p := range named.Params {
+		if b, ok := p.(transpiler.BasicType); !ok || b.Name != aliasParams[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// aliasApplyHasDefaults reports whether name is an alias without an Apply of
+// its own that names a type whose Apply has parameter defaults.
+func (t *galaASTTransformer) aliasApplyHasDefaults(name string, aliasMeta *transpiler.TypeMetadata) bool {
+	if _, own := aliasMeta.Methods["Apply"]; own {
+		return false
+	}
+	target, isAlias := t.lookupTypeAlias(name)
+	if !isAlias {
+		return false
+	}
+	targetMeta := t.getTypeMeta(t.followAliasChain(target).BaseName())
+	if targetMeta == nil {
+		return false
+	}
+	apply, has := targetMeta.Methods["Apply"]
+	return has && len(apply.DefaultExprs) > 0
 }
 
 // positionalCallBuildsStructLiteral reports whether a call of the struct type
