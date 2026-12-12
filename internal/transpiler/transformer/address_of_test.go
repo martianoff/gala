@@ -11,7 +11,7 @@ import (
 
 // TestAddressOfImmutable checks that `&` of anything immutable is GALA-E0076 —
 // a val, a parameter, a receiver, an immutable field, a field reached through
-// a val — and that the address of anything writable is a plain Go pointer.
+// a val, a var written Immutable[T] — and that the address of anything writable is a plain Go pointer.
 func TestAddressOfImmutable(t *testing.T) {
 	trans := newTranspiler()
 
@@ -32,6 +32,33 @@ func main() {
 }`,
 			msg:  "cannot take the address of x: x is a val",
 			hint: "declare it `var x`",
+		},
+		{
+			name: "var written Immutable[T]",
+			input: `package main
+
+func deref(p *int) int = *p
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    Println(deref(&w))
+}`,
+			msg:  "cannot take the address of w: w holds its value immutably, in an Immutable[int], which has no addressable int",
+			hint: "declare it `var w int`",
+		},
+		{
+			name: "package-level var written Immutable[T] declared later",
+			input: `package main
+
+func deref(p *string) string = *p
+
+func main() {
+    Println(deref(&name))
+}
+
+var name Immutable[string] = NewImmutable("a")`,
+			msg:  "cannot take the address of name: name holds its value immutably, in an Immutable[string], which has no addressable string",
+			hint: "declare it `var name string`",
 		},
 		{
 			name: "package-level val",

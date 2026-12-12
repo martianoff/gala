@@ -15,7 +15,9 @@ import (
 // `&x` yields a *T, and a *T writes. A val, a parameter not declared `var`, a
 // receiver, an immutable field and a field reached through a val cannot be
 // changed, so none of them has an address (GALA-E0076): the value is passed
-// itself, or the binding is declared `var` where Go needs a *T.
+// itself, or the binding is declared `var` where Go needs a *T. Neither has
+// a var written Immutable[T] (a box var): it is typed T, but its value is
+// held in an immutable box, which has no addressable T in it.
 
 // immutableAddressError reports `&operand` when operand is immutable, or nil.
 // at is the unary expression, operandAt its operand (a unaryExpr), and
@@ -25,6 +27,8 @@ func (t *galaASTTransformer) immutableAddressError(at, operandAt srcNode, operan
 	name, fixed := t.addressOperandBinding(operandAt)
 	var why, hint string
 	switch {
+	case t.isBoxVarRead(operand):
+		why, hint = t.boxVarAddressReason(operand)
 	case fixed == fixedParam:
 		why, hint = fmt.Sprintf("parameter %s is not declared `var`", name), addressHint(name, fmt.Sprintf("declare the parameter `var %s`", name))
 	case fixed.isReceiver():
@@ -72,6 +76,22 @@ func (t *galaASTTransformer) receiverAddressHint(name string, fixed fixedBinding
 
 // addressHint is the hint for the address of the immutable binding name: how
 // to make it addressable.
+// boxVarAddressReason is why `&w` of operand, a read of the box var w
+// (isBoxVarRead), has no address, and the hint: its value is held in an
+// immutable box, so a var of the plain type is what has one.
+func (t *galaASTTransformer) boxVarAddressReason(operand ast.Expr) (why, hint string) {
+	box, _ := t.asBox(operand).(*ast.Ident)
+	if box == nil {
+		return "", ""
+	}
+	elem := "T"
+	if typ := t.boxElem(box.Name); !transpiler.IsUnusable(typ) {
+		elem = displayType(typ)
+	}
+	why = fmt.Sprintf("%s holds its value immutably, in an Immutable[%s], which has no addressable %s", box.Name, elem, elem)
+	return why, addressHint(box.Name, fmt.Sprintf("declare it `var %s %s`", box.Name, elem))
+}
+
 func addressHint(name, how string) string {
 	return fmt.Sprintf("pass %s itself; %s where a pointer is needed", name, how)
 }
