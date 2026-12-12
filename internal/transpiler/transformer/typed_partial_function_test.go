@@ -170,9 +170,23 @@ func TestPartialFunctionForNonOptionResult(t *testing.T) {
 	for _, body := range []string{
 		"func apply(f func(int) int, x int) int = f(x)\n\nfunc main() {\n    Println(apply({ case x => x * 2 }, 3))\n}",
 		"func main() {\n    val f func(int) string = { case 1 => \"one\" }\n    Println(f(1))\n}",
+		// A result the slot writes as `any`, and a slot with no result.
+		"func apply(f func(int) any, x int) any = f(x)\n\nfunc main() {\n    Println(apply({ case 1 => 2 }, 1))\n}",
+		"func main() {\n    val f func(int) any = { case 1 => 2 }\n    Println(f(1))\n}",
+		"func each(f func(int), x int) {\n    f(x)\n}\n\nfunc main() {\n    each({ case 1 => 5 }, 1)\n}",
+		"func main() {\n    val f func(int) = { case 1 => 2 }\n    f(1)\n}",
 	} {
 		_, err := trans.Transpile("package main\n\n"+body+"\n", "main.gala")
 		require.Error(t, err, body)
 		assert.Contains(t, err.Error(), "a partial function literal is a function returning an Option", body)
 	}
+}
+
+// TestPartialFunctionForUninferredResult checks that an `any` the slot does
+// not write, a callee's type parameter not inferred yet, still takes a partial
+// function literal: the parameter is inferred as the literal's Option.
+func TestPartialFunctionForUninferredResult(t *testing.T) {
+	src := "package main\n\nfunc apply[U any](f func(int) U, x int) U = f(x)\n\nfunc main() {\n    Println(apply({ case 1 => 2 }, 1))\n}\n"
+	_, err := newTranspiler().Transpile(src, "main.gala")
+	require.NoError(t, err)
 }

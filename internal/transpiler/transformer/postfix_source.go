@@ -182,7 +182,9 @@ func (t *galaASTTransformer) lowerAppliedPartial(p postfixSrc, call suffixSrc) (
 	var s slot
 	if argType := t.getExprTypeName(arg); !transpiler.IsUnusableOrAny(argType) &&
 		!transpiler.ContainsUnusable(argType) && !t.mentionsUnboundTypeParam(argType) {
-		s.typ = transpiler.FuncType{Params: []transpiler.Type{argType}}
+		// The argument gives the parameter; the result is the literal's own,
+		// not known here (a func with no result would be a void slot).
+		s.typ = transpiler.FuncType{Params: []transpiler.Type{argType}, Results: []transpiler.Type{transpiler.NilType{}}}
 	}
 	lit, err := t.transformPartialFunctionLiteral(pf, s)
 	if err != nil {
