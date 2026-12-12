@@ -31,4 +31,5 @@ Lazy(5, 5)
 Opt(Some(1), 2)
 2
 literal
+aliased
 1s

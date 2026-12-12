@@ -130,6 +130,12 @@ struct WithErr(Err error, N int)
 
 func (w WithErr) Apply(f func() int) WithErr = WithErr(errors.New("apply"), f())
 
+type Fault error
+
+struct WithErrAlias(Err Fault, N int)
+
+func (w WithErrAlias) Apply(f func() int) WithErrAlias = WithErrAlias(errors.New("apply"), f())
+
 struct WithDur(Dur time.Duration, N int)
 
 func (w WithDur) Apply(f func() int) WithDur = WithDur(time.Second, f())
@@ -171,5 +177,6 @@ func main() {
     Println(Opt(Some(1), 2))
     Println(ViaAlias(Some(1), 2).N)
     Println(WithErr(errors.New("literal"), 1).Err.Error())
+    Println(WithErrAlias(errors.New("aliased"), 1).Err.Error())
     Println(WithDur(time.Second, 1).Dur)
 }

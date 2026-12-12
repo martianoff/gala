@@ -9536,13 +9536,13 @@ func (t *galaASTTransformer) holdsNoFunc(typ transpiler.Type) bool {
 	if transpiler.IsUnusableOrAny(typ) {
 		return false
 	}
+	typ = t.followAliasChain(typ)
 	if methods, isInterface := t.interfaceMethodNames(typ); isInterface {
 		return len(methods) > 0
 	}
 	if t.isInterfaceType(typ) {
 		return false
 	}
-	typ = t.followAliasChain(typ)
 	switch u := typ.(type) {
 	case transpiler.BasicType:
 		if transpiler.IsPrimitiveType(u.Name) {
