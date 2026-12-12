@@ -1,0 +1,28 @@
+load("@rules_go//go:def.bzl", "go_test")
+
+# The drift check of the Go texts formal/'s instances pin (M6): manual, so plain
+# `bazel test //...` never runs it. Under --config=formal it gets
+# //formal:validate; without the config it needs GALA_VALIDATE_BIN. The formal
+# CI job runs it with the config (.github/workflows/formal.yml).
+go_test(
+    name = "pins_test",
+    srcs = ["pins_test.go"],
+    data = [
+        "//examples:tco_factorial.gala",
+        "//internal/formal/difftest:stdlib_sources",
+    ] + select({
+        "//formal:lean_enabled": ["//formal:validate"],
+        "//conditions:default": [],
+    }),
+    env = select({
+        "//formal:lean_enabled": {"GALA_VALIDATE_RLOCATION": "$(rlocationpath //formal:validate)"},
+        "//conditions:default": {},
+    }),
+    tags = ["manual"],
+    deps = [
+        "//internal/formal/gocoreexport",
+        "//internal/transpiler/fuzz/progrun",
+        "@rules_go//go/runfiles",
+        "@rules_go//go/tools/bazel",
+    ],
+)

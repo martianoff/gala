@@ -284,6 +284,15 @@ gala_exec_test(
     expected = "lambda_mixed_over_weak_const.out",
 )
 
+# A generic struct's or case's constant default of type T builds: its Go
+# constructor takes the field as a parameter, since Go cannot write the
+# constant as a value of every T.
+gala_exec_test(
+    name = "generic_struct_const_default",
+    src = "generic_struct_const_default.gala",
+    expected = "generic_struct_const_default.out",
+)
+
 gala_exec_test(
     name = "receiver_type_param_rename",
     src = "receiver_type_param_rename.gala",
@@ -1493,6 +1502,15 @@ gala_exec_test(
     expected = "placeholder_certain_typed_arg.out",
 )
 
+# A certain type settles a placeholder lambda's result beyond a generic
+# function's argument: a generic method's typed argument and default, a
+# receiver's type arguments, a function value called by name (#1538).
+gala_exec_test(
+    name = "placeholder_certain_method_callee",
+    src = "placeholder_certain_method_callee.gala",
+    expected = "placeholder_certain_method_callee.out",
+)
+
 # A placeholder lambda takes the result a written type argument gives its
 # slot: a generic method's argument and default, a generic function's
 # default, a generic struct's or sealed variant's field (#1538).
@@ -1817,6 +1835,31 @@ gala_exec_test(
     expected = "yaml_codec_block_forms.out",
     deps = [
         "//collection_immutable",
+        "//yaml",
+    ],
+)
+
+# A yaml or json codec whose two fields map to the same key panics when it is
+# built, at the step that makes the keys clash (#1680).
+gala_exec_test(
+    name = "codec_key_clash",
+    src = "codec_key_clash.gala",
+    expected = "codec_key_clash.out",
+    deps = [
+        "//json",
+        "//yaml",
+    ],
+)
+
+# A struct nested in a codec's type whose fields map to the same key under
+# the naming panics when the codec is built (#1692).
+gala_exec_test(
+    name = "codec_nested_key_clash",
+    src = "codec_nested_key_clash.gala",
+    expected = "codec_nested_key_clash.out",
+    deps = [
+        "//collection_immutable",
+        "//json",
         "//yaml",
     ],
 )
@@ -3934,6 +3977,14 @@ gala_exec_test(
     deps = ["//collection_immutable"],
 )
 
+# A rune literal inside ${...} is opaque: its brace or quote neither closes,
+# nests nor opens (#1326)
+gala_exec_test(
+    name = "interpolation_rune_literal",
+    src = "interpolation_rune_literal.gala",
+    expected = "interpolation_rune_literal.out",
+)
+
 # An escape in a string literal inside ${...} keeps its usual meaning (#1304)
 gala_exec_test(
     name = "interpolation_string_literal_escapes",
@@ -4481,6 +4532,14 @@ gala_exec_test(
     src = "alias_declared_later.gala",
     expected = "alias_declared_later.out",
     deps = ["//collection_immutable"],
+)
+
+# A fallible Go call passed by name to a Try-shaped method is its thunk, as it
+# is for a function of the same shape (#1570).
+gala_exec_test(
+    name = "try_thunk_method_arg",
+    src = "try_thunk_method_arg.gala",
+    expected = "try_thunk_method_arg.out",
 )
 
 # An alias of a generic std type, local or imported, binds the type arguments
@@ -6749,6 +6808,7 @@ gala_exec_test(
 exports_files([
     "inout_fix_after.gala",
     "inout_fix_before.gala",
+    "tco_factorial.gala",
 ])
 
 # A method of another package whose Ptr receiver is lent on to inout

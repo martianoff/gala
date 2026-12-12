@@ -600,6 +600,8 @@ func (t *galaASTTransformer) funcValueCallResult(fnType transpiler.Type) (transp
 	if fnType == nil || fnType.IsNil() {
 		return nil, false
 	}
+	// A `Sendable[F]` value is called as the F it marks.
+	fnType, _ = transpiler.UnwrapSendable(fnType)
 	funcType, ok := fnType.(transpiler.FuncType)
 	if !ok {
 		if underlying, isAlias := t.lookupTypeAlias(fnType.BaseName()); isAlias {
@@ -786,6 +788,12 @@ func (t *galaASTTransformer) inferGetMethodType(e *ast.CallExpr, sel *ast.Select
 	var isVal bool
 	var isImmutableFieldAccess bool
 	if id, ok := sel.X.(*ast.Ident); ok {
+		// A var written Immutable[T] is the box, typed as the T it holds.
+		if t.isBoxVar(id.Name) && len(e.Args) == 0 {
+			if typ := t.getType(id.Name); !transpiler.IsUnusable(typ) && !t.isImmutableType(typ) {
+				return typ
+			}
+		}
 		if t.isBoxedVal(id.Name) {
 			isVal = true
 			// For vals, the stored type is already the inner type (e.g., Array[int] not Immutable[Array[int]])

@@ -31,6 +31,7 @@ func (b Box[U]) Mix[T any, U any](f func(U) T) T = f(b.V)
 func (p Pair[A, Y]) Pick[Y any](f func(A) Y) Y = f(p.L)
 func (p Pair[X, Y]) Swap() Pair[Y, X] = Pair(p.R, p.L)
 func (p Pair[A, Y]) Both(f func(A, Y) string) string = f(p.L, p.R)
+func (b Box[U]) FoldS[V any](z V, f Sendable[func(V, U) V]) V = f(z, b.V)
 `
 
 // TestRenamedReceiverTypeParams pins that a method whose receiver names its
@@ -95,6 +96,19 @@ func TestRenamedReceiverTypeParams(t *testing.T) {
 			check("recv.Pair", wantPair)
 		})
 	}
+}
+
+// TestSendableFuncParamType pins that a method parameter typed
+// Sendable[func(A, B) R] records one type argument, the function type, rather
+// than the text split at the comma between its parameters (#1517).
+func TestSendableFuncParamType(t *testing.T) {
+	rich := analyzeRecvPackage(t, "methods.gala")
+	m := rich.Types["recv.Box"].Methods["FoldS"]
+	require.NotNil(t, m)
+	require.Len(t, m.ParamTypes, 2)
+	inner, ok := transpiler.UnwrapSendable(m.ParamTypes[1])
+	require.True(t, ok, m.ParamTypes[1].String())
+	assert.Equal(t, "func(V, T) V", inner.String())
 }
 
 func analyzeRecvPackage(t *testing.T, analyzed string) *transpiler.RichAST {

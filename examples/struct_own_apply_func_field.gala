@@ -1,10 +1,5 @@
 package main
 
-import (
-    "strconv"
-    "strings"
-)
-
 // A struct with a companion Apply of its own: a call with as many arguments
 // as fields builds the struct literal, so a lambda for a function field takes
 // the field's type, not Apply's parameter's (`Rate((x) => 1.5)` is a
@@ -71,21 +66,36 @@ struct Job(F func() float64)
 
 func (j Job) Apply(f func() int) Try[int] = Try(f)
 
-// A field of the very type Apply's parameter has lowers as before: as the
-// thunk of an Apply returning Try.
+// A literal's field is no thunk of an Apply returning Try, even of Apply's
+// very parameter type: the call builds the struct, so a fallible Go call
+// there is GALA-E0049.
 struct Job2(F func() int)
 
 func (j Job2) Apply(f func() int) Try[int] = Try(f)
 
-// So does one Go-identical to it (`byte` is `uint8`).
-struct L(F func() uint8)
+// A Sendable field is the function it marks, and a field of a signature
+// not only of basic types is compared as Go compares it.
+struct SS(F Sendable[func(int) float64])
 
-func (l L) Apply(f func() byte) Try[byte] = Try(f)
+func (s SS) Apply(g func(int) int) int = g(1)
 
-// So does one where Apply's parameter names the type's type parameter.
-struct Job3[T any](F func() int)
+struct Look(F func(int) Option[int])
 
-func (j Job3[T]) Apply(f func() T) Try[T] = Try(f)
+func (l Look) Apply(g func(int) int) int = g(1)
+
+// A concrete field where Apply's parameter names a type parameter.
+struct W2[T any](V T, F func(int) float64)
+
+func (w W2[T]) Apply(v T, f func(int) T) T = f(1)
+
+// A literal checks a lambda's captures against its field, not Apply's
+// Sendable parameter: the call starts no goroutine.
+struct Plain(F func() float64)
+
+func (p Plain) Apply(body Sendable[func() int]) int = body()
+
+// A generic struct's Sendable field passed by name takes a placeholder.
+struct Ms[T any](G Sendable[func(int) T])
 
 func main() {
     Println(Rate((x) => 1.5).F(2))
@@ -108,8 +118,13 @@ func main() {
     Println(G(0, (x) => toFloat(x)).F(2))
     Println(W(if (_ > 0) toFloat(1) else 0.5))
     Println(Job(() => 2.5).F())
-    Println(Job2(() => strconv.Atoi("12")).F())
-    Println(L(() => strings.NewReader("a").ReadByte()).F())
-    val j3 Job3[int] = Job3(() => strconv.Atoi("7"))
-    Println(j3.F())
+    Println(Job2(() => 12).F())
+    Println(SS((x) => 1.5).F(2))
+    Println(SS(if (_ > 0) 1 else 0).F(2))
+    Println(Look((x) => Some(x)).F(4))
+    Println(W2(1, (x) => 2).F(3))
+    var n = 2.5
+    n = 3.5
+    Println(Plain(() => n).F())
+    Println(Ms[float64](G = if (_ > 0) 1 else 0).G(2))
 }

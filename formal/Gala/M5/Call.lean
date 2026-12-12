@@ -1560,20 +1560,42 @@ def parenHides : Spec.Expr → Bool
 
 
 
-/-- `_tmp_{i+1} := le` for each argument, in order. -/
-def tmpDecls : Nat → List Expr → List Stmt
-  | _, [] => []
-  | i, le :: les => .assign ":=" [.ident (tmpName i)] [le] :: tmpDecls (i + 1) les
+/-- `var y T = le`, `T` the Go type of kind `k`: a loop step's temporary, typed with its
+    parameter's type (`seqVarDecl` in `buildTailCallStep`). -/
+def tmpVarS (y : String) (k : Kind) (le : Expr) : Stmt :=
+  .decl (.value false [.mk [y] (some (.ident (kindName k))) [le]])
+
+/-- A loop step's temporary: `y := le` where its parameter's type is hidden (`hid`),
+    `var y T = le` elsewhere. -/
+def tmpS (hid : Bool) (y : String) (k : Kind) (le : Expr) : Stmt :=
+  if hid then .assign ":=" [.ident y] [le] else tmpVarS y k le
+
+/-- The temporaries `_tmp_{i+1}, ..` of the arguments `le_1, ..`, in order, each of its
+    parameter's kind; `hid k` says whether `k`'s type is hidden. -/
+def tmpDecls (hid : Kind → Bool) : Nat → List Kind → List Expr → List Stmt
+  | i, k :: ks, le :: les => tmpS (hid k) (tmpName i) k le :: tmpDecls hid (i + 1) ks les
+  | _, _, _ => []
 
 /-- `_tmp_{i+1}, .., _tmp_{i+n}`. -/
 def tmpIdents : Nat → Nat → List Expr
   | _, 0 => []
   | i, n + 1 => .ident (tmpName i) :: tmpIdents (i + 1) n
 
-/-- **A loop step** (`buildTailCallStep`): each argument into a temporary, the parameters
-    assigned from them at once, `continue`. -/
-def stepOf (xs : List String) (las : List Expr) : List Stmt :=
-  tmpDecls 0 las ++ [.assign "=" (xs.map .ident) (tmpIdents 0 xs.length), .branch "continue"]
+/-- **A parameter hides kind `k`'s type** in the body: a parameter is named as the type
+    (`state state`). `buildTailCallStep` then cannot spell the type there, and keeps
+    `_tmp := a` for that argument (an argument of a struct or sealed type is never the
+    literal it would assign directly: `isLiteralExpr` and `isLiteralConstExpr` take no
+    composite literal). A parameter named as a base type (`int int`) the transformer renames
+    (`_gala_int`) and types the temporary; the lowering keeps the name and writes `:=`, a
+    text difference (not a semantic one) of the lowering. -/
+def hidK (xks : List (String × Kind)) (k : Kind) : Bool := (paramKinds xks (kindName k)).isSome
+
+/-- **A loop step** (`buildTailCallStep`): each argument into a temporary, of its
+    parameter's type unless a parameter hides the type (`hidK`), the parameters assigned
+    from them at once, `continue`. -/
+def stepOf (xks : List (String × Kind)) (las : List Expr) : List Stmt :=
+  tmpDecls (hidK xks) 0 (xks.map (·.2)) las ++
+    [.assign "=" ((xks.map (·.1)).map .ident) (tmpIdents 0 xks.length), .branch "continue"]
 
 /-- **The lowering of a looped function's `if` tree** (`buildTailIfStmt`): an `if` is
     `if lc { L(a) } else { L(b) }`; a self-tail-call leaf with no `if` in its arguments is a
@@ -1589,26 +1611,32 @@ def lowerLoop (K : Nat) (sg : Sigs) (f : String) (xks : List (String × Kind)) (
   | e =>
     match selfArgs f xks.length e with
     | some args =>
-      if noIfs args then (lowerArgs K sg κ (xks.map (·.2)) args).map (stepOf (xks.map (·.1))) else none
+      if noIfs args then (lowerArgs K sg κ (xks.map (·.2)) args).map (stepOf xks) else none
     | none =>
       if isCompound e || parenHides e then none
       else match lowerC K sg κ e with
         | some (k, le) => if k = ρ then some [.ret [le]] else none
         | none => none
 
+/-- **The typed temporaries' types resolve in the body**: no type a step spells
+    (`var _tmp_i T = a_i`, `hidK` false) is named as a temporary, which an earlier
+    temporary of the step would hide. -/
+def typesSeen (xks : List (String × Kind)) : Bool :=
+  xks.all fun xk => hidK xks xk.2 || !isTmp (kindName xk.2)
+
 /-- **The lowering of a function**: `for { L(tree) }` where the transformer loops it
     (`loopGate`), with parameters of distinct names, none `_`, `true`, `false` or a
-    temporary's, no parameter named `f`, `f` a function the lowering calls with this
-    signature, and no Go scope declaring a name twice; where the gate holds and these do
-    not, nothing (never the recursive lowering the transformer did not emit). Elsewhere,
-    `lowerBody`. -/
+    temporary's, no parameter named `f`, no typed temporary's type named as a temporary
+    (`typesSeen`), `f` a function the lowering calls with this signature, and no Go scope
+    declaring a name twice; where the gate holds and these do not, nothing (never the
+    recursive lowering the transformer did not emit). Elsewhere, `lowerBody`. -/
 def lowerFun (K : Nat) (sg : Sigs) (f : String) (F : Spec.Func) : Option (List Stmt) :=
   match sigOf sg.st sg.se F with
   | none => none
   | some (xks, ρ) =>
     if loopGate f xks.length F.body then
       if ParamsOK (xks.map (·.1)) ∧ xks.all (fun xk => !isTmp xk.1) = true ∧ paramKinds xks f = none ∧
-          sg f = some (xks.map (·.2), ρ) then
+          sg f = some (xks.map (·.2), ρ) ∧ typesSeen xks = true then
         match lowerLoop K sg f xks ρ (paramKinds xks) F.body with
         | some ls => if scopeOK (xks.map (·.1)) [.for_ none none none ls] then some [.for_ none none none ls] else none
         | none => none

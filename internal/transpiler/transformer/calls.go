@@ -603,6 +603,15 @@ func (t *galaASTTransformer) lowerCallSuffix(base ast.Expr, c callSrc) (ast.Expr
 // Extracted from transformCallWithArgsCtx as part of A1.
 func (t *galaASTTransformer) resolveReceiverTypeAndLookupKey(receiver ast.Expr, method string) (transpiler.Type, string) {
 	recvType := t.getExprTypeName(receiver)
+	// A var written Immutable[T] reads as T, but the box's own methods are
+	// the box's: `u.Get()` on a `var u Immutable[T]`.
+	if t.isBoxVarRead(receiver) && !t.isImmutableType(recvType) && !transpiler.IsUnusable(recvType) &&
+		t.typeHasMethod(withStdPrefix(transpiler.TypeImmutable), method) {
+		recvType = transpiler.GenericType{
+			Base:   transpiler.NamedType{Package: registry.StdPackageName, Name: transpiler.TypeImmutable},
+			Params: []transpiler.Type{recvType},
+		}
+	}
 	// Normalize through a pointer receiver (`*Array[Row]`): getType never
 	// resolves a `*`-prefixed name, so the pointee is qualified and re-wrapped.
 	ptr, isPtr := recvType.(transpiler.PointerType)
@@ -982,7 +991,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 					deferred[i] = true
 					continue
 				}
-				expr, txErr = t.transformArgument(v.expr, slot{typ: byNameType, open: open, enclosingTypeParams: enclosing}, false)
+				expr, txErr = t.transformArgument(v.expr, slot{typ: byNameType, open: open, enclosingTypeParams: enclosing, tryThunk: isTryThunkArg(callContext{methodMeta: methodMeta}, len(c.args.list), pi, false, byNameType)}, false)
 				if _, lifted := expr.(*ast.FuncLit); txErr == nil && lifted && sendable {
 					if err := t.enforceSendableCapturesInArg(v); err != nil {
 						return true, nil, err
@@ -1163,6 +1172,10 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 	// such a parameter is GALA-E0033, not `any`.
 	var untypedTPs, untypedPlaceholderTPs []string
 	var methodParams []transpiler.Type
+	// The method's type parameters Go binds as the transformer does: those
+	// the call writes, and those an argument of a certain type binds
+	// (certainTypeParams), as for a generic function's settledTypeParams.
+	settledTPs := writtenTPs
 	// A receiver type argument spelled like one of the method's type
 	// parameters (`U` of an enclosing `Box[U]`) would read as it once
 	// substituted, so such a call is left as it was.
@@ -1193,7 +1206,11 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 		meta := &transpiler.FunctionMetadata{TypeParams: methodMeta.TypeParams, ParamTypes: methodParams, Variadic: methodMeta.Variadic}
 		untypedTPs = t.untypedLambdaTypeParams(meta, args, subst, placeholders, slotGiven, false)
 		untypedPlaceholderTPs = t.untypedLambdaTypeParams(meta, args, subst, placeholders, slotGiven, true)
+		settledTPs = withSettled(settledTPs, t.certainTypeParams(meta, args, typeSubst, weakConst))
 	}
+	// An argument's slot also reads the receiver's type parameters, settled
+	// by a receiver of a certain type (a default's are, in lowerMethodDefault).
+	argSettledTPs := t.withReceiverSettled(settledTPs, receiver, typeMetaParams(typeMeta))
 	// Harvest type params from earlier lambdas to refine later ones.
 	// We transform args in declaration order. Each lambda is transformed with
 	// a *view* of typeSubst in which still-unresolved method type params are
@@ -1303,7 +1320,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 			}
 		}
 		for _, d := range deferredArgs {
-			expr, aerr := t.lowerDeferredByName(methodMeta, typeMeta, d.i, d.v, anyView, typeSubst)
+			expr, aerr := t.lowerDeferredByName(methodMeta, typeMeta, d.i, d.v, len(c.args.list), anyView, typeSubst)
 			if aerr != nil {
 				return aerr
 			}
@@ -1373,7 +1390,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 			if err := flushDeferred(); err != nil {
 				return true, nil, err
 			}
-			expr, derr := t.methodDefaultArg(methodMeta, i, mArgs, receiver, recvType, typeSubst, writtenTPs, argListLine, argListCol)
+			expr, derr := t.methodDefaultArg(methodMeta, i, mArgs, receiver, recvType, typeSubst, settledTPs, argListLine, argListCol)
 			if derr != nil {
 				return true, nil, derr
 			}
@@ -1447,7 +1464,13 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 					}
 				}
 			}
-			return t.lowerArg(v, slot{typ: expectedType, open: len(ctx.typeSubst) > len(typeSubst), settledResult: t.methodSettledResult(methodMeta, typeMetaParams(typeMeta), writtenTPs, methodParamIndex(methodMeta, i))}, strict)
+			pi := methodParamIndex(methodMeta, i)
+			return t.lowerArg(v, slot{
+				typ:           expectedType,
+				open:          len(ctx.typeSubst) > len(typeSubst),
+				settledResult: t.methodSettledResult(methodMeta, typeMetaParams(typeMeta), argSettledTPs, pi),
+				tryThunk:      isTryThunkArg(ctx, len(c.args.list), pi, v.spread, expectedType),
+			}, strict)
 		}
 		var expr ast.Expr
 		var aerr error
@@ -1693,14 +1716,12 @@ func (t *galaASTTransformer) lowerMethodDefault(methodMeta *transpiler.MethodMet
 	if recvMeta := t.getTypeMeta(t.resolveStructTypeName(recvType.BaseName())); recvMeta != nil && len(recvMeta.TypeParams) > 0 {
 		typeSubst = receiverTypeSubst(recvMeta.TypeParams, recvType, typeSubst)
 		src.typeParams = append(slices.Clone(recvMeta.TypeParams), src.typeParams...)
-		// written names method type parameters: one spelled like a
-		// receiver's is the receiver's in the declared type too.
-		if len(written) > 0 {
-			written = maps.Clone(written)
-			for _, tp := range recvMeta.TypeParams {
-				delete(written, tp)
-			}
+		// A case field's companion is no receiver a certain type settles.
+		settledBy := callSiteReceiver
+		if !bindParams {
+			settledBy = nil
 		}
+		written = t.withReceiverSettled(written, settledBy, recvMeta.TypeParams)
 	}
 	src.written = written
 	if i < len(methodMeta.ParamTypes) {
@@ -2303,7 +2324,7 @@ func (t *galaASTTransformer) emitMethodCallWithVoidLambdaHint(
 		if idx >= 0 {
 			expectedType = t.expectedArgType(unresolvedCtx, idx, v.spread)
 		}
-		expr, err := t.lowerArg(v, slot{typ: expectedType, open: true}, false)
+		expr, err := t.lowerArg(v, slot{typ: expectedType, open: true, tryThunk: isTryThunkArg(unresolvedCtx, len(c.args.list), methodParamIndex(methodMeta, idx), v.spread, expectedType)}, false)
 		if err != nil {
 			return nil, err
 		}
@@ -2340,6 +2361,9 @@ func (t *galaASTTransformer) emitMethodCallWithFullTypes(
 	}
 	hasSpread := false
 	argIdx := 0
+	// A receiver of a certain type settles its type parameters
+	// (methodSettledResult).
+	recvSettled := t.withReceiverSettled(nil, receiver, recvTypeParams)
 	for _, arg := range c.args.list {
 		v, extractErr := t.argContent(arg)
 		if extractErr != nil {
@@ -2355,12 +2379,14 @@ func (t *galaASTTransformer) emitMethodCallWithFullTypes(
 				return nil, cerr
 			}
 			expectedType := t.resolveNamedArgExpectedType(resolvedMethodCtx, argName)
+			pi := slices.Index(methodMeta.ParamNames, argName)
 			if v.spread {
 				// checkSpreads reports a spread at another parameter.
-				expectedType = namedSpreadType(expectedType, len(methodMeta.ParamTypes), methodMeta.Variadic, slices.Index(methodMeta.ParamNames, argName))
+				expectedType = namedSpreadType(expectedType, len(methodMeta.ParamTypes), methodMeta.Variadic, pi)
 			}
 			s := typedSlot(expectedType)
-			s.settledResult = t.methodSettledResult(methodMeta, recvTypeParams, nil, slices.Index(methodMeta.ParamNames, argName))
+			s.settledResult = t.methodSettledResult(methodMeta, recvTypeParams, recvSettled, pi)
+			s.tryThunk = isTryThunkArg(resolvedMethodCtx, len(c.args.list), pi, v.spread, expectedType)
 			expr, err := t.lowerArg(v, s, false)
 			if err != nil {
 				return nil, err
@@ -2374,7 +2400,9 @@ func (t *galaASTTransformer) emitMethodCallWithFullTypes(
 			}
 			expectedType := t.expectedArgType(resolvedMethodCtx, argIdx, v.spread)
 			s := typedSlot(expectedType)
-			s.settledResult = t.methodSettledResult(methodMeta, recvTypeParams, nil, methodParamIndex(methodMeta, argIdx))
+			pi := methodParamIndex(methodMeta, argIdx)
+			s.settledResult = t.methodSettledResult(methodMeta, recvTypeParams, recvSettled, pi)
+			s.tryThunk = isTryThunkArg(resolvedMethodCtx, len(c.args.list), pi, v.spread, expectedType)
 			expr, err := t.lowerArg(v, s, false)
 			if err != nil {
 				return nil, err
@@ -2860,14 +2888,14 @@ func (t *galaASTTransformer) transformFunctionArgs(
 		funcCallCtx.applyTypeParams = callCtx.applyTypeParams
 		funcCallCtx.unboundStructTypeParams = callCtx.unboundStructTypeParams()
 		funcCallCtx.structLiteral = callCtx.structLiteral
-		// Concurrency boundary: enforce capture-safety when this positional
-		// parameter is a Sendable[F].
-		if cerr := t.checkSendableArg(funcCallCtx, slotIdx, v); cerr != nil {
+		place := argPlace{slot: slotIdx, name: argName}
+		litField, literal := literalField(callCtx, place, v.spread)
+		if cerr := t.checkSendablePlace(callCtx, funcCallCtx, place, v); cerr != nil {
 			return nil, cerr
 		}
 		expectedType := t.expectedArgType(funcCallCtx, slotIdx, v.spread)
-		field, fromField, fieldSlot := t.literalFuncField(callCtx, slotIdx, v.spread, expectedType)
-		if fromField {
+		field, retype, fieldSlot := t.literalFuncField(callCtx, slotIdx, litField, expectedType)
+		if retype {
 			expectedType = field
 		}
 		switch {
@@ -2899,11 +2927,10 @@ func (t *galaASTTransformer) transformFunctionArgs(
 		}
 		// The sole argument of Try(...) is its thunk: a Go call's error there is
 		// the Failure itself (see tryThunkValue).
-		// A slot retyped from a literal's field (fromField: its basic
-		// signature is not Apply's) is no Try thunk of Apply: a fallible Go
-		// call there is reported as in a struct with no Apply.
-		tryThunk := len(args) == 1 && !fromField && isTryThunkParam(funcCallCtx, slotIdx) && !thunkReturnsError(expectedType)
-		expr, aerr := t.lowerFunctionArg(v, expectedType, callCtx, funcParamIndex(callCtx.funcMeta, slotIdx), argPlace{slot: slotIdx, name: argName, fromField: fromField, fieldSlot: fieldSlot}, tryThunk)
+		// A literal's field is no Try thunk of the type's own Apply: a
+		// fallible Go call there is reported as in a struct with no Apply.
+		tryThunk := !literal && isTryThunkArg(funcCallCtx, len(args), slotIdx, v.spread, expectedType)
+		expr, aerr := t.lowerFunctionArg(v, expectedType, callCtx, funcParamIndex(callCtx.funcMeta, slotIdx), argPlace{slot: slotIdx, name: argName, fieldSlot: fieldSlot}, tryThunk)
 		if aerr != nil {
 			return nil, aerr
 		}
@@ -3062,10 +3089,8 @@ func (t *galaASTTransformer) transformFunctionArgs(
 				}
 			}
 
-			// Concurrency boundary: enforce capture-safety when this named
-			// parameter is a Sendable[F].
 			boundaryCtx := callContext{funcMeta: callCtx.funcMeta, applyMethodMeta: callCtx.applyMethodMeta}
-			if cerr := t.checkSendableNamedArg(boundaryCtx, argName, v); cerr != nil {
+			if cerr := t.checkSendablePlace(callCtx, boundaryCtx, argPlace{slot: -1, name: argName}, v); cerr != nil {
 				return nil, nil, false, cerr
 			}
 
@@ -3447,7 +3472,9 @@ func (t *galaASTTransformer) resolveNamedArgExpectedFuncType(fun ast.Expr, argNa
 					if rawType, ok := fieldTypes[argName]; ok && rawType != nil && !rawType.IsNil() {
 						// The construction call infers the type arguments it
 						// leaves unbound (structCtorTypeSubst), so a function or
-						// tuple field still naming one keeps its slot.
+						// tuple field still naming one keeps its slot. A
+						// `Sendable[F]` field is F, as for a parameter.
+						rawType, _ = transpiler.UnwrapSendable(rawType)
 						if slotType := t.structFieldSlot(rawType, callCtx.structTypeSubst, callCtx.unboundStructTypeParams(), true); slotType != nil {
 							return slotType, nil
 						}
@@ -3721,6 +3748,10 @@ type functionCallContext struct {
 	// applyViaAlias: the call names the type with that Apply through a GALA
 	// alias (settledFuncResult).
 	applyViaAlias bool
+	// certainCallee: the call's callee is a value of function type that is
+	// a name of a certain type (certainName), whose parameter types
+	// goFuncParamTypes are as Go types them (settledFuncResult).
+	certainCallee bool
 }
 
 // collectFunctionCallContext handles Section 5 of the call dispatcher:
@@ -3771,6 +3802,7 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 	if ctx.funcMeta == nil && ctx.goFuncParamTypes == nil {
 		if ft := t.calleeFuncType(fun); ft != nil {
 			ctx.goFuncParamTypes = ft.Params
+			ctx.certainCallee = t.certainName(fun)
 		}
 	}
 
@@ -3838,12 +3870,7 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 			ctx.untypedLambdaTypeParams = t.untypedLambdaTypeParams(ctx.funcMeta, callArgs, ctx.inferredTypeSubst, ctx.placeholderTypeParams, fromSlot, false)
 			ctx.untypedPlaceholderTypeParams = t.untypedLambdaTypeParams(ctx.funcMeta, callArgs, ctx.inferredTypeSubst, ctx.placeholderTypeParams, fromSlot, true)
 			ctx.typeArgPlaceholders = len(ctx.placeholderTypeParams) > 0
-			for _, tp := range t.certainTypeParams(ctx.funcMeta, callArgs, ctx.inferredTypeSubst, ctx.weakTypeParams) {
-				if ctx.settledTypeParams == nil {
-					ctx.settledTypeParams = make(map[string]bool)
-				}
-				ctx.settledTypeParams[tp] = true
-			}
+			ctx.settledTypeParams = withSettled(ctx.settledTypeParams, t.certainTypeParams(ctx.funcMeta, callArgs, ctx.inferredTypeSubst, ctx.weakTypeParams))
 		}
 	}
 
@@ -7276,6 +7303,9 @@ func (t *galaASTTransformer) settledFuncResult(callCtx functionCallContext, para
 			return false
 		}
 		return t.declaredOwnResult(mm.ParamTypes[i], slices.Concat(callCtx.applyTypeParams, mm.TypeParams))
+	case callCtx.certainCallee:
+		// A value of function type with a certain type (`g` of `g func(func(int) float64)`).
+		return true
 	case len(callCtx.structTypeParams) > 0 || callCtx.funcMeta == nil && callCtx.goSig == nil:
 		return false
 	case callCtx.funcMeta != nil:
@@ -7306,13 +7336,11 @@ func (t *galaASTTransformer) settledFuncResult(callCtx functionCallContext, para
 
 // argPlace is where a call argument goes: its position among the positional
 // arguments (-1 for one passed by name) and its name ("" for a positional
-// one); fromField says literalFuncField typed its slot by a struct literal's
-// field rather than the type's own Apply, and fieldSlot that the slot, so
-// retyped or not, has the field's signature.
+// one); fieldSlot says a positional argument's slot has its literal field's
+// signature (see literalFuncField).
 type argPlace struct {
 	slot      int
 	name      string
-	fromField bool
 	fieldSlot bool
 }
 
@@ -7368,10 +7396,11 @@ func (t *galaASTTransformer) declaredFixedParams(callCtx functionCallContext, pa
 }
 
 // methodSettledResult reports whether the parameter paramIdx of method mm is
-// a function whose result names none of the method's own type parameters but
-// those the call writes type arguments for (written), nor recvTypeParams,
-// those of its receiver's type: it is as declared or written. An inferred
-// type argument of either may be an untyped constant's binding, or rest on
+// a function whose result names none of the method's own type parameters
+// nor recvTypeParams, those of its receiver's type, but those the call
+// settles (written: those it writes type arguments for or a certain type
+// binds, see withReceiverSettled): it is as declared or written. Any other
+// inferred type argument may be an untyped constant's binding, or rest on
 // one (a receiver an earlier such call returned), which the transformer may
 // type otherwise than Go does.
 func (t *galaASTTransformer) methodSettledResult(mm *transpiler.MethodMetadata, recvTypeParams []string, written map[string]bool, paramIdx int) bool {
@@ -7383,7 +7412,61 @@ func (t *galaASTTransformer) methodSettledResult(mm *transpiler.MethodMetadata, 
 		param = inner
 	}
 	ft := t.resolveTranspilerTypeAsFuncType(param)
-	return ft != nil && len(ft.Results) == 1 && !typeMentionsTypeParam(ft.Results[0], slices.Concat(unwrittenTypeParams(mm.TypeParams, written), recvTypeParams))
+	return ft != nil && len(ft.Results) == 1 && !typeMentionsTypeParam(ft.Results[0], unwrittenTypeParams(slices.Concat(mm.TypeParams, recvTypeParams), written))
+}
+
+// withReceiverSettled is settled, the method type parameters a call settles,
+// with the receiver's type parameters recvTypeParams settled when the
+// receiver is a name of a certain type (certainName) — Go types it as the
+// transformer does — and unsettled otherwise, a method type parameter
+// spelled like one of them included: in the declared types it is the
+// receiver's. settled is not modified.
+func (t *galaASTTransformer) withReceiverSettled(settled map[string]bool, receiver ast.Expr, recvTypeParams []string) map[string]bool {
+	if len(recvTypeParams) == 0 {
+		return settled
+	}
+	certain := t.certainName(receiver)
+	if len(settled) == 0 && !certain {
+		return settled
+	}
+	out := make(map[string]bool, len(settled)+len(recvTypeParams))
+	maps.Copy(out, settled)
+	for _, tp := range recvTypeParams {
+		out[tp] = certain
+	}
+	return out
+}
+
+// withSettled is settled with typeParams added, made when nil and tps are
+// given; settled is modified otherwise.
+func withSettled(settled map[string]bool, typeParams []string) map[string]bool {
+	for _, tp := range typeParams {
+		if settled == nil {
+			settled = make(map[string]bool, len(typeParams))
+		}
+		settled[tp] = true
+	}
+	return settled
+}
+
+// certainName reports whether e, a lowered expression, reads a binding
+// markCertainType recorded (bindingRef), or a field of one, read through
+// its immutable box (`h.G.Get()`) or not: Go types it as the transformer
+// does.
+func (t *galaASTTransformer) certainName(e ast.Expr) bool {
+	e = ast.Unparen(e)
+	if b, bound := t.bindingRef(e); bound {
+		return b.pkg == "" && t.hasCertainType(b.name)
+	}
+	if call, isCall := e.(*ast.CallExpr); isCall {
+		get, isSel := call.Fun.(*ast.SelectorExpr)
+		if !isSel || get.Sel.Name != transpiler.MethodGet || len(call.Args) != 0 {
+			return false
+		}
+		e = get.X
+	}
+	field, isField := e.(*ast.SelectorExpr)
+	return isField && t.certainName(field.X)
 }
 
 // unwrittenTypeParams is typeParams but those a call writes type arguments
@@ -7710,9 +7793,14 @@ func (t *galaASTTransformer) transformArgument(e exprSrc, s slot, strict bool) (
 		// A fallible Go call returned where `func() <basic>` is expected is
 		// GALA-E0049, as in a lambda's body (#1555). Only a predeclared basic
 		// result: checkGoResultAgainst compares names, which an alias of the
-		// very Try (`type R Try[int]`) defeats. A Try thunk takes the Try.
-		if ft, _ := expectedType.(transpiler.FuncType); !s.tryThunk && len(ft.Results) == 1 && isPredeclaredValueType(ft.Results[0]) {
-			if err := t.checkGoResultAgainst(expr, ft.Results[0], e.at()); err != nil {
+		// very Try (`type R Try[int]`) defeats. A Try thunk takes a Go call
+		// that can fail whose value fits (see tryThunkTakes); one whose
+		// value does not is checked against the result an alias names,
+		// whatever it is.
+		ft, _ := expectedType.(transpiler.FuncType)
+		thunkCall := s.tryThunk && t.goResultFails(expr) != nil
+		if len(ft.Results) == 1 && (isPredeclaredValueType(ft.Results[0]) || thunkCall) && !(s.tryThunk && t.tryThunkTakes(expr, ft.Results[0])) {
+			if err := t.checkGoResultAgainst(expr, t.followAliasChain(ft.Results[0]), e.at()); err != nil {
 				return nil, err
 			}
 		}
@@ -7926,8 +8014,10 @@ func (t *galaASTTransformer) wrapExprAsThunkIfNeeded(expr ast.Expr, expectedType
 	// only `error`) runs with its error turned into the panic Try catches, so
 	// `Try(strconv.Atoi(s))` is a Try[int] — the same as `Try(() =>
 	// strconv.Atoi(s))` — not a Try of the Try the call converts to.
-	if tryThunk {
-		if thunkBody, thunkType, ok := t.tryThunkValue(expr); ok {
+	// A fallible Go call whose value is not the thunk's result is no such
+	// thunk: it is lifted as it is (an alias of its very Try), or reported.
+	if tryThunk && (!concreteResult || t.goResultFails(expr) == nil || t.tryThunkTakes(expr, resultType)) {
+		if thunkBody, thunkType, ok := t.tryThunkValue(ast.Unparen(expr)); ok {
 			retTypeExpr := thunkType
 			if concreteResult {
 				retTypeExpr = t.typeToExpr(resultType)
@@ -8214,7 +8304,11 @@ func (t *galaASTTransformer) liftToImmutableForArg(expr ast.Expr, expectedType t
 	if id, ok := expr.(*ast.Ident); ok && id.Name == "nil" {
 		return expr
 	}
-	// If the expression is already Immutable[…], no wrap is needed.
+	// If the expression is already Immutable[…], no wrap is needed: a var
+	// written Immutable[T] is the box, though its type reads as T.
+	if gen, ok := expectedType.(transpiler.GenericType); ok && len(gen.Params) == 1 && t.isBoxOf(expr, gen.Params[0]) {
+		return expr
+	}
 	exprType := t.getExprTypeName(expr)
 	if exprType != nil && !exprType.IsNil() && t.isImmutableType(exprType) {
 		return expr
@@ -9027,97 +9121,82 @@ func (t *galaASTTransformer) structCtorTypeSubst(
 // positional argument slotIdx fills when the call builds a literal of a
 // struct that also has a companion Apply: the literal takes the field, which
 // need not be Apply's parameter there (`struct Rate(F func(int) float64)`
-// with `Apply(g func(int) int)`). The field and Apply's parameter at the slot
-// (expected) are read as the function types they are or name (`type Handler
-// func(int) float64`), and compared only where both are basic signatures
-// (basicSignature); else the slot lowers as before.
+// with `Apply(g func(int) int)`). The field, a `Sendable[F]` one read as F,
+// and Apply's parameter at the slot (expected) are read as the function types
+// they are or name (`type Handler func(int) float64`) and compared as Go
+// types (identicalTypes); a slot where Apply has no function parameter lowers
+// as before.
 //
-// Where the two differ, retype reports the field, the slot's type: a
-// literal's function field takes a value of exactly its type, so an argument
-// that built typed by such an Apply parameter is one whose type comes from
-// its own body or value, the field's type (`Rate(_ + 1)` for a
-// `func(int) int` field), which the field's slot gives it too. A retyped slot
-// is no Try thunk of an Apply returning Try, so a fallible Go call there is
-// GALA-E0049, as for a struct with no Apply.
+// Where the two differ, or Apply's cannot be compared (one naming a type
+// parameter the call masks, `func(int) T`), retype reports the field, the
+// slot's type: a literal's function field takes a value of exactly its type,
+// so an argument that built typed by such an Apply parameter is one whose
+// type comes from its own body or value, the field's type (`Rate(_ + 1)` for
+// a `func(int) int` field), which the field's slot gives it too.
 //
 // fieldSlot reports whether the slot, retyped or not, has the field's very
 // signature: a placeholder there takes the field's result (see
 // settledFuncResult), the one type Go accepts in it. A named argument is
 // typed by its field already (resolveNamedArgExpectedFuncType).
-func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotIdx int, spread bool, expected transpiler.Type) (field transpiler.Type, retype, fieldSlot bool) {
-	if spread || !callCtx.structLiteral || callCtx.applyMethodMeta == nil || callCtx.variant != nil ||
-		slotIdx < 0 || slotIdx >= len(callCtx.structFieldExpectedTypes) {
-		return nil, false, false
-	}
-	field = callCtx.structFieldExpectedTypes[slotIdx]
-	if field == nil || field.IsNil() || slotIdx >= len(callCtx.structFieldDeclared) ||
-		typeMentionsTypeParam(callCtx.structFieldDeclared[slotIdx], callCtx.structTypeParams) {
+//
+// field is the slot's literal field (literalField), nil for none.
+func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotIdx int, field, expected transpiler.Type) (_ transpiler.Type, retype, fieldSlot bool) {
+	if field == nil || callCtx.applyMethodMeta == nil || typeMentionsTypeParam(callCtx.structFieldDeclared[slotIdx], callCtx.structTypeParams) {
 		// A field naming a type parameter of the struct is as the call binds
 		// it, which may be an untyped constant's binding (`G(1, (x) => 2.5)`
 		// binds T to int) or none (`func(T) T`): Apply's parameter types it,
 		// as before.
 		return nil, false, false
 	}
-	// Both made only of Go's predeclared basic types, whose names are their
-	// identity: a named or alias type (`type Num int`, `type E error`) may be
-	// Go-identical to what it is spelled other than, so such a slot lowers as
-	// before. So does one masked where Apply's parameter names a type
-	// parameter (`func() T`, unusable).
-	fieldSig, fieldOK := t.basicFuncSignature(field)
-	applySig, applyOK := t.basicFuncSignature(expected)
-	switch {
-	case !fieldOK || !applyOK:
+	field, _ = transpiler.UnwrapSendable(field)
+	fieldFt := t.resolveTranspilerTypeAsFuncType(field)
+	applyFt := t.resolveTranspilerTypeAsFuncType(expected)
+	if fieldFt == nil || applyFt == nil || transpiler.IsUnusable(*fieldFt) {
 		return nil, false, false
-	case fieldSig == applySig:
+	}
+	if same, known := t.identicalTypes(*fieldFt, *applyFt); same && known {
 		return nil, false, true
 	}
 	return field, true, true
 }
 
-// basicFuncSignature is basicSignature of the function type typ is or
-// names; ok is false for any other type, a Sendable among them: a literal's
-// Sendable field lowers as before. (Apply's Sendable parameter reaches
-// literalFuncField unwrapped already, see resolveExpectedArgType.)
-func (t *galaASTTransformer) basicFuncSignature(typ transpiler.Type) (sig string, ok bool) {
-	if _, isSendable := transpiler.UnwrapSendable(typ); isSendable {
-		return "", false
+// literalField is the slot type (structFieldExpectedTypes: the declared type
+// with the call's type arguments substituted) of the field the argument at
+// fills, by name or position, when the call builds a struct literal; ok is
+// false for any other call or argument. Such a call calls no Apply the
+// struct has, so the field, not Apply's parameter there, says whether the
+// argument crosses a concurrency boundary (`Sendable[F]`) and that it is no
+// Try thunk.
+func literalField(callCtx functionCallContext, at argPlace, spread bool) (field transpiler.Type, ok bool) {
+	if spread || !callCtx.structLiteral || callCtx.variant != nil {
+		return nil, false
 	}
-	ft := t.resolveTranspilerTypeAsFuncType(typ)
-	if ft == nil {
-		return "", false
+	i := at.index(callCtx.structFieldNames, func(slot int) int { return slot })
+	if i < 0 || i >= len(callCtx.structFieldExpectedTypes) || i >= len(callCtx.structFieldDeclared) {
+		return nil, false
 	}
-	return basicSignature(*ft)
+	field = callCtx.structFieldExpectedTypes[i]
+	if field == nil || field.IsNil() {
+		return nil, false
+	}
+	return field, true
 }
 
-// basicSignature spells ft, a function type made only of Go's predeclared
-// basic types (no `any`, no `error`, no inout or variadic parameter), with
-// `byte` and `rune` written as the types they name, so two such types spell
-// alike exactly when Go finds them identical. ok is false for any other
-// function type.
-func basicSignature(ft transpiler.FuncType) (sig string, ok bool) {
-	if ft.Variadic || ft.HasInout() {
-		// An inout parameter is a pointer in Go, whatever it is spelled as.
-		return "", false
-	}
-	var b strings.Builder
-	for _, part := range [][]transpiler.Type{ft.Params, ft.Results} {
-		b.WriteString("|")
-		for _, typ := range part {
-			basic, isBasic := typ.(transpiler.BasicType)
-			if !isBasic || !transpiler.IsPrimitiveType(basic.Name) || basic.Name == "any" || basic.Name == "error" {
-				return "", false
-			}
-			name := basic.Name
-			switch name {
-			case "byte":
-				name = "uint8"
-			case "rune":
-				name = "int32"
-			}
-			b.WriteString(name + ",")
+// checkSendablePlace runs the capture-safety check for v, the argument filling
+// at, where that is a concurrency boundary: in a struct literal, the field it
+// fills being a `Sendable[F]` (literalField); else boundary's parameter there
+// (checkSendableArg, checkSendableNamedArg).
+func (t *galaASTTransformer) checkSendablePlace(callCtx functionCallContext, boundary callContext, at argPlace, v argValue) error {
+	if field, literal := literalField(callCtx, at, v.spread); literal {
+		if !transpiler.IsSendable(field) {
+			return nil
 		}
+		return t.enforceSendableCapturesInArg(v)
 	}
-	return b.String(), true
+	if at.name != "" {
+		return t.checkSendableNamedArg(boundary, at.name, v)
+	}
+	return t.checkSendableArg(boundary, at.slot, v)
 }
 
 // unboundStructTypeParams returns the constructed struct's (or sealed
@@ -10034,18 +10113,20 @@ func (t *galaASTTransformer) slotTypedGenericMethodCall(p postfixSrc, suffixes [
 // method pre-pass set aside (a call only its slot's result can type), against
 // what typeSubst binds now: its slot is open only for a method type
 // parameter it names that is still unbound. view is the default-to-any view
-// of typeSubst the method's other arguments are lowered against.
-func (t *galaASTTransformer) lowerDeferredByName(methodMeta *transpiler.MethodMetadata, typeMeta *transpiler.TypeMetadata, i int, v argValue, view func() typeSubstMap, typeSubst typeSubstMap) (ast.Expr, error) {
+// of typeSubst the method's other arguments are lowered against; nargs is
+// the call's argument count (see isTryThunkArg).
+func (t *galaASTTransformer) lowerDeferredByName(methodMeta *transpiler.MethodMetadata, typeMeta *transpiler.TypeMetadata, i int, v argValue, nargs int, view func() typeSubstMap, typeSubst typeSubstMap) (ast.Expr, error) {
 	ctx := t.buildMethodCallContext(methodMeta, view(), false)
 	if typeMeta != nil {
 		ctx.recvTypeParams = typeMeta.TypeParams
 	}
 	expectedType := t.expectedArgType(ctx, i, false)
 	open := false
-	if pi := methodParamIndex(methodMeta, i); pi >= 0 {
+	pi := methodParamIndex(methodMeta, i)
+	if pi >= 0 {
 		open = typeMentionsTypeParam(methodMeta.ParamTypes[pi], unboundTypeParams(methodMeta.TypeParams, typeSubst))
 	}
-	return t.lowerArg(v, slot{typ: expectedType, open: open, settledResult: t.methodSettledResult(methodMeta, typeMetaParams(typeMeta), nil, methodParamIndex(methodMeta, i))}, false)
+	return t.lowerArg(v, slot{typ: expectedType, open: open, settledResult: t.methodSettledResult(methodMeta, typeMetaParams(typeMeta), nil, pi), tryThunk: isTryThunkArg(ctx, nargs, pi, false, expectedType)}, false)
 }
 
 // typeMetaParams is meta's type parameters, none for a nil meta.

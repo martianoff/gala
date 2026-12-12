@@ -315,7 +315,14 @@ import (
 // v68: a Go interface records the kinds of untyped constant its type set
 // rejects (GoTypeData.RejectsConsts), so a generic tail call bound only by
 // such a constant stays a real call. A v67 payload lacks them.
-const CacheVersion = "v68"
+//
+// v69: a package-level var written Immutable[T] is marked as the box it is
+// (PackageValMetadata.Boxed), a field a v68 payload does not have. The bump
+// also drops a development build's cache of std from before the wildcard
+// typed pattern change (#1674), which removed std's helpers that matched only
+// `[any]` instances: that cache, keyed by the same version, holds the old
+// code, which reads fields through such a binding (GALA-E0147).
+const CacheVersion = "v69"
 
 // CompilerVersion is set by the CLI to include the compiler version and git commit
 // in the cache directory path. When the transpiler binary is upgraded, the cache path

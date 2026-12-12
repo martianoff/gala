@@ -2244,6 +2244,7 @@ func findMatchingCloseBracket(s string, openIdx int) int {
 // extractBaseAndArgs extracts the base type name and type arguments from a type string.
 // For example, "MyList[T]" returns ("MyList", ["T"])
 // "MyList[Pair[T, int]]" returns ("MyList", ["Pair[T, int]"])
+// "Sendable[func(U, int) U]" returns ("Sendable", ["func(U, int) U"])
 func extractBaseAndArgs(typeStr string) (string, []string) {
 	// Find the first '[' to separate base from args
 	bracketIdx := strings.Index(typeStr, "[")
@@ -2254,15 +2255,16 @@ func extractBaseAndArgs(typeStr string) (string, []string) {
 	base := typeStr[:bracketIdx]
 	argsStr := typeStr[bracketIdx+1 : len(typeStr)-1] // Remove outer brackets
 
-	// Parse the type arguments, handling nested brackets
+	// Parse the type arguments: a comma nested in brackets, a function type's
+	// parentheses or a struct's braces separates no type argument.
 	var args []string
 	depth := 0
 	start := 0
 	for i, ch := range argsStr {
 		switch ch {
-		case '[':
+		case '[', '(', '{':
 			depth++
-		case ']':
+		case ']', ')', '}':
 			depth--
 		case ',':
 			if depth == 0 {

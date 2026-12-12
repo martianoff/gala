@@ -247,6 +247,20 @@ struct NoFunc(F func(int) float64, N int)
 
 func (n NoFunc) Apply(x int) int = x
 
+struct SS(F Sendable[func(int) float64])
+
+func (s SS) Apply(g func(int) int) int = g(1)
+
+struct Look(F func(int) Option[int])
+
+func (l Look) Apply(g func(int) int) int = g(1)
+
+struct W2[T any](V T, F func(int) float64)
+
+func (w W2[T]) Apply(v T, f func(int) T) T = f(1)
+
+struct Ms[T any](G Sendable[func(int) T])
+
 func toFloat(n int) float64 = float64(n) * 1.5
 
 func main() {
@@ -256,6 +270,11 @@ func main() {
 		{"an explicit lambda for a field of a named function type", "Println(Rate2((x) => 1.5).F(2))", "func(x int) float64"},
 		{"a literal's field of Apply's very parameter type", "Println(SameF(if (_ > 0) 1 else 0).F(2))", "func(__p0 int) float64"},
 		{"a literal's field where Apply has no function parameter", "Println(NoFunc(if (_ > 0) 1 else 0, 2).F(3))", "func(__p0 int) float64"},
+		{"a literal's Sendable field", "Println(SS(if (_ > 0) 1 else 0).F(2))", "func(__p0 int) float64"},
+		{"an explicit lambda for a literal's Sendable field", "Println(SS((x) => 1.5).F(2))", "func(x int) float64"},
+		{"a literal's field of a signature not only of basic types", "Println(Look((x) => Some(x)).F(2))", "func(x int) std.Option[int]"},
+		{"a literal's concrete field where Apply's parameter names a type parameter", "Println(W2(1, (x) => 2).F(3))", "func(x int) float64"},
+		{"a generic struct's Sendable field by name", "Println(Ms[float64](G = if (_ > 0) 1 else 0).G(2))", "func(__p0 int) float64"},
 		{"a literal's field of a type with an Apply of its own", "Println(Rate(if (_ > 0) 1.5 else 0.5).F(2))", "func(__p0 int) float64"},
 		{"a literal's field, not Apply's parameter", "Println(Rate(if (_ > 0) 1 else 0).F(2))", "func(__p0 int) float64"},
 		{"a literal's field by name", "Println(Rate(F = if (_ > 0) 1 else 0).F(2))", "func(__p0 int) float64"},
@@ -278,17 +297,88 @@ func main() {
 	}
 }
 
-// TestRetypedLiteralFieldIsNoTryThunk pins that a literal's function field
-// retyped from Apply's parameter (#1549) is no Try thunk of an Apply that
-// returns a Try: a fallible Go call there is GALA-E0049, as in a struct with
-// no Apply, never a thunk that panics on the error.
-func TestRetypedLiteralFieldIsNoTryThunk(t *testing.T) {
-	const src = "package main\n\nimport \"strconv\"\n\nstruct Job4(F func() int64)\n\n" +
-		"func (j Job4) Apply(f func() int) Try[int] = Try(f)\n\n" +
-		"func main() {\n    Println(Job4(() => strconv.ParseInt(\"x\", 10, 64)).F())\n}\n"
-	_, err := transpileForVoidPlaceholder(t, src)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "GALA-E0049")
+// TestLiteralFieldIsNoTryThunk pins that a literal's function field is no
+// Try thunk of the type's own Apply returning a Try, whether the field is
+// retyped from Apply's parameter (#1549) or has its very type (#1553): the
+// call builds the struct, so a fallible Go call there is GALA-E0049, as in a
+// struct with no Apply, never a thunk that panics on the error.
+func TestLiteralFieldIsNoTryThunk(t *testing.T) {
+	tests := []struct{ name, decls, call string }{
+		{"a field retyped from Apply's parameter",
+			"struct Job(F func() int64)\n\nfunc (j Job) Apply(f func() int) Try[int] = Try(f)",
+			`Job(() => strconv.ParseInt("x", 10, 64))`},
+		{"a field of Apply's very parameter type",
+			"struct Job(F func() int)\n\nfunc (j Job) Apply(f func() int) Try[int] = Try(f)",
+			`Job(() => strconv.Atoi("oops"))`},
+		{"a field Go-identical to Apply's parameter",
+			"struct Job(F func() uint8)\n\nfunc (j Job) Apply(f func() byte) Try[byte] = Try(f)",
+			`Job(() => strconv.Atoi("oops"))`},
+		{"Apply's parameter of a named function type",
+			"type TH func() int\n\nstruct Job(F func() int)\n\nfunc (j Job) Apply(f TH) Try[int] = Try(f)",
+			`Job(() => strconv.Atoi("13"))`},
+		{"Apply's parameter naming the type's type parameter",
+			"struct Job[T any](F func() int)\n\nfunc (j Job[T]) Apply(f func() T) Try[T] = Try(f)",
+			`Job[int](() => strconv.Atoi("7"))`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			src := "package main\n\nimport \"strconv\"\n\n" + tt.decls + "\n\n" +
+				"func main() {\n    Println(" + tt.call + ".F())\n}\n"
+			_, err := transpileForVoidPlaceholder(t, src)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "GALA-E0049")
+		})
+	}
+}
+
+// TestLiteralFieldSendableCapture pins that a literal of a struct with an
+// Apply of its own checks a lambda's captures against the field it fills,
+// never Apply's parameter there (#1553): a `Sendable[F]` field rejects a
+// captured var (GALA-E0037), as for a struct with no Apply, and a plain
+// function field accepts one where Apply's parameter is Sendable.
+func TestLiteralFieldSendableCapture(t *testing.T) {
+	tests := []struct {
+		name, decls, call string
+		rejected          bool
+	}{
+		{"a Sendable field, Apply's parameter plain",
+			"struct S(F Sendable[func(int) int])\n\nfunc (s S) Apply(g func(int) int) int = g(1)",
+			"S((x) => k * x).F(2)", true},
+		{"a Sendable field of another signature than Apply's parameter",
+			"struct S(F Sendable[func(int) float64])\n\nfunc (s S) Apply(g func(int) int) int = g(1)",
+			"S((x) => float64(k * x)).F(2)", true},
+		{"a plain field, Apply's parameter Sendable",
+			"struct S(F func(int) int)\n\nfunc (s S) Apply(g Sendable[func(int) int]) int = g(1)",
+			"S((x) => k * x).F(2)", false},
+		{"a Sendable field by name, Apply's parameter plain",
+			"struct S(F Sendable[func(int) int])\n\nfunc (s S) Apply(g func(int) int) int = g(1)",
+			"S(F = (x) => k * x).F(2)", true},
+		{"a Sendable field of a struct with no Apply",
+			"struct S(F Sendable[func(int) int])",
+			"S((x) => k * x).F(2)", true},
+		{"a Sendable field of a struct with no Apply, by name",
+			"struct S(F Sendable[func(int) int])",
+			"S(F = (x) => k * x).F(2)", true},
+		{"a plain field by name, Apply's parameter of its name Sendable",
+			"struct S(F func(int) int)\n\nfunc (s S) Apply(F Sendable[func(int) int]) int = F(1)",
+			"S(F = (x) => k * x).F(2)", false},
+		{"a call through the Sendable parameter of the type's Apply",
+			"struct S(N int)\n\nfunc (s S) Apply(g Sendable[func(int) int]) int = g(s.N)",
+			"S(1)((x) => k * x)", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			src := "package main\n\n" + tt.decls + "\n\n" +
+				"func main() {\n    var k = 2\n    k = 3\n    Println(" + tt.call + ")\n}\n"
+			_, err := transpileForVoidPlaceholder(t, src)
+			if !tt.rejected {
+				require.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "GALA-E0037")
+		})
+	}
 }
 
 // TestApplyOnAliasReportsE0048 pins that a call through an Apply declared on

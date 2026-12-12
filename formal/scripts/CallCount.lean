@@ -7,7 +7,9 @@
   sorted by the first reason the lowering leaves it out, in this order, or counted as lowered:
   `unit-result` (no result), `signature` (a parameter or result not `int`, `bool`,
   `string` or a struct of the table; a recursive struct is one), `nested-struct-field` (a
-  struct the table leaves out though each field's type is in it), `param-names`, then, for a body the lowering rejects: `reads-package-level`
+  struct the table leaves out though each field's type is in it), `param-names`,
+  `loop-type-temp` (the transformer loops it and a typed temporary's type is named as a
+  temporary, `typesSeen`), then, for a body the lowering rejects: `reads-package-level`
   (it names a package-level variable), `named-args-or-defaults` (a call of a program
   function names an argument or leaves one out), `calls-outside` (it calls something not
   lowered: another function left out, `Println`, a constructor, a lambda, ...),
@@ -230,6 +232,7 @@ def reason (ds : Decls) (globals : List String) (sg0 sg : Sigs) (fs : List (Stri
   | some (xks, ρ) =>
     let names := xks.map (·.1)
     if !decide (ParamsOK names) then "param-names"
+    else if loopGate f names.length F.body && !typesSeen xks then "loop-type-temp"
     else match lowerFun K sg f F with
     | some lb =>
       if !body3Ss lb then (if lb.any hasStructS then "order-predicate-struct" else "order-predicate")
@@ -422,7 +425,7 @@ def main (args : List String) : IO UInt32 := do
   for r in ["unit-result", "signature", "nested-struct-field", "param-names", "reads-package-level",
       "named-args-or-defaults",
       "calls-outside", "match-literal-sub", "match-struct", "match-nested",
-      "match-interp", "match-statement", "match-value", "match-non-tail", "match-guard-catchall", "match-guard-binder", "match-guard-unread", "match-expression", "return-in-iife", "tail-loop-refused", "var-struct-field-read",
+      "match-interp", "match-statement", "match-value", "match-non-tail", "match-guard-catchall", "match-guard-binder", "match-guard-unread", "match-expression", "return-in-iife", "tail-loop-refused", "loop-type-temp", "var-struct-field-read",
       "body-shape",
       "order-predicate", "order-predicate-struct", "not-fit", "changeable-param", "lowered-step3c",
       "lowered-step3b", "lowered", "lowered-with-structs", "lowered-with-sealed", "lowered-with-match",

@@ -202,8 +202,9 @@ func Position(content string, offset, line, col int) (int, int) {
 //
 // It walks the block as the lexer's BRACE_CONTENT rule in gala.g4 does, so the
 // two agree on where every embedded expression ends: a `\` escapes the
-// character after it, a `"`-quoted string literal is opaque (a brace in
-// `"}"` neither nests nor closes), and every other `{` and `}` nests.
+// character after it, a string literal (`"}"`, or `\"}\"` in the
+// escaped-quote form), a rune literal and a raw string are opaque (a brace in
+// one neither nests nor closes), and every other `{` and `}` nests.
 //
 // Split walks embedded expressions with it, and so does the transformer's
 // escape validation, which must skip exactly the regions Split treats as
@@ -212,11 +213,13 @@ func Position(content string, offset, line, col int) (int, int) {
 func EndOfEmbeddedExpr(content string, dollar int) int {
 	depth := 1
 	for j := dollar + 2; j < len(content); j++ {
+		if end := endOfOpaque(content, j); end > j {
+			j = end
+			continue
+		}
 		switch content[j] {
 		case '\\':
 			j++ // skip the escaped character
-		case '"':
-			j = endOfStringLiteral(content, j)
 		case '{':
 			depth++
 		case '}':
@@ -227,6 +230,26 @@ func EndOfEmbeddedExpr(content string, dollar int) int {
 		}
 	}
 	return len(content)
+}
+
+// endOfOpaque is the index of the last byte of the literal an embedded
+// expression's content[j] opens and BRACE_CONTENT reads as one opaque unit (a
+// string literal, in either form, a rune literal or a raw string), or j when
+// content[j] opens none.
+func endOfOpaque(content string, j int) int {
+	switch content[j] {
+	case '\\':
+		if j+1 < len(content) && content[j+1] == '"' {
+			return endOfEscapedString(content, j)
+		}
+	case '"':
+		return endOfStringLiteral(content, j)
+	case '\'':
+		return endOfRuneLiteral(content, j)
+	case '`':
+		return endOfRawString(content, j)
+	}
+	return j
 }
 
 // endOfStringLiteral is the index of the `"` that closes the string literal
@@ -244,34 +267,102 @@ func endOfStringLiteral(content string, open int) int {
 	return len(content)
 }
 
+// endOfRuneLiteral is the index of the `'` that closes the rune literal
+// opening at content[open], read as CHAR_LIT reads one: one character, or a
+// `\` and the character it escapes. An apostrophe that opens no rune literal
+// is a lexical error; open is returned for it.
+func endOfRuneLiteral(content string, open int) int {
+	i := open + 1
+	if i >= len(content) || content[i] == '\'' || content[i] == '\r' || content[i] == '\n' {
+		return open
+	}
+	if content[i] == '\\' {
+		i++
+	}
+	if i >= len(content) {
+		return open
+	}
+	_, size := utf8.DecodeRuneInString(content[i:])
+	if end := i + size; end < len(content) && content[end] == '\'' {
+		return end
+	}
+	return open
+}
+
+// endOfEscapedString is the index of the `"` of the `\"` that closes the
+// string literal in the escaped-quote form whose `\"` opens at content[open],
+// or len(content) when it is unterminated. Its other escapes are read in
+// pairs, and a "string" in it is skipped whole.
+func endOfEscapedString(content string, open int) int {
+	for j := open + 2; j < len(content); j++ {
+		switch {
+		case content[j] == '"':
+			j = endOfStringLiteral(content, j)
+		case content[j] == '\\' && j+1 < len(content):
+			if content[j+1] == '"' {
+				return j + 1
+			}
+			j++
+		}
+	}
+	return len(content)
+}
+
+// endOfRawString is the index of the "`" that closes the raw string opening at
+// content[open], or len(content) when it is unterminated. Inside an
+// interpolated string a raw string holds no line break.
+func endOfRawString(content string, open int) int {
+	if end := strings.IndexByte(content[open+1:], '`'); end >= 0 {
+		return open + 1 + end
+	}
+	return len(content)
+}
+
 // unescapeExpr turns each `\"` written outside a string literal in an
 // embedded expression back into `"`, so an expression written with escaped
 // quotes (`${f(\"x\")}`) re-parses. It reads escapes in pairs, as the lexer
 // does, and copies a `"`-quoted string literal whole: escapes inside one keep
 // their usual meaning, so `"\""` is a one-character string and the `\\` in
-// `"\\"` an escaped backslash.
+// `"\\"` an escaped backslash. Every other literal is read in pairs too, but
+// skipped as a whole, so the quote in `'"'` or "`"`" opens no string literal:
+// `\"it's\"` is `"it's"`, `'\"'` is `'"'` and "`a\"`" is "`a"`".
 func unescapeExpr(expr string) string {
 	if strings.IndexByte(expr, '\\') < 0 {
 		return expr // nothing to unescape: most expressions
 	}
 	var b strings.Builder
 	b.Grow(len(expr))
-	for i := 0; i < len(expr); i++ {
+	for i := 0; i < len(expr); {
+		end := endOfOpaque(expr, i)
+		if expr[i] == '\\' && end == i {
+			end++ // an escape pair
+		}
+		end = min(end+1, len(expr))
+		// Only a string, in either form, holds a "string" of its own.
+		writeUnescaped(&b, expr[i:end], expr[i] == '"' || expr[i] == '\\')
+		i = end
+	}
+	return b.String()
+}
+
+// writeUnescaped writes s to b with its escapes read in pairs, each `\"`
+// written as `"`, and, with nested, each "string" in it copied whole.
+func writeUnescaped(b *strings.Builder, s string, nested bool) {
+	for j := 0; j < len(s); j++ {
 		switch {
-		case expr[i] == '"':
-			end := min(endOfStringLiteral(expr, i)+1, len(expr))
-			b.WriteString(expr[i:end])
-			i = end - 1
+		case nested && s[j] == '"':
+			end := min(endOfStringLiteral(s, j)+1, len(s))
+			b.WriteString(s[j:end])
+			j = end - 1
 			continue
-		case expr[i] == '\\' && i+1 < len(expr):
-			i++
-			if expr[i] != '"' {
+		case s[j] == '\\' && j+1 < len(s):
+			j++
+			if s[j] != '"' {
 				b.WriteByte('\\')
 			}
 		}
-		b.WriteByte(expr[i])
+		b.WriteByte(s[j])
 	}
-	return b.String()
 }
 
 // extractFormatSpec extracts a Go printf format specifier starting at position i

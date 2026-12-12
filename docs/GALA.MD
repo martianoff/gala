@@ -736,6 +736,9 @@ A method's type parameter named like one of its receiver's (`func (b Box[T]) Fol
 is the receiver's: a call may write its type argument (`Box(3).Fold[int](...)`), and writing
 another one than the receiver's (`Box(3).Fold[float64](...)`) is [GALA-E0146](errors/GALA-E0146.md).
 Give the type parameter a name of its own (`Fold[R any]`) for a method that takes another type.
+Its method value takes the receiver's type argument (`val f = Box(3).Fold`), and the
+method's constraint is the parameter's: `func (b Box[T]) Same[T comparable](o T) bool = b.V == o`
+compares with `==`, and is called on a receiver whose type argument satisfies it.
 
 #### Receivers
 A receiver can never be rebound. `p = ...`, a compound assignment and
@@ -3043,9 +3046,14 @@ nothing and returns only an `error`: `Try(flush)` and `Try(file.Close)` mean
 `Try(goCall())` is the call's own Try — the conversion is not applied twice —
 so `Try(strconv.Atoi(s))`, `Try(() => strconv.Atoi(s))` and `strconv.Atoi(s)`
 are all a `Try[int]`. Going through `Try(...)` also turns a panic inside the
-call into a `Failure`. Any other by-name parameter takes the call's value like
-an ordinary argument: `Future(os.ReadFile(path))` is a `Future[Try[[]byte]]`
-that completes with the `Try`.
+call into a `Failure`. A function or method shaped like `Try` — its only
+argument a `func() T`, its result `Try[T]` — takes the call the same way, and
+so does Try's own `Apply`: the thunk panics on the call's error, which a body
+running it through `Try(...)` turns into its `Failure`. With `func (r Runner)
+Attempt(f func() int) Try[int] = Try(f)`, `r.Attempt(strconv.Atoi(s))` is a
+`Try[int]` whose `Failure` is the call's error. Any other by-name parameter
+takes the call's value like an ordinary argument: `Future(os.ReadFile(path))`
+is a `Future[Try[[]byte]]` that completes with the `Try`.
 
 **Taking the results one by one.** A binding of several names (no
 parentheses) still receives Go's results as they are, which is the way to hand
@@ -3565,6 +3573,19 @@ val codec = Codec[Person](SnakeCase())
 
 `.OmitEmpty(field)` leaves the field out of the encoded output whenever its value is empty: `""` for a string kind, `0` for a numeric kind (`rune` included, and a float `-0.0`, which decodes back as `0`), `false` for `bool`, `None` for an `Option`, and no elements for an `Array`, `List` or `HashMap`. A nested struct is never empty: as in Go's `encoding/json`, an all-zero struct is still written. The test runs per value at encode time, so the elements of a root array each keep or drop the field on their own. `Omit` wins over `OmitEmpty`. Decoding a document without the field gives the field that empty value, so an omitted field round-trips. Like `Omit` and `Rename`, `OmitEmpty` names a field of `T` itself; the fields of a nested struct are always written.
 
+Every field that is not omitted needs a key of its own. Two fields with the same key would be written twice, and decoding would give both values to one field. So `Codec(...)` and each builder step panic when they leave two fields with the same key, and the message names both fields and the key: with `struct Ids(UserID int, UserId int)`, `Codec[Ids](SnakeCase())` panics with `json: fields UserID and UserId both map to the key "user_id"; Rename or Omit one of them first`. A `Rename` takes precedence over the naming strategy, so to keep such a struct, rename or omit one field before choosing the naming that makes the keys clash:
+
+<!-- doc-check: fragment -->
+```gala
+val codec = Codec[Ids](AsIs())
+    .Rename("UserId", "user_id_2")
+    .Naming(SnakeCase())   // user_id, user_id_2
+```
+
+Each step is checked on its own, so the order of renames matters too: under `SnakeCase()`, swapping the keys of `A` and `B` clashes at whichever `Rename` comes first. Do the renames under `AsIs()`, where the keys are the field names, and set the naming last: `Codec[Two](AsIs()).Rename("A", "b").Rename("B", "a").Naming(SnakeCase())`.
+
+The fields of a nested struct, and of every struct inside a `Value[T]()`, take their keys from the naming alone, as `Rename` and `Omit` reach only the fields of `T` itself. So the codec is checked for those too: with `struct Outer(Inner Ids)`, `Codec[Outer](SnakeCase())` panics with `json: fields UserID and UserId of the struct Ids both map to the key "user_id"; its fields take their keys from the naming alone, so choose a naming that keeps them apart`, and so does `.Naming(SnakeCase())` on a codec or on a `Value[Ids]()`. A struct is checked wherever it is nested: in a field, an `Option`, an `Array`, a `List` or a `HashMap` value, at any depth. A field the codec omits is never written, so the structs only it holds are not checked: `Codec[Account](AsIs()).Omit("Inner").Naming(SnakeCase())` builds, as the naming comes after the `Omit`.
+
 #### Encode and Decode
 
 All operations return `Try[T]` for safe error handling:
@@ -3852,6 +3873,7 @@ Then create a codec type with an `Apply(meta StructMeta[T], ...)` method — the
 | `EncodeFields` | `(w FieldEncoder, t T, nameFn func(int) string, omitFn func(int) bool, naming func(string) string)` | Typed serialise of a T via the writer interface; `naming` propagates into nested struct dispatch |
 | `DecodeFields` | `(r FieldDecoder, lookup func(string) int, naming func(string) string) T` | Typed construct of a T via the reader interface; `naming` propagates into nested struct dispatch. A field absent from the input gets its empty value (`None` for an `Option`, an empty `List`, ...). A struct with private fields is returned through its `Validate` method, whose `Failure` panics with the author's error — the codec's `Try` turns it back into a `Failure` |
 | `FieldIsEmpty` | `(t T, i int) bool` | Whether field i of t holds its empty value — the test behind `OmitEmpty`. A nested struct is never empty |
+| `KeyClash` | `(naming func(string) string, omitFn func(int) bool) string` | `""` when every struct nested in T has distinct keys under `naming`, otherwise a description of the first clash. T's own fields are left to the codec, which can `Rename` or `Omit` them, and the structs held only by fields `omitFn` omits are skipped |
 
 #### ValueMeta — Values of Any Codec Shape
 
@@ -3861,12 +3883,13 @@ Then create a codec type with an `Apply(meta StructMeta[T], ...)` method — the
 type ValueMeta[T any] interface {
     EncodeValue(w FieldEncoder, v T, naming func(string) string)
     DecodeValue(r FieldDecoder, naming func(string) string) T
+    KeyClash(naming func(string) string) string
 }
 ```
 
 It is auto-injected the same way: a generic type whose `Apply` declares `ValueMeta[T]` as its first parameter receives a generated `_ValueMeta_X{}` value, so `Value[Array[int]]()` becomes `Value[Array[int]]{}.Apply(_ValueMeta_Array_int{})`. When the meta is `Apply`'s only parameter, the call takes no arguments. The generated methods hold the same typed dispatch a field of type `T` gets, so a root value and a field never encode differently, and a `T` with no encoding is [GALA-E0050](errors/GALA-E0050.md) at the call site.
 
-A parameter is injected because of its type's shape, not its name: an interface whose methods are exactly those of `StructMeta[T]` or `ValueMeta[T]`. A type of your own that happens to be called `ValueMeta` is an ordinary parameter. The metadata describes the receiver's type argument that the parameter names, so `Apply(meta ValueMeta[V])` on `Pair[K, V]` describes `V`. Metadata generated on demand — every `_ValueMeta_X`, and a `main` package `_StructMeta_X` — is declared by each file that uses it, under a file-specific name (the name above plus a suffix), so two files of one package can use the same codec. A library struct's `StructMeta_X` is declared once, by the file that declares the struct.
+A parameter is injected because of its type's shape, not its name: an interface whose methods are exactly those of `StructMeta[T]` or `ValueMeta[T]`, with or without `KeyClash`. A type of your own that happens to be called `ValueMeta` is an ordinary parameter. The metadata describes the receiver's type argument that the parameter names, so `Apply(meta ValueMeta[V])` on `Pair[K, V]` describes `V`. Metadata generated on demand — every `_ValueMeta_X`, and a `main` package `_StructMeta_X` — is declared by each file that uses it, under a file-specific name (the name above plus a suffix), so two files of one package can use the same codec. A library struct's `StructMeta_X` is declared once, by the file that declares the struct.
 
 ### Regex
 
@@ -4668,7 +4691,15 @@ Println(s"nums: ${nums.MkString(", ")}")                // nums: 1, 2, 3
 
 // Escaped quotes inside ${...} expressions
 val sub = s"${r.CtxGet(\"jwt-sub\").GetOrElse(\"none\")}"
+
+// Rune literals and raw strings too: a brace or quote in one neither closes, nests nor opens
+Println(s"${strings.IndexRune("a}b", '}')}")             // 1
+Println(s"${strings.Count(`it's {x}`, `'`)}")            // 1
 ```
+
+A string in the escaped-quote form, `${f(\"it's {\")}`, is opaque in the same way. Outside a
+string literal, a `'` inside `${...}` always starts a rune literal and a backquote a raw string,
+so an apostrophe in a comment there (`${x /* it's */}`) is a syntax error.
 
 #### `Println` / `Print`
 

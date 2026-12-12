@@ -96,12 +96,12 @@ theorem spin_kszOf : kszOf spinDs = 7 := rfl
 
 /-- The reference lowering's loop for `spin` (`lowerFun`, the transformer's shape, not checked
     against `gala transpile`): `for { if false { return 0 } else
-    { _tmp_1 := n; n = _tmp_1; continue } }`. -/
+    { var _tmp_1 int = n; n = _tmp_1; continue } }`. -/
 def spinGo : List Stmt :=
   [.for_ none none none
     [.if_ none (.ident "false") [.ret [.intLit 0]]
       (some (.block
-        [.assign ":=" [.ident (tmpName 0)] [.ident "n"],
+        [.decl (.value false [.mk [tmpName 0] (some (.ident "int")) [.ident "n"]]),
          .assign "=" [.ident "n"] [.ident (tmpName 0)],
          .branch "continue"]))]]
 
@@ -148,9 +148,9 @@ theorem spin_lowerProg : lowerProg 11 spinDs = some (progOf [] [] spinFs) := by
       gcScope, funcScope, changeableName,
       Scope.isLocal, Scope.isLType, Scope.ltype?, Scope.obj?, Scope.env, nameOwner,
       Scope.enter, Scope.withIfaces, Scope.bind, sigNames, lowerSigOf, kindName, chSs, chS, chE,
-      chEs, chOS, chOE, isVarObj, buildCtx, buildPkg, progOf, mainPkg, mainDecls, usesStd, funDecl, Id.run, List.forIn_cons,
+      chEs, chSpecs, isIfaceType, declExpr?, declVar?, declTV?, chOS, chOE, isVarObj, buildCtx, buildPkg, progOf, mainPkg, mainDecls, usesStd, funDecl, Id.run, List.forIn_cons,
       List.forIn_nil, List.foldl_cons, List.foldl_nil, id_pure, idb,
-      Std.HashMap.getElem?_insert, declaredBy, sw_tmps.1]
+      Std.HashMap.getElem?_insert, sw_tmps.1]
   simp [lowerProg, hn, withFmt_lowerFuns spin_lowerFuns (by decide), hfit, show progStructs spinDs = [] from rfl, show progSealeds spinDs = [] from rfl, show sealedOK spinDs = true by decide]
 
 theorem spin_funRel : FunRel 11 spinSg spinDs spinCtx "main" := by

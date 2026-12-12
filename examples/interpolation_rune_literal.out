@@ -1,0 +1,12 @@
+close brace at 1
+open brace at 3
+quote at 5
+apostrophe at 7
+padded:   2|
+{}
+escaped-quote form: ab ab }
+escaped rune, quote rune: 14
+raw string: 2
+escaped-quote strings: it's {``
+escaped quote in raw string: 1
+emoji at 2

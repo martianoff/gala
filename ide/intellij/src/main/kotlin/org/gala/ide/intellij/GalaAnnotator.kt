@@ -211,14 +211,16 @@ class GalaAnnotator : Annotator {
                 if (text[i + 1] == '{') {
                     // ${expression} — highlight the ${ and }. Walk it as the
                     // lexer's BRACE_CONTENT does (and interpolation.EndOfEmbeddedExpr):
-                    // a `\` escapes the next character and a "string literal" is
-                    // opaque, so a brace in it neither nests nor closes.
+                    // a `\` escapes the next character, and a "string literal" (or
+                    // \"string\" in the escaped-quote form), a 'rune literal' and a
+                    // `raw string` are opaque, so a brace in one neither nests nor
+                    // closes.
                     val braceStart = i
                     var depth = 1
                     var j = i + 2
                     while (j < text.length && depth > 0) {
                         when (text[j]) {
-                            '\\' -> j++
+                            '\\' -> j = if (j + 1 < text.length && text[j + 1] == '"') endOfEscapedString(text, j) else j + 1
                             '"' -> {
                                 j++
                                 while (j < text.length && text[j] != '"') {
@@ -226,6 +228,8 @@ class GalaAnnotator : Annotator {
                                     j++
                                 }
                             }
+                            '\'' -> j = endOfRuneLiteral(text, j)
+                            '`' -> text.indexOf('`', j + 1).let { j = if (it < 0) text.length else it }
                             '{' -> depth++
                             '}' -> depth--
                         }
@@ -256,5 +260,39 @@ class GalaAnnotator : Annotator {
             }
             i++
         }
+    }
+
+    // The index of the `"` of the `\"` closing the escaped-quote string whose
+    // `\"` opens at text[open], or text.length when it is unterminated (a
+    // "string" in it is skipped whole): interpolation.endOfEscapedString.
+    private fun endOfEscapedString(text: String, open: Int): Int {
+        var j = open + 2
+        while (j < text.length) {
+            if (text[j] == '"') {
+                // a "string" inside it is skipped whole
+                j++
+                while (j < text.length && text[j] != '"') {
+                    if (text[j] == '\\') j++
+                    j++
+                }
+            } else if (text[j] == '\\' && j + 1 < text.length) {
+                if (text[j + 1] == '"') return j + 1
+                j++
+            }
+            j++
+        }
+        return text.length
+    }
+
+    // The index of the `'` closing the rune literal that opens at text[open] (one
+    // character, or a `\` and the character it escapes), or open when the
+    // apostrophe opens none: interpolation.endOfRuneLiteral, over UTF-16.
+    private fun endOfRuneLiteral(text: String, open: Int): Int {
+        var i = open + 1
+        if (i >= text.length || text[i] == '\'' || text[i] == '\r' || text[i] == '\n') return open
+        if (text[i] == '\\') i++
+        if (i >= text.length) return open
+        val end = i + Character.charCount(text.codePointAt(i))
+        return if (end < text.length && text[end] == '\'') end else open
     }
 }

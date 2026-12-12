@@ -300,21 +300,6 @@ func genNestedStructWrite(metaType func() ast.Expr, access ast.Expr) []ast.Stmt 
 			}}},
 		}},
 	}
-	innerOmitFn := &ast.FuncLit{
-		Type: &ast.FuncType{
-			Params:  &ast.FieldList{List: []*ast.Field{{Names: idents("i"), Type: ast.NewIdent("int")}}},
-			Results: &ast.FieldList{List: []*ast.Field{{Type: ast.NewIdent("bool")}}},
-		},
-		Body: &ast.BlockStmt{List: []ast.Stmt{
-			// _ = i; return false
-			&ast.AssignStmt{
-				Lhs: []ast.Expr{ast.NewIdent("_")},
-				Tok: token.ASSIGN,
-				Rhs: []ast.Expr{ast.NewIdent("i")},
-			},
-			&ast.ReturnStmt{Results: []ast.Expr{ast.NewIdent("false")}},
-		}},
-	}
 	return []ast.Stmt{exprStmt(&ast.CallExpr{
 		Fun: &ast.SelectorExpr{
 			X:   &ast.CompositeLit{Type: metaType()},
@@ -324,7 +309,7 @@ func genNestedStructWrite(metaType func() ast.Expr, access ast.Expr) []ast.Stmt 
 			ast.NewIdent("w"),
 			access,
 			innerNameFn,
-			innerOmitFn,
+			neverOmitFn(),
 			ast.NewIdent("naming"),
 		},
 	})}
@@ -1215,5 +1200,166 @@ func funcStringStringType() ast.Expr {
 	return &ast.FuncType{
 		Params:  &ast.FieldList{List: []*ast.Field{{Type: ast.NewIdent("string")}}},
 		Results: &ast.FieldList{List: []*ast.Field{{Type: ast.NewIdent("string")}}},
+	}
+}
+
+// neverOmitFn is `func(i int) bool { _ = i; return false }`, the omitFn of a
+// nested struct, whose fields are all written.
+func neverOmitFn() *ast.FuncLit {
+	return &ast.FuncLit{
+		Type: &ast.FuncType{
+			Params:  &ast.FieldList{List: []*ast.Field{{Names: idents("i"), Type: ast.NewIdent("int")}}},
+			Results: &ast.FieldList{List: []*ast.Field{{Type: ast.NewIdent("bool")}}},
+		},
+		Body: &ast.BlockStmt{List: []ast.Stmt{
+			&ast.AssignStmt{Lhs: []ast.Expr{ast.NewIdent("_")}, Tok: token.ASSIGN, Rhs: []ast.Expr{ast.NewIdent("i")}},
+			&ast.ReturnStmt{Results: []ast.Expr{ast.NewIdent("false")}},
+		}},
+	}
+}
+
+// --- KeyClash ---
+//
+// A struct nested in a codec's type takes its keys from the naming alone, so
+// KeyClash checks that each nested struct's keys are distinct under it:
+//
+//	func (_ _StructMeta_X) KeyClash(naming func(string) string, omitFn func(int) bool) string
+//	func (_ _ValueMeta_X) KeyClash(naming func(string) string) string
+//
+// StructMeta's leaves X's own fields to the codec (Rename, Omit) and skips the
+// structs only omitted fields hold; ValueMeta's checks every struct in the
+// value, a root struct included. The structs of this package are checked in
+// one flat, deduplicated list, so a struct that holds itself through an Array
+// or HashMap is checked once. A struct of another package is checked with its
+// own KeyClash, which reaches the structs its package keeps private; those
+// calls follow the import graph, which has no cycles.
+
+// keyClashStructs returns, in the order first reached and each once, the
+// StructMeta of every struct a value of type ty holds, through container
+// layers (Immutable, Option, Array, List, HashMap value) and the fields of
+// the structs of this package. The structs of another package are listed but
+// not entered. pkg is the package ty's unqualified names belong to ("" for
+// this one).
+func (t *galaASTTransformer) keyClashStructs(ty transpiler.Type, pkg string) []*structMetaConfig {
+	var out []*structMetaConfig
+	seen := map[*structMetaConfig]bool{}
+	var visit func(ty transpiler.Type, pkg string)
+	visit = func(ty transpiler.Type, pkg string) {
+		t.collectNestedStructTypeNames(ty, pkg, func(name string) {
+			config := t.lookupStructMeta(name)
+			if config == nil || seen[config] {
+				return
+			}
+			seen[config] = true
+			out = append(out, config)
+			if config.pkg == "" {
+				for _, field := range config.typeMetadata.FieldNames {
+					visit(config.typeMetadata.Fields[field], "")
+				}
+			}
+		})
+	}
+	visit(ty, pkg)
+	return out
+}
+
+// lookupStructMeta is the registered StructMeta of the struct named name, or
+// nil.
+func (t *galaASTTransformer) lookupStructMeta(name string) *structMetaConfig {
+	if meta, resolved := t.getTypeMetaResolved(name); meta != nil {
+		return t.structMetas[resolved]
+	}
+	return nil
+}
+
+// keyClashChecks returns, for each struct in structs, the statements that
+// return the description of a clash among its keys under `naming`:
+//
+//	if c := std.FieldKeyClash("Inner", _StructMeta_Inner{}.NumFields(), _StructMeta_Inner{}.FieldName, naming); c != "" {
+//		return c
+//	}
+//
+// and, for a struct of another package, the clashes its own KeyClash finds.
+func (t *galaASTTransformer) keyClashChecks(structs []*structMetaConfig) []ast.Stmt {
+	returnIfClash := func(check ast.Expr) ast.Stmt {
+		return &ast.IfStmt{
+			Init: &ast.AssignStmt{Lhs: []ast.Expr{ast.NewIdent("c")}, Tok: token.DEFINE, Rhs: []ast.Expr{check}},
+			Cond: &ast.BinaryExpr{X: ast.NewIdent("c"), Op: token.NEQ, Y: stringLit("")},
+			Body: &ast.BlockStmt{List: []ast.Stmt{&ast.ReturnStmt{Results: []ast.Expr{ast.NewIdent("c")}}}},
+		}
+	}
+	var stmts []ast.Stmt
+	for _, config := range structs {
+		meta := func() ast.Expr { return &ast.CompositeLit{Type: t.structMetaRef(config)} }
+		stmts = append(stmts, returnIfClash(&ast.CallExpr{
+			Fun: t.stdIdent("FieldKeyClash"),
+			Args: []ast.Expr{
+				stringLit(config.typeName),
+				&ast.CallExpr{Fun: &ast.SelectorExpr{X: meta(), Sel: ast.NewIdent("NumFields")}},
+				&ast.SelectorExpr{X: meta(), Sel: ast.NewIdent("FieldName")},
+				ast.NewIdent("naming"),
+			},
+		}))
+		if config.pkg != "" {
+			stmts = append(stmts, returnIfClash(&ast.CallExpr{
+				Fun:  &ast.SelectorExpr{X: meta(), Sel: ast.NewIdent("KeyClash")},
+				Args: []ast.Expr{ast.NewIdent("naming"), neverOmitFn()},
+			}))
+		}
+	}
+	return stmts
+}
+
+// genStructKeyClash emits the StructMeta's KeyClash: the checks of the
+// structs each field holds, behind `!omitFn(i)`.
+func (t *galaASTTransformer) genStructKeyClash(config *structMetaConfig) *ast.FuncDecl {
+	meta := config.typeMetadata
+	var body []ast.Stmt
+	for i, name := range meta.FieldNames {
+		checks := t.keyClashChecks(t.keyClashStructs(meta.Fields[name], config.pkg))
+		if len(checks) == 0 {
+			continue
+		}
+		body = append(body, &ast.IfStmt{
+			Cond: &ast.UnaryExpr{Op: token.NOT, X: &ast.CallExpr{Fun: ast.NewIdent("omitFn"), Args: []ast.Expr{intLit(i)}}},
+			Body: &ast.BlockStmt{List: checks},
+		})
+	}
+	if len(body) == 0 {
+		body = append(body, blankUse("naming"), blankUse("omitFn"))
+	}
+	return keyClashDecl(config.generatedName, body, &ast.Field{Names: idents("omitFn"), Type: &ast.FuncType{
+		Params:  &ast.FieldList{List: []*ast.Field{{Type: ast.NewIdent("int")}}},
+		Results: &ast.FieldList{List: []*ast.Field{{Type: ast.NewIdent("bool")}}},
+	}})
+}
+
+// genValueKeyClash emits the ValueMeta's KeyClash: the checks of every struct
+// a value of type ty holds.
+func (t *galaASTTransformer) genValueKeyClash(genName string, ty transpiler.Type) *ast.FuncDecl {
+	body := t.keyClashChecks(t.keyClashStructs(ty, ""))
+	if len(body) == 0 {
+		body = append(body, blankUse("naming"))
+	}
+	return keyClashDecl(genName, body)
+}
+
+// blankUse is `_ = name`, for a parameter the body does not read.
+func blankUse(name string) ast.Stmt {
+	return &ast.AssignStmt{Lhs: []ast.Expr{ast.NewIdent("_")}, Tok: token.ASSIGN, Rhs: []ast.Expr{ast.NewIdent(name)}}
+}
+
+// keyClashDecl is the KeyClash method of genName: its naming parameter and
+// extra, then body and `return ""`.
+func keyClashDecl(genName string, body []ast.Stmt, extra ...*ast.Field) *ast.FuncDecl {
+	params := append([]*ast.Field{{Names: idents("naming"), Type: funcStringStringType()}}, extra...)
+	return &ast.FuncDecl{
+		Recv: blankRecv(genName),
+		Name: ast.NewIdent("KeyClash"),
+		Type: &ast.FuncType{
+			Params:  &ast.FieldList{List: params},
+			Results: &ast.FieldList{List: []*ast.Field{{Type: ast.NewIdent("string")}}},
+		},
+		Body: &ast.BlockStmt{List: append(body, &ast.ReturnStmt{Results: []ast.Expr{stringLit("")}})},
 	}
 }

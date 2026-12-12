@@ -1014,6 +1014,7 @@ func (a *galaAnalyzer) extractPackageValsNative(nf nativeFile, pkgName string, r
 				Name:      name,
 				Type:      valType,
 				IsVal:     isVal,
+				Boxed:     !isVal && typeCtx.Ok() && transpiler.IsImmutableType(valType),
 				Doc:       doc,
 				Pos:       nativePos(idCtx.GalaNodeRef),
 				DefinedIn: absFilePath,

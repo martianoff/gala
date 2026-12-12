@@ -756,7 +756,10 @@ func (t *galaASTTransformer) lowerVarDecl(d bindingDecl) (ast.Decl, error) {
 		// A var written `Immutable[T]` holds the box itself, as its Go var
 		// does: its initializer and assignments keep it (#1660). Its scope
 		// type stays T, as every read of it has been lowered.
-		boxVar := d.typ.ok() && t.isImmutableType(typeName)
+		// So does one inferred from such a var (`var x = w`), whose Go var
+		// the box initializes.
+		boxVar := d.typ.ok() && t.isImmutableType(typeName) ||
+			!d.typ.ok() && len(rhsExprs) == len(namesCtx) && t.isBoxVarRead(rhsExprs[i])
 		if t.isImmutableType(typeName) {
 			if gen, ok := typeName.(transpiler.GenericType); ok && len(gen.Params) > 0 {
 				typeName = gen.Params[0]
@@ -800,13 +803,12 @@ func (t *galaASTTransformer) lowerVarDecl(d bindingDecl) (ast.Decl, error) {
 		}
 
 		// A var written `Immutable[T]` takes the box as it is.
-		keepBox := t.isBoxVar(namesCtx[0].text)
 		unwrappedRhs := make([]ast.Expr, len(rhsExprs))
 		for i, r := range rhsExprs {
-			if !keepBox {
+			if !t.isBoxVar(namesCtx[min(i, len(namesCtx)-1)].text) {
 				unwrappedRhs[i] = t.unwrapImmutable(r)
 			} else {
-				unwrappedRhs[i] = r
+				unwrappedRhs[i] = t.asBox(r)
 			}
 			if len(rhsExprs) == 1 && len(namesCtx) > 1 {
 				// `var a, err = goCall()` takes the results one by one.
@@ -995,6 +997,7 @@ func (t *galaASTTransformer) lowerFuncDecl(d funcDecl) (ast.Decl, error) {
 	// The function's own type parameters are in scope for the signature and
 	// the body, and shadow any same-named type declared outside.
 	defer t.bindTypeParams(fieldListOrNil(typeParams)...)()
+	t.constrainSharedTypeParams(typeParams, recvTypeParams)
 
 	// Signature
 	sig := d.sig

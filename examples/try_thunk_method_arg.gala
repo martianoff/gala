@@ -1,0 +1,37 @@
+package main
+
+import (
+    "os"
+    "strconv"
+)
+
+// A method shaped like Try takes a fallible Go call passed by name as its
+// thunk, as a function of the same shape does: the call's error is the
+// Failure, and its value the Success.
+struct Runner(n int)
+
+func (r Runner) Attempt(f func() int) Try[int] = Try(f)
+
+func (r Runner) Gen[T any](f func() T) Try[T] = Try(f)
+
+struct Cell[T any](v T)
+
+func (c Cell[T]) Attempt(f func() T) Try[T] = Try(f)
+
+func attempt(f func() int) Try[int] = Try(f)
+
+func main() {
+    val r = Runner(1)
+    Println(attempt(strconv.Atoi("12")))
+    Println(r.Attempt(strconv.Atoi("12")))
+    Println(r.Attempt(strconv.Atoi("x")))
+    Println(r.Attempt(f = strconv.Atoi("7")))
+    Println(r.Gen(strconv.Atoi("8")))
+    Println(r.Gen(strconv.Atoi("z")))
+    Println(r.Gen(os.Remove("/no/such/file/here")).IsFailure())
+    Println(r.Gen(strconv.Atoi("8")).Map((x) => x + 1))
+    Println(Cell(1).Attempt(strconv.Atoi("10")))
+    Println(Cell(1).Attempt(strconv.Atoi("q")))
+    Println(Success(1).Apply(strconv.Atoi("2")))
+    Println(Success(1).Apply(strconv.Atoi("bad")))
+}

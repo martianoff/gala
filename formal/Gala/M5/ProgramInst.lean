@@ -2,7 +2,7 @@
   # M5 step 5a2: the whole-program theorems on corpus programs
 
   `examples/tco_factorial.gala`, whole: `lowerProgram` accepts it (`fact_lowerProgram`, the
-  file the transpiler emitted before tail-call temporaries were typed: `import "fmt"`, `factorial`'s loop, `main`), galaspec's run ends
+  file the transpiler emits, `factQ_eq`: `import "fmt"`, `factorial`'s loop, `main`), galaspec's run ends
   normally printing `3628800` (`fact_spec_run`, ten iterations through the unfolding lemmas:
   `eval` is well-founded, so the kernel does not compute it), and so GoCore's does, with every
   depth and fuel from `12 * 120 + 3` on (`fact_program`, from `program_correct_gc`).
@@ -22,31 +22,8 @@ open Gala.GoCore.Full
 
 /-! ## `tco_factorial`: the lowering -/
 
-/-- `factorial`'s loop, as the transpiler emitted it before tail-call temporaries were typed:
-```go
-func factorial(n int, acc int) int {
-	for {
-		if n <= 0 {
-			return acc
-		} else {
-			_tmp_1 := n - 1
-			_tmp_2 := n * acc
-			n, acc = _tmp_1, _tmp_2
-			continue
-		}
-	}
-}
-``` -/
-def factGo : List Stmt :=
-  [.for_ none none none
-    [.if_ none (.binary "<=" (.ident "n") (.intLit 0)) [.ret [.ident "acc"]]
-      (some (.block
-        [.assign ":=" [.ident (tmpName 0)] [.binary "-" (.ident "n") (.intLit 1)],
-         .assign ":=" [.ident (tmpName 1)] [.binary "*" (.ident "n") (.ident "acc")],
-         .assign "=" [.ident "n", .ident "acc"] [.ident (tmpName 0), .ident (tmpName 1)],
-         .branch "continue"]))]]
-
-theorem fact_lowerFun : lowerFun 11 factSg "factorial" factorialF = some factGo := rfl
+/-- The lowering writes `factorial` as the transpiler does (`factorialGo`). -/
+theorem fact_lowerFun : lowerFun 11 factSg "factorial" factorialF = some factorialGo := rfl
 
 /-- `examples/tco_factorial.gala`, as the frontend exports it (`formal/tests/ex_tco_factorial.json`). -/
 def factProg : Spec.Program := ⟨[⟨"examples/tco_factorial.gala", "main", [.func factorialF, .func factMainF]⟩]⟩
@@ -65,18 +42,18 @@ theorem fact_progSigs : progSigs factDs = factSg := by
       have hm' : (f == "main") = false := by simp [hm]
       simp [h, h', hm', factDs, List.lookup]
 
-def factFs : List (String × Sig × List Stmt) := [("factorial", lowerSigOf [("n", .int), ("acc", .int)] .int, factGo)]
+def factFs : List (String × Sig × List Stmt) := [("factorial", lowerSigOf [("n", .int), ("acc", .int)] .int, factorialGo)]
 
 /-- The lowered file: `import "fmt"`, `factorial`'s loop, `main`. -/
 def factQ : Program := progOf [] [] (factFs ++ [mainEntry factMainGo]) true
 
 open Hoist in
 theorem fact_lowerOne :
-    lowerOne 11 factSg "factorial" factorialF = some ("factorial", lowerSigOf [("n", .int), ("acc", .int)] .int, factGo) := by
+    lowerOne 11 factSg "factorial" factorialF = some ("factorial", lowerSigOf [("n", .int), ("acc", .int)] .int, factorialGo) := by
   have h1 : sigOf noSt noSe factorialF = some ([("n", .int), ("acc", .int)], .int) := rfl
-  have h3 : body3Ss factGo = true := by
+  have h3 : body3Ss factorialGo = true := by
     simp [body3Ss, body3S, body3OS, ccB, ccBs, canon, canonArgs, canonOps, triggers,
-      isNonzeroLit, isLit, isIdentE, factGo]
+      isNonzeroLit, isLit, isIdentE, factorialGo]
   simp [lowerOne, show factSg.st = noSt from rfl, show factSg.se = noSe from rfl, h1, fact_lowerFun, h3]
 
 theorem fact_lowerFuns : lowerFuns 11 factDs = some factFs := by
@@ -93,15 +70,15 @@ theorem fact_lowerProgram : lowerProgram 11 factProg = some factQ := by
     simp [body3Ss, body3S, printS, ccB, ccBs, canonFmt, canon, canonArgs, triggers, mkNode, innerEffect,
       innerPanics, isBoolOp, factMainGo]
   have hfit : fitsAll [] [] (factFs ++ [mainEntry factMainGo]) true = true := by
-    simp [fitsAll, factFs, mainEntry, fitsSs, fitsS, fitsOS, fitsE, fitsEs, fitsX, fieldListNames, factGo, factMainGo,
+    simp [fitsAll, factFs, mainEntry, fitsSs, fitsS, fitsOS, fitsE, fitsEs, fitsX, fieldListNames, factorialGo, factMainGo,
       printS, afterS, gcScope, funcScope, changeableName, callKind, isType, isCallKind,
       Scope.isLocal, Scope.isLType, Scope.ltype?, Scope.obj?, Scope.env, nameOwner, singleResult, resultCount,
       Scope.enter, Scope.withIfaces, Scope.bind, Scope.import?, importOf, isFmtFunc, isPkgFunc, fmtFuncs,
-      sigNames, mainSig, lowerSigOf, kindName, chSs, chS, chE, chEs, chOS, chOE, isTypeObj, isVarObj,
+      sigNames, mainSig, lowerSigOf, kindName, chSs, chS, chE, chEs, chSpecs, isIfaceType, declExpr?, declVar?, declTV?, chOS, chOE, isTypeObj, isVarObj,
       buildCtx, buildPkg, progOf, mainPkg, mainDecls, usesStd, funDecl, fmtImport, Id.run, importName,
       Std.HashMap.getD_insert, Std.HashMap.getD_empty, fmt_split, Scope.qualified?, Std.HashMap.get?_eq_getElem?,
       List.forIn_cons, List.forIn_nil, List.foldl_cons, List.foldl_nil, id_pure, idb,
-      Std.HashMap.getElem?_insert, Std.HashMap.getElem_insert, declaredBy, sw_tmps.1, sw_tmps.2.1]
+      Std.HashMap.getElem?_insert, Std.HashMap.getElem_insert]
   have hm : lowerMain 11 factDs (progSigs factDs true) factMainF = some factMainGo := by
     show lowerMain 11 factDs { progSigs factDs with fm := true } factMainF = _
     rw [fact_progSigs]; rfl
@@ -111,9 +88,9 @@ theorem fact_lowerProgram : lowerProgram 11 factProg = some factQ := by
     show factDs.funcs.lookup "main" = some factMainF from rfl, factQ, show factDs.unsupported = [] from rfl]
   decide
 
-/-- The lowered file is `MainInst`'s `factProgGo`, the transpiler's Go for `tco_factorial` from
-    before tail-call temporaries were typed; today's CLI writes `var _tmp_1 int = n - 1`, which
-    M6's first step realigns. -/
+/-- **The lowered file is the transpiler's Go for `tco_factorial`**, `MainInst`'s
+    `factProgGo`; the CI drift check (`formal/Validate.lean`) fails when the transpiler's
+    text no longer is `factProgGo`. -/
 theorem factQ_eq : factQ = factProgGo := rfl
 
 /-! ## `tco_factorial`: galaspec's run
@@ -352,11 +329,11 @@ theorem spinM_lowerProgram : lowerProgram 11 spinProg = some spinQ := by
       printS, afterS, gcScope, funcScope, changeableName, callKind, isType, isCallKind,
       Scope.isLocal, Scope.isLType, Scope.ltype?, Scope.obj?, Scope.env, nameOwner, singleResult, resultCount,
       Scope.enter, Scope.withIfaces, Scope.bind, Scope.import?, importOf, isFmtFunc, isPkgFunc, fmtFuncs,
-      sigNames, mainSig, lowerSigOf, kindName, chSs, chS, chE, chEs, chOS, chOE, isTypeObj, isVarObj,
+      sigNames, mainSig, lowerSigOf, kindName, chSs, chS, chE, chEs, chSpecs, isIfaceType, declExpr?, declVar?, declTV?, chOS, chOE, isTypeObj, isVarObj,
       buildCtx, buildPkg, progOf, mainPkg, mainDecls, usesStd, funDecl, fmtImport, Id.run, importName,
       Std.HashMap.getD_insert, Std.HashMap.getD_empty, fmt_split, Scope.qualified?, Std.HashMap.get?_eq_getElem?,
       List.forIn_cons, List.forIn_nil, List.foldl_cons, List.foldl_nil, id_pure, idb,
-      Std.HashMap.getElem?_insert, Std.HashMap.getElem_insert, declaredBy, sw_tmps.1]
+      Std.HashMap.getElem?_insert, Std.HashMap.getElem_insert, sw_tmps.1]
   have hm : lowerMain 11 spinMDs (progSigs spinMDs true) spinMainF = some spinMainGo := by
     show lowerMain 11 spinMDs { progSigs spinMDs with fm := true } spinMainF = _
     rw [spinM_progSigs]; rfl

@@ -492,6 +492,9 @@ A method's type parameter named like one of its receiver's (`func (b Box[T]) Fol
 is the receiver's: a call may write its type argument (`Box(3).Fold[int](...)`), and writing
 another one than the receiver's (`Box(3).Fold[float64](...)`) is [GALA-E0146](/docs/errors/gala-e0146/).
 Give the type parameter a name of its own (`Fold[R any]`) for a method that takes another type.
+Its method value takes the receiver's type argument (`val f = Box(3).Fold`), and the
+method's constraint is the parameter's: `func (b Box[T]) Same[T comparable](o T) bool = b.V == o`
+compares with `==`, and is called on a receiver whose type argument satisfies it.
 
 #### Receivers
 A receiver can never be rebound. `p = ...`, a compound assignment and
@@ -1455,9 +1458,14 @@ nothing and returns only an `error`: `Try(flush)` and `Try(file.Close)` mean
 `Try(goCall())` is the call's own Try — the conversion is not applied twice —
 so `Try(strconv.Atoi(s))`, `Try(() => strconv.Atoi(s))` and `strconv.Atoi(s)`
 are all a `Try[int]`. Going through `Try(...)` also turns a panic inside the
-call into a `Failure`. Any other by-name parameter takes the call's value like
-an ordinary argument: `Future(os.ReadFile(path))` is a `Future[Try[[]byte]]`
-that completes with the `Try`.
+call into a `Failure`. A function or method shaped like `Try` — its only
+argument a `func() T`, its result `Try[T]` — takes the call the same way, and
+so does Try's own `Apply`: the thunk panics on the call's error, which a body
+running it through `Try(...)` turns into its `Failure`. With `func (r Runner)
+Attempt(f func() int) Try[int] = Try(f)`, `r.Attempt(strconv.Atoi(s))` is a
+`Try[int]` whose `Failure` is the call's error. Any other by-name parameter
+takes the call's value like an ordinary argument: `Future(os.ReadFile(path))`
+is a `Future[Try[[]byte]]` that completes with the `Try`.
 
 **Taking the results one by one.** A binding of several names (no
 parentheses) still receives Go's results as they are, which is the way to hand

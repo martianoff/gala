@@ -25,3 +25,9 @@ root = "GalaTests"
 [[lean_exe]]
 name = "gocore"
 root = "GoCoreMain"
+
+# M6: the Go texts the instances pin, checked against the transformer's
+# (`lake exe validate pin <name> <gocore.json>`, Validate.lean). A CI tool only.
+[[lean_exe]]
+name = "validate"
+root = "Validate"

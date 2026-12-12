@@ -261,25 +261,42 @@ func goCtorNames(parent, c string, defaulted []string) []string {
 func (t *galaASTTransformer) optionsConstructor(c goOptionsCtor) ([]ast.Decl, error) {
 	type param struct {
 		goCtorParam
-		i int
+		i   int
+		val ast.Expr // its lowered default, for an option
 	}
-	var required, optional []param
-	for i, p := range c.params {
+	var defaulted []string
+	for _, p := range c.params {
 		if p.def != "" {
-			optional = append(optional, param{p, i})
-		} else {
-			required = append(required, param{p, i})
+			defaulted = append(defaulted, p.name)
 		}
-	}
-	tParams := c.tParams
-	defaulted := make([]string, len(optional))
-	for i, p := range optional {
-		defaulted[i] = p.name
 	}
 	for _, n := range goCtorNames(c.parent, c.caseName, defaulted) {
 		if !t.goNameAvailable(n) {
 			return nil, nil
 		}
+	}
+	tParams := c.tParams
+	// A default Go cannot write against the constructor's own type parameters
+	// (`Y T = 1`: no untyped constant is a value of every T) makes its field a
+	// parameter. A GALA construction lowers it against its type arguments.
+	constraints := t.declaredConstraints(tParams)
+	var required, optional []param
+	var demoted []string
+	for i, p := range c.params {
+		if p.def == "" {
+			required = append(required, param{goCtorParam: p, i: i})
+			continue
+		}
+		val, err := c.defaultOf(i)
+		if err != nil {
+			return nil, err
+		}
+		if t.constantIntoTypeParam(val, p.typ, constraints) {
+			required = append(required, param{goCtorParam: p, i: i})
+			demoted = append(demoted, fmt.Sprintf("%s (default %s)", p.name, p.def))
+			continue
+		}
+		optional = append(optional, param{p, i, val})
 	}
 	name := goCaseCtorName(c.parent, c.caseName)
 	option, argsName := goOptionTypeName(c.parent, c.caseName), goArgsTypeName(c.parent, c.caseName)
@@ -293,11 +310,7 @@ func (t *galaASTTransformer) optionsConstructor(c goOptionsCtor) ([]ast.Decl, er
 	argsVar, optsVar, optVar := t.generatedName("_args"), t.generatedName("_opts"), t.generatedName("_opt")
 	var inits []ast.Expr
 	for _, p := range optional {
-		val, err := c.defaultOf(p.i)
-		if err != nil {
-			return nil, err
-		}
-		inits = append(inits, &ast.KeyValueExpr{Key: ast.NewIdent(p.name), Value: val})
+		inits = append(inits, &ast.KeyValueExpr{Key: ast.NewIdent(p.name), Value: p.val})
 		args[p.i] = &ast.SelectorExpr{X: ast.NewIdent(argsVar), Sel: ast.NewIdent(p.name)}
 	}
 	// A parameter must not shadow a name the defaults read, nor take another
@@ -370,6 +383,13 @@ func (t *galaASTTransformer) optionsConstructor(c goOptionsCtor) ([]ast.Decl, er
 		doc += fmt.Sprintf(", each option applied over its field defaults (%s)", strings.Join(defs, ", "))
 	}
 	doc += "."
+	if len(demoted) > 0 {
+		them := "it a parameter"
+		if len(demoted) > 1 {
+			them = "them parameters"
+		}
+		doc += fmt.Sprintf(" Go cannot write the default of %s for every type argument, which makes %s.", andJoin(demoted), them)
+	}
 	if c.docTail != "" {
 		doc += "\n\n" + c.docTail
 	}
@@ -519,6 +539,106 @@ func genericType(name string, tParams *ast.FieldList) transpiler.Type {
 		}
 	}
 	return transpiler.GenericType{Base: base, Params: params}
+}
+
+// declaredConstraints maps each type parameter tParams declares to its
+// constraint.
+func (t *galaASTTransformer) declaredConstraints(tParams *ast.FieldList) map[string]transpiler.Type {
+	if tParams == nil {
+		return nil
+	}
+	constraints := map[string]transpiler.Type{}
+	for _, f := range tParams.List {
+		c := t.astTypeToTranspilerType(f.Type)
+		for _, n := range f.Names {
+			constraints[n.Name] = c
+		}
+	}
+	return constraints
+}
+
+// rejectsValue reports whether Go rejects val, a lowered value, where a type
+// parameter constrained by c is expected: val is a value of a predeclared
+// type (`func() int { ... }()`, an if-expression over constants), or an
+// untyped constant some type c allows cannot hold. `any`, `comparable` and a
+// GALA interface allow every type; a Go constraint records the kinds its
+// type set rejects (`cmp.Ordered` holds a string, so no number fits).
+func (t *galaASTTransformer) rejectsValue(c transpiler.Type, val ast.Expr) bool {
+	if predeclaredResultCall(val) {
+		return true
+	}
+	if !t.isUntypedConstArg(val) {
+		return false
+	}
+	if !transpiler.IsInterfaceConstraint(c) {
+		return true
+	}
+	if meta := t.getTypeMeta(c.BaseName()); meta != nil && meta.IsInterface {
+		return true
+	}
+	kind := "string"
+	if t.isUntypedBoolConst(val) {
+		kind = "bool"
+	} else if num, ok := t.untypedNumericConstExprDefault(val); ok {
+		kind = num
+	}
+	return t.rejectsConstOf(c, transpiler.BasicType{Name: kind})
+}
+
+// constantIntoTypeParam reports whether val, a lowered default of Go type
+// typ, puts a value Go rejects (rejectsValue) where it expects one of the
+// type parameters constraints declares: val is that value (`1` for a `T`), or
+// a function literal of it returns one as its result of type `T`
+// (`func(x int) T { return 1 }`).
+func (t *galaASTTransformer) constantIntoTypeParam(val, typ ast.Expr, constraints map[string]transpiler.Type) bool {
+	rejects := func(slot, v ast.Expr) bool {
+		id, ok := slot.(*ast.Ident)
+		if !ok {
+			return false
+		}
+		c, ok := constraints[id.Name]
+		return ok && t.rejectsValue(c, v)
+	}
+	if len(constraints) == 0 {
+		return false
+	}
+	if rejects(typ, val) {
+		return true
+	}
+	found := false
+	ast.Inspect(val, func(n ast.Node) bool {
+		lit, ok := n.(*ast.FuncLit)
+		if found || !ok || lit.Type.Results == nil || len(lit.Type.Results.List) != 1 {
+			return !found
+		}
+		result := lit.Type.Results.List[0].Type
+		ast.Inspect(lit.Body, func(m ast.Node) bool {
+			switch m := m.(type) {
+			case *ast.FuncLit:
+				return false // its own results are checked on their own
+			case *ast.ReturnStmt:
+				found = len(m.Results) == 1 && rejects(result, m.Results[0])
+			}
+			return !found
+		})
+		return !found
+	})
+	return found
+}
+
+// predeclaredResultCall reports whether e calls a function literal whose one
+// result is a predeclared type (`func() int { ... }()`, an if-expression
+// over constants).
+func predeclaredResultCall(e ast.Expr) bool {
+	if !isIIFE(e) {
+		return false
+	}
+	lit, ok := e.(*ast.CallExpr).Fun.(*ast.FuncLit)
+	if !ok || lit.Type.Results == nil || len(lit.Type.Results.List) != 1 {
+		return false
+	}
+	id, ok := lit.Type.Results.List[0].Type.(*ast.Ident)
+	return ok && isPredeclaredValueType(transpiler.BasicType{Name: id.Name})
 }
 
 // goParamName is a field name as a Go parameter name: its leading capitals

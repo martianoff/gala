@@ -1,0 +1,24 @@
+package main
+
+import "strings"
+
+func runesAt(s string, a rune, b rune, c string) int = strings.IndexRune(s, a) + strings.IndexRune(s, b) + c.Size()
+
+// A rune literal or a raw string inside ${...} is opaque, as a string literal
+// is: the brace or quote in '}', '{', '"' or `}` neither closes the block,
+// nests nor opens a string.
+func main() {
+    val s = "a}b{c\"d'e"
+    Println(s"close brace at ${strings.IndexRune(s, '}')}")
+    Println(s"open brace at ${strings.IndexRune(s, '{')}")
+    Println(s"quote at ${strings.IndexRune(s, '"')}")
+    Println(s"apostrophe at ${strings.IndexRune(s, '\'')}")
+    Println(f"padded: ${strings.Count(s, "}") + strings.IndexRune(s, '}')}%3d|")
+    Println(s"${'{'}" + "}")
+    Println(s"escaped-quote form: ${strings.Repeat(\"ab \", 2) + string('}')}")
+    Println(s"escaped rune, quote rune: ${runesAt(s, '\'','"', \"xy\")}")
+    Println(s"raw string: ${strings.Count(`it's {a}`, `'`) + strings.Index(s, `}`)}")
+    Println(s"escaped-quote strings: ${\"it's {\" + \"`\" + \"`\"}")
+    Println(s"escaped quote in raw string: ${strings.Count(s, `\"`)}")
+    Println(s"emoji at ${strings.IndexRune("ab😀", '😀')}")
+}
