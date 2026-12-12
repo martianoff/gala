@@ -14,6 +14,11 @@ type Measured[U any] Reading[float64, U]
 // A chain of aliases ends at the same instance.
 type Celsius Measured[string]
 
+// An alias that passes its parameters on in another order.
+struct Two[A any, B any](X A, G func(int) B)
+
+type Swapped[B any, A any] Two[A, B]
+
 func value(m Measured[string]) float64 = m.Value
 
 func main() {
@@ -25,4 +30,7 @@ func main() {
     val c Celsius = m
     Println(Some(c.Value))
     Println(c.Samples + 1)
+    val w = Swapped[float64, string](X = "x", G = (n) => 2.5)
+    Println(s"${w.G(3)}|${w.X}")
+    Println(w.G(3) / 4)
 }
