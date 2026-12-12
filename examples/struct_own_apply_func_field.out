@@ -28,3 +28,5 @@ Some(4)
 Lazy(2, 2)
 Lazy(5, 5)
 2 2
+Opt(Some(1), 2)
+2 8

@@ -9510,8 +9510,8 @@ func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotI
 	field, _ = transpiler.UnwrapSendable(field)
 	fieldFt := t.resolveTranspilerTypeAsFuncType(field)
 	applyFt := t.resolveTranspilerTypeAsFuncType(expected)
-	if fieldFt == nil && applyFt != nil && !transpiler.IsUnusable(field) {
-		// A field of no function type where Apply takes a function (a thunk,
+	if fieldFt == nil && applyFt != nil && t.holdsNoFunc(field) {
+		// A field that holds no function where Apply takes one (a thunk,
 		// `Apply(f func() int)`): the argument is the field's value, not a
 		// function to wrap it in (#1733).
 		return field, true, false
@@ -9523,6 +9523,27 @@ func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotI
 		return nil, false, true
 	}
 	return field, true, true
+}
+
+// holdsNoFunc reports whether a value of typ is known to be no function: a
+// basic type other than an interface (`error`), an array, map, channel,
+// pointer or struct type, or a GALA struct or sealed type. `any`, an
+// interface, and a named type this file cannot see through (a Go function
+// type without type information) may hold one, so they are not.
+func (t *galaASTTransformer) holdsNoFunc(typ transpiler.Type) bool {
+	if transpiler.IsUnusableOrAny(typ) || t.isInterfaceType(typ) {
+		return false
+	}
+	switch typ := t.followAliasChain(typ).(type) {
+	case transpiler.BasicType:
+		if transpiler.IsPrimitiveType(typ.Name) {
+			return true
+		}
+	case transpiler.ArrayType, transpiler.MapType, transpiler.ChanType, transpiler.PointerType, transpiler.StructType:
+		return true
+	}
+	meta := t.getTypeMeta(typ.BaseName())
+	return meta != nil && !meta.IsInterface && (meta.IsSealed || len(meta.FieldNames) > 0)
 }
 
 // literalField is the slot type (structFieldExpectedTypes: the declared type
