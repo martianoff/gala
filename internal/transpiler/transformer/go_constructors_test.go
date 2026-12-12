@@ -312,6 +312,21 @@ func main() { Println(P[float64](0).Y, Q[float64](0, H = (x) => 1.5).G(2), B[flo
 			absent: []string{"func WithPY", "func WithQG", "func WithQH", "func WithSBG"},
 		},
 		{
+			// A Go constraint whose types cannot all hold the constant, and
+			// a constant of another kind.
+			name: "constant defaults of a type parameter with a Go constraint",
+			src: `package main
+
+import "cmp"
+
+struct O[T cmp.Ordered](Z T, Y T = 1, S T = "s")
+
+struct Flag[T any](Z T, On T = true)
+
+func main() { Println(O[float64](0, S = 2.5).Y, Flag[bool](false).On) }`,
+			contains: []string{"func NewO[T cmp.Ordered](z T, y T, s T) O[T] {", "func NewFlag[T any](z T, on T) Flag[T] {"},
+		},
+		{
 			// A constraint whose types all hold the constant takes it.
 			name: "a constant default of a type parameter constrained to a number",
 			src: `package main

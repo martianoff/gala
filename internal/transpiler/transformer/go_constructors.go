@@ -279,7 +279,7 @@ func (t *galaASTTransformer) optionsConstructor(c goOptionsCtor) ([]ast.Decl, er
 	// A default Go cannot write against the constructor's own type parameters
 	// (`Y T = 1`: no untyped constant is a value of every T) makes its field a
 	// parameter. A GALA construction lowers it against its type arguments.
-	constless := t.constantlessTypeParams(tParams)
+	constraints := t.declaredConstraints(tParams)
 	var required, optional []param
 	var demoted []string
 	for i, p := range c.params {
@@ -291,7 +291,7 @@ func (t *galaASTTransformer) optionsConstructor(c goOptionsCtor) ([]ast.Decl, er
 		if err != nil {
 			return nil, err
 		}
-		if t.constantIntoTypeParam(val, p.typ, constless) {
+		if t.constantIntoTypeParam(val, p.typ, constraints) {
 			required = append(required, param{goCtorParam: p, i: i})
 			demoted = append(demoted, fmt.Sprintf("%s (default %s)", p.name, p.def))
 			continue
@@ -541,56 +541,83 @@ func genericType(name string, tParams *ast.FieldList) transpiler.Type {
 	return transpiler.GenericType{Base: base, Params: params}
 }
 
-// constantlessTypeParams names those of tParams whose constraint no untyped
-// constant converts to: `any`, `comparable` or a GALA interface, whose type
-// sets name no type.
-func (t *galaASTTransformer) constantlessTypeParams(tParams *ast.FieldList) map[string]bool {
+// declaredConstraints maps each type parameter tParams declares to its
+// constraint.
+func (t *galaASTTransformer) declaredConstraints(tParams *ast.FieldList) map[string]transpiler.Type {
 	if tParams == nil {
 		return nil
 	}
-	names := map[string]bool{}
+	constraints := map[string]transpiler.Type{}
 	for _, f := range tParams.List {
 		c := t.astTypeToTranspilerType(f.Type)
-		if transpiler.IsInterfaceConstraint(c) {
-			if meta := t.getTypeMeta(c.BaseName()); meta == nil || !meta.IsInterface {
-				continue
-			}
-		}
 		for _, n := range f.Names {
-			names[n.Name] = true
+			constraints[n.Name] = c
 		}
 	}
-	return names
+	return constraints
+}
+
+// rejectsValue reports whether Go rejects val, a lowered value, where a type
+// parameter constrained by c is expected: val is a value of a predeclared
+// type (`func() int { ... }()`, an if-expression over constants), or an
+// untyped constant some type c allows cannot hold. `any`, `comparable` and a
+// GALA interface allow every type; a Go constraint records the kinds its
+// type set rejects (`cmp.Ordered` holds a string, so no number fits).
+func (t *galaASTTransformer) rejectsValue(c transpiler.Type, val ast.Expr) bool {
+	if predeclaredResultCall(val) {
+		return true
+	}
+	if !t.isUntypedConstArg(val) {
+		return false
+	}
+	if !transpiler.IsInterfaceConstraint(c) {
+		return true
+	}
+	if meta := t.getTypeMeta(c.BaseName()); meta != nil && meta.IsInterface {
+		return true
+	}
+	kind := "string"
+	if t.isUntypedBoolConst(val) {
+		kind = "bool"
+	} else if num, ok := t.untypedNumericConstExprDefault(val); ok {
+		kind = num
+	}
+	return t.rejectsConstOf(c, transpiler.BasicType{Name: kind})
 }
 
 // constantIntoTypeParam reports whether val, a lowered default of Go type
-// typ, puts an untyped constant where Go expects a type parameter of
-// constless: it is one itself (`1` for a `T`), or a function literal of it
-// returns one, or a value of a predeclared type, as its result of type `T`
+// typ, puts a value Go rejects (rejectsValue) where it expects one of the
+// type parameters constraints declares: val is that value (`1` for a `T`), or
+// a function literal of it returns one as its result of type `T`
 // (`func(x int) T { return 1 }`).
-func (t *galaASTTransformer) constantIntoTypeParam(val, typ ast.Expr, constless map[string]bool) bool {
-	isTypeParam := func(e ast.Expr) bool {
-		id, ok := e.(*ast.Ident)
-		return ok && constless[id.Name]
+func (t *galaASTTransformer) constantIntoTypeParam(val, typ ast.Expr, constraints map[string]transpiler.Type) bool {
+	rejects := func(slot, v ast.Expr) bool {
+		id, ok := slot.(*ast.Ident)
+		if !ok {
+			return false
+		}
+		c, ok := constraints[id.Name]
+		return ok && t.rejectsValue(c, v)
 	}
-	if len(constless) == 0 {
+	if len(constraints) == 0 {
 		return false
 	}
-	if isTypeParam(typ) && t.isUntypedConstArg(val) {
+	if rejects(typ, val) {
 		return true
 	}
 	found := false
 	ast.Inspect(val, func(n ast.Node) bool {
 		lit, ok := n.(*ast.FuncLit)
-		if found || !ok || lit.Type.Results == nil || len(lit.Type.Results.List) != 1 || !isTypeParam(lit.Type.Results.List[0].Type) {
+		if found || !ok || lit.Type.Results == nil || len(lit.Type.Results.List) != 1 {
 			return !found
 		}
+		result := lit.Type.Results.List[0].Type
 		ast.Inspect(lit.Body, func(m ast.Node) bool {
 			switch m := m.(type) {
 			case *ast.FuncLit:
 				return false // its own results are checked on their own
 			case *ast.ReturnStmt:
-				found = (len(m.Results) == 1 && (t.isUntypedConstArg(m.Results[0]) || predeclaredResultCall(m.Results[0])))
+				found = len(m.Results) == 1 && rejects(result, m.Results[0])
 			}
 			return !found
 		})
@@ -601,7 +628,7 @@ func (t *galaASTTransformer) constantIntoTypeParam(val, typ ast.Expr, constless 
 
 // predeclaredResultCall reports whether e calls a function literal whose one
 // result is a predeclared type (`func() int { ... }()`, an if-expression
-// over constants): a value no type parameter accepts.
+// over constants).
 func predeclaredResultCall(e ast.Expr) bool {
 	if !isIIFE(e) {
 		return false
