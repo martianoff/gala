@@ -27,14 +27,20 @@ func both[T go_tilde_constraint_bridge.IntOrFloat](n int, a T, b T) string =
     if (n == 0) fmt.Sprintf("%T %v %v", a, a, b) else both(n - 1, 1, 2.5)
 
 // Two tail calls binding T to different default types go from alt[float64]
-// to alt[int] and back, as Go's calls do: no loop over one instantiation
-// can, so both are real calls, and the stack grows with n. 2.5, which an int
-// T cannot hold, goes only to alt[float64].
+// to alt[int] and back, as Go's calls do: each step that changes the
+// instantiation is a real call, so alternating steps grow the stack with n.
+// 2.5, which an int T cannot hold, goes only to alt[float64].
 func alt[T go_tilde_constraint_bridge.IntOrFloat](n int, v T) string =
     if (n == 0) fmt.Sprintf("%T %v", v, v / 2) else if (n % 2 == 1) alt(n - 1, 2.5) else alt(n - 1, 1)
 
-// A tail call with a lambda argument is a real call anyway, and it counts:
-// with the other call's int binding, both are real calls.
+// A tail call with a lambda argument is a real call anyway; the other one
+// binds T to int, a real call from viaLambda[float64].
+// Steps that stay in one instantiation still loop: runs[float64] loops
+// through the 2.5 calls, then calls runs[int] once, which loops through the
+// 1 calls, so a hundred million steps run in constant stack.
+func runs[T go_tilde_constraint_bridge.IntOrFloat](n int, v T) string =
+    if (n == 0) fmt.Sprintf("%T %v", v, v / 2) else if (n > 5) runs(n - 1, 2.5) else runs(n - 1, 1)
+
 func viaLambda[T go_tilde_constraint_bridge.IntOrFloat](n int, v T, f func() string) string =
     if (n == 0) fmt.Sprintf("%T %s", v, f()) else if (n % 2 == 1) viaLambda(n - 1, 3, f) else viaLambda(n - 1, 2.0, () => "x")
 
@@ -88,4 +94,5 @@ func main() {
     Println(tagged[float64, string](1, 2.5))
     Println(sl(100000000, go_tilde_constraint_bridge.Floats(nil), 2.5))
     Println(alt(2, 1.5))
+    Println(runs(100000000, 1.5))
 }
