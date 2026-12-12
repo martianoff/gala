@@ -510,7 +510,7 @@ theorem runGo_main (N : Nat) (g : St) :
         let text ← if runtime then asStr v else panicText c (N + 3) v
         pure (some text)
       | e => throw e : GM (Option String)).run.run g := by
-  unfold runGo
+  unfold runGo initLoop
   simp only [gtryCatch, grun_bind]
   rw [gforIn_nop _ _ _ (fun path hp g' => by
     rw [grun_bind]

@@ -216,6 +216,12 @@ def pkgOrder (c : Ctx) : List String := Id.run do
     | none => break
   return order
 
+/-- Initialize every package, in `pkgOrder`: what a run does before `main`. -/
+def initLoop (c : Ctx) (n : Nat) : GM PUnit :=
+  forIn (pkgOrder c) PUnit.unit fun path _ => do
+    initPkg c n path
+    pure (ForInStep.yield PUnit.unit)
+
 /-- How a run ended. -/
 inductive Outcome
   | ok
@@ -242,8 +248,7 @@ def runProgramAt (ord : Order) (prog : Program) (depth fuel : Nat) : Outcome × 
   let c := buildCtx (ord prog)
   let go : GM (Option String) := do
     tryCatch (do
-        for path in pkgOrder c do
-          initPkg c depth path
+        initLoop c depth
         let mainFn ← funcVal c depth c.main "main" []
         let _ ← callValue c depth mainFn [] false
         pure none) fun

@@ -5,11 +5,12 @@
       validate check <core.json> <gocore.json>
 
   reads a GALA program's Core JSON (as galaspec does) and the GoCore JSON of the
-  transpiler's Go for it, main and the GALA packages it imports (as the differential run
-  exports them, without Go's standard library), finds the least `K` from 11 to `kCap` at
+  transpiler's Go for it, main and the GALA packages it imports, with the runnable files
+  of Go's standard library they import (as the differential run exports them), finds the least `K` from 11 to `kCap` at
   which `lowerProgram` accepts the program, and decides `validateFold K p q` there (the
   lowering, with `main`'s top-level constant declarations folded), after rejecting Go that
-  is not one file of package main (`Gala.M6.checkFold`). It prints one line: `validated K=<k>` (exit 0, and
+  is not one file of package main (`Gala.M6.checkFold`); for Go whose other packages are
+  `initPackages`, the reason carries the initialization check's verdict (`initNote`). It prints one line: `validated K=<k>` (exit 0, and
   `validateFold_correct` applies to the transpiler's Go at that `K`), `rejected K=<k>: <why>`
   or `not-lowered cap=<kCap>` (exit 1), or `incomplete K=<k>` (exit 3: the derived `==`
   calls the two equal where `progEq` does not, a bug in `progEq`). Exit 2 on a usage or
