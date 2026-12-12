@@ -25,6 +25,12 @@ func adder(n int) func(int) int = (x) => x + n
 
 func applyF(h func(int) func(int) int, n int) int = h(n)(1)
 
+struct Op(f func(int) int)
+
+func twice(n int) int = n * 2
+
+func pickOp(h func(Op) func(int) int, o Op) int = h(o)(5)
+
 func apply(h func(int) int, n int) int = h(n)
 
 func main() {
@@ -39,6 +45,7 @@ func main() {
 		{name: "a typed val", body: "val g func(int) int = lift(_ - 1)\n    Println(g(3))", contains: "lift(func(__p0 int) int {\n\t\treturn __p0 - 1\n\t})"},
 		{name: "a value-typed parameter's placeholder is the slot's", body: `Println(apply(id(_) * 5, 3))`, contains: "apply(func(__p0 int) int {\n\t\treturn id(__p0) * 5\n\t}, 3)"},
 		{name: "a `_` a value-typed call takes is the slot's", body: `Println(applyF(lift(adder(_)), 3))`, contains: "applyF(func(__p0 int) func(int) int {\n\t\treturn lift(adder(__p0))\n\t}, 3)"},
+		{name: "a member of `_` is the slot's", body: `Println(pickOp(lift(_.f), Op(twice)))`, contains: "pickOp(func(__p0 Op) func(int) int {\n\t\treturn lift(__p0.f.Get())\n\t}, Op{f: std.NewImmutable(twice)})"},
 		{name: "a lambda over a type parameter the slot does not give", body: `Println(apply(both(_ * 3, (y) => y), 3))`, wantErr: "GALA-E0033"},
 		{name: "a lambda with no slot", body: "val f = lift((x) => x * 3)\n    Println(f(1))", wantErr: "GALA-E0033"},
 	}

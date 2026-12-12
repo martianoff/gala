@@ -9322,14 +9322,15 @@ func placeholdersOf(a callArg) int {
 
 // argOwnsPlaceholders reports whether the n `_` of a, an argument of a call
 // of the generic GALA function meta, are the call's own whatever slot the
-// call fills: a, not a bare `_`, fills a parameter of a function type over
-// meta's type parameters, of one parameter for each `_`; or a is itself a
-// call owning them (`compose(lift(_ * 2), twice)`). One a call in a takes
-// otherwise (`gen(adder(_))`) is left to the trial lowering
-// (tryRewriteAsPlaceholderLambda).
+// call fills: a fills a parameter of a function type over meta's type
+// parameters, of one parameter for each `_`; or a is itself a call owning
+// them (`compose(lift(_ * 2), twice)`). These are left to the trial lowering
+// (tryRewriteAsPlaceholderLambda): a `_` a call in a takes otherwise
+// (`gen(adder(_))`), and a that is `_` or a member of it (`lift(_.f)`), which
+// may be the function itself.
 func (t *galaASTTransformer) argOwnsPlaceholders(a callArg, meta *transpiler.FunctionMetadata, n int) bool {
 	pi := funcParamIndex(meta, a.slot)
-	if a.spread || pi < 0 || isBarePlaceholder(a.expr) {
+	if a.spread || pi < 0 || isPlaceholderChain(a.expr) {
 		return false
 	}
 	if placeholderInCallArg(a.expr) {
@@ -9353,6 +9354,13 @@ func (t *galaASTTransformer) calledGalaFunc(e exprSrc) (callPat, *transpiler.Fun
 		return c, nil
 	}
 	return c, t.getFunction(name)
+}
+
+// isPlaceholderChain reports whether e is `_` or a chain of suffixes on it
+// (`_.f`, `_.m()`).
+func isPlaceholderChain(e exprSrc) bool {
+	p := e.solePostfix()
+	return p.ok() && p.primaryText() == "_"
 }
 
 // isBarePlaceholder reports whether e is a lone `_`.
