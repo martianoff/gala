@@ -42,8 +42,6 @@ func attempt(f func() int) Try[int] = Try(f)
 
 func (r Runner) Byte(f func() uint8) Try[uint8] = Try(f)
 
-func (r Runner) Bytes(f func() []byte) Try[[]byte] = Try(f)
-
 val top = strconv.Atoi("12")
 
 func home() string = os.Getenv("HOME")
@@ -69,7 +67,7 @@ func main() {
 		{"a top-level val bound to the call", "Println(attempt(top))", true},
 		{"a call whose value is not the thunk's, to a method", `Println(Runner(1).Attempt(os.ReadFile("p")))`, true},
 		{"a call whose value is not the thunk's, to a function", `Println(attempt(os.ReadFile("p")))`, true},
-		{"a call whose value is not the thunk's slice", `Println(Runner(1).Bytes(strconv.Atoi("12")))`, true},
+		{"a method, the call in parentheses", `Println(Runner(1).Attempt((strconv.Atoi("12"))))`, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

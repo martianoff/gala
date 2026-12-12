@@ -766,7 +766,7 @@ func isTryThunkArg(callCtx callContext, nargs, pi int, spread bool, slotType tra
 // bound to such a call, a call that cannot fail, and one whose value is not
 // the thunk's are each the Try or Tuple they are anywhere.
 func (t *galaASTTransformer) tryThunkTakes(expr ast.Expr, result transpiler.Type) bool {
-	res := t.goResults[asCall(expr)]
+	res := t.goResults[asCall(ast.Unparen(expr))]
 	if res == nil || !res.Fails {
 		return false
 	}
