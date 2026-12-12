@@ -312,6 +312,35 @@ func main() {
 	assert.Contains(t, out, "func() Getter {", "generated:\n%s", out)
 }
 
+// A companion Apply with no type argument written, whose type the slot it
+// fills gives (a declared result), takes its arguments against that type: a
+// function value of the thunk's type is the thunk itself, whether its type is
+// written or named, and a lambda returns the slot's type (#1694, #1696).
+// Where nothing fixes the type, Try(f) over a `func() error` is still
+// Try(() => f()).
+func TestThunkSugar_TrySlotFixesThunkType(t *testing.T) {
+	trans := newThunkSugarTranspiler()
+	cases := []struct{ name, decl, contains, absent string }{
+		{"a func() error value for a Try[error]", "func run(f func() error) Try[error] = Try(f)", "Apply(f)", "std.Void"},
+		{"a named function value for a Try of its result", "type TH func() int\n\nfunc run(f TH) Try[int] = Try(f)", "Apply(f)", "func() TH"},
+		{"a named func() error value for a Try[error]", "type Probe func() error\n\nfunc run(f Probe) Try[error] = Try(f)", "Apply(f)", "std.Void"},
+		{"a named function value for a Try of itself", "type TH func() int\n\nfunc run(f TH) Try[TH] = Try(f)", "func() TH {", ""},
+		{"a lambda for a Try of a wider type", "func run() Try[int64] = Try(() => 7)", "func() int64 {", ""},
+		{"a func() error value with nothing fixing the type", "func run(f func() error) = Try(f)", "std.Void", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			input := "package main\n\n" + tc.decl + "\n\nfunc main() {\n    Println(1)\n}"
+			out, err := trans.Transpile(input, "")
+			require.NoError(t, err)
+			assert.Contains(t, out, tc.contains, "generated:\n%s", out)
+			if tc.absent != "" {
+				assert.NotContains(t, out, tc.absent, "generated:\n%s", out)
+			}
+		})
+	}
+}
+
 // An explicit lambda argument must keep working unchanged (the sugar only adds a
 // path for bare expressions; lambdas already self-infer their return type).
 func TestThunkSugar_ExplicitLambdaStillWorks(t *testing.T) {

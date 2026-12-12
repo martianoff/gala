@@ -1,0 +1,37 @@
+package main
+
+import "errors"
+
+// A Try(...) whose type the slot fixes (a declared result, a typed val) takes
+// its argument as the thunk of that type: a function value of the thunk's
+// type is the thunk itself, whether its type is written `func() T` or is a
+// named function type (#1694, #1696).
+
+type TH func() int
+
+type Probe func() error
+
+func keepErr(f func() error) Try[error] = Try(f)
+
+func runNamed(f TH) Try[int] = Try(f)
+
+func probe(p Probe) Try[error] = Try(p)
+
+func asValue(f TH) Try[TH] = Try(f)
+
+func widened() Try[int64] = Try(() => 7)
+
+func main() {
+    Println(keepErr(() => nil))
+    Println(keepErr(() => errors.New("kept")))
+    Println(runNamed(() => 13))
+    Println(probe(() => errors.New("probed")))
+    Println(asValue(() => 21).Get()())
+    Println(widened())
+    val typed Try[int] = Try(TH(() => 5))
+    Println(typed)
+    // With nothing fixing its type, Try(f) over a `func() error` still means
+    // Try(() => f()): the error is the Failure.
+    val f = () => errors.New("failed")
+    Println(Try(f))
+}
