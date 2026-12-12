@@ -594,8 +594,11 @@ column lists what each milestone's claim rests on beyond them.
   parameter), it emits `for { .. }`: an `if` is `if c { .. } else { .. }`, the self-call
   leaf stores each argument in a temporary of its parameter's type (`var _tmp_1 T = ..`;
   where a parameter is named as that type, `state state`, the type cannot be spelled in the
-  body and the temporary is `_tmp_1 := ..`, `hidK`; the lowering writes the same), assigns
-  the parameters from them at once and `continue`s, and any other leaf is `return` of its value. (A parameter
+  body and the temporary is `_tmp_1 := ..`, `hidK`; the lowering writes the same; one text
+  difference is left: a parameter named as a base type, `int int`, the transformer renames
+  `_gala_int` and types its temporary, where the lowering keeps the name and writes `:=`,
+  M6's predeclared-names item), assigns the parameters from them at once and `continue`s,
+  and any other leaf is `return` of its value. (A parameter
   the transformer carries, one that something in the iteration may keep, as
   `carryCaptured` decides, is instead redeclared at the top of each iteration from a
   carrier, which `lowerFun` does not model.) The reference
@@ -1728,7 +1731,9 @@ below; this is their order and where they stand.
   redone on that shape, the theorems' statements unchanged) and added CI's drift check of
   the pinned texts. Then come the six normalization lemmas M3 left (for the pattern forms M5 does not lower),
   the temporaries' renaming M5 step 3c adds, the embedded string literal step 5b writes as
-  text (where the CLI writes `%s` and an argument), and the order obligations M5 leaves (real
+  text (where the CLI writes `%s` and an argument), the parameters named as a Go-predeclared
+  identifier (the transformer renames them, `_gala_int`; the lowering keeps the name, and
+  writes such a loop's `int` temporary with `:=`), and the order obligations M5 leaves (real
   gc's copying, below).
 - **M7:** widening, S2 first, each construct family in galaspec, GoCore, the reference
   lowering and the validator together.

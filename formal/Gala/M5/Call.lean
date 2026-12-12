@@ -1584,9 +1584,10 @@ def tmpIdents : Nat → Nat → List Expr
 /-- **A parameter hides kind `k`'s type** in the body: a parameter is named as the type
     (`state state`). `buildTailCallStep` then cannot spell the type there, and keeps
     `_tmp := a` for that argument (an argument of a struct or sealed type is never the
-    literal it would assign directly). A parameter named as a base type (`int int`) the
-    transformer renames (`_gala_int`) and types the temporary; the lowering keeps the name
-    and writes `:=`. -/
+    literal it would assign directly: `isLiteralExpr` and `isLiteralConstExpr` take no
+    composite literal). A parameter named as a base type (`int int`) the transformer renames
+    (`_gala_int`) and types the temporary; the lowering keeps the name and writes `:=`, a
+    text difference (not a semantic one) of the lowering. -/
 def hidK (xks : List (String × Kind)) (k : Kind) : Bool := (paramKinds xks (kindName k)).isSome
 
 /-- **A loop step** (`buildTailCallStep`): each argument into a temporary, of its
