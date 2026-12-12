@@ -3875,12 +3875,14 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 		if len(ctx.applyTypeSubst) == 0 {
 			ctx.applyTypeSubst = ctx.structTypeSubst
 		}
-	} else if ctx.applyMethodMeta != nil && len(ctx.applyTypeParams) > 0 && len(ctx.applyTypeSubst) == 0 {
-		// No type argument written: the slot the call fills binds them all
-		// before the arguments do when the call is built, whatever the slot's
-		// type (see tryTransformCompanionApplyOrStructCtor), so the arguments
-		// are lowered against that binding too. `Try(f)` returned as a
-		// `Try[int]` takes f as its `func() int` thunk (#1694, #1696).
+	} else if ctx.applyMethodMeta != nil && !ctx.structLiteral && len(ctx.applyTypeParams) > 0 && len(ctx.applyTypeSubst) == 0 {
+		// No type argument written, and the call is Apply's, not a struct
+		// literal's (whose fields are its slots): the slot the call fills
+		// binds them all before the arguments do when the call is built,
+		// whatever the slot's type (see tryTransformCompanionApplyOrStructCtor),
+		// so the arguments are lowered against that binding too. `Try(f)`
+		// returned as a `Try[int]` takes f as its `func() int` thunk (#1694,
+		// #1696).
 		if fromSlot := t.resultSlotTypeArgs(ctx.applyMethodMeta.ReturnType, ctx.applyTypeParams, slotType); len(fromSlot) == len(ctx.applyTypeParams) {
 			ctx.applyTypeSubst = fromSlot
 		}

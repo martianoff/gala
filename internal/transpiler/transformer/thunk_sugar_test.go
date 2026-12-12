@@ -327,6 +327,8 @@ func TestThunkSugar_TrySlotFixesThunkType(t *testing.T) {
 		{"a named function value for a Try of itself", "type TH func() int\n\nfunc run(f TH) Try[TH] = Try(f)", "func() TH {", ""},
 		{"a lambda for a Try of a wider type", "func run() Try[int64] = Try(() => 7)", "func() int64 {", ""},
 		{"a func() error value with nothing fixing the type", "func run(f func() error) = Try(f)", "std.Void", ""},
+		{"a positional struct literal of a type with an Apply", "struct Box[T any](v T)\n\nfunc (b Box[T]) Apply(o Option[T]) Box[T] = Box(o.GetOrElse(b.v))\n\nfunc run() Box[int] = Box(5)", "Box[int]{v: std.NewImmutable(5)}", ""},
+		{"a Try in a generic call's open slot", "func id[T any](x T) T = x\n\nfunc run() = id(Try(() => 5))", "func() int {", ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
