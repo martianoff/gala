@@ -39,6 +39,13 @@ func (c Config) Apply(level int = 1) Config = Config(Level = level, Retries = 3)
 
 type AppConfig Config
 
+// An Apply that takes no parameters, called through an alias.
+struct Counter(Start int)
+
+func (c Counter) Apply() Counter = Counter(Start = 7)
+
+type FreshCounter Counter
+
 // One alias of a sealed type converted to another is a conversion, not a
 // construction.
 sealed type Shape {
@@ -69,6 +76,7 @@ func main() {
     Println(FloatPair[string](1.5, "x"))
     Println(AppConfig())
     Println(LateConfig())
+    Println(FreshCounter())
     Println(Figure(asForm(Circle(2))))
 }
 
