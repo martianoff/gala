@@ -63,6 +63,44 @@ func main() {
 			hint: "declare it `var w P`",
 		},
 		{
+			name: "var written Immutable[T] given to an any parameter",
+			input: `package main
+
+import "fmt"
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    Println(fmt.Sprint(&w))
+}`,
+			msg:  "cannot take the address of w: w holds its value immutably",
+			hint: "declare it `var w int`",
+		},
+		{
+			name: "var written Immutable[T] given to a *Immutable of another type",
+			input: `package main
+
+func peek(p *Immutable[string]) string = (*p).Get()
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    Println(peek(&w))
+}`,
+			msg:  "cannot take the address of w: w holds its value immutably",
+			hint: "declare it `var w int`",
+		},
+		{
+			name: "var written Immutable[T] bound to a val",
+			input: `package main
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    val p = &w
+    Println(*p)
+}`,
+			msg:  "cannot take the address of w: w holds its value immutably",
+			hint: "declare it `var w int`",
+		},
+		{
 			name: "parenthesized var written Immutable[T]",
 			input: `package main
 
@@ -222,6 +260,43 @@ func (o Obj) Addr() int {
 		input string
 		want  string
 	}{
+		{
+			name: "var written Immutable[T] given to a *Immutable[T] parameter",
+			input: `package main
+
+func peek(p *Immutable[int]) int = (*p).Get()
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    Println(peek(&w))
+}`,
+			want: "peek(&w)",
+		},
+		{
+			name: "var written Immutable[T] lent to an inout Immutable[T] parameter",
+			input: `package main
+
+func show(inout c Immutable[int]) string = s"${c.Get()}"
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    Println(show(&w))
+}`,
+			want: "show(&w)",
+		},
+		{
+			name: "package-level var written Immutable[T] declared later given to a *Immutable[T] parameter",
+			input: `package main
+
+func peek(p *Immutable[int]) int = (*p).Get()
+
+func main() {
+    Println(peek(&late))
+}
+
+var late Immutable[int] = NewImmutable(7)`,
+			want: "peek(&late)",
+		},
 		{
 			name: "field of the pointee in a var written Immutable[*T]",
 			input: `package main

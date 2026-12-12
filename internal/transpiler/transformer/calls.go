@@ -8079,6 +8079,9 @@ func (t *galaASTTransformer) transformArgument(e exprSrc, s slot, strict bool) (
 	// arithmetic, etc.). Without this, Go rejects the bare value against
 	// the Immutable[T] parameter slot — a parameter explicitly typed
 	// `Immutable[T]`, or a type parameter resolved to it from another arg.
+	if err := t.boxAddressForSlot(e.at(), expr, s); err != nil {
+		return nil, err
+	}
 	if expectedType != nil && !expectedType.IsNil() && t.isImmutableType(expectedType) {
 		expr = t.liftToImmutableForArg(expr, expectedType)
 	} else if s.declared != nil {

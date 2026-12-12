@@ -105,6 +105,31 @@ func (t *galaASTTransformer) boxVarRoot(operand ast.Expr) *ast.Ident {
 	}
 }
 
+// boxAddressForSlot reports `&w` of a box var, arg lowered as the box's
+// address (operandBoxAddress) and written at at, filling a parameter s that
+// does not take that box: only a `*Immutable[T]` or `inout Immutable[T]`
+// parameter of w's element type T does (GALA-E0076). Any other arg is nil.
+func (t *galaASTTransformer) boxAddressForSlot(at srcNode, arg ast.Expr, s slot) error {
+	addr, ok := ast.Unparen(arg).(*ast.UnaryExpr)
+	if !ok || !t.marked(addr, operandBoxAddress) {
+		return nil
+	}
+	box := addr.X.(*ast.Ident)
+	for _, typ := range []transpiler.Type{s.typ, s.declared} {
+		if ptr, ok := typ.(transpiler.PointerType); ok {
+			if elem, ok := t.immutableElemType(ptr.Elem); ok && t.isBoxOf(box, elem) {
+				return nil
+			}
+		}
+	}
+	why, hint := t.boxVarAddressReason(box)
+	text := at.sourceText()
+	line, col := at.start()
+	return galaerr.NewCodedSemanticError(galaerr.CodeAddressOfImmutable, line, col,
+		fmt.Sprintf("cannot take the address of %s: %s", strings.TrimPrefix(text, "&"), why), hint,
+	).WithSpan(col + 1 + len([]rune(text)))
+}
+
 // boxVarAddressReason is why `&w`, or `&w.n`, of the box var box has no
 // address, and the hint: its value is held in an immutable box, so a var of
 // the plain type is what has one.
