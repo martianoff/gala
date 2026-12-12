@@ -2931,6 +2931,11 @@ func (t *galaASTTransformer) transformFunctionArgs(
 		if aerr != nil {
 			return nil, aerr
 		}
+		if tryThunk && callCtx.slotTryError {
+			if cerr := t.checkSlotTryError(expr, v.at()); cerr != nil {
+				return nil, cerr
+			}
+		}
 		if !v.spread {
 			if argName == "" {
 				expr = t.spreadGoResultArg(goSig, len(args), expr)
@@ -3695,6 +3700,10 @@ type functionCallContext struct {
 	// a name of a certain type (certainName), whose parameter types
 	// goFuncParamTypes are as Go types them (settledFuncResult).
 	certainCallee bool
+	// slotTryError: the slot the call fills gives a Try thunk an `error`
+	// result, which only a written `Try[error](...)` gives it (see
+	// checkSlotTryError).
+	slotTryError bool
 }
 
 // collectFunctionCallContext handles Section 5 of the call dispatcher:
@@ -3883,8 +3892,15 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 		// so the arguments are lowered against that binding too. `Try(f)`
 		// returned as a `Try[int]` takes f as its `func() int` thunk (#1694,
 		// #1696).
+		// A Try thunk whose `error` result only the slot gives is not
+		// bound by it: its error stays the Failure, as in Try(() => f())
+		// (see checkSlotTryError).
 		if fromSlot := t.resultSlotTypeArgs(ctx.applyMethodMeta.ReturnType, ctx.applyTypeParams, slotType); len(fromSlot) == len(ctx.applyTypeParams) {
-			ctx.applyTypeSubst = fromSlot
+			if t.fixesTryThunkToError(ctx.applyMethodMeta, fromSlot) {
+				ctx.slotTryError = true
+			} else {
+				ctx.applyTypeSubst = fromSlot
+			}
 		}
 	}
 
@@ -8211,6 +8227,32 @@ func (t *galaASTTransformer) fixConstThunks(args []ast.Expr, typeParams []string
 		lit.Type.Results.List[0].Type = t.typeToExpr(res)
 		t.exprTypeCache[lit] = ft
 	}
+}
+
+// fixesTryThunkToError reports whether binding the type parameters of the
+// companion Apply meta to subst makes its sole parameter a Try thunk
+// returning `error` (see isTryThunkParam).
+func (t *galaASTTransformer) fixesTryThunkToError(meta *transpiler.MethodMetadata, subst typeSubstMap) bool {
+	if len(meta.ParamTypes) != 1 || !isTryThunkParam(callContext{applyMethodMeta: meta}, 0) {
+		return false
+	}
+	return thunkReturnsError(t.substituteTranspilerTypeParams(meta.ParamTypes[0], subst))
+}
+
+// checkSlotTryError reports thunk, the lowered thunk of a Try(...) whose slot
+// is a Try[error] with no type argument written, when it does not return the
+// error as its value: a non-nil error from `f` in Try(f), Try(f()) or
+// Try(() => f()) is the Failure (see tryThunkValue), so the Try is not the
+// Try[error] the slot wants, and binding it to one would turn every error
+// into a Success. Only a written Try[error](...) keeps the error as the value.
+func (t *galaASTTransformer) checkSlotTryError(thunk ast.Expr, at srcNode) error {
+	ft := t.resolveTranspilerTypeAsFuncType(t.getExprTypeName(thunk))
+	if ft == nil || len(ft.Results) != 1 || isErrorType(ft.Results[0]) || transpiler.IsUnusable(ft.Results[0]) {
+		return nil
+	}
+	return semanticErrorAtStart(at, fmt.Sprintf("this Try(...) is a Try[%s], not the Try[error] expected here: "+
+		"a non-nil error from the call is its Failure. Write Try[error](...) to keep the error as the Success value, "+
+		"or expect a Try[%[1]s]", displayType(ft.Results[0])))
 }
 
 // passesNamedFunctionAsThunk reports whether a value of a named function type

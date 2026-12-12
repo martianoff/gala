@@ -5,17 +5,14 @@ import "errors"
 // A Try(...) whose type the slot fixes (a declared result, a typed val) takes
 // its argument as the thunk of that type: a function value of the thunk's
 // type is the thunk itself, whether its type is written `func() T` or is a
-// named function type (#1694, #1696).
+// named function type (#1696). A non-nil error from the thunk is still the
+// Failure: only a written Try[error](...) keeps it as the value (#1694).
 
 type TH func() int
 
-type Probe func() error
-
-func keepErr(f func() error) Try[error] = Try(f)
+func keepErr(f func() error) Try[error] = Try[error](f)
 
 func runNamed(f TH) Try[int] = Try(f)
-
-func probe(p Probe) Try[error] = Try(p)
 
 func asValue(f TH) Try[TH] = Try(f)
 
@@ -25,7 +22,6 @@ func main() {
     Println(keepErr(() => nil))
     Println(keepErr(() => errors.New("kept")))
     Println(runNamed(() => 13))
-    Println(probe(() => errors.New("probed")))
     Println(asValue(() => 21).Get()())
     Println(widened())
     val typed Try[int] = Try(TH(() => 5))

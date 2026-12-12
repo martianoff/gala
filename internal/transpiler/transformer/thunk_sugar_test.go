@@ -315,15 +315,15 @@ func main() {
 // A companion Apply with no type argument written, whose type the slot it
 // fills gives (a declared result), takes its arguments against that type: a
 // function value of the thunk's type is the thunk itself, whether its type is
-// written or named, and a lambda returns the slot's type (#1694, #1696).
-// Where nothing fixes the type, Try(f) over a `func() error` is still
-// Try(() => f()).
+// written or named, and a lambda returns the slot's type (#1696). Try(f) over
+// a `func() error` is still Try(() => f()), its error the Failure, so a
+// Try[error] slot with no type argument written is an error; a written
+// Try[error](f) keeps the error as the value (#1694).
 func TestThunkSugar_TrySlotFixesThunkType(t *testing.T) {
 	trans := newThunkSugarTranspiler()
 	cases := []struct{ name, decl, contains, absent string }{
-		{"a func() error value for a Try[error]", "func run(f func() error) Try[error] = Try(f)", "Apply(f)", "std.Void"},
+		{"a func() error value for a written Try[error]", "func run(f func() error) Try[error] = Try[error](f)", "Apply(f)", "std.Void"},
 		{"a named function value for a Try of its result", "type TH func() int\n\nfunc run(f TH) Try[int] = Try(f)", "Apply(f)", "func() TH"},
-		{"a named func() error value for a Try[error]", "type Probe func() error\n\nfunc run(f Probe) Try[error] = Try(f)", "Apply(f)", "std.Void"},
 		{"a named function value for a Try of itself", "type TH func() int\n\nfunc run(f TH) Try[TH] = Try(f)", "func() TH {", ""},
 		{"a lambda for a Try of a wider type", "func run() Try[int64] = Try(() => 7)", "func() int64 {", ""},
 		{"a func() error value with nothing fixing the type", "func run(f func() error) = Try(f)", "std.Void", ""},
@@ -339,6 +339,19 @@ func TestThunkSugar_TrySlotFixesThunkType(t *testing.T) {
 			if tc.absent != "" {
 				assert.NotContains(t, out, tc.absent, "generated:\n%s", out)
 			}
+		})
+	}
+	// A Try[error] the slot gives, with no type argument written, keeps a
+	// non-nil error the Failure, so the Try is a Try[Void], not a Try[error].
+	for _, decl := range []string{
+		"func run(f func() error) Try[error] = Try(f)",
+		"import \"os\"\n\nfunc run(p string) Try[error] = Try(os.Remove(p))",
+		"func fail() error = nil\n\nfunc run() Try[error] = Try(() => fail())",
+	} {
+		t.Run(decl, func(t *testing.T) {
+			_, err := trans.Transpile("package main\n\n"+decl+"\n\nfunc main() {\n    Println(1)\n}", "")
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "is a Try[Void], not the Try[error] expected here")
 		})
 	}
 }
