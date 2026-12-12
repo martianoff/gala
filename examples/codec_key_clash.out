@@ -1,0 +1,7 @@
+yaml SnakeCase: yaml: fields UserID and UserId both map to the key "user_id"; Rename or Omit one of them first
+json SnakeCase: json: fields UserID and UserId both map to the key "user_id"; Rename or Omit one of them first
+yaml Rename: yaml: fields A and B both map to the key "a"; Rename or Omit one of them first
+json Rename: json: fields A and B both map to the key "a"; Rename or Omit one of them first
+yaml Rename first: Success(Ids(1, 2))
+json Omit first: Success(Ids(1, 0))
+yaml move A first: Success(Two(1, 2))

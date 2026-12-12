@@ -41,6 +41,12 @@ type KeysConfig struct {
 }
 
 // BuildKeys computes serialization keys from metadata, naming, and config.
+// It panics when two fields that are not omitted get the same key, naming
+// both fields and the key: they would be written twice, and decoding would
+// give both values to one field and leave the other empty. Codec(...) and
+// each builder step build the keys, so the step that makes two keys clash
+// panics; Rename or Omit one of the fields before it, for instance
+// Codec[T](AsIs()).Rename("UserId", "user_id_2").Naming(SnakeCase()).
 func BuildKeys(numFields int, fieldName func(int) string, naming Naming, config KeyConfig) KeysConfig {
     var keys = EmptyArray[string]()
     var reverseKeys = EmptyHashMap[string, string]()
@@ -54,6 +60,8 @@ func BuildKeys(numFields int, fieldName func(int) string, naming Naming, config 
         } else {
             val renamed = config.Renames.Get(name)
             val key = renamed.GetOrElse(ApplyNaming(name, naming))
+            reverseKeys.Get(key).ForEach((other) =>
+                go_builtins.Panic(s"json: fields $other and $name both map to the key \"$key\"; Rename or Omit one of them first"))
             keys = keys.Append(key)
             reverseKeys = reverseKeys.Put(key, name)
             omitIfEmpty = omitIfEmpty.Append(config.OmitEmpties.Contains(name))

@@ -1,0 +1,44 @@
+package main
+
+// Two fields that map to the same key would be written twice, and decoding
+// would give both values to one field and leave the other at its zero value
+// (#1680). Building such a codec panics, in yaml and json alike, at the step
+// that makes the keys clash. Renaming or omitting one of the fields before
+// that step gives a codec that round-trips.
+
+import (
+    "martianoff/gala/json"
+    "martianoff/gala/yaml"
+)
+
+struct Ids(UserID int, UserId int)
+
+struct Two(A int, B int)
+
+val ids = Ids(UserID = 1, UserId = 2)
+
+val two = Two(A = 1, B = 2)
+
+func yamlRoundTrip[T any](label string, codec Try[yaml.YamlEncoder[T]], value T) = codec match {
+    case Success(c) => Println(s"$label: ${c.Decode(c.Encode(value).Get())}")
+    case Failure(err) => Println(s"$label: ${err.Error()}")
+}
+
+func jsonRoundTrip[T any](label string, codec Try[json.JsonEncoder[T]], value T) = codec match {
+    case Success(c) => Println(s"$label: ${c.Decode(c.Encode(value).Get())}")
+    case Failure(err) => Println(s"$label: ${err.Error()}")
+}
+
+func main() {
+    // The naming makes UserID and UserId both "user_id".
+    yamlRoundTrip("yaml SnakeCase", Try(yaml.Codec[Ids](yaml.SnakeCase())), ids)
+    jsonRoundTrip("json SnakeCase", Try(json.Codec[Ids](json.SnakeCase())), ids)
+    // A Rename gives B the key A already has.
+    yamlRoundTrip("yaml Rename", Try(yaml.Codec[Two](yaml.SnakeCase()).Rename("B", "a")), two)
+    jsonRoundTrip("json Rename", Try(json.Codec[Two](json.SnakeCase()).Rename("B", "a")), two)
+
+    // Rename or omit a field before the step that would make the keys clash.
+    yamlRoundTrip("yaml Rename first", Try(yaml.Codec[Ids](yaml.AsIs()).Rename("UserId", "user_id_2").Naming(yaml.SnakeCase())), ids)
+    jsonRoundTrip("json Omit first", Try(json.Codec[Ids](json.AsIs()).Omit("UserId").Naming(json.SnakeCase())), ids)
+    yamlRoundTrip("yaml move A first", Try(yaml.Codec[Two](yaml.SnakeCase()).Rename("A", "x").Rename("B", "a")), two)
+}
