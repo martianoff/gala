@@ -140,6 +140,22 @@ struct WithDur(Dur time.Duration, N int)
 
 func (w WithDur) Apply(f func() int) WithDur = WithDur(time.Second, f())
 
+// A generic struct's type parameter is bound by the fields' arguments, not
+// by Apply's thunk (#1737): `Twin(two(), two())` is a Twin[int], and so is
+// Apply's own `Twin(f(), f())` a Twin[T].
+struct Twin[T any](A T, B T)
+
+func (w Twin[T]) Apply(f func() T) Twin[T] = Twin(f(), f())
+
+struct OptN[T any](V Option[T], N int)
+
+func (o OptN[T]) Apply(f func() T) OptN[T] = OptN(Some(f()), 1)
+
+func twinOf[T any](x T) string {
+    val w = Twin(x, x)
+    s"${w.A}/${w.B}"
+}
+
 func main() {
     Println(Rate((x) => 1.5).F(2))
     Println(Rate(if (_ > 0) 1.5 else 0.5).F(2))
@@ -179,4 +195,11 @@ func main() {
     Println(WithErr(errors.New("literal"), 1).Err.Error())
     Println(WithErrAlias(errors.New("aliased"), 1).Err.Error())
     Println(WithDur(time.Second, 1).Dur)
+    Println(Twin(two(), two()))
+    Println(Twin(1, 2.5))
+    Println(Twin(() => 5))
+    Println(twinOf(7))
+    Println(OptN(Some(two()), 3))
+    val fs = Twin(two, two)
+    Println(fs.A() + fs.B())
 }
