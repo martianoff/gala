@@ -372,10 +372,10 @@ func (t *galaASTTransformer) lowerValDecl(d bindingDecl) (ast.Decl, error) {
 			typeName = qName
 		}
 
-		// A local val that reads a box var (`val y = w`) is that box in Go, so
-		// it is a box var too (#1686). Asked before the val is bound, which
-		// may shadow the box var it reads (`val w = w`).
-		boxRead := annotType == nil && !t.valsAreBoxed() && i < len(rhsExprs) && t.isBoxVarRead(rhsExprs[i])
+		// A local val that reads the box of a box var (`val y = w`) is that box
+		// in Go, so it is a box var too (#1686). Asked before the val is
+		// bound, which may shadow the box var it reads (`val w = w`).
+		boxRead := annotType == nil && !t.valsAreBoxed() && i < len(rhsExprs) && t.readsBox(rhsExprs[i])
 		certain := t.certainInitType(annotType, initializerOf(t.exprsOf(d.exprs), i, len(namesCtx)))
 		t.addDeclaredVal(name, typeName)
 		if certain {
@@ -387,14 +387,9 @@ func (t *galaASTTransformer) lowerValDecl(d bindingDecl) (ast.Decl, error) {
 		idents = append(idents, t.declaredName(d, "val", id))
 
 		var val ast.Expr
-		switch {
-		case boxRead:
-			// The box as it is, even where the box var is typed as the box (a
-			// package-level one declared later).
-			val = rhsExprs[i]
-		case i < len(rhsExprs):
+		if i < len(rhsExprs) {
 			val = t.unwrapImmutable(rhsExprs[i])
-		default:
+		} else {
 			val = &ast.IndexExpr{X: t.unwrapImmutable(rhsExprs[0]), Index: &ast.BasicLit{Kind: token.INT, Value: fmt.Sprintf("%d", i)}}
 		}
 

@@ -382,14 +382,11 @@ func (t *galaASTTransformer) lowerShortVarDecl(d shortVarDecl, mutable bool) (as
 	rhs := make([]ast.Expr, 0)
 	for i, idCtx := range idsCtx {
 		name := idCtx.text
-		// A name that reads a box var (`y := w`) is that box in Go (#1686),
-		// typed by its element as the box var is. Asked before the name is
-		// bound, which may shadow it (`w := w`).
-		boxRead := t.isBoxVarRead(rhsExprs[i])
+		// A name that reads the box of a box var (`y := w`) is that box in Go
+		// (#1686). Asked before the name is bound, which may shadow it
+		// (`w := w`). A for loop's counter is left as it is.
+		boxRead := !mutable && t.readsBox(rhsExprs[i])
 		typeName := t.getExprTypeName(rhsExprs[i])
-		if elem, ok := transpiler.ImmutableElem(typeName); ok && boxRead {
-			typeName = elem
-		}
 		if qName := t.lookupTypeName(typeName.String()); !qName.IsNil() {
 			typeName = qName
 		}
@@ -404,12 +401,7 @@ func (t *galaASTTransformer) lowerShortVarDecl(d shortVarDecl, mutable bool) (as
 		}
 		lhs = append(lhs, ast.NewIdent(name))
 
-		// A box var read takes the box as it is, even where the box var is
-		// typed as the box (a package-level one declared later).
-		val := rhsExprs[i]
-		if !boxRead {
-			val = t.unwrapImmutable(val)
-		}
+		val := t.unwrapImmutable(rhsExprs[i])
 		t.bindGoResult(name, val)
 
 		if t.isNoneCall(val) {
