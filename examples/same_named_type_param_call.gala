@@ -1,0 +1,22 @@
+package main
+
+import . "martianoff/gala/collection_immutable"
+
+// A generic call inside a generic function whose type parameter has the
+// same name as the callee's (`T` → `T`) types its arguments by the enclosing
+// `T` (#1721). A constant that is no value of every T is GALA-E0091 there;
+// values of T, and constants a constraint's types all hold, fill it.
+
+func pair[T any](z T) Array[T] = ArrayOf(z, z)
+
+func withOne[T int64](z T) Array[T] = ArrayOf(1, z)
+
+func one[T any](u T) Option[T] = Some(u)
+
+func wrap[T any](z T) Option[T] = one(z)
+
+func main() {
+    Println(pair("a").Size())
+    Println(withOne(int64(4)).FoldLeft(int64(0), (acc, x) => acc + x))
+    Println(wrap(2.5))
+}

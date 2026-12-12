@@ -284,6 +284,25 @@ func (t *galaASTTransformer) resolveExpectedArgType(ctx callContext, argIdx int)
 	return t.resolveExpectedFuncArgType(ctx, argIdx)
 }
 
+// boundToSameNamed reports whether paramType names a type parameter of
+// typeParams and subst binds each one it names to the enclosing
+// declaration's type parameter of that name (`T` → `T`): substituting leaves
+// paramType spelled as declared, though every type parameter in it is bound.
+func (t *galaASTTransformer) boundToSameNamed(paramType transpiler.Type, typeParams []string, subst typeSubstMap) bool {
+	named := false
+	for _, tp := range typeParams {
+		if !typeMentionsTypeParam(paramType, []string{tp}) {
+			continue
+		}
+		bound, ok := subst[tp]
+		if !ok || bound == nil || bound.String() != tp || !t.activeTypeParams[tp] {
+			return false
+		}
+		named = true
+	}
+	return named
+}
+
 // resolveExpectedFuncArgType resolves the expected type for a positional argument
 // in a function call. It cascades through: GALA func metadata -> Go type info -> struct fields.
 func (t *galaASTTransformer) resolveExpectedFuncArgType(ctx callContext, argIdx int) transpiler.Type {
@@ -311,14 +330,18 @@ func (t *galaASTTransformer) resolveExpectedFuncArgType(ctx callContext, argIdx 
 	// Non-FuncType expected type with resolved generic substitution: propagate
 	// the concrete element type so downstream inference (e.g. sealed-variant
 	// type-arg propagation in transformCallWithArgsCtx) can use it. Only emit
-	// when substitution actually produces a concrete type; passing through a
-	// bare type param like `T` is not useful here.
+	// when the substitution binds the callee's type parameters the slot names:
+	// one left unbound is no type here. A binding to the enclosing
+	// declaration's type parameter of the same name (`ArrayOf(1)` filling an
+	// `Array[T]` in a `func b[T any]`) leaves the slot spelled as declared,
+	// but it is bound: the slot is the enclosing `T`.
 	if expectedType.IsNil() && fi >= 0 && len(ctx.typeSubst) > 0 {
 		paramType := ctx.funcMeta.ParamTypes[fi]
 		if !paramType.IsNil() {
 			if _, isFunc := paramType.(transpiler.FuncType); !isFunc {
 				substituted := t.substituteTranspilerTypeParams(paramType, ctx.typeSubst)
-				if substituted != nil && !substituted.IsNil() && substituted.String() != paramType.String() {
+				if substituted != nil && !substituted.IsNil() &&
+					(substituted.String() != paramType.String() || t.boundToSameNamed(paramType, ctx.funcMeta.TypeParams, ctx.typeSubst)) {
 					expectedType = substituted
 				}
 			}
