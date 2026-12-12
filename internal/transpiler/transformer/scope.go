@@ -197,6 +197,58 @@ func (t *galaASTTransformer) isBoxVar(name string) bool {
 	return s != nil && s.boxVars[name]
 }
 
+// isBoxVarRead reports whether e, a lowered expression, reads a var
+// markBoxVar recorded: the box itself.
+func (t *galaASTTransformer) isBoxVarRead(e ast.Expr) bool {
+	id, ok := e.(*ast.Ident)
+	return ok && t.isBoxVar(id.Name)
+}
+
+// isBoxOf reports whether e, a lowered expression, reads a var markBoxVar
+// recorded whose element type is elem: the box an Immutable[elem] slot takes
+// as it is. A box for a slot of another type (`Immutable[any]`) is wrapped as
+// any other value is.
+func (t *galaASTTransformer) isBoxOf(e ast.Expr, elem transpiler.Type) bool {
+	if !t.isBoxVarRead(e) {
+		return false
+	}
+	// A slot whose element type is not known yet, or is a callee's type
+	// parameter (`Immutable[U]`), takes the box as its own.
+	if elem == nil || transpiler.IsUnusable(elem) || t.mentionsUnboundTypeParam(elem) {
+		return true
+	}
+	// A package-level box var's binding is typed as the box (registerPackageVal).
+	typ := t.getExprTypeName(e)
+	if gen, ok := typ.(transpiler.GenericType); ok && len(gen.Params) == 1 && t.isImmutableType(typ) {
+		typ = gen.Params[0]
+	}
+	same, known := t.identicalTypes(typ, elem)
+	return same && known
+}
+
+// asBox is r, a lowered value a var written Immutable[T] takes, as that box:
+// a package-level val read through its box (`pv.Get()`, `other.Seed.Get()`)
+// gives the box itself.
+func (t *galaASTTransformer) asBox(r ast.Expr) ast.Expr {
+	sel := immutableGetReceiver(r)
+	if sel == nil {
+		return r
+	}
+	switch x := sel.X.(type) {
+	case *ast.Ident:
+		if t.isBoxedVal(x.Name) {
+			return x
+		}
+	case *ast.SelectorExpr:
+		if pkg, ok := x.X.(*ast.Ident); ok {
+			if pv := t.importedPackageVal(pkg.Name, x.Sel.Name); pv != nil && pv.IsVal {
+				return x
+			}
+		}
+	}
+	return r
+}
+
 // certainInitType reports whether a val or var declared with annot (nil for
 // none) and initialized by init (zero for none) has a type the transformer
 // knows as Go does: annot naming no type parameter, or else the type of a
@@ -743,6 +795,9 @@ func (t *galaASTTransformer) registerPackageVal(name string, meta *transpiler.Pa
 		t.addBoxedVal(name, meta.Type)
 	} else {
 		t.addVar(name, meta.Type)
+		if meta.Boxed {
+			t.markBoxVar(name)
+		}
 	}
 }
 

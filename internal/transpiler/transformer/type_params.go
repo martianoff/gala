@@ -208,6 +208,30 @@ func (t *galaASTTransformer) constrainReceiverTypeParams(params []*ast.Field, me
 	}
 }
 
+// constrainSharedTypeParams records the constraint of each of a method's type
+// parameters, typeParams, that it names like one its receiver declares,
+// recvTypeParams (`T` of `func (b Box[T]) Same[T comparable]`): the free
+// function the method lowers to declares the one parameter with the method's
+// constraint (transformFuncDecl), so the signature and the body see it too.
+// bindTypeParams records none for them, the receiver having bound the name.
+func (t *galaASTTransformer) constrainSharedTypeParams(typeParams *ast.FieldList, recvTypeParams []*ast.Field) {
+	if typeParams == nil || len(recvTypeParams) == 0 {
+		return
+	}
+	for _, field := range typeParams.List {
+		if field.Type == nil {
+			continue
+		}
+		for _, n := range field.Names {
+			if slices.ContainsFunc(recvTypeParams, func(r *ast.Field) bool {
+				return slices.ContainsFunc(r.Names, func(rn *ast.Ident) bool { return rn.Name == n.Name })
+			}) {
+				t.constrainTypeParam(n.Name, t.astTypeToTranspilerType(field.Type))
+			}
+		}
+	}
+}
+
 // constrainTypeParam records constraint as the active type parameter name's.
 func (t *galaASTTransformer) constrainTypeParam(name string, constraint transpiler.Type) {
 	if t.typeParamConstraints == nil {

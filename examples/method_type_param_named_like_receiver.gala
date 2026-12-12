@@ -4,7 +4,9 @@ package main
 // receiver's: `Fold`'s `T` is `Box`'s. A call may write its type argument,
 // which is then the receiver's, once (#1594). That holds for a receiver that
 // spells the type's parameter otherwise too: `Twice`'s `A` is `Box`'s `T`
-// (#1650).
+// (#1650). A method value takes the receiver's type argument for it, and the
+// method's constraint is the parameter's in its body: `Same` compares with
+// `==`.
 
 struct Box[T any](V T)
 
@@ -18,6 +20,10 @@ struct Two[X any, Y any](L X, R Y)
 
 func (p Two[A, Y]) Pick[Y any](f func(A) Y) Y = f(p.L)
 
+func (b Box[T]) Same[T comparable](other T) bool = b.V == other
+
+func folder[U any](b Box[U]) func(U, func(U) U) U = b.Fold
+
 func main() {
     Println(Box(3).Fold[int](0, (n) => n * 2))
     Println(Box(3).Both[int, string](4, "u"))
@@ -27,4 +33,11 @@ func main() {
     Println(Box(5).Twice[int]((n) => n + 1))
     Println(Box(5).Twice((n) => n * 3))
     Println(Two(1, "a").Pick[string]((n) => s"<$n>"))
+    val g = Box(10).Fold
+    Println(g(0, (n) => n + 2))
+    val h = Box(2).Twice
+    Println(h((n) => n * 5))
+    Println(folder(Box("x"))("", (s) => s + "y"))
+    Println(Box(1).Same(1))
+    Println(Box("a").Same("b"))
 }

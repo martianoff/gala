@@ -95,6 +95,11 @@ func buildSyntheticCache() *CachedRichAST {
 				DefinedIn: "/src/synthetic/colors.gala",
 			},
 			"Counter": {Name: "Counter", Type: transpiler.BasicType{Name: "int"}},
+			"Total": {
+				Name:  "Total",
+				Type:  transpiler.GenericType{Base: transpiler.NamedType{Package: "std", Name: "Immutable"}, Params: []transpiler.Type{transpiler.BasicType{Name: "int"}}},
+				Boxed: true,
+			},
 		},
 		EmbedExports:  map[string]string{"Assets": "EmbeddedFS", "Banner": "string"},
 		DepsHash:      "deadbeef",

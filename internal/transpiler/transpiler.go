@@ -109,6 +109,9 @@ type PackageValMetadata struct {
 	Name  string
 	Type  Type // declared/inferred element type T (NilType when unknown)
 	IsVal bool // true for `val` (Immutable-wrapped); false for `var` (plain)
+	// Boxed marks a `var` written with the type Immutable[T]: its Go var is
+	// the box, so a value it is given is taken as it is, never unwrapped.
+	Boxed bool
 
 	// Documentation and provenance, recorded for the same reason every other
 	// declaration records them: a package-level binding is a documented symbol

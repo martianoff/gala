@@ -108,6 +108,17 @@ func (t *galaASTTransformer) loweredMethodValue(base ast.Expr, xType transpiler.
 			bound[ownParams[i]] = typ
 		}
 		t.bindMethodValueTypeArgs(ft, slot, ownParams, bound)
+		// One the method names like the receiver's (sharedTypeParams) is
+		// the receiver's: its type argument, when neither is written nor the
+		// slot gives one.
+		if len(bound) < len(ownParams) {
+			recvTypeArgs := t.getReceiverTypeArgTypes(recvType)
+			for j, i := range sharedTypeParams(mm, meta) {
+				if _, isBound := bound[ownParams[i]]; !isBound && j < len(recvTypeArgs) && !t.mentionsUnboundTypeParam(recvTypeArgs[j]) {
+					bound[ownParams[i]] = recvTypeArgs[j]
+				}
+			}
+		}
 		var missing []string
 		byName := make(map[string]transpiler.Type, len(mm.TypeParams)) // under the method's own names
 		for i, tp := range mm.TypeParams {

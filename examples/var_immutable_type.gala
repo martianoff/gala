@@ -5,10 +5,37 @@ package main
 // are, never unwrapped with `.Get()`. Reads of it are as before: returned or
 // copied into another binding, it stays the box. A var whose type is
 // inferred from a boxed value takes the value inside, as before.
+//
+// The box is kept everywhere it goes: in a tuple assignment, into a var
+// inferred from a box var, from a package-level val, into an `Immutable[T]`
+// parameter or field (a generic one too), into a tuple, into a `var` field of
+// that type, and into a package-level box var assigned before its
+// declaration. Its methods are the box's, in generic code too (#1660).
 
 val boxed = 4.5
 
 func mk() Immutable[float64] = NewImmutable(0.5)
+
+func setTotal() {
+    total = NewImmutable(10)
+}
+
+var total Immutable[int] = NewImmutable(1)
+
+val seed = 3
+
+func show(b Immutable[int]) string = s"<${b.Get()}>"
+
+func showEach[U any](b Immutable[U]) string = s"[${b.Get()}]"
+
+struct Held(b Immutable[int])
+
+struct Slot(var u Immutable[int])
+
+func firstOf[T any](x T) T {
+    var u Immutable[T] = NewImmutable(x)
+    u.Get()
+}
 
 func boxOf(n int) Immutable[int] {
     var b Immutable[int] = NewImmutable(n)
@@ -29,4 +56,25 @@ func main() {
     var x = boxed
     x = x + 1
     Println(x)
+    var a Immutable[int] = NewImmutable(1)
+    var n = 0
+    a, n = NewImmutable(3), 4
+    Println(a, n)
+    var y = a
+    y = boxOf(8)
+    Println(y)
+    var fromVal Immutable[int] = seed
+    Println(fromVal)
+    Println(show(a))
+    Println(showEach(a))
+    val pair = (a, 2)
+    Println(pair)
+    val h = Held(a)
+    Println(h.b)
+    var s = Slot(NewImmutable(5))
+    s.u = boxOf(6)
+    Println(s.u)
+    setTotal()
+    Println(total)
+    Println(firstOf("first"))
 }
