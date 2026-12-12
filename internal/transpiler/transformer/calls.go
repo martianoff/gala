@@ -2839,6 +2839,7 @@ func (t *galaASTTransformer) aliasCompanionApplyCall(
 	if _, hasApply := targetMeta.Methods["Apply"]; !hasApply && !targetMeta.IsSealed {
 		return nil, false, nil
 	}
+	// Left to the alias's path so that the literal keeps the alias's spelling.
 	if fields := t.structFields[resolvedTypeName]; !targetMeta.IsSealed && len(args) == len(fields) &&
 		t.positionalCallBuildsStructLiteral(targetMeta, fields, len(args)) {
 		return nil, false, nil
@@ -2847,34 +2848,32 @@ func (t *galaASTTransformer) aliasCompanionApplyCall(
 	// for its parameters, or none at all, so that the call infers them as a
 	// call of the named type does.
 	targetFun := t.typeToExpr(target)
-	if len(aliasMeta.TypeParams) > 0 {
+	if params := aliasMeta.TypeParams; len(params) > 0 {
 		_, written := splitCallFunTypeArgs(fun)
-		if len(written) < len(aliasMeta.TypeParams) {
-			targetFun = t.typeToExpr(baseTypeOf(target))
-		} else {
-			subst := make(map[string]transpiler.Type, len(aliasMeta.TypeParams))
-			for i, tp := range aliasMeta.TypeParams {
-				subst[tp] = t.astTypeToTranspilerType(written[i])
+		switch {
+		case len(written) == 0:
+			targetFun = t.typeToExpr(receiverBase(target))
+		case len(written) < len(params):
+			// A partial list names alias parameters, not the named type's:
+			// left to the alias's own path rather than dropped.
+			return nil, false, nil
+		default:
+			named, ok := t.aliasedStructType(target, params)
+			if !ok {
+				return nil, false, nil
 			}
-			targetFun = t.typeToExpr(t.substituteInType(target, subst))
+			targetFun = t.typeToExpr(t.substituteInType(named, t.writtenTypeArgs(params, written[:len(params)])))
 		}
 	}
 	handled, call, err := t.tryTransformCompanionApplyOrStructCtor(targetFun, targetName, args, list, slotType, line, col)
 	if !handled && err == nil && targetMeta.IsSealed {
 		// No call constructs a sealed type without an Apply: reported as for
-		// the type itself (checkTypeUsedAsConstructor), under the alias.
+		// the type itself (checkTypeUsedAsConstructor), but under the alias's
+		// name, which typeAsConstructorError would replace with the target's.
 		typeName, qualifiedName := extractTypeNameFromExpr(targetFun)
 		return nil, true, typeNotConstructorError(aliasName, t.constructorHintFor(typeName, qualifiedName, targetMeta), line, col, false)
 	}
 	return call, handled, err
-}
-
-// baseTypeOf is typ without its type arguments.
-func baseTypeOf(typ transpiler.Type) transpiler.Type {
-	if g, ok := typ.(transpiler.GenericType); ok {
-		return g.Base
-	}
-	return typ
 }
 
 // positionalCallBuildsStructLiteral reports whether a call of the struct type
