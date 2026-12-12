@@ -11,7 +11,8 @@ import (
 // method shaped like Try is its thunk, as it is for a function of the same
 // shape: the thunk returns the call's value and panics on its error, which
 // the Try turns into the Failure (#1570). A method of another shape still
-// reports the call as GALA-E0049.
+// reports the call as GALA-E0049, and so does a val bound to the call, which
+// is a Try in a thunk's slot as anywhere.
 func TestTryThunkMethodArg(t *testing.T) {
 	const header = `package main
 
@@ -31,6 +32,8 @@ struct Cell[T any](v T)
 
 func (c Cell[T]) Attempt(f func() T) Try[T] = Try(f)
 
+func attempt(f func() int) Try[int] = Try(f)
+
 func main() {
     `
 	const thunk = "func() int {\n\t\t_v0, _err := strconv.Atoi(\"12\")\n\t\tif _err != nil {\n\t\t\tpanic(_err)\n\t\t}\n\t\treturn _v0\n\t}"
@@ -45,6 +48,8 @@ func main() {
 		{"Try's Apply", `Println(Success(1).Apply(strconv.Atoi("12")))`, false},
 		{"a method not returning Try", `Println(Runner(1).Run(strconv.Atoi("12")))`, true},
 		{"a method of two parameters", `Println(Runner(1).Two(1, strconv.Atoi("12")))`, true},
+		{"a val bound to the call, to a method", "val n = strconv.Atoi(\"12\")\n    Println(Runner(1).Attempt(n))", true},
+		{"a val bound to the call, to a function", "val n = strconv.Atoi(\"12\")\n    Println(attempt(n))", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

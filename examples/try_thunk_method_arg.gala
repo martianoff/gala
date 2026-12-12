@@ -29,6 +29,7 @@ func main() {
     Println(r.Gen(strconv.Atoi("8")))
     Println(r.Gen(strconv.Atoi("z")))
     Println(r.Gen(os.Remove("/no/such/file/here")).IsFailure())
+    Println(r.Gen(strconv.Atoi("8")).Map((x) => x + 1))
     Println(Cell(1).Attempt(strconv.Atoi("10")))
     Println(Cell(1).Attempt(strconv.Atoi("q")))
     Println(Success(1).Apply(strconv.Atoi("2")))

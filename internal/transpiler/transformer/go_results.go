@@ -740,10 +740,11 @@ func (t *galaASTTransformer) goCallee(expr ast.Expr) ast.Expr {
 // turns a panic into a Failure: the call's sole argument, not spread, at
 // parameter pi, which is `func() T` while the callee returns `Try[T]` —
 // `Try(...)`, `TryApply(...)`, Try's own Apply, or a function or method of
-// that shape (`func (r R) Attempt(f func() T) Try[T]`). A slot whose result
-// is already `error` is none (see thunkReturnsError).
+// that shape (`func (r R) Attempt(f func() T) Try[T]`). The slot must be the
+// thunk's function type — not one left unresolved, which lifts no thunk —
+// and not one whose result is already `error` (see thunkReturnsError).
 func isTryThunkArg(callCtx callContext, nargs, pi int, spread bool, slotType transpiler.Type) bool {
-	if nargs != 1 || spread || thunkReturnsError(slotType) {
+	if transpiler.IsUnusable(slotType) || nargs != 1 || spread || thunkReturnsError(slotType) {
 		return false
 	}
 	var params []transpiler.Type

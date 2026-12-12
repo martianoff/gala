@@ -5,6 +5,7 @@ Success(7)
 Success(8)
 Failure(strconv.Atoi: parsing "z": invalid syntax)
 true
+Success(9)
 Success(10)
 Failure(strconv.Atoi: parsing "q": invalid syntax)
 Success(2)
