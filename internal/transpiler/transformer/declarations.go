@@ -387,10 +387,11 @@ func (t *galaASTTransformer) lowerValDecl(d bindingDecl) (ast.Decl, error) {
 		idents = append(idents, t.declaredName(d, "val", id))
 
 		var val ast.Expr
-		if boxRead || (annotType == nil && i < len(rhsExprs) && t.valsAreBoxed() && t.isBoxVarRead(rhsExprs[i])) {
+		if boxRead || (annotType == nil && i < len(rhsExprs) && t.valsAreBoxed() && t.readsElemTypedBox(rhsExprs[i])) {
 			// The read is the value in the box (`w.Get()`); the val holds
-			// the box itself. A package-level val boxes it once more, as
-			// it always has (#1701).
+			// the box itself. A package-level val of a box var bound by its
+			// element boxes it once more, as it always has (#1701); one of a
+			// box var bound as the box holds the value.
 			val = t.asBox(rhsExprs[i])
 		} else if i < len(rhsExprs) {
 			val = t.unwrapImmutable(rhsExprs[i])

@@ -8652,8 +8652,8 @@ func (t *galaASTTransformer) liftToImmutableForArg(expr ast.Expr, expectedType t
 	}
 	// If the expression is already Immutable[…], no wrap is needed: a var
 	// written Immutable[T] is the box, though its type reads as T.
-	if gen, ok := expectedType.(transpiler.GenericType); ok && len(gen.Params) == 1 && t.isBoxOf(expr, gen.Params[0]) {
-		return t.asBox(expr)
+	if box := t.boxForSlot(expr, expectedType); box != expr {
+		return box
 	}
 	exprType := t.getExprTypeName(expr)
 	if exprType != nil && !exprType.IsNil() && t.isImmutableType(exprType) {

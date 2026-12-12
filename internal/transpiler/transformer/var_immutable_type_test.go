@@ -66,6 +66,8 @@ func showAny[U any](b Immutable[U]) string = s"${b.Get()}"
 		{"a val shadowing the box var it reads", "var w Immutable[float64] = mk()\n    if true {\n        val w = w\n        Println(show(w))\n    }", "show(w)", "NewImmutable[float64](w)"},
 		{"a short declaration shadowing the box var it reads", "var w Immutable[float64] = mk()\n    if true {\n        w := w\n        Println(show(w))\n    }", "show(w)", "NewImmutable[float64](w)"},
 		{"a val of a later package box var is that box", "val k = late\n    Println(Held(k), k + 1)\n}\n\nvar late Immutable[float64] = mk()\n\nfunc unused() {", "Held{b: k}, k.Get()+1", "var k = late.Get()"},
+		{"a package val of a later box var holds its value", "Println(pk + 1)\n}\n\nval pk = late\n\nvar late Immutable[float64] = mk()\n\nfunc unused() {", "pk.Get() + 1", "NewImmutable(late)"},
+		{"an increment of a later package box var", "late++\n}\n\nvar late Immutable[float64] = mk()\n\nfunc unused() {", "late = std.NewImmutable(late.Get() + 1)", ""},
 		{"a package var inferred from a later box var", "set()\n    Println(cp)\n}\n\nfunc set() {\n    cp = mk()\n}\n\nvar cp = late\n\nvar late Immutable[float64] = mk()\n\nfunc unused() {", "cp = mk()", "mk().Get()"},
 	}
 	for _, tt := range tests {

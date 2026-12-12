@@ -51,6 +51,16 @@ func main() {
     var o Immutable[Option[int]] = NewImmutable(Some(4))
     Println(o.Get(), o.GetOrElse(0))
     useLate()
+    bumpLate()
+    Println(late, lateCopy + 1)
+}
+
+// A package-level val of a box var declared later holds its value, and
+// such a box var steps like any other.
+val lateCopy = late
+
+func bumpLate() {
+    late++
 }
 
 var late Immutable[int] = NewImmutable(5)
