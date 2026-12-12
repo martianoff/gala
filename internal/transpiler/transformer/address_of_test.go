@@ -47,6 +47,21 @@ func main() {
 			hint: "declare it `var w int`",
 		},
 		{
+			name: "field of a var written Immutable[T]",
+			input: `package main
+
+struct P(var n int)
+
+func deref(p *int) int = *p
+
+func main() {
+    var w Immutable[P] = NewImmutable(P(1))
+    Println(deref(&w.n))
+}`,
+			msg:  "cannot take the address of w.n: w holds its value immutably, in an Immutable[P], which has no addressable P",
+			hint: "declare it `var w P`",
+		},
+		{
 			name: "package-level var written Immutable[T] declared later",
 			input: `package main
 

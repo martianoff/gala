@@ -18,7 +18,7 @@ last_modified_at: 2026-10-12
 - a receiver;
 - an immutable field (`n` in `struct Obj(n int)`);
 - a field reached through a `val` (`&o.n` where `o` is a `val`);
-- a `var` written `Immutable[T]` (`var w Immutable[int]`): it is typed `T`, but
+- a `var` written `Immutable[T]` (`var w Immutable[int]`), or a field of one: it is typed `T`, but
   its value is held in an immutable box, which has no addressable `T`.
 
 `&x` is a `*T`, and a `*T` can write, so a pointer to any of these would be a
