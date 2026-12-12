@@ -4527,6 +4527,14 @@ gala_exec_test(
     deps = ["//collection_immutable"],
 )
 
+# A fallible Go call passed by name to a Try-shaped method is its thunk, as it
+# is for a function of the same shape (#1570).
+gala_exec_test(
+    name = "try_thunk_method_arg",
+    src = "try_thunk_method_arg.gala",
+    expected = "try_thunk_method_arg.out",
+)
+
 # An alias of a generic std type, local or imported, binds the type arguments
 # of the constructors in the positions it is the expected type of.
 gala_library(

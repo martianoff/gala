@@ -736,26 +736,40 @@ func (t *galaASTTransformer) goCallee(expr ast.Expr) ast.Expr {
 	return nil
 }
 
-// isTryThunkParam reports whether argument argIdx of the call is the thunk of a
-// function that turns a panic into a Failure: the parameter is `func() T` and
-// the callee returns `Try[T]` — `Try(...)` and `TryApply(...)`.
-func isTryThunkParam(callCtx callContext, argIdx int) bool {
+// isTryThunkArg reports whether an argument is the thunk of a callee that
+// turns a panic into a Failure: the call's sole argument, not spread, at
+// parameter pi, which is `func() T` while the callee returns `Try[T]` —
+// `Try(...)`, `TryApply(...)`, Try's own Apply, or a function or method of
+// that shape (`func (r R) Attempt(f func() T) Try[T]`). A slot whose result
+// is already `error` is none (see thunkReturnsError).
+func isTryThunkArg(callCtx callContext, nargs, pi int, spread bool, slotType transpiler.Type) bool {
+	if nargs != 1 || spread || thunkReturnsError(slotType) {
+		return false
+	}
 	var params []transpiler.Type
 	var ret transpiler.Type
 	switch {
 	case callCtx.applyMethodMeta != nil:
 		params, ret = callCtx.applyMethodMeta.ParamTypes, callCtx.applyMethodMeta.ReturnType
+	case callCtx.methodMeta != nil:
+		params, ret = callCtx.methodMeta.ParamTypes, callCtx.methodMeta.ReturnType
 	case callCtx.funcMeta != nil:
 		params, ret = callCtx.funcMeta.ParamTypes, callCtx.funcMeta.ReturnType
 	}
-	if argIdx >= len(params) || ret == nil {
+	return isTryThunkShape(params, ret, pi)
+}
+
+// isTryThunkShape reports whether parameter pi of a callee with params and
+// result ret is `func() T` with the callee returning `Try[T]`.
+func isTryThunkShape(params []transpiler.Type, ret transpiler.Type, pi int) bool {
+	if pi < 0 || pi >= len(params) || ret == nil {
 		return false
 	}
 	elem, ok := transpiler.TryElem(ret)
 	if !ok {
 		return false
 	}
-	ft, ok := params[argIdx].(transpiler.FuncType)
+	ft, ok := params[pi].(transpiler.FuncType)
 	return ok && len(ft.Params) == 0 && len(ft.Results) == 1 && ft.Results[0].String() == elem.String()
 }
 

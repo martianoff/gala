@@ -991,7 +991,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 					deferred[i] = true
 					continue
 				}
-				expr, txErr = t.transformArgument(v.expr, slot{typ: byNameType, open: open, enclosingTypeParams: enclosing}, false)
+				expr, txErr = t.transformArgument(v.expr, slot{typ: byNameType, open: open, enclosingTypeParams: enclosing, tryThunk: isTryThunkArg(callContext{methodMeta: methodMeta}, len(c.args.list), pi, false, byNameType)}, false)
 				if _, lifted := expr.(*ast.FuncLit); txErr == nil && lifted && sendable {
 					if err := t.enforceSendableCapturesInArg(v); err != nil {
 						return true, nil, err
@@ -1320,7 +1320,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 			}
 		}
 		for _, d := range deferredArgs {
-			expr, aerr := t.lowerDeferredByName(methodMeta, typeMeta, d.i, d.v, anyView, typeSubst)
+			expr, aerr := t.lowerDeferredByName(methodMeta, typeMeta, d.i, d.v, len(c.args.list), anyView, typeSubst)
 			if aerr != nil {
 				return aerr
 			}
@@ -1464,7 +1464,13 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 					}
 				}
 			}
-			return t.lowerArg(v, slot{typ: expectedType, open: len(ctx.typeSubst) > len(typeSubst), settledResult: t.methodSettledResult(methodMeta, typeMetaParams(typeMeta), argSettledTPs, methodParamIndex(methodMeta, i))}, strict)
+			pi := methodParamIndex(methodMeta, i)
+			return t.lowerArg(v, slot{
+				typ:           expectedType,
+				open:          len(ctx.typeSubst) > len(typeSubst),
+				settledResult: t.methodSettledResult(methodMeta, typeMetaParams(typeMeta), argSettledTPs, pi),
+				tryThunk:      isTryThunkArg(ctx, len(c.args.list), pi, v.spread, expectedType),
+			}, strict)
 		}
 		var expr ast.Expr
 		var aerr error
@@ -2318,7 +2324,7 @@ func (t *galaASTTransformer) emitMethodCallWithVoidLambdaHint(
 		if idx >= 0 {
 			expectedType = t.expectedArgType(unresolvedCtx, idx, v.spread)
 		}
-		expr, err := t.lowerArg(v, slot{typ: expectedType, open: true}, false)
+		expr, err := t.lowerArg(v, slot{typ: expectedType, open: true, tryThunk: isTryThunkArg(unresolvedCtx, len(c.args.list), methodParamIndex(methodMeta, idx), v.spread, expectedType)}, false)
 		if err != nil {
 			return nil, err
 		}
@@ -2373,12 +2379,14 @@ func (t *galaASTTransformer) emitMethodCallWithFullTypes(
 				return nil, cerr
 			}
 			expectedType := t.resolveNamedArgExpectedType(resolvedMethodCtx, argName)
+			pi := slices.Index(methodMeta.ParamNames, argName)
 			if v.spread {
 				// checkSpreads reports a spread at another parameter.
-				expectedType = namedSpreadType(expectedType, len(methodMeta.ParamTypes), methodMeta.Variadic, slices.Index(methodMeta.ParamNames, argName))
+				expectedType = namedSpreadType(expectedType, len(methodMeta.ParamTypes), methodMeta.Variadic, pi)
 			}
 			s := typedSlot(expectedType)
-			s.settledResult = t.methodSettledResult(methodMeta, recvTypeParams, recvSettled, slices.Index(methodMeta.ParamNames, argName))
+			s.settledResult = t.methodSettledResult(methodMeta, recvTypeParams, recvSettled, pi)
+			s.tryThunk = isTryThunkArg(resolvedMethodCtx, len(c.args.list), pi, v.spread, expectedType)
 			expr, err := t.lowerArg(v, s, false)
 			if err != nil {
 				return nil, err
@@ -2392,7 +2400,9 @@ func (t *galaASTTransformer) emitMethodCallWithFullTypes(
 			}
 			expectedType := t.expectedArgType(resolvedMethodCtx, argIdx, v.spread)
 			s := typedSlot(expectedType)
-			s.settledResult = t.methodSettledResult(methodMeta, recvTypeParams, recvSettled, methodParamIndex(methodMeta, argIdx))
+			pi := methodParamIndex(methodMeta, argIdx)
+			s.settledResult = t.methodSettledResult(methodMeta, recvTypeParams, recvSettled, pi)
+			s.tryThunk = isTryThunkArg(resolvedMethodCtx, len(c.args.list), pi, v.spread, expectedType)
 			expr, err := t.lowerArg(v, s, false)
 			if err != nil {
 				return nil, err
@@ -2916,7 +2926,7 @@ func (t *galaASTTransformer) transformFunctionArgs(
 		// the Failure itself (see tryThunkValue).
 		// A literal's field is no Try thunk of the type's own Apply: a
 		// fallible Go call there is reported as in a struct with no Apply.
-		tryThunk := len(args) == 1 && !literal && isTryThunkParam(funcCallCtx, slotIdx) && !thunkReturnsError(expectedType)
+		tryThunk := !literal && isTryThunkArg(funcCallCtx, len(args), slotIdx, v.spread, expectedType)
 		expr, aerr := t.lowerFunctionArg(v, expectedType, callCtx, funcParamIndex(callCtx.funcMeta, slotIdx), argPlace{slot: slotIdx, name: argName, fieldSlot: fieldSlot}, tryThunk)
 		if aerr != nil {
 			return nil, aerr
@@ -10039,18 +10049,20 @@ func (t *galaASTTransformer) slotTypedGenericMethodCall(p postfixSrc, suffixes [
 // method pre-pass set aside (a call only its slot's result can type), against
 // what typeSubst binds now: its slot is open only for a method type
 // parameter it names that is still unbound. view is the default-to-any view
-// of typeSubst the method's other arguments are lowered against.
-func (t *galaASTTransformer) lowerDeferredByName(methodMeta *transpiler.MethodMetadata, typeMeta *transpiler.TypeMetadata, i int, v argValue, view func() typeSubstMap, typeSubst typeSubstMap) (ast.Expr, error) {
+// of typeSubst the method's other arguments are lowered against; nargs is
+// the call's argument count (see isTryThunkArg).
+func (t *galaASTTransformer) lowerDeferredByName(methodMeta *transpiler.MethodMetadata, typeMeta *transpiler.TypeMetadata, i int, v argValue, nargs int, view func() typeSubstMap, typeSubst typeSubstMap) (ast.Expr, error) {
 	ctx := t.buildMethodCallContext(methodMeta, view(), false)
 	if typeMeta != nil {
 		ctx.recvTypeParams = typeMeta.TypeParams
 	}
 	expectedType := t.expectedArgType(ctx, i, false)
 	open := false
-	if pi := methodParamIndex(methodMeta, i); pi >= 0 {
+	pi := methodParamIndex(methodMeta, i)
+	if pi >= 0 {
 		open = typeMentionsTypeParam(methodMeta.ParamTypes[pi], unboundTypeParams(methodMeta.TypeParams, typeSubst))
 	}
-	return t.lowerArg(v, slot{typ: expectedType, open: open, settledResult: t.methodSettledResult(methodMeta, typeMetaParams(typeMeta), nil, methodParamIndex(methodMeta, i))}, false)
+	return t.lowerArg(v, slot{typ: expectedType, open: open, settledResult: t.methodSettledResult(methodMeta, typeMetaParams(typeMeta), nil, pi), tryThunk: isTryThunkArg(ctx, nargs, pi, false, expectedType)}, false)
 }
 
 // typeMetaParams is meta's type parameters, none for a nil meta.

@@ -1,0 +1,62 @@
+package transformer_test
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// TestTryThunkMethodArg pins that a fallible Go call passed by name to a
+// method shaped like Try is its thunk, as it is for a function of the same
+// shape: the thunk returns the call's value and panics on its error, which
+// the Try turns into the Failure (#1570). A method of another shape still
+// reports the call as GALA-E0049.
+func TestTryThunkMethodArg(t *testing.T) {
+	const header = `package main
+
+import "strconv"
+
+struct Runner(n int)
+
+func (r Runner) Attempt(f func() int) Try[int] = Try(f)
+
+func (r Runner) Gen[T any](f func() T) Try[T] = Try(f)
+
+func (r Runner) Run(f func() int) int = f()
+
+func (r Runner) Two(n int, f func() int) Try[int] = Try(f)
+
+struct Cell[T any](v T)
+
+func (c Cell[T]) Attempt(f func() T) Try[T] = Try(f)
+
+func main() {
+    `
+	const thunk = "func() int {\n\t\t_v0, _err := strconv.Atoi(\"12\")\n\t\tif _err != nil {\n\t\t\tpanic(_err)\n\t\t}\n\t\treturn _v0\n\t}"
+	tests := []struct {
+		name, body string
+		wantErr    bool
+	}{
+		{"a method", `Println(Runner(1).Attempt(strconv.Atoi("12")))`, false},
+		{"a method, passed by name", `Println(Runner(1).Attempt(f = strconv.Atoi("12")))`, false},
+		{"a generic method", `Println(Runner(1).Gen(strconv.Atoi("12")))`, false},
+		{"a generic receiver's method", `Println(Cell(1).Attempt(strconv.Atoi("12")))`, false},
+		{"Try's Apply", `Println(Success(1).Apply(strconv.Atoi("12")))`, false},
+		{"a method not returning Try", `Println(Runner(1).Run(strconv.Atoi("12")))`, true},
+		{"a method of two parameters", `Println(Runner(1).Two(1, strconv.Atoi("12")))`, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := newAliasExpectedTranspiler().Transpile(header+tt.body+"\n}\n", "")
+			if tt.wantErr {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), "GALA-E0049")
+				return
+			}
+			require.NoError(t, err)
+			assert.Contains(t, got, thunk)
+			assert.NotContains(t, got, "GoTry(strconv.Atoi")
+		})
+	}
+}
