@@ -366,7 +366,9 @@ In a package of `quietInitPackages` (`Gala/GoCore/Run.lean`, the same list as ga
 initializer reaches a construct outside GoCore, such as reflection in `std/types.go`, is
 left poisoned: reading it ends the run `unsupported`. This rests on the assumption galaspec
 and gala2lean share, that these packages print nothing and do not panic while they
-initialize. In any other package such an initializer ends the run `unsupported`.
+initialize; it is an entry of the trusted base (docs/FORMAL_SEMANTICS.MD, "What is
+trusted"), not proved for the real `std` (M6, step 4). In any other package such an
+initializer ends the run `unsupported`.
 
 **Tested:** `formal/tests/gocore` holds Go programs whose output, outcome and panic text
 come from a real `go run` (`tests/gocore/regen.sh`). They cover:
