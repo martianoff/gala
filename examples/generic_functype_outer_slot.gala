@@ -1,0 +1,27 @@
+package main
+
+type GThunk[T any] func() T
+
+func run[T any](f GThunk[T]) T = f()
+
+// A generic call in the by-name slot of an outer generic call: the type the
+// outer call fills binds the slot, which says what the inner call returns.
+
+// Try[T] binds Try's thunk to func() T: run(f) is a T, f the function itself.
+func passTry[T any](f GThunk[T]) Try[T] = Try(run(f))
+
+// The same with another type parameter name.
+func passTryU[U any](f GThunk[U]) Try[U] = Try(run(f))
+
+// Try[GThunk[U]] binds the thunk to func() GThunk[U]: run(f) is a GThunk[U],
+// f a by-name value of run's T.
+func keepTry[U any](f GThunk[U]) Try[GThunk[U]] = Try(run(f))
+
+func main() {
+    Println(passTry(() => 7))
+    Println(passTryU(() => 8))
+    keepTry(() => 9) match {
+        case Success(g) => Println(g())
+        case Failure(e) => Println(e)
+    }
+}

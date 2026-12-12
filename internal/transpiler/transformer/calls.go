@@ -2899,6 +2899,9 @@ func (t *galaASTTransformer) transformFunctionArgs(
 		// A slot retyped from a literal's field (fromField: its basic
 		// signature is not Apply's) is no Try thunk of Apply: a fallible Go
 		// call there is reported as in a struct with no Apply.
+		if !v.spread && !fromField {
+			expectedType = t.outerBoundArgSlot(v, expectedType, callCtx, slotIdx)
+		}
 		tryThunk := len(args) == 1 && !fromField && isTryThunkParam(funcCallCtx, slotIdx) && !thunkReturnsError(expectedType)
 		expr, aerr := t.lowerFunctionArg(v, expectedType, callCtx, funcParamIndex(callCtx.funcMeta, slotIdx), argPlace{slot: slotIdx, name: argName, fromField: fromField, fieldSlot: fieldSlot}, tryThunk)
 		if aerr != nil {
@@ -3206,6 +3209,42 @@ func (t *galaASTTransformer) structFieldSlots(declared []transpiler.Type, subst 
 		slots[i] = t.substituteTranspilerTypeParams(ft, subst)
 	}
 	return slots
+}
+
+// outerBoundArgSlot is the slot of v, an argument of a companion Apply none
+// of whose type arguments are written, typed by the bindings the slot the
+// call fills gives (callCtx.applySlotTypeSubst) where expected leaves them
+// open: `func() U` for run(f) in `Try(run(f))` returning a Try[U]. Only an
+// argument that calls a generic GALA function gets it, which reads the slot
+// to tell a function value of its parameter's own type from a by-name value
+// (ofDeclaredFuncType); any other keeps expected.
+func (t *galaASTTransformer) outerBoundArgSlot(v argValue, expected transpiler.Type, callCtx functionCallContext, slotIdx int) transpiler.Type {
+	mm := callCtx.applyMethodMeta
+	if mm == nil || len(callCtx.applySlotTypeSubst) == 0 || !transpiler.ContainsUnusable(expected) || !v.expr.ok() {
+		return expected
+	}
+	call, ok := patExpr{exprSrc: v.expr}.callPattern()
+	if !ok {
+		return expected
+	}
+	if fm := t.getFunction(call.head.primaryIdent()); fm == nil || len(fm.TypeParams) == 0 {
+		return expected
+	}
+	i := methodParamIndex(mm, slotIdx)
+	if i < 0 || i >= len(mm.ParamTypes) {
+		return expected
+	}
+	named := map[string]bool{}
+	t.collectReferencedParams(mm.ParamTypes[i], callCtx.applyTypeParams, named)
+	for tp := range named {
+		if _, ok := callCtx.applySlotTypeSubst[tp]; !ok {
+			return expected
+		}
+	}
+	if bound := t.substituteTranspilerTypeParams(mm.ParamTypes[i], callCtx.applySlotTypeSubst); !transpiler.ContainsUnusable(bound) {
+		return bound
+	}
+	return expected
 }
 
 // lowerFunctionArg lowers one argument of a regular call (see lowerArg). For a
@@ -3657,6 +3696,11 @@ type functionCallContext struct {
 	// them and would miss their expected type entirely.
 	applyMethodMeta *transpiler.MethodMetadata
 	applyTypeSubst  typeSubstMap
+	// applySlotTypeSubst: the type arguments of an Apply none are written
+	// for that the slot the call fills gives (`Try[U]` binds Try's T to U),
+	// read only to type an argument that is a generic GALA call
+	// (outerBoundArgSlot).
+	applySlotTypeSubst typeSubstMap
 	// applyTypeParams carries the companion type's own type-param names so the
 	// argument pass can mask unresolved Apply parameter result types (see
 	// resolveExpectedArgType's companion-Apply branch).
@@ -3809,6 +3853,9 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 					// A partial list (`Mk[int](2, (x) => …)`) is completed
 					// from the arguments as a generic function call's is, so
 					// no argument is lowered against a bare type-parameter name.
+					if len(ctx.applyTypeSubst) == 0 {
+						ctx.applySlotTypeSubst = t.resultSlotTypeArgs(ctx.applyMethodMeta.ReturnType, typeMeta.TypeParams, slotType)
+					}
 					if n := len(ctx.applyTypeSubst); n > 0 && n < len(typeMeta.TypeParams) && args.at.ok() {
 						var placeholders map[string]bool
 						// The slot the call fills gives what its result

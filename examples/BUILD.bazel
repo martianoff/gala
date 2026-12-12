@@ -357,6 +357,12 @@ gala_exec_test(
 )
 
 gala_exec_test(
+    name = "generic_functype_outer_slot",
+    src = "generic_functype_outer_slot.gala",
+    expected = "generic_functype_outer_slot.out",
+)
+
+gala_exec_test(
     name = "generic_functype_passthrough",
     src = "generic_functype_passthrough.gala",
     expected = "generic_functype_passthrough.out",
