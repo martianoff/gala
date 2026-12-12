@@ -73,6 +73,7 @@ var setScopedFieldNonZero = map[string]func(*galaASTTransformer){
 	"expectedArgTypes":      func(t *galaASTTransformer) { t.expectedArgTypes.push(transpiler.BasicType{Name: "int"}) },
 	"matchInStatementPos":   func(t *galaASTTransformer) { t.matchInStatementPos = true },
 	"loweringDefault":       func(t *galaASTTransformer) { t.loweringDefault = &defaultLowering{} },
+	"goCtor":                func(t *galaASTTransformer) { t.goCtor = &goCtorLowering{} },
 	"interpolationScope":    func(t *galaASTTransformer) { t.interpolationScope = &scope{} },
 	"callFrames":            func(t *galaASTTransformer) { t.callFrames = []*callFrame{{}} },
 	"pendingMatchStmtBlock": func(t *galaASTTransformer) { t.pendingMatchStmtBlock = &ast.BlockStmt{} },

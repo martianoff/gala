@@ -60,7 +60,9 @@ func (t *galaASTTransformer) checkConstOperand(tok token.Token, leftFrom, leftTo
 // slot of type typ, when it is an untyped constant typ cannot hold
 // (constMisfit): `3` for a `string`, `1.5` for an `int`.
 func (t *galaASTTransformer) checkConstSlot(expr ast.Expr, typ transpiler.Type, at srcNode) error {
-	if why := t.typeParamConstMisfit(expr, typ); why != "" && at.ok() {
+	if why := t.typeParamConstMisfit(expr, typ); why != "" && t.loweringGoCtorDefault() {
+		t.goCtor.untypable = true
+	} else if why != "" && at.ok() {
 		r := at.rng()
 		return spanErrorAt(galaerr.CodeConstantMisfit, r, r,
 			fmt.Sprintf("the constant %s cannot be %s, the type expected here: %s", at.sourceText(), displayType(typ), why),
