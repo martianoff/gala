@@ -924,7 +924,7 @@ func (t *galaASTTransformer) transformCompositeLiteral(c compositeSrc) (ast.Expr
 			omitted, err := withoutCallFrame(t, func() ([]ast.Expr, error) {
 				return t.fillOmittedStructFields(typeName, resolvedTypeName, target.fields,
 					func(_ int, name string) bool { return given[name] },
-					typeArgSubst, line, col, false, nil)
+					typeArgSubst, nil, line, col, false, nil)
 			})
 			if err != nil {
 				return nil, err

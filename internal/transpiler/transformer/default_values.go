@@ -77,7 +77,7 @@ func (t *galaASTTransformer) lowerDefaultValue(typ transpiler.Type, line, col in
 	}
 	typeExpr := t.typeToExpr(typ)
 	elts, err := t.fillOmittedStructFields(stripPackagePrefix(typ.BaseName()), resolved, fields,
-		func(int, string) bool { return false }, t.structTypeArgSubst(typeExpr, resolved), line, col, false, seen)
+		func(int, string) bool { return false }, t.structTypeArgSubst(typeExpr, resolved), nil, line, col, false, seen)
 	if err != nil || len(elts) == 0 {
 		return nil, err
 	}
@@ -122,7 +122,7 @@ func (t *galaASTTransformer) sealedDefaultValue(typ transpiler.Type, meta *trans
 	for i, ft := range dv.FieldTypes {
 		if apply != nil {
 			if _, ok := apply.DefaultExprs[i]; ok {
-				v, err := t.caseFieldDefault(apply, i, &ast.CompositeLit{Type: companionExpr}, companion, line, col)
+				v, err := t.caseFieldDefault(apply, i, &ast.CompositeLit{Type: companionExpr}, companion, nil, line, col)
 				if err != nil {
 					return nil, err
 				}

@@ -133,7 +133,7 @@ func (t *galaASTTransformer) sealedCaseConstructor(parent string, vi *sealedVari
 		caseName: vi.name,
 		params:   params,
 		defaultOf: func(i int) (ast.Expr, error) {
-			return t.caseFieldDefault(applyMeta, i, &ast.CompositeLit{Type: companionType}, genericType(vi.name, tParams), line, col)
+			return t.caseFieldDefault(applyMeta, i, &ast.CompositeLit{Type: companionType}, genericType(vi.name, tParams), nil, line, col)
 		},
 		build:   func(args []ast.Expr) ast.Expr { return applyCall(companionType, args) },
 		doc:     doc,
@@ -175,7 +175,7 @@ func (t *galaASTTransformer) structGoConstructor(name string, fieldNames []strin
 		parent: name,
 		params: params,
 		defaultOf: func(i int) (ast.Expr, error) {
-			return t.declaredFieldDefault(meta, fieldNames[i], fieldTypes[fieldNames[i]], selfArgs, line, col)
+			return t.declaredFieldDefault(meta, fieldNames[i], fieldTypes[fieldNames[i]], selfArgs, nil, line, col)
 		},
 		build: func(args []ast.Expr) ast.Expr {
 			elts := make([]ast.Expr, len(args))
