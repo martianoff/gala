@@ -8284,14 +8284,24 @@ func (t *galaASTTransformer) returnsVoid(thunk ast.Expr) bool {
 	return found
 }
 
-// isVoidLit reports whether e is the literal Void{} (stdIdent), as std
-// itself or another package names it.
+// isVoidLit reports whether e, a returned value, is Void as a Try thunk's
+// lowering gives it: the literal Void{}, or an IIFE returning Void
+// (tryThunkIIFE, errorBranches).
 func isVoidLit(e ast.Expr) bool {
-	c, ok := e.(*ast.CompositeLit)
-	if !ok {
-		return false
+	switch e := ast.Unparen(e).(type) {
+	case *ast.CompositeLit:
+		return isVoidTypeExpr(e.Type)
+	case *ast.CallExpr:
+		lit, ok := e.Fun.(*ast.FuncLit)
+		return ok && len(e.Args) == 0 && lit.Type.Results != nil && len(lit.Type.Results.List) == 1 && isVoidTypeExpr(lit.Type.Results.List[0].Type)
 	}
-	switch typ := c.Type.(type) {
+	return false
+}
+
+// isVoidTypeExpr reports whether e names Void (stdIdent), as std itself or
+// another package names it.
+func isVoidTypeExpr(e ast.Expr) bool {
+	switch typ := e.(type) {
 	case *ast.Ident:
 		return typ.Name == "Void"
 	case *ast.SelectorExpr:

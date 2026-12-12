@@ -350,6 +350,8 @@ func TestThunkSugar_TrySlotFixesThunkType(t *testing.T) {
 		"func run(f func() error) Try[error] = Try(f)",
 		"import \"os\"\n\nfunc run(p string) Try[error] = Try(os.Remove(p))",
 		"func fail() error = nil\n\nfunc run() Try[error] = Try(() => fail())",
+		"func fail() error = nil\n\nfunc run() Try[error] = Try(() => {\n    fail()\n})",
+		"func fail() error = nil\n\nfunc run(c bool) Try[error] = Try(if (c) fail() else fail())",
 	} {
 		t.Run(decl, func(t *testing.T) {
 			_, err := trans.Transpile("package main\n\n"+decl+"\n\nfunc main() {\n    Println(1)\n}", "")
