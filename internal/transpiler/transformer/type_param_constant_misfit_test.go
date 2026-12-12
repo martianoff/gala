@@ -30,6 +30,10 @@ func TestTypeParamConstantMisfit(t *testing.T) {
     if z == z { return "s" }
     z
 }`, `the constant "s" cannot be T`},
+		{"a bool constant", `func f[T any](z T) T = true`, "the constant true cannot be T"},
+		{"a Go package constant", `import "math"
+
+func f[T any](z T) T = math.Pi`, "the constant math.Pi cannot be T"},
 		{"a GALA interface constraint", `interface Shower {
     Show() string
 }

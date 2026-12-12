@@ -560,29 +560,38 @@ func (t *galaASTTransformer) declaredConstraints(tParams *ast.FieldList) map[str
 // rejectsValue reports whether Go rejects val, a lowered value, where a type
 // parameter constrained by c is expected: val is a value of a predeclared
 // type (`func() int { ... }()`, an if-expression over constants), or an
-// untyped constant some type c allows cannot hold. `any`, `comparable` and a
-// GALA interface allow every type; a Go constraint records the kinds its
-// type set rejects (`cmp.Ordered` holds a string, so no number fits).
+// untyped constant some type c allows cannot hold (constConstraintMisfit).
 func (t *galaASTTransformer) rejectsValue(c transpiler.Type, val ast.Expr) bool {
-	if predeclaredResultCall(val) {
-		return true
-	}
+	return predeclaredResultCall(val) || t.constConstraintMisfit(c, val) != ""
+}
+
+// constConstraintMisfit says why val, an untyped constant, is no value of a
+// type parameter constrained by c: a type c allows cannot hold it. `any`,
+// `comparable` and a GALA interface allow every type; a Go constraint records
+// the kinds its type set rejects (`cmp.Ordered` holds strings and numbers, so
+// neither kind fits). The reason completes "T is ...". "" when val is no
+// untyped constant, or c's types all hold it.
+func (t *galaASTTransformer) constConstraintMisfit(c transpiler.Type, val ast.Expr) string {
 	if !t.isUntypedConstArg(val) {
-		return false
+		return ""
 	}
+	const everyType = ", whose types include ones no constant is a value of"
 	if !transpiler.IsInterfaceConstraint(c) {
-		return true
+		return "constrained by " + transpiler.ConstraintString(c) + everyType
 	}
 	if meta := t.getTypeMeta(c.BaseName()); meta != nil && meta.IsInterface {
-		return true
+		return "constrained by the interface " + t.sourceTypeName(c) + everyType
 	}
-	kind := "string"
+	kind, noun := "string", "string"
 	if t.isUntypedBoolConst(val) {
-		kind = "bool"
+		kind, noun = "bool", "bool"
 	} else if num, ok := t.untypedNumericConstExprDefault(val); ok {
-		kind = num
+		kind, noun = num, "numeric"
 	}
-	return t.rejectsConstOf(c, transpiler.BasicType{Name: kind})
+	if t.rejectsConstOf(c, transpiler.BasicType{Name: kind}) {
+		return fmt.Sprintf("constrained by %s, which allows a type that cannot hold a %s constant", t.sourceTypeName(c), noun)
+	}
+	return ""
 }
 
 // constantIntoTypeParam reports whether val, a lowered default of Go type

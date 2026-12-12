@@ -64,59 +64,30 @@ func (t *galaASTTransformer) checkConstSlot(expr ast.Expr, typ transpiler.Type, 
 		r := at.rng()
 		return spanErrorAt(galaerr.CodeConstantMisfit, r, r,
 			fmt.Sprintf("the constant %s cannot be %s, the type expected here: %s", at.sourceText(), displayType(typ), why),
-			fmt.Sprintf("convert it where %s is known, or give %s a constraint whose types all hold it", displayType(typ), displayType(typ)))
+			fmt.Sprintf("convert it where %[1]s is known, or give %[1]s a constraint whose types all hold it", displayType(typ)))
 	}
 	return t.checkConstFits(expr, typ, at, "the type expected here", "the expected type")
 }
 
-// typeParamConstMisfit says why expr, an untyped constant written with
-// literals, is no value of typ, a type parameter of the enclosing
-// declaration: a type its constraint allows cannot hold it. `any`,
-// `comparable` and a GALA interface allow every type; a Go constraint records
-// the kinds of constant some type of its type set rejects (`cmp.Ordered`
-// holds strings and numbers, so neither kind fits). "" when expr is no such
-// constant, typ no such parameter or one whose constraint is not recorded, or
-// its constraint's types all hold it.
+// typeParamConstMisfit says why expr, an untyped constant, is no value of
+// typ, a type parameter of the enclosing declaration whose constraint allows
+// a type that cannot hold it (constConstraintMisfit). "" when typ is no such
+// parameter or one whose constraint is not recorded, or expr fits.
 func (t *galaASTTransformer) typeParamConstMisfit(expr ast.Expr, typ transpiler.Type) string {
 	param, ok := typ.(transpiler.BasicType)
 	if !ok || !t.activeTypeParams[param.Name] {
 		return ""
 	}
-	kind := "string"
-	if !isUntypedStringConst(expr) {
-		if kind, ok = untypedNumericConstDefault(expr); !ok {
-			return ""
-		}
-	}
 	// Code read in another declaration's scope (a parameter's default, see
 	// onlyTypeParams) binds the names without their constraints: unknown.
 	c, known := t.typeParamConstraints[param.Name]
-	switch {
-	case !known:
+	if !known {
 		return ""
-	case !transpiler.IsInterfaceConstraint(c):
-		return fmt.Sprintf("%s is constrained by %s, whose types include ones no constant is a value of", param.Name, transpiler.ConstraintString(c))
-	case t.isGalaInterface(c):
-		return fmt.Sprintf("%s is constrained by the interface %s, whose types include ones no constant is a value of", param.Name, t.sourceTypeName(c))
-	case t.rejectsConstOf(c, transpiler.BasicType{Name: kind}):
-		return fmt.Sprintf("%s is constrained by %s, which allows a type that cannot hold a %s constant", param.Name, t.sourceTypeName(c), kindNoun(kind))
+	}
+	if why := t.constConstraintMisfit(c, expr); why != "" {
+		return param.Name + " is " + why
 	}
 	return ""
-}
-
-// isGalaInterface reports whether c names an interface declared in GALA.
-func (t *galaASTTransformer) isGalaInterface(c transpiler.Type) bool {
-	meta := t.getTypeMeta(c.BaseName())
-	return meta != nil && meta.IsInterface
-}
-
-// kindNoun is how a message names the kind of a constant whose default type
-// is name: "string", or "numeric".
-func kindNoun(name string) string {
-	if name == "string" {
-		return "string"
-	}
-	return "numeric"
 }
 
 // checkConstFits is checkConstSlot for a slot whose type the message
