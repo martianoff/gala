@@ -790,3 +790,32 @@ func main() {
 	assert.Equal(t, 3, strings.Count(out, "run(g)"), "each g must be passed as itself; generated:\n%s", out)
 	assert.NotContains(t, out, "func() GThunk[U] {", "g must not be lifted into a thunk; generated:\n%s", out)
 }
+
+// A generic call in the by-name slot of an outer companion Apply none of
+// whose type arguments are written reads the slot the outer call fills:
+// Try[U] makes run(g) a U, so g is run's function, passed as itself; and
+// Try[GThunk[U]] makes it a GThunk[U], so g is a by-name value, lifted.
+func TestThunkSugar_OwnFunctionTypeInOuterByNameSlot(t *testing.T) {
+	input := `package main
+
+type GThunk[T any] func() T
+
+func run[T any](f GThunk[T]) T = f()
+
+func pass[U any](g GThunk[U]) Try[U] = Try(run(g))
+
+func keep[U any](g GThunk[U]) Try[GThunk[U]] = Try(run(g))
+
+func main() {
+    Println(pass(() => 7))
+    Println(keep(() => 8).IsSuccess())
+}`
+
+	out, err := newThunkSugarTranspiler().Transpile(input, "")
+	require.NoError(t, err)
+	pass := out[strings.Index(out, "func pass["):strings.Index(out, "func keep[")]
+	keep := out[strings.Index(out, "func keep["):strings.Index(out, "func main(")]
+	assert.Contains(t, pass, "run(g)", "g must be passed as itself; generated:\n%s", out)
+	assert.NotContains(t, pass, "run(func()", "g must not be lifted in pass; generated:\n%s", out)
+	assert.Contains(t, keep, "run(func() GThunk[U] {", "g must be lifted in keep; generated:\n%s", out)
+}

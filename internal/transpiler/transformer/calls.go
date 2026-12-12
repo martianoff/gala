@@ -2922,6 +2922,9 @@ func (t *galaASTTransformer) transformFunctionArgs(
 			}
 			expectedType = t.genericGoLambdaSlot(goSig, slotIdx, prior, fun)
 		}
+		if !v.spread && !literal {
+			expectedType = t.outerBoundArgSlot(v, expectedType, callCtx, slotIdx)
+		}
 		// The sole argument of Try(...) is its thunk: a Go call's error there is
 		// the Failure itself (see tryThunkValue).
 		// A literal's field is no Try thunk of the type's own Apply: a
@@ -3231,6 +3234,60 @@ func (t *galaASTTransformer) structFieldSlots(declared []transpiler.Type, subst 
 		slots[i] = t.substituteTranspilerTypeParams(ft, subst)
 	}
 	return slots
+}
+
+// outerBoundArgSlot is the slot of v, a positional argument of a companion
+// Apply that neither writes nor so far infers a type argument, typed by the
+// bindings the slot the call fills gives where expected leaves them open:
+// `func() U` for run(f) in `Try(run(f))` returning a Try[U]. Only an argument
+// that calls a generic GALA function gets it, which reads the slot to tell a
+// function value of its parameter's own type from a by-name value
+// (ofDeclaredFuncType); any other keeps expected.
+func (t *galaASTTransformer) outerBoundArgSlot(v argValue, expected transpiler.Type, callCtx functionCallContext, slotIdx int) transpiler.Type {
+	// A struct literal's slots are its fields, not Apply's parameters.
+	mm := callCtx.applyMethodMeta
+	if mm == nil || callCtx.structLiteral || len(callCtx.applyTypeSubst) > 0 || !transpiler.ContainsUnusable(expected) || !v.expr.ok() {
+		return expected
+	}
+	call, ok := patExpr{exprSrc: v.expr}.callPattern()
+	if !ok || call.head.hasCases() {
+		return expected
+	}
+	name := call.head.primaryIdent()
+	if name == "" || t.shadowingScope(name) != nil {
+		return expected
+	}
+	if fm := t.getFunction(name); fm == nil || len(fm.TypeParams) == 0 {
+		return expected
+	}
+	// The parameter names none of Apply's own type parameters, which the
+	// slot cannot bind.
+	i := methodParamIndex(mm, slotIdx)
+	if i < 0 || i >= len(mm.ParamTypes) || typeMentionsTypeParam(mm.ParamTypes[i], mm.TypeParams) {
+		return expected
+	}
+	fromSlot := t.resultSlotTypeArgs(mm.ReturnType, callCtx.applyTypeParams, callCtx.slotType)
+	if len(fromSlot) == 0 {
+		return expected
+	}
+	// Each binding is the slot's own type, no interface: a wider slot
+	// (`Try[Stringer]`) says nothing of what the inner call returns. An `any`
+	// binding, the one an open slot holds too, concreteFuncSlot rejects below;
+	// a Go type this file has no information on may be an interface too.
+	named := map[string]bool{}
+	t.collectReferencedParams(mm.ParamTypes[i], callCtx.applyTypeParams, named)
+	for tp := range named {
+		b, ok := fromSlot[tp]
+		if !ok || t.isInterfaceType(b) || t.isGoTypeWithoutInfo(b) {
+			return expected
+		}
+	}
+	// Only a plain function slot (a thunk): a Sendable one (Future's body)
+	// runs its argument elsewhere, so the inner call stays inside it.
+	if bound := t.substituteTranspilerTypeParams(mm.ParamTypes[i], fromSlot); t.concreteFuncSlot(bound) {
+		return bound
+	}
+	return expected
 }
 
 // lowerFunctionArg lowers one argument of a regular call (see lowerArg). For a
