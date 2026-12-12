@@ -26,15 +26,15 @@ func TestTypeParamConstantMisfit(t *testing.T) {
 }`, "the constant 2 cannot be T, the type expected here: T is constrained by comparable"},
 		{"a lambda result", `func f[T any](z T) func(int) T = (n) => 3`,
 			"the constant 3 cannot be T"},
-		{"a return statement", `func f[T any](z T) T {
-    if z == z { return "s" }
+		{"a return statement", `func f[T comparable](z T) T {
+    if (z == z) { return "s" }
     z
 }`, `the constant "s" cannot be T`},
 		{"a bool constant", `func f[T any](z T) T = true`, "the constant true cannot be T"},
 		{"a Go package constant", `import "math"
 
 func f[T any](z T) T = math.Pi`, "the constant math.Pi cannot be T"},
-		{"a GALA interface constraint", `interface Shower {
+		{"a GALA interface constraint", `type Shower interface {
     Show() string
 }
 
