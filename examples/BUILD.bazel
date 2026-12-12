@@ -309,6 +309,14 @@ gala_exec_test(
     expected = "placeholder_field_default_written.out",
 )
 
+# A placeholder lambda for a generic struct's field takes the field's
+# declared result when the slot gives the type argument (#1538).
+gala_exec_test(
+    name = "placeholder_slot_type_args",
+    src = "placeholder_slot_type_args.gala",
+    expected = "placeholder_slot_type_args.out",
+)
+
 # A generic struct's or case's default of a type built from T that Go
 # cannot write for every T (a constant inside another value, a value of a type
 # of its own) builds: its Go constructor takes the field as a parameter.

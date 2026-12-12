@@ -1,0 +1,46 @@
+package main
+
+// A placeholder lambda for a generic struct's or sealed case's field,
+// passed or its default, takes the field's declared result when the slot
+// the construction fills gives the type argument (#1538): `val m
+// Mapper[float64] = Mapper(0.5)` spells Mapper[float64] in the Go literal,
+// so its G is a func(int) float64, not the body's func(int) int, which go
+// build rejected.
+
+struct Mapper[T any](Z T, G func(int) T = if (_ > 0) 1 else 0)
+
+struct OnlyG[T any](G func(int) T = if (_ > 0) 1 else 0)
+
+struct Mk[T any](G func(int) T)
+
+type OG[T any] OnlyG[T]
+
+sealed type GM[T any] {
+    case GOnly(G func(int) T = if (_ > 0) 1 else 0)
+    case Other(V T)
+}
+
+func caseG(s GM[float64]) float64 = s match {
+    case GOnly(g) => g(3)
+    case Other(v) => v
+}
+
+func made() Mapper[float64] = Mapper(0.5)
+
+func main() {
+    val a Mapper[float64] = Mapper(0.5)
+    Println(a.G(3) / 4)
+    Println(made().G(3) / 4)
+    val b Mapper[float64] = Mapper(Z = 0.5)
+    Println(b.G(-3) / 4)
+    val c OnlyG[float64] = OnlyG()
+    Println(c.G(3) / 8)
+    val d Mapper[float64] = Mapper(0.5, if (_ > 0) 1 else 0)
+    Println(d.G(3) / 16)
+    val e Mk[float64] = Mk(if (_ > 0) 1 else 0)
+    Println(e.G(3) / 2)
+    val f OG[float64] = OG()
+    Println(f.G(3) / 32)
+    val g GM[float64] = GOnly()
+    Println(caseG(g) / 64)
+}
