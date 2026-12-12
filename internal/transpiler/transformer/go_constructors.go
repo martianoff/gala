@@ -664,7 +664,7 @@ func (t *galaASTTransformer) typedIntoTypeParam(expr ast.Expr, typ transpiler.Ty
 		_, ok := t.ownTypeParamConstraint(name)
 		return ok
 	})
-	if !names || t.isUntypedConstArg(expr) {
+	if !names || isNilIdent(expr) || t.isUntypedConstArg(expr) {
 		return nil
 	}
 	vt := t.getExprTypeName(expr)
