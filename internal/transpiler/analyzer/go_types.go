@@ -1928,16 +1928,15 @@ func defaultsSatisfying(iface *types.Interface) transpiler.ConstDefaults {
 		}
 	}
 	var sat transpiler.ConstDefaults
-	for i, kind := range constDefaultKinds {
-		if types.Satisfies(types.Typ[kind], iface) {
-			sat |= 1 << i
+	for _, kind := range constDefaultKinds {
+		if typ := types.Typ[kind]; types.Satisfies(typ, iface) {
+			sat |= transpiler.ConstDefaultOf(typ.Name())
 		}
 	}
 	return sat
 }
 
-// constDefaultKinds is the default types of untyped constants, in the order
-// of their transpiler.ConstDefaults bits.
+// constDefaultKinds is the default types of untyped constants.
 var constDefaultKinds = [...]types.BasicKind{types.Bool, types.String, types.Int, types.Int32, types.Float64, types.Complex128}
 
 // settledType reports whether t mentions neither an unresolved type nor a

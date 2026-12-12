@@ -1,6 +1,7 @@
 int
 float64
 1
+float64 2.5
 int 0
 int 0
 time.Duration 1
@@ -9,3 +10,4 @@ time.Duration 1
 float64 time.Duration
 None()
 float64 1
+float64

@@ -38,6 +38,11 @@ type tailCtx struct {
 	// generic is the function's metadata when it has type parameters, nil
 	// otherwise (see instantiatesAnother).
 	generic *transpiler.FunctionMetadata
+	// defaultsOff: two tail calls bind a type parameter to different default
+	// types (`f(n - 1, 1)` and `f(n - 1, 2.0)`), so the instantiations would
+	// call each other at every step; they stay loop steps (see
+	// instantiatesAnother).
+	defaultsOff bool
 }
 
 // tailResultSlot is the slot a terminal branch fills: the declared return
@@ -154,6 +159,7 @@ func (t *galaASTTransformer) tryTransformSelfTailRecursion(
 	if funcType.TypeParams != nil {
 		if fm, ok := t.functionByName(funcName); ok && len(fm.TypeParams) > 0 {
 			tc.generic = fm
+			tc.defaultsOff = t.defaultsConflict(ifExpr, tc, map[string]string{})
 		}
 	}
 
@@ -266,8 +272,11 @@ func (t *galaASTTransformer) instantiatesAnother(call callPat, tc *tailCtx) (ano
 		// rejects still makes the call another function.
 		builds = builds && t.defaultSatisfies(c, typ)
 	}
+	if !builds || len(defaults) == 0 {
+		return false, nil
+	}
 	keys := slices.Collect(maps.Keys(defaults))
-	if !builds || len(defaults) == 0 || typeMentionsTypeParam(fm.ReturnType, keys) {
+	if typeMentionsTypeParam(fm.ReturnType, keys) {
 		return false, nil
 	}
 	// Go's call infers every type parameter from its arguments, or it does
@@ -276,14 +285,47 @@ func (t *galaASTTransformer) instantiatesAnother(call callPat, tc *tailCtx) (ano
 	// other's argument before the constant does (E to E for an `s S`): the
 	// call is then this very function.
 	for _, tp := range fm.TypeParams {
-		if _, byTyped := typed[tp]; !byTyped && defaults[tp] == nil {
-			return false, nil
+		if defaults[tp] != nil {
+			continue
 		}
-		if defaults[tp] == nil && typeMentionsTypeParam(fm.TypeParamConstraints[tp], keys) {
+		if _, byTyped := typed[tp]; !byTyped || typeMentionsTypeParam(fm.TypeParamConstraints[tp], keys) {
 			return false, nil
 		}
 	}
+	if tc.defaultsOff {
+		return false, nil
+	}
 	return false, defaults
+}
+
+// defaultsConflict reports whether two of the tail self-calls of ifExpr (in
+// the tail positions hasTailSelfCall walks) bind a type parameter to
+// different default types; seen holds the bindings met so far.
+func (t *galaASTTransformer) defaultsConflict(ifExpr ifExprSrc, tc *tailCtx, seen map[string]string) bool {
+	for _, b := range ifExpr.branches() {
+		e := b.expr()
+		if !e.ok() {
+			continue
+		}
+		if nested := t.ifIn(e); nested.ok() {
+			if t.defaultsConflict(nested, tc, seen) {
+				return true
+			}
+			continue
+		}
+		call, ok := selfCall(e, tc.funcName)
+		if !ok || len(call.args.list) != len(tc.paramNames) {
+			continue
+		}
+		_, defaults := t.instantiatesAnother(call, tc)
+		for tp, typ := range defaults {
+			if prev, ok := seen[tp]; ok && prev != typ.String() {
+				return true
+			}
+			seen[tp] = typ.String()
+		}
+	}
+	return false
 }
 
 // rejectsConstOf reports whether no untyped constant whose default type is
@@ -484,6 +526,13 @@ func (t *galaASTTransformer) buildTailCallStep(
 				return nil, false, nil
 			}
 			arg = asserted
+		}
+		// A constant only some types of the set hold (`2.5` under
+		// `~int | ~float64`) is no T for Go, though the guard runs the step
+		// only where T is its default type (see guardDefaultStep): it goes
+		// in through any, whose assertion then holds.
+		if id, ok := tc.paramTypes[i].(*ast.Ident); ok && defaults[id.Name] != nil {
+			arg = &ast.TypeAssertExpr{X: &ast.CallExpr{Fun: ast.NewIdent("any"), Args: []ast.Expr{arg}}, Type: ast.NewIdent(id.Name)}
 		}
 		// A tail call whose argument lowers to a function literal (a lambda,
 		// a by-name value, an if-expression or match) is not rewritten: it
