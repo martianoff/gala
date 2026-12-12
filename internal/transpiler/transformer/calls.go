@@ -817,6 +817,51 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 	// see a concrete expected return type and emit `func(T) U` with the
 	// correct U.
 	//
+	// A receiver type argument spelled like one of the method's own type
+	// parameters (`U` of an enclosing `Box[U]`) reads, once substituted, as
+	// that parameter. Where one does (recvRespelled), the result and each
+	// argument are unified with the method's type parameters renamed apart
+	// (renameTypeParamsApart) and the bindings map back (fromApart), so the
+	// caller's `U` binds none of them.
+	recvRespelled := methodMeta != nil && slices.ContainsFunc(recvTypeArgTypes, func(arg transpiler.Type) bool {
+		return typeMentionsTypeParam(arg, methodMeta.TypeParams)
+	})
+	var apartRename typeSubstMap
+	var apartNames []string
+	if recvRespelled {
+		apartRename, _, apartNames = renameTypeParamsApart(methodMeta.TypeParams, nil)
+	}
+	// A binding that still names a renamed parameter (an argument typed by
+	// its renamed slot) binds nothing.
+	fromApart := func(renamed, into map[string]transpiler.Type) {
+		names := make([]string, len(methodMeta.TypeParams))
+		for k := range names {
+			names[k] = calleeTypeParamPrefix + itoaInt(k)
+		}
+		for k, tp := range methodMeta.TypeParams {
+			if typ, ok := renamed[names[k]]; ok && !typeMentionsTypeParam(typ, names) {
+				into[tp] = typ
+			}
+		}
+	}
+	// recvArgsOwn is recvTypeArgTypes with the method's type parameter
+	// names they spell renamed apart: a parameter read with them names the
+	// method's own type parameters only where the method does (`func(U) T`
+	// of a `Box[U]` reads `func(U) __mtpcr0`, not `func(U) U`). It is for
+	// reading a parameter's shape (the lambda probes below), never for
+	// lowering against.
+	recvArgsOwn := recvTypeArgTypes
+	if recvRespelled {
+		callerRename := make(typeSubstMap, len(methodMeta.TypeParams))
+		for k, tp := range methodMeta.TypeParams {
+			callerRename[tp] = transpiler.NamedType{Name: calleeTypeParamPrefix + "r" + itoaInt(k)}
+		}
+		recvArgsOwn = make([]transpiler.Type, len(recvTypeArgTypes))
+		for k, arg := range recvTypeArgTypes {
+			recvArgsOwn[k] = t.substituteInType(arg, callerRename)
+		}
+	}
+
 	// A non-lambda argument of a known type binds its type parameters before
 	// the slot does (FoldLeft's U is the type of its zero value, `Circle`, in
 	// a `Shape` slot), since Go infers them from it too; an untyped constant
@@ -831,8 +876,14 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 	if methodMeta != nil && typeMeta != nil && len(methodMeta.TypeParams) > 0 && !transpiler.IsUnusableOrAny(pendingExpected) {
 		// The slot binds only what it can name: no type parameter left
 		// unbound by another callee, no masked part (resultSlotTypeArgs).
-		substitutedReturn := t.substituteConcreteTypes(methodMeta.ReturnType, typeMeta.TypeParams, recvTypeArgTypes)
-		fromSlot = t.resultSlotTypeArgs(substitutedReturn, methodMeta.TypeParams, pendingExpected)
+		if recvRespelled {
+			renamedReturn := t.substituteConcreteTypes(t.substituteInType(methodMeta.ReturnType, apartRename), typeMeta.TypeParams, recvTypeArgTypes)
+			fromSlot = make(map[string]transpiler.Type)
+			fromApart(t.resultSlotTypeArgs(renamedReturn, apartNames, pendingExpected), fromSlot)
+		} else {
+			substitutedReturn := t.substituteConcreteTypes(methodMeta.ReturnType, typeMeta.TypeParams, recvTypeArgTypes)
+			fromSlot = t.resultSlotTypeArgs(substitutedReturn, methodMeta.TypeParams, pendingExpected)
+		}
 		slotGiven = maps.Clone(fromSlot)
 		maps.DeleteFunc(fromSlot, func(tp string, inferred transpiler.Type) bool {
 			_, written := typeSubst[tp]
@@ -903,13 +954,6 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 	// default type: a lambda argument may need another (see
 	// lowerLambdaOverWeakConst).
 	weakConst := make(map[string]transpiler.Type)
-	// A by-name constant binds as a bare one (isWeakConstArg) only where its
-	// thunk can then be given the type: not when a receiver type argument is
-	// spelled like one of the method's own type parameters (`U` of an
-	// enclosing `Box[U]`), which the substitution would take for it.
-	thunksFixable := methodMeta == nil || !slices.ContainsFunc(recvTypeArgTypes, func(arg transpiler.Type) bool {
-		return typeMentionsTypeParam(arg, methodMeta.TypeParams)
-	})
 	// The type of the method's parameter pi with its own type parameters
 	// renamed (renameTypeParamsApart) and the receiver's type arguments in.
 	paramApart := func(pi int, rename typeSubstMap) transpiler.Type {
@@ -997,20 +1041,46 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 				// the binding, as a bare argument's does (`b.Both(5,
 				// x64)`). One whose type comes from the slot (`None()`)
 				// is lowered against the binding, as before.
-				bindings := typeSubst
-				if len(weakConst) > 0 && thunksFixable && typeMentionsTypeParam(byNameType, slices.Collect(maps.Keys(weakConst))) && t.hasOwnByNameType(v.expr, t.substituteTranspilerTypeParams(byNameType, typeSubst)) {
-					bindings = withoutKeys(typeSubst, weakConst)
-				}
+				// Where the receiver respells the method's type parameters,
+				// the slot is spelled with them renamed apart, those still
+				// unbound left as the renamed names (byNameUnbound), so
+				// the caller's `U` is not taken for the method's.
 				recvSubstituted := byNameType
-				byNameType = t.substituteTranspilerTypeParams(byNameType, bindings)
-				open := typeMentionsTypeParam(byNameType, methodMeta.TypeParams) || typeMentionsTypeParam(byNameType, typeMeta.TypeParams)
+				slotOver, weakNames := recvSubstituted, slices.Collect(maps.Keys(weakConst))
+				if recvRespelled {
+					slotOver, _ = transpiler.UnwrapSendable(paramApart(pi, apartRename))
+					weakNames = weakNames[:0]
+					for k, tp := range methodMeta.TypeParams {
+						if _, weak := weakConst[tp]; weak {
+							weakNames = append(weakNames, apartNames[k])
+						}
+					}
+				}
+				// The slot with b's bindings in, and the method's type
+				// parameters b leaves unbound as they are spelled there.
+				byNameSlot := func(b typeSubstMap) (transpiler.Type, []string) {
+					if !recvRespelled {
+						return t.substituteTranspilerTypeParams(slotOver, b), nil
+					}
+					_, bound, unbound := renameTypeParamsApart(methodMeta.TypeParams, b)
+					return t.substituteTranspilerTypeParams(slotOver, bound), unbound
+				}
+				bindings := typeSubst
+				if len(weakConst) > 0 && typeMentionsTypeParam(slotOver, weakNames) {
+					if weakSlot, _ := byNameSlot(typeSubst); t.hasOwnByNameType(v.expr, weakSlot) {
+						bindings = withoutKeys(typeSubst, weakConst)
+					}
+				}
+				var byNameUnbound []string
+				byNameType, byNameUnbound = byNameSlot(bindings)
+				open := typeMentionsTypeParam(byNameType, methodMeta.TypeParams) || typeMentionsTypeParam(byNameType, typeMeta.TypeParams) || typeMentionsTypeParam(byNameType, byNameUnbound)
 				// With the receiver a name in scope (not a call or member
 				// whose type some call left open), every receiver type
 				// argument known and not respelled, and no method type
 				// parameter left unbound or spelled by one, a type
 				// parameter the result still names is the enclosing
 				// declaration's (`T` of `func (c Cell[T]) OrZero() T`).
-				enclosing := open && thunksFixable && t.isNamedReceiver(receiver) && len(recvTypeArgTypes) == len(typeMeta.TypeParams) &&
+				enclosing := open && !recvRespelled && t.isNamedReceiver(receiver) && len(recvTypeArgTypes) == len(typeMeta.TypeParams) &&
 					!typeMentionsTypeParam(byNameType, unboundTypeParams(methodMeta.TypeParams, bindings)) &&
 					!typeNameMatches(byNameType, func(name string) bool { return name == "any" }) &&
 					t.namesOnlyEnclosingTypeParams(byNameType) &&
@@ -1024,7 +1094,14 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 					deferred[i] = true
 					continue
 				}
-				expr, txErr = t.transformArgument(v.expr, slot{typ: byNameType, open: open, enclosingTypeParams: enclosing, tryThunk: isTryThunkArg(callContext{methodMeta: methodMeta}, len(c.args.list), pi, false, byNameType)}, false)
+				lower := func() (ast.Expr, error) {
+					return t.transformArgument(v.expr, slot{typ: byNameType, open: open, enclosingTypeParams: enclosing, tryThunk: isTryThunkArg(callContext{methodMeta: methodMeta}, len(c.args.list), pi, false, byNameType)}, false)
+				}
+				if len(byNameUnbound) > 0 {
+					expr, txErr = withCalleeTypeParams(t, byNameUnbound, lower)
+				} else {
+					expr, txErr = lower()
+				}
 				if _, lifted := expr.(*ast.FuncLit); txErr == nil && lifted && sendable {
 					if err := t.enforceSendableCapturesInArg(v); err != nil {
 						return true, nil, err
@@ -1121,17 +1198,22 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 			if v.spread {
 				substitutedParamType = spreadArgType(substitutedParamType)
 			}
-			if renamedSlot != nil {
-				// Against the renamed slot, so a receiver type argument
-				// spelled like one of the method's own (`U` in
-				// `List[U].Map`) binds nothing; the names map back.
-				renamed := make(map[string]transpiler.Type)
-				t.unifyGoParam(renamedSlot, argType, renamedParams, renamed)
-				for i, tp := range methodMeta.TypeParams {
-					if typ, ok := renamed[calleeTypeParamPrefix+itoaInt(i)]; ok {
-						inferredMap[tp] = typ
-					}
+			// Against the renamed slot, so a receiver type argument spelled
+			// like one of the method's own (`U` in `List[U].Map`) binds
+			// nothing; the names map back. So is any argument where the
+			// receiver respells them (`f` of a `func(U) float64` for
+			// `func(T) U` of a `Box[U]`).
+			apartSlot, apartParams := renamedSlot, renamedParams
+			if apartSlot == nil && recvRespelled {
+				apartSlot, apartParams = paramApart(pi, apartRename), apartNames
+				if v.spread {
+					apartSlot = spreadArgType(apartSlot)
 				}
+			}
+			if apartSlot != nil {
+				renamed := make(map[string]transpiler.Type)
+				t.unifyGoParam(apartSlot, argType, apartParams, renamed)
+				fromApart(renamed, inferredMap)
 			} else {
 				t.unifyGoParam(substitutedParamType, argType, methodMeta.TypeParams, inferredMap)
 			}
@@ -1139,7 +1221,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 				return true, nil, err
 			}
 			// An untyped constant leaves the slot's binding in place.
-			isConst := untyped || (thunksFixable && thunk)
+			isConst := untyped || thunk
 			for tp, inferred := range inferredMap {
 				if slot, slotted := fromSlot[tp]; slotted && isConst {
 					// Go would infer the constant's default type, so the
@@ -1215,12 +1297,9 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 	// (certainTypeParams), as for a generic function's settledTypeParams.
 	settledTPs := writtenTPs
 	// A receiver type argument spelled like one of the method's type
-	// parameters (`U` of an enclosing `Box[U]`) would read as it once
-	// substituted, so such a call is left as it was.
-	spelledLikeOwn := slices.ContainsFunc(recvTypeArgTypes, func(r transpiler.Type) bool {
-		return methodMeta != nil && typeMentionsTypeParam(r, methodMeta.TypeParams)
-	})
-	if methodMeta != nil && typeMeta != nil && len(methodMeta.TypeParams) > 0 && !spelledLikeOwn {
+	// parameters (recvRespelled) would read as it once substituted, so such
+	// a call is left as it was.
+	if methodMeta != nil && typeMeta != nil && len(methodMeta.TypeParams) > 0 && !recvRespelled {
 		methodParams = make([]transpiler.Type, len(methodMeta.ParamTypes))
 		for k, p := range methodMeta.ParamTypes {
 			methodParams[k] = t.substituteConcreteTypes(p, typeMeta.TypeParams, recvTypeArgTypes)
@@ -1388,7 +1467,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 		}
 		// The parameter as the lambda lowering reads it (see the weak
 		// probe below).
-		param, _ := transpiler.UnwrapSendable(t.substituteConcreteTypes(methodMeta.ParamTypes[pi], typeMeta.TypeParams, recvTypeArgTypes))
+		param, _ := transpiler.UnwrapSendable(t.substituteConcreteTypes(methodMeta.ParamTypes[pi], typeMeta.TypeParams, recvArgsOwn))
 		return t.resolveTranspilerTypeAsFuncType(param) != nil && typeMentionsTypeParam(param, slices.Collect(maps.Keys(weakConst)))
 	}
 	var rerun *methodRerun
@@ -1539,7 +1618,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 		if pi := methodParamIndex(methodMeta, i); len(weakConst) > 0 && typeMeta != nil && pi >= 0 && (v.lambda.ok() || t.probesAsLambda(callArg{expr: v.expr, spread: v.spread}, methodMeta.ParamTypes[pi])) {
 			// A probe changes typeSubst between lowerings, so each one
 			// reads the context afresh.
-			paramType := t.substituteConcreteTypes(methodMeta.ParamTypes[pi], typeMeta.TypeParams, recvTypeArgTypes)
+			paramType := t.substituteConcreteTypes(methodMeta.ParamTypes[pi], typeMeta.TypeParams, recvArgsOwn)
 			expr, aerr = t.lowerLambdaOverWeakConst(paramType, weakConst, typeSubst, func() (ast.Expr, error) { return lowerIn(methodCtx()) })
 		} else {
 			expr, aerr = lowerIn(genMethodCtx)
@@ -1557,7 +1636,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 			// lambda's actual result/param types and commit to typeSubst.
 			if pi := methodParamIndex(methodMeta, i); typeMeta != nil && pi >= 0 {
 				if paramFT, ok := methodMeta.ParamTypes[pi].(transpiler.FuncType); ok {
-					substitutedParamFT := t.substituteConcreteTypes(paramFT, typeMeta.TypeParams, recvTypeArgTypes)
+					substitutedParamFT := t.substituteConcreteTypes(paramFT, typeMeta.TypeParams, recvArgsOwn)
 					if actualFT, isFT := t.lambdaActualFuncType(expr).(transpiler.FuncType); isFT {
 						inferredMap := make(map[string]transpiler.Type)
 						t.unifyForInference(substitutedParamFT, actualFT, methodMeta.TypeParams, inferredMap)
@@ -1648,13 +1727,13 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 				param = t.substituteTranspilerTypeParams(param, bound)
 				constant := preTransformed[c.i]
 				if lit := t.constThunkArg(constant); lit != nil {
+					// The constant it was built from: its body may lead
+					// with a line directive (withLead).
 					ft, ok := thunkFuncType(param)
-					// A thunk no longer the lone return it was built as
-					// is left to fixConstThunks.
-					constant = soleReturnValue(lit.Body)
-					if !ok || constant == nil {
+					if !ok {
 						continue
 					}
+					constant = t.constThunks[lit]
 					param = ft.Results[0]
 				}
 				if err := t.checkConstSlot(constant, t.followAliasChain(param), c.at); err != nil {
@@ -1662,14 +1741,23 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 				}
 			}
 		}
-		if thunksFixable {
-			t.fixConstThunks(mArgs, methodMeta.TypeParams, func(i int) transpiler.Type {
-				if pi := methodParamIndex(methodMeta, i); pi >= 0 {
-					return t.substituteConcreteTypes(methodMeta.ParamTypes[pi], typeMeta.TypeParams, recvTypeArgTypes)
-				}
-				return nil
-			}, typeSubst)
+		// Where the receiver respells them, against the parameters with
+		// the method's type parameters renamed apart.
+		thunkTypeParams, thunkBound := methodMeta.TypeParams, typeSubst
+		thunkParam := func(pi int) transpiler.Type {
+			return t.substituteConcreteTypes(methodMeta.ParamTypes[pi], typeMeta.TypeParams, recvTypeArgTypes)
 		}
+		if recvRespelled {
+			_, thunkBound, _ = renameTypeParamsApart(methodMeta.TypeParams, typeSubst)
+			thunkTypeParams = apartNames
+			thunkParam = func(pi int) transpiler.Type { return paramApart(pi, apartRename) }
+		}
+		t.fixConstThunks(mArgs, thunkTypeParams, func(i int) transpiler.Type {
+			if pi := methodParamIndex(methodMeta, i); pi >= 0 {
+				return thunkParam(pi)
+			}
+			return nil
+		}, thunkBound)
 		// The type arguments spelled from the slot (those the arguments
 		// bind were checked with them).
 		if hasPtrConstrained {
@@ -8385,9 +8473,9 @@ func (t *galaASTTransformer) wrapExprAsThunkIfNeeded(expr ast.Expr, expectedType
 		// An untyped constant's result is the constant's default type only
 		// until the call's type arguments are known (constThunkArg).
 		if t.constThunks == nil {
-			t.constThunks = make(map[*ast.FuncLit]bool)
+			t.constThunks = make(map[*ast.FuncLit]ast.Expr)
 		}
-		t.constThunks[lit] = true
+		t.constThunks[lit] = expr
 	}
 	return withLead(lit, mark), true
 }
@@ -8529,7 +8617,7 @@ func (t *galaASTTransformer) goAliasTarget(typ transpiler.Type) (target transpil
 // parameter as the bare constant does in a `U` parameter: the slot the call
 // fills fixes it over the constant's default type (fixConstThunks).
 func (t *galaASTTransformer) constThunkArg(expr ast.Expr) *ast.FuncLit {
-	if lit, ok := expr.(*ast.FuncLit); ok && t.constThunks[lit] {
+	if lit, ok := expr.(*ast.FuncLit); ok && t.constThunks[lit] != nil {
 		return lit
 	}
 	return nil
@@ -8569,7 +8657,7 @@ func renameTypeParamsApart(typeParams []string, typeSubst typeSubstMap) (rename,
 // parameters it fills only as an untyped constant does: it is one
 // (isUntypedConstArg), or a by-name thunk of one (constThunkArg). It is what
 // decides whether the slot's type arguments are spelled over the constant's
-// default (and, where its thunk can be retyped, a generic method's weakArg);
+// default (and a generic method's binding from it);
 // places that look at the constant itself (the order constants are unified
 // in) keep isUntypedConstArg.
 func (t *galaASTTransformer) isWeakConstArg(expr ast.Expr) bool {

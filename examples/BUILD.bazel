@@ -346,6 +346,15 @@ gala_exec_test(
     expected = "generic_ctor_default_nested_construction.out",
 )
 
+# A generic method's by-name constant takes the type its own type parameter
+# is bound to when a receiver type argument is spelled like that parameter
+# (#1745).
+gala_exec_test(
+    name = "receiver_respelled_byname_const",
+    src = "receiver_respelled_byname_const.gala",
+    expected = "receiver_respelled_byname_const.out",
+)
+
 gala_exec_test(
     name = "receiver_type_param_rename",
     src = "receiver_type_param_rename.gala",
