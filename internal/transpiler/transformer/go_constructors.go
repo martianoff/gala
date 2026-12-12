@@ -289,10 +289,13 @@ func (t *galaASTTransformer) optionsConstructor(c goOptionsCtor) ([]ast.Decl, er
 			continue
 		}
 		val, err := t.goCtorDefault(c.defaultOf, i, constraints)
-		if err != nil && !errors.Is(err, errUntypableDefault) {
+		untypable := errors.Is(err, errUntypableDefault)
+		if err != nil && !untypable {
 			return nil, err
 		}
-		if err != nil || t.constantIntoTypeParam(val, p.typ, constraints) {
+		// An if-expression over constants lowers to a call of a function
+		// of a predeclared result, which the lowering lets through.
+		if untypable || t.constantIntoTypeParam(val, p.typ, constraints) {
 			required = append(required, param{goCtorParam: p, i: i})
 			demoted = append(demoted, fmt.Sprintf("%s (default %s)", p.name, p.def))
 			continue
@@ -598,7 +601,7 @@ func (t *galaASTTransformer) typedIntoTypeParam(expr ast.Expr, typ transpiler.Ty
 		return false
 	}
 	vt := t.getExprTypeName(expr)
-	if vt == nil || vt.IsNil() || transpiler.IsUnusable(vt) || t.hasTypeParams(vt) || t.mentionsUnboundTypeParam(vt) {
+	if vt == nil || transpiler.IsUnusable(vt) || t.hasTypeParams(vt) || t.mentionsUnboundTypeParam(vt) {
 		return false
 	}
 	param, isParam := typ.(transpiler.BasicType)
@@ -606,16 +609,7 @@ func (t *galaASTTransformer) typedIntoTypeParam(expr ast.Expr, typ transpiler.Ty
 	if !isParam || !constrained {
 		return !isParam && !t.isInterfaceType(typ)
 	}
-	if !isPredeclaredValueType(vt) {
-		return true
-	}
-	if !transpiler.IsInterfaceConstraint(c) {
-		return true
-	}
-	if meta := t.getTypeMeta(c.BaseName()); meta != nil && meta.IsInterface {
-		return true
-	}
-	return t.rejectsConstOf(c, vt)
+	return !isPredeclaredValueType(vt) || t.constraintKindMisfit(c, vt, "") != ""
 }
 
 // rejectsValue reports whether Go rejects val, a lowered value, where a type
@@ -636,6 +630,18 @@ func (t *galaASTTransformer) constConstraintMisfit(c transpiler.Type, val ast.Ex
 	if !t.isUntypedConstArg(val) {
 		return ""
 	}
+	kind, noun := "string", "string"
+	if t.isUntypedBoolConst(val) {
+		kind, noun = "bool", "bool"
+	} else if num, ok := t.untypedNumericConstExprDefault(val); ok {
+		kind, noun = num, "numeric"
+	}
+	return t.constraintKindMisfit(c, transpiler.BasicType{Name: kind}, noun)
+}
+
+// constraintKindMisfit is constConstraintMisfit for a constant whose default
+// type is kind, which the reason calls a noun constant.
+func (t *galaASTTransformer) constraintKindMisfit(c, kind transpiler.Type, noun string) string {
 	const everyType = ", whose types include ones no constant is a value of"
 	if !transpiler.IsInterfaceConstraint(c) {
 		return "constrained by " + transpiler.ConstraintString(c) + everyType
@@ -643,13 +649,7 @@ func (t *galaASTTransformer) constConstraintMisfit(c transpiler.Type, val ast.Ex
 	if meta := t.getTypeMeta(c.BaseName()); meta != nil && meta.IsInterface {
 		return "constrained by the interface " + t.sourceTypeName(c) + everyType
 	}
-	kind, noun := "string", "string"
-	if t.isUntypedBoolConst(val) {
-		kind, noun = "bool", "bool"
-	} else if num, ok := t.untypedNumericConstExprDefault(val); ok {
-		kind, noun = num, "numeric"
-	}
-	if t.rejectsConstOf(c, transpiler.BasicType{Name: kind}) {
+	if t.rejectsConstOf(c, kind) {
 		return fmt.Sprintf("constrained by %s, which allows a type that cannot hold a %s constant", t.sourceTypeName(c), noun)
 	}
 	return ""
