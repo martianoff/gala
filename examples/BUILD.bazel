@@ -245,6 +245,14 @@ gala_exec_test(
     expected = "field_type_hidden_by_type_param.out",
 )
 
+# A val field read through an alias of a pointer to the struct is unwrapped
+# (#1714).
+gala_exec_test(
+    name = "val_field_through_pointer_alias",
+    src = "val_field_through_pointer_alias.gala",
+    expected = "val_field_through_pointer_alias.out",
+)
+
 # A wildcard typed pattern holds for every instance on a subject of type any
 # or of a type parameter too (#1644).
 gala_exec_test(
