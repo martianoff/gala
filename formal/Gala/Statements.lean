@@ -37,6 +37,7 @@ import Gala.M5.RetMatchInst
 import Gala.M5.MainInst
 import Gala.M5.ProgramInst
 import Gala.M5.InterpInst
+import Gala.M5.ResolveInst
 import Gala.M6.ValidateInst
 import Gala.M6.FoldInst
 
@@ -1816,5 +1817,51 @@ theorem foldable_2p63 : foldable (.binary "<<" (.intLit 1) (.intLit 63)) = false
 open Gala Gala.M5 Gala.M6 GoCore.Full in
 theorem foldable_neg2p63 : foldable (neg (.binary "<<" (.intLit 1) (.intLit 63))) = true :=
   Gala.M6.foldable_neg2p63
+
+open Gala Gala.M5 GoCore.Full in
+theorem funcArgs_resolve (ds : Spec.Decls) (d : Nat) (F : Spec.Func) (args args' : List Spec.Expr)
+    (htys : ∀ j < F.params.length, ∃ t, (F.params.map (·.type)).getD j none = some (.name t))
+    (hr : resolveArgs (some (F.params.map (·.name), F.defaults)) args = some args') (s : Spec.St) :
+    AgreeF ((Spec.funcArgs ds d F args).run.run s) ((Spec.evalList ds d args').run.run s) :=
+  Gala.M5.funcArgs_resolve ds d F args args' htys hr s
+
+open Gala Gala.M5 GoCore.Full in
+theorem resolveArgs_argSlots_error {names : List String} {dflts : List (Option Spec.Expr)} {args : List Spec.Expr}
+    {e : Spec.Stop} (h : Spec.argSlots names args = .error e) : resolveArgs (some (names, dflts)) args = none :=
+  Gala.M5.resolveArgs_argSlots_error h
+
+open Gala Gala.M5 GoCore.Full in
+theorem resolve_pins :
+    resolveArgs (some describeAr) [.named "role" (strArg "designer"), .named "name" (strArg "Bob"), .named "age" (intArg 25)] =
+      some [strArg "Bob", intArg 25, strArg "designer"] ∧
+    resolveArgs (some divideAr) [.named "divisor" (intArg 4), .named "dividend" (intArg 20)] = some [intArg 20, intArg 4] ∧
+    resolveArgs (some greetAr) [strArg "World"] = some [strArg "World", strArg "Hello", strArg "!"] ∧
+    resolveArgs (some greetAr) [strArg "World", .named "punctuation" (strArg "?")] =
+      some [strArg "World", strArg "Hello", strArg "?"] ∧
+    resolveArgs (some divideAr) [.named "divisor" (showCall 4), .named "dividend" (showCall 20)] = none ∧
+    resolveArgs (some divideAr) [.named "dividend" (intArg 1), .named "dividend" (intArg 2)] = none ∧
+    resolveArgs (some divideAr) [.named "dividend" (intArg 1), .named "quotient" (intArg 2)] = none ∧
+    resolveArgs (some divideAr) [.named "dividend" (intArg 1), intArg 2] = none ∧
+    resolveArgs (some divideAr) [intArg 1] = none ∧
+    resolveArgs (some divideAr) [intArg 1, intArg 2, intArg 3] = none :=
+  Gala.M5.resolve_pins
+
+open Gala Gala.M5 GoCore.Full in
+theorem resolve_lower_pins :
+    lowerC 11 resolveSg (fun _ => none) (.call (.name "greet") [strArg "World", .named "punctuation" (strArg "?")]) =
+      some (.str, .call (.ident "greet") [.strLit "World", .strLit "Hello", .strLit "?"] false) ∧
+    lowerC 11 resolveSg (fun x => if x = "greet" then some .int else none)
+      (.call (.name "greet") [strArg "World", .named "punctuation" (strArg "?")]) = none ∧
+    lowerC 11 resolveSg (fun _ => none) (.call (.name "divide") [.named "divisor" (showCall 4), .named "dividend" (showCall 20)]) =
+      none :=
+  Gala.M5.resolve_lower_pins
+
+open Gala Gala.M5 GoCore.Full in
+theorem resolve_run :
+    AgreeF ((Spec.funcArgs describeDs 1 describeF describeArgs).run.run resolveSt)
+      ((Spec.evalList describeDs 1 [strArg "Bob", intArg 25, strArg "designer"]).run.run resolveSt) ∧
+    (Spec.funcArgs describeDs 1 describeF describeArgs).run.run resolveSt =
+      (.ok [.str "Bob", .int 25, .str "designer"], { resolveSt with steps := 7 }) :=
+  Gala.M5.resolve_run
 
 end Gala.Statements

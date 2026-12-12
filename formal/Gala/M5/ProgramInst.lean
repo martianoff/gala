@@ -298,7 +298,18 @@ def spinMainGo : List Stmt := [printS [.call (.ident "spin") [.intLit 0] false]]
 /-- The lowered file: `import "fmt"`, `spin`'s loop, `main`. -/
 def spinQ : Program := progOf [] [] (spinFs ++ [mainEntry spinMainGo]) true
 
+theorem spinM_progAr : progAr spinMDs = progAr spinDs := by
+  funext f
+  by_cases h : f = "spin"
+  · subst h; rfl
+  · by_cases hm : f = "main"
+    · subst hm; rfl
+    · have h' : (f == "spin") = false := by simp [h]
+      have hm' : (f == "main") = false := by simp [hm]
+      simp [progAr, h', hm', spinMDs, spinDs, List.lookup]
+
 theorem spinM_progSigs : progSigs spinMDs = spinSg := by
+  rw [show spinSg = Sigs.ofFn _ (progAr spinMDs) by rw [spinM_progAr]; rfl]
   refine progSigs_ofFn (fun f => ?_) rfl rfl
   unfold progSigs
   by_cases h : f = "spin"

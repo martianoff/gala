@@ -115,7 +115,7 @@ theorem lowerC_simple {K : Nat} {sg : Sigs} {κ : String → Option Kind} :
     · exact lowerLeaf_simple h
   | .call (.name f) args, k, le, h => by
     cases hsf : sg f with
-    | some _ => obtain ⟨-, _, _, -, -, rfl⟩ := lowerC_call K sg (by rw [hsf]; rfl) h; rfl
+    | some _ => obtain ⟨-, _, _, _, -, -, -, rfl⟩ := lowerC_call K sg (by rw [hsf]; rfl) h; rfl
     | none => rcases lowerC_ctor_shape K sg hsf h with ⟨_, _, rfl⟩ | ⟨_, rfl⟩ <;> rfl
   | .ifExpr c a b, k, le, h => by
     simp only [lowerC, Option.bind_eq_bind, Option.bind_eq_some_iff] at h

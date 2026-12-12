@@ -366,6 +366,12 @@ def progS (ds : Spec.Decls) : Nat :=
   if (progSealeds ds).isEmpty then 1
   else max 2 (matchCost (ds.funcs.foldl (fun m p => max m (maxArms p.2.body)) 0))
 
+/-- Each function's parameter names and defaults, which the lowering resolves a call's
+    arguments against (`resolveArgs`): for the functions the lowering calls (`sigOf`). -/
+def progAr (ds : Spec.Decls) : String → Option (List String × List (Option Spec.Expr)) :=
+  fun f => (ds.funcs.lookup f).bind fun F =>
+    (sigOf (structTable ds) (sealedTable ds) F).map fun _ => (F.params.map (·.name), F.defaults)
+
 /-- What the lowering knows of a program: the signatures of its functions of the lowered
     kinds (`sigOf`, its structs and sealed types those of the tables), its structs
     (`structTable`), its sealed types and their cases, and its step factor (`progS`). -/
@@ -377,13 +383,14 @@ def progSigs (ds : Spec.Decls) (fm : Bool := false) : Sigs :=
     ce := caseTable ds
     S := progS ds
     S_pos := by unfold progS; split <;> omega
-    fm := fm }
+    fm := fm
+    ar := progAr ds }
 
 /-- **A program with no struct and no sealed type**: its `progSigs` is `Sigs.ofFn` of its
     signatures. -/
 theorem progSigs_ofFn {ds : Spec.Decls} {fn : String → Option (List Kind × Kind)}
     (hfn : ∀ f, (progSigs ds).fn f = fn f) (hst : ds.structs = []) (hse : ds.sealeds = []) :
-    progSigs ds = Sigs.ofFn fn := by
+    progSigs ds = Sigs.ofFn fn (progAr ds) := by
   have h1 : (progSigs ds).fn = fn := funext hfn
   have h2 : structTable ds = fun _ => none := by funext S; simp [structTable, hst]
   have h3 : sealedTable ds = fun _ => none := by funext T; simp [sealedTable, hse]
@@ -391,7 +398,7 @@ theorem progSigs_ofFn {ds : Spec.Decls} {fn : String → Option (List Kind × Ki
   have h5 : progS ds = 1 := by simp [progS, progSealeds, hse]
   unfold progSigs at h1 ⊢
   simp only [Sigs.ofFn, Sigs.mk.injEq]
-  exact ⟨h1, h2, h3, h4, h5, trivial⟩
+  exact ⟨h1, h2, h3, h4, h5, trivial, trivial⟩
 
 /-- **The step factor of a lowered program** is `progS`. -/
 theorem progSigs_S (ds : Spec.Decls) (fm : Bool := false) : (progSigs ds fm).S = progS ds := rfl
@@ -709,7 +716,7 @@ theorem lowerProg_fmt {K : Nat} {ds : Spec.Decls} {p : Program} (h : lowerProg K
 theorem lowerFuns_fm {K : Nat} {ds : Spec.Decls} {fs : List (String × Sig × List Stmt)}
     (h : lowerFuns K ds = some fs) (fm : Bool) : lowerFuns K ds fm = some fs := by
   unfold lowerFuns at h ⊢
-  have hS : SigsLe (progSigs ds) (progSigs ds fm) := ⟨rfl, rfl, rfl, rfl, Nat.le_refl _, fun h => by cases h⟩
+  have hS : SigsLe (progSigs ds) (progSigs ds fm) := ⟨rfl, rfl, rfl, rfl, Nat.le_refl _, fun h => (by cases h), rfl⟩
   have key : ∀ (l : List (String × Spec.Func)) (fs : List (String × Sig × List Stmt)),
       l.mapM (fun x => lowerOne K (progSigs ds) x.1 x.2) = some fs →
       l.mapM (fun x => lowerOne K (progSigs ds fm) x.1 x.2) = some fs := by
@@ -1657,7 +1664,10 @@ theorem progOf_funRel0 {K : Nat} {ds : Spec.Decls} {fs0 : List (String × Sig ×
     refine ⟨⟨buildPkg names (mainPkg sts ses fs fmt), 0,
       { toMainOK := hmainOK hne, decl := hdP, local_ := hloc,
         fields := fields_decl hdeclT hdeclS fsP (structTable_closed hP) }⟩, by simpa using hnd'⟩
-  refine ⟨by decide, ?_, ⟨_, hmain, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨by decide, ?_, ⟨_, hmain, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_,
+    fun f F hF => by
+      show progAr ds f = none ∨ progAr ds f = _
+      cases hs : sigOf (structTable ds) (sealedTable ds) F <;> simp [progAr, hF, hs]⟩
   · -- no called name is a temporary's
     intro f hf
     unfold progSigs at hf

@@ -304,7 +304,12 @@ def requiredTheorems : List Name := [
   `Gala.M6.fact_validatesFold,
   `Gala.M6.sum_fold,
   `Gala.M6.foldable_2p63,
-  `Gala.M6.foldable_neg2p63
+  `Gala.M6.foldable_neg2p63,
+  `Gala.M5.funcArgs_resolve,
+  `Gala.M5.resolve_run,
+  `Gala.M5.resolve_pins,
+  `Gala.M5.resolve_lower_pins,
+  `Gala.M5.resolveArgs_argSlots_error
 ]
 
 /-- The library's modules: `Gala` plus one module per `.lean` file under `Gala/`. -/

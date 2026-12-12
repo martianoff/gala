@@ -52,7 +52,7 @@ def swF : Spec.Func :=
 
 def swDs : Spec.Decls := { funcs := [("sw", swF)], structs := [], shorthands := [], sealeds := [], unsupported := [] }
 
-def swSg : Sigs := Sigs.ofFn fun f => if f = "sw" then some ([.int, .int, .int], .int) else none
+def swSg : Sigs := Sigs.ofFn (fun f => if f = "sw" then some ([.int, .int, .int], .int) else none) (progAr swDs)
 
 /-- The temporaries' names, `_tmp_1`, `_tmp_2`, `_tmp_3`. -/
 theorem sw_tmps : tmpName 0 = "_tmp_1" ∧ tmpName 1 = "_tmp_2" ∧ tmpName 2 = "_tmp_3" := by decide

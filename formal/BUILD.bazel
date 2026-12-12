@@ -308,6 +308,11 @@ REQUIRED_THEOREMS = [
     "Gala.M6.sum_fold",
     "Gala.M6.foldable_2p63",
     "Gala.M6.foldable_neg2p63",
+    "Gala.M5.funcArgs_resolve",
+    "Gala.M5.resolve_run",
+    "Gala.M5.resolve_pins",
+    "Gala.M5.resolve_lower_pins",
+    "Gala.M5.resolveArgs_argSlots_error",
 ]
 
 # The modules under Gala/, in dependency order: a module may import only the
@@ -378,6 +383,7 @@ GALA_SRCS = [
     "Gala/M5/UnapplyDecl.lean",
     "Gala/M5/PrintGo.lean",
     "Gala/M5/SprintfGo.lean",
+    "Gala/M5/Resolve.lean",
     "Gala/M5/Call.lean",
     "Gala/M5/UnapplyGo.lean",
     "Gala/M5/MatchGo.lean",
@@ -413,6 +419,7 @@ GALA_SRCS = [
     "Gala/M5/Program.lean",
     "Gala/M5/ProgramInst.lean",
     "Gala/M5/InterpInst.lean",
+    "Gala/M5/ResolveInst.lean",
     "Gala/M6/SynEq.lean",
     "Gala/M6/Validate.lean",
     "Gala/M6/ValidateInst.lean",

@@ -54,8 +54,6 @@ open Gala.GoCore.Full
 
 variable (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs) (Q : Nat)
 
-theorem esz_pos (e : Spec.Expr) : 1 ≤ esz e := by cases e <;> simp [esz]
-
 /-- galaspec's tick, paid for by the node's own size. -/
 theorem stut_tick {z : Nat} {s₁ s : Spec.St} (hs : s.steps = s₁.steps + 1) {g : St}
     {sr : Except Spec.Stop β × Spec.St} {r : Except Stop α × St} (h : Stut Q z s₁ g sr r) :
@@ -910,14 +908,14 @@ theorem call_sf (d : Nat) (hF : FunRel K sg ds cx P) (hK : 7 ≤ K) (hQ : KszOK 
     (s.steps ≤ d + 1 → Q * (g.steps + 1) + esz (.call (.name f) args) ≤ s.steps →
       ((Spec.eval ds (d + 1) (.call (.name f) args)).run.run s).1 = .error .fuel →
       ((evalExpr cx N env le).run.run g).1 = .error .fuel) := by
-  obtain ⟨hκ, ks, las, hsgf, hlas, rfl⟩ := lowerC_call K sg hsf hl
+  obtain ⟨hκ, args', ks, las, hrs, hsgf, hlas, rfl⟩ := lowerC_call K sg hsf hl
   obtain ⟨p, hpk, hobjs, hfun⟩ := hF.pkg
   obtain ⟨F, xks, ρ, lb, fi, hFl, hsig, hks, hlb, hobj⟩ := hfun f _ hsgf
   simp only [Prod.mk.injEq] at hks
   obtain ⟨rfl, hkρ⟩ := hks
   subst k
   obtain ⟨hnames, htys, hres⟩ := sigOf_facts hsig
-  obtain ⟨hargsU, hargsL⟩ := lowerArgs_facts K sg κ _ args las hlas
+  obtain ⟨hargsU, hargsL⟩ := lowerArgs_facts K sg κ _ args' las hlas
   obtain ⟨m, rfl⟩ : ∃ m, N = m + 6 := ⟨N - 6, by rw [Nat.mul_succ] at hN; omega⟩
   have hszb := hQ.2 f F hFl
   simp only [esz]
@@ -935,14 +933,13 @@ theorem call_sf (d : Nat) (hF : FunRel K sg ds cx P) (hK : 7 ≤ K) (hQ : KszOK 
     evalCall_fn cx env f p fi (lowerSigOf xks ρ) lb hpk' henvf hi.tenv hobj (m + 3), grun_bind]
   have hlenP : F.params.length = xks.length := by
     have := congrArg List.length hnames; simpa using this
-  have hfa : ∀ s', (Spec.funcArgs ds d F args).run.run s' = (Spec.evalList ds d args).run.run s' := by
-    intro s'
-    rw [Spec.funcArgs.eq_def]
-    refine bindArgs_pos ds d _ _ _ args hargsU (by simp [hargsL, hlenP]) (fun j hj => ?_) s'
-    rw [htys]
-    simp only [List.length_map] at hj
-    exact ⟨kindName xks[j].2, by simp [List.getD_eq_getElem?_getD, hlenP ▸ hj]⟩
-  rw [Spec.run_bind_eq, hfa]
+  have hfa := funcArgs_agree ds d F args args' (sg.ar f) (hF.ar f F hFl) hrs hargsU (by simp [hargsL, hlenP])
+    (fun j hj => by rw [htys]; exact ⟨kindName xks[j].2, by simp [List.getD_eq_getElem?_getD, hlenP ▸ hj]⟩)
+    { s with steps := k1 }
+  rw [Spec.run_bind_eq]
+  obtain ⟨L1, L2, hsplit, hL2, hL1, hL12⟩ := resolve_split (hF.ar f F hFl) hrs
+  have hsz' : eszs args' ≤ eszs args + ndflt F.defaults := by
+    rw [hsplit, eszs_append, eszs_lits L2 hL2]; exact hL12
   have hN' : K * d ≤ m + 3 := by rw [Nat.mul_succ] at hN; omega
   have hnames' := nameOwner_kinds cx P fi p hpk hobjs
   have hcall : ∀ (sa : Spec.St) (vs : List Spec.Val), vs.length = F.params.length → ∀ r t',
@@ -951,12 +948,19 @@ theorem call_sf (d : Nat) (hF : FunRel K sg ds cx P) (hK : 7 ≤ K) (hQ : KszOK 
     callFunc_run ds d F vs sa (params_typed hsig (sigOf_specK hF hsig).1) ρ (sigOf_specK hF hsig).2 hres hlenV r t' hrun hr
   refine ⟨fun hsg => ?_, fun hd hq hf => ?_⟩
   · -- The bound.
-    have hA := args_sim ds cx P K sg d ihE κ _ args las hlas { s with steps := k1 } g env hi
+    rcases hfa with hfa | ⟨hfa, -⟩
+    rotate_left
+    · revert hfa
+      rcases (Spec.funcArgs ds d F args).run.run { s with steps := k1 } with ⟨r, t⟩
+      intro hfa; simp only at hfa; subst hfa
+      trivial
+    rw [hfa]
+    have hA := args_sim ds cx P K sg d ihE κ _ args' las hlas { s with steps := k1 } g env hi
       (by show sg.S * k1 ≤ g.steps; spent_omega) (m + 3) hN'
     have hSA := stut_congr Q (evalArgs_mapM cx (m + 3) env las g).1
-      ((mapM_sf ds cx P K sg Q d ihE ih κ _ args las hlas { s with steps := k1 } g env hi (m + 3) hN').1
+      ((mapM_sf ds cx P K sg Q d ihE ih κ _ args' las hlas { s with steps := k1 } g env hi (m + 3) hN').1
         (by show sg.S * k1 ≤ g.steps; spent_omega))
-    rcases hra : (Spec.evalList ds d args).run.run { s with steps := k1 } with ⟨ra, sa⟩
+    rcases hra : (Spec.evalList ds d args').run.run { s with steps := k1 } with ⟨ra, sa⟩
     rw [hra] at hA hSA
     cases ra with
     | error e => cases e with
@@ -1038,15 +1042,58 @@ theorem call_sf (d : Nat) (hF : FunRel K sg ds cx P) (hK : 7 ≤ K) (hQ : KszOK 
   · -- The fuel claim.
     have hq' : Q * g.steps + Q + (1 + eszs args + 1) ≤ k1 + 1 := by
       rw [Nat.mul_succ] at hq; omega
-    rcases hra : (Spec.evalList ds d args).run.run { s with steps := k1 } with ⟨ra, sa⟩
+    -- galaspec out of fuel on the arguments: GoCore out of fuel on them. Up to the
+    -- arguments as written (`L1`) as for any call; after them, the claim's bound leaves
+    -- galaspec more steps than the literals (`L2`) take (`ndflt` is charged to `Q`), so it
+    -- does not run out there.
+    have hgo : ((Spec.evalList ds d args').run.run { s with steps := k1 }).1 = .error .fuel →
+        ((evalArgs cx (m + 3 + 1) env las).run.run g).1 = .error .fuel := by
+      intro hfl
+      rw [(evalArgs_mapM cx (m + 3) env las g).2]
+      rw [hsplit, lowerArgs_append K sg κ] at hlas
+      obtain ⟨l1, hl1, hlas⟩ := Option.bind_eq_some_iff.mp hlas
+      obtain ⟨l2, hl2, hlas⟩ := Option.bind_eq_some_iff.mp hlas
+      simp only [Option.pure_def, Option.some.injEq] at hlas
+      subst hlas
+      rw [List.mapM_append, grun_bind]
+      rw [hsplit, evalList_append] at hfl
+      rcases h1 : (Spec.evalList ds d L1).run.run { s with steps := k1 } with ⟨r1, s1⟩
+      rw [h1] at hfl
+      cases r1 with
+      | error e =>
+        simp only at hfl
+        cases hfl
+        have := (mapM_sf ds cx P K sg Q d ihE ih κ _ L1 l1 hl1 { s with steps := k1 } g env hi (m + 3) hN').2
+          (by show k1 ≤ d; omega) (by show _ ≤ k1; rw [Nat.mul_succ]; omega) (by rw [h1])
+        revert this
+        rcases (l1.mapM (evalExpr cx (m + 3) env)).run.run g with ⟨r, g'⟩
+        intro this; simp only at this; subst this; rfl
+      | ok vs1 =>
+        rcases args_down ds cx P K sg Q ihE ih hl1 (s := { s with steps := k1 }) hi hN' h1 with
+          hgf | ⟨ws, ga, -, -, -, -, hbd, -⟩
+        · have := (evalArgs_mapM cx (m + 3) env l1 g).2.1 hgf
+          revert this
+          rcases (l1.mapM (evalExpr cx (m + 3) env)).run.run g with ⟨r, g'⟩
+          intro this; simp only at this; subst this; rfl
+        · exfalso
+          dsimp only at hbd
+          have HL := (evalList_lits ds d L2 s1 hL2).1 ⟨.inl (by omega), by omega⟩
+          simp only [HL] at hfl
+          cases hfl
+    rcases hfa with hfa | ⟨hfa, hfa'⟩
+    rotate_left
+    · have := hgo hfa'
+      revert this
+      rcases (evalArgs cx (m + 3 + 1) env las).run.run g with ⟨r1, g1⟩
+      intro this; simp only at this; subst this; rfl
+    rw [hfa] at hf
+    rcases hra : (Spec.evalList ds d args').run.run { s with steps := k1 } with ⟨ra, sa⟩
     rw [hra] at hf
     cases ra with
     | error e =>
       simp only at hf
       cases hf
-      have := (mapM_sf ds cx P K sg Q d ihE ih κ _ args las hlas { s with steps := k1 } g env hi (m + 3) hN').2
-        (by show k1 ≤ d; omega) (by show _ ≤ k1; rw [Nat.mul_succ]; omega) (by rw [hra])
-      have hgf := (evalArgs_mapM cx (m + 3) env las g).2.2 this
+      have hgf := hgo (by rw [hra])
       rcases hga : (evalArgs cx (m + 3 + 1) env las).run.run g with ⟨r1, g1⟩
       rw [hga] at hgf; simp only at hgf; subst hgf; rfl
     | ok vs =>
