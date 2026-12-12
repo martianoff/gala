@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"go/ast"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -412,6 +413,11 @@ func (t *galaASTTransformer) transformDefaultExpr(src defaultSource, useLine, us
 	// The use-site type parameters its declared type carries are the
 	// exception: they are bound, and the default must not read their names.
 	defer t.onlyTypeParams(append(slices.Clip(src.typeParams), src.carried...))()
+	// A generic Go constructor's default is lowered against its own type
+	// parameters, with their constraints (see goCtorDefault).
+	if prev == nil && t.goCtorConstraints != nil {
+		maps.Copy(t.typeParamConstraints, t.goCtorConstraints)
+	}
 	if foreignPkg := t.loweringForeignDefault(); foreignPkg || t.lexicallyScoped(src) {
 		// A foreign default reads its own package's vals and vars by bare
 		// name. They are bound here, above the use site's scopes (whose

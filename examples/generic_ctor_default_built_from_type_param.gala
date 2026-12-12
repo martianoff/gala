@@ -1,0 +1,35 @@
+package main
+
+import "runtime"
+
+// A generic struct's or case's field whose type is built from T (`Option[T]`,
+// `func(int) T`) may default to a value Go cannot write for every T: a
+// constant inside another value (`Some(1)`), a value of a type of its own
+// (`someInt()`, `x + one`), or a Go package's constant or a constant
+// comparison. A GALA construction lowers the default against its type
+// arguments. The Go constructor generated for each (NewA, NewC, NewE, NewSB)
+// takes such a field as a parameter; a default built from T (`None()`) stays
+// an option.
+
+val one = 1
+
+func someInt() int = 7
+
+struct A[T any](Z T, Y Option[T] = Some(1), N Option[T] = None())
+
+struct C[T any](Z T, G func(int) Option[T] = (x) => Some(1), D func(int) T = (x) => x + one)
+
+struct E[T any](Z T, Y T = someInt(), Compiler T = runtime.Compiler, Less T = 1 < 2)
+
+sealed type S[T any] {
+    case B(Z T, Y Option[T] = Some(2))
+}
+
+func main() {
+    val a = A[int](0)
+    Println(a.Y, a.N)
+    val c = C[int](0)
+    Println(c.G(5), c.D(5))
+    Println(E[int](0, Compiler = 3, Less = 4).Y, E[string]("", Y = "y", Less = "l").Compiler, E[bool](false, Y = true, Compiler = false).Less)
+    Println(B[int](0).Y)
+}
