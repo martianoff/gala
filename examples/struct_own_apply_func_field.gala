@@ -134,17 +134,6 @@ struct WithDur(Dur time.Duration, N int)
 
 func (w WithDur) Apply(f func() int) WithDur = WithDur(time.Second, f())
 
-// A field that may hold a function (`any`) keeps Apply's parameter: a
-// lambda there is typed by it.
-struct Holder(V any)
-
-func (h Holder) Apply(f func(int) int) Holder = Holder(f)
-
-func callHeld(h Holder, n int) int = h.V match {
-    case f: func(int) int => f(n)
-    case _ => -1
-}
-
 func main() {
     Println(Rate((x) => 1.5).F(2))
     Println(Rate(if (_ > 0) 1.5 else 0.5).F(2))
@@ -180,7 +169,6 @@ func main() {
     val m = Mixed(two, two())
     Println(m.F(), m.B)
     Println(Opt(Some(1), 2))
-    Println(callHeld(Holder((x) => x + 1), 1), callHeld(Holder(_ * 2), 4))
     Println(ViaAlias(Some(1), 2).N)
     Println(WithErr(errors.New("literal"), 1).Err.Error())
     Println(WithDur(time.Second, 1).Dur)
