@@ -696,19 +696,16 @@ type slot struct {
 	// declaredResults: the results of declared, a thunk, as the type the
 	// call's value fills may bind them (declaredThunkResults).
 	declaredResults []transpiler.Type
-	// slotUnknown: nothing says what type the call's value fills (an
-	// unannotated val, an interpolation). A slot known in part, an outer
-	// call's thunk whose type parameter is not bound yet (`Try(force(l))`),
-	// is not unknown: it may still take the thunk's result, so the value
-	// there is lifted as before.
-	slotUnknown bool
-	// callResult, callTypeParams and callSlot: the result type the callee
-	// declares, its type parameters, and the type of the slot the call's
-	// value fills, for an argument of a free function (see liftedForSlot);
-	// nil for any other slot.
-	callResult     transpiler.Type
-	callTypeParams []string
-	callSlot       transpiler.Type
+	// callee: the free function whose parameter the slot is; nil for any
+	// other slot.
+	callee *transpiler.FunctionMetadata
+	// callSlot: the type of the slot callee's call fills (see
+	// liftedForSlot). An unusable one says nothing of it (an unannotated
+	// val, an interpolation). A slot known in part, an outer call's thunk
+	// whose type parameter is not bound yet (`Try(force(l))`), is not
+	// unknown: it may still take the thunk's result, so the value there is
+	// lifted as before.
+	callSlot transpiler.Type
 	// tryThunk: the slot is the thunk parameter of Try(...), which turns an
 	// error into a Failure, so a Go call there yields its plain value and
 	// panics on the error rather than producing a Try (see tryThunkValue).
@@ -736,7 +733,7 @@ type slot struct {
 	// enclosingTypeParams: every type parameter typ names is the enclosing
 	// declaration's, none a placeholder or the callee's own, so a call passed
 	// by name can be lowered against its result (byNameCallValue) and a
-	// function value of typ itself fills it as itself (transformArgument).
+	// function value of typ itself fills it as itself (passesNamedFunctionAsThunk).
 	enclosingTypeParams bool
 	// hoist: the value is a local declaration's initializer, or an arm of
 	// one lowered as statements, and is stored in this variable: a match or
