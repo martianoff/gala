@@ -286,6 +286,42 @@ func main() { Println(Box(1)) }`,
 			},
 		},
 		{
+			// No constant is a value of every T, so Go cannot apply these
+			// defaults in a generic constructor: the fields are parameters
+			// (#1693). A default Go can write for every T stays an option.
+			name: "a generic struct's constant defaults of a type parameter",
+			src: `package main
+
+struct P[T any](Z T, Y T = 1)
+
+struct Q[T any](Z T, G func(int) T = (x) => 1, H func(int) T = if (_ > 0) 1 else 0, Same func(T) T = (x) => x)
+
+sealed type S[T comparable] {
+    case B(Z T, G func(int) T = (x) => 2)
+}
+
+func main() { Println(P[float64](0).Y, Q[float64](0, H = (x) => 1.5).G(2), B[float64](0.5).G(3)) }`,
+			contains: []string{
+				"// NewP returns a new P. Go cannot write the default of Y (default 1) for every type argument, which makes it a parameter.",
+				"func NewP[T any](z T, y T) P[T] {",
+				"Go cannot write the default of G (default (x) => 1) and H (default if (_ > 0) 1 else 0) for every type argument, which makes them parameters.",
+				"func NewQ[T any](z T, g func(int) T, h func(int) T, _opts ...QOption[T]) Q[T] {",
+				"func WithQSame[T any](v func(T) T) QOption[T] {",
+				"func NewSB[T comparable](z T, g func(int) T) S[T] {",
+			},
+			absent: []string{"func WithPY", "func WithQG", "func WithQH", "func WithSBG"},
+		},
+		{
+			// A constraint whose types all hold the constant takes it.
+			name: "a constant default of a type parameter constrained to a number",
+			src: `package main
+
+struct N[T int64](Z T, Y T = 1)
+
+func main() { Println(N[int64](0).Y) }`,
+			contains: []string{"func NewN[T int64](z T, _opts ...NOption[T]) N[T] {", "_args := nArgs[T]{Y: 1}"},
+		},
+		{
 			name: "an unexported field",
 			src: `package main
 

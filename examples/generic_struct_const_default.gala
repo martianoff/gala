@@ -1,0 +1,22 @@
+package main
+
+// A generic struct's or case's field of type T, or of a function returning T,
+// may default to a constant: a GALA construction lowers it against its type
+// arguments. The Go constructor generated for each (NewP, NewQ, NewSB) cannot
+// write such a default for every T, so it takes the field as a parameter; a
+// default Go can write for every T (`Same`) stays an option.
+
+struct P[T any](Z T, Y T = 1)
+
+struct Q[T any](Z T, G func(int) T = (x) => 1, H func(int) T = if (_ > 0) 1 else 0, Same func(T) T = (x) => x)
+
+sealed type S[T comparable] {
+    case B(Z T, G func(int) T = (x) => 2)
+}
+
+func main() {
+    Println(P[float64](0).Y, P[int](0).Y)
+    val q = Q[float64](0.5, H = (x) => 1.5)
+    Println(q.G(2), q.H(2), q.Same(q.Z))
+    Println(B[float64](0.5).G(3))
+}

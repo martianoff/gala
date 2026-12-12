@@ -284,6 +284,15 @@ gala_exec_test(
     expected = "lambda_mixed_over_weak_const.out",
 )
 
+# A generic struct's or case's constant default of type T builds: its Go
+# constructor takes the field as a parameter, since Go cannot write the
+# constant as a value of every T.
+gala_exec_test(
+    name = "generic_struct_const_default",
+    src = "generic_struct_const_default.gala",
+    expected = "generic_struct_const_default.out",
+)
+
 gala_exec_test(
     name = "receiver_type_param_rename",
     src = "receiver_type_param_rename.gala",
