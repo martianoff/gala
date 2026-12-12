@@ -352,6 +352,6 @@ func (a *galaAnalyzer) extractSiblingDeclsNative(nf nativeFile, sx siblingExtrac
 
 	// The sibling's package-level bindings, recorded here rather than by the
 	// caller so they reuse the canonical path and docs map sx carries.
-	a.extractPackageValsNative(nf, pkgName, richAST, docs, absSibPath)
+	a.extractPackageValsNative(nf, pkgName, richAST, docs, absSibPath, sx.decls)
 	return nil
 }

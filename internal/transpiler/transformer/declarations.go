@@ -372,10 +372,17 @@ func (t *galaASTTransformer) lowerValDecl(d bindingDecl) (ast.Decl, error) {
 			typeName = qName
 		}
 
+		// A local val that reads the box of a box var (`val y = w`) is that box
+		// in Go, so it is a box var too (#1686). Asked before the val is
+		// bound, which may shadow the box var it reads (`val w = w`).
+		boxRead := annotType == nil && !t.valsAreBoxed() && i < len(rhsExprs) && t.readsBox(rhsExprs[i])
 		certain := t.certainInitType(annotType, initializerOf(t.exprsOf(d.exprs), i, len(namesCtx)))
 		t.addDeclaredVal(name, typeName)
 		if certain {
 			t.markCertainType(name)
+		}
+		if boxRead {
+			t.markBoxVar(name)
 		}
 		idents = append(idents, t.declaredName(d, "val", id))
 

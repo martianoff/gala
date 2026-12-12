@@ -382,6 +382,10 @@ func (t *galaASTTransformer) lowerShortVarDecl(d shortVarDecl, mutable bool) (as
 	rhs := make([]ast.Expr, 0)
 	for i, idCtx := range idsCtx {
 		name := idCtx.text
+		// A name that reads the box of a box var (`y := w`) is that box in Go
+		// (#1686). Asked before the name is bound, which may shadow it
+		// (`w := w`). A for loop's counter is left as it is.
+		boxRead := !mutable && t.readsBox(rhsExprs[i])
 		typeName := t.getExprTypeName(rhsExprs[i])
 		if qName := t.lookupTypeName(typeName.String()); !qName.IsNil() {
 			typeName = qName
@@ -391,6 +395,9 @@ func (t *galaASTTransformer) lowerShortVarDecl(d shortVarDecl, mutable bool) (as
 			t.markMutable(name)
 		} else {
 			t.addVal(name, typeName)
+		}
+		if boxRead {
+			t.markBoxVar(name)
 		}
 		lhs = append(lhs, ast.NewIdent(name))
 
