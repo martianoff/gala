@@ -6771,6 +6771,7 @@ gala_exec_test(
 exports_files([
     "inout_fix_after.gala",
     "inout_fix_before.gala",
+    "tco_factorial.gala",
 ])
 
 # A method of another package whose Ptr receiver is lent on to inout

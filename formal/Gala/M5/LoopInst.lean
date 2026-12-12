@@ -2,8 +2,7 @@
   # M5, step 3c: the self-tail-call loop on the transpiler's shape, and a run of it
 
   The reference lowering `lowerFun` computed on a function the transformer loops, next to
-  the Go the transpiler emitted for it before tail-call temporaries were typed (`gala transpile`, `//line`
-  comments dropped); its refusals where a parameter or a called function is named as the
+  the Go the transpiler emits for it (`gala transpile`, `//line` comments dropped); its refusals where a parameter or a called function is named as the
   transformer's temporaries; and `calls_correct` on `sw(1, 2, 2)`, every hypothesis
   discharged, galaspec's run computed to end with `-1` after two iterations that swap the
   parameters (in-place assignment without the temporaries would give `0`).
@@ -22,17 +21,17 @@ open Std (HashMap)
 func sw(a int, b int, n int) int = if (n == 0) a - b else sw(b, a, n - 1)
 ```
 
-The transpiler emitted, before tail-call temporaries were typed (today: `var _tmp_1 int = b`;
-see `factQ_eq`):
+The transpiler emits (each temporary typed with its parameter's type; the CI drift check
+compares this text with the transpiler's, see `formal/Validate.lean`):
 ```go
 func sw(a int, b int, n int) int {
 	for {
 		if n == 0 {
 			return a - b
 		} else {
-			_tmp_1 := b
-			_tmp_2 := a
-			_tmp_3 := n - 1
+			var _tmp_1 int = b
+			var _tmp_2 int = a
+			var _tmp_3 int = n - 1
 			a, b, n = _tmp_1, _tmp_2, _tmp_3
 			continue
 		}
@@ -63,13 +62,13 @@ def swGo : List Stmt :=
   [.for_ none none none
     [.if_ none (.binary "==" (.ident "n") (.intLit 0)) [.ret [.binary "-" (.ident "a") (.ident "b")]]
       (some (.block
-        [.assign ":=" [.ident (tmpName 0)] [.ident "b"],
-         .assign ":=" [.ident (tmpName 1)] [.ident "a"],
-         .assign ":=" [.ident (tmpName 2)] [.binary "-" (.ident "n") (.intLit 1)],
+        [.decl (.value false [.mk [tmpName 0] (some (.ident "int")) [.ident "b"]]),
+         .decl (.value false [.mk [tmpName 1] (some (.ident "int")) [.ident "a"]]),
+         .decl (.value false [.mk [tmpName 2] (some (.ident "int")) [.binary "-" (.ident "n") (.intLit 1)]]),
          .assign "=" [.ident "a", .ident "b", .ident "n"] [.ident (tmpName 0), .ident (tmpName 1), .ident (tmpName 2)],
          .branch "continue"]))]]
 
-/-- **The loop, as the transpiler emitted it before tail-call temporaries were typed.** -/
+/-- **The loop, as the transpiler emits it.** -/
 theorem sw_lowerFun : lowerFun 11 swSg "sw" swF = some swGo := rfl
 
 /-! ## Temporaries' names: the lowering refuses a collision (M6 renames temporaries) -/
@@ -160,11 +159,11 @@ theorem sw_lowerProg : lowerProg 11 swDs = some (progOf [] [] swFs) := by
   have hfit : fitsAll [] [] swFs = true := by
     simp [fitsAll, swFs, fitsSs, fitsS, fitsOS, fitsE, fitsEs, fieldListNames, swGo, afterS,
       gcScope, funcScope, changeableName,
-      Scope.isLocal, Scope.isLType, Scope.ltype?, Scope.obj?, Scope.env, nameOwner,
+      Scope.isLocal, Scope.ltype?, Scope.env, nameOwner,
       Scope.enter, Scope.withIfaces, Scope.bind, sigNames, lowerSigOf, kindName, chSs, chS, chE,
-      chEs, chOS, chOE, isVarObj, buildCtx, buildPkg, progOf, mainPkg, mainDecls, usesStd, funDecl, Id.run, List.forIn_cons,
+      chEs, chSpecs, isIfaceType, declExpr?, declVar?, declTV?, chOS, chOE, buildCtx, buildPkg, progOf, mainPkg, mainDecls, usesStd, funDecl, Id.run, List.forIn_cons,
       List.forIn_nil, List.foldl_cons, List.foldl_nil, id_pure, idb,
-      Std.HashMap.getElem?_insert, declaredBy, sw_tmps.1, sw_tmps.2.1, sw_tmps.2.2]
+      Std.HashMap.getElem?_insert, sw_tmps.1, sw_tmps.2.1, sw_tmps.2.2]
   simp [lowerProg, hn, withFmt_lowerFuns sw_lowerFuns (by decide), hfit, show progStructs swDs = [] from rfl, show progSealeds swDs = [] from rfl, show sealedOK swDs = true by decide]
 
 /-- `sw`'s `FunRel`, from the context of the lowered program (`lowerProg_funRel`), which is
@@ -351,11 +350,11 @@ theorem sw_body3 : Body3 swGo := by
 
 theorem sw_fits : FitsSs (gcScope swProg "main" 0 none [] swSig swGo) swGo := by
   simp [FitsSs, FitsS, FitsOS, FitsE, FitsEs, fieldListNames, swGo, afterS, gcScope, funcScope, changeableName,
-    Scope.isLocal, Scope.isLType, Scope.ltype?, Scope.obj?, Scope.env, nameOwner,
+    Scope.isLocal, Scope.ltype?, Scope.env, nameOwner,
     Scope.enter, Scope.withIfaces, Scope.bind, sigNames, swSig, lowerSigOf, kindName, chSs, chS, chE,
-    chEs, chOS, chOE, isVarObj, buildCtx, buildPkg, swProg, swProgPkg, Id.run, List.forIn_cons,
+    chEs, chSpecs, isIfaceType, declExpr?, declVar?, declTV?, chOS, chOE, buildCtx, buildPkg, swProg, swProgPkg, Id.run, List.forIn_cons,
     List.forIn_nil, List.foldl_cons, List.foldl_nil, id_pure, idb,
-    Std.HashMap.getElem?_insert, declaredBy, sw_tmps.1, sw_tmps.2.1, sw_tmps.2.2]
+    Std.HashMap.getElem?_insert, sw_tmps.1, sw_tmps.2.1, sw_tmps.2.2]
 
 /-- **`gc_runs3` on the loop**: GoCore's model of gc's order leaves `sw`'s loop as written. -/
 theorem swProg_gc : declAt (Order.gc swProg) 0 0 0 = some (.func "sw" none [] swSig (some swGo)) :=

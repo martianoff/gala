@@ -508,6 +508,21 @@ lean_binary(
     deps = [":gocore_main"],
 )
 
+# `validate pin <name> <gocore.json>`: the Go texts the instances pin, checked against
+# the transformer's (M6, Validate.lean). Outside Gala/, like GoCoreMain.lean, so that
+# the proof check does not see two `main`s. A development and CI tool only.
+lean_library(
+    name = "validate_main",
+    srcs = ["Validate.lean"],
+    deps = [":gala"],
+)
+
+lean_binary(
+    name = "validate",
+    visibility = ["//internal/formal:__subpackages__"],
+    deps = [":validate_main"],
+)
+
 # GoCore's fixtures: Go programs whose output, outcome and panic text come
 # from a real `go run` (tests/gocore/regen.sh), run through gocore.
 sh_test(
