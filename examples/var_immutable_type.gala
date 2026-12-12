@@ -15,7 +15,8 @@ package main
 // A binding that reads a box var is that box too: a package-level var
 // inferred from one, assigned before its declaration and even declared
 // before the box var it reads, and a local val or `:=` name, which keeps the
-// box in an `Immutable[T]` slot, a shadowing one too (#1686).
+// box in an `Immutable[T]` slot, a shadowing one too, and one reading a
+// package-level box var declared later (#1686).
 
 val boxed = 4.5
 
@@ -30,6 +31,12 @@ var total Immutable[int] = NewImmutable(1)
 func setCopies() {
     copiedTotal = NewImmutable(20)
     beforeLate = NewImmutable(30)
+}
+
+func lateBoxes() string {
+    h := late
+    val k = late
+    show(h) + show(k)
 }
 
 var copiedTotal = total
@@ -103,4 +110,5 @@ func main() {
     }
     setCopies()
     Println(copiedTotal, beforeLate)
+    Println(lateBoxes())
 }

@@ -387,9 +387,14 @@ func (t *galaASTTransformer) lowerValDecl(d bindingDecl) (ast.Decl, error) {
 		idents = append(idents, t.declaredName(d, "val", id))
 
 		var val ast.Expr
-		if i < len(rhsExprs) {
+		switch {
+		case boxRead:
+			// The box as it is, even where the box var is typed as the box (a
+			// package-level one declared later).
+			val = rhsExprs[i]
+		case i < len(rhsExprs):
 			val = t.unwrapImmutable(rhsExprs[i])
-		} else {
+		default:
 			val = &ast.IndexExpr{X: t.unwrapImmutable(rhsExprs[0]), Index: &ast.BasicLit{Kind: token.INT, Value: fmt.Sprintf("%d", i)}}
 		}
 
