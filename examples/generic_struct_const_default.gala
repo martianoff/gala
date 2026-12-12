@@ -1,0 +1,31 @@
+package main
+
+import "cmp"
+
+// A generic struct's or case's field of type T, or of a function returning T,
+// may default to a constant: a GALA construction lowers it against its type
+// arguments. The Go constructor generated for each (NewP, NewQ, NewSB) cannot
+// write such a default for every T, so it takes the field as a parameter; a
+// default Go can write for every T (`Same`) stays an option. A Go
+// constraint whose types cannot all hold the constant (`cmp.Ordered` holds a
+// string and a number) counts too.
+
+struct P[T any](Z T, Y T = 1)
+
+struct Q[T any](Z T, G func(int) T = (x) => 1, H func(int) T = if (_ > 0) 1 else 0, Same func(T) T = (x) => x)
+
+struct O[T cmp.Ordered](Z T, Y T = 1, S T = "s")
+
+struct Flag[T any](Z T, On T = true)
+
+sealed type S[T comparable] {
+    case B(Z T, G func(int) T = (x) => 2)
+}
+
+func main() {
+    Println(P[float64](0).Y, P[int](0).Y)
+    val q = Q[float64](0.5, H = (x) => 1.5)
+    Println(q.G(2), q.H(2), q.Same(q.Z))
+    Println(B[float64](0.5).G(3))
+    Println(O[float64](0, S = 2.5).Y, O[string]("", Y = "y").S, Flag[bool](false).On)
+}
