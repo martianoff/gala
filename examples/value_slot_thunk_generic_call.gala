@@ -1,0 +1,43 @@
+package main
+
+// A generic call filling a plain value slot of its parameter's thunk type
+// (a result, a val) takes the argument as a by-name value, typed by the
+// slot. In an argument's slot the call's own result may be passed by name
+// instead, and is.
+
+type GThunk[T any] func() T
+
+func run[T any](f GThunk[T]) T = f()
+
+// run's T is the GThunk[int] the result names: f is its by-name value.
+func viaResult(f GThunk[int]) GThunk[int] = run(f)
+
+func viaIf(f GThunk[int], c bool) GThunk[int] = if (c) run(f) else f
+
+func viaMatch(f GThunk[int]) GThunk[int] = f match {
+    case _ => run(f)
+}
+
+func viaVal(f GThunk[int]) GThunk[int] {
+    val g GThunk[int] = run(f)
+    return g
+}
+
+func viaGeneric[U any](f GThunk[U]) GThunk[U] = run(f)
+
+// run(f) is a GThunk[int] already: f is passed as the function.
+func nested(f GThunk[GThunk[int]]) GThunk[int] = run(f)
+
+// An argument's slot: run(f) is the int passed by name.
+func outer(g GThunk[int]) int = g()
+
+func main() {
+    val f GThunk[int] = () => 3
+    Println(viaResult(f)())
+    Println(viaIf(f, true)(), viaIf(f, false)())
+    Println(viaMatch(f)())
+    Println(viaVal(f)())
+    Println(viaGeneric(f)())
+    Println(nested(() => f)())
+    Println(outer(run(f)))
+}

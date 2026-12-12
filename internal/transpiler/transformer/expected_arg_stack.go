@@ -40,6 +40,9 @@ type expectedArgTypeStack struct {
 type expectedArg struct {
 	typ   transpiler.Type
 	owner hintOwner
+	// byName: the hint is an argument's slot, which a value may fill by
+	// name (see slot.byName).
+	byName bool
 }
 
 // hintOwner is the postfix expression a hint is pushed for: its node (the
@@ -75,7 +78,13 @@ func (s *expectedArgTypeStack) push(t transpiler.Type) func() {
 // pushFor is push for the hint of the value owner, a postfix expression
 // whose last suffix is the call that takes it (see withhold).
 func (s *expectedArgTypeStack) pushFor(t transpiler.Type, owner hintOwner) func() {
-	s.stack = append(s.stack, expectedArg{typ: t, owner: owner})
+	return s.pushSlotFor(t, owner, false)
+}
+
+// pushSlotFor is pushFor for the type of a slot, byName when it is an
+// argument's (see consumeSlot).
+func (s *expectedArgTypeStack) pushSlotFor(t transpiler.Type, owner hintOwner, byName bool) func() {
+	s.stack = append(s.stack, expectedArg{typ: t, owner: owner, byName: byName})
 	pos := len(s.stack)
 	return func() {
 		// Only pop if our frame is still on top of the stack. If consume()
@@ -108,6 +117,16 @@ func (s *expectedArgTypeStack) consume() transpiler.Type {
 	top := s.stack[len(s.stack)-1]
 	s.stack = s.stack[:len(s.stack)-1]
 	return top.typ
+}
+
+// consumeSlot is consume, with whether the hint is an argument's slot.
+func (s *expectedArgTypeStack) consumeSlot() (transpiler.Type, bool) {
+	if len(s.stack) == 0 {
+		return nil, false
+	}
+	top := s.stack[len(s.stack)-1]
+	s.stack = s.stack[:len(s.stack)-1]
+	return top.typ, top.byName
 }
 
 // takeFor removes and returns the hint on top of the stack when it was pushed

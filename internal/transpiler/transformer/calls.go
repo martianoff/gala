@@ -4110,6 +4110,9 @@ type functionCallContext struct {
 	// (see lowerAgainst): it supplies a generic struct literal's type
 	// arguments that its fields leave undetermined.
 	slotType transpiler.Type
+	// slotByName: slotType is an argument's, which the call's value may
+	// fill by name (see slotFills).
+	slotByName bool
 	// applyMethodMeta is set when the call site is of the form `Type[T](args)`
 	// and Type has an Apply method. It lets the argument-transformation pass
 	// see the Apply method's expected parameter types (with type-param
@@ -4138,10 +4141,11 @@ type functionCallContext struct {
 
 // collectFunctionCallContext handles Section 5 of the call dispatcher:
 // gather all metadata used during argument transformation. slotType is the
-// type of the slot the call fills, when pushed (see functionCallContext).
+// type of the slot the call fills, when pushed (see functionCallContext), and
+// slotByName whether it is an argument's.
 // Extracted from transformCallWithArgsCtx as part of A1 cont.
-func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsSrc, slotType transpiler.Type) functionCallContext {
-	ctx := functionCallContext{slotType: slotType}
+func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsSrc, slotType transpiler.Type, slotByName bool) functionCallContext {
+	ctx := functionCallContext{slotType: slotType, slotByName: slotByName}
 
 	// Look up GALA function metadata for expected parameter types
 	// (enables void lambda detection and type-param inference).
@@ -4247,7 +4251,7 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 			fromSlot := t.resultSlotTypeArgs(ctx.funcMeta.ReturnType, ctx.funcMeta.TypeParams, slotType)
 			ctx.inferredTypeSubst, ctx.placeholderTypeParams, ctx.weakTypeParams = t.inferFuncTypeSubstFromArgs(ctx.funcMeta, args, explicit, fromSlot)
 			callArgs := t.callArgs(args, ctx.funcMeta.ParamNames)
-			for _, tp := range t.rebindByNameArgTypeParams(ctx.funcMeta, callArgs, explicit, slotType, ctx.inferredTypeSubst) {
+			for _, tp := range t.rebindByNameArgTypeParams(ctx.funcMeta, callArgs, explicit, slotType, slotByName, ctx.inferredTypeSubst) {
 				delete(ctx.weakTypeParams, tp)
 			}
 			ctx.untypedLambdaTypeParams = t.untypedLambdaTypeParams(ctx.funcMeta, callArgs, ctx.inferredTypeSubst, ctx.placeholderTypeParams, fromSlot, false)
@@ -5380,7 +5384,7 @@ func (t *galaASTTransformer) transformCallWithArgsCtx(fun ast.Expr, c callSrc) (
 	// for the immediately-enclosing call). Removed eagerly so nested arg
 	// transforms inside this call don't pick up the outer call's expectation
 	// (B1).
-	pendingExpected := t.expectedArgTypes.consume()
+	pendingExpected, pendingByName := t.expectedArgTypes.consumeSlot()
 
 	// A function the package declares is called, never read as a same-named
 	// type an import exports (`Void(3)` for `func Void(n int)`), so the
@@ -5503,7 +5507,7 @@ func (t *galaASTTransformer) transformCallWithArgsCtx(fun ast.Expr, c callSrc) (
 	}
 
 	// --- Section 5: Regular function call context gathering ---
-	callCtx := t.collectFunctionCallContext(fun, c.args, pendingExpected)
+	callCtx := t.collectFunctionCallContext(fun, c.args, pendingExpected, pendingByName)
 	if err := t.checkConstraintInference(c, callCtx); err != nil {
 		return nil, err
 	}
@@ -8122,6 +8126,7 @@ func (t *galaASTTransformer) calleeFuncType(fun ast.Expr) *transpiler.FuncType {
 // lambda parameter the type does not cover is GALA-E0033; a call argument,
 // whose expected type may still be partly inferred, passes false.
 func (t *galaASTTransformer) transformArgument(e exprSrc, s slot, strict bool) (ast.Expr, error) {
+	s.byName = true
 	// A GALA alias of a function type (`f Conv[int, string]`) is a Go alias,
 	// so the slot has that function type: every lowering below that keys on
 	// a function type (lambdas, placeholders, partial functions, thunks)
@@ -8271,7 +8276,7 @@ func (t *galaASTTransformer) declaredThunkResults(declared transpiler.Type, call
 		return nil
 	}
 	var results []transpiler.Type
-	for _, fill := range t.slotFills(callCtx.slotType) {
+	for _, fill := range t.slotFills(callCtx.slotType, callCtx.slotByName) {
 		bound := map[string]transpiler.Type{}
 		if t.unifyTypes(fm.ReturnType, fill, fm.TypeParams, bound) && len(bound) > 0 {
 			results = append(results, t.substituteTranspilerTypeParams(result, bound))
@@ -8343,10 +8348,13 @@ func (t *galaASTTransformer) ofDeclaredFuncType(expr ast.Expr, s slot, slotType 
 // value of T (T its own type) it does. `run(f)` filling a
 // `Try[GThunk[int]]`'s thunk runs f's value inside it, run's T a
 // `GThunk[int]`, as the generic `Try[GThunk[U]]` does; the call's other
-// arguments and defaults then see that T too. A T the call writes, or one
-// another argument than a lambda types too (`pair(g, 1)`), keeps its
-// binding. It returns the type parameters it rebinds.
-func (t *galaASTTransformer) rebindByNameArgTypeParams(funcMeta *transpiler.FunctionMetadata, args []callArg, explicit typeSubstMap, slotType transpiler.Type, subst typeSubstMap) []string {
+// arguments and defaults then see that T too, and so does a result or val
+// of the thunk type itself (`func k(f GThunk[int]) GThunk[int] = run(f)`):
+// slotByName says whether the slot is an argument's, which alone takes the
+// call's value by name (slotFills). A T the call writes, or one another
+// argument than a lambda types too (`pair(g, 1)`), keeps its binding. It
+// returns the type parameters it rebinds.
+func (t *galaASTTransformer) rebindByNameArgTypeParams(funcMeta *transpiler.FunctionMetadata, args []callArg, explicit typeSubstMap, slotType transpiler.Type, slotByName bool, subst typeSubstMap) []string {
 	if len(subst) == 0 || transpiler.ContainsUnusable(slotType) || transpiler.IsUnusable(funcMeta.ReturnType) {
 		return nil
 	}
@@ -8387,7 +8395,7 @@ func (t *galaASTTransformer) rebindByNameArgTypeParams(funcMeta *transpiler.Func
 			continue
 		}
 		if fills == nil {
-			fills = t.slotFills(slotType)
+			fills = t.slotFills(slotType, slotByName)
 		}
 		fits := func(x transpiler.Type) bool {
 			with := maps.Clone(subst)
@@ -8432,9 +8440,12 @@ func (t *galaASTTransformer) thunkResult(typ transpiler.Type) (transpiler.Type, 
 }
 
 // slotFills is what a call filling slotType gives: slotType itself, or, a
-// call passed by name, the result of the thunk slotType is.
-func (t *galaASTTransformer) slotFills(slotType transpiler.Type) []transpiler.Type {
-	if result, ok := t.thunkResult(slotType); ok {
+// call passed by name, the result of the thunk slotType is. Only an
+// argument's slot (byName) takes a value by name: a result or a val of a
+// thunk type takes the function alone (`func k(f GThunk[int]) GThunk[int] =
+// run(f)`, #1760).
+func (t *galaASTTransformer) slotFills(slotType transpiler.Type, byName bool) []transpiler.Type {
+	if result, ok := t.thunkResult(slotType); ok && byName {
 		return []transpiler.Type{slotType, result}
 	}
 	return []transpiler.Type{slotType}
