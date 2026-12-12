@@ -9536,10 +9536,16 @@ func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotI
 		// type parameter to the thunk's type (#1737): `G(two(), two())` for
 		// `struct G[T any](A T, B T)` with `Apply(f func() T)` is a G[int].
 		// Until something binds the field's type parameters, the argument's
-		// own type does (no slot); once something does, a field that holds
-		// no function is the slot.
+		// own type does where Apply takes a thunk (no slot); a parameter
+		// that takes arguments still types a lambda (`Wrap((x) => x * 2)`
+		// with `Apply(f func(int) T)`). Once something binds them, a field
+		// that holds no function is the slot.
+		declared, _ = transpiler.UnwrapSendable(declared)
 		if applyFt != nil && t.resolveTranspilerTypeAsFuncType(declared) == nil {
 			if !t.boundCtorField(callCtx, declared) {
+				if len(applyFt.Params) > 0 {
+					return nil, false, false
+				}
 				return nil, true, false
 			}
 			if t.holdsNoFunc(field) {
