@@ -1,0 +1,16 @@
+package main
+
+import bridge "martianoff/gala/examples/go_tilde_constraint_bridge"
+
+// The package's own `any` hides the one the guarded step spells, so the tail
+// call is Go's call alone: desc[float64] calls desc[int], as in
+// tco_const_default_call (#1684).
+val any = "shadow"
+
+func desc[T bridge.IntOrFloat](n int, v T) string =
+    if (n == 0) f"$v%T" else desc(n - 1, 1)
+
+func main() {
+    Println(desc(1, 2.5))
+    Println(any)
+}

@@ -328,7 +328,11 @@ import (
 // does not mark it.
 //
 // v71: so is a package-level val (#1701). A v70 payload marks only vars.
-const CacheVersion = "v71"
+//
+// v72: a Go interface records the default constant types that satisfy it
+// (GoTypeData.SatisfiedByDefaults), so a generic tail call bound only by a
+// constant calls the instantiation Go infers. A v71 payload lacks them.
+const CacheVersion = "v72"
 
 // CompilerVersion is set by the CLI to include the compiler version and git commit
 // in the cache directory path. When the transpiler binary is upgraded, the cache path

@@ -189,3 +189,47 @@ type Elems[E any] interface{ ~int | ~[]E }
 		assert.Equal(t, want, constKindsRejected(iface), name)
 	}
 }
+
+func TestDefaultsSatisfying(t *testing.T) {
+	const src = `package p
+
+import "example.test/missing"
+
+type Any interface{}
+type Methods interface{ String() string }
+type Number interface{ ~int | ~float64 }
+type Wide interface{ ~int64 }
+type Text interface{ ~string }
+type Mixed interface{ ~int32 | ~complex128 | ~bool }
+type Unresolved interface{ ~int | missing.ID }
+type Elems[E any] interface{ ~int | ~[]E }
+`
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "p.go", src, 0)
+	require.NoError(t, err)
+	conf := types.Config{Error: func(error) {}}
+	pkg, _ := conf.Check("example.com/p", fset, []*ast.File{file}, nil)
+	require.NotNil(t, pkg)
+	const (
+		b   = transpiler.DefaultBool
+		s   = transpiler.DefaultString
+		i   = transpiler.DefaultInt
+		r   = transpiler.DefaultRune
+		f   = transpiler.DefaultFloat64
+		c   = transpiler.DefaultComplex128
+		all = b | s | i | r | f | c
+	)
+	for name, want := range map[string]transpiler.ConstDefaults{
+		"Any":        all,
+		"Methods":    0,
+		"Number":     i | f,
+		"Wide":       0,
+		"Text":       s,
+		"Mixed":      r | c | b,
+		"Unresolved": 0,
+		"Elems":      0,
+	} {
+		iface := pkg.Scope().Lookup(name).Type().Underlying().(*types.Interface)
+		assert.Equal(t, want, defaultsSatisfying(iface), name)
+	}
+}

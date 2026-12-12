@@ -588,6 +588,7 @@ func (e *encoder) writeGoTypeData(t *transpiler.GoTypeData) {
 	e.writeType(t.CoreType)
 	e.writeBool(t.NoCoreType)
 	e.writeByte(byte(t.RejectsConsts))
+	e.writeByte(byte(t.SatisfiedByDefaults))
 }
 
 func (e *encoder) writeStringGoTypeDataMap(m map[string]*transpiler.GoTypeData) {
@@ -1222,6 +1223,7 @@ func (d *decoder) readGoTypeData() *transpiler.GoTypeData {
 	t.CoreType = d.readType()
 	t.NoCoreType = d.readBool()
 	t.RejectsConsts = transpiler.ConstKinds(d.readByte())
+	t.SatisfiedByDefaults = transpiler.ConstDefaults(d.readByte())
 	return t
 }
 
