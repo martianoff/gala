@@ -324,6 +324,7 @@ func TestThunkSugar_TrySlotFixesThunkType(t *testing.T) {
 	trans := newThunkSugarTranspiler()
 	cases := []struct{ name, decl, contains, absent string }{
 		{"a func() error value for a written Try[error]", "func run(f func() error) Try[error] = Try[error](f)", "Apply(f)", "std.Void"},
+		{"a named func() error value for a written Try[error]", "type EF func() error\n\nfunc run(f EF) Try[error] = Try[error](f)", "Apply(f)", "std.Void"},
 		{"a named function value for a Try of its result", "type TH func() int\n\nfunc run(f TH) Try[int] = Try(f)", "Apply(f)", "func() TH"},
 		{"a named function value for a Try of itself", "type TH func() int\n\nfunc run(f TH) Try[TH] = Try(f)", "func() TH {", ""},
 		{"a lambda for a Try of a wider type", "func run() Try[int64] = Try(() => 7)", "func() int64 {", ""},
@@ -352,6 +353,7 @@ func TestThunkSugar_TrySlotFixesThunkType(t *testing.T) {
 		"func fail() error = nil\n\nfunc run() Try[error] = Try(() => fail())",
 		"func fail() error = nil\n\nfunc run() Try[error] = Try(() => {\n    fail()\n})",
 		"func fail() error = nil\n\nfunc run(c bool) Try[error] = Try(if (c) fail() else fail())",
+		"type EF func() error\n\nfunc run(f EF) Try[error] = Try(f)",
 	} {
 		t.Run(decl, func(t *testing.T) {
 			_, err := trans.Transpile("package main\n\n"+decl+"\n\nfunc main() {\n    Println(1)\n}", "")

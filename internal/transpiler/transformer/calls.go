@@ -8248,7 +8248,7 @@ func (t *galaASTTransformer) fixesTryThunkToError(meta *transpiler.MethodMetadat
 // a written Try[error](...) keeps such an error as the value; a thunk with
 // no such call (`Try(() => MyErr("x"))`) is the slot's.
 func (t *galaASTTransformer) checkSlotTryError(thunk ast.Expr, at srcNode) error {
-	if !t.returnsVoid(thunk) {
+	if !t.returnsVoid(thunk) && !t.isNamedErrorFunc(thunk) {
 		return nil
 	}
 	return semanticErrorAtStart(at, "this Try(...) is a Try[Void], not the Try[error] expected here: "+
@@ -8282,6 +8282,22 @@ func (t *galaASTTransformer) returnsVoid(thunk ast.Expr) bool {
 		return !found
 	})
 	return found
+}
+
+// isNamedErrorFunc reports whether thunk is a value of a named function type
+// over `func() error` (`type EF func() error`), passed as the thunk itself
+// (passesNamedFunctionAsThunk): its call's error is the Failure as an
+// unnamed one's is (errorFuncThunk), so it is no Try[error] thunk either.
+func (t *galaASTTransformer) isNamedErrorFunc(thunk ast.Expr) bool {
+	if _, lambda := ast.Unparen(thunk).(*ast.FuncLit); lambda {
+		return false
+	}
+	typ := t.getExprTypeName(thunk)
+	if _, unnamed := typ.(transpiler.FuncType); unnamed {
+		return false
+	}
+	ft := t.resolveTranspilerTypeAsFuncType(typ)
+	return ft != nil && len(ft.Params) == 0 && len(ft.Results) == 1 && isErrorType(ft.Results[0])
 }
 
 // isVoidLit reports whether e, a returned value, is Void as a Try thunk's
