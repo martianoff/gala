@@ -4093,7 +4093,9 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 			fromSlot := t.resultSlotTypeArgs(ctx.funcMeta.ReturnType, ctx.funcMeta.TypeParams, slotType)
 			ctx.inferredTypeSubst, ctx.placeholderTypeParams, ctx.weakTypeParams = t.inferFuncTypeSubstFromArgs(ctx.funcMeta, args, explicit, fromSlot)
 			callArgs := t.callArgs(args, ctx.funcMeta.ParamNames)
-			t.rebindByNameArgTypeParams(ctx.funcMeta, callArgs, explicit, slotType, ctx.inferredTypeSubst)
+			for _, tp := range t.rebindByNameArgTypeParams(ctx.funcMeta, callArgs, explicit, slotType, ctx.inferredTypeSubst) {
+				delete(ctx.weakTypeParams, tp)
+			}
 			ctx.untypedLambdaTypeParams = t.untypedLambdaTypeParams(ctx.funcMeta, callArgs, ctx.inferredTypeSubst, ctx.placeholderTypeParams, fromSlot, false)
 			ctx.untypedPlaceholderTypeParams = t.untypedLambdaTypeParams(ctx.funcMeta, callArgs, ctx.inferredTypeSubst, ctx.placeholderTypeParams, fromSlot, true)
 			ctx.typeArgPlaceholders = len(ctx.placeholderTypeParams) > 0
@@ -8184,13 +8186,15 @@ func (t *galaASTTransformer) ofDeclaredFuncType(expr ast.Expr, s slot, slotType 
 // value of T (T its own type) it does. `run(f)` filling a
 // `Try[GThunk[int]]`'s thunk runs f's value inside it, run's T a
 // `GThunk[int]`, as the generic `Try[GThunk[U]]` does; the call's other
-// arguments and defaults then see that T too. A T the call writes keeps its
-// binding.
-func (t *galaASTTransformer) rebindByNameArgTypeParams(funcMeta *transpiler.FunctionMetadata, args []callArg, explicit typeSubstMap, slotType transpiler.Type, subst typeSubstMap) {
+// arguments and defaults then see that T too. A T the call writes, or one
+// another argument than a lambda types too (`pair(g, 1)`), keeps its
+// binding. It returns the type parameters it rebinds.
+func (t *galaASTTransformer) rebindByNameArgTypeParams(funcMeta *transpiler.FunctionMetadata, args []callArg, explicit typeSubstMap, slotType transpiler.Type, subst typeSubstMap) []string {
 	if len(subst) == 0 || transpiler.ContainsUnusable(slotType) || transpiler.IsUnusable(funcMeta.ReturnType) {
-		return
+		return nil
 	}
 	var fills []transpiler.Type
+	var rebound []string
 	for _, a := range args {
 		pi := paramIndex(a.slot, funcMeta.ParamTypes, funcMeta.Variadic)
 		if pi < 0 || a.spread || a.lambda.ok() {
@@ -8211,11 +8215,14 @@ func (t *galaASTTransformer) rebindByNameArgTypeParams(funcMeta *transpiler.Func
 		if _, written := explicit[tp]; written || !isBound || !slices.Contains(funcMeta.TypeParams, tp) {
 			continue
 		}
-		expr, err := t.lowerExpr(a.expr)
-		if err != nil {
+		others := slices.ContainsFunc(args, func(b callArg) bool {
+			pj := paramIndex(b.slot, funcMeta.ParamTypes, funcMeta.Variadic)
+			return b.slot != a.slot && pj >= 0 && !b.lambda.ok() && typeMentionsTypeParam(funcMeta.ParamTypes[pj], []string{tp})
+		})
+		if others {
 			continue
 		}
-		typ := t.getExprTypeNameManual(expr)
+		typ := t.trialArgType(a.expr)
 		if transpiler.IsUnusable(typ) || typ.BaseName() != declared.BaseName() {
 			continue
 		}
@@ -8233,8 +8240,28 @@ func (t *galaASTTransformer) rebindByNameArgTypeParams(funcMeta *transpiler.Func
 		}
 		if !fits(bound) && fits(typ) {
 			subst[tp] = typ
+			rebound = append(rebound, tp)
 		}
 	}
+	return rebound
+}
+
+// trialArgType is the type e lowers to, lowered as a trial: nothing it
+// records, hoists or numbers stays.
+func (t *galaASTTransformer) trialArgType(e exprSrc) transpiler.Type {
+	restore := t.captureScopedState()
+	undo := t.snapshotTrialLowering()
+	temps := t.tempVarCount
+	defer func() {
+		undo()
+		restore()
+		t.tempVarCount = temps
+	}()
+	expr, err := t.lowerExpr(e)
+	if err != nil {
+		return nil
+	}
+	return t.getExprTypeNameManual(expr)
 }
 
 // thunkResult is the one result of typ, a function type with no parameters
