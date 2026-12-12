@@ -360,6 +360,7 @@ gala_exec_test(
     name = "generic_functype_outer_slot",
     src = "generic_functype_outer_slot.gala",
     expected = "generic_functype_outer_slot.out",
+    deps = ["//concurrent"],
 )
 
 gala_exec_test(

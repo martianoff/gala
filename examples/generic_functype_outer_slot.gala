@@ -1,8 +1,15 @@
 package main
 
+import (
+    "cmp"
+    . "martianoff/gala/concurrent"
+)
+
 type GThunk[T any] func() T
 
 func run[T any](f GThunk[T]) T = f()
+
+func twice[T cmp.Ordered](x T) T = x + x
 
 // A generic call in the by-name slot of an outer generic call: the type the
 // outer call fills binds the slot, which says what the inner call returns.
@@ -17,6 +24,10 @@ func passTryU[U any](f GThunk[U]) Try[U] = Try(run(f))
 // f a by-name value of run's T.
 func keepTry[U any](f GThunk[U]) Try[GThunk[U]] = Try(run(f))
 
+// Future's body is no plain thunk: the whole call twice(21) runs inside the
+// Future, its T is int.
+func later() Future[int] = Future(twice(21))
+
 func main() {
     Println(passTry(() => 7))
     Println(passTryU(() => 8))
@@ -24,4 +35,5 @@ func main() {
         case Success(g) => Println(g())
         case Failure(e) => Println(e)
     }
+    Println(later().Get())
 }

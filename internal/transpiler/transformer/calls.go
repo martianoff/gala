@@ -3234,8 +3234,10 @@ func (t *galaASTTransformer) outerBoundArgSlot(v argValue, expected transpiler.T
 	if fm := t.getFunction(name); fm == nil || len(fm.TypeParams) == 0 {
 		return expected
 	}
+	// The parameter names none of Apply's own type parameters, which the
+	// slot cannot bind.
 	i := methodParamIndex(mm, slotIdx)
-	if i < 0 || i >= len(mm.ParamTypes) {
+	if i < 0 || i >= len(mm.ParamTypes) || typeMentionsTypeParam(mm.ParamTypes[i], mm.TypeParams) {
 		return expected
 	}
 	fromSlot := t.resultSlotTypeArgs(mm.ReturnType, callCtx.applyTypeParams, callCtx.slotType)
@@ -3253,7 +3255,9 @@ func (t *galaASTTransformer) outerBoundArgSlot(v argValue, expected transpiler.T
 			return expected
 		}
 	}
-	if bound := t.substituteTranspilerTypeParams(mm.ParamTypes[i], fromSlot); !transpiler.ContainsUnusable(bound) {
+	// Only a plain function slot (a thunk): a Sendable one (Future's body)
+	// runs its argument elsewhere, so the inner call stays inside it.
+	if bound := t.substituteTranspilerTypeParams(mm.ParamTypes[i], fromSlot); t.concreteFuncSlot(bound) {
 		return bound
 	}
 	return expected
