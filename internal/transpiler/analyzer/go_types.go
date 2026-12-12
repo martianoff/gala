@@ -1912,6 +1912,33 @@ func constKindsRejected(iface *types.Interface) transpiler.ConstKinds {
 	return rejected
 }
 
+// defaultsSatisfying is the default types of untyped constants that satisfy
+// iface (GoTypeData.SatisfiedByDefaults). None where a type of its type set
+// is unresolved or mentions a type parameter: whether one is satisfied is
+// not known.
+func defaultsSatisfying(iface *types.Interface) transpiler.ConstDefaults {
+	set := underlyingTypeSet(iface, nil)
+	for _, u := range set.types {
+		if !settledType(u) {
+			return 0
+		}
+	}
+	var sat transpiler.ConstDefaults
+	for bit, kind := range map[transpiler.ConstDefaults]types.BasicKind{
+		transpiler.DefaultBool:       types.Bool,
+		transpiler.DefaultString:     types.String,
+		transpiler.DefaultInt:        types.Int,
+		transpiler.DefaultRune:       types.Int32,
+		transpiler.DefaultFloat64:    types.Float64,
+		transpiler.DefaultComplex128: types.Complex128,
+	} {
+		if types.Satisfies(types.Typ[kind], iface) {
+			sat |= bit
+		}
+	}
+	return sat
+}
+
 // settledType reports whether t mentions neither an unresolved type nor a
 // type parameter, at any depth.
 func settledType(t types.Type) bool {
@@ -2193,6 +2220,7 @@ func extractTypeData(tn *types.TypeName, forceKind string, own bool) *transpiler
 		}
 		data.NoCoreType = interfaceHasNoCoreType(iface)
 		data.RejectsConsts = constKindsRejected(iface)
+		data.SatisfiedByDefaults = defaultsSatisfying(iface)
 	} else if !isGenericGoType(typ) {
 		data.SelfEqual = hasSelfEqual(typ)
 	}

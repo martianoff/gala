@@ -219,14 +219,16 @@ func selfCall(e exprSrc, funcName string) (callPat, bool) {
 // function tc.generic, binds one of its type parameters to another type than
 // itself: `show(n - 1, s"<$v>")` inside `show[T]` calls show[string], another
 // function, which the loop cannot become. A binding a typed argument makes
-// counts. One only an untyped constant makes counts where no constant of its
-// kind is assignable to the type parameter: under `any` or `comparable`, or a
-// constraint some type of whose type set cannot hold it (a string under
-// `cmp.Ordered`). The call then infers the constant's default type
-// (`show(n - 1, "x")` calls show[string]). Where every type of the set may
-// hold it (`sum(n - 1, 1)` inside `sum[T Number]`) the loop still builds, and
-// the call is left a loop step as before, though Go's own call would bind T
-// to the default type too; a type parameter no argument binds is left alone.
+// counts. So does one only an untyped constant makes, as Go's call infers the
+// constant's default type (`desc(n - 1, 1)` inside `desc[T Number]` calls
+// desc[int], whatever T is), where that type satisfies the constraint and the
+// result names no T (a sum[int] is no sum[T] to return), or no
+// constant of its kind is assignable to the type parameter (under `any`,
+// `comparable`, or a constraint some type of whose type set cannot hold it, a
+// string under `cmp.Ordered`). Where neither holds (`1` under `~int64`, a
+// result of type T, or a constraint whose type data is missing) the call left
+// as written does not build, while the loop does: it stays a loop step. A
+// type parameter no argument binds is left alone.
 func (t *galaASTTransformer) instantiatesAnother(call callPat, tc *tailCtx) bool {
 	fm := tc.generic
 	if fm == nil {
@@ -243,7 +245,7 @@ func (t *galaASTTransformer) instantiatesAnother(call callPat, tc *tailCtx) bool
 		if _, byTyped := typed[tp]; byTyped || transpiler.IsUnusable(typ) || typ.String() == tp {
 			continue
 		}
-		if c := fm.TypeParamConstraints[tp]; !transpiler.IsInterfaceConstraint(c) || t.rejectsConstOf(c, typ) {
+		if c := fm.TypeParamConstraints[tp]; !transpiler.IsInterfaceConstraint(c) || t.rejectsConstOf(c, typ) || t.defaultSatisfies(c, typ) && fm.ReturnType != nil && !typeMentionsTypeParam(fm.ReturnType, []string{tp}) {
 			return true
 		}
 	}
@@ -268,6 +270,14 @@ func (t *galaASTTransformer) rejectsConstOf(c, typ transpiler.Type) bool {
 		kind = transpiler.ConstNumeric
 	}
 	return data.RejectsConsts&kind != 0
+}
+
+// defaultSatisfies reports whether typ, the default type of an untyped
+// constant, satisfies the Go constraint c (GoTypeData.SatisfiedByDefaults).
+// False when that is not known.
+func (t *galaASTTransformer) defaultSatisfies(c, typ transpiler.Type) bool {
+	data := t.goConstraintData(c)
+	return data != nil && data.SatisfiedByDefaults&transpiler.ConstDefaultOf(typ.String()) != 0
 }
 
 // buildTailIfStmt lowers an if-expression into an *ast.IfStmt whose branches are

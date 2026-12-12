@@ -2842,6 +2842,16 @@ gala_exec_test(
     ],
 )
 
+# #1684: a self-tail-call bound only by an untyped constant calls the
+# instantiation at the constant's default type, as Go does. In a directory of
+# its own for the same reason as go_tilde_constraint_lambda.
+gala_exec_test(
+    name = "tco_const_default_call",
+    src = "tco_const_default_call/main.gala",
+    expected = "tco_const_default_call/main.out",
+    deps = ["//examples/go_tilde_constraint_bridge"],
+)
+
 # #1378: a range over a type parameter whose Go constraint has an integer
 # core type binds the type parameter. In a directory of its own for the same
 # reason as go_tilde_constraint_lambda.

@@ -100,6 +100,11 @@ func Pairs(s Scores) iter.Seq2[string, int] {
 // (#1378).
 type Int64ish interface{ ~int64 }
 
+// IntOrFloat holds both int and float64, the default types of integer and
+// floating-point constants: a generic call bound only by such a constant
+// instantiates its type parameter with the constant's default type (#1684).
+type IntOrFloat interface{ ~int | ~float64 }
+
 // Sized embeds Int64ish: its core type is int64 too.
 type Sized interface {
 	Int64ish

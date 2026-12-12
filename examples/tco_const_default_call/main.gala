@@ -1,0 +1,35 @@
+package main
+
+import (
+    "fmt"
+    "time"
+    "martianoff/gala/examples/go_tilde_constraint_bridge"
+)
+
+// A self-tail-call whose type argument only an untyped constant binds calls
+// what Go's call does: the instantiation at the constant's default type, here
+// desc[int] and half[int], whatever T the caller has (#1684).
+
+func desc[T go_tilde_constraint_bridge.IntOrFloat](n int, v T) string =
+    if (n == 0) fmt.Sprintf("%T", v) else desc(n - 1, 1)
+
+func half[T go_tilde_constraint_bridge.IntOrFloat](n int, v T) string =
+    if (n == 0) s"${v / 2}" else half(n - 1, 3)
+
+// Where Go's call does not build, the loop is kept, as before: the default
+// type int is not in ~int64's type set, and a result of type T is no
+// keep[int] result.
+
+func wide[T go_tilde_constraint_bridge.Int64ish](n int, v T) string =
+    if (n == 0) fmt.Sprintf("%T %d", v, v) else wide(n - 1, 1)
+
+func keep[T go_tilde_constraint_bridge.IntOrFloat](n int, v T) T =
+    if (n == 0) v else keep(n - 1, 1)
+
+func main() {
+    Println(desc(1, 2.5))
+    Println(desc(0, 2.5))
+    Println(half(1, 2.5))
+    Println(wide(1, time.Second))
+    Println(keep(1, 2.5))
+}

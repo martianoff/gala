@@ -124,6 +124,40 @@ const (
 	AllConstKinds = ConstBool | ConstString | ConstNumeric
 )
 
+// ConstDefaults is a set of the default types of untyped constants: bool,
+// string, int, rune, float64 and complex128.
+type ConstDefaults uint8
+
+const (
+	DefaultBool ConstDefaults = 1 << iota
+	DefaultString
+	DefaultInt
+	DefaultRune
+	DefaultFloat64
+	DefaultComplex128
+)
+
+// ConstDefaultOf is the bit of ConstDefaults for name, the spelling of a
+// constant's default type (`rune` or its alias `int32`), and 0 for any other
+// type.
+func ConstDefaultOf(name string) ConstDefaults {
+	switch name {
+	case "bool":
+		return DefaultBool
+	case "string":
+		return DefaultString
+	case "int":
+		return DefaultInt
+	case "rune", "int32":
+		return DefaultRune
+	case "float64":
+		return DefaultFloat64
+	case "complex128":
+		return DefaultComplex128
+	}
+	return 0
+}
+
 // GoTypeData describes a Go type (struct, interface, or named type).
 type GoTypeData struct {
 	Kind       string                    // "struct", "interface", "alias", "named", GoKindMethodsOnly
@@ -181,6 +215,12 @@ type GoTypeData struct {
 	// `~string`. A type of the set that is unresolved or mentions a type
 	// parameter rejects nothing.
 	RejectsConsts ConstKinds
+	// SatisfiedByDefaults is, for an interface, the default types of untyped
+	// constants that satisfy it as a constraint (`int` and `float64` for
+	// `~int | ~float64`, none for `~int64`): a generic call bound only by such
+	// a constant instantiates its type parameter with that type. Empty when
+	// not known, as for an interface read without type checking.
+	SatisfiedByDefaults ConstDefaults
 	// SelfEqual is true when the value method set of this (non-generic,
 	// non-interface) type has `Equal(T) bool` with T the type itself, as
 	// time.Time's does: == on it calls that Equal.
