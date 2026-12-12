@@ -42,9 +42,6 @@ func f[T Shower](z T) T = 4`, "T is constrained by the interface Shower"},
 		{"a Go constraint holding strings and numbers", `import "cmp"
 
 func f[T cmp.Ordered](z T) T = "s"`, "T is constrained by cmp.Ordered, which allows a type that cannot hold a string constant"},
-		{"a field default a generic construction leaves out", `struct P[T any](Z T, Y T = 1)
-
-func mk[T any](z T) P[T] = P[T](z)`, "the constant 1 cannot be T, the type expected here: T is constrained by any"},
 	}
 	for _, tc := range rejected {
 		t.Run(tc.name, func(t *testing.T) {

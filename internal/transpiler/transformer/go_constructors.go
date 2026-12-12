@@ -595,13 +595,7 @@ func (t *galaASTTransformer) goCtorDefault(defaultOf func(int) (ast.Expr, error)
 	}
 	restore()
 	undo()
-	// Nor do the type parameters the default carries keep them (see
-	// transformDefaultExpr).
-	constrained := t.typeParamConstraints
-	t.typeParamConstraints = map[string]transpiler.Type{}
-	val, err = defaultOf(i)
-	t.typeParamConstraints = constrained
-	if err != nil {
+	if val, err = defaultOf(i); err != nil {
 		return nil, false, err
 	}
 	return val, true, nil
