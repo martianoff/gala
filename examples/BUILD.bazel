@@ -3927,6 +3927,14 @@ gala_exec_test(
     deps = ["//collection_immutable"],
 )
 
+# A rune literal inside ${...} is opaque: its brace or quote neither closes,
+# nests nor opens (#1326)
+gala_exec_test(
+    name = "interpolation_rune_literal",
+    src = "interpolation_rune_literal.gala",
+    expected = "interpolation_rune_literal.out",
+)
+
 # An escape in a string literal inside ${...} keeps its usual meaning (#1304)
 gala_exec_test(
     name = "interpolation_string_literal_escapes",

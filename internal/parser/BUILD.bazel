@@ -70,6 +70,7 @@ go_test(
     deps = [
         "//galaerr",
         "//internal/digestgolden",
+        "//internal/interpolation",
         "//internal/parser/native",  # keep
         "//internal/testcorpus",
         "@com_github_stretchr_testify//assert",

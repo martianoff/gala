@@ -922,7 +922,7 @@ file/examples/interface.gala	9328f442cae39c0f	2b3217d2c8a9f028
 file/examples/interface_literal.gala	868f58fc25a8a283	e62cfd5111a73739
 file/examples/interface_val_field.gala	7a4c35d2aa389110	a7ca1e385bdbc3b9
 file/examples/interface_val_field_crosspkg.gala	302e63af3ab02680	266fabdca7196187
-file/examples/interpolation_escaped_quotes.gala	2f8402d2ced4ca24	09b3cc2c5f7f6397
+file/examples/interpolation_escaped_quotes.gala	2f8402d2ced4ca24	3f0bbda04a2fef39
 file/examples/interpolation_nested_strings.gala	331389c6d743f533	75e6dad2fb752200
 file/examples/io_effect.gala	6c499fba5e8442a6	f416442bac14403e
 file/examples/iterate_lambda_infer.gala	c66e17a5b1872c1e	2ea2d514f9a97704

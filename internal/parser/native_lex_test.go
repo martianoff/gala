@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"martianoff/gala/galaerr"
+	interp "martianoff/gala/internal/interpolation"
 	"martianoff/gala/internal/parser/native"
 )
 
@@ -134,6 +135,53 @@ func TestLexInterpolatedStringLiteralInExpr(t *testing.T) {
 		ts := lexNative(src, 1, 0)
 		if len(ts.Errors) > 0 || len(ts.Tokens) != 2 || ts.Text(0) != src {
 			t.Errorf("%s: lexed as %v", src, printNative(ts))
+		}
+	}
+}
+
+// TestLexInterpolatedRuneLiteralInExpr: a rune literal inside `${...}` is
+// opaque to the lexer, so the brace or quote in '}', '{' or '"' neither
+// closes, nests nor opens (#1326), and the interpolated string ends where
+// interpolation.EndOfEmbeddedExpr ends its block.
+func TestLexInterpolatedRuneLiteralInExpr(t *testing.T) {
+	for _, src := range []string{
+		`s"${strings.IndexRune(s, '}')}"`,
+		`s"${strings.IndexRune(s, '{')}"`,
+		`s"${strings.IndexRune(s, '"')}"`,
+		`f"${f('\'', '}')}%v"`,
+		`s"${f('\\', '}')}"`,
+		`s"${f('é', '}')}"`,
+		`s"${f("it's", '}')}"`,
+		`s"${f('\"', \"x\")}"`,
+		"s\"${regexp.MustCompile(`[a-z']+`).FindString(x)}\"",
+		"s\"${f(`it's {x} \"q\"`)}\"",
+		`s"${f(\"it's {\")}"`,
+		"s\"${\\\"`\\\" + \\\"`\\\"}\"",
+		`s"${s\"n=${f("x")}\"}"`,
+		`s"${f('😀', '}')}"`,
+	} {
+		ts := lexNative(src, 1, 0)
+		if len(ts.Errors) > 0 || len(ts.Tokens) != 2 || ts.Text(0) != src {
+			t.Errorf("%s: lexed as %v", src, printNative(ts))
+			continue
+		}
+		// Each literal holds one block, closed by its last `}`.
+		content := src[2 : len(src)-1]
+		if end, want := interp.EndOfEmbeddedExpr(content, 0), strings.LastIndexByte(content, '}'); end != want {
+			t.Errorf("%s: EndOfEmbeddedExpr ends the block at %d, the lexer at %d", src, end, want)
+		}
+	}
+	// Read as an apostrophe and a brace, `'{'` would nest and the token run on
+	// to a later `}`; as a rune it ends the first literal.
+	if ts := lexNative(`s"${'{'}" + "}" + s""`, 1, 0); ts.Text(0) != `s"${'{'}"` {
+		t.Errorf("'{' nests: lexed as %v", printNative(ts))
+	}
+	// Outside a string literal, an apostrophe starts a rune literal: one that
+	// starts none ends the interpolated string, so no reading of `'` is
+	// ambiguous: the source is not one token.
+	for _, src := range []string{`s"${x'}"`, `s"${x /* it's */}"`} {
+		if ts := lexNative(src, 1, 0); ts.Text(0) == src {
+			t.Errorf("%s: lexed as one token: %v", src, printNative(ts))
 		}
 	}
 }

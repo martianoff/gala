@@ -778,7 +778,8 @@ module.exports = grammar({
     // does not, so the escaped character spells it out.
     escape_sequence: _ => token.immediate(/\\(.|\r?\n)/),
 
-    // CHAR_LIT: '\'' (~['\r\n\\] | '\\' .) '\''
+    // CHAR_LIT: RUNE, '\'' (~['\r\n\\] | '\\' .) '\'' (its surrogate-pair
+    // alternative is for lexers that read UTF-16; tree-sitter reads code points)
     rune_literal: _ => token(seq('\'', choice(/[^'\r\n\\]/, /\\(.|\r?\n)/), '\'')),
 
     // RAW_STRING: '`' ~[`]* '`' — GALA's multi-line string.

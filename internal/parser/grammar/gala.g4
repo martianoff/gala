@@ -329,8 +329,13 @@ FORMAT_STRING: 'f"' INTERP_BODY '"';
 
 fragment INTERP_BODY: (INTERP_CHAR | '\\' . | '${' BRACE_CONTENT '}')*;
 fragment INTERP_CHAR: ~["\r\n\\$] | '$' ~["{\r\n\\];
-fragment BRACE_CONTENT: (BRACE_CHAR | '\\' . | '"' (~["\r\n\\] | '\\' .)* '"' | '{' BRACE_CONTENT '}')*;
-fragment BRACE_CHAR: ~[{}"\r\n\\];
+fragment BRACE_CONTENT: (BRACE_CHAR | '\\' ~["] | QUOTED | '\\"' (~["\r\n\\] | '\\' ~["] | QUOTED)* '\\"' | RUNE | '`' ~[`\r\n]* '`' | '{' BRACE_CONTENT '}')*;
+// An apostrophe and a backquote are no BRACE_CHAR: in an embedded expression
+// they start a rune literal, the RUNE a CHAR_LIT is, and a raw string. These,
+// a "string" and a \"string\" in the escaped-quote form (which may hold a
+// "string" of its own) are opaque, so a brace, quote, apostrophe or backquote
+// in one neither closes, nests nor opens.
+fragment BRACE_CHAR: ~['`{}"\r\n\\];
 
 IDENTIFIER: [a-zA-Z_] [a-zA-Z0-9_]*;
 // Integer literals support:
@@ -346,8 +351,12 @@ INT_LIT
     | [0-9]+
     ;
 FLOAT_LIT: [0-9]+ '.' [0-9]* ([eE] [+-]? [0-9]+)? | '.' [0-9]+ ([eE] [+-]? [0-9]+)? | [0-9]+ [eE] [+-]? [0-9]+;
-STRING: '"' (~["\r\n\\] | '\\' .)* '"';
-CHAR_LIT: '\'' (~['\r\n\\] | '\\' .) '\'';
+STRING: QUOTED;
+fragment QUOTED: '"' (~["\r\n\\] | '\\' .)* '"';
+CHAR_LIT: RUNE;
+// A lexer that reads UTF-16 code units (the IntelliJ plugin's) sees a
+// character outside the BMP, an emoji, as a surrogate pair.
+fragment RUNE: '\'' (~['\r\n\\] | [\uD800-\uDBFF] [\uDC00-\uDFFF] | '\\' .) '\'';
 RAW_STRING: '`' ~[`]* '`';
 WS: [ \t\r\n]+ -> skip;
 COMMENT: '//' ~[\r\n]* -> channel(HIDDEN);
