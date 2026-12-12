@@ -323,9 +323,9 @@ import (
 // `[any]` instances: that cache, keyed by the same version, holds the old
 // code, which reads fields through such a binding (GALA-E0147).
 //
-// v70: a package-level var initialized by a bare reference to a box var is
-// marked as a box (PackageValMetadata.Boxed), and a val reading one is typed
-// by the value inside. A v69 payload marks neither.
+// v70: a package-level var initialized by a bare reference to a box var of
+// its package is marked as a box (PackageValMetadata.Boxed). A v69 payload
+// does not mark it.
 const CacheVersion = "v70"
 
 // CompilerVersion is set by the CLI to include the compiler version and git commit

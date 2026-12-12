@@ -386,14 +386,16 @@ func (t *galaASTTransformer) lowerShortVarDecl(d shortVarDecl, mutable bool) (as
 		if qName := t.lookupTypeName(typeName.String()); !qName.IsNil() {
 			typeName = qName
 		}
+		// A name that reads a box var (`y := w`) is that box in Go (#1686).
+		// Asked before the name is bound, which may shadow it (`w := w`).
+		boxRead := t.isBoxVarRead(rhsExprs[i])
 		if mutable {
 			t.addVar(name, typeName)
 			t.markMutable(name)
 		} else {
 			t.addVal(name, typeName)
 		}
-		// A name that reads a box var (`y := w`) is that box in Go (#1686).
-		if t.isBoxVarRead(rhsExprs[i]) {
+		if boxRead {
 			t.markBoxVar(name)
 		}
 		lhs = append(lhs, ast.NewIdent(name))

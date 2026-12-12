@@ -8,8 +8,8 @@ import (
 
 // TestInferredBoxVarIsBoxed: a package-level var initialized by a bare
 // reference to a box var is a box too, whichever file declares either and in
-// whichever order, through a chain of such vars. A val, typed by the value
-// inside the box, and a var initialized by a plain var, are not.
+// whichever order, through a chain of such vars. A val, and a var initialized
+// by a plain var, are not.
 func TestInferredBoxVarIsBoxed(t *testing.T) {
 	dir := t.TempDir()
 	const mainSrc = "package pv\n\nvar Copied = Total\n\nvar Chain = Copied\n"
@@ -40,9 +40,5 @@ func TestInferredBoxVarIsBoxed(t *testing.T) {
 		if got := valType(t, rich, tc.name); tc.boxed && got != want {
 			t.Errorf("%s: type = %q, want %q", tc.name, got, want)
 		}
-	}
-	// A val holds the value inside the box.
-	if got := valType(t, rich, "V"); got != "int" {
-		t.Errorf("V: type = %q, want int", got)
 	}
 }

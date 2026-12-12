@@ -372,18 +372,23 @@ func (t *galaASTTransformer) lowerValDecl(d bindingDecl) (ast.Decl, error) {
 			typeName = qName
 		}
 
+		// A local val that reads a box var (`val y = w`) is that box in Go, so
+		// it is a box var too (#1686). Asked before the val is bound, which
+		// may shadow the box var it reads (`val w = w`).
+		boxRead := annotType == nil && !t.valsAreBoxed() && i < len(rhsExprs) && t.isBoxVarRead(rhsExprs[i])
 		certain := t.certainInitType(annotType, initializerOf(t.exprsOf(d.exprs), i, len(namesCtx)))
 		t.addDeclaredVal(name, typeName)
 		if certain {
 			t.markCertainType(name)
 		}
+		if boxRead {
+			t.markBoxVar(name)
+		}
 		idents = append(idents, t.declaredName(d, "val", id))
 
 		var val ast.Expr
-		boxRead := false
 		if i < len(rhsExprs) {
 			val = t.unwrapImmutable(rhsExprs[i])
-			boxRead = annotType == nil && t.isBoxVarRead(rhsExprs[i])
 		} else {
 			val = &ast.IndexExpr{X: t.unwrapImmutable(rhsExprs[0]), Index: &ast.BasicLit{Kind: token.INT, Value: fmt.Sprintf("%d", i)}}
 		}
@@ -394,18 +399,7 @@ func (t *galaASTTransformer) lowerValDecl(d bindingDecl) (ast.Decl, error) {
 			return nil, t.semanticErrorIn(d.at.rng(), "variable assigned to None() must have an explicit type")
 		}
 
-		// A val that reads a box var (`val y = w`) is that box in Go (#1686):
-		// a local one is a box var too, and a package-level one, boxed as
-		// every package-level val is, takes the box as its own.
-		switch {
-		case !boxRead:
-			wrappedValues = append(wrappedValues, t.valInitializer(declType, val))
-		case !t.valsAreBoxed():
-			t.markBoxVar(name)
-			wrappedValues = append(wrappedValues, val)
-		default:
-			wrappedValues = append(wrappedValues, t.newImmutableFor(val, typeName))
-		}
+		wrappedValues = append(wrappedValues, t.valInitializer(declType, val))
 	}
 
 	return &ast.GenDecl{

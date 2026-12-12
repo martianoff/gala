@@ -953,9 +953,9 @@ func (a *galaAnalyzer) fileTypeAliasesNative(nf nativeFile, pkgName string) map[
 // the val/var classification, so an unknown type still produces correct code
 // — it merely yields weaker downstream type inference for that identifier.
 //
-// A binding initialized by a bare reference to another is queued on decls,
-// to be settled against a box var once every file of the package is recorded
-// (see packageDecls.markBoxedRefs).
+// A var initialized by a bare reference to another binding of the package
+// is queued on decls, to be marked as a box once every file of the package
+// is recorded (see packageDecls.markBoxedRefs).
 func (a *galaAnalyzer) extractPackageValsNative(nf nativeFile, pkgName string, richAST *transpiler.RichAST, docs galaparser.Docs, absFilePath string, decls *packageDecls) {
 	for _, decl := range nf.vals {
 		var (
@@ -1010,7 +1010,7 @@ func (a *galaAnalyzer) extractPackageValsNative(nf nativeFile, pkgName string, r
 				if a.onInferInit != nil {
 					a.onInferInit(exprs[i], valType)
 				}
-				if ref != nil {
+				if ref != nil && !isVal && !ref.qualified() {
 					decls.boxRefs = append(decls.boxRefs, packageValRef{name: name, op: *ref})
 				}
 			}
