@@ -60,27 +60,15 @@ func (t *galaASTTransformer) checkConstOperand(tok token.Token, leftFrom, leftTo
 // slot of type typ, when it is an untyped constant typ cannot hold
 // (constMisfit): `3` for a `string`, `1.5` for an `int`.
 func (t *galaASTTransformer) checkConstSlot(expr ast.Expr, typ transpiler.Type, at srcNode) error {
-	if err := t.checkConstTypeParamSlot(expr, typ, at); err != nil {
-		return err
+	if why := t.typeParamConstMisfit(expr, typ); why != "" && t.loweringGoCtorDefault() {
+		t.goCtor.untypable = true
+	} else if why != "" && at.ok() {
+		r := at.rng()
+		return spanErrorAt(galaerr.CodeConstantMisfit, r, r,
+			fmt.Sprintf("the constant %s cannot be %s, the type expected here: %s", at.sourceText(), displayType(typ), why),
+			fmt.Sprintf("convert it where %[1]s is known, or give %[1]s a constraint whose types all hold it", displayType(typ)))
 	}
 	return t.checkConstFits(expr, typ, at, "the type expected here", "the expected type")
-}
-
-// checkConstTypeParamSlot is checkConstSlot for typ a type parameter of the
-// enclosing declaration only (typeParamConstMisfit).
-func (t *galaASTTransformer) checkConstTypeParamSlot(expr ast.Expr, typ transpiler.Type, at srcNode) error {
-	why := t.typeParamConstMisfit(expr, typ)
-	if why != "" && t.loweringGoCtorDefault() {
-		t.goCtor.untypable = true
-		return nil
-	}
-	if why == "" || !at.ok() {
-		return nil
-	}
-	r := at.rng()
-	return spanErrorAt(galaerr.CodeConstantMisfit, r, r,
-		fmt.Sprintf("the constant %s cannot be %s, the type expected here: %s", at.sourceText(), displayType(typ), why),
-		fmt.Sprintf("convert it where %[1]s is known, or give %[1]s a constraint whose types all hold it", displayType(typ)))
 }
 
 // typeParamConstMisfit says why expr, an untyped constant, is no value of
