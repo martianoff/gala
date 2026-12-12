@@ -4527,6 +4527,14 @@ gala_exec_test(
     deps = ["//collection_immutable"],
 )
 
+# A call through an alias of a type with a companion Apply goes to the Apply,
+# as a call of that type does (#1715).
+gala_exec_test(
+    name = "alias_companion_apply",
+    src = "alias_companion_apply.gala",
+    expected = "alias_companion_apply.out",
+)
+
 # A fallible Go call passed by name to a Try-shaped method is its thunk, as it
 # is for a function of the same shape (#1570).
 gala_exec_test(

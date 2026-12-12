@@ -60,6 +60,21 @@ func main() {
 			wantInMsg:  "List",
 			wantInHint: "ListOf",
 		},
+		{
+			// A sealed type without an Apply, called through an alias: read
+			// as the alias's own fields it built a literal of the sealed
+			// parent, a value of none of its cases (None, for Option).
+			name: "alias_of_sealed",
+			input: `package main
+
+type IntOpt Option[int]
+
+func main() {
+    Println(IntOpt(3))
+}`,
+			wantInMsg:  "IntOpt is a type, not a constructor",
+			wantInHint: "Some",
+		},
 	}
 
 	for _, tc := range cases {

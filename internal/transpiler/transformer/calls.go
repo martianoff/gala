@@ -2505,6 +2505,12 @@ func (t *galaASTTransformer) tryTransformCompanionApplyOrStructCtor(
 			return true, &ast.CallExpr{Fun: fun, Args: args}, nil
 		}
 	}
+	// Any other call through an alias whose named type has a companion Apply
+	// constructs as a call of that type does: `ErrTry(f)` for
+	// `type ErrTry Try[error]` is `Try[error](f)`.
+	if call, ok, err := t.aliasCompanionApplyCall(fun, origTypeName, typeMeta, resolvedTypeName, args, list, slotType, line, col); ok || err != nil {
+		return ok, call, err
+	}
 
 	methodMeta, hasApply := typeMeta.Methods["Apply"]
 
@@ -2791,6 +2797,84 @@ func (t *galaASTTransformer) tryTransformCompanionApplyOrStructCtor(
 		Args:     args,
 		Ellipsis: ellipsisPos(spread),
 	}, nil
+}
+
+// aliasCompanionApplyCall lowers a call of the alias aliasName as a call of
+// the type it names when that type has a companion Apply the call would
+// reach, or is sealed: `ErrTry(f)` for `type ErrTry Try[error]` is
+// `Try[error](f)`, and `Wrap[int](f)` for `type Wrap[T any] Try[T]` is
+// `Try[int](f)`. An alias's own metadata carries the named type's fields but
+// neither its methods nor that it is sealed, so read as itself the call would
+// build a literal of those fields from the arguments: a thunk stored as the
+// value, or a sealed parent that is none of its cases (`IntOpt(3)` for
+// `type IntOpt Option[int]` read as None). Called as the named type, it goes
+// to the Apply, or is reported as a call of a sealed type without one is.
+// aliasMeta is the alias's metadata and resolvedTypeName the struct its
+// fields are. A full positional call of a struct that is not sealed builds
+// its literal through the alias as before; so does any call when the alias
+// itself has an Apply. ok is false when the call is left to the caller.
+func (t *galaASTTransformer) aliasCompanionApplyCall(
+	fun ast.Expr,
+	aliasName string,
+	aliasMeta *transpiler.TypeMetadata,
+	resolvedTypeName string,
+	args []ast.Expr,
+	list argsSrc,
+	slotType transpiler.Type,
+	line, col int,
+) (ast.Expr, bool, error) {
+	target, isAlias := t.lookupTypeAlias(aliasName)
+	if !isAlias {
+		return nil, false, nil
+	}
+	if _, own := aliasMeta.Methods["Apply"]; own {
+		return nil, false, nil
+	}
+	target = t.followAliasChain(target)
+	targetName := target.BaseName()
+	targetMeta := t.getTypeMeta(targetName)
+	if targetMeta == nil {
+		return nil, false, nil
+	}
+	if _, hasApply := targetMeta.Methods["Apply"]; !hasApply && !targetMeta.IsSealed {
+		return nil, false, nil
+	}
+	if fields := t.structFields[resolvedTypeName]; !targetMeta.IsSealed && len(args) == len(fields) &&
+		t.positionalCallBuildsStructLiteral(targetMeta, fields, len(args)) {
+		return nil, false, nil
+	}
+	// The named type with the alias's type arguments put in: written ones
+	// for its parameters, or none at all, so that the call infers them as a
+	// call of the named type does.
+	targetFun := t.typeToExpr(target)
+	if len(aliasMeta.TypeParams) > 0 {
+		_, written := splitCallFunTypeArgs(fun)
+		if len(written) < len(aliasMeta.TypeParams) {
+			targetFun = t.typeToExpr(baseTypeOf(target))
+		} else {
+			subst := make(map[string]transpiler.Type, len(aliasMeta.TypeParams))
+			for i, tp := range aliasMeta.TypeParams {
+				subst[tp] = t.astTypeToTranspilerType(written[i])
+			}
+			targetFun = t.typeToExpr(t.substituteInType(target, subst))
+		}
+	}
+	handled, call, err := t.tryTransformCompanionApplyOrStructCtor(targetFun, targetName, args, list, slotType, line, col)
+	if !handled && err == nil && targetMeta.IsSealed {
+		// No call constructs a sealed type without an Apply: reported as for
+		// the type itself (checkTypeUsedAsConstructor), under the alias.
+		typeName, qualifiedName := extractTypeNameFromExpr(targetFun)
+		return nil, true, typeNotConstructorError(aliasName, t.constructorHintFor(typeName, qualifiedName, targetMeta), line, col, false)
+	}
+	return call, handled, err
+}
+
+// baseTypeOf is typ without its type arguments.
+func baseTypeOf(typ transpiler.Type) transpiler.Type {
+	if g, ok := typ.(transpiler.GenericType); ok {
+		return g.Base
+	}
+	return typ
 }
 
 // positionalCallBuildsStructLiteral reports whether a call of the struct type

@@ -1,0 +1,40 @@
+package main
+
+// A call through an alias constructs as a call of the type it names: when that
+// type has a companion Apply, the call goes to it (#1715). `ErrTry(f)` for
+// `type ErrTry Try[error]` is `Try[error](f)`, which runs the thunk; it used to
+// be read as a literal that stored the thunk itself as the value, which
+// failed go build.
+
+import "errors"
+
+type ErrTry Try[error]
+
+type IntTry Try[int]
+
+// A generic alias passes its type arguments on, written or inferred.
+type Wrap[T any] Try[T]
+
+struct Pair[T any](Left T, Right T)
+
+// A struct's companion Apply, reached through an alias with fewer arguments
+// than fields; a full positional call still builds the struct.
+func (p Pair[T]) Apply(v T) Pair[T] = Pair(Left = v, Right = v)
+
+type IntPair Pair[int]
+
+func run(f func() error) ErrTry = ErrTry(f)
+
+func failing() int = go_builtins.Panic("boom")
+
+func main() {
+    Println(run(() => errors.New("a")))
+    val t = ErrTry(() => errors.New("b"))
+    Println(t)
+    Println(IntTry(() => 4))
+    Println(IntTry(failing).IsFailure())
+    Println(Wrap[int](() => 6))
+    Println(Wrap(() => "w"))
+    Println(IntPair(5))
+    Println(IntPair(1, 2))
+}
