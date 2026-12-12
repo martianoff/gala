@@ -595,17 +595,24 @@ func (t *galaASTTransformer) goCtorDefault(defaultOf func(int) (ast.Expr, error)
 	}
 	restore()
 	undo()
-	if val, err = defaultOf(i); err != nil {
+	// Nor do the type parameters the default carries keep them (see
+	// transformDefaultExpr).
+	constrained := t.typeParamConstraints
+	t.typeParamConstraints = map[string]transpiler.Type{}
+	val, err = defaultOf(i)
+	t.typeParamConstraints = constrained
+	if err != nil {
 		return nil, false, err
 	}
 	return val, true, nil
 }
 
 // loweringGoCtorDefault reports whether the code being lowered is a generic
-// Go constructor's default itself (goCtorDefault), not another default it
-// reads, which is lowered in its own declaration's scope.
+// Go constructor's default (goCtorDefault), or another default it reads (a
+// construction inside it that leaves a field out), which is checked against
+// the constructor's type parameters it carries (see transformDefaultExpr).
 func (t *galaASTTransformer) loweringGoCtorDefault() bool {
-	return t.goCtor != nil && t.loweringDefault != nil && t.loweringDefault.outer == nil
+	return t.goCtor != nil && t.loweringDefault != nil
 }
 
 // mayBeUntypedConst reports whether expr, a lowered value of a basic type,

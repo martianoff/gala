@@ -412,7 +412,17 @@ func (t *galaASTTransformer) transformDefaultExpr(src defaultSource, useLine, us
 	// use-site type parameter shadows cannot be spelled there (shadowedByUse).
 	// The use-site type parameters its declared type carries are the
 	// exception: they are bound, and the default must not read their names.
+	useConstraints := t.typeParamConstraints
 	defer t.onlyTypeParams(append(slices.Clip(src.typeParams), src.carried...))()
+	// The carried ones keep their constraints: the default is lowered against
+	// them, so what Go cannot write for every type argument of the use site
+	// (`Some(1)` for an `Option[T]` of a `T any`) is checked as in the use
+	// site's own code.
+	for _, name := range src.carried {
+		if c, ok := useConstraints[name]; ok {
+			t.typeParamConstraints[name] = c
+		}
+	}
 	// A generic Go constructor's default is lowered against its own type
 	// parameters, with their constraints (see goCtorDefault).
 	if prev == nil && t.goCtor != nil {
