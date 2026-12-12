@@ -364,7 +364,9 @@ func (t *galaASTTransformer) resolveExpectedFuncArgType(ctx callContext, argIdx 
 	// companion Apply, whose parameters are not the fields) and the type names
 	// none of the struct's still-unbound type params.
 	if expectedType.IsNil() && argIdx < len(ctx.structFields) {
-		ft := ctx.structFields[argIdx]
+		// A `Sendable[F]` field is F, as for a parameter; the capture check
+		// runs in the argument loop (literalField).
+		ft, _ := transpiler.UnwrapSendable(ctx.structFields[argIdx])
 		switch {
 		case ft == nil || ft.IsNil():
 			// A generic Go function-type field whose parameters name an
