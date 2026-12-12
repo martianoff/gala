@@ -1814,6 +1814,18 @@ gala_exec_test(
     ],
 )
 
+# A yaml or json codec whose two fields map to the same key panics when it is
+# built, at the step that makes the keys clash (#1680).
+gala_exec_test(
+    name = "codec_key_clash",
+    src = "codec_key_clash.gala",
+    expected = "codec_key_clash.out",
+    deps = [
+        "//json",
+        "//yaml",
+    ],
+)
+
 # Flow sequences and mappings on one line, as values, items and documents,
 # and the error for one that spans lines (#1374).
 gala_exec_test(

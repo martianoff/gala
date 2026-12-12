@@ -3568,6 +3568,17 @@ val codec = Codec[Person](SnakeCase())
 
 `.OmitEmpty(field)` leaves the field out of the encoded output whenever its value is empty: `""` for a string kind, `0` for a numeric kind (`rune` included, and a float `-0.0`, which decodes back as `0`), `false` for `bool`, `None` for an `Option`, and no elements for an `Array`, `List` or `HashMap`. A nested struct is never empty: as in Go's `encoding/json`, an all-zero struct is still written. The test runs per value at encode time, so the elements of a root array each keep or drop the field on their own. `Omit` wins over `OmitEmpty`. Decoding a document without the field gives the field that empty value, so an omitted field round-trips. Like `Omit` and `Rename`, `OmitEmpty` names a field of `T` itself; the fields of a nested struct are always written.
 
+Every field that is not omitted needs a key of its own. Two fields with the same key would be written twice, and decoding would give both values to one field. So `Codec(...)` and each builder step panic when they leave two fields with the same key, and the message names both fields and the key: with `struct Ids(UserID int, UserId int)`, `Codec[Ids](SnakeCase())` panics with `json: fields UserID and UserId both map to the key "user_id"; Rename or Omit one of them first`. A `Rename` takes precedence over the naming strategy, so to keep such a struct, rename or omit one field before choosing the naming that makes the keys clash:
+
+<!-- doc-check: fragment -->
+```gala
+val codec = Codec[Ids](AsIs())
+    .Rename("UserId", "user_id_2")
+    .Naming(SnakeCase())   // user_id, user_id_2
+```
+
+Each step is checked on its own, so the order of renames matters too: under `SnakeCase()`, swapping the keys of `A` and `B` clashes at whichever `Rename` comes first. Do the renames under `AsIs()`, where the keys are the field names, and set the naming last: `Codec[Two](AsIs()).Rename("A", "b").Rename("B", "a").Naming(SnakeCase())`.
+
 #### Encode and Decode
 
 All operations return `Try[T]` for safe error handling:
