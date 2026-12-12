@@ -600,6 +600,8 @@ func (t *galaASTTransformer) funcValueCallResult(fnType transpiler.Type) (transp
 	if fnType == nil || fnType.IsNil() {
 		return nil, false
 	}
+	// A `Sendable[F]` value is called as the F it marks.
+	fnType, _ = transpiler.UnwrapSendable(fnType)
 	funcType, ok := fnType.(transpiler.FuncType)
 	if !ok {
 		if underlying, isAlias := t.lookupTypeAlias(fnType.BaseName()); isAlias {

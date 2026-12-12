@@ -2869,14 +2869,14 @@ func (t *galaASTTransformer) transformFunctionArgs(
 		funcCallCtx.applyTypeParams = callCtx.applyTypeParams
 		funcCallCtx.unboundStructTypeParams = callCtx.unboundStructTypeParams()
 		funcCallCtx.structLiteral = callCtx.structLiteral
-		// Concurrency boundary: enforce capture-safety when this positional
-		// parameter is a Sendable[F].
-		if cerr := t.checkSendableArg(funcCallCtx, slotIdx, v); cerr != nil {
+		place := argPlace{slot: slotIdx, name: argName}
+		litField, literal := literalField(callCtx, place, v.spread)
+		if cerr := t.checkSendablePlace(callCtx, funcCallCtx, place, v); cerr != nil {
 			return nil, cerr
 		}
 		expectedType := t.expectedArgType(funcCallCtx, slotIdx, v.spread)
-		field, fromField, fieldSlot := t.literalFuncField(callCtx, slotIdx, v.spread, expectedType)
-		if fromField {
+		field, retype, fieldSlot := t.literalFuncField(callCtx, slotIdx, litField, expectedType)
+		if retype {
 			expectedType = field
 		}
 		switch {
@@ -2905,11 +2905,10 @@ func (t *galaASTTransformer) transformFunctionArgs(
 		}
 		// The sole argument of Try(...) is its thunk: a Go call's error there is
 		// the Failure itself (see tryThunkValue).
-		// A slot retyped from a literal's field (fromField: its basic
-		// signature is not Apply's) is no Try thunk of Apply: a fallible Go
-		// call there is reported as in a struct with no Apply.
-		tryThunk := len(args) == 1 && !fromField && isTryThunkParam(funcCallCtx, slotIdx) && !thunkReturnsError(expectedType)
-		expr, aerr := t.lowerFunctionArg(v, expectedType, callCtx, funcParamIndex(callCtx.funcMeta, slotIdx), argPlace{slot: slotIdx, name: argName, fromField: fromField, fieldSlot: fieldSlot}, tryThunk)
+		// A literal's field is no Try thunk of the type's own Apply: a
+		// fallible Go call there is reported as in a struct with no Apply.
+		tryThunk := len(args) == 1 && !literal && isTryThunkParam(funcCallCtx, slotIdx) && !thunkReturnsError(expectedType)
+		expr, aerr := t.lowerFunctionArg(v, expectedType, callCtx, funcParamIndex(callCtx.funcMeta, slotIdx), argPlace{slot: slotIdx, name: argName, fieldSlot: fieldSlot}, tryThunk)
 		if aerr != nil {
 			return nil, aerr
 		}
@@ -3068,10 +3067,8 @@ func (t *galaASTTransformer) transformFunctionArgs(
 				}
 			}
 
-			// Concurrency boundary: enforce capture-safety when this named
-			// parameter is a Sendable[F].
 			boundaryCtx := callContext{funcMeta: callCtx.funcMeta, applyMethodMeta: callCtx.applyMethodMeta}
-			if cerr := t.checkSendableNamedArg(boundaryCtx, argName, v); cerr != nil {
+			if cerr := t.checkSendablePlace(callCtx, boundaryCtx, argPlace{slot: -1, name: argName}, v); cerr != nil {
 				return nil, nil, false, cerr
 			}
 
@@ -3399,7 +3396,9 @@ func (t *galaASTTransformer) resolveNamedArgExpectedFuncType(fun ast.Expr, argNa
 					if rawType, ok := fieldTypes[argName]; ok && rawType != nil && !rawType.IsNil() {
 						// The construction call infers the type arguments it
 						// leaves unbound (structCtorTypeSubst), so a function or
-						// tuple field still naming one keeps its slot.
+						// tuple field still naming one keeps its slot. A
+						// `Sendable[F]` field is F, as for a parameter.
+						rawType, _ = transpiler.UnwrapSendable(rawType)
 						if slotType := t.structFieldSlot(rawType, callCtx.structTypeSubst, callCtx.unboundStructTypeParams(), true); slotType != nil {
 							return slotType, nil
 						}
@@ -7258,13 +7257,11 @@ func (t *galaASTTransformer) settledFuncResult(callCtx functionCallContext, para
 
 // argPlace is where a call argument goes: its position among the positional
 // arguments (-1 for one passed by name) and its name ("" for a positional
-// one); fromField says literalFuncField typed its slot by a struct literal's
-// field rather than the type's own Apply, and fieldSlot that the slot, so
-// retyped or not, has the field's signature.
+// one); fieldSlot says a positional argument's slot has its literal field's
+// signature (see literalFuncField).
 type argPlace struct {
 	slot      int
 	name      string
-	fromField bool
 	fieldSlot bool
 }
 
@@ -8983,97 +8980,82 @@ func (t *galaASTTransformer) structCtorTypeSubst(
 // positional argument slotIdx fills when the call builds a literal of a
 // struct that also has a companion Apply: the literal takes the field, which
 // need not be Apply's parameter there (`struct Rate(F func(int) float64)`
-// with `Apply(g func(int) int)`). The field and Apply's parameter at the slot
-// (expected) are read as the function types they are or name (`type Handler
-// func(int) float64`), and compared only where both are basic signatures
-// (basicSignature); else the slot lowers as before.
+// with `Apply(g func(int) int)`). The field, a `Sendable[F]` one read as F,
+// and Apply's parameter at the slot (expected) are read as the function types
+// they are or name (`type Handler func(int) float64`) and compared as Go
+// types (identicalTypes); a slot where Apply has no function parameter lowers
+// as before.
 //
-// Where the two differ, retype reports the field, the slot's type: a
-// literal's function field takes a value of exactly its type, so an argument
-// that built typed by such an Apply parameter is one whose type comes from
-// its own body or value, the field's type (`Rate(_ + 1)` for a
-// `func(int) int` field), which the field's slot gives it too. A retyped slot
-// is no Try thunk of an Apply returning Try, so a fallible Go call there is
-// GALA-E0049, as for a struct with no Apply.
+// Where the two differ, or Apply's cannot be compared (one naming a type
+// parameter the call masks, `func(int) T`), retype reports the field, the
+// slot's type: a literal's function field takes a value of exactly its type,
+// so an argument that built typed by such an Apply parameter is one whose
+// type comes from its own body or value, the field's type (`Rate(_ + 1)` for
+// a `func(int) int` field), which the field's slot gives it too.
 //
 // fieldSlot reports whether the slot, retyped or not, has the field's very
 // signature: a placeholder there takes the field's result (see
 // settledFuncResult), the one type Go accepts in it. A named argument is
 // typed by its field already (resolveNamedArgExpectedFuncType).
-func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotIdx int, spread bool, expected transpiler.Type) (field transpiler.Type, retype, fieldSlot bool) {
-	if spread || !callCtx.structLiteral || callCtx.applyMethodMeta == nil || callCtx.variant != nil ||
-		slotIdx < 0 || slotIdx >= len(callCtx.structFieldExpectedTypes) {
-		return nil, false, false
-	}
-	field = callCtx.structFieldExpectedTypes[slotIdx]
-	if field == nil || field.IsNil() || slotIdx >= len(callCtx.structFieldDeclared) ||
-		typeMentionsTypeParam(callCtx.structFieldDeclared[slotIdx], callCtx.structTypeParams) {
+//
+// field is the slot's literal field (literalField), nil for none.
+func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotIdx int, field, expected transpiler.Type) (_ transpiler.Type, retype, fieldSlot bool) {
+	if field == nil || callCtx.applyMethodMeta == nil || typeMentionsTypeParam(callCtx.structFieldDeclared[slotIdx], callCtx.structTypeParams) {
 		// A field naming a type parameter of the struct is as the call binds
 		// it, which may be an untyped constant's binding (`G(1, (x) => 2.5)`
 		// binds T to int) or none (`func(T) T`): Apply's parameter types it,
 		// as before.
 		return nil, false, false
 	}
-	// Both made only of Go's predeclared basic types, whose names are their
-	// identity: a named or alias type (`type Num int`, `type E error`) may be
-	// Go-identical to what it is spelled other than, so such a slot lowers as
-	// before. So does one masked where Apply's parameter names a type
-	// parameter (`func() T`, unusable).
-	fieldSig, fieldOK := t.basicFuncSignature(field)
-	applySig, applyOK := t.basicFuncSignature(expected)
-	switch {
-	case !fieldOK || !applyOK:
+	field, _ = transpiler.UnwrapSendable(field)
+	fieldFt := t.resolveTranspilerTypeAsFuncType(field)
+	applyFt := t.resolveTranspilerTypeAsFuncType(expected)
+	if fieldFt == nil || applyFt == nil || transpiler.IsUnusable(*fieldFt) {
 		return nil, false, false
-	case fieldSig == applySig:
+	}
+	if same, known := t.identicalTypes(*fieldFt, *applyFt); same && known {
 		return nil, false, true
 	}
 	return field, true, true
 }
 
-// basicFuncSignature is basicSignature of the function type typ is or
-// names; ok is false for any other type, a Sendable among them: a literal's
-// Sendable field lowers as before. (Apply's Sendable parameter reaches
-// literalFuncField unwrapped already, see resolveExpectedArgType.)
-func (t *galaASTTransformer) basicFuncSignature(typ transpiler.Type) (sig string, ok bool) {
-	if _, isSendable := transpiler.UnwrapSendable(typ); isSendable {
-		return "", false
+// literalField is the slot type (structFieldExpectedTypes: the declared type
+// with the call's type arguments substituted) of the field the argument at
+// fills, by name or position, when the call builds a struct literal; ok is
+// false for any other call or argument. Such a call calls no Apply the
+// struct has, so the field, not Apply's parameter there, says whether the
+// argument crosses a concurrency boundary (`Sendable[F]`) and that it is no
+// Try thunk.
+func literalField(callCtx functionCallContext, at argPlace, spread bool) (field transpiler.Type, ok bool) {
+	if spread || !callCtx.structLiteral || callCtx.variant != nil {
+		return nil, false
 	}
-	ft := t.resolveTranspilerTypeAsFuncType(typ)
-	if ft == nil {
-		return "", false
+	i := at.index(callCtx.structFieldNames, func(slot int) int { return slot })
+	if i < 0 || i >= len(callCtx.structFieldExpectedTypes) || i >= len(callCtx.structFieldDeclared) {
+		return nil, false
 	}
-	return basicSignature(*ft)
+	field = callCtx.structFieldExpectedTypes[i]
+	if field == nil || field.IsNil() {
+		return nil, false
+	}
+	return field, true
 }
 
-// basicSignature spells ft, a function type made only of Go's predeclared
-// basic types (no `any`, no `error`, no inout or variadic parameter), with
-// `byte` and `rune` written as the types they name, so two such types spell
-// alike exactly when Go finds them identical. ok is false for any other
-// function type.
-func basicSignature(ft transpiler.FuncType) (sig string, ok bool) {
-	if ft.Variadic || ft.HasInout() {
-		// An inout parameter is a pointer in Go, whatever it is spelled as.
-		return "", false
-	}
-	var b strings.Builder
-	for _, part := range [][]transpiler.Type{ft.Params, ft.Results} {
-		b.WriteString("|")
-		for _, typ := range part {
-			basic, isBasic := typ.(transpiler.BasicType)
-			if !isBasic || !transpiler.IsPrimitiveType(basic.Name) || basic.Name == "any" || basic.Name == "error" {
-				return "", false
-			}
-			name := basic.Name
-			switch name {
-			case "byte":
-				name = "uint8"
-			case "rune":
-				name = "int32"
-			}
-			b.WriteString(name + ",")
+// checkSendablePlace runs the capture-safety check for v, the argument filling
+// at, where that is a concurrency boundary: in a struct literal, the field it
+// fills being a `Sendable[F]` (literalField); else boundary's parameter there
+// (checkSendableArg, checkSendableNamedArg).
+func (t *galaASTTransformer) checkSendablePlace(callCtx functionCallContext, boundary callContext, at argPlace, v argValue) error {
+	if field, literal := literalField(callCtx, at, v.spread); literal {
+		if !transpiler.IsSendable(field) {
+			return nil
 		}
+		return t.enforceSendableCapturesInArg(v)
 	}
-	return b.String(), true
+	if at.name != "" {
+		return t.checkSendableNamedArg(boundary, at.name, v)
+	}
+	return t.checkSendableArg(boundary, at.slot, v)
 }
 
 // unboundStructTypeParams returns the constructed struct's (or sealed

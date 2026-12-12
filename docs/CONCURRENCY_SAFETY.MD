@@ -323,6 +323,12 @@ parameter position is a goroutine boundary.** A closure (an explicit lambda, or 
 by-name / thunk argument such as `Future(counter + 1)`) passed to a `Sendable`
 parameter is subject to the capture-safety check.
 
+A struct field may be a boundary too: a closure given for a `Sendable[F]` field
+in a struct literal, positionally or by name, is checked the same way. A
+literal of a struct with a companion `Apply` of its own is checked against the
+field it fills, never against `Apply`'s parameter: the call builds the struct
+and calls no `Apply`.
+
 `Sendable` is a **language-level marker any library can use** — the checker keys
 off the marker *type*, never off specific function names. Declare a boundary in
 your own library the same way std does:
