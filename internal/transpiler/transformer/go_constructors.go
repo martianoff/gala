@@ -261,7 +261,8 @@ func goCtorNames(parent, c string, defaulted []string) []string {
 func (t *galaASTTransformer) optionsConstructor(c goOptionsCtor) ([]ast.Decl, error) {
 	type param struct {
 		goCtorParam
-		i int
+		i   int
+		val ast.Expr // its lowered default, for an option
 	}
 	var defaulted []string
 	for _, p := range c.params {
@@ -280,11 +281,10 @@ func (t *galaASTTransformer) optionsConstructor(c goOptionsCtor) ([]ast.Decl, er
 	// parameter. A GALA construction lowers it against its type arguments.
 	constless := t.constantlessTypeParams(tParams)
 	var required, optional []param
-	defaults := map[int]ast.Expr{}
 	var demoted []string
 	for i, p := range c.params {
 		if p.def == "" {
-			required = append(required, param{p, i})
+			required = append(required, param{goCtorParam: p, i: i})
 			continue
 		}
 		val, err := c.defaultOf(i)
@@ -292,12 +292,11 @@ func (t *galaASTTransformer) optionsConstructor(c goOptionsCtor) ([]ast.Decl, er
 			return nil, err
 		}
 		if t.constantIntoTypeParam(val, p.typ, constless) {
-			required = append(required, param{p, i})
+			required = append(required, param{goCtorParam: p, i: i})
 			demoted = append(demoted, fmt.Sprintf("%s (default %s)", p.name, p.def))
 			continue
 		}
-		defaults[i] = val
-		optional = append(optional, param{p, i})
+		optional = append(optional, param{p, i, val})
 	}
 	name := goCaseCtorName(c.parent, c.caseName)
 	option, argsName := goOptionTypeName(c.parent, c.caseName), goArgsTypeName(c.parent, c.caseName)
@@ -311,7 +310,7 @@ func (t *galaASTTransformer) optionsConstructor(c goOptionsCtor) ([]ast.Decl, er
 	argsVar, optsVar, optVar := t.generatedName("_args"), t.generatedName("_opts"), t.generatedName("_opt")
 	var inits []ast.Expr
 	for _, p := range optional {
-		inits = append(inits, &ast.KeyValueExpr{Key: ast.NewIdent(p.name), Value: defaults[p.i]})
+		inits = append(inits, &ast.KeyValueExpr{Key: ast.NewIdent(p.name), Value: p.val})
 		args[p.i] = &ast.SelectorExpr{X: ast.NewIdent(argsVar), Sel: ast.NewIdent(p.name)}
 	}
 	// A parameter must not shadow a name the defaults read, nor take another
@@ -591,7 +590,7 @@ func (t *galaASTTransformer) constantIntoTypeParam(val, typ ast.Expr, constless 
 			case *ast.FuncLit:
 				return false // its own results are checked on their own
 			case *ast.ReturnStmt:
-				found = found || (len(m.Results) == 1 && (t.isUntypedConstArg(m.Results[0]) || predeclaredResultCall(m.Results[0])))
+				found = (len(m.Results) == 1 && (t.isUntypedConstArg(m.Results[0]) || predeclaredResultCall(m.Results[0])))
 			}
 			return !found
 		})
@@ -604,11 +603,10 @@ func (t *galaASTTransformer) constantIntoTypeParam(val, typ ast.Expr, constless 
 // result is a predeclared type (`func() int { ... }()`, an if-expression
 // over constants): a value no type parameter accepts.
 func predeclaredResultCall(e ast.Expr) bool {
-	call, ok := e.(*ast.CallExpr)
-	if !ok {
+	if !isIIFE(e) {
 		return false
 	}
-	lit, ok := call.Fun.(*ast.FuncLit)
+	lit, ok := e.(*ast.CallExpr).Fun.(*ast.FuncLit)
 	if !ok || lit.Type.Results == nil || len(lit.Type.Results.List) != 1 {
 		return false
 	}
