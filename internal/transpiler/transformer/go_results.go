@@ -736,26 +736,72 @@ func (t *galaASTTransformer) goCallee(expr ast.Expr) ast.Expr {
 	return nil
 }
 
-// isTryThunkParam reports whether argument argIdx of the call is the thunk of a
-// function that turns a panic into a Failure: the parameter is `func() T` and
-// the callee returns `Try[T]` — `Try(...)` and `TryApply(...)`.
-func isTryThunkParam(callCtx callContext, argIdx int) bool {
+// isTryThunkArg reports whether an argument is the thunk of a callee that
+// turns a panic into a Failure: the call's sole argument, not spread, at
+// parameter pi, which is `func() T` while the callee returns `Try[T]` —
+// `Try(...)`, `TryApply(...)`, Try's own Apply, or a function or method of
+// that shape (`func (r R) Attempt(f func() T) Try[T]`). The slot must be the
+// thunk's function type — not one left unresolved, which lifts no thunk —
+// and not one whose result is already `error` (see thunkReturnsError).
+func isTryThunkArg(callCtx callContext, nargs, pi int, spread bool, slotType transpiler.Type) bool {
+	if transpiler.IsUnusable(slotType) || nargs != 1 || spread || thunkReturnsError(slotType) {
+		return false
+	}
 	var params []transpiler.Type
 	var ret transpiler.Type
 	switch {
 	case callCtx.applyMethodMeta != nil:
 		params, ret = callCtx.applyMethodMeta.ParamTypes, callCtx.applyMethodMeta.ReturnType
+	case callCtx.methodMeta != nil:
+		params, ret = callCtx.methodMeta.ParamTypes, callCtx.methodMeta.ReturnType
 	case callCtx.funcMeta != nil:
 		params, ret = callCtx.funcMeta.ParamTypes, callCtx.funcMeta.ReturnType
 	}
-	if argIdx >= len(params) || ret == nil {
+	return isTryThunkShape(params, ret, pi)
+}
+
+// tryThunkTakes reports whether a Try thunk returning result takes expr as
+// its call: a converted Go call that can fail, run with its error turned
+// into the Failure (see tryThunkValue), whose value result holds. A val
+// bound to such a call, a call that cannot fail, and one whose value is not
+// the thunk's are each the Try or Tuple they are anywhere.
+func (t *galaASTTransformer) tryThunkTakes(expr ast.Expr, result transpiler.Type) bool {
+	res := t.goResultFails(expr)
+	if res == nil {
+		return false
+	}
+	elem, ok := transpiler.TryElem(res.Type)
+	if !ok {
+		return false
+	}
+	result = t.followAliasChain(result)
+	// `byte` and `uint8` are one type (goTypeSpelling).
+	if goTypeSpelling(stripPackagePrefix(result.String())) == goTypeSpelling(stripPackagePrefix(elem.String())) {
+		return true
+	}
+	return !t.cannotHold(result, elem)
+}
+
+// goResultFails is expr's converted Go call that can fail, parentheses
+// aside; nil for anything else.
+func (t *galaASTTransformer) goResultFails(expr ast.Expr) *goResult {
+	if res := t.goResults[asCall(ast.Unparen(expr))]; res != nil && res.Fails {
+		return res
+	}
+	return nil
+}
+
+// isTryThunkShape reports whether parameter pi of a callee with params and
+// result ret is `func() T` with the callee returning `Try[T]`.
+func isTryThunkShape(params []transpiler.Type, ret transpiler.Type, pi int) bool {
+	if pi < 0 || pi >= len(params) || ret == nil {
 		return false
 	}
 	elem, ok := transpiler.TryElem(ret)
 	if !ok {
 		return false
 	}
-	ft, ok := params[argIdx].(transpiler.FuncType)
+	ft, ok := params[pi].(transpiler.FuncType)
 	return ok && len(ft.Params) == 0 && len(ft.Results) == 1 && ft.Results[0].String() == elem.String()
 }
 
