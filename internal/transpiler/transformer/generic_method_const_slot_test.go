@@ -58,6 +58,7 @@ func (b Box[T]) Foo[U any](z T, g func() U) U = g()
 	accepted := []string{
 		`func b[V int64](xs Array[int], u V) V = xs.FoldLeft(1, (acc, x) => u)`,
 		`func b(xs Array[int]) int = xs.FoldLeft(0, (acc, x) => acc + x)`,
+		`func b[U any](xs Array[U]) int = xs.FoldLeft(0, (acc, x) => acc + 1)`,
 		`func b[U int64, V any](x Box[U], xs Array[int], v V) V = x.Foo(1, () => v)`,
 		`func b(xs Array[int]) int64 = xs.FoldLeft(0, (acc, x) => acc)`,
 		`func b(x Box[int], xs Array[int]) float64 = x.Pick(2, (z) => z + float64(xs.Size()))`,
