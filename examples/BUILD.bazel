@@ -293,6 +293,15 @@ gala_exec_test(
     expected = "generic_struct_const_default.out",
 )
 
+# A generic struct's or case's default of a type built from T that Go
+# cannot write for every T (a constant inside another value, a value of a type
+# of its own) builds: its Go constructor takes the field as a parameter.
+gala_exec_test(
+    name = "generic_ctor_default_built_from_type_param",
+    src = "generic_ctor_default_built_from_type_param.gala",
+    expected = "generic_ctor_default_built_from_type_param.out",
+)
+
 gala_exec_test(
     name = "receiver_type_param_rename",
     src = "receiver_type_param_rename.gala",
