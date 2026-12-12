@@ -4574,6 +4574,14 @@ gala_exec_test(
     deps = ["//collection_immutable"],
 )
 
+# A field read through a generic alias that fixes some of its named type's
+# type arguments has the type that instance gives it (#1734).
+gala_exec_test(
+    name = "alias_fixed_arg_field",
+    src = "alias_fixed_arg_field.gala",
+    expected = "alias_fixed_arg_field.out",
+)
+
 # A call through an alias of a type with a companion Apply goes to the Apply,
 # as a call of that type does (#1715).
 gala_exec_test(

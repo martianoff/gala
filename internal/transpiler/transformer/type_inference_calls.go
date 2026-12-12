@@ -14,9 +14,13 @@ import (
 func (t *galaASTTransformer) inferSelectorExprType(e *ast.SelectorExpr) transpiler.Type {
 	xType := t.getExprTypeNameManual(e.X)
 	// A field read through an alias of a pointer (`type Ref *T`) is a field
-	// of T.
-	if ptr, ok := t.followAliasChain(xType).(transpiler.PointerType); ok {
-		xType = ptr
+	// of T, and one read through an alias of a generic instance a field of
+	// that instance: `FPair[string]` for `type FPair[B any]
+	// Triple[float64, B]` is `Triple[float64, string]`, whose arguments bind
+	// Triple's own type parameters.
+	switch named := t.followAliasChain(xType).(type) {
+	case transpiler.PointerType, transpiler.GenericType:
+		xType = named
 	}
 	xTypeName := xType.String()
 	// Extract base type name (strip generic parameters + pointer prefix)
