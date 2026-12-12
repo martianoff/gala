@@ -9525,19 +9525,21 @@ func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotI
 		return nil, false, false
 	}
 	applyFt := t.resolveTranspilerTypeAsFuncType(expected)
+	field, _ = transpiler.UnwrapSendable(field)
 	if declared := callCtx.structFieldDeclared[slotIdx]; typeMentionsTypeParam(declared, unwrittenTypeParams(callCtx.structTypeParams, callCtx.settledTypeParams)) {
 		// A field naming a type parameter of the struct the call does not
 		// write is as the call binds it, which may be an untyped constant's
 		// binding (`G(1, (x) => 2.5)` binds T to int) or none (`func(T) T`):
 		// Apply's parameter types it, as before. One it writes is as written
 		// (`Mk[float64](...)`). But a field of no function where Apply takes
-		// one, bound from the arguments, is given the argument's value, never
-		// a thunk wrapping it, which would bind the type parameter to the
-		// thunk's type (#1737): `G(two(), two())` for `struct G[T any](A T,
-		// B T)` with `Apply(f func() T)` is a G[int].
+		// one is never a thunk wrapping the argument, which would bind the
+		// type parameter to the thunk's type (#1737): `G(two(), two())` for
+		// `struct G[T any](A T, B T)` with `Apply(f func() T)` is a G[int].
+		// Until something binds the field's type parameters, the argument's
+		// own type does (no slot); once something does, a field that holds
+		// no function is the slot.
 		if applyFt != nil && t.resolveTranspilerTypeAsFuncType(declared) == nil {
 			if !t.boundCtorField(callCtx, declared) {
-				// Nothing binds it yet: the argument's own type does.
 				return nil, true, false
 			}
 			if t.holdsNoFunc(field) {
@@ -9546,7 +9548,6 @@ func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotI
 		}
 		return nil, false, false
 	}
-	field, _ = transpiler.UnwrapSendable(field)
 	fieldFt := t.resolveTranspilerTypeAsFuncType(field)
 	if fieldFt == nil && applyFt != nil && t.holdsNoFunc(field) {
 		// A field that holds no function where Apply takes one (a thunk,

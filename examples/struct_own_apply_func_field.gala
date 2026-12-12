@@ -151,6 +151,10 @@ struct OptN[T any](V Option[T], N int)
 
 func (o OptN[T]) Apply(f func() T) OptN[T] = OptN(Some(f()), 1)
 
+struct TwinF[T any](A T, F func(T) T)
+
+func (w TwinF[T]) Apply(f func() T) TwinF[T] = TwinF(f(), (x) => x)
+
 func twinOf[T any](x T) string {
     val w = Twin(x, x)
     s"${w.A}/${w.B}"
@@ -200,6 +204,8 @@ func main() {
     Println(Twin(() => 5))
     Println(twinOf(7))
     Println(OptN(Some(two()), 3))
+    val tf = TwinF(1, (x) => x * 2)
+    Println(tf.F(tf.A))
     val fs = Twin(two, two)
     Println(fs.A() + fs.B())
 }
