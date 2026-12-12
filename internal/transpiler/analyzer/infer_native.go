@@ -28,29 +28,31 @@ import (
 //
 // A qualifier resolves through the declaring file's import table
 // (a.currentQualifiers), and the operand and its type are settled by
-// packageValOperand, packageValRefType and packageValCallType.
-func (a *galaAnalyzer) inferPackageValInitTypeNative(e native.ExpressionNode, pkgName string, richAST *transpiler.RichAST) transpiler.Type {
+// packageValOperand, packageValRefMeta and packageValCallType.
+//
+// ref is the binding e is a bare reference to, nil when it is none.
+func (a *galaAnalyzer) inferPackageValInitTypeNative(e native.ExpressionNode, pkgName string, richAST *transpiler.RichAST) (typ transpiler.Type, ref *packageValOperand) {
 	postfix := galaparser.NativeSolePostfixExpr(e)
 	if !postfix.Ok() {
-		return signedNumberType(e.GetText())
+		return signedNumberType(e.GetText()), nil
 	}
 	if len(postfix.AllCaseClause()) > 0 {
-		return transpiler.NilType{} // a trailing match: typed by its arms
+		return transpiler.NilType{}, nil // a trailing match: typed by its arms
 	}
 	primary := postfix.PrimaryExpr().Primary()
 	if !primary.Ok() {
-		return transpiler.NilType{}
+		return transpiler.NilType{}, nil
 	}
 	suffixes := postfix.AllPostfixSuffix()
 	if lit := primary.Literal(); lit.Ok() {
 		if len(suffixes) > 0 {
-			return transpiler.NilType{}
+			return transpiler.NilType{}, nil
 		}
-		return NativeLiteralType(lit)
+		return NativeLiteralType(lit), nil
 	}
 	id := primary.Identifier()
 	if !id.Ok() {
-		return transpiler.NilType{}
+		return transpiler.NilType{}, nil
 	}
 
 	var sel string
@@ -61,7 +63,7 @@ func (a *galaAnalyzer) inferPackageValInitTypeNative(e native.ExpressionNode, pk
 	}
 	op, ok := a.packageValOperand(id.GetText(), sel)
 	if !ok {
-		return transpiler.NilType{}
+		return transpiler.NilType{}, nil
 	}
 	if op.qualified() {
 		suffixes = suffixes[1:]
@@ -69,21 +71,24 @@ func (a *galaAnalyzer) inferPackageValInitTypeNative(e native.ExpressionNode, pk
 
 	switch len(suffixes) {
 	case 0: // a reference to another binding
-		return packageValRefType(op, richAST)
+		if pv := packageValRefMeta(op, richAST); pv != nil {
+			return pv.Type, &op
+		}
+		return transpiler.NilType{}, &op
 	case 1:
 	default:
-		return transpiler.NilType{}
+		return transpiler.NilType{}, nil
 	}
 	// A postfix suffix spans a token or more: its first is a call's `(`.
 	call := suffixes[0]
 	if galaparser.NativeStartText(call.GalaNodeRef) != "(" {
-		return transpiler.NilType{}
+		return transpiler.NilType{}, nil
 	}
 	args := 0
 	for range galaparser.NativeKids(call.ArgumentList().GalaNodeRef, native.GalaKIND_argument) {
 		args++
 	}
-	return a.packageValCallType(op, args, pkgName, richAST)
+	return a.packageValCallType(op, args, pkgName, richAST), nil
 }
 
 // NativeLiteralType is the type of a literal, by its token: the type an

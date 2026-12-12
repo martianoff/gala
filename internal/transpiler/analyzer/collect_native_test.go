@@ -720,7 +720,7 @@ func BenchmarkCollect(b *testing.B) {
 				if a.collectFileTypesNative(nf, fd) == nil && a.collectFileFuncsNative(nf, fd) == nil {
 					a.fileTypeAliasesNative(nf, fd.pkgName)
 					collectFileEmbedsNative(nf, fd.richAST)
-					a.extractPackageValsNative(nf, fd.pkgName, fd.richAST, fd.docs, fd.absFilePath)
+					a.extractPackageValsNative(nf, fd.pkgName, fd.richAST, fd.docs, fd.absFilePath, fd.decls)
 				}
 			}
 		}

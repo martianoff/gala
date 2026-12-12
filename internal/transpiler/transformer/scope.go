@@ -204,6 +204,14 @@ func (t *galaASTTransformer) isBoxVarRead(e ast.Expr) bool {
 	return ok && t.isBoxVar(id.Name)
 }
 
+// readsBox reports whether e, a lowered expression, reads a var markBoxVar
+// recorded as its box: the read is the box when the var is typed by its
+// element. One typed as the box (a package-level box var declared later) is
+// read as the value inside, through `.Get()`.
+func (t *galaASTTransformer) readsBox(e ast.Expr) bool {
+	return t.isBoxVarRead(e) && !t.isImmutableType(t.getExprTypeName(e))
+}
+
 // isBoxOf reports whether e, a lowered expression, reads a var markBoxVar
 // recorded whose element type is elem: the box an Immutable[elem] slot takes
 // as it is. A box for a slot of another type (`Immutable[any]`) is wrapped as
