@@ -387,7 +387,13 @@ func (t *galaASTTransformer) lowerValDecl(d bindingDecl) (ast.Decl, error) {
 		idents = append(idents, t.declaredName(d, "val", id))
 
 		var val ast.Expr
-		if i < len(rhsExprs) {
+		if boxRead || (annotType == nil && i < len(rhsExprs) && t.valsAreBoxed() && t.readsElemTypedBox(rhsExprs[i])) {
+			// The read is the value in the box (`w.Get()`); the val holds
+			// the box itself. A package-level val of a box var bound by its
+			// element boxes it once more, as it always has (#1701); one of a
+			// box var bound as the box holds the value.
+			val = t.asBox(rhsExprs[i])
+		} else if i < len(rhsExprs) {
 			val = t.unwrapImmutable(rhsExprs[i])
 		} else {
 			val = &ast.IndexExpr{X: t.unwrapImmutable(rhsExprs[0]), Index: &ast.BasicLit{Kind: token.INT, Value: fmt.Sprintf("%d", i)}}
@@ -812,10 +818,10 @@ func (t *galaASTTransformer) lowerVarDecl(d bindingDecl) (ast.Decl, error) {
 		// A var written `Immutable[T]` takes the box as it is.
 		unwrappedRhs := make([]ast.Expr, len(rhsExprs))
 		for i, r := range rhsExprs {
-			if !t.isBoxVar(namesCtx[min(i, len(namesCtx)-1)].text) {
+			if name := namesCtx[min(i, len(namesCtx)-1)].text; !t.isBoxVar(name) {
 				unwrappedRhs[i] = t.unwrapImmutable(r)
 			} else {
-				unwrappedRhs[i] = t.asBox(r)
+				unwrappedRhs[i] = t.boxFor(name, r)
 			}
 			if len(rhsExprs) == 1 && len(namesCtx) > 1 {
 				// `var a, err = goCall()` takes the results one by one.

@@ -137,15 +137,19 @@ func (t *galaASTTransformer) lowerIncDec(d incDecDecl) (ast.Stmt, error) {
 	if err != nil {
 		return nil, err
 	}
+	tok, op := token.INC, token.ADD
+	if d.dec {
+		tok, op = token.DEC, token.SUB
+	}
+	// A var written Immutable[T] is the box: its value is stepped and boxed
+	// again. Its read (`w.Get()`) is not a path through a val.
+	if name := d.expr.bareIdent(); name != "" && t.isBoxVar(name) {
+		return t.boxUpdate(ast.NewIdent(name), op, &ast.BasicLit{Kind: token.INT, Value: "1"}), nil
+	}
 	if err := t.immutableFieldWriteError(d.expr.at(), expr, "increment/decrement"); err != nil {
 		return nil, err
 	}
 	expr = t.sealPlainValPath(expr)
-
-	tok := token.INC
-	if d.dec {
-		tok = token.DEC
-	}
 
 	return &ast.IncDecStmt{
 		X:   expr,
@@ -250,6 +254,11 @@ func (t *galaASTTransformer) lowerAssignment(d assignDecl) (ast.Stmt, error) {
 		if err != nil {
 			return nil, err
 		}
+		if name := target.bareIdent(); name != "" && t.isBoxVar(name) {
+			// A var written Immutable[T] is read as its value; the box is
+			// what is assigned to.
+			e = t.asBox(e)
+		}
 		lhsExprs[i] = e
 	}
 	discard := len(targets) == 1 && discards[0]
@@ -296,7 +305,7 @@ func (t *galaASTTransformer) lowerAssignment(d assignDecl) (ast.Stmt, error) {
 	unwrappedRhs := make([]ast.Expr, len(rhsExprs))
 	for i, r := range rhsExprs {
 		if d.op == "=" && len(rhsExprs) == len(targets) && !discards[i] && t.assignsBox(targets[i], lhsExprs[i]) {
-			unwrappedRhs[i] = t.asBox(r)
+			unwrappedRhs[i] = t.boxFor(targets[i].bareIdent(), r)
 			continue
 		}
 		unwrappedRhs[i] = t.unwrapImmutable(r)
@@ -333,6 +342,12 @@ func (t *galaASTTransformer) lowerAssignment(d assignDecl) (ast.Stmt, error) {
 		tok = token.QUO_ASSIGN
 	default:
 		return nil, semanticErrorAtStart(d.at, fmt.Sprintf("unknown assignment operator: %s", op))
+	}
+	// A compound assignment to a var written Immutable[T] computes from the
+	// value in its box and boxes the result again.
+	if box, ok := lhsExprs[0].(*ast.Ident); ok && tok != token.ASSIGN && len(lhsExprs) == 1 && len(unwrappedRhs) == 1 && t.isBoxVar(box.Name) {
+		// ADD_ASSIGN through QUO_ASSIGN follow ADD through QUO in order.
+		return t.boxUpdate(box, tok-token.ADD_ASSIGN+token.ADD, unwrappedRhs[0]), nil
 	}
 
 	return &ast.AssignStmt{
@@ -401,7 +416,14 @@ func (t *galaASTTransformer) lowerShortVarDecl(d shortVarDecl, mutable bool) (as
 		}
 		lhs = append(lhs, ast.NewIdent(name))
 
-		val := t.unwrapImmutable(rhsExprs[i])
+		var val ast.Expr
+		if boxRead {
+			// The read is the value in the box (`w.Get()`); the name holds
+			// the box itself.
+			val = t.asBox(rhsExprs[i])
+		} else {
+			val = t.unwrapImmutable(rhsExprs[i])
+		}
 		t.bindGoResult(name, val)
 
 		if t.isNoneCall(val) {
