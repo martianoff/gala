@@ -3219,8 +3219,9 @@ func (t *galaASTTransformer) structFieldSlots(declared []transpiler.Type, subst 
 // function value of its parameter's own type from a by-name value
 // (ofDeclaredFuncType); any other keeps expected.
 func (t *galaASTTransformer) outerBoundArgSlot(v argValue, expected transpiler.Type, callCtx functionCallContext, slotIdx int) transpiler.Type {
+	// A struct literal's slots are its fields, not Apply's parameters.
 	mm := callCtx.applyMethodMeta
-	if mm == nil || len(callCtx.applyTypeSubst) > 0 || !transpiler.ContainsUnusable(expected) || !v.expr.ok() {
+	if mm == nil || callCtx.structLiteral || len(callCtx.applyTypeSubst) > 0 || !transpiler.ContainsUnusable(expected) || !v.expr.ok() {
 		return expected
 	}
 	call, ok := patExpr{exprSrc: v.expr}.callPattern()
@@ -3246,12 +3247,13 @@ func (t *galaASTTransformer) outerBoundArgSlot(v argValue, expected transpiler.T
 	}
 	// Each binding is the slot's own type, no interface: a wider slot
 	// (`Try[Stringer]`) says nothing of what the inner call returns. An `any`
-	// binding, the one an open slot holds too, concreteFuncSlot rejects below.
+	// binding, the one an open slot holds too, concreteFuncSlot rejects below;
+	// a Go type this file has no information on may be an interface too.
 	named := map[string]bool{}
 	t.collectReferencedParams(mm.ParamTypes[i], callCtx.applyTypeParams, named)
 	for tp := range named {
 		b, ok := fromSlot[tp]
-		if !ok || t.isInterfaceType(b) {
+		if !ok || t.isInterfaceType(b) || t.isGoTypeWithoutInfo(b) {
 			return expected
 		}
 	}
