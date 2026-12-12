@@ -15,8 +15,11 @@ import (
 // for a `T`. In a generic Go constructor's default it only takes note
 // (goCtorDefault): the constructor then takes the field as a parameter.
 func (t *galaASTTransformer) checkTypedTypeParamSlot(expr ast.Expr, typ transpiler.Type, at srcNode) error {
+	if len(t.activeTypeParams) == 0 {
+		return nil
+	}
 	if t.loweringGoCtorDefault() {
-		if t.typedIntoTypeParam(expr, typ, t.goCtor.constraints) != nil {
+		if t.typedIntoTypeParam(expr, typ) != nil {
 			t.goCtor.untypable = true
 		}
 		return nil
@@ -35,31 +38,23 @@ func (t *galaASTTransformer) checkTypedTypeParamSlot(expr ast.Expr, typ transpil
 		fmt.Sprintf("build the value where %[1]s is known, or take it as a parameter of type %[1]s", displayType(typ)))
 }
 
-// typedValueMisfit is the type of expr when Go rejects expr where typ, naming
-// a type parameter the enclosing declaration declares (its constraint is
-// known: not one only bound to read another declaration's default, see
-// onlyTypeParams), is expected: typedIntoTypeParam, for a slot Go assigns
-// such a value to for no type argument. A type parameter takes no value of a
+// typedValueMisfit is the type of expr when Go rejects expr where typ is
+// expected for every type argument: typedIntoTypeParam, for a slot Go
+// assigns such a value to for none. A type parameter takes no value of a
 // named type (`int`, `Option[int]`); a value of an unnamed one (`[]int`) it
 // may take, as its constraint allows. A type built from one that is no
 // interface (`Option[T]`, `func(int) T`) is identical to no type that does
 // not name it; an interface built from one (`Showable[T]`) may hold it.
 func (t *galaASTTransformer) typedValueMisfit(expr ast.Expr, typ transpiler.Type) transpiler.Type {
-	own := make(map[string]transpiler.Type, len(t.typeParamConstraints))
-	for name, c := range t.typeParamConstraints {
-		if t.activeTypeParams[name] {
-			own[name] = c
-		}
-	}
-	vt := t.typedIntoTypeParam(expr, typ, own)
+	vt := t.typedIntoTypeParam(expr, typ)
 	if vt == nil {
 		return nil
 	}
-	if param, ok := typ.(transpiler.BasicType); ok && t.activeTypeParams[param.Name] {
-		if !isNamedValueType(t.followAliasChain(vt)) {
-			return nil
+	if _, _, bare := t.constrainedTypeParam(typ); bare {
+		if isNamedValueType(t.followAliasChain(vt)) {
+			return vt
 		}
-		return vt
+		return nil
 	}
 	if t.isInterfaceType(typ) {
 		return nil
@@ -67,13 +62,25 @@ func (t *galaASTTransformer) typedValueMisfit(expr ast.Expr, typ transpiler.Type
 	return vt
 }
 
+// ownTypeParamConstraint is the constraint of name, a type parameter in
+// scope whose constraint is known: the enclosing declaration's, and in a
+// default the use site's it carries, not one only bound to read a default in
+// its own declaration's scope (onlyTypeParams).
+func (t *galaASTTransformer) ownTypeParamConstraint(name string) (transpiler.Type, bool) {
+	if !t.activeTypeParams[name] {
+		return nil, false
+	}
+	c, ok := t.typeParamConstraints[name]
+	return c, ok
+}
+
 // isNamedValueType reports whether typ is a named type, which a type
-// parameter takes no value of: a predeclared type but `any` (`int`,
-// `error`), or a declared one (`Box`, `Option[int]`).
+// parameter takes no value of: any basic type but `any` (`int`, `error`, a
+// declared type), or a generic or package-qualified one (`Option[int]`).
 func isNamedValueType(typ transpiler.Type) bool {
 	switch v := typ.(type) {
 	case transpiler.BasicType:
-		return v.Name != "any" && v.Name != "interface{}"
+		return !v.IsAny()
 	case transpiler.NamedType, transpiler.GenericType:
 		return true
 	}

@@ -37,6 +37,14 @@ func f[T any](z T) T = id[T](someInt())`, "someInt() is an int, which cannot be 
 		{"a struct value", `struct Box(V int)
 
 func f[T any](z T) T = Box(1)`, "cannot be T"},
+		{"a tail call's argument", `func f[T any](n int, z T) T = if (n == 0) z else f[T](n - 1, someInt())`,
+			"someInt() is an int, which cannot be T"},
+		{"a multiple assignment", `func f[T any](z T) T {
+    var a = z
+    var b = 0
+    a, b = someInt(), 1
+    a
+}`, "someInt() is an int, which cannot be T"},
 		{"a type built from the parameter", `func f[T any](z T) Option[T] {
     val o = Some(someInt())
     o

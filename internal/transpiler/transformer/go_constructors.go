@@ -650,31 +650,29 @@ func (t *galaASTTransformer) isGoUntypedConst(sel *ast.SelectorExpr) bool {
 
 // typedIntoTypeParam is the type of expr when expr, lowered where typ is
 // expected, is a value of a type of its own that typ, naming one of the type
-// parameters constraints holds, is not: Go assigns no such value to a type
-// parameter, nor to a type built from one (`Option[T]`, `func(int) T`,
-// `Seq[T]`). A value of a basic type that may be an untyped constant
-// (mayBeUntypedConst: `1 < 2`, `runtime.GOOS`) is read as the constant
-// (constConstraintMisfit). nil when expr is no such value.
-func (t *galaASTTransformer) typedIntoTypeParam(expr ast.Expr, typ transpiler.Type, constraints map[string]transpiler.Type) transpiler.Type {
+// parameters in scope whose constraint is known (ownTypeParamConstraint), is
+// not: Go assigns no such value to a type parameter, nor to a type built from
+// one (`Option[T]`, `func(int) T`, `Seq[T]`). A value of a basic type that
+// may be an untyped constant (mayBeUntypedConst: `1 < 2`, `runtime.GOOS`) is
+// read as the constant (constConstraintMisfit). nil when expr is no such
+// value.
+func (t *galaASTTransformer) typedIntoTypeParam(expr ast.Expr, typ transpiler.Type) transpiler.Type {
 	names := typeNameMatches(typ, func(name string) bool {
-		_, ok := constraints[name]
+		_, ok := t.ownTypeParamConstraint(name)
 		return ok
 	})
-	if typ == nil || !names || t.isUntypedConstArg(expr) {
+	if !names || t.isUntypedConstArg(expr) {
 		return nil
 	}
 	vt := t.getExprTypeName(expr)
 	if vt == nil || transpiler.IsUnusable(vt) || t.hasTypeParams(vt) || t.mentionsUnboundTypeParam(vt) {
 		return nil
 	}
-	param, isParam := typ.(transpiler.BasicType)
-	if !isParam || !isPredeclaredValueType(vt) || !t.mayBeUntypedConst(expr) {
-		return vt
+	if _, c, bare := t.constrainedTypeParam(typ); bare && isPredeclaredValueType(vt) && t.mayBeUntypedConst(expr) &&
+		t.constraintKindMisfit(c, vt, "") == "" {
+		return nil
 	}
-	if c, constrained := constraints[param.Name]; constrained && t.constraintKindMisfit(c, vt, "") != "" {
-		return vt
-	}
-	return nil
+	return vt
 }
 
 // rejectsValue reports whether Go rejects val, a lowered value, where a type
