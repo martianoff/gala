@@ -96,14 +96,14 @@ type FieldDecoder interface {
 // `naming` alone: it returns "" when each such struct's keys are distinct,
 // and otherwise a description of the first clash (see FieldKeyClash). T's
 // own fields are not checked, as a codec gives them keys of its own (Rename,
-// Omit).
+// Omit), and neither are the structs held only by fields omitFn omits.
 type StructMeta[T any] interface {
     NumFields() int
     FieldName(i int) string
     EncodeFields(w FieldEncoder, t T, nameFn func(int) string, omitFn func(int) bool, naming func(string) string)
     DecodeFields(r FieldDecoder, lookup func(string) int, naming func(string) string) T
     FieldIsEmpty(t T, i int) bool
-    KeyClash(naming func(string) string) string
+    KeyClash(naming func(string) string, omitFn func(int) bool) string
 }
 
 // ValueMeta[T] is the generic interface every transpiler-emitted

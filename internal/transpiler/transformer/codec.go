@@ -420,14 +420,7 @@ func (t *galaASTTransformer) generateStructMetaDecls(config *structMetaConfig) (
 	// The typed serialisation methods. EncodeFields / DecodeFields /
 	// FieldIsEmpty / Empty live in codec_typed.go.
 	decls = append(decls, encode, decode, t.genFieldIsEmpty(config), t.genEmpty(config))
-	// KeyClash checks the structs nested in this one: their fields take their
-	// keys from the naming alone. This struct's own fields get the codec's
-	// keys (Rename, Omit), which the codec checks itself.
-	fieldTypes := make([]transpiler.Type, 0, len(meta.FieldNames))
-	for _, name := range meta.FieldNames {
-		fieldTypes = append(fieldTypes, meta.Fields[name])
-	}
-	decls = append(decls, t.genKeyClash(genName, t.directStructMetas(fieldTypes, config.pkg)))
+	decls = append(decls, t.genStructKeyClash(config))
 
 	return decls, nil
 }

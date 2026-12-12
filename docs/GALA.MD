@@ -3576,7 +3576,7 @@ val codec = Codec[Ids](AsIs())
 
 Each step is checked on its own, so the order of renames matters too: under `SnakeCase()`, swapping the keys of `A` and `B` clashes at whichever `Rename` comes first. Do the renames under `AsIs()`, where the keys are the field names, and set the naming last: `Codec[Two](AsIs()).Rename("A", "b").Rename("B", "a").Naming(SnakeCase())`.
 
-The fields of a nested struct, and of every struct inside a `Value[T]()`, take their keys from the naming alone, as `Rename` and `Omit` reach only the fields of `T` itself. So the codec is checked for those too: with `struct Outer(Inner Ids)`, `Codec[Outer](SnakeCase())` panics with `json: fields UserID and UserId of the struct Ids both map to the key "user_id"; its fields take their keys from the naming alone, so choose a naming that keeps them apart`, and so does `.Naming(SnakeCase())` on a codec or on a `Value[Ids]()`. A struct is checked wherever it is nested: in a field, an `Option`, an `Array`, a `List` or a `HashMap` value.
+The fields of a nested struct, and of every struct inside a `Value[T]()`, take their keys from the naming alone, as `Rename` and `Omit` reach only the fields of `T` itself. So the codec is checked for those too: with `struct Outer(Inner Ids)`, `Codec[Outer](SnakeCase())` panics with `json: fields UserID and UserId of the struct Ids both map to the key "user_id"; its fields take their keys from the naming alone, so choose a naming that keeps them apart`, and so does `.Naming(SnakeCase())` on a codec or on a `Value[Ids]()`. A struct is checked wherever it is nested: in a field, an `Option`, an `Array`, a `List` or a `HashMap` value, at any depth. A field the codec omits is never written, so the structs only it holds are not checked: `Codec[Account](AsIs()).Omit("Inner").Naming(SnakeCase())` builds, as the naming comes after the `Omit`.
 
 #### Encode and Decode
 
@@ -3865,7 +3865,7 @@ Then create a codec type with an `Apply(meta StructMeta[T], ...)` method — the
 | `EncodeFields` | `(w FieldEncoder, t T, nameFn func(int) string, omitFn func(int) bool, naming func(string) string)` | Typed serialise of a T via the writer interface; `naming` propagates into nested struct dispatch |
 | `DecodeFields` | `(r FieldDecoder, lookup func(string) int, naming func(string) string) T` | Typed construct of a T via the reader interface; `naming` propagates into nested struct dispatch. A field absent from the input gets its empty value (`None` for an `Option`, an empty `List`, ...). A struct with private fields is returned through its `Validate` method, whose `Failure` panics with the author's error — the codec's `Try` turns it back into a `Failure` |
 | `FieldIsEmpty` | `(t T, i int) bool` | Whether field i of t holds its empty value — the test behind `OmitEmpty`. A nested struct is never empty |
-| `KeyClash` | `(naming func(string) string) string` | `""` when every struct nested in T has distinct keys under `naming`, otherwise a description of the first clash; T's own fields are left to the codec, which can `Rename` or `Omit` them |
+| `KeyClash` | `(naming func(string) string, omitFn func(int) bool) string` | `""` when every struct nested in T has distinct keys under `naming`, otherwise a description of the first clash. T's own fields are left to the codec, which can `Rename` or `Omit` them, and the structs held only by fields `omitFn` omits are skipped |
 
 #### ValueMeta — Values of Any Codec Shape
 

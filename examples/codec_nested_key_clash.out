@@ -9,3 +9,8 @@ yaml Value: yaml: fields UserID and UserId of the struct Ids both map to the key
 json AsIs: Success(Outer(Ids(1, 2)))
 yaml Value AsIs: Success(Array(Ids(1, 2)))
 yaml Book: Success(Book(Name(Ada, Lovelace), List(Name(Charles, Babbage))))
+json Tree: Success(Tree(root, Array(Tree(leaf, Array()))))
+yaml Dept: Success(Dept(R&D, Array(Person(Ada, Array()))))
+json Graph: json: fields UserID and UserId of the struct Node both map to the key "user_id"; its fields take their keys from the naming alone, so choose a naming that keeps them apart
+json Omit first: Success(Account(ada, Ids(0, 0)))
+{"name":"ada"}

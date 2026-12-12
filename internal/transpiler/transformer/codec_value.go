@@ -51,17 +51,17 @@ const (
 
 // The method sets of the generated metadata types, as method name → number of
 // parameters. A parameter is injected when its declared type is an interface
-// with exactly one of these method sets, plus any of optionalMetaMethods — an
-// interface the generated type satisfies — whatever the interface is called
-// and wherever it is declared. Matching the shape rather than a name keeps a
-// user's own type that happens to be called ValueMeta or StructMeta an
-// ordinary parameter.
+// with exactly one of these method sets, plus any of the matching optional
+// methods — an interface the generated type satisfies — whatever the interface
+// is called and wherever it is declared. Matching the shape rather than a name
+// keeps a user's own type that happens to be called ValueMeta or StructMeta an
+// ordinary parameter. Both generated types have KeyClash, but only a codec's
+// construction-time check calls it, so an interface may leave it out.
 var (
-	structMetaMethods = map[string]int{"NumFields": 0, "FieldName": 1, "EncodeFields": 5, "DecodeFields": 3, "FieldIsEmpty": 2}
-	valueMetaMethods  = map[string]int{"EncodeValue": 3, "DecodeValue": 2}
-	// Both generated types have KeyClash, but only a codec's construction-time
-	// check calls it, so an interface may leave it out.
-	optionalMetaMethods = map[string]int{"KeyClash": 1}
+	structMetaMethods         = map[string]int{"NumFields": 0, "FieldName": 1, "EncodeFields": 5, "DecodeFields": 3, "FieldIsEmpty": 2}
+	structMetaOptionalMethods = map[string]int{"KeyClash": 2}
+	valueMetaMethods          = map[string]int{"EncodeValue": 3, "DecodeValue": 2}
+	valueMetaOptionalMethods  = map[string]int{"KeyClash": 1}
 )
 
 // injectedMetaParam reports which generated metadata the transpiler supplies
@@ -74,9 +74,9 @@ func (t *galaASTTransformer) injectedMetaParam(ty transpiler.Type) injectedMeta 
 	switch {
 	case meta == nil:
 		return noInjectedMeta
-	case isInterfaceWithMethods(meta, valueMetaMethods):
+	case isInterfaceWithMethods(meta, valueMetaMethods, valueMetaOptionalMethods):
 		return injectedValueMeta
-	case isInterfaceWithMethods(meta, structMetaMethods):
+	case isInterfaceWithMethods(meta, structMetaMethods, structMetaOptionalMethods):
 		return injectedStructMeta
 	}
 	return noInjectedMeta
@@ -106,8 +106,8 @@ func (t *galaASTTransformer) writtenApplyParams(m *transpiler.MethodMetadata) *t
 }
 
 // isInterfaceWithMethods reports whether meta describes an interface whose
-// methods are want (name → parameter count), plus any of optionalMetaMethods.
-func isInterfaceWithMethods(meta *transpiler.TypeMetadata, want map[string]int) bool {
+// methods are want (name → parameter count), plus any of optional.
+func isInterfaceWithMethods(meta *transpiler.TypeMetadata, want, optional map[string]int) bool {
 	if !meta.IsInterface {
 		return false
 	}
@@ -119,7 +119,7 @@ func isInterfaceWithMethods(meta *transpiler.TypeMetadata, want map[string]int) 
 	for name, m := range meta.Methods {
 		arity, ok := want[name]
 		if !ok {
-			arity, ok = optionalMetaMethods[name]
+			arity, ok = optional[name]
 		}
 		if !ok || len(m.ParamTypes) != arity {
 			return false
@@ -302,6 +302,6 @@ func (t *galaASTTransformer) genValueMeta(config *valueMetaConfig) ([]ast.Decl, 
 		},
 		// Every struct reached inside the value takes its keys from the
 		// naming, a root struct included.
-		t.genKeyClash(genName, t.directStructMetas([]transpiler.Type{config.ty}, "")),
+		t.genValueKeyClash(genName, config.ty),
 	}, nil
 }

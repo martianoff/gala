@@ -92,10 +92,10 @@ func rebuildEncoder[T any](meta StructMeta[T], config KeyConfig) YamlEncoder[T] 
 
 // namedEncoder is rebuildEncoder for a step that sets the naming, the only
 // step that changes a nested struct's keys: it also panics when two fields
-// of a nested struct get the same key.
+// of a struct nested in a field the codec writes get the same key.
 func namedEncoder[T any](meta StructMeta[T], config KeyConfig) YamlEncoder[T] {
     val encoder = rebuildEncoder[T](meta, config)
-    checkNestedKeys(meta.KeyClash, config.NamingStrategy)
+    checkNestedKeys(meta.KeyClash(namingFn(config.NamingStrategy), omitFnFromKeys(encoder.Keys.Keys)))
     encoder
 }
 
@@ -253,7 +253,7 @@ type YamlValueEncoder[T any] struct {
 // Naming sets the key naming for structs reached inside the value.
 func (c YamlValueEncoder[T]) Naming(n Naming) YamlValueEncoder[T] {
     // Structs inside the value take their keys from the naming alone.
-    checkNestedKeys(c.Meta.KeyClash, n)
+    checkNestedKeys(c.Meta.KeyClash(namingFn(n)))
     c.Copy(NamingStrategy = n)
 }
 
