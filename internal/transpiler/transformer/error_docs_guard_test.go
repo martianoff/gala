@@ -2590,6 +2590,22 @@ func main() {
 `)
 			},
 		},
+		{
+			name: "a value of a concrete type where a type parameter is expected",
+			code: galaerr.CodeTypedValueForTypeParam, // GALA-E0149
+			render: func(t *testing.T) string {
+				return renderRepro(t, "main.gala", `package main
+
+func someInt() int = 7
+
+func pick[T any](z T) T = someInt()
+
+func main() {
+    Println(pick(1))
+}
+`)
+			},
+		},
 		// The GALA-E0038 page also documents the rune-literal shape in prose
 		// (`'\d'`), but quotes no output for it, so there is nothing to pin.
 		// Its numeric forms (`'\x41'`) are not guardable here at all: GALA's

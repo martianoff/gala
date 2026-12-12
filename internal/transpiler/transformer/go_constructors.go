@@ -608,15 +608,6 @@ func (t *galaASTTransformer) loweringGoCtorDefault() bool {
 	return t.goCtor != nil && t.loweringDefault != nil && t.loweringDefault.outer == nil
 }
 
-// namesGoCtorTypeParam reports whether typ names one of the type parameters
-// of the Go constructor whose default is being lowered, not a callee's.
-func (t *galaASTTransformer) namesGoCtorTypeParam(typ transpiler.Type) bool {
-	return typeNameMatches(typ, func(name string) bool {
-		_, ok := t.goCtor.constraints[name]
-		return ok
-	})
-}
-
 // mayBeUntypedConst reports whether expr, a lowered value of a basic type,
 // may be an untyped constant: built from literals, `true` and `false`, Go
 // package members (`runtime.GOOS`) and operators, or a comparison, whose
@@ -657,27 +648,33 @@ func (t *galaASTTransformer) isGoUntypedConst(sel *ast.SelectorExpr) bool {
 	return t.goTypeInfo == nil || t.goTypeInfo.UntypedConstants[entry.PkgName+"."+sel.Sel.Name]
 }
 
-// typedIntoTypeParam reports whether expr, lowered where typ is expected in a
-// generic Go constructor's default (goCtorDefault), is a value of a type of
-// its own that typ, naming the constructor's type parameters, is not: Go
-// assigns no such value to a type parameter, nor to a type built from one
-// (`Option[T]`, `func(int) T`, `Seq[T]`). A value of a basic type that may be
-// an untyped constant (mayBeUntypedConst: `1 < 2`, `runtime.GOOS`) is read
-// as the constant (constConstraintMisfit).
-func (t *galaASTTransformer) typedIntoTypeParam(expr ast.Expr, typ transpiler.Type) bool {
-	if !t.loweringGoCtorDefault() || typ == nil || !t.namesGoCtorTypeParam(typ) || t.isUntypedConstArg(expr) {
-		return false
+// typedIntoTypeParam is the type of expr when expr, lowered where typ is
+// expected, is a value of a type of its own that typ, naming one of the type
+// parameters constraints holds, is not: Go assigns no such value to a type
+// parameter, nor to a type built from one (`Option[T]`, `func(int) T`,
+// `Seq[T]`). A value of a basic type that may be an untyped constant
+// (mayBeUntypedConst: `1 < 2`, `runtime.GOOS`) is read as the constant
+// (constConstraintMisfit). nil when expr is no such value.
+func (t *galaASTTransformer) typedIntoTypeParam(expr ast.Expr, typ transpiler.Type, constraints map[string]transpiler.Type) transpiler.Type {
+	names := typeNameMatches(typ, func(name string) bool {
+		_, ok := constraints[name]
+		return ok
+	})
+	if typ == nil || !names || t.isUntypedConstArg(expr) {
+		return nil
 	}
 	vt := t.getExprTypeName(expr)
 	if vt == nil || transpiler.IsUnusable(vt) || t.hasTypeParams(vt) || t.mentionsUnboundTypeParam(vt) {
-		return false
+		return nil
 	}
 	param, isParam := typ.(transpiler.BasicType)
 	if !isParam || !isPredeclaredValueType(vt) || !t.mayBeUntypedConst(expr) {
-		return true
+		return vt
 	}
-	c, constrained := t.goCtor.constraints[param.Name]
-	return constrained && t.constraintKindMisfit(c, vt, "") != ""
+	if c, constrained := constraints[param.Name]; constrained && t.constraintKindMisfit(c, vt, "") != "" {
+		return vt
+	}
+	return nil
 }
 
 // rejectsValue reports whether Go rejects val, a lowered value, where a type

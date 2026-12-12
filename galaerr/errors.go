@@ -1260,6 +1260,13 @@ const (
 	// type. Go reads the bare name there as the type parameter, and has no
 	// other spelling for the package's type.
 	CodeHiddenPackageType ErrorCode = "GALA-E0148"
+
+	// E0149: a value of a type of its own (`someInt()`, an `int`; an
+	// `Option[int]`) where the enclosing declaration's type parameter, or a
+	// type built from one, is expected (`func f[T any](z T) T = someInt()`).
+	// Go assigns a type parameter no value of a named type, and a type built
+	// from one is identical to no type that does not name it.
+	CodeTypedValueForTypeParam ErrorCode = "GALA-E0149"
 )
 
 // InternalTransformerPanicHint is the hint attached to every GALA-E0017.
