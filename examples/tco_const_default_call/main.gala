@@ -40,6 +40,11 @@ func pair[T go_tilde_constraint_bridge.IntOrFloat, U go_tilde_constraint_bridge.
 func tagged[T go_tilde_constraint_bridge.IntOrFloat, V any](n int, v T) Option[V] =
     if (n == 0) None[V]() else tagged(n - 1, 1)
 
+// s binds E through S's constraint before the constant does: the call is sl
+// itself, and loops a hundred million steps.
+func sl[S go_tilde_constraint_bridge.SliceOf[E], E go_tilde_constraint_bridge.IntOrFloat](n int, s S, e E) string =
+    if (n == 0) fmt.Sprintf("%T %v", e, e) else sl(n - 1, s, 1)
+
 func mixed[T go_tilde_constraint_bridge.IntOrFloat, U go_tilde_constraint_bridge.Int64ish](n int, a T, b U) string =
     if (n == 0) fmt.Sprintf("%T %T", a, b) else mixed(n - 1, 1, 1)
 
@@ -54,4 +59,5 @@ func main() {
     Println(pair(1, 2.5, 3.5))
     Println(mixed(1, 2.5, time.Second))
     Println(tagged[float64, string](1, 2.5))
+    Println(sl(100000000, go_tilde_constraint_bridge.Floats(nil), 2.5))
 }

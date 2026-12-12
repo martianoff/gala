@@ -8,3 +8,4 @@ time.Duration 1
 2
 float64 time.Duration
 None()
+float64 1

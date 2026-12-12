@@ -262,15 +262,24 @@ func (t *galaASTTransformer) instantiatesAnother(call callPat, tc *tailCtx) (ano
 			defaults = map[string]transpiler.Type{}
 		}
 		defaults[tp] = typ
+		// Not a return: a later type parameter whose constant its set
+		// rejects still makes the call another function.
 		builds = builds && t.defaultSatisfies(c, typ)
 	}
-	if !builds || len(defaults) == 0 || typeMentionsTypeParam(fm.ReturnType, slices.Collect(maps.Keys(defaults))) {
+	keys := slices.Collect(maps.Keys(defaults))
+	if !builds || len(defaults) == 0 || typeMentionsTypeParam(fm.ReturnType, keys) {
 		return false, nil
 	}
 	// Go's call infers every type parameter from its arguments, or it does
-	// not build (an Option[V] result whose V no argument binds).
+	// not build (an Option[V] result whose V no argument binds). A constraint
+	// naming a constant-bound one (`S SliceOf[E]`) binds that one through the
+	// other's argument before the constant does (E to E for an `s S`): the
+	// call is then this very function.
 	for _, tp := range fm.TypeParams {
 		if _, byTyped := typed[tp]; !byTyped && defaults[tp] == nil {
+			return false, nil
+		}
+		if defaults[tp] == nil && typeMentionsTypeParam(fm.TypeParamConstraints[tp], keys) {
 			return false, nil
 		}
 	}
@@ -553,16 +562,11 @@ func (t *galaASTTransformer) guardDefaultStep(e exprSrc, tc *tailCtx, stmts []as
 		return nil, false, err
 	}
 	ret := &ast.ReturnStmt{Results: []ast.Expr{t.wrapWithAssertion(call, tc.retType)}}
-	var cond ast.Expr
+	var same []ast.Expr
 	for _, tp := range slices.Sorted(maps.Keys(defaults)) {
-		same := &ast.BinaryExpr{X: nilPtrAsAny(tp), Op: token.EQL, Y: nilPtrAsAny(defaults[tp].String())}
-		if cond == nil {
-			cond = same
-		} else {
-			cond = &ast.BinaryExpr{X: cond, Op: token.LAND, Y: same}
-		}
+		same = append(same, &ast.BinaryExpr{X: nilPtrAsAny(tp), Op: token.EQL, Y: nilPtrAsAny(defaults[tp].String())})
 	}
-	return []ast.Stmt{&ast.IfStmt{Cond: cond, Body: &ast.BlockStmt{List: stmts}}, ret}, true, nil
+	return []ast.Stmt{&ast.IfStmt{Cond: andAll(same), Body: &ast.BlockStmt{List: stmts}}, ret}, true, nil
 }
 
 // nilPtrAsAny is `any((*typ)(nil))`: two such values are equal exactly when
