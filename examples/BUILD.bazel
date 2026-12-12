@@ -293,6 +293,14 @@ gala_exec_test(
     expected = "generic_struct_const_default.out",
 )
 
+# A placeholder field default of a generic struct or case takes the field's
+# declared result when the construction writes the type argument (#1538).
+gala_exec_test(
+    name = "placeholder_field_default_written",
+    src = "placeholder_field_default_written.gala",
+    expected = "placeholder_field_default_written.out",
+)
+
 gala_exec_test(
     name = "receiver_type_param_rename",
     src = "receiver_type_param_rename.gala",

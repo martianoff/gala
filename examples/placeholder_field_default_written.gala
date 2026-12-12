@@ -1,0 +1,36 @@
+package main
+
+// A placeholder default of a generic struct's or sealed case's field takes
+// the field's declared result when the construction writes the type argument
+// (#1538): `Mapper[float64](0)` gets a func(int) float64, not the body's
+// func(int) int, which go build rejected.
+
+struct Mapper[T any](Z T, G func(int) T = if (_ > 0) 1 else 0)
+
+struct OnlyG[T any](G func(int) T = if (_ > 0) 1 else 0)
+
+struct Two[A any, B any](X A, G func(int) B = if (_ > 0) 1 else 0)
+
+sealed type GM[T any] {
+    case GMap(Z T, G func(int) T = if (_ > 0) 1 else 0)
+    case GOnly(G func(int) T = if (_ > 0) 1 else 0)
+    case GNone()
+}
+
+func applied(g GM[float64], n int) float64 = g match {
+    case GMap(_, f) => f(n) / 4
+    case GOnly(f) => f(n) / 8
+    case _ => 0.0
+}
+
+func main() {
+    Println(Mapper[float64](0).G(3) / 4)
+    Println(Mapper[float64](Z = 0).G(3) / 4)
+    Println(OnlyG[float64]().G(3) / 8)
+    Println(Two[string, float64]("x").G(3) / 16)
+    Println(applied(GMap[float64](0), 3))
+    Println(applied(GMap[float64](Z = 0), -3))
+    Println(applied(GOnly[float64](), 3))
+    // An inferred type argument keeps the body's type, as before.
+    Println(Mapper(0).G(3) / 4)
+}

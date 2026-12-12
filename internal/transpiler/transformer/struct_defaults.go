@@ -56,6 +56,7 @@ func (t *galaASTTransformer) fillOmittedStructFields(
 	fields []string,
 	provided func(i int, fieldName string) bool,
 	typeArgSubst map[string]ast.Expr,
+	settled map[string]bool,
 	line, col int,
 	requireDeclared bool,
 	seen map[string]bool,
@@ -113,7 +114,7 @@ func (t *galaASTTransformer) fillOmittedStructFields(
 			}
 			continue
 		}
-		val, err := t.declaredFieldDefault(meta, fieldName, fieldTypes[fieldName], typeArgs, line, col)
+		val, err := t.declaredFieldDefault(meta, fieldName, fieldTypes[fieldName], typeArgs, settled, line, col)
 		if err != nil {
 			return nil, err
 		}
@@ -135,8 +136,10 @@ func (t *galaASTTransformer) fillOmittedStructFields(
 // at declaration — the same contract function parameter defaults have. The
 // field's declared type is the expected type, as it is for a value passed
 // explicitly. It reads no other field: the analyzer rejects a field default
-// that does (GALA-E0098).
-func (t *galaASTTransformer) declaredFieldDefault(meta *transpiler.TypeMetadata, field string, fieldType transpiler.Type, typeArgs map[string]transpiler.Type, line, col int) (ast.Expr, error) {
+// that does (GALA-E0098). settled names the type parameters the construction
+// settles (functionCallContext.settledTypeParams): a placeholder default takes
+// the field's declared result only where it names none but those.
+func (t *galaASTTransformer) declaredFieldDefault(meta *transpiler.TypeMetadata, field string, fieldType transpiler.Type, typeArgs map[string]transpiler.Type, settled map[string]bool, line, col int) (ast.Expr, error) {
 	src := defaultSource{
 		DefaultExpr: meta.FieldDefaults[field],
 		file:        meta.DefinedIn,
@@ -145,6 +148,7 @@ func (t *galaASTTransformer) declaredFieldDefault(meta *transpiler.TypeMetadata,
 		param:       field,
 		field:       true,
 		typeParams:  meta.TypeParams,
+		written:     settled,
 	}
 	t.substituteDeclared(&src, fieldType, typeArgs)
 	return t.transformDefaultExpr(src, line, col)
