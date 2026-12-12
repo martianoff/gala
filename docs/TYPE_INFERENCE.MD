@@ -437,6 +437,9 @@ is the `func() U` itself. A generic call filling the slot is typed by it: with
 `func run[T any](f GThunk[T]) T`, `Try(run(f))` filling a `Try[GThunk[int]]`
 binds `run`'s `T` to `GThunk[int]`, so `f` is a by-name value of it, and filling
 a `Try[int]` binds it to `int`, so `f` is passed as the function.
+A result or `val` of the thunk type itself takes no value by name, so only
+the first reading fits it: `func k(f GThunk[int]) GThunk[int] = run(f)` binds
+`T` to `GThunk[int]`, so `f` is a by-name value of it.
 
 ### Function Result Type (never inferred)
 
