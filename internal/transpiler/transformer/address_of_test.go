@@ -11,7 +11,8 @@ import (
 
 // TestAddressOfImmutable checks that `&` of anything immutable is GALA-E0076 —
 // a val, a parameter, a receiver, an immutable field, a field reached through
-// a val, a var written Immutable[T] — and that the address of anything writable is a plain Go pointer.
+// a val, a var written Immutable[T] — and that the address of anything
+// writable is a plain Go pointer.
 func TestAddressOfImmutable(t *testing.T) {
 	trans := newTranspiler()
 
@@ -208,6 +209,20 @@ func (o Obj) Addr() int {
 		input string
 		want  string
 	}{
+		{
+			name: "field of the pointee in a var written Immutable[*T]",
+			input: `package main
+
+struct P(var n int)
+
+func deref(p *int) int = *p
+
+func main() {
+    var w Immutable[*P] = NewImmutable(&P(1))
+    Println(deref(&w.n))
+}`,
+			want: "deref(&w.Get().n)",
+		},
 		{
 			name: "var",
 			input: `package main

@@ -26,9 +26,10 @@ import (
 func (t *galaASTTransformer) immutableAddressError(at, operandAt srcNode, operand ast.Expr) error {
 	name, fixed := t.addressOperandBinding(operandAt)
 	var why, hint string
+	box := t.boxVarRoot(operand)
 	switch {
-	case t.boxVarRoot(operand) != nil:
-		why, hint = t.boxVarAddressReason(t.boxVarRoot(operand))
+	case box != nil:
+		why, hint = t.boxVarAddressReason(box)
 	case fixed == fixedParam:
 		why, hint = fmt.Sprintf("parameter %s is not declared `var`", name), addressHint(name, fmt.Sprintf("declare the parameter `var %s`", name))
 	case fixed.isReceiver():
@@ -74,17 +75,17 @@ func (t *galaASTTransformer) receiverAddressHint(name string, fixed fixedBinding
 	return addressHint(name, fmt.Sprintf("declare a pointer receiver (%s *%s)", name, recv))
 }
 
-// addressHint is the hint for the address of the immutable binding name: how
-// to make it addressable.
 // boxVarRoot is the box var operand, a lowered address operand, reads or
-// reaches a field of (`w`, `w.n`, `w.p.n`), or nil.
+// reaches a field of (`w`, `w.n`, `w.p.n`), or nil. A field reached through
+// a pointer (`w.n` for an Immutable[*P]) is the pointee's, which has an
+// address, so nil.
 func (t *galaASTTransformer) boxVarRoot(operand ast.Expr) *ast.Ident {
 	for {
 		if box, ok := t.asBox(operand).(*ast.Ident); ok && t.isBoxVar(box.Name) {
 			return box
 		}
 		sel, ok := ast.Unparen(operand).(*ast.SelectorExpr)
-		if !ok {
+		if !ok || t.selectsThroughPointer(t.getExprTypeName(sel.X)) {
 			return nil
 		}
 		operand = sel.X
@@ -103,6 +104,8 @@ func (t *galaASTTransformer) boxVarAddressReason(box *ast.Ident) (why, hint stri
 	return why, addressHint(box.Name, fmt.Sprintf("declare it `var %s %s`", box.Name, elem))
 }
 
+// addressHint is the hint for the address of the immutable binding name: how
+// to make it addressable.
 func addressHint(name, how string) string {
 	return fmt.Sprintf("pass %s itself; %s where a pointer is needed", name, how)
 }
