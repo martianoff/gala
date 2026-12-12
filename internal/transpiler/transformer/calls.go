@@ -7736,10 +7736,10 @@ func (t *galaASTTransformer) transformArgument(e exprSrc, s slot, strict bool) (
 		// A fallible Go call returned where `func() <basic>` is expected is
 		// GALA-E0049, as in a lambda's body (#1555). Only a predeclared basic
 		// result: checkGoResultAgainst compares names, which an alias of the
-		// very Try (`type R Try[int]`) defeats. A Try thunk's call runs with
-		// its error turned into the Failure (see tryThunkValue); a val bound
-		// to one is a Try there as anywhere.
-		if ft, _ := expectedType.(transpiler.FuncType); (!s.tryThunk || asCall(expr) == nil) && len(ft.Results) == 1 && isPredeclaredValueType(ft.Results[0]) {
+		// very Try (`type R Try[int]`) defeats. A Try thunk's Go call runs
+		// with its error turned into the Failure (see tryThunkValue); a val
+		// bound to one is a Try there as anywhere.
+		if ft, _ := expectedType.(transpiler.FuncType); (!s.tryThunk || t.goResults[asCall(expr)] == nil) && len(ft.Results) == 1 && isPredeclaredValueType(ft.Results[0]) {
 			if err := t.checkGoResultAgainst(expr, ft.Results[0], e.at()); err != nil {
 				return nil, err
 			}

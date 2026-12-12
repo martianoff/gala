@@ -34,6 +34,8 @@ func (c Cell[T]) Attempt(f func() T) Try[T] = Try(f)
 
 func attempt(f func() int) Try[int] = Try(f)
 
+val top = strconv.Atoi("12")
+
 func main() {
     `
 	const thunk = "func() int {\n\t\t_v0, _err := strconv.Atoi(\"12\")\n\t\tif _err != nil {\n\t\t\tpanic(_err)\n\t\t}\n\t\treturn _v0\n\t}"
@@ -50,6 +52,7 @@ func main() {
 		{"a method of two parameters", `Println(Runner(1).Two(1, strconv.Atoi("12")))`, true},
 		{"a val bound to the call, to a method", "val n = strconv.Atoi(\"12\")\n    Println(Runner(1).Attempt(n))", true},
 		{"a val bound to the call, to a function", "val n = strconv.Atoi(\"12\")\n    Println(attempt(n))", true},
+		{"a top-level val bound to the call", "Println(attempt(top))", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -61,7 +64,7 @@ func main() {
 			}
 			require.NoError(t, err)
 			assert.Contains(t, got, thunk)
-			assert.NotContains(t, got, "GoTry(strconv.Atoi")
+			assert.NotContains(t, got, "return std.GoTry(strconv.Atoi")
 		})
 	}
 }
