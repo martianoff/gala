@@ -32,7 +32,7 @@ func varField(r Ref) int = r.W + 6
 func main() {
     var t = T(V = 10, W = 100)
     var b = Box(V = 20)
-    var r Ref = &t
+    val r Ref = &t
     Println(param(&t))
     Println(lambda(&t))
     Println(chained(&t))
