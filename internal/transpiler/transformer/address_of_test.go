@@ -11,7 +11,8 @@ import (
 
 // TestAddressOfImmutable checks that `&` of anything immutable is GALA-E0076 —
 // a val, a parameter, a receiver, an immutable field, a field reached through
-// a val — and that the address of anything writable is a plain Go pointer.
+// a val, a var written Immutable[T] — and that the address of anything
+// writable is a plain Go pointer.
 func TestAddressOfImmutable(t *testing.T) {
 	trans := newTranspiler()
 
@@ -32,6 +33,172 @@ func main() {
 }`,
 			msg:  "cannot take the address of x: x is a val",
 			hint: "declare it `var x`",
+		},
+		{
+			name: "var written Immutable[T]",
+			input: `package main
+
+func deref(p *int) int = *p
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    Println(deref(&w))
+}`,
+			msg:  "cannot take the address of w: w holds its value immutably, in an Immutable[int], which has no addressable int",
+			hint: "declare it `var w int`",
+		},
+		{
+			name: "field of a var written Immutable[T]",
+			input: `package main
+
+struct P(var n int)
+
+func deref(p *int) int = *p
+
+func main() {
+    var w Immutable[P] = NewImmutable(P(1))
+    Println(deref(&w.n))
+}`,
+			msg:  "cannot take the address of w.n: w holds its value immutably, in an Immutable[P], which has no addressable P",
+			hint: "declare it `var w P`",
+		},
+		{
+			name: "var copied from a var written Immutable[T]",
+			input: `package main
+
+func deref(p *int) int = *p
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    var x = w
+    Println(deref(&x))
+}`,
+			msg:  "cannot take the address of x: x holds its value immutably, in an Immutable[int]",
+			hint: "declare it `var x int`",
+		},
+		{
+			name: "var written Immutable[T] given to a generic function's bare type parameter",
+			input: `package main
+
+func id[U any](u U) U = u
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    val p = id(&w)
+    Println(p != nil)
+}`,
+			msg:  "cannot take the address of w: w holds its value immutably",
+			hint: "declare it `var w int`",
+		},
+		{
+			name: "var written Immutable[T] given to an any parameter",
+			input: `package main
+
+import "fmt"
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    Println(fmt.Sprint(&w))
+}`,
+			msg:  "cannot take the address of w: w holds its value immutably",
+			hint: "declare it `var w int`",
+		},
+		{
+			name: "var written Immutable[T] given to a *Immutable of another type",
+			input: `package main
+
+func peek(p *Immutable[string]) string = (*p).Get()
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    Println(peek(&w))
+}`,
+			msg:  "cannot take the address of w: w holds its value immutably",
+			hint: "declare it `var w int`",
+		},
+		{
+			name: "var written Immutable[T] bound to a val",
+			input: `package main
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    val p = &w
+    Println(*p)
+}`,
+			msg:  "cannot take the address of w: w holds its value immutably",
+			hint: "declare it `var w int`",
+		},
+		{
+			name: "val holding a var written Immutable[T] given to a *Immutable[T] parameter",
+			input: `package main
+
+func peek(p *Immutable[int]) int = (*p).Get()
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    val y = w
+    Println(peek(&y))
+}`,
+			msg:  "cannot take the address of y: y is a val",
+			hint: "declare it `var y`",
+		},
+		{
+			name: "var written Immutable[T] given to a generic method's type parameter",
+			input: `package main
+
+struct Counter(k int)
+
+func (c Counter) keep[U any](u U) U = u
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    Println(Counter(1).keep(&w))
+}`,
+			msg:  "cannot take the address of w: w holds its value immutably",
+			hint: "declare it `var w int`",
+		},
+		{
+			name: "var written Immutable[T] given to a tail call's *int parameter",
+			input: `package main
+
+func loop(p *int, n int) int {
+    var w Immutable[int] = NewImmutable(1)
+    if n == 0 { 0 } else { loop(&w, n - 1) }
+}
+
+func main() {
+    var x = 0
+    Println(loop(&x, 2))
+}`,
+			msg:  "cannot take the address of w: w holds its value immutably",
+			hint: "declare it `var w int`",
+		},
+		{
+			name: "parenthesized var written Immutable[T]",
+			input: `package main
+
+func deref(p *int) int = *p
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    Println(deref(&(w)))
+}`,
+			msg:  "w holds its value immutably, in an Immutable[int], which has no addressable int",
+			hint: "declare it `var w int`",
+		},
+		{
+			name: "package-level var written Immutable[T] declared later",
+			input: `package main
+
+func deref(p *string) string = *p
+
+func main() {
+    Println(deref(&name))
+}
+
+var name Immutable[string] = NewImmutable("a")`,
+			msg:  "cannot take the address of name: name holds its value immutably, in an Immutable[string], which has no addressable string",
+			hint: "declare it `var name string`",
 		},
 		{
 			name: "package-level val",
@@ -166,6 +333,199 @@ func (o Obj) Addr() int {
 		input string
 		want  string
 	}{
+		{
+			name: "var written Immutable[T] given to a *Immutable[T] parameter",
+			input: `package main
+
+func peek(p *Immutable[int]) int = (*p).Get()
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    Println(peek(&w))
+}`,
+			want: "peek(&w)",
+		},
+		{
+			name: "var written Immutable[T] given to a Ptr[Immutable[T]] parameter",
+			input: `package main
+
+func peek(p Ptr[Immutable[int]]) int = (*p).Get()
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    Println(peek(&w))
+}`,
+			want: "peek(&w)",
+		},
+		{
+			name: "var written Immutable[T] given to a generic *Immutable[T] parameter",
+			input: `package main
+
+func peek[T any](p *Immutable[T]) T = (*p).Get()
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    val n = peek(&w)
+    Println(n + 1)
+}`,
+			want: "peek(&w)",
+		},
+		{
+			name: "var written Immutable[T] typing a generic result through *Immutable[T]",
+			input: `package main
+
+func wrap[T any](p *Immutable[T]) Option[T] = Some((*p).Get())
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    val o = wrap(&w)
+    Println(o.GetOrElse(0) + 1)
+}`,
+			want: "wrap(&w)",
+		},
+		{
+			name: "var copied from a var written Immutable[T] given to a *Immutable[T] parameter",
+			input: `package main
+
+func peek(p *Immutable[int]) int = (*p).Get()
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    var x = w
+    Println(peek(&x))
+}`,
+			want: "peek(&x)",
+		},
+		{
+			name: "var written Immutable[T] given to a generic *Immutable[T] inside a function generic over T",
+			input: `package main
+
+func peek[T any](p *Immutable[T]) T = (*p).Get()
+
+func run[T any](x T) {
+    var w Immutable[int] = NewImmutable(1)
+    Println(peek(&w))
+}
+
+func main() {
+    run("a")
+}`,
+			want: "peek(&w)",
+		},
+		{
+			name: "var written Immutable[T] given to a generic method of a receiver spelled like its type parameter",
+			input: `package main
+
+struct Cell[T any](v T)
+
+func (c Cell[T]) peek[U any](p *Immutable[U]) U = (*p).Get()
+
+func f[U any](c Cell[U]) int {
+    var w Immutable[int] = NewImmutable(1)
+    c.peek(&w)
+}
+
+func main() {
+    Println(f(Cell("a")))
+}`,
+			want: "Cell_peek(c, &w)",
+		},
+		{
+			name: "var written Immutable[T] given to several *Immutable[T] vars at once",
+			input: `package main
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    var x Immutable[int] = NewImmutable(2)
+    var a, b *Immutable[int] = &w, &x
+    a, b = &x, &w
+    Println((*a).Get(), (*b).Get())
+}`,
+			want: "a, b = &x, &w",
+		},
+		{
+			name: "var written Immutable[T] returned as *Immutable[T]",
+			input: `package main
+
+func box() *Immutable[int] {
+    var w Immutable[int] = NewImmutable(3)
+    return &w
+}
+
+func main() {
+    Println((*box()).Get())
+}`,
+			want: "return &w",
+		},
+		{
+			name: "var written Immutable[T] given to a *Immutable[T] field and var",
+			input: `package main
+
+struct Holder(var p *Immutable[int])
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    var h = Holder(&w)
+    var q *Immutable[int] = &w
+    h.p = q
+    Println((*h.p).Get(), (*q).Get())
+}`,
+			want: "var q *std.Immutable[int] = &w",
+		},
+		{
+			name: "var written Immutable[T] given to a tail call's *Immutable[T] parameter",
+			input: `package main
+
+func loop(p *Immutable[int], n int) int {
+    var w Immutable[int] = NewImmutable(n)
+    if n == 0 { (*p).Get() } else { loop(&w, n - 1) }
+}
+
+func main() {
+    var x Immutable[int] = NewImmutable(7)
+    Println(loop(&x, 2))
+}`,
+			want: "return loop(&w, n-1)",
+		},
+		{
+			name: "var written Immutable[T] lent to an inout Immutable[T] parameter",
+			input: `package main
+
+func show(inout c Immutable[int]) string = s"${c.Get()}"
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    Println(show(&w))
+}`,
+			want: "show(&w)",
+		},
+		{
+			name: "package-level var written Immutable[T] declared later given to a *Immutable[T] parameter",
+			input: `package main
+
+func peek(p *Immutable[int]) int = (*p).Get()
+
+func main() {
+    Println(peek(&late))
+}
+
+var late Immutable[int] = NewImmutable(7)`,
+			want: "peek(&late)",
+		},
+		{
+			name: "field of the pointee in a var written Immutable[*T]",
+			input: `package main
+
+struct P(var n int)
+
+func deref(p *int) int = *p
+
+func main() {
+    var w Immutable[*P] = NewImmutable(&P(1))
+    Println(deref(&w.n))
+}`,
+			want: "deref(&w.Get().n)",
+		},
 		{
 			name: "var",
 			input: `package main

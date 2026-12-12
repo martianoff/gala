@@ -297,6 +297,7 @@ func (t *galaASTTransformer) lowerAssignment(d assignDecl) (ast.Stmt, error) {
 			if err := t.checkAssignFill(rhs, t.getExprTypeName(lhsExprs[i]), values[i].at()); err != nil {
 				return nil, err
 			}
+			t.settleBoxAddress(rhs, t.getExprTypeName(lhsExprs[i]))
 		}
 	}
 

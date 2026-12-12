@@ -60,6 +60,11 @@ type galaASTTransformer struct {
 	// inoutApproved holds the lends a call passed to an `inout` parameter.
 	inoutTypesSeen, inoutLends bool
 	inoutApproved              map[ast.Node]bool
+	// boxAddresses holds each `&w` of a box var lowered as the box's own
+	// address (operandBoxAddress), with its GALA-E0076 and whether a slot
+	// took it (takesBoxAddress). One left untaken in the lowered file
+	// reached no such slot.
+	boxAddresses map[ast.Node]*boxAddressState
 	// inoutWrapper is the Go-visible wrapper lowerFuncDecl made for the
 	// function it lowered, emitted before it (splitInoutBody).
 	inoutWrapper *ast.FuncDecl
@@ -457,6 +462,7 @@ func (t *galaASTTransformer) transform(richAST *transpiler.RichAST, collectLSPMe
 	t.ptrStars = nil
 	t.inoutNames, t.inoutTypesSeen = collectInoutNames(richAST)
 	t.inoutLends, t.inoutApproved, t.inoutWrapper = false, nil, nil
+	t.boxAddresses = nil
 	t.localBindings = nil
 	t.patternDefineTypes = nil
 	t.patternReads = nil
@@ -900,6 +906,10 @@ func (t *galaASTTransformer) transform(richAST *transpiler.RichAST, collectLSPMe
 		}
 		fmt.Fprintf(w, "=== End Unresolved (%d) ===\n", len(unresolved))
 		w.Flush()
+	}
+
+	if err := t.checkStrayBoxAddresses(file); err != nil {
+		return nil, nil, err
 	}
 
 	// A local val or var declared again in its scope, or one nothing reads,

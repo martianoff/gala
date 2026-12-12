@@ -74,6 +74,10 @@ const (
 	// operandInoutLend is `&x` of an `inout` place x, lent as a call
 	// argument (see checkInoutLend).
 	operandInoutLend
+	// operandBoxAddress is `&w` of a box var w (markBoxVar) given as a call
+	// argument: the box's own address, which only a `*Immutable[T]` or
+	// `inout Immutable[T]` parameter takes (see boxAddressForSlot).
+	operandBoxAddress
 	// operandConstRead is `func() T { return c }()`, a constant read as a
 	// value of the parameter's type (atParamType): a call that does
 	// nothing.

@@ -2635,6 +2635,12 @@ gala_exec_test(
     expected = "var_immutable_read.out",
 )
 
+gala_exec_test(
+    name = "var_immutable_address",
+    src = "var_immutable_address.gala",
+    expected = "var_immutable_address.out",
+)
+
 # Mutable tuple destructuring: var (a, b) = tuple, then reassign a and b
 gala_exec_test(
     name = "var_tuple_destructuring",
