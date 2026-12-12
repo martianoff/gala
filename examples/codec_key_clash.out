@@ -5,3 +5,5 @@ json Rename: json: fields A and B both map to the key "a"; Rename or Omit one of
 yaml Rename first: Success(Ids(1, 2))
 json Omit first: Success(Ids(1, 0))
 yaml move A first: Success(Two(1, 2))
+json swap: Success(Two(1, 2))
+{"b":1,"a":2}

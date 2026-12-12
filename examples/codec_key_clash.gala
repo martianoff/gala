@@ -41,4 +41,8 @@ func main() {
     yamlRoundTrip("yaml Rename first", Try(yaml.Codec[Ids](yaml.AsIs()).Rename("UserId", "user_id_2").Naming(yaml.SnakeCase())), ids)
     jsonRoundTrip("json Omit first", Try(json.Codec[Ids](json.AsIs()).Omit("UserId").Naming(json.SnakeCase())), ids)
     yamlRoundTrip("yaml move A first", Try(yaml.Codec[Two](yaml.SnakeCase()).Rename("A", "x").Rename("B", "a")), two)
+    // Swapping two fields' keys: under SnakeCase either Rename clashes first,
+    // so rename under AsIs(), where the keys are A and B, then set the naming.
+    jsonRoundTrip("json swap", Try(json.Codec[Two](json.AsIs()).Rename("A", "b").Rename("B", "a").Naming(json.SnakeCase())), two)
+    Println(json.Codec[Two](json.AsIs()).Rename("A", "b").Rename("B", "a").Naming(json.SnakeCase()).Encode(two).Get())
 }

@@ -62,6 +62,8 @@ val codec = Codec[Ids](AsIs())
     .Naming(SnakeCase())   // user_id, user_id_2
 ```
 
+Each step is checked on its own, so the order of renames matters too: under `SnakeCase()`, swapping the keys of `A` and `B` clashes at whichever `Rename` comes first. Do the renames under `AsIs()`, where the keys are the field names, and set the naming last: `Codec[Two](AsIs()).Rename("A", "b").Rename("B", "a").Naming(SnakeCase())`.
+
 ### Naming Strategies
 
 | Strategy | Input | Output |
