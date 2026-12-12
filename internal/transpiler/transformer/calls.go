@@ -8495,17 +8495,22 @@ func (t *galaASTTransformer) inferFuncTypeSubstFromArgs(funcMeta *transpiler.Fun
 		}
 	}
 	t.inferFromConstraints(funcMeta.TypeParams, funcMeta.TypeParamConstraints, inferred)
-	// No argument binds it, but an untyped lambda parameter is typed by it:
-	// the concrete type the slot gives it, not an `any` the call's value
-	// could not be (`apply(compose(_ + 1, twice), 3)`, #1561).
-	slotTyped := func(tp string) (transpiler.Type, bool) {
-		typ, ok := fromSlot[tp]
-		return typ, ok && !t.isInterfaceType(typ) && !t.mentionsUnboundTypeParam(typ) && t.lambdaParamsMention(funcMeta, callArgs, tp)
-	}
-	if len(inferred) == 0 && len(preset) == 0 && !slices.ContainsFunc(funcMeta.TypeParams, func(tp string) bool { _, ok := slotTyped(tp); return ok }) {
-		// Nothing determines any type parameter: a lambda over them has no
-		// type to take, which is GALA-E0033 rather than an all-`any` guess.
-		// The slot may give one (`apply(lift(_ * 3), 3)`).
+	// A type parameter no argument binds but an untyped lambda parameter is
+	// typed by takes the concrete type the slot gives it, not an `any` the
+	// call's value could not be (`apply(compose(_ + 1, twice), 3)`,
+	// `apply(lift(_ * 3), 3)`, #1561).
+	slotTyped := maps.Clone(fromSlot)
+	maps.DeleteFunc(slotTyped, func(tp string, typ transpiler.Type) bool {
+		return t.isInterfaceType(typ) || t.mentionsUnboundTypeParam(typ) || !t.lambdaParamsMention(funcMeta, callArgs, tp)
+	})
+	if len(inferred) == 0 && len(preset) == 0 && (len(slotTyped) == 0 || slices.ContainsFunc(funcMeta.TypeParams, func(tp string) bool {
+		_, typed := slotTyped[tp]
+		return !typed && t.lambdaParamsMention(funcMeta, callArgs, tp)
+	})) {
+		// No written type argument or argument determines any type
+		// parameter, and the slot types not every one a lambda parameter is
+		// typed by: such a lambda has no type to take, which is GALA-E0033
+		// rather than an `any` guess.
 		return nil, nil, nil
 	}
 
@@ -8521,9 +8526,9 @@ func (t *galaASTTransformer) inferFuncTypeSubstFromArgs(funcMeta *transpiler.Fun
 			subst[tp] = v
 		} else {
 			subst[tp] = anyTypeArg
-			// It stays a placeholder: Go infers it from the arguments, and
-			// the call's slots stay open.
-			if typ, ok := slotTyped(tp); ok {
+			// One the slot types (slotTyped) still stays a placeholder: Go
+			// infers it from the arguments, and the call's slots stay open.
+			if typ, ok := slotTyped[tp]; ok {
 				subst[tp] = typ
 			}
 			if placeholders == nil {
@@ -9220,7 +9225,8 @@ func (t *galaASTTransformer) untypedLambdaTypeParams(funcMeta *transpiler.Functi
 // lambda's: the call is lowered in its body before it is known whose it is
 // (tryRewriteAsPlaceholderLambda), so it keeps the `any` it had. That
 // lowering also tries a `_` the call takes itself (`apply(compose(_ + 1,
-// twice), 3)` tries `apply`'s placeholder lambda first), unless every
+// twice) + 0, 3)` tries `apply`'s placeholder lambda first; a slot filled by
+// the call alone leaves it to the call, callOwnsPlaceholders), unless every
 // enclosing placeholder lambda takes a `_` outside its calls' arguments
 // (`_ + compose(_ + 1, twice)(1)`): there the call's own placeholder lambda
 // (ownPlaceholderLambda, nested as for untypedLambdaTypeParams) is the call's.
@@ -9276,26 +9282,22 @@ func (t *galaASTTransformer) typePlaceholderFromUse(e exprSrc, declared, masked 
 	return transpiler.FuncType{Params: []transpiler.Type{known}, Results: ft.Results, Inout: ft.Inout, Variadic: ft.Variadic}, true
 }
 
-// callOwnsPlaceholders reports whether e is a call of a generic GALA function
-// each of whose `_` sits in an argument (not a bare `_`) filling a parameter
-// of a function type over the function's type parameters, with a parameter
-// for each `_` there: the call's own placeholders, never a placeholder
-// lambda's e is (`apply(lift(_ * 3), 3)` is `apply(lift((x) => x * 3), 3)`),
-// however little its type arguments are bound where e is lowered.
-func (t *galaASTTransformer) callOwnsPlaceholders(e exprSrc) bool {
-	c, ok := (patExpr{exprSrc: e}).callPattern()
-	if !ok {
+// callOwnsPlaceholders reports whether e, written with count `_`
+// placeholders, is a call of a generic GALA function each of whose `_` sits
+// in an argument (not a bare `_`) filling a parameter of a function type over
+// the function's type parameters, of one parameter for each `_` there (a
+// `_` a call in the argument takes counts too, so such an argument is left
+// to the trial lowering, tryRewriteAsPlaceholderLambda): the call's own
+// placeholders, never a placeholder lambda's e is
+// (`apply(lift(_ * 3), 3)` is `apply(lift((x) => x * 3), 3)`), however little
+// its type arguments are bound where e is lowered.
+func (t *galaASTTransformer) callOwnsPlaceholders(e exprSrc, count int) bool {
+	c, meta := t.calledGalaFunc(e)
+	if meta == nil || len(meta.TypeParams) == 0 {
 		return false
 	}
-	name := c.head.primaryText()
-	qualifier, _, _ := strings.Cut(name, ".")
-	meta := t.getFunction(name)
-	if meta == nil || len(meta.TypeParams) == 0 || t.shadowingScope(qualifier) != nil {
-		return false
-	}
-	params := t.callArgs(c.args, meta.ParamNames)
 	owned := 0
-	for _, a := range params {
+	for _, a := range t.callArgs(c.args, meta.ParamNames) {
 		if a.lambda.ok() || !a.expr.ok() {
 			continue
 		}
@@ -9303,18 +9305,38 @@ func (t *galaASTTransformer) callOwnsPlaceholders(e exprSrc) bool {
 		if n == 0 {
 			continue
 		}
-		pi := paramIndex(a.slot, meta.ParamTypes, meta.Variadic)
-		if a.spread || pi < 0 || strings.TrimSpace(a.expr.at().sourceText()) == "_" {
+		pi := funcParamIndex(meta, a.slot)
+		if a.spread || pi < 0 || isBarePlaceholder(a.expr) {
 			return false
 		}
 		param, _ := transpiler.UnwrapSendable(meta.ParamTypes[pi])
 		ft := t.resolveTranspilerTypeAsFuncType(param)
-		if ft == nil || len(ft.Params) < n || !funcTypeParamsMentionTypeParams(ft.Params, meta.TypeParams) {
+		if ft == nil || len(ft.Params) != n || !funcTypeParamsMentionTypeParams(ft.Params, meta.TypeParams) {
 			return false
 		}
 		owned += n
 	}
-	return owned > 0 && owned == countPlaceholders(e)
+	return owned > 0 && owned == count
+}
+
+// calledGalaFunc is the unqualified call e is and the GALA function it
+// calls by a name no local shadows; a nil function when e is no such call.
+func (t *galaASTTransformer) calledGalaFunc(e exprSrc) (callPat, *transpiler.FunctionMetadata) {
+	c, ok := (patExpr{exprSrc: e}).callPattern()
+	if !ok {
+		return c, nil
+	}
+	name := c.head.primaryText()
+	qualifier, _, _ := strings.Cut(name, ".")
+	if t.shadowingScope(qualifier) != nil {
+		return c, nil
+	}
+	return c, t.getFunction(name)
+}
+
+// isBarePlaceholder reports whether e is a lone `_`.
+func isBarePlaceholder(e exprSrc) bool {
+	return strings.TrimSpace(e.at().sourceText()) == "_"
 }
 
 // placeholderArgParamType is the type of the parameter the sole `_` of e
@@ -9324,14 +9346,8 @@ func (t *galaASTTransformer) placeholderArgParamType(e exprSrc) transpiler.Type 
 	if countPlaceholders(e) != 1 {
 		return nil
 	}
-	c, ok := (patExpr{exprSrc: e}).callPattern()
-	if !ok || c.hasTypeArgList() {
-		return nil
-	}
-	name := c.head.primaryText()
-	qualifier, _, _ := strings.Cut(name, ".")
-	meta := t.getFunction(name)
-	if meta == nil || len(meta.TypeParams) > 0 || t.shadowingScope(qualifier) != nil {
+	c, meta := t.calledGalaFunc(e)
+	if meta == nil || c.hasTypeArgList() || len(meta.TypeParams) > 0 {
 		return nil
 	}
 	for j, a := range c.args.list {
@@ -9339,7 +9355,7 @@ func (t *galaASTTransformer) placeholderArgParamType(e exprSrc) transpiler.Type 
 			return nil
 		}
 		v, err := t.argContent(a)
-		if err != nil || v.spread || v.lambda.ok() || strings.TrimSpace(v.expr.at().sourceText()) != "_" {
+		if err != nil || v.spread || v.lambda.ok() || !isBarePlaceholder(v.expr) {
 			continue
 		}
 		pi := funcParamIndex(meta, j)
