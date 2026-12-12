@@ -18,7 +18,8 @@ last_modified_at: 2026-10-12
 - a receiver;
 - an immutable field (`n` in `struct Obj(n int)`);
 - a field reached through a `val` (`&o.n` where `o` is a `val`);
-- a `var` written `Immutable[T]` (`var w Immutable[int]`), or a field of one: it is typed `T`, but
+- a `var` written `Immutable[T]` (`var w Immutable[int]`), a field of one, or a `var` copied from one
+  (`var x = w`): it is typed `T`, but
   its value is held in an immutable box, which has no addressable `T`.
 
 `&x` is a `*T`, and a `*T` can write, so a pointer to any of these would be a
@@ -89,8 +90,8 @@ func main() {
 }
 ```
 
-For a `var` written `Immutable[T]`, declare it with the plain type
-(`var w int`). For a parameter, declare it `var n`. For a receiver, declare the method on a
+For a `var` written `Immutable[T]`, or copied from one, declare it with the plain type
+(`var w int`, `var x int = w`). For a parameter, declare it `var n`. For a receiver, declare the method on a
 pointer receiver (`func (c *Counter) ...`), which is already a pointer. For an
 immutable field, declare the field `var`.
 

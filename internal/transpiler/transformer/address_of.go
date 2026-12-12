@@ -124,6 +124,14 @@ func (t *galaASTTransformer) boxVarRoot(operand ast.Expr) *ast.Ident {
 	}
 }
 
+// boxAddressState is a box var's address (boxAddress): its GALA-E0076, and
+// whether a slot took it. The error stays once taken: a later slot it does
+// not fit still reports it.
+type boxAddressState struct {
+	err   error
+	taken bool
+}
+
 // boxAddress is `&box`, the address of the box var box's own box, written
 // at at: typed `*Immutable[T]`, and held in boxAddresses until a slot that
 // spells that box takes it (takesBoxAddress).
@@ -135,9 +143,9 @@ func (t *galaASTTransformer) boxAddress(box *ast.Ident, at srcNode) ast.Expr {
 		Params: []transpiler.Type{t.boxElem(box.Name)},
 	}, NonNull: true}
 	if t.boxAddresses == nil {
-		t.boxAddresses = make(map[ast.Node]error)
+		t.boxAddresses = make(map[ast.Node]*boxAddressState)
 	}
-	t.boxAddresses[addr] = t.boxAddressError(at, box)
+	t.boxAddresses[addr] = &boxAddressState{err: t.boxAddressError(at, box)}
 	return addr
 }
 
@@ -151,8 +159,8 @@ func (t *galaASTTransformer) checkStrayBoxAddresses(file *ast.File) error {
 	}
 	var stray error
 	ast.Inspect(file, func(n ast.Node) bool {
-		if err, ok := t.boxAddresses[n]; ok && stray == nil {
-			stray = err
+		if st, ok := t.boxAddresses[n]; ok && !st.taken && stray == nil {
+			stray = st.err
 		}
 		return stray == nil
 	})
@@ -162,23 +170,26 @@ func (t *galaASTTransformer) checkStrayBoxAddresses(file *ast.File) error {
 // boxAddressForSlot reports `&w` of a box var, arg lowered as the box's
 // address (operandBoxAddress), filling a parameter s that does not take that
 // box (takesBoxAddress), GALA-E0076. The parameter as the callee writes it
-// (declared) is asked only when its type here is not known. Any other arg
-// is nil.
+// (declared) must take it too: a bare type parameter (`u U`) does not spell
+// the box, whatever the argument binds it to. Any other arg is nil.
 func (t *galaASTTransformer) boxAddressForSlot(arg ast.Expr, s slot) error {
 	if !t.isBoxAddress(arg) {
 		return nil
 	}
 	addr := ast.Unparen(arg).(*ast.UnaryExpr)
-	stray := t.boxAddresses[addr]
 	typ := s.typ
 	if typ == nil || transpiler.IsUnusable(typ) {
 		typ = s.declared
 	}
-	if t.takesBoxAddress(addr, typ) {
+	declaredFits := s.declared == nil || transpiler.IsUnusable(s.declared) || t.fitsBoxAddress(addr, s.declared)
+	if declaredFits && t.takesBoxAddress(addr, typ) {
 		return nil
 	}
-	delete(t.boxAddresses, addr)
-	return stray
+	if st := t.boxAddresses[addr]; st != nil {
+		st.taken = true // reported here
+		return st.err
+	}
+	return nil
 }
 
 // takesBoxAddress reports whether a slot of type typ takes addr, a box var's
@@ -189,7 +200,9 @@ func (t *galaASTTransformer) takesBoxAddress(addr *ast.UnaryExpr, typ transpiler
 	if !t.fitsBoxAddress(addr, typ) {
 		return false
 	}
-	delete(t.boxAddresses, addr)
+	if st := t.boxAddresses[addr]; st != nil {
+		st.taken = true
+	}
 	return true
 }
 
@@ -251,6 +264,9 @@ func (t *galaASTTransformer) boxVarAddressReason(box *ast.Ident) (why, hint stri
 		elem = displayType(typ)
 	}
 	why = fmt.Sprintf("%s holds its value immutably, in an Immutable[%s], which has no addressable %s", box.Name, elem, elem)
+	if t.isBoxCopy(box.Name) {
+		why = fmt.Sprintf("%s is a copy of a var written Immutable[%s], so it holds its value immutably too, which has no addressable %s", box.Name, elem, elem)
+	}
 	return why, addressHint(box.Name, fmt.Sprintf("declare it `var %s %s`", box.Name, elem))
 }
 

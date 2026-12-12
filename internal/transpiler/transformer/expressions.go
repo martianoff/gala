@@ -16,9 +16,10 @@ import (
 func (t *galaASTTransformer) unaryOperation(op string, at, operand srcNode, expr ast.Expr) (ast.Expr, error) {
 	switch op {
 	case "&":
-		// `&w` of a box var is the box's address, which only a slot spelling
-		// that box takes (boxAddress).
-		if box := t.boxVarPlace(ast.Unparen(expr)); box != nil {
+		// `&w` of a var written `Immutable[T]` is the box's address, which
+		// only a slot spelling that box takes (boxAddress). A copy of one
+		// (`var x = w`) is typed T alone, so its address is GALA-E0076.
+		if box := t.boxVarPlace(ast.Unparen(expr)); box != nil && !t.isBoxCopy(box.Name) {
 			return t.boxAddress(box, at), nil
 		}
 		if err := t.immutableAddressError(at, operand, expr); err != nil {

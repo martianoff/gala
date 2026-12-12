@@ -63,6 +63,48 @@ func main() {
 			hint: "declare it `var w P`",
 		},
 		{
+			name: "var copied from a var written Immutable[T]",
+			input: `package main
+
+func deref(p *int) int = *p
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    var x = w
+    Println(deref(&x))
+}`,
+			msg:  "cannot take the address of x: x is a copy of a var written Immutable[int], so it holds its value immutably too",
+			hint: "declare it `var x int`",
+		},
+		{
+			name: "var copied from a var written Immutable[T] given to a *Immutable[T] parameter",
+			input: `package main
+
+func peek(p *Immutable[int]) int = (*p).Get()
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    var x = w
+    Println(peek(&x))
+}`,
+			msg:  "cannot take the address of x: x is a copy of a var written Immutable[int]",
+			hint: "declare it `var x int`",
+		},
+		{
+			name: "var written Immutable[T] given to a generic function's bare type parameter",
+			input: `package main
+
+func id[U any](u U) U = u
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    val p = id(&w)
+    Println(p != nil)
+}`,
+			msg:  "cannot take the address of w: w holds its value immutably",
+			hint: "declare it `var w int`",
+		},
+		{
 			name: "var written Immutable[T] given to an any parameter",
 			input: `package main
 

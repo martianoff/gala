@@ -61,6 +61,9 @@ type scope struct {
 	// boxVars records the vars written `Immutable[T]` (see markBoxVar).
 	// Allocated on first use.
 	boxVars map[string]bool
+	// boxCopies records the box vars that copy one (`var x = w`), never
+	// written `Immutable[T]` themselves (see markBoxCopy).
+	boxCopies map[string]bool
 	// lambda marks the scope a function literal pushes for its parameters
 	// and body (a lambda, a partial function, a placeholder lambda): a name
 	// bound outside it is captured. tryRegion marks the lambda that is the
@@ -114,6 +117,7 @@ func (t *galaASTTransformer) addVal(name string, typeName transpiler.Type) {
 		delete(t.currentScope.inout, name)
 		delete(t.currentScope.certain, name)
 		delete(t.currentScope.boxVars, name)
+		delete(t.currentScope.boxCopies, name)
 		delete(t.currentScope.wildcardOf, name)
 	}
 	t.recordLSPVarType(name, typeName)
@@ -141,6 +145,7 @@ func (t *galaASTTransformer) addVar(name string, typeName transpiler.Type) {
 		delete(t.currentScope.inout, name)
 		delete(t.currentScope.certain, name)
 		delete(t.currentScope.boxVars, name)
+		delete(t.currentScope.boxCopies, name)
 		delete(t.currentScope.wildcardOf, name)
 	}
 	t.recordLSPVarType(name, typeName)
@@ -190,6 +195,25 @@ func (t *galaASTTransformer) markBoxVar(name string) {
 		t.currentScope.boxVars = make(map[string]bool)
 	}
 	t.currentScope.boxVars[name] = true
+}
+
+// markBoxCopy records that the box var name, just bound in the current scope,
+// copies one (`var x = w`) rather than being written `Immutable[T]`.
+func (t *galaASTTransformer) markBoxCopy(name string) {
+	t.markBoxVar(name)
+	if t.currentScope == nil {
+		return
+	}
+	if t.currentScope.boxCopies == nil {
+		t.currentScope.boxCopies = make(map[string]bool)
+	}
+	t.currentScope.boxCopies[name] = true
+}
+
+// isBoxCopy reports whether name resolves to a box var markBoxCopy recorded.
+func (t *galaASTTransformer) isBoxCopy(name string) bool {
+	s := t.bindingScope(name)
+	return s != nil && s.boxCopies[name]
 }
 
 // isBoxVar reports whether name resolves to a var markBoxVar recorded.

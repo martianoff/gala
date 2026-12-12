@@ -61,10 +61,10 @@ type galaASTTransformer struct {
 	inoutTypesSeen, inoutLends bool
 	inoutApproved              map[ast.Node]bool
 	// boxAddresses holds each `&w` of a box var lowered as the box's own
-	// address (operandBoxAddress), with its GALA-E0076, until the parameter
-	// it fills takes it (boxAddressForSlot). One left in the lowered file
-	// reached no such parameter.
-	boxAddresses map[ast.Node]error
+	// address (operandBoxAddress), with its GALA-E0076 and whether a slot
+	// took it (takesBoxAddress). One left untaken in the lowered file
+	// reached no such slot.
+	boxAddresses map[ast.Node]*boxAddressState
 	// inoutWrapper is the Go-visible wrapper lowerFuncDecl made for the
 	// function it lowered, emitted before it (splitInoutBody).
 	inoutWrapper *ast.FuncDecl
