@@ -8188,7 +8188,10 @@ func (t *galaASTTransformer) ofDeclaredFuncType(expr ast.Expr, s slot, slotType 
 // of T there. A slot the function value fits, or neither reading fits,
 // keeps the argument as it is.
 func (t *galaASTTransformer) liftedForSlot(expr ast.Expr, s slot) (transpiler.Type, bool) {
-	if s.callee == nil || len(s.callee.TypeParams) == 0 || transpiler.ContainsUnusable(s.callSlot) {
+	// A slot that binds nothing in the thunk's result (declaredResults)
+	// binds no reading of it either. Checked before expr's type is looked
+	// up, which records a type it cannot resolve.
+	if s.callee == nil || len(s.declaredResults) == 0 || transpiler.ContainsUnusable(s.callSlot) {
 		return nil, false
 	}
 	switch s.declared.(type) {
