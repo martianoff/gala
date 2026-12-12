@@ -2884,6 +2884,12 @@ gala_exec_test(
 )
 
 gala_exec_test(
+    name = "try_thunk_typed_slot",
+    src = "try_thunk_typed_slot.gala",
+    expected = "try_thunk_typed_slot.out",
+)
+
+gala_exec_test(
     name = "try_chained_method",
     src = "try_chained_method.gala",
     expected = "try_chained_method.out",
