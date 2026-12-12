@@ -5367,6 +5367,15 @@ gala_exec_test(
     deps = ["//collection_immutable"],
 )
 
+# A generic call whose type parameter is bound to the enclosing declaration's
+# of the same name (`T` → `T`) types its arguments by that T (#1721).
+gala_exec_test(
+    name = "same_named_type_param_call",
+    src = "same_named_type_param_call.gala",
+    expected = "same_named_type_param_call.out",
+    deps = ["//collection_immutable"],
+)
+
 # A generic method's own type parameters are inferred from constraints, and a
 # receiver may write `_` for a type parameter another constraint names.
 gala_exec_test(
