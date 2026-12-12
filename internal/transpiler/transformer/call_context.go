@@ -365,7 +365,7 @@ func (t *galaASTTransformer) resolveExpectedFuncArgType(ctx callContext, argIdx 
 	// none of the struct's still-unbound type params.
 	if expectedType.IsNil() && argIdx < len(ctx.structFields) {
 		// A `Sendable[F]` field is F, as for a parameter; the capture check
-		// runs in the argument loop (literalField).
+		// runs in the argument loop (checkSendablePlace).
 		ft, _ := transpiler.UnwrapSendable(ctx.structFields[argIdx])
 		switch {
 		case ft == nil || ft.IsNil():

@@ -2860,22 +2860,13 @@ func (t *galaASTTransformer) transformFunctionArgs(
 		funcCallCtx.applyTypeParams = callCtx.applyTypeParams
 		funcCallCtx.unboundStructTypeParams = callCtx.unboundStructTypeParams()
 		funcCallCtx.structLiteral = callCtx.structLiteral
-		// Concurrency boundary: enforce capture-safety when this positional
-		// parameter is a Sendable[F]; in a struct literal, when the field it
-		// fills is (literalField).
-		litField, literal := literalField(callCtx, slotIdx, v.spread)
-		switch {
-		case literal && transpiler.IsSendable(litField):
-			if cerr := t.enforceSendableCapturesInArg(v); cerr != nil {
-				return nil, cerr
-			}
-		case !literal:
-			if cerr := t.checkSendableArg(funcCallCtx, slotIdx, v); cerr != nil {
-				return nil, cerr
-			}
+		place := argPlace{slot: slotIdx, name: argName}
+		litField, literal := literalField(callCtx, place, v.spread)
+		if cerr := t.checkSendablePlace(callCtx, funcCallCtx, place, v); cerr != nil {
+			return nil, cerr
 		}
 		expectedType := t.expectedArgType(funcCallCtx, slotIdx, v.spread)
-		field, retype, fieldSlot := t.literalFuncField(callCtx, slotIdx, v.spread, expectedType)
+		field, retype, fieldSlot := t.literalFuncField(callCtx, slotIdx, litField, expectedType)
 		if retype {
 			expectedType = field
 		}
@@ -3067,20 +3058,9 @@ func (t *galaASTTransformer) transformFunctionArgs(
 				}
 			}
 
-			// Concurrency boundary: enforce capture-safety when this named
-			// parameter is a Sendable[F]; in a struct literal, when the field
-			// of its name is.
-			if field := slices.Index(callCtx.structFieldNames, argName); callCtx.structLiteral && callCtx.variant == nil && field >= 0 && field < len(callCtx.structFieldDeclared) {
-				if transpiler.IsSendable(callCtx.structFieldDeclared[field]) {
-					if cerr := t.enforceSendableCapturesInArg(v); cerr != nil {
-						return nil, nil, false, cerr
-					}
-				}
-			} else {
-				boundaryCtx := callContext{funcMeta: callCtx.funcMeta, applyMethodMeta: callCtx.applyMethodMeta}
-				if cerr := t.checkSendableNamedArg(boundaryCtx, argName, v); cerr != nil {
-					return nil, nil, false, cerr
-				}
+			boundaryCtx := callContext{funcMeta: callCtx.funcMeta, applyMethodMeta: callCtx.applyMethodMeta}
+			if cerr := t.checkSendablePlace(callCtx, boundaryCtx, argPlace{slot: -1, name: argName}, v); cerr != nil {
+				return nil, nil, false, cerr
 			}
 
 			expr, aerr := t.lowerFunctionArg(v, namedExpectedType, callCtx, paramIdx, argPlace{slot: -1, name: argName}, false)
@@ -7268,9 +7248,8 @@ func (t *galaASTTransformer) settledFuncResult(callCtx functionCallContext, para
 
 // argPlace is where a call argument goes: its position among the positional
 // arguments (-1 for one passed by name) and its name ("" for a positional
-// one); fieldSlot says the slot of a positional argument of a literal of a
-// struct with an Apply of its own has the field's signature, retyped by
-// literalFuncField or as Apply's parameter already was.
+// one); fieldSlot says a positional argument's slot has its literal field's
+// signature (see literalFuncField).
 type argPlace struct {
 	slot      int
 	name      string
@@ -9005,9 +8984,10 @@ func (t *galaASTTransformer) structCtorTypeSubst(
 // signature: a placeholder there takes the field's result (see
 // settledFuncResult), the one type Go accepts in it. A named argument is
 // typed by its field already (resolveNamedArgExpectedFuncType).
-func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotIdx int, spread bool, expected transpiler.Type) (field transpiler.Type, retype, fieldSlot bool) {
-	field, ok := literalField(callCtx, slotIdx, spread)
-	if !ok || callCtx.applyMethodMeta == nil || typeMentionsTypeParam(callCtx.structFieldDeclared[slotIdx], callCtx.structTypeParams) {
+//
+// field is the slot's literal field (literalField), nil for none.
+func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotIdx int, field, expected transpiler.Type) (_ transpiler.Type, retype, fieldSlot bool) {
+	if field == nil || callCtx.applyMethodMeta == nil || typeMentionsTypeParam(callCtx.structFieldDeclared[slotIdx], callCtx.structTypeParams) {
 		// A field naming a type parameter of the struct is as the call binds
 		// it, which may be an untyped constant's binding (`G(1, (x) => 2.5)`
 		// binds T to int) or none (`func(T) T`): Apply's parameter types it,
@@ -9026,22 +9006,43 @@ func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotI
 	return field, true, true
 }
 
-// literalField is the declared type, as the call binds it, of the field the
-// positional argument slotIdx fills when the call builds a struct literal;
-// ok is false for any other call or argument. Such a call calls no Apply the
+// literalField is the slot type (structFieldExpectedTypes: the declared type
+// with the call's type arguments substituted) of the field the argument at
+// fills, by name or position, when the call builds a struct literal; ok is
+// false for any other call or argument. Such a call calls no Apply the
 // struct has, so the field, not Apply's parameter there, says whether the
 // argument crosses a concurrency boundary (`Sendable[F]`) and that it is no
 // Try thunk.
-func literalField(callCtx functionCallContext, slotIdx int, spread bool) (field transpiler.Type, ok bool) {
-	if spread || !callCtx.structLiteral || callCtx.variant != nil ||
-		slotIdx < 0 || slotIdx >= len(callCtx.structFieldExpectedTypes) || slotIdx >= len(callCtx.structFieldDeclared) {
+func literalField(callCtx functionCallContext, at argPlace, spread bool) (field transpiler.Type, ok bool) {
+	if spread || !callCtx.structLiteral || callCtx.variant != nil {
 		return nil, false
 	}
-	field = callCtx.structFieldExpectedTypes[slotIdx]
+	i := at.index(callCtx.structFieldNames, func(slot int) int { return slot })
+	if i < 0 || i >= len(callCtx.structFieldExpectedTypes) || i >= len(callCtx.structFieldDeclared) {
+		return nil, false
+	}
+	field = callCtx.structFieldExpectedTypes[i]
 	if field == nil || field.IsNil() {
 		return nil, false
 	}
 	return field, true
+}
+
+// checkSendablePlace runs the capture-safety check for v, the argument filling
+// at, where that is a concurrency boundary: in a struct literal, the field it
+// fills being a `Sendable[F]` (literalField); else boundary's parameter there
+// (checkSendableArg, checkSendableNamedArg).
+func (t *galaASTTransformer) checkSendablePlace(callCtx functionCallContext, boundary callContext, at argPlace, v argValue) error {
+	if field, literal := literalField(callCtx, at, v.spread); literal {
+		if !transpiler.IsSendable(field) {
+			return nil
+		}
+		return t.enforceSendableCapturesInArg(v)
+	}
+	if at.name != "" {
+		return t.checkSendableNamedArg(boundary, at.name, v)
+	}
+	return t.checkSendableArg(boundary, at.slot, v)
 }
 
 // unboundStructTypeParams returns the constructed struct's (or sealed
