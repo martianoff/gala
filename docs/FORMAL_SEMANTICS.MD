@@ -592,10 +592,10 @@ column lists what each milestone's claim rests on beyond them.
   loop). Where the transformer loops a function (its body an `if` used as a value, through
   nested `if`s, with a leaf that calls the function itself with an argument per
   parameter), it emits `for { .. }`: an `if` is `if c { .. } else { .. }`, the self-call
-  leaf stores each argument in a temporary (`var _tmp_1 T = ..`, `T` the parameter's type,
-  since the transformer typed them; the lowering still writes `_tmp_1 := ..`, which M6's first
-  step realigns), assigns the parameters from
-  them at once and `continue`s, and any other leaf is `return` of its value. (A parameter
+  leaf stores each argument in a temporary of its parameter's type (`var _tmp_1 T = ..`;
+  where a parameter is named as that type, `state state`, the type cannot be spelled in the
+  body and the temporary is `_tmp_1 := ..`, `hidK`; the lowering writes the same), assigns
+  the parameters from them at once and `continue`s, and any other leaf is `return` of its value. (A parameter
   the transformer carries, one that something in the iteration may keep, as
   `carryCaptured` decides, is instead redeclared at the top of each iteration from a
   carrier, which `lowerFun` does not model.) The reference
@@ -604,8 +604,8 @@ column lists what each milestone's claim rests on beyond them.
   argument, an `if` in a step's argument, a parameter named as a temporary, ...): never
   the recursive lowering the transformer did not emit. Elsewhere it is step 3b's
   `lowerBody`. On `sw(a, b, n) = if (n == 0) a - b else sw(b, a, n - 1)` the lowering is
-  exactly the transpiler's Go from before tail-call temporaries were typed
-  (`sw_lowerFun`; see `factQ_eq` under step 5a2), `sw_spec_ok` computes galaspec's run of
+  exactly the transpiler's Go (`sw_lowerFun`; CI's drift check compares the pinned text
+  with this commit's transformer, see `factQ_eq` under step 5a2), `sw_spec_ok` computes galaspec's run of
   `sw(1, 2, 2)` to end with `-1` after two iterations that swap the parameters (assigning
   them in place without the temporaries would give `0`), and `sw_gocore_ok` draws the
   conclusion for GoCore's loop; the fixture `tail_loop` runs that Go, a loop whose
@@ -1066,11 +1066,14 @@ theorem program_diverge_gc {K : Nat} (hK : 11 ≤ K) {p : Spec.Program} {q : Pro
 - What it rests on: GoCore's fidelity to `go run` is tested (the differential run), not
   proved. GoCore's model of `fmt` is trusted: `println_correct` shows it agrees with
   galaspec's `Println`, not with Go. That `lowerProgram` is what the transformer writes
-  is M6. Each instance compares it with a recorded CLI output: `factQ_eq` shows, by `rfl`,
-  that `tco_factorial`'s lowered file is the transpiler's Go as recorded before tail-call
-  temporaries were typed. Today's CLI declares each temporary typed
-  (`var _tmp_1 int = n - 1`, where the lowering writes `_tmp_1 := n - 1`); M6's first
-  step realigns the lowering and restores the equality against the current output.
+  is M6. Each instance compares it with the transpiler's output: `factQ_eq` shows that
+  `tco_factorial`'s lowered file is `factProgGo`, the transpiler's Go spelled out, and the
+  CI drift check (`//internal/formal/difftest/pins`, with `formal/Validate.lean`)
+  transpiles the example with the commit's transformer and fails unless its Go, exported
+  to GoCore, is `factProgGo` (and the loop `sw_lowerFun` pins, the same way). A transformer
+  change to the emitted text fails CI instead of leaving the pin stale. These two are the
+  only texts it checks: the Go the other instances quote is not compared with the
+  transformer's.
 - The 6 programs `lowerProgram` accepts: `hex_literals`, `if_expression_block` (step 5b),
   `match_nested_subject_unread`, `tco_deep_sum`, `tco_factorial` and `tco_match_self_call`. 3 lower at
   `K = 11` (a `match` of `m` arms needs `16 * m + 100 ≤ K`, a format string of `n` characters `n + 9 ≤ K`).
@@ -1277,9 +1280,9 @@ Each step is its own pull request with a theorem.
      numbers a self-tail-call loop's temporaries across the program (`_tmp_5`, `_tmp_6`
      in the program's third loop, and on through each later step of the same loop); M5's
      lowering numbers each step's from `_tmp_1` (step 3c).
-  2. *Typed loop temporaries.* Since the transformer types its tail-call temporaries it
-     writes `var _tmp_1 int = n - 1` where the lowering writes `_tmp_1 := n - 1`. M6's
-     first step makes the lowering write the CLI's form, so this needs no lemma.
+  2. *Typed loop temporaries.* The transformer types its tail-call temporaries
+     (`var _tmp_1 int = n - 1`), and since M6's first step the lowering writes the same
+     form, so this needs no lemma.
   3. *An embedded string literal as text (step 5b).* Core marks an interpolation's
      literal run and an embedded string literal (`s"a${"b"}c"`) the same way, a string
      literal part, so M5's lowering writes `"b"` into the format string as text (`%`
@@ -1720,8 +1723,10 @@ below; this is their order and where they stand.
     with their measure in the step 5 design: printing as a statement outside `main` and
     unit-result functions called as statements (5c, conditional on a program gain),
     printing structs and sealed values, package-level variables, `f"..."` format specs.
-- **M6:** per-program translation validation. Its first step realigns the lowering's loop
-  temporaries with the CLI's typed ones (`var _tmp_1 int = ..`). Then come the six normalization lemmas M3 left (for the pattern forms M5 does not lower),
+- **M6:** per-program translation validation. Its first step (done) realigned the lowering's
+  loop temporaries with the CLI's typed ones (`var _tmp_1 int = ..`, step 3c's proofs
+  redone on that shape, the theorems' statements unchanged) and added CI's drift check of
+  the pinned texts. Then come the six normalization lemmas M3 left (for the pattern forms M5 does not lower),
   the temporaries' renaming M5 step 3c adds, the embedded string literal step 5b writes as
   text (where the CLI writes `%s` and an argument), and the order obligations M5 leaves (real
   gc's copying, below).

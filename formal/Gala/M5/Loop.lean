@@ -249,6 +249,97 @@ theorem tmpsFree_bind {env : Env} {i : Nat} (h : TmpsFree env i) (c : Nat) :
     exact this
   · simp only [List.headD, List.lookup, hne]
 
+/-- `P`, holding no object named as a base type or `true`/`false` (`FunRel0.pkg`). -/
+def BaseFree (cx : Ctx) (P : String) : Prop :=
+  ∃ p, cx.pkgs.get? P = some p ∧ ∀ x ∈ ["true", "false", "int", "bool", "string"], p.objs.get? x = none
+
+theorem baseFree_of {K : Nat} {sg : Sigs} {ds : Spec.Decls} {cx : Ctx} {P : String} (hF : FunRel K sg ds cx P) :
+    BaseFree cx P := by
+  obtain ⟨p, hp, hobj, -⟩ := hF.pkg; exact ⟨p, hp, hobj⟩
+
+/-- **A typed temporary's type resolves**: kind `k` names a type of `P` (`KindP`), and no
+    local (`hidK`) or temporary (`typesSeen`) holds its name. -/
+def TyOK (cx : Ctx) (P : String) (κ : String → Option Kind) (k : Kind) : Prop :=
+  KindP cx P k ∧ κ (kindName k) = none ∧ isTmp (kindName k) = false
+
+theorem tyOK_params {cx : Ctx} {P : String} {xks : List (String × Kind)} (hk : ∀ xk ∈ xks, KindP cx P xk.2)
+    (ht : typesSeen xks = true) : ∀ k ∈ xks.map (·.2), hidK xks k = false → TyOK cx P (paramKinds xks) k := by
+  intro k hk' hh
+  obtain ⟨xk, hxk, rfl⟩ := List.mem_map.mp hk'
+  have := List.all_eq_true.mp ht xk hxk
+  simp only [hh, Bool.false_or, Bool.not_eq_true'] at this
+  simp only [hidK, Option.isSome_eq_false_iff, Option.isNone_iff_eq_none] at hh
+  exact ⟨hk xk hxk, hh, this⟩
+
+theorem evalType_tyOK {cx : Ctx} {P : String} {sg : Sigs} {κ : String → Option Kind} {c : Spec.Core} {g : St}
+    {env : Env} (hi : Inv3 cx P sg κ c g env) (hB : BaseFree cx P) {k : Kind} (hk : TyOK cx P κ k) (n : Nat)
+    (g' : St) : (evalType cx (n + 2) env (.ident (kindName k))).run.run g' = (.ok (kindTy k), g') := by
+  obtain ⟨p, hp, hobj⟩ := hB
+  refine evalType_kindP n env k hk.1 hi.pkg ((hi.closed _ hk.2.1).2 hk.2.2) hi.tenv (fun k' hb => ?_) g'
+  exact nameOwner_none cx env _ p (by rw [hi.pkg]; exact hp)
+    (hobj _ (by cases k' <;> (try cases hb) <;> simp [kindName])) (by cases k' <;> (try cases hb) <;> decide)
+
+/-- `var y T = le`, `le`'s value `w` and `T` the type `w` defaults to: what `y := le` does. -/
+theorem execStmt_tmpVar (cx : Ctx) (n : Nat) (env : Env) (y : String) (k : Kind) (le : Expr) (g g' : St) (w : Val)
+    (hr : (evalExpr cx (n + 2) env le).run.run g = (.ok w, g')) (hw : w.results = [w])
+    (hT : (evalType cx (n + 3) env (.ident (kindName k))).run.run g' = (.ok (kindTy k), g'))
+    (hc : (convert cx (n + 2) (kindTy k) w).run.run g' = (.ok (defaultVal w), g'))
+    (hty : (defaultVal w).ty = kindTy k) :
+    (execStmt cx (n + 4) env (tmpVarS y k le)).run.run g = (.ok (env.bind y g'.cells.size), declG w g') := by
+  have hM : (Option.mapM (evalType cx (n + 3) env) (some (.ident (kindName k)))).run.run g' =
+      (.ok (some (kindTy k)), g') := by
+    simp only [Option.mapM_some, ← bind_pure_comp, grun_bind, hT, run_pureM]
+  have hD : (declValue cx (n + 3) (some (kindTy k)) (some w)).run.run g' = (.ok (defaultVal w), g') := by
+    rw [declValue]; exact hc
+  unfold tmpVarS
+  rw [execStmt]
+  simp only [List.forIn_cons, List.forIn_nil, grun_bind, run_pureM, evalArgs, hr, hw, hM, List.zipIdx_cons,
+    List.zipIdx_nil, List.getElem?_cons_zero, hD, allocAs_run, Option.getD_some]
+  simp [declG, hty]
+
+theorem execStmt_tmpVar_err (cx : Ctx) (n : Nat) (env : Env) (y : String) (k : Kind) (le : Expr) (g g' : St)
+    (e : Stop) (hr : (evalExpr cx (n + 2) env le).run.run g = (.error e, g')) :
+    (execStmt cx (n + 4) env (tmpVarS y k le)).run.run g = (.error e, g') := by
+  unfold tmpVarS
+  rw [execStmt]
+  simp [evalArgs, grun_bind, hr]
+
+/-- A loop step's temporary, from a value of its kind: the cell `y := le` gives. -/
+theorem execStmt_tmpKV {cx : Ctx} {P : String} {sg : Sigs} {κ : String → Option Kind} {c : Spec.Core} {g0 : St}
+    {env : Env} (hi : Inv3 cx P sg κ c g0 env) (hB : BaseFree cx P) {k : Kind} (hk : TyOK cx P κ k) (n : Nat)
+    (y : String) (le : Expr) (g g' : St) {v : Spec.Val} {w : Val} (hvw : KV k v w)
+    (hr : (evalExpr cx (n + 2) env le).run.run g = (.ok w, g')) :
+    (execStmt cx (n + 4) env (tmpVarS y k le)).run.run g = (.ok (env.bind y g'.cells.size), declG w g') := by
+  obtain ⟨hkd, hu, hb, hs⟩ := kv_default hvw
+  exact execStmt_tmpVar cx n env y k le g g' w hr (kv_results hvw) (evalType_tyOK hi hB hk (n + 1) g')
+    (convert_kv cx n hvw g') (kv_typed hkd ⟨hu, hb, hs⟩).1
+
+/-- The depth a step's temporary `tmpS hid` evaluates its argument at, from the
+    statement's `n + 4`: `y := le` one level below `var y T = le`. -/
+def tmpD (hid : Bool) (n : Nat) : Nat := if hid then n + 1 else n + 2
+
+theorem tmpD_le (hid : Bool) (n : Nat) : n + 1 ≤ tmpD hid n ∧ tmpD hid n ≤ n + 2 := by
+  cases hid <;> simp [tmpD]
+
+/-- A loop step's temporary, typed or not, from a value of its kind: the cell `y := le` gives. -/
+theorem execStmt_tmpS {cx : Ctx} {P : String} {sg : Sigs} {κ : String → Option Kind} {c : Spec.Core} {g0 : St}
+    {env : Env} (hi : Inv3 cx P sg κ c g0 env) (hB : BaseFree cx P) {hid : Bool} {k : Kind}
+    (hk : hid = false → TyOK cx P κ k) (n : Nat) (y : String) (hy : y ≠ "_")
+    (hcur : (env.scopes.headD []).lookup y = none) (le : Expr) (hs : rhsSimple le = true) (g g' : St)
+    {v : Spec.Val} {w : Val} (hvw : KV k v w) (hr : (evalExpr cx (tmpD hid n) env le).run.run g = (.ok w, g')) :
+    (execStmt cx (n + 4) env (tmpS hid y k le)).run.run g = (.ok (env.bind y g'.cells.size), declG w g') := by
+  cases hid
+  · exact execStmt_tmpKV hi hB (hk rfl) n y le g g' hvw hr
+  · exact execStmt_define cx n env y le g g' w hy hcur (rhsSimple_ta hs) (rhsSimple_ix hs) hr (kv_results hvw)
+
+theorem execStmt_tmpS_err (cx : Ctx) (hid : Bool) (n : Nat) (env : Env) (y : String) (k : Kind) (le : Expr)
+    (hs : rhsSimple le = true) (g g' : St) (e : Stop)
+    (hr : (evalExpr cx (tmpD hid n) env le).run.run g = (.error e, g')) :
+    (execStmt cx (n + 4) env (tmpS hid y k le)).run.run g = (.error e, g') := by
+  cases hid
+  · exact execStmt_tmpVar_err cx n env y k le g g' e hr
+  · exact execStmt_define_err cx n env y le g g' e (rhsSimple_ta hs) (rhsSimple_ix hs) hr
+
 variable (ds : Spec.Decls) (cx : Ctx) (P : String) (K : Nat) (sg : Sigs)
 
 /-- **The temporaries' results agree** with galaspec's arguments: GoCore goes on with the
@@ -264,21 +355,22 @@ def TmpRes (κ : String → Option Kind) (i : Nat) (ks : List Kind) (s : Spec.St
   | (.error (.ret _), _), _ => False
   | _, _ => True
 
-/-- **The temporaries of a loop step** (`_tmp_{i+1} := a_1; ..`), against galaspec's
+/-- **The temporaries of a loop step** (`var _tmp_{i+1} T_1 = a_1; ..`), against galaspec's
     arguments, left to right, one level down. -/
 theorem tmps_sim (d : Nat) (ihE : ExprSim ds cx P K sg d) (κ : String → Option Kind)
-    (hnt : ∀ x, (κ x).isSome → isTmp x = false) :
+    (hnt : ∀ x, (κ x).isSome → isTmp x = false) (hB : BaseFree cx P) (hid : Kind → Bool) :
     ∀ (ks : List Kind) (args : List Spec.Expr) (las : List Expr) (i : Nat), lowerArgs K sg κ ks args = some las →
+    (∀ k ∈ ks, hid k = false → TyOK cx P κ k) →
     ∀ (s : Spec.St) (g : St) (envT : Env), Inv3 cx P sg κ s.toCore g envT → sg.S * s.steps ≤ g.steps → TmpsFree envT i →
     ∀ M, K * d + 5 ≤ M → ∀ rest, TmpRes cx P sg κ i ks s g envT rest M ((Spec.evalList ds d args).run.run s)
-      ((execStmts cx M envT (tmpDecls i las ++ rest)).run.run g)
-  | [], [], las, i, h, s, g, envT, hi, hsg, _, M, _, rest => by
+      ((execStmts cx M envT (tmpDecls hid i ks las ++ rest)).run.run g)
+  | [], [], las, i, h, _, s, g, envT, hi, hsg, _, M, _, rest => by
     simp only [lowerArgs, Option.some.injEq] at h
     subst h
     rw [evalList_nil_run]
     refine ⟨[], g, envT, rfl, trivial, sframe_refl _, gframe_refl _, by simp only [Spent]; omega, hi, fun _ _ => rfl,
       fun m hm => absurd hm (by simp)⟩
-  | k :: ks, a :: as, las, i, h, s, g, envT, hi, hsg, hfree, M, hM, rest => by
+  | k :: ks, a :: as, las, i, h, hks, s, g, envT, hi, hsg, hfree, M, hM, rest => by
     simp only [lowerArgs] at h
     split at h
     · cases h
@@ -293,8 +385,9 @@ theorem tmps_sim (d : Nat) (ihE : ExprSim ds cx P K sg d) (κ : String → Optio
           rw [evalList_cons_run]
           simp only [tmpDecls, List.cons_append]
           rw [execStmts_cons]
-          have hE := ihE κ a k' la hla s g envT hi hsg (m + 1) (by omega)
+          have hE := ihE κ a k' la hla s g envT hi hsg (tmpD (hid k') m) (by have := tmpD_le (hid k') m; omega)
           have hsimp := lowerC_simple a k' la hla
+          have hcur : (envT.scopes.headD []).lookup (tmpName i) = none := by simpa using hfree 0
           rcases hr : (Spec.eval ds d a).run.run s with ⟨ra, t1⟩
           rw [hr] at hE
           cases ra with
@@ -302,21 +395,20 @@ theorem tmps_sim (d : Nat) (ihE : ExprSim ds cx P K sg d) (κ : String → Optio
             cases e with
             | panic pc msg =>
               obtain ⟨pv, g1, hg, hp, ho, hgf⟩ := hE
-              rw [execStmt_define_err cx m envT _ la g g1 _ (rhsSimple_ta hsimp) (rhsSimple_ix hsimp) hg]
+              rw [execStmt_tmpS_err cx _ m envT _ _ la hsimp g g1 _ hg]
               exact ⟨pv, g1, rfl, hp, ho, hgf⟩
             | ret => exact hE.elim
             | _ => trivial
           | ok v =>
           obtain ⟨w, g1, hg, hvw, -, hsf, hgf, hsp⟩ := hE
-          have hcur : (envT.scopes.headD []).lookup (tmpName i) = none := by simpa using hfree 0
-          rw [execStmt_define cx m envT _ la g g1 w (tmpName_ne_us i) hcur (rhsSimple_ta hsimp) (rhsSimple_ix hsimp)
-            hg (kv_results hvw)]
+          rw [execStmt_tmpS hi hB (hks k' (by simp)) m _ (tmpName_ne_us i) hcur la hsimp g g1 hvw hg]
           simp only
           have hi1 : Inv3 cx P sg κ t1.toCore (declG w g1) (envT.bind (tmpName i) g1.cells.size) :=
             inv3_tmp (inv3_frame hi hsf hgf) hnt i w
           have hgf1 : GFrame g (declG w g1) := gframe_trans hgf (gframe_push _ _ _)
           have hsp1 : Spent sg.S s t1 g (declG w g1) := by simp only [Spent, SpentN, declG] at hsp ⊢; omega
-          have ih := tmps_sim d ihE κ hnt ks as las' (i + 1) hlas' t1 (declG w g1) _ hi1
+          have ih := tmps_sim d ihE κ hnt hB hid ks as las' (i + 1) hlas' (fun k hk => hks k (by simp [hk])) t1
+            (declG w g1) _ hi1
             (spent_le hsp1 hsg) (tmpsFree_bind hfree _) (m + 5) hM rest
           rcases hrs : (Spec.evalList ds d as).run.run t1 with ⟨rs, t⟩
           rw [hrs] at ih
@@ -348,7 +440,7 @@ theorem tmps_sim (d : Nat) (ihE : ExprSim ds cx P K sg d) (κ : String → Optio
               refine ⟨c, by simpa [Nat.add_assoc, Nat.add_comm 1] using hc, by simpa using hcv⟩
         · cases h
       · cases h
-  | [], _ :: _, _, _, h, _, _, _, _, _, _, _, _, _ | _ :: _, [], _, _, h, _, _, _, _, _, _, _, _, _ => by
+  | [], _ :: _, _, _, h, _, _, _, _, _, _, _, _, _, _ | _ :: _, [], _, _, h, _, _, _, _, _, _, _, _, _, _ => by
     simp [lowerArgs] at h
 
 end Tmps
@@ -598,7 +690,7 @@ variable {K : Nat} {sg : Sigs} {f : String} {xks : List (String × Kind)} {ρ : 
 theorem lowerLoop_leaf {e : Spec.Expr} (hne : ∀ c a b, e ≠ .ifExpr c a b) :
     lowerLoop K sg f xks ρ κ e = match selfArgs f xks.length e with
       | some args =>
-        if noIfs args then (lowerArgs K sg κ (xks.map (·.2)) args).map (stepOf (xks.map (·.1))) else none
+        if noIfs args then (lowerArgs K sg κ (xks.map (·.2)) args).map (stepOf xks) else none
       | none =>
         if isCompound e || parenHides e then none
         else match lowerC K sg κ e with
@@ -623,7 +715,7 @@ theorem lowerLoop_cases {e : Spec.Expr} {ls : List Stmt} (h : lowerLoop K sg f x
     (∃ c a b lc ta tb, e = .ifExpr c a b ∧ lowerC K sg κ c = some (.bool, lc) ∧
       lowerLoop K sg f xks ρ κ a = some ta ∧ lowerLoop K sg f xks ρ κ b = some tb ∧ ls = [ifT lc ta tb]) ∨
     (∃ args las, e = .call (.name f) args ∧ args.length = xks.length ∧
-      lowerArgs K sg κ (xks.map (·.2)) args = some las ∧ ls = stepOf (xks.map (·.1)) las) ∨
+      lowerArgs K sg κ (xks.map (·.2)) args = some las ∧ ls = stepOf xks las) ∨
     (∃ le, (∀ c a b, e ≠ .ifExpr c a b) ∧ lowerC K sg κ e = some (ρ, le) ∧ ls = [.ret [le]]) := by
   by_cases hif : ∃ c a b, e = .ifExpr c a b
   · obtain ⟨c, a, b, rfl⟩ := hif
@@ -804,6 +896,7 @@ structure LoopFn : Prop where
   low : lowerLoop K sg f xks ρ (paramKinds xks) F.body = some [st]
   body : ∃ c a b, F.body = .ifExpr c a b
   spec : (∀ xk ∈ xks, SpecK ds xk.2) ∧ SpecK ds ρ
+  tys : typesSeen xks = true
 
 /-- What the loop's environment (`callBody`'s, after the parameters) says of names. -/
 structure EnvOK : Prop where
@@ -813,6 +906,9 @@ structure EnvOK : Prop where
   closed : ∀ x, paramKinds xks x = none → isTmp x = false → env0.lookup x = none
   std : ∀ S fs, sg.st S = some fs → importOf cx env0 "std" = some stdPath
   fmt : sg.fm = true → importOf cx env0 "fmt" = some "fmt"
+  /-- The parameters' kinds name types of `P`, which holds no base type's name. -/
+  kinds : ∀ xk ∈ xks, KindP cx P xk.2
+  base : BaseFree cx P
 
 /-- **The loop**, from an iteration's start, against galaspec's body at depth `d`: GoCore's
     iterations at depth `j` from `K * d` on, as many as its budget `k` allows. -/
@@ -958,9 +1054,10 @@ theorem treeL_of (d j : Nat) (hL : LoopFn ds K sg f F xks ρ st) (hE0 : EnvOK cx
       exact ⟨kindName xks[j'].2, by simp [List.getD_eq_getElem?_getD, hlenP ▸ hj]⟩
     rw [hfa]
     obtain ⟨m, rfl⟩ : ∃ m, M = m + 6 := ⟨M - 6, by rw [Nat.mul_succ] at hM; omega⟩
-    have hT := tmps_sim ds cx P K sg d1 (ihE' d1 rfl) (paramKinds xks) hnt (xks.map (·.2)) args las 0 hlas
+    have hT := tmps_sim ds cx P K sg d1 (ihE' d1 rfl) (paramKinds xks) hnt hE0.base (hidK xks) (xks.map (·.2)) args las 0 hlas
+      (tyOK_params hE0.kinds hL.tys)
       { s with steps := k1 } g envA hi (by show sg.S * k1 ≤ g.steps; spent_omega) hfree (m + 6) (by rw [Nat.mul_succ] at hM; omega)
-      [.assign "=" ((xks.map (·.1)).map .ident) (tmpIdents 0 (xks.map (·.1)).length), .branch "continue"]
+      [.assign "=" ((xks.map (·.1)).map .ident) (tmpIdents 0 xks.length), .branch "continue"]
     simp only [stepOf]
     rcases hr : (Spec.evalList ds d1 args).run.run { s with steps := k1 } with ⟨ra, t⟩
     rw [hr] at hT
@@ -1022,7 +1119,7 @@ theorem treeL_of (d j : Nat) (hL : LoopFn ds K sg f F xks ρ st) (hE0 : EnvOK cx
         simpa [hc] using hsz)
     rw [mkAsg_x env0 0 xks ws (by omega), mkAsg_t env0 0 xks ws (by omega)] at hasg
     rw [execStmts_cons, show (xks.map (·.1)).map Expr.ident = xks.map (fun xk => Expr.ident xk.1) by simp,
-      List.length_map, hasg]
+      hasg]
     simp only
     rw [execStmts_cons, execStmt_continue]
     show ResBP sg.S n ρ s g _ ((loopM k env0.push (iterF cx j [st])).run.run (storeAll g' (mkAsg env0 0 xks ws)))
@@ -1206,7 +1303,7 @@ theorem bodySim_of (d : Nat) (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (hE : �
   · rename_i hgate
     split at hlb
     · rename_i hc
-      obtain ⟨hpok, hnt, hkf, hsgf⟩ := hc
+      obtain ⟨hpok, hnt, hkf, hsgf, hty⟩ := hc
       split at hlb
       · rename_i ls hls
         split at hlb
@@ -1227,8 +1324,9 @@ theorem bodySim_of (d : Nat) (hF : FunRel K sg ds cx P) (hK : 11 ≤ K) (hE : �
             ⟨hFl, hsig, hsgf, hkf, hpok, fun x hx => by
               have := List.all_eq_true.mp hnt
               obtain ⟨xk, hxk, rfl⟩ := List.mem_map.mp hx
-              simpa using this xk hxk, hls, ⟨c, a, b, hbody⟩, sigOf_specK hF hsig⟩
-          have hE0 : EnvOK cx P sg xks env := ⟨hi.pkg, hi.tenv, hi.inv.pre, fun x hx ht => (hi.closed x hx).2 ht, hi.std, hi.fmt⟩
+              simpa using this xk hxk, hls, ⟨c, a, b, hbody⟩, sigOf_specK hF hsig, hty⟩
+          have hE0 : EnvOK cx P sg xks env := ⟨hi.pkg, hi.tenv, hi.inv.pre, fun x hx ht => (hi.closed x hx).2 ht, hi.std,
+            hi.fmt, (sigOf_kindP hF hsig).1, baseFree_of hF⟩
           obtain ⟨m, rfl⟩ : ∃ m, N = m + 3 := ⟨N - 3, by omega⟩
           rw [execStmts_for]
           have h := (loop_all ds cx P K sg f F xks ρ st env n d hL hE0 hK hE d (Nat.le_refl _)).2 m (by omega) s g

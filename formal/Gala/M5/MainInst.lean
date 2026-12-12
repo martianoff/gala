@@ -63,10 +63,36 @@ open Hoist
 
 def factorialSig : Sig := lowerSigOf [("n", .int), ("acc", .int)] .int
 
-/-- The file: `import "fmt"`, `factorial` (its loop, as `lowerFun` writes it) and `main`. -/
+/-- `factorial`'s loop, as the transpiler emits it (spelled out, not computed by the lowering:
+    `factQ_eq` compares the two):
+```go
+func factorial(n int, acc int) int {
+	for {
+		if n <= 0 {
+			return acc
+		} else {
+			var _tmp_1 int = n - 1
+			var _tmp_2 int = n * acc
+			n, acc = _tmp_1, _tmp_2
+			continue
+		}
+	}
+}
+``` -/
+def factorialGo : List Stmt :=
+  [.for_ none none none
+    [.if_ none (.binary "<=" (.ident "n") (.intLit 0)) [.ret [.ident "acc"]]
+      (some (.block
+        [.decl (.value false [.mk ["_tmp_1"] (some (.ident "int")) [.binary "-" (.ident "n") (.intLit 1)]]),
+         .decl (.value false [.mk ["_tmp_2"] (some (.ident "int")) [.binary "*" (.ident "n") (.ident "acc")]]),
+         .assign "=" [.ident "n", .ident "acc"] [.ident "_tmp_1", .ident "_tmp_2"],
+         .branch "continue"]))]]
+
+/-- **The transpiler's file for `tco_factorial`**: `import "fmt"`, `factorial` and `main`. The CI
+    drift check (`formal/Validate.lean`) compares it with what the transpiler emits. -/
 def factProgGo : Program :=
   ⟨[⟨"main", "main", false, [⟨"main.go", [⟨"", "fmt"⟩],
-    [Decl.func "factorial" none [] factorialSig ((lowerFun 11 factSg "factorial" factorialF).getD []),
+    [Decl.func "factorial" none [] factorialSig (some factorialGo),
      Decl.func "main" none [] mainSig (some factMainGo)]⟩]⟩]⟩
 
 theorem factMain_body3 : Body3 factMainGo := by

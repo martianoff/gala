@@ -254,11 +254,16 @@ jobs:
         # and command-line tests. Lake above stays the primary build. Here, not in
         # a job of its own, so Lean is fetched and galaspec built once for this
         # step and the differential run. gala2lean's lean_test runs the
-        # fixtures' translations with the same Lean.
+        # fixtures' translations with the same Lean. pins_test is the drift check of
+        # the Go texts formal/'s instances pin (factQ_eq, sw_lowerFun): each program is
+        # transpiled by this commit's transformer, exported to GoCore JSON and compared
+        # with the pinned term by //formal:validate, so a change to the emitted text
+        # fails here, never leaves the pins stale.
         run: |
           bazel test --config=formal //formal/... //internal/formal/gala2lean:lean_test \
+            //internal/formal/difftest/pins:pins_test \
             --test_output=errors --verbose_failures \
-            --action_env=GOROOT="$GOROOT" --action_env=PATH
+            --action_env=GOROOT="$GOROOT" --action_env=PATH --test_env=GOROOT="$GOROOT"
 
       - name: Metamorphic renamings against T2
         # The renaming generator's local renamings, each checked by `galaspec

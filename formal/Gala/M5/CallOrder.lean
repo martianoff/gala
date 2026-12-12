@@ -294,13 +294,27 @@ theorem declVar?_some {d : Decl} {x : String} {t : Expr} (h : declVar? d = some 
   · simp only [Option.some.injEq, Prod.mk.injEq] at h; obtain ⟨rfl, rfl⟩ := h; rfl
   · cases h
 
+/-- A lowered declaration with a type and a value, `var x T = e` (a loop step's
+    temporary, M6). -/
+def declTV? : Decl → Option (String × Expr × Expr)
+  | .value false [.mk [x] (some t) [e]] => some (x, t, e)
+  | _ => none
+
+theorem declTV?_some {d : Decl} {x : String} {t e : Expr} (h : declTV? d = some (x, t, e)) :
+    d = .value false [.mk [x] (some t) [e]] := by
+  unfold declTV? at h; split at h
+  · simp only [Option.some.injEq, Prod.mk.injEq] at h; obtain ⟨rfl, rfl, rfl⟩ := h; rfl
+  · cases h
+
 /-- The scope after a lowered statement, as gc's rewrite threads it. -/
 def afterS (s : Scope) : Stmt → Scope
   | .decl d => match declExpr? d with
     | some (x, _) => s.bind [x]
     | none => match declVar? d with
       | some (x, _) => s.bind [x]
-      | none => s
+      | none => match declTV? d with
+        | some (x, _, _) => s.bind [x]
+        | none => s
   | .assign tok lhs _ => if tok == ":=" then s.bind (declaredBy lhs) else s
   | _ => s
 
@@ -329,7 +343,9 @@ mutual
     leaves its IIFEs' bodies as they are (`LitsQuiet`). -/
 def NoTrigS (s : Scope) : Stmt → Prop
   | .decl d => (∃ x e, declExpr? d = some (x, e) ∧ CS e ∧ LitsQuiet s e ∧ triggers (scanOperands s true [e]) = false) ∨
-      (∃ x t, declVar? d = some (x, t) ∧ isIfaceType s t = false)
+      (∃ x t, declVar? d = some (x, t) ∧ isIfaceType s t = false) ∨
+      (∃ x t e, declTV? d = some (x, t, e) ∧ isIfaceType s t = false ∧ CS e ∧ LitsQuiet s e ∧
+        triggers (scanOperands s true [e]) = false)
   | .ret es => ∃ e, es = [e] ∧ CS e ∧ LitsQuiet s e ∧ triggers (scanOperands s true [e]) = false
   | .block ss => NoTrigSs s ss
   | .if_ init c b els => init = none ∧ CS c ∧ LitsQuiet s c ∧ triggers (scanE s false c) = false ∧
@@ -353,7 +369,7 @@ mutual
 theorem hS_noTrig (s : Scope) : ∀ (st : Stmt), NoTrigS s st → ∀ h, (hS s st).run h = (([st], afterS s st), h)
   | .decl d, hst, h => by
     simp only [NoTrigS] at hst
-    rcases hst with ⟨x, le, hd, hc, hq, ht⟩ | ⟨x, te, hd, hi⟩
+    rcases hst with ⟨x, le, hd, hc, hq, ht⟩ | ⟨x, te, hd, hi⟩ | ⟨x, te, le, hd, hi, hc, hq, ht⟩
     · have hd' := declExpr?_some hd
       subst hd'
       simp only [hS, hSpecs, blocked_off ht, ht, StateT.run_bind]
@@ -368,6 +384,12 @@ theorem hS_noTrig (s : Scope) : ∀ (st : Stmt), NoTrigS s st → ∀ h, (hS s s
       simp only [hS, hSpecs, hi, h0, hb, ht, StateT.run_bind]
       rw [isolated_run _ [] (hOperands_ccs s true [] trivial hq) h]
       simp [afterS, declExpr?, declVar?]
+      rfl
+    · have hd' := declTV?_some hd
+      subst hd'
+      simp only [hS, hSpecs, hi, blocked_off ht, ht, StateT.run_bind]
+      rw [isolated_run _ [le] (hOperands_cc s true le hc hq) h]
+      simp [afterS, declExpr?, declVar?, declTV?]
       rfl
   | .ret es, hst, h => by
     simp only [NoTrigS] at hst
@@ -531,6 +553,7 @@ def FitsEs (s : Scope) : List Expr → Prop
 def FitsS (s : Scope) : Stmt → Prop
   | .decl (.value false [.mk [_] none [e]]) => FitsE s e
   | .decl (.value false [.mk [_] (some t) []]) => isIfaceType s t = false
+  | .decl (.value false [.mk [_] (some t) [e]]) => isIfaceType s t = false ∧ FitsE s e
   | .ret es => FitsEs s es
   | .block ss => FitsSs s ss
   | .if_ _ c b els => FitsE s c ∧ FitsSs s b ∧ FitsOS s els
@@ -874,6 +897,7 @@ def ccBs : List Expr → Bool
 def body3S : Stmt → Bool
   | .decl (.value false [.mk [_] none [e]]) => ccB e && !triggers (canon true e)
   | .decl (.value false [.mk [_] (some _) []]) => true
+  | .decl (.value false [.mk [_] (some _) [e]]) => ccB e && !triggers (canon true e)
   | .ret [e] => ccB e && !triggers (canon true e)
   | .block ss => body3Ss ss
   | .if_ init c b els => init.isNone && (ccB c && !triggers (canon false c)) && body3Ss b && body3OS els
@@ -957,7 +981,8 @@ theorem body3E_spec {s : Scope} {top : Bool} {e : Expr} (h : ccB e && !triggers 
 
 theorem body3S_decl_shape {d : Decl} (h : body3S (.decl d) = true) :
     (∃ x e, d = .value false [.mk [x] none [e]] ∧ (ccB e && !triggers (canon true e)) = true) ∨
-      ∃ x t, d = .value false [.mk [x] (some t) []] := by
+      (∃ x t, d = .value false [.mk [x] (some t) []]) ∨
+      ∃ x t e, d = .value false [.mk [x] (some t) [e]] ∧ (ccB e && !triggers (canon true e)) = true := by
   rw [body3S.eq_def] at h
   split at h
   · rename_i x e heq
@@ -965,7 +990,10 @@ theorem body3S_decl_shape {d : Decl} (h : body3S (.decl d) = true) :
     exact .inl ⟨x, e, rfl, h⟩
   · rename_i x t heq
     cases heq
-    exact .inr ⟨x, t, rfl⟩
+    exact .inr (.inl ⟨x, t, rfl⟩)
+  · rename_i x t e heq
+    cases heq
+    exact .inr (.inr ⟨x, t, e, rfl, h⟩)
   all_goals first | (rename_i heq; cases heq; done) | cases h
 
 theorem body3S_ret_shape {es : List Expr} (h : body3S (.ret es) = true) :
@@ -1051,12 +1079,15 @@ theorem litsQuietArgs_of (s : Scope) : ∀ (es : List Expr), ccBs es = true → 
 /-- **In a scope it fits, a `Body3` statement fires no trigger** (`canon_eq`). -/
 theorem noTrigS_of (s : Scope) : ∀ (st : Stmt), body3S st = true → FitsS s st → NoTrigS s st
   | .decl d, hb, hf => by
-    rcases body3S_decl_shape hb with ⟨x, e, rfl, hb'⟩ | ⟨x, t, rfl⟩
+    rcases body3S_decl_shape hb with ⟨x, e, rfl, hb'⟩ | ⟨x, t, rfl⟩ | ⟨x, t, e, rfl, hb'⟩
     · simp only [FitsS] at hf
       obtain ⟨hcb, hc, ht⟩ := body3E_spec hb' hf
       exact .inl ⟨x, e, rfl, hc, litsQuiet_of s e hcb hf, by simpa [scanOperands] using ht⟩
     · simp only [FitsS] at hf
-      exact .inr ⟨x, t, rfl, hf⟩
+      exact .inr (.inl ⟨x, t, rfl, hf⟩)
+    · simp only [FitsS] at hf
+      obtain ⟨hcb, hc, ht⟩ := body3E_spec hb' hf.2
+      exact .inr (.inr ⟨x, t, e, rfl, hf.1, hc, litsQuiet_of s e hcb hf.2, by simpa [scanOperands] using ht⟩)
   | .ret [e], hb, hf => by
     simp only [body3S] at hb
     obtain ⟨hcb, hc, ht⟩ := body3E_spec hb hf.1

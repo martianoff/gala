@@ -92,6 +92,7 @@ def fitsEs (s : Scope) : List Expr → Bool
 def fitsS (s : Scope) : Stmt → Bool
   | .decl (.value false [.mk [_] none [e]]) => fitsE s e
   | .decl (.value false [.mk [_] (some t) []]) => !isIfaceType s t
+  | .decl (.value false [.mk [_] (some t) [e]]) => !isIfaceType s t && fitsE s e
   | .ret es => fitsEs s es
   | .block ss => fitsSs s ss
   | .if_ _ c b els => fitsE s c && fitsSs s b && fitsOS s els
@@ -234,7 +235,9 @@ theorem fitsS_sound (s : Scope) : ∀ st, fitsS s st = true → FitsS s st
   | .decl (.value false [.mk [_] none [e]]), h => by
     simp only [fitsS, FitsS] at h ⊢; exact fitsE_sound s e h
   | .decl (.value false [.mk [_] (some t) []]), h => by simpa [fitsS, FitsS] using h
-  | .decl (.value false [.mk [_] (some _) (_ :: _)]), _ => by simp [FitsS]
+  | .decl (.value false [.mk [_] (some t) [e]]), h => by
+    simp only [fitsS, FitsS, Bool.and_eq_true, Bool.not_eq_true'] at h ⊢; exact ⟨h.1, fitsE_sound s e h.2⟩
+  | .decl (.value false [.mk [_] (some _) (_ :: _ :: _)]), _ => by simp [FitsS]
   | .ret es, h => by simp only [fitsS, FitsS] at h ⊢; exact fitsEs_sound s es h
   | .block ss, h => by simp only [fitsS, FitsS] at h ⊢; exact fitsSs_sound s ss h
   | .if_ _ c b els, h => by
