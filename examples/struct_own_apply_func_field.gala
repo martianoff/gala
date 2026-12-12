@@ -1,5 +1,10 @@
 package main
 
+import (
+    "errors"
+    "time"
+)
+
 // A struct with a companion Apply of its own: a call with as many arguments
 // as fields builds the struct literal, so a lambda for a function field takes
 // the field's type, not Apply's parameter's (`Rate((x) => 1.5)` is a
@@ -113,6 +118,22 @@ func (o Opt) Apply(f func() int) Opt = Opt(Some(f()), f())
 
 func two() int = 2
 
+// So does a field of an alias, of an interface with methods, or of a Go
+// named type over no function.
+type Res[T any] Option[T]
+
+struct ViaAlias(R Res[int], N int)
+
+func (v ViaAlias) Apply(f func() int) ViaAlias = ViaAlias(Some(f()), f())
+
+struct WithErr(Err error, N int)
+
+func (w WithErr) Apply(f func() int) WithErr = WithErr(errors.New("apply"), f())
+
+struct WithDur(Dur time.Duration, N int)
+
+func (w WithDur) Apply(f func() int) WithDur = WithDur(time.Second, f())
+
 // A field that may hold a function (`any`) keeps Apply's parameter: a
 // lambda there is typed by it.
 struct Holder(V any)
@@ -160,4 +181,7 @@ func main() {
     Println(m.F(), m.B)
     Println(Opt(Some(1), 2))
     Println(callHeld(Holder((x) => x + 1), 1), callHeld(Holder(_ * 2), 4))
+    Println(ViaAlias(Some(1), 2).N)
+    Println(WithErr(errors.New("literal"), 1).Err.Error())
+    Println(WithDur(time.Second, 1).Dur)
 }

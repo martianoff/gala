@@ -9525,22 +9525,41 @@ func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotI
 	return field, true, true
 }
 
-// holdsNoFunc reports whether a value of typ is known to be no function: a
-// basic type other than an interface (`error`), an array, map, channel,
-// pointer or struct type, or a GALA struct or sealed type. `any`, an
-// interface, and a named type this file cannot see through (a Go function
-// type without type information) may hold one, so they are not.
+// holdsNoFunc reports whether a value of typ is known to be no function, so
+// an argument for a field of it is never a thunk: a basic type, an interface
+// with methods (`error`), which no function has, an array, map, channel,
+// pointer or struct type, a Go struct or named type over anything but a
+// function (`time.Duration`), or a GALA struct or sealed type, through any
+// alias. `any`, an empty interface, and a type this file cannot see through
+// (a Go function type without type information) may hold one.
 func (t *galaASTTransformer) holdsNoFunc(typ transpiler.Type) bool {
-	if transpiler.IsUnusableOrAny(typ) || t.isInterfaceType(typ) {
+	if transpiler.IsUnusableOrAny(typ) {
 		return false
 	}
-	switch typ := t.followAliasChain(typ).(type) {
+	if methods, isInterface := t.interfaceMethodNames(typ); isInterface {
+		return len(methods) > 0
+	}
+	if t.isInterfaceType(typ) {
+		return false
+	}
+	typ = t.followAliasChain(typ)
+	switch u := typ.(type) {
 	case transpiler.BasicType:
-		if transpiler.IsPrimitiveType(typ.Name) {
+		if transpiler.IsPrimitiveType(u.Name) {
 			return true
 		}
 	case transpiler.ArrayType, transpiler.MapType, transpiler.ChanType, transpiler.PointerType, transpiler.StructType:
 		return true
+	}
+	if td, _ := t.goTypeDataThroughAliases(typ); td != nil {
+		switch td.Kind {
+		case "struct":
+			return true
+		case "named":
+			_, isFunc := td.Underlying.(transpiler.FuncType)
+			return td.Underlying != nil && !isFunc && !td.Underlying.IsAny()
+		}
+		return false
 	}
 	meta := t.getTypeMeta(typ.BaseName())
 	return meta != nil && !meta.IsInterface && (meta.IsSealed || len(meta.FieldNames) > 0)
