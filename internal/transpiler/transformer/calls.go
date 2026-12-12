@@ -9276,11 +9276,12 @@ func (t *galaASTTransformer) typePlaceholderFromUse(e exprSrc, declared, masked 
 	return transpiler.FuncType{Params: []transpiler.Type{known}, Results: ft.Results, Inout: ft.Inout, Variadic: ft.Variadic}, true
 }
 
-// callOwnsPlaceholders reports whether e is a call of a GALA function each of
-// whose `_` sits in an argument filling a parameter of a function type: the
-// call's own placeholders, never a placeholder lambda's e is
-// (`apply(lift(_ * 3), 3)` is `apply(lift((x) => x * 3), 3)`), however
-// little its type arguments are bound where e is lowered.
+// callOwnsPlaceholders reports whether e is a call of a generic GALA function
+// each of whose `_` sits in an argument (not a bare `_`) filling a parameter
+// of a function type over the function's type parameters, with a parameter
+// for each `_` there: the call's own placeholders, never a placeholder
+// lambda's e is (`apply(lift(_ * 3), 3)` is `apply(lift((x) => x * 3), 3)`),
+// however little its type arguments are bound where e is lowered.
 func (t *galaASTTransformer) callOwnsPlaceholders(e exprSrc) bool {
 	c, ok := (patExpr{exprSrc: e}).callPattern()
 	if !ok {
@@ -9289,7 +9290,7 @@ func (t *galaASTTransformer) callOwnsPlaceholders(e exprSrc) bool {
 	name := c.head.primaryText()
 	qualifier, _, _ := strings.Cut(name, ".")
 	meta := t.getFunction(name)
-	if meta == nil || t.shadowingScope(qualifier) != nil {
+	if meta == nil || len(meta.TypeParams) == 0 || t.shadowingScope(qualifier) != nil {
 		return false
 	}
 	params := t.callArgs(c.args, meta.ParamNames)
@@ -9303,11 +9304,12 @@ func (t *galaASTTransformer) callOwnsPlaceholders(e exprSrc) bool {
 			continue
 		}
 		pi := paramIndex(a.slot, meta.ParamTypes, meta.Variadic)
-		if a.spread || pi < 0 {
+		if a.spread || pi < 0 || strings.TrimSpace(a.expr.at().sourceText()) == "_" {
 			return false
 		}
 		param, _ := transpiler.UnwrapSendable(meta.ParamTypes[pi])
-		if t.resolveTranspilerTypeAsFuncType(param) == nil {
+		ft := t.resolveTranspilerTypeAsFuncType(param)
+		if ft == nil || len(ft.Params) < n || !funcTypeParamsMentionTypeParams(ft.Params, meta.TypeParams) {
 			return false
 		}
 		owned += n
