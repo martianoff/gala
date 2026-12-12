@@ -2922,7 +2922,7 @@ func (t *galaASTTransformer) transformFunctionArgs(
 			}
 			expectedType = t.genericGoLambdaSlot(goSig, slotIdx, prior, fun)
 		}
-		if !v.spread && !fromField {
+		if !v.spread && !literal {
 			expectedType = t.outerBoundArgSlot(v, expectedType, callCtx, slotIdx)
 		}
 		// The sole argument of Try(...) is its thunk: a Go call's error there is
