@@ -1,0 +1,48 @@
+package main
+
+// A placeholder lambda takes its slot's declared result where a certain type
+// settles it beyond a generic function's argument: a generic method's typed
+// argument, which also settles the method's default; a receiver of a certain
+// type, which settles its type arguments; and a function value called by a
+// name of a certain type, or by a field of one. Go types each as the declaration does, so a
+// `func(int) int` from the body is no `func(int) float64`.
+
+struct Acc(N int)
+
+func (a Acc) Fold[U any](zero U, f func(int) U) U = f(a.N)
+
+func (a Acc) FoldD[U any](zero U, f func(int) U = if (_ > 0) 1 else 0) U = f(a.N)
+
+struct Box[T any](V T)
+
+func (b Box[T]) Ap(f func(int) T) T = f(1)
+
+func (b Box[T]) ApD(f func(int) T = if (_ > 0) 1 else 0) T = f(1)
+
+func (b Box[T]) Fold[U any](zero U, f func(T) U) U = f(b.V)
+
+func app(f func(int) float64) float64 = f(2)
+
+func hof(g func(func(int) float64) float64) float64 = g(if (_ > 0) 1 else 0)
+
+func viaParam(b Box[float64]) float64 = b.Ap(if (_ > 0) 1 else 0)
+
+struct H(G func(func(int) float64) float64)
+
+func viaField(h H) float64 = h.G(if (_ > 0) 1 else 0)
+
+func main() {
+    val z = 1.5
+    Println(Acc(6).Fold(z, if (_ > 0) 1 else 0) / 4)
+    Println(Acc(6).FoldD(z) / 4)
+    val b Box[float64] = Box(2.5)
+    Println(b.Ap(if (_ > 0) 1 else 0) / 4)
+    Println(b.ApD() / 4)
+    val n Box[int] = Box(2)
+    Println(n.Fold(z, if (_ > 0) 1 else 0) / 4)
+    Println(viaParam(Box(2.5)) / 4)
+    Println(hof(app) / 4)
+    val g func(func(int) float64) float64 = app
+    Println(g(if (_ > 0) 1 else 0) / 4)
+    Println(viaField(H(app)) / 4)
+}

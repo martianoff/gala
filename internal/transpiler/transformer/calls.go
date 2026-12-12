@@ -1172,6 +1172,10 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 	// such a parameter is GALA-E0033, not `any`.
 	var untypedTPs, untypedPlaceholderTPs []string
 	var methodParams []transpiler.Type
+	// The method's type parameters Go binds as the transformer does: those
+	// the call writes, and those an argument of a certain type binds
+	// (certainTypeParams), as for a generic function's settledTypeParams.
+	settledTPs := writtenTPs
 	// A receiver type argument spelled like one of the method's type
 	// parameters (`U` of an enclosing `Box[U]`) would read as it once
 	// substituted, so such a call is left as it was.
@@ -1202,7 +1206,11 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 		meta := &transpiler.FunctionMetadata{TypeParams: methodMeta.TypeParams, ParamTypes: methodParams, Variadic: methodMeta.Variadic}
 		untypedTPs = t.untypedLambdaTypeParams(meta, args, subst, placeholders, slotGiven, false)
 		untypedPlaceholderTPs = t.untypedLambdaTypeParams(meta, args, subst, placeholders, slotGiven, true)
+		settledTPs = withSettled(settledTPs, t.certainTypeParams(meta, args, typeSubst, weakConst))
 	}
+	// An argument's slot also reads the receiver's type parameters, settled
+	// by a receiver of a certain type (a default's are, in lowerMethodDefault).
+	argSettledTPs := t.withReceiverSettled(settledTPs, receiver, typeMetaParams(typeMeta))
 	// Harvest type params from earlier lambdas to refine later ones.
 	// We transform args in declaration order. Each lambda is transformed with
 	// a *view* of typeSubst in which still-unresolved method type params are
@@ -1382,7 +1390,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 			if err := flushDeferred(); err != nil {
 				return true, nil, err
 			}
-			expr, derr := t.methodDefaultArg(methodMeta, i, mArgs, receiver, recvType, typeSubst, writtenTPs, argListLine, argListCol)
+			expr, derr := t.methodDefaultArg(methodMeta, i, mArgs, receiver, recvType, typeSubst, settledTPs, argListLine, argListCol)
 			if derr != nil {
 				return true, nil, derr
 			}
@@ -1456,7 +1464,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 					}
 				}
 			}
-			return t.lowerArg(v, slot{typ: expectedType, open: len(ctx.typeSubst) > len(typeSubst), settledResult: t.methodSettledResult(methodMeta, typeMetaParams(typeMeta), writtenTPs, methodParamIndex(methodMeta, i))}, strict)
+			return t.lowerArg(v, slot{typ: expectedType, open: len(ctx.typeSubst) > len(typeSubst), settledResult: t.methodSettledResult(methodMeta, typeMetaParams(typeMeta), argSettledTPs, methodParamIndex(methodMeta, i))}, strict)
 		}
 		var expr ast.Expr
 		var aerr error
@@ -1702,14 +1710,12 @@ func (t *galaASTTransformer) lowerMethodDefault(methodMeta *transpiler.MethodMet
 	if recvMeta := t.getTypeMeta(t.resolveStructTypeName(recvType.BaseName())); recvMeta != nil && len(recvMeta.TypeParams) > 0 {
 		typeSubst = receiverTypeSubst(recvMeta.TypeParams, recvType, typeSubst)
 		src.typeParams = append(slices.Clone(recvMeta.TypeParams), src.typeParams...)
-		// written names method type parameters: one spelled like a
-		// receiver's is the receiver's in the declared type too.
-		if len(written) > 0 {
-			written = maps.Clone(written)
-			for _, tp := range recvMeta.TypeParams {
-				delete(written, tp)
-			}
+		// A case field's companion is no receiver a certain type settles.
+		settledBy := callSiteReceiver
+		if !bindParams {
+			settledBy = nil
 		}
+		written = t.withReceiverSettled(written, settledBy, recvMeta.TypeParams)
 	}
 	src.written = written
 	if i < len(methodMeta.ParamTypes) {
@@ -2349,6 +2355,9 @@ func (t *galaASTTransformer) emitMethodCallWithFullTypes(
 	}
 	hasSpread := false
 	argIdx := 0
+	// A receiver of a certain type settles its type parameters
+	// (methodSettledResult).
+	recvSettled := t.withReceiverSettled(nil, receiver, recvTypeParams)
 	for _, arg := range c.args.list {
 		v, extractErr := t.argContent(arg)
 		if extractErr != nil {
@@ -2369,7 +2378,7 @@ func (t *galaASTTransformer) emitMethodCallWithFullTypes(
 				expectedType = namedSpreadType(expectedType, len(methodMeta.ParamTypes), methodMeta.Variadic, slices.Index(methodMeta.ParamNames, argName))
 			}
 			s := typedSlot(expectedType)
-			s.settledResult = t.methodSettledResult(methodMeta, recvTypeParams, nil, slices.Index(methodMeta.ParamNames, argName))
+			s.settledResult = t.methodSettledResult(methodMeta, recvTypeParams, recvSettled, slices.Index(methodMeta.ParamNames, argName))
 			expr, err := t.lowerArg(v, s, false)
 			if err != nil {
 				return nil, err
@@ -2383,7 +2392,7 @@ func (t *galaASTTransformer) emitMethodCallWithFullTypes(
 			}
 			expectedType := t.expectedArgType(resolvedMethodCtx, argIdx, v.spread)
 			s := typedSlot(expectedType)
-			s.settledResult = t.methodSettledResult(methodMeta, recvTypeParams, nil, methodParamIndex(methodMeta, argIdx))
+			s.settledResult = t.methodSettledResult(methodMeta, recvTypeParams, recvSettled, methodParamIndex(methodMeta, argIdx))
 			expr, err := t.lowerArg(v, s, false)
 			if err != nil {
 				return nil, err
@@ -3673,6 +3682,10 @@ type functionCallContext struct {
 	// applyViaAlias: the call names the type with that Apply through a GALA
 	// alias (settledFuncResult).
 	applyViaAlias bool
+	// certainCallee: the call's callee is a value of function type that is
+	// a name of a certain type (certainName), whose parameter types
+	// goFuncParamTypes are as Go types them (settledFuncResult).
+	certainCallee bool
 }
 
 // collectFunctionCallContext handles Section 5 of the call dispatcher:
@@ -3723,6 +3736,7 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 	if ctx.funcMeta == nil && ctx.goFuncParamTypes == nil {
 		if ft := t.calleeFuncType(fun); ft != nil {
 			ctx.goFuncParamTypes = ft.Params
+			ctx.certainCallee = t.certainName(fun)
 		}
 	}
 
@@ -3790,12 +3804,7 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 			ctx.untypedLambdaTypeParams = t.untypedLambdaTypeParams(ctx.funcMeta, callArgs, ctx.inferredTypeSubst, ctx.placeholderTypeParams, fromSlot, false)
 			ctx.untypedPlaceholderTypeParams = t.untypedLambdaTypeParams(ctx.funcMeta, callArgs, ctx.inferredTypeSubst, ctx.placeholderTypeParams, fromSlot, true)
 			ctx.typeArgPlaceholders = len(ctx.placeholderTypeParams) > 0
-			for _, tp := range t.certainTypeParams(ctx.funcMeta, callArgs, ctx.inferredTypeSubst, ctx.weakTypeParams) {
-				if ctx.settledTypeParams == nil {
-					ctx.settledTypeParams = make(map[string]bool)
-				}
-				ctx.settledTypeParams[tp] = true
-			}
+			ctx.settledTypeParams = withSettled(ctx.settledTypeParams, t.certainTypeParams(ctx.funcMeta, callArgs, ctx.inferredTypeSubst, ctx.weakTypeParams))
 		}
 	}
 
@@ -7228,6 +7237,9 @@ func (t *galaASTTransformer) settledFuncResult(callCtx functionCallContext, para
 			return false
 		}
 		return t.declaredOwnResult(mm.ParamTypes[i], slices.Concat(callCtx.applyTypeParams, mm.TypeParams))
+	case callCtx.certainCallee:
+		// A value of function type with a certain type (`g` of `g func(func(int) float64)`).
+		return true
 	case len(callCtx.structTypeParams) > 0 || callCtx.funcMeta == nil && callCtx.goSig == nil:
 		return false
 	case callCtx.funcMeta != nil:
@@ -7320,10 +7332,11 @@ func (t *galaASTTransformer) declaredFixedParams(callCtx functionCallContext, pa
 }
 
 // methodSettledResult reports whether the parameter paramIdx of method mm is
-// a function whose result names none of the method's own type parameters but
-// those the call writes type arguments for (written), nor recvTypeParams,
-// those of its receiver's type: it is as declared or written. An inferred
-// type argument of either may be an untyped constant's binding, or rest on
+// a function whose result names none of the method's own type parameters
+// nor recvTypeParams, those of its receiver's type, but those the call
+// settles (written: those it writes type arguments for or a certain type
+// binds, see withReceiverSettled): it is as declared or written. Any other
+// inferred type argument may be an untyped constant's binding, or rest on
 // one (a receiver an earlier such call returned), which the transformer may
 // type otherwise than Go does.
 func (t *galaASTTransformer) methodSettledResult(mm *transpiler.MethodMetadata, recvTypeParams []string, written map[string]bool, paramIdx int) bool {
@@ -7335,7 +7348,61 @@ func (t *galaASTTransformer) methodSettledResult(mm *transpiler.MethodMetadata, 
 		param = inner
 	}
 	ft := t.resolveTranspilerTypeAsFuncType(param)
-	return ft != nil && len(ft.Results) == 1 && !typeMentionsTypeParam(ft.Results[0], slices.Concat(unwrittenTypeParams(mm.TypeParams, written), recvTypeParams))
+	return ft != nil && len(ft.Results) == 1 && !typeMentionsTypeParam(ft.Results[0], unwrittenTypeParams(slices.Concat(mm.TypeParams, recvTypeParams), written))
+}
+
+// withReceiverSettled is settled, the method type parameters a call settles,
+// with the receiver's type parameters recvTypeParams settled when the
+// receiver is a name of a certain type (certainName) — Go types it as the
+// transformer does — and unsettled otherwise, a method type parameter
+// spelled like one of them included: in the declared types it is the
+// receiver's. settled is not modified.
+func (t *galaASTTransformer) withReceiverSettled(settled map[string]bool, receiver ast.Expr, recvTypeParams []string) map[string]bool {
+	if len(recvTypeParams) == 0 {
+		return settled
+	}
+	certain := t.certainName(receiver)
+	if len(settled) == 0 && !certain {
+		return settled
+	}
+	out := make(map[string]bool, len(settled)+len(recvTypeParams))
+	maps.Copy(out, settled)
+	for _, tp := range recvTypeParams {
+		out[tp] = certain
+	}
+	return out
+}
+
+// withSettled is settled with typeParams added, made when nil and tps are
+// given; settled is modified otherwise.
+func withSettled(settled map[string]bool, typeParams []string) map[string]bool {
+	for _, tp := range typeParams {
+		if settled == nil {
+			settled = make(map[string]bool, len(typeParams))
+		}
+		settled[tp] = true
+	}
+	return settled
+}
+
+// certainName reports whether e, a lowered expression, reads a binding
+// markCertainType recorded (bindingRef), or a field of one, read through
+// its immutable box (`h.G.Get()`) or not: Go types it as the transformer
+// does.
+func (t *galaASTTransformer) certainName(e ast.Expr) bool {
+	e = ast.Unparen(e)
+	if b, bound := t.bindingRef(e); bound {
+		return b.pkg == "" && t.hasCertainType(b.name)
+	}
+	if call, isCall := e.(*ast.CallExpr); isCall {
+		get, isSel := call.Fun.(*ast.SelectorExpr)
+		if !isSel || get.Sel.Name != transpiler.MethodGet || len(call.Args) != 0 {
+			return false
+		}
+		e = get.X
+	}
+	field, isField := e.(*ast.SelectorExpr)
+	return isField && t.certainName(field.X)
 }
 
 // unwrittenTypeParams is typeParams but those a call writes type arguments
