@@ -366,6 +366,7 @@ go_test(
         "placeholder_void_context_test.go",
         "placeholder_written_type_args_test.go",
         "pointer_alias_val_field_test.go",
+        "try_by_name_generic_call_test.go",
         "pointer_receiver_generic_method_val_test.go",
         "pointer_receiver_test.go",
         "pointer_receiver_val_test.go",

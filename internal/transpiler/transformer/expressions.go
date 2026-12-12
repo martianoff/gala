@@ -702,6 +702,13 @@ type slot struct {
 	// is not unknown: it may still take the thunk's result, so the value
 	// there is lifted as before.
 	slotUnknown bool
+	// callResult, callTypeParams and callSlot: the result type the callee
+	// declares, its type parameters, and the type of the slot the call's
+	// value fills, for an argument of a free function (see liftedForSlot);
+	// nil for any other slot.
+	callResult     transpiler.Type
+	callTypeParams []string
+	callSlot       transpiler.Type
 	// tryThunk: the slot is the thunk parameter of Try(...), which turns an
 	// error into a Failure, so a Go call there yields its plain value and
 	// panics on the error rather than producing a Try (see tryThunkValue).
@@ -726,9 +733,10 @@ type slot struct {
 	// declares, none a type argument the call infers (declaredFixedParams),
 	// so a lambda's wildcard parameter `(z _)` filling the slot takes them.
 	fixedParams bool
-	// enclosingTypeParams: every type parameter an open typ names is the
-	// enclosing declaration's, none a placeholder or the callee's own, so a
-	// call passed by name can be lowered against its result (byNameCallValue).
+	// enclosingTypeParams: every type parameter typ names is the enclosing
+	// declaration's, none a placeholder or the callee's own, so a call passed
+	// by name can be lowered against its result (byNameCallValue) and a
+	// function value of typ itself fills it as itself (transformArgument).
 	enclosingTypeParams bool
 	// hoist: the value is a local declaration's initializer, or an arm of
 	// one lowered as statements, and is stored in this variable: a match or

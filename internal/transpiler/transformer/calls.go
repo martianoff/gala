@@ -3548,6 +3548,12 @@ func (t *galaASTTransformer) lowerFunctionArg(
 		s.declared = callCtx.funcMeta.ParamTypes[paramIdx]
 		s.declaredResults = t.declaredThunkResults(s.declared, callCtx)
 		s.slotUnknown = transpiler.IsUnusable(callCtx.slotType)
+		s.callResult, s.callTypeParams, s.callSlot = callCtx.funcMeta.ReturnType, callCtx.funcMeta.TypeParams, callCtx.slotType
+	}
+	// A companion Apply whose type parameters its slot all binds (Try[U]
+	// binds Try's T to U) leaves only the enclosing declaration's in typ.
+	if callCtx.applyMethodMeta != nil && len(callCtx.applyTypeParams) > 0 && len(unboundTypeParams(callCtx.applyTypeParams, callCtx.applyTypeSubst)) == 0 {
+		s.enclosingTypeParams = true
 	}
 	// Read only by a placeholder lambda filling the slot (knownPlaceholderResult).
 	if !v.lambda.ok() && t.isPlaceholderLambdaArg(v.expr, expected) {
@@ -8052,7 +8058,9 @@ func (t *galaASTTransformer) transformArgument(e exprSrc, s slot, strict bool) (
 	// expressions reach here.
 	// The thunk's body is led by e's line marker. A value of the parameter's
 	// own named function type is passed as itself.
-	if t.ofDeclaredFuncType(expr, s, expectedType) {
+	if byName, ok := t.liftedForSlot(expr, s); ok {
+		expectedType = byName
+	} else if t.ofDeclaredFuncType(expr, s, expectedType) || t.fillsEnclosingThunk(expr, s, expectedType) {
 		return expr, nil
 	}
 	if wrapped, ok := t.wrapExprAsThunkIfNeeded(expr, expectedType, s.tryThunk, t.exprMark(e), byName); ok {
@@ -8171,6 +8179,80 @@ func (t *galaASTTransformer) ofDeclaredFuncType(expr ast.Expr, s slot, slotType 
 		return false
 	}
 	return !t.sameFuncOrType(typ, result)
+}
+
+// liftedForSlot is the thunk slot `func() X` that expr, a value of the named
+// function type s.declared (`GThunk[T]`, an alias of `func() T`) whose
+// result is one of the callee's type parameters, fills as a by-name value
+// of its own type X, and true when the slot the call fills says so: read as
+// the function value (T its result), the call's result is not the slot's
+// type, read as a by-name value (T its own type) it is. `run(f)` filling a
+// `GThunk[int]` with `f GThunk[int]` runs f's value inside the thunk, as the
+// generic `Try[GThunk[U]]` does: `run[T](f GThunk[T]) T` reads f as a value
+// of T there. A slot the function value fits, or neither reading fits,
+// keeps the argument as it is.
+func (t *galaASTTransformer) liftedForSlot(expr ast.Expr, s slot) (transpiler.Type, bool) {
+	if s.callResult == nil || transpiler.ContainsUnusable(s.callSlot) {
+		return nil, false
+	}
+	switch s.declared.(type) {
+	case transpiler.NamedType, transpiler.GenericType:
+	default:
+		return nil, false
+	}
+	declared := t.resolveTranspilerTypeAsFuncType(s.declared)
+	if declared == nil || len(declared.Params) != 0 || len(declared.Results) != 1 {
+		return nil, false
+	}
+	param := declared.Results[0].String()
+	if !slices.Contains(s.callTypeParams, param) {
+		return nil, false
+	}
+	typ := t.getExprTypeName(expr)
+	if transpiler.IsUnusable(typ) || typ.BaseName() != s.declared.BaseName() {
+		return nil, false
+	}
+	value := t.resolveTranspilerTypeAsFuncType(typ)
+	if value == nil || len(value.Params) != 0 || len(value.Results) != 1 {
+		return nil, false
+	}
+	// The call fills the slot, or, passed by name, the result of the thunk
+	// the slot is (declaredThunkResults).
+	fills := []transpiler.Type{s.callSlot}
+	if thunk := t.resolveTranspilerTypeAsFuncType(s.callSlot); thunk != nil && len(thunk.Params) == 0 && len(thunk.Results) == 1 {
+		fills = append(fills, thunk.Results[0])
+	}
+	fits := func(result transpiler.Type) bool {
+		return slices.ContainsFunc(fills, func(fill transpiler.Type) bool { return t.sameFuncOrType(result, fill) })
+	}
+	asValue := t.substituteTranspilerTypeParams(s.callResult, typeSubstMap{param: value.Results[0]})
+	asByName := t.substituteTranspilerTypeParams(s.callResult, typeSubstMap{param: typ})
+	if fits(asValue) || !fits(asByName) {
+		return nil, false
+	}
+	return transpiler.FuncType{Results: []transpiler.Type{typ}}, true
+}
+
+// fillsEnclosingThunk reports whether expr, a value of a named function type
+// (`GThunk[U]`, an alias of `func() U`), is the function slotType itself,
+// where every type parameter slotType names is the enclosing declaration's
+// (s.enclosingTypeParams): it is then passed as itself, as a value of a
+// concrete instance is (`Try(run(f))` filling a `Try[U]` passes the
+// GThunk[U] run gives; see passesNamedFunctionAsThunk).
+func (t *galaASTTransformer) fillsEnclosingThunk(expr ast.Expr, s slot, slotType transpiler.Type) bool {
+	if !s.enclosingTypeParams || s.open {
+		return false
+	}
+	ft, ok := slotType.(transpiler.FuncType)
+	if !ok || len(ft.Params) != 0 || len(ft.Results) != 1 || transpiler.ContainsUnusable(ft.Results[0]) {
+		return false
+	}
+	typ := t.getExprTypeName(expr)
+	if _, isFunc := typ.(transpiler.FuncType); isFunc || transpiler.ContainsUnusable(typ) {
+		return false
+	}
+	fn := t.resolveTranspilerTypeAsFuncType(typ)
+	return fn != nil && t.sameFuncOrType(*fn, ft)
 }
 
 // wrapExprAsThunkIfNeeded implements by-name / thunk sugar. When the call-site
@@ -10263,6 +10345,13 @@ func (t *galaASTTransformer) byNameCallValue(e exprSrc, s slot, byName *goResult
 		return nil, false
 	}
 	if s.open && !s.enclosingTypeParams && (t.hasTypeParams(ft.Results[0]) || typeNameMatches(ft.Results[0], func(name string) bool { return name == "any" })) {
+		return nil, false
+	}
+	// Only a value that is no function is taken as the thunk's value, and
+	// such a value never fills an R that is a function type: the call is
+	// lowered against the slot, where an argument may be a by-name value
+	// that makes it R (liftedForSlot).
+	if t.resolveTranspilerTypeAsFuncType(ft.Results[0]) != nil {
 		return nil, false
 	}
 	// Through parentheses: `(zero())` is the call.

@@ -253,6 +253,14 @@ gala_exec_test(
     expected = "val_field_through_pointer_alias.out",
 )
 
+# A generic call in Try's by-name slot is typed by the Try the slot names,
+# in a plain function as in a generic one (#1719).
+gala_exec_test(
+    name = "try_by_name_generic_call",
+    src = "try_by_name_generic_call.gala",
+    expected = "try_by_name_generic_call.out",
+)
+
 # A wildcard typed pattern holds for every instance on a subject of type any
 # or of a type parameter too (#1644).
 gala_exec_test(

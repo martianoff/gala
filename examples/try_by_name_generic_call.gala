@@ -1,0 +1,42 @@
+package main
+
+// A generic call filling Try's by-name slot runs inside the thunk, typed by
+// the Try the slot names, in a generic function and in a plain one alike.
+
+type GThunk[T any] func() T
+
+type Lazy[T any] func() T
+
+func run[T any](f GThunk[T]) T = f()
+
+func force[T any](l Lazy[T]) T = l()
+
+// run's T is the GThunk[int] the slot names: f is its by-name value.
+func keepInt(f GThunk[int]) Try[GThunk[int]] = Try(run(f))
+
+func keepLazy(l Lazy[int]) Try[Lazy[int]] = Try(force(l))
+
+func keepTry[U any](f GThunk[U]) Try[GThunk[U]] = Try(run(f))
+
+// run(f) is a GThunk[U], the thunk a Try[U] takes: it is passed as itself.
+func unwrap[U any](f GThunk[GThunk[U]]) Try[U] = Try(run(f))
+
+// g is the thunk a Try[U] takes.
+func direct[U any](g GThunk[U]) Try[U] = Try(g)
+
+// run's T is the int the slot names: f is passed as the function.
+func value(f GThunk[int]) Try[int] = Try(run(f))
+
+func show[T any](t Try[T], read func(T) int) string = t match {
+    case Success(v) => s"${read(v)}"
+    case Failure(e) => e.Error()
+}
+
+func main() {
+    Println(show(keepInt(9), (g) => g()))
+    Println(show(keepLazy(8), (l) => l()))
+    Println(show(keepTry(7), (g) => g()))
+    Println(show(unwrap(() => () => 6), (v) => v))
+    Println(show(direct(5), (v) => v))
+    Println(show(value(4), (v) => v))
+}

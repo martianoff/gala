@@ -465,6 +465,12 @@ the thunk's result: a `Getter` for a `func() Getter`, or for a `func() T` whose
 `T` is not yet inferred, as for a type's `Apply` (`Try(g)` is a `Try[Getter]`,
 while a generic function that infers its `T` from `g` binds it from `g`'s
 function type).
+A `T` the slot names that is the enclosing function's own type parameter is
+known, not left to infer: in `func h[U any](g GThunk[U]) Try[U] = Try(g)`, `g`
+is the `func() U` itself. A generic call filling the slot is typed by it: with
+`func run[T any](f GThunk[T]) T`, `Try(run(f))` filling a `Try[GThunk[int]]`
+binds `run`'s `T` to `GThunk[int]`, so `f` is a by-name value of it, and filling
+a `Try[int]` binds it to `int`, so `f` is passed as the function.
 Multi-argument function parameters still require an explicit lambda.
 
 ### Variadic Functions
