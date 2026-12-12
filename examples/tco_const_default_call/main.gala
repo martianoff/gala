@@ -21,6 +21,16 @@ func half[T go_tilde_constraint_bridge.IntOrFloat](n int, v T) string =
 func frac[T go_tilde_constraint_bridge.IntOrFloat](n int, v T) string =
     if (n == 0) fmt.Sprintf("%T %v", v, v) else frac(n - 1, 2.5)
 
+// Constants of two kinds bind T to the wider default type, float64: from a
+// float64 caller the step loops, taking 1 as a float64.
+func both[T go_tilde_constraint_bridge.IntOrFloat](n int, a T, b T) string =
+    if (n == 0) fmt.Sprintf("%T %v %v", a, a, b) else both(n - 1, 1, 2.5)
+
+// A tail call with a lambda argument is a real call anyway: its float64
+// binding leaves the other call's int one in force.
+func viaLambda[T go_tilde_constraint_bridge.IntOrFloat](n int, v T, f func() string) string =
+    if (n == 0) fmt.Sprintf("%T %s", v, f()) else if (n % 2 == 1) viaLambda(n - 1, 3, f) else viaLambda(n - 1, 2.0, () => "x")
+
 // Where T already is the default type the call is this very function, and it
 // still loops: a hundred million steps run in constant stack, from an int
 // caller and, after one call into count[int], from a float64 one.
@@ -64,6 +74,9 @@ func main() {
     Println(desc(0, 2.5))
     Println(half(1, 2.5))
     Println(frac(1, 1))
+    Println(both(3, 1.0, 2.0))
+    Println(both(1, 1, 2))
+    Println(viaLambda(1, 1.5, () => "y"))
     Println(count(100000000, 1))
     Println(count(100000000, 1.5))
     Println(wide(1, time.Second))

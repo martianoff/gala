@@ -3,6 +3,7 @@ package transformer
 import (
 	"go/ast"
 	"go/token"
+	"iter"
 	"maps"
 	"slices"
 
@@ -159,7 +160,7 @@ func (t *galaASTTransformer) tryTransformSelfTailRecursion(
 	if funcType.TypeParams != nil {
 		if fm, ok := t.functionByName(funcName); ok && len(fm.TypeParams) > 0 {
 			tc.generic = fm
-			tc.defaultsOff = t.defaultsConflict(ifExpr, tc, map[string]string{})
+			tc.defaultsOff = t.defaultsConflict(ifExpr, tc)
 		}
 	}
 
@@ -183,31 +184,43 @@ func (t *galaASTTransformer) tryTransformSelfTailRecursion(
 }
 
 // hasTailSelfCall reports — without transforming anything — whether the
-// if-expression has a call to funcName with arity argc in tail position. It
-// mirrors the tail positions buildTailBranch rewrites (single-expression
-// branches and nested if-expressions; block branches are not considered), so it
-// is a conservative gate: true means "attempt the rewrite," false means "there
-// is definitely no tail self-call to rewrite."
+// if-expression has a call to funcName with arity argc in tail position (see
+// tailSelfCalls). It is a conservative gate: true means "attempt the
+// rewrite," false means "there is definitely no tail self-call to rewrite."
 func (t *galaASTTransformer) hasTailSelfCall(ifExpr ifExprSrc, funcName string, argc int) bool {
-	for _, b := range ifExpr.branches() {
-		if t.branchHasTailSelfCall(b, funcName, argc) {
-			return true
-		}
+	for range t.tailSelfCalls(ifExpr, funcName, argc) {
+		return true
 	}
 	return false
 }
 
-// branchHasTailSelfCall is the per-branch half of hasTailSelfCall.
-func (t *galaASTTransformer) branchHasTailSelfCall(b ifBranchSrc, funcName string, argc int) bool {
-	e := b.expr()
-	if !e.ok() {
-		return false // block branch: not detected in this slice
+// tailSelfCalls yields the calls to funcName with arity argc in tail position
+// of the if-expression. It mirrors the tail positions buildTailBranch
+// rewrites: single-expression branches and nested if-expressions; block
+// branches are not considered.
+func (t *galaASTTransformer) tailSelfCalls(ifExpr ifExprSrc, funcName string, argc int) iter.Seq[callPat] {
+	return func(yield func(callPat) bool) {
+		var walk func(ifExprSrc) bool
+		walk = func(ifExpr ifExprSrc) bool {
+			for _, b := range ifExpr.branches() {
+				e := b.expr()
+				if !e.ok() {
+					continue // block branch: not detected in this slice
+				}
+				if nested := t.ifIn(e); nested.ok() {
+					if !walk(nested) {
+						return false
+					}
+					continue
+				}
+				if call, ok := selfCall(e, funcName); ok && len(call.args.list) == argc && !yield(call) {
+					return false
+				}
+			}
+			return true
+		}
+		walk(ifExpr)
 	}
-	if nested := t.ifIn(e); nested.ok() {
-		return t.hasTailSelfCall(nested, funcName, argc)
-	}
-	call, ok := selfCall(e, funcName)
-	return ok && len(call.args.list) == argc
 }
 
 // selfCall is the call e is when it calls funcName by its bare name, with no
@@ -298,23 +311,13 @@ func (t *galaASTTransformer) instantiatesAnother(call callPat, tc *tailCtx) (ano
 	return false, defaults
 }
 
-// defaultsConflict reports whether two of the tail self-calls of ifExpr (in
-// the tail positions hasTailSelfCall walks) bind a type parameter to
-// different default types; seen holds the bindings met so far.
-func (t *galaASTTransformer) defaultsConflict(ifExpr ifExprSrc, tc *tailCtx, seen map[string]string) bool {
-	for _, b := range ifExpr.branches() {
-		e := b.expr()
-		if !e.ok() {
-			continue
-		}
-		if nested := t.ifIn(e); nested.ok() {
-			if t.defaultsConflict(nested, tc, seen) {
-				return true
-			}
-			continue
-		}
-		call, ok := selfCall(e, tc.funcName)
-		if !ok || len(call.args.list) != len(tc.paramNames) {
+// defaultsConflict reports whether two of the tail self-calls of ifExpr
+// that can be loop steps (plain positional expression arguments, see
+// buildTailCallStep) bind a type parameter to different default types.
+func (t *galaASTTransformer) defaultsConflict(ifExpr ifExprSrc, tc *tailCtx) bool {
+	seen := map[string]string{}
+	for call := range t.tailSelfCalls(ifExpr, tc.funcName, len(tc.paramNames)) {
+		if !t.plainArgs(call) {
 			continue
 		}
 		_, defaults := t.instantiatesAnother(call, tc)
@@ -326,6 +329,22 @@ func (t *galaASTTransformer) defaultsConflict(ifExpr ifExprSrc, tc *tailCtx, see
 		}
 	}
 	return false
+}
+
+// plainArgs reports whether every argument of call is a positional
+// expression: no named, spread or lambda argument, which keep a tail call a
+// real call (see buildTailCallStep).
+func (t *galaASTTransformer) plainArgs(call callPat) bool {
+	for _, a := range call.args.list {
+		if a.named() {
+			return false
+		}
+		v, err := t.argContent(a)
+		if err != nil || v.lambda.ok() || v.spread || !v.expr.ok() {
+			return false
+		}
+	}
+	return true
 }
 
 // rejectsConstOf reports whether no untyped constant whose default type is
@@ -492,8 +511,8 @@ func (t *galaASTTransformer) buildTailCallStep(
 		return nil, false, nil
 	}
 
-	rhsExprs := make([]ast.Expr, len(args)) // what each parameter is assigned
-	stmts := make([]ast.Stmt, 0, len(args)+2)
+	lowered := make([]ast.Expr, len(args))
+	srcs := make([]exprSrc, len(args))
 	for i, a := range args {
 		// Named arguments (name = expr) are not supported for the rewrite.
 		if a.named() {
@@ -507,6 +526,7 @@ func (t *galaASTTransformer) buildTailCallStep(
 		if v.lambda.ok() || v.spread || !v.expr.ok() {
 			return nil, false, nil
 		}
+		srcs[i] = v.expr
 		t.nativeShape(v.expr.node, "tail call")
 		paramType := t.astTypeToTranspilerType(tc.paramTypes[i])
 		arg, err := t.lowerTailArg(v.expr, paramType, hiding)
@@ -527,19 +547,38 @@ func (t *galaASTTransformer) buildTailCallStep(
 			}
 			arg = asserted
 		}
-		// A constant only some types of the set hold (`2.5` under
+		lowered[i] = arg
+	}
+	// Each argument of a type parameter the constants bind is a constant:
+	// one the inference could not type (a Go call's result) may be a T,
+	// which makes the call this very function, kept a plain loop step.
+	for i, arg := range lowered {
+		if id, ok := tc.paramTypes[i].(*ast.Ident); ok && defaults[id.Name] != nil && !t.isUntypedConstArg(arg) {
+			defaults = nil
+			break
+		}
+	}
+
+	rhsExprs := make([]ast.Expr, len(args)) // what each parameter is assigned
+	stmts := make([]ast.Stmt, 0, len(args)+2)
+	for i, arg := range lowered {
+		hidden := namesAny(tc.paramTypes[i], hiding)
+		// A constant of a type parameter the constants bind goes in as its
+		// default type (`1` as a float64 beside a `2.5`) through any: a
+		// constant only some types of the set hold (`2.5` under
 		// `~int | ~float64`) is no T for Go, though the guard runs the step
-		// only where T is its default type (see guardDefaultStep): it goes
-		// in through any, whose assertion then holds.
+		// only where T is that type (see guardDefaultStep), so the assertion
+		// holds.
 		if id, ok := tc.paramTypes[i].(*ast.Ident); ok && defaults[id.Name] != nil {
-			arg = &ast.TypeAssertExpr{X: &ast.CallExpr{Fun: ast.NewIdent("any"), Args: []ast.Expr{arg}}, Type: ast.NewIdent(id.Name)}
+			def := &ast.CallExpr{Fun: ast.NewIdent(defaults[id.Name].String()), Args: []ast.Expr{arg}}
+			arg = &ast.TypeAssertExpr{X: &ast.CallExpr{Fun: ast.NewIdent("any"), Args: []ast.Expr{def}}, Type: ast.NewIdent(id.Name)}
 		}
 		// A tail call whose argument lowers to a function literal (a lambda,
 		// a by-name value, an if-expression or match) is not rewritten: it
 		// stays a real call, the normal lowering.
 		// A `nil` lifted into a thunk returning nil (see lowerTailArg)
 		// captures nothing and keeps the loop.
-		if containsFuncLit(arg) && !t.isParenthesizedNil(v.expr) {
+		if containsFuncLit(arg) && !t.isParenthesizedNil(srcs[i]) {
 			return nil, false, nil
 		}
 		// A method value over a parameter (`c.Count`) or its address binds

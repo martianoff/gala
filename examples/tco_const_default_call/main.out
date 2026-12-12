@@ -2,6 +2,9 @@ int
 float64
 1
 float64 2.5
+float64 1 2.5
+float64 1 2.5
+int y
 int 0
 int 0
 time.Duration 1
