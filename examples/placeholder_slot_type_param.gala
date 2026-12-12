@@ -1,0 +1,27 @@
+package main
+
+// A placeholder or lambda over a type parameter only the call's slot gives
+// takes its type from the slot: `lift(_ * 3)` filling a `func(int) int` is
+// `lift((x int) => x * 3)`, the `_` lift's own, not a placeholder of the slot.
+func lift[A any](f func(A) A) func(A) A = f
+
+func compose[A any, B any](f func(A) B, k func(B) B) func(A) B = (a) => k(f(a))
+
+func twice(n int) int = n * 2
+
+func apply(h func(int) int, n int) int = h(n)
+
+func applyS(h func(string) string, s string) string = h(s)
+
+func id[A any](a A) A = a
+
+func main() {
+    Println(apply(lift(_ * 3), 3))
+    Println(apply(lift((x) => x * 3), 3))
+    Println(applyS(lift(_ + "!"), "hi"))
+    Println(apply(compose(lift(_ * 2), twice), 3))
+    Println(apply(compose(_ + 1, twice), 3))
+    Println(apply(id(_) * 5, 3))
+    val g func(int) int = lift(_ - 1)
+    Println(g(3))
+}
