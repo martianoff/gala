@@ -3,6 +3,7 @@ package difftest
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -69,16 +70,28 @@ func TestValidateLane(t *testing.T) {
 			Files      []struct{ Name string }
 		}
 	}
+	// A GOROOT with one runnable file of Go's standard library.
+	goroot := t.TempDir()
+	errorsDir := filepath.Join(goroot, "src", "errors")
+	require.NoError(t, os.MkdirAll(errorsDir, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(errorsDir, "errors.go"),
+		[]byte("package errors\n\nfunc New(text string) error { return nil }\n"), 0o644))
+	stdImportingErrors := map[string]map[string]string{
+		"martianoff/gala/std": {"std.go": "package std\n\nimport \"errors\"\n\nvar E = errors.New(\"e\")\n"}}
 	tests := []struct {
-		name  string
-		prog  GoProgram
-		paths []string
+		name    string
+		prog    GoProgram
+		paths   []string
+		partial []bool
 	}{
-		{name: "main alone, as main.go", prog: GoProgram{Main: helloGo}, paths: []string{"main"}},
-		{name: "the GALA packages it imports passed on, for the validator to reject",
-			prog: GoProgram{Main: helloGo, GoRoot: "unused",
+		{name: "main alone, as main.go", prog: GoProgram{Main: helloGo}, paths: []string{"main"}, partial: []bool{false}},
+		{name: "the GALA packages it imports passed on, for the validator to check",
+			prog: GoProgram{Main: helloGo, GoRoot: goroot,
 				Packages: map[string]map[string]string{"martianoff/gala/std": {"std.go": "package std\n"}}},
-			paths: []string{"main", "martianoff/gala/std"}},
+			paths: []string{"main", "martianoff/gala/std"}, partial: []bool{false, false}},
+		{name: "with the runnable files of Go's standard library they import, as the GoCore lane",
+			prog:  GoProgram{Main: helloGo, GoRoot: goroot, Packages: stdImportingErrors},
+			paths: []string{"main", "martianoff/gala/std", "errors"}, partial: []bool{false, false, true}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -89,11 +102,13 @@ func TestValidateLane(t *testing.T) {
 			var d doc
 			require.NoError(t, json.Unmarshal(v.gocore, &d))
 			var paths []string
+			var partial []bool
 			for _, p := range d.Packages {
 				paths = append(paths, p.Path)
-				require.False(t, p.Partial)
+				partial = append(partial, p.Partial)
 			}
-			require.Equal(t, tt.paths, paths, "Go's standard library is not added")
+			require.Equal(t, tt.paths, paths)
+			require.Equal(t, tt.partial, partial, "only Go's standard library is partial")
 			require.Equal(t, "main", d.Packages[0].Name)
 			require.Len(t, d.Packages[0].Files, 1)
 			require.Equal(t, "main.go", d.Packages[0].Files[0].Name)

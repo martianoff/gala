@@ -71,8 +71,10 @@ import Gala.M5.ProgramInst
 import Gala.M5.InterpInst
 import Gala.M5.ResolveInst
 import Gala.M6.SynEq
+import Gala.M6.InitCheck
 import Gala.M6.Validate
 import Gala.M6.ValidateInst
+import Gala.M6.InitCheckInst
 import Gala.M6.Fold
 import Gala.M6.FoldValidate
 import Gala.M6.FoldInst

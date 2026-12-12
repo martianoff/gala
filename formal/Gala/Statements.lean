@@ -40,6 +40,7 @@ import Gala.M5.InterpInst
 import Gala.M5.ResolveInst
 import Gala.M6.ValidateInst
 import Gala.M6.FoldInst
+import Gala.M6.InitCheckInst
 
 namespace Gala.Statements
 
@@ -1863,5 +1864,22 @@ theorem resolve_run :
     (Spec.funcArgs describeDs 1 describeF describeArgs).run.run resolveSt =
       (.ok [.str "Bob", .int 25, .str "designer"], { resolveSt with steps := 7 }) :=
   Gala.M5.resolve_run
+
+open Gala Gala.M5 Gala.M6 GoCore.Full in
+theorem initLoop_sim : ∀ (c : Ctx) (k : Nat) {d d' : Nat}, d ≤ d' → GSim k (initLoop c d) (initLoop c d') :=
+  Gala.M6.initLoop_sim
+
+open Gala Gala.M5 Gala.M6 GoCore.Full in
+theorem initCheck_sound : ∀ {q : Program} {d f : Nat} {σ : St}, initCheck q d f = some σ →
+    ∀ {d' f' : Nat}, d ≤ d' → f ≤ f' →
+      initRun q d' f' = (.ok (), shift (f' - f) σ) ∧ footOK (shift (f' - f) σ) = true :=
+  Gala.M6.initCheck_sound
+
+open Gala Gala.M5 Gala.M6 GoCore.Full in
+theorem initCheck_cells : ∀ {q : Program} {d f : Nat} {σ : St}, initCheck q d f = some σ →
+    ∀ {d' f' : Nat}, d ≤ d' → f ≤ f' →
+      (initRun q d' f').2.cells = σ.cells ∧ (initRun q d' f').2.globals = σ.globals ∧
+        (initRun q d' f').2.maps = σ.maps ∧ (initRun q d' f').2.out = "" :=
+  Gala.M6.initCheck_cells
 
 end Gala.Statements

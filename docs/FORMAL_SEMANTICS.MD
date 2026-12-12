@@ -1512,6 +1512,39 @@ M7's steps so far:
   Deferred: named arguments that are not literals and are given out of order. The CLI
   evaluates them in the written order through an IIFE with temporaries, and galaspec
   agrees. The lowering will build the same IIFE when a validated program first needs it.
+- **The std route, step 1: initializing the packages besides `main` is checked.** A
+  program whose Go imports the GALA `std` runs the initialization of `std`, `go_builtins`
+  and Go's `errors` before `main`. The validator accepts no other package besides main
+  (`initPackages`, `formal/Gala/M6/InitCheck.lean`), and its lane exports a program as the
+  GoCore lane does, with the runnable files of Go's standard library it imports
+  (`gocoreexport.AddStdlib`). `initCheck q d f` runs GoCore's initialization loop (the
+  one `runProgramAt` runs before `main`) at depth `d` with `f` steps, and accepts it when
+  it ends `ok`, has printed nothing, leaves no deferred call, `recover` or printing
+  pending, and has made only those packages' variables. Every cell it made is fresh: the
+  run starts with none. `initCheck_sound` proves, from GoCore's fuel adequacy, that the
+  loop at any larger depth and step budget ends `ok` in the same state, with only more
+  steps left. `initCheck_cells` adds that every cell, global and map is the same,
+  poisoned ones included. A variable whose initializer GoCore does not model is poisoned
+  by `initPkg`'s handler of `unsupported`, which `fuel` never reaches, so the poison is
+  the same at every larger budget. That is proved, not inferred from one run. `validate`
+  runs the check compiled, at the least depth `D` and steps `S` it finds, and its verdict
+  prints them. On the real `std` (`match_nested_subject_unread`): `D = 15`, `S = 1`,
+  8 globals (`errors.ErrUnsupported` and 7 of `std`'s), 10 cells and 1 map, in 0.3 s for
+  the whole `validate check`. `InitCheckInst.lean` pins the check on small programs: a
+  poisoned `std` variable accepted, with the same poison at a larger budget, and refusals
+  of initialization that prints, panics, stops `unsupported` outside a quiet package or
+  makes a variable of `main`. Lean's kernel does not evaluate `buildCtx`, so these are
+  `#guard`s of the compiled evaluator.
+  Six of `std`'s seven variables are poisoned (their initializers call `reflect` or
+  declare a `sync.Map`). There GoCore's state after initialization differs from Go's,
+  which runs those initializers. That is harmless only as long as no code a validated
+  program runs reads those variables. The next step proves this (`noStdGlobals`, decided
+  on the lowering), and any later widening of the lowering has to keep it. Until then,
+  programs whose Go has packages besides `main` stay rejected, with the check's result in
+  the reason: `match_nested_subject_unread` and `trailing_comma_params`. `errors` is Go's
+  standard library run by GoCore, so it rests on GoCore's fidelity to Go, as every other
+  Go code GoCore runs. The stdlib export in the validator lane is the Go AST exporter's,
+  already trusted. No new assumption: `quietInitPackages` is unchanged.
 
 **What stays trusted at the end:** the galop parser and the interpolated-string splitter
 (shared by both sides), the analyzer's type annotations, the Core JSON and Go AST
@@ -1607,7 +1640,7 @@ The table is honest about what the guarantees rest on.
 | gc's order of evaluation | The Go spec orders only calls, method calls and receives among themselves. GoCore's run takes gc's order (`Order.gc`, `formal/Gala/GoCore/Hoist.lean`): a rewrite modelling Go 1.25.5's order pass, which evaluates calls, builtins, slice expressions, type assertions and `&&`/`\|\|` at their place and the other operands after them. Where gc's choice depends on static types (a value converted to an interface) and could be observed, the run stops `unsupported` | Read from order.go of the pinned toolchain and tested against it: the same version check as the gc runtime model, and `go run` fixtures (`eval_order` to `eval_order4`, `eval_order_call`). That the rewrite leaves alone exactly the statements on which the two orders agree is argued, not yet proved; the differential run tests it. M5's theorems take the order as a parameter, so they do not rest on gc's |
 | Lean's `Float` and `Float32` (GoCore's floats, M4) | GoCore's float arithmetic is Lean's `Float`: the IEEE 754 binary64 of the build, C `double` under SSE on x86-64, with `Float32` its binary32. Trusted like the Lean compiler. Lean's kernel cannot see inside `Float`, so no theorem of M5 or M6 says anything about float values until an IEEE 754 specification is added: a proof covering a program says nothing about its float code | The rounding to and from exact values, the shortest digits and the conversions are computed exactly with `Nat` (`formal/Gala/GoCore/Float.lean`). The arithmetic is tested against `go run` by the differential run, and by fixtures whose results would differ with a fused multiply-add or without binary32 rounding (`formal/tests/gocore/src/floats.go`), on the x86-64 build of `gocore` |
 | Go AST exporter (`internal/formal/gocoreexport`, M4) | It decides which GoCore program the emitted Go is | A plain syntax dump of `go/ast`: every Go construct has a kind of its own and GoCore alone decides which it runs; literals are read as the Go type checker reads them; nothing but comments is dropped. A round-trip test prints every exported file back as Go and checks that it parses to the source's syntax tree, over the Go output of every example and of the GALA packages they import |
-| The validator's run (planned, M6) | Evaluated by Lean's kernel, or by compiled Lean when the kernel is too slow | The kernel needs no mitigation; compiled Lean is named as trusted where it is used |
+| The validator's run (M6, M7) | Evaluated by compiled Lean: `progEq` and the lowering, and the initialization check `initCheck`, whose soundness (`initCheck_sound`) is proved, but whose verdict on the real `std` comes from the compiled run, since Lean's kernel does not evaluate `buildCtx` | The Lean compiler is trusted where it is used; the theorems the verdicts feed are kernel-checked |
 | The transformer | **Not trusted.** It is what we test, and from M6 what we validate per program | — |
 
 ## Coverage

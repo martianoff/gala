@@ -14,6 +14,7 @@
   `p`, and reports it, since the fuel bound `(K + progS) * n + 3` depends on it.
 -/
 import Gala.M6.SynEq
+import Gala.M6.InitCheck
 import Gala.M5.Program
 
 namespace Gala.M6
@@ -112,15 +113,28 @@ def whyDiffers (lq q : Program) : String :=
       if gd.length != ld.length then s!"{gd.length} declarations, the lowering's {ld.length}"
       else "the files differ (names or package)"
 
+/-- What `initCheck` says of `q`'s initialization: its least depth `D` and steps `S` and
+    the size of the state it leaves, or why it is not accepted (`initReport`). -/
+def initNote (q : Program) : String :=
+  match initReport q with
+  | .ok (D, S, σ) => s!"init ok D={D} S={S} globals={σ.globals.size} cells={σ.cells.size} maps={σ.maps.size}"
+  | .error why => s!"init rejected: {why}"
+
 /-- Why the transpiler's document `q` is not a lone main file, if it is not: the Go of a
-    GALA package it imports (the `std` included) is part of what it runs. -/
+    GALA package it imports (the `std` included) is part of what it runs. Only main and
+    `initPackages` (the `std`, `go_builtins` and Go's `errors`) may be in it; for those, the
+    reason carries `initNote`, initialization's check. -/
 def shapeError (q : Program) : Option String :=
   match q.packages with
   | [pk] =>
     if pk.path != "main" || pk.name != "main" then some "the transpiler's Go is not package main"
     else if pk.files.length != 1 then some "the transpiler's main package is not one file"
     else none
-  | pks => some s!"the transpiler's Go has packages besides main: {(pks.filter (·.path != "main")).map (·.path)}"
+  | pks =>
+    let others := (pks.filter (·.path != "main")).map (·.path)
+    match others.filter (!initPackages.contains ·) with
+    | [] => some s!"the transpiler's Go has packages besides main: {others}; {initNote q}"
+    | out => some s!"the transpiler's Go has packages besides main and {initPackages}: {out}"
 
 /-- The verdict line and exit code of `validate check`, on a program's Core JSON `p` and
     the GoCore JSON `q` of the transpiler's Go for it, every package it runs included:
