@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
-	"strings"
 
 	"martianoff/gala/galaerr"
 	galaparser "martianoff/gala/internal/parser"
@@ -950,10 +949,7 @@ func (t *galaASTTransformer) transformCompositeLiteral(c compositeSrc) (ast.Expr
 // error instead of a diagnostic at the literal.
 func (t *galaASTTransformer) checkIntLiteral(tok litTok) error {
 	text := tok.text
-	if len(text) < 2 || text[0] != '0' || strings.IndexFunc(text, func(r rune) bool { return r < '0' || r > '9' }) >= 0 {
-		return nil
-	}
-	bad := strings.IndexAny(text, "89")
+	bad := galaparser.BadOctalDigit(text)
 	if bad < 0 {
 		return nil
 	}

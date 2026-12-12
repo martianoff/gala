@@ -1446,6 +1446,16 @@ programs it accepts, without rewriting the transformer. T5 and T7 need a typing 
 for the subset, which none of M1–M6 requires; they are scheduled only if the validator
 comes to need typing facts.
 
+M7's steps so far:
+- **Octal literals with a leading zero (an exporter fix).** The Core exporter used to
+  refuse `0644`, which GALA reads as octal, as Go does. It now exports the literal as
+  written (Core JSON version 12), and galaspec's reader (`Json.parseIntLit`) takes a
+  leading zero as base 8. A leading zero followed by an `8` or `9` (`0129`), which the
+  transpiler rejects, stays unsupported. The exporter's tests check each accepted text's
+  value with `go/constant`, and `GalaTests.lean` pins galaspec's reading of the same
+  texts. `octal_binary_literals` validates on the CLI's Go (`K = 11`): 7 validated
+  programs.
+
 **What stays trusted at the end:** the galop parser and the interpolated-string splitter
 (shared by both sides), the analyzer's type annotations, the Core JSON and Go AST
 exporters, galaspec's definitions (the meaning of GALA, checked against `docs/GALA.MD`),

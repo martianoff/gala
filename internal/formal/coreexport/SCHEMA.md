@@ -1,4 +1,4 @@
-# Core JSON, version 11
+# Core JSON, version 12
 
 Core JSON is the surface syntax of a GALA program as the formal semantics reads it
 (see [docs/FORMAL_SEMANTICS.MD](../../../docs/FORMAL_SEMANTICS.MD)). The exporter in
@@ -49,7 +49,7 @@ The spec does each of those itself; they are the transpiler steps under test.
 
 ```json
 {
-  "core": 11,
+  "core": 12,
   "files": [ { "kind": "file", ... } ]
 }
 ```
@@ -365,7 +365,8 @@ unsupported.
 
 An integer literal.
 
-- `text` (string): as written: decimal, `0x`, `0b` or `0o`. The spec reads the value.
+- `text` (string): as written: decimal, `0x`, `0b`, `0o`, or octal with a leading zero
+  (`0644`, version 12), as in Go. The spec reads the value.
 - `hint` (optional object): the analyzer's type for the literal on its own,
   `{"type": "int"}`. See [Type hints](#type-hints).
 
@@ -705,7 +706,7 @@ Every name an `unsupported` node can carry.
 | `named-sub-pattern` | a named sub-pattern of an extractor, `case Rect(Height = h)` |
 | `unit` | `()` |
 | `one-tuple` | `(a,)` |
-| `leading-zero` | an integer literal with a leading zero, `0755`, which Go reads as octal |
+| `leading-zero` | an integer literal with a leading zero and an `8` or `9`, `0129`: no octal number, so Go and the transpiler reject it |
 | `float-literal` | a floating-point literal |
 | `char-literal` | a rune literal, `'c'` |
 | `nil` | `nil` |
