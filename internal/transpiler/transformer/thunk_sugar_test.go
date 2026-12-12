@@ -312,6 +312,57 @@ func main() {
 	assert.Contains(t, out, "func() Getter {", "generated:\n%s", out)
 }
 
+// A companion Apply with no type argument written, whose type the slot it
+// fills gives (a declared result), takes its arguments against that type: a
+// function value of the thunk's type is the thunk itself, whether its type is
+// written or named, and a lambda returns the slot's type (#1696). Try(f) over
+// a `func() error` is still Try(() => f()), its error the Failure, so a
+// Try[error] slot with no type argument written is an error; a written
+// Try[error](f) keeps the error as the value (#1694). A thunk with no such
+// call takes the slot's type.
+func TestThunkSugar_TrySlotFixesThunkType(t *testing.T) {
+	trans := newThunkSugarTranspiler()
+	cases := []struct{ name, decl, contains, absent string }{
+		{"a func() error value for a written Try[error]", "func run(f func() error) Try[error] = Try[error](f)", "Apply(f)", "std.Void"},
+		{"a named func() error value for a written Try[error]", "type EF func() error\n\nfunc run(f EF) Try[error] = Try[error](f)", "Apply(f)", "std.Void"},
+		{"a named function value for a Try of its result", "type TH func() int\n\nfunc run(f TH) Try[int] = Try(f)", "Apply(f)", "func() TH"},
+		{"a named function value for a Try of itself", "type TH func() int\n\nfunc run(f TH) Try[TH] = Try(f)", "func() TH {", ""},
+		{"a lambda for a Try of a wider type", "func run() Try[int64] = Try(() => 7)", "func() int64 {", ""},
+		{"an error value with no call for a Try[error]", "struct MyErr(msg string)\n\nfunc (e MyErr) Error() string = e.msg\n\nfunc run() Try[error] = Try(() => MyErr(\"x\"))", "func() error {", "std.Void"},
+		{"a nil for a Try[error]", "func run() Try[error] = Try(() => nil)", "func() error {", "std.Void"},
+		{"a func() error value with nothing fixing the type", "func run(f func() error) = Try(f)", "std.Void", ""},
+		{"a positional struct literal of a type with an Apply", "struct Box[T any](v T)\n\nfunc (b Box[T]) Apply(o Option[T]) Box[T] = Box(o.GetOrElse(b.v))\n\nfunc run() Box[int] = Box(5)", "Box[int]{v: std.NewImmutable(5)}", ""},
+		{"a Try in a generic call's open slot", "func id[T any](x T) T = x\n\nfunc run() = id(Try(() => 5))", "func() int {", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			input := "package main\n\n" + tc.decl + "\n\nfunc main() {\n    Println(1)\n}"
+			out, err := trans.Transpile(input, "")
+			require.NoError(t, err)
+			assert.Contains(t, out, tc.contains, "generated:\n%s", out)
+			if tc.absent != "" {
+				assert.NotContains(t, out, tc.absent, "generated:\n%s", out)
+			}
+		})
+	}
+	// A Try[error] the slot gives, with no type argument written, keeps a
+	// non-nil error the Failure, so the Try is a Try[Void], not a Try[error].
+	for _, decl := range []string{
+		"func run(f func() error) Try[error] = Try(f)",
+		"import \"os\"\n\nfunc run(p string) Try[error] = Try(os.Remove(p))",
+		"func fail() error = nil\n\nfunc run() Try[error] = Try(() => fail())",
+		"func fail() error = nil\n\nfunc run() Try[error] = Try(() => {\n    fail()\n})",
+		"func fail() error = nil\n\nfunc run(c bool) Try[error] = Try(if (c) fail() else fail())",
+		"type EF func() error\n\nfunc run(f EF) Try[error] = Try(f)",
+	} {
+		t.Run(decl, func(t *testing.T) {
+			_, err := trans.Transpile("package main\n\n"+decl+"\n\nfunc main() {\n    Println(1)\n}", "")
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "is a Try[Void], not the Try[error] expected here")
+		})
+	}
+}
+
 // An explicit lambda argument must keep working unchanged (the sugar only adds a
 // path for bare expressions; lambdas already self-infer their return type).
 func TestThunkSugar_ExplicitLambdaStillWorks(t *testing.T) {
