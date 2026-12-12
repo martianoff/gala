@@ -9503,7 +9503,9 @@ func (t *galaASTTransformer) structCtorTypeSubst(
 // and Apply's parameter at the slot (expected) are read as the function types
 // they are or name (`type Handler func(int) float64`) and compared as Go
 // types (identicalTypes); a slot where Apply has no function parameter lowers
-// as before.
+// as before. A field of no function type where Apply has one is retyped too:
+// the argument is the field's value (`Box(two(), two())` for `struct Box(A
+// int, B int)` with `Apply(f func() int)`), never wrapped as Apply's thunk.
 //
 // Where the two differ, or Apply's cannot be compared (one naming a type
 // parameter the call masks, `func(int) T`), retype reports the field, the
@@ -9530,6 +9532,12 @@ func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotI
 	field, _ = transpiler.UnwrapSendable(field)
 	fieldFt := t.resolveTranspilerTypeAsFuncType(field)
 	applyFt := t.resolveTranspilerTypeAsFuncType(expected)
+	if fieldFt == nil && applyFt != nil && t.holdsNoFunc(field) {
+		// A field that holds no function where Apply takes one (a thunk,
+		// `Apply(f func() int)`): the argument is the field's value, not a
+		// function to wrap it in (#1733).
+		return field, true, false
+	}
 	if fieldFt == nil || applyFt == nil || transpiler.IsUnusable(*fieldFt) {
 		return nil, false, false
 	}
@@ -9537,6 +9545,46 @@ func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotI
 		return nil, false, true
 	}
 	return field, true, true
+}
+
+// holdsNoFunc reports whether a value of typ is known to be no function, so
+// an argument for a field of it is never a thunk: a basic type, an interface
+// with methods (`error`), which no function has, an array, map, channel,
+// pointer or struct type, a Go struct or named type over anything but a
+// function (`time.Duration`), or a GALA struct or sealed type, through any
+// alias. `any`, an empty interface, and a type this file cannot see through
+// (a Go function type without type information) may hold one.
+func (t *galaASTTransformer) holdsNoFunc(typ transpiler.Type) bool {
+	if transpiler.IsUnusableOrAny(typ) {
+		return false
+	}
+	typ = t.followAliasChain(typ)
+	if methods, isInterface := t.interfaceMethodNames(typ); isInterface {
+		return len(methods) > 0
+	}
+	if t.isInterfaceType(typ) {
+		return false
+	}
+	switch u := typ.(type) {
+	case transpiler.BasicType:
+		if transpiler.IsPrimitiveType(u.Name) {
+			return true
+		}
+	case transpiler.ArrayType, transpiler.MapType, transpiler.ChanType, transpiler.PointerType, transpiler.StructType:
+		return true
+	}
+	if td, _ := t.goTypeDataThroughAliases(typ); td != nil {
+		switch td.Kind {
+		case "struct":
+			return true
+		case "named":
+			_, isFunc := td.Underlying.(transpiler.FuncType)
+			return td.Underlying != nil && !isFunc && !td.Underlying.IsAny()
+		}
+		return false
+	}
+	meta := t.getTypeMeta(typ.BaseName())
+	return meta != nil && (meta.IsSealed || len(meta.FieldNames) > 0)
 }
 
 // literalField is the slot type (structFieldExpectedTypes: the declared type

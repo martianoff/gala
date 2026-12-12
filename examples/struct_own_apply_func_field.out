@@ -25,3 +25,11 @@ Some(4)
 2
 3.5
 1
+Lazy(2, 2)
+Lazy(5, 5)
+2 2
+Opt(Some(1), 2)
+2
+literal
+aliased
+1s
