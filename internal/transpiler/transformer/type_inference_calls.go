@@ -25,6 +25,14 @@ func (t *galaASTTransformer) inferSelectorExprType(e *ast.SelectorExpr) transpil
 	resolvedTypeName := t.resolveStructTypeName(baseTypeName)
 	if !xType.IsNil() && t.structFieldTypes[resolvedTypeName] != nil {
 		if fType, ok := t.structFieldTypes[resolvedTypeName][e.Sel.Name]; ok && !fType.IsNil() {
+			typeMeta := t.getTypeMeta(resolvedTypeName)
+			var ownParams []string
+			if typeMeta != nil {
+				ownParams = typeMeta.TypeParams
+			}
+			// The field's type is spelled at package scope, where a type
+			// parameter of the code here does not reach.
+			fType = t.qualifyHiddenOwnNames(fType, ownParams)
 			// If xType is a generic type, substitute type parameters in the field type
 			// e.g., for acc.V1 where acc is Tuple[HashMap[K,V], HashMap[K,V]],
 			// the field V1 has declared type Immutable[A], substitute A -> HashMap[K,V]
@@ -33,10 +41,8 @@ func (t *galaASTTransformer) inferSelectorExprType(e *ast.SelectorExpr) transpil
 			if ptr, ok := xType.(transpiler.PointerType); ok {
 				underlyingType = ptr.Elem
 			}
-			if genType, ok := underlyingType.(transpiler.GenericType); ok {
-				if typeMeta := t.getTypeMeta(resolvedTypeName); typeMeta != nil && len(typeMeta.TypeParams) > 0 {
-					return t.substituteConcreteTypes(fType, typeMeta.TypeParams, genType.Params)
-				}
+			if genType, ok := underlyingType.(transpiler.GenericType); ok && len(ownParams) > 0 {
+				return t.substituteConcreteTypes(fType, ownParams, genType.Params)
 			}
 			return fType
 		}

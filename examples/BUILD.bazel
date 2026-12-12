@@ -237,6 +237,14 @@ gala_exec_test(
     expected = "method_type_param_named_like_receiver.out",
 )
 
+# A struct field or alias of the package's type T, read inside a function
+# whose type parameter T hides the name (#1544).
+gala_exec_test(
+    name = "field_type_hidden_by_type_param",
+    src = "field_type_hidden_by_type_param.gala",
+    expected = "field_type_hidden_by_type_param.out",
+)
+
 # A wildcard typed pattern holds for every instance on a subject of type any
 # or of a type parameter too (#1644).
 gala_exec_test(
