@@ -406,6 +406,10 @@ func (t *galaASTTransformer) spellType(typ transpiler.Type) ast.Expr {
 			if v.Package == registry.StdPackageName {
 				return t.stdIdent(v.Name)
 			}
+			if t.hiddenOwnType(v) {
+				panic(galaerr.NewCodedSemanticError(galaerr.CodeHiddenPackageType, t.lastLine, t.lastCol,
+					hiddenOwnTypeMessage(v.Name), hiddenOwnTypeHint(v.Name)))
+			}
 			// A foreign Go package whose *name* collides with the current GALA
 			// package (e.g. `io/fs` — package name "fs" — referenced from GALA's
 			// own `fs` stdlib package) carries an ImportPath, which
