@@ -1469,10 +1469,23 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 		// it is written as lowerArg records the others, so the call
 		// evaluates its arguments in written order (call_order.go).
 		if expr, ok := preTransformed[i]; ok {
+			// A box var's address must fit the parameter as written and as
+			// the other arguments bound it.
 			if pi := methodParamIndex(methodMeta, i); pi >= 0 && pi < len(methodParams) {
-				if err := t.boxAddressForSlot(expr, slot{typ: methodParams[pi]}); err != nil {
-					return true, nil, err
+				declared := methodParams[pi]
+				if arr, ok := declared.(transpiler.ArrayType); ok && !arr.Fixed && !v.spread && methodMeta.Variadic && pi == len(methodParams)-1 {
+					declared = arr.Elem
 				}
+				bound := t.expectedArgType(genMethodCtx, i, v.spread)
+				if transpiler.IsUnusable(bound) {
+					bound = declared
+				}
+				if t.isBoxAddress(expr) && !(t.fitsBoxAddress(expr, declared) && t.fitsBoxAddress(expr, bound)) {
+					if err := t.boxAddressForSlot(expr, slot{}); err != nil {
+						return true, nil, err
+					}
+				}
+				t.settleBoxAddress(expr, declared)
 			}
 			t.recordCallArg(v, expr)
 			mArgs = append(mArgs, expr)

@@ -16,9 +16,9 @@ import (
 func (t *galaASTTransformer) unaryOperation(op string, at, operand srcNode, expr ast.Expr) (ast.Expr, error) {
 	switch op {
 	case "&":
-		// `&w` of a box var given to a call is the box's address, checked
-		// against the parameter it fills (boxAddressForSlot).
-		if box := t.boxVarPlace(ast.Unparen(expr)); box != nil && isCallArgument(at.node) {
+		// `&w` of a box var is the box's address, which only a slot spelling
+		// that box takes (boxAddress).
+		if box := t.boxVarPlace(ast.Unparen(expr)); box != nil {
 			return t.boxAddress(box, at), nil
 		}
 		if err := t.immutableAddressError(at, operand, expr); err != nil {
@@ -819,6 +819,15 @@ func (t *galaASTTransformer) carriesLambda(f exprForm) bool {
 // (consumesSlotType). A lambda body is never lowered against the outer slot:
 // it gets typedSlot(the lambda's result type).
 func (t *galaASTTransformer) lowerAgainst(e exprSrc, s slot, strict bool) (ast.Expr, error) {
+	expr, err := t.lowerAgainstSlot(e, s, strict)
+	if err == nil {
+		t.settleBoxAddress(expr, s.typ)
+	}
+	return expr, err
+}
+
+// lowerAgainstSlot is lowerAgainst before a box var's address is settled.
+func (t *galaASTTransformer) lowerAgainstSlot(e exprSrc, s slot, strict bool) (ast.Expr, error) {
 	untyped := transpiler.IsUnusable(s.typ)
 	// A result value of a Go-results body is checked where it is written:
 	// each branch of an if or match lowered against the slot is one, with a
@@ -1499,6 +1508,10 @@ func (t *galaASTTransformer) unwrapImmutable(expr ast.Expr) ast.Expr {
 		}
 	}
 
+	// A box var's address is the box's place, never read through.
+	if t.isBoxAddress(expr) {
+		return expr
+	}
 	typeObj := t.getExprTypeName(expr)
 	if t.isImmutableType(typeObj) {
 		return &ast.CallExpr{

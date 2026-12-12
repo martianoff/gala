@@ -708,8 +708,10 @@ func IsImmutableType(typ Type) bool {
 	if IsUnusable(typ) {
 		return false
 	}
+	// A pointer's base name is its element's behind a `*`
+	// (`*std.Immutable`); a pointer to a box is no box.
 	base := typ.BaseName()
-	return base == TypeImmutable || strings.HasSuffix(base, "."+TypeImmutable)
+	return base == TypeImmutable || !strings.HasPrefix(base, "*") && strings.HasSuffix(base, "."+TypeImmutable)
 }
 
 // SourcePos is a 1-based line, 0-based column (ANTLR convention) position in a source file.

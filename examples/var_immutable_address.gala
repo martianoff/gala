@@ -1,9 +1,11 @@
 package main
 
-// A var written Immutable[T] is typed T, but a parameter that spells the box
+// A var written Immutable[T] is typed T, but a slot that spells the box
 // (`*Immutable[T]`, `inout Immutable[T]`) takes its address: the box's own.
 
 struct Counter(base int)
+
+struct Holder(var p *Immutable[int])
 
 func show(inout c Immutable[int]) string = s"<${c.Get()}>"
 
@@ -11,9 +13,19 @@ func peek(p *Immutable[int]) int = (*p).Get()
 
 func (c Counter) peek(p *Immutable[int]) int = (*p).Get() + c.base
 
+var shared Immutable[int] = NewImmutable(3)
+
+func sharedBox() *Immutable[int] = &shared
+
 func main() {
     var w Immutable[int] = NewImmutable(1)
     Println(show(&w), peek(&w), peek(p = &w), Counter(10).peek(&w))
     w = NewImmutable(5)
     Println(show(&w), peek(&w))
+    var h = Holder(&w)
+    var q *Immutable[int] = sharedBox()
+    Println(peek(h.p), peek(q))
+    h.p = q
+    q = &w
+    Println(peek(h.p), peek(q))
 }

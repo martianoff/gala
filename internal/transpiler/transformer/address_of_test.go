@@ -356,6 +356,50 @@ func main() {
 			want: "wrap(&w)",
 		},
 		{
+			name: "var written Immutable[T] returned as *Immutable[T]",
+			input: `package main
+
+func box() *Immutable[int] {
+    var w Immutable[int] = NewImmutable(3)
+    return &w
+}
+
+func main() {
+    Println((*box()).Get())
+}`,
+			want: "return &w",
+		},
+		{
+			name: "var written Immutable[T] given to a *Immutable[T] field and var",
+			input: `package main
+
+struct Holder(var p *Immutable[int])
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    var h = Holder(&w)
+    var q *Immutable[int] = &w
+    h.p = q
+    Println((*h.p).Get(), (*q).Get())
+}`,
+			want: "var q *std.Immutable[int] = &w",
+		},
+		{
+			name: "var written Immutable[T] given to a tail call's *Immutable[T] parameter",
+			input: `package main
+
+func loop(p *Immutable[int], n int) int {
+    var w Immutable[int] = NewImmutable(n)
+    if n == 0 { (*p).Get() } else { loop(&w, n - 1) }
+}
+
+func main() {
+    var x Immutable[int] = NewImmutable(7)
+    Println(loop(&x, 2))
+}`,
+			want: "return loop(&w, n-1)",
+		},
+		{
 			name: "var written Immutable[T] lent to an inout Immutable[T] parameter",
 			input: `package main
 
