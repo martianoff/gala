@@ -909,6 +909,9 @@ func (t *galaASTTransformer) lowerAgainst(e exprSrc, s slot, strict bool) (ast.E
 		if err := t.checkConstSlot(expr, s.typ, e.at()); err != nil {
 			return nil, err
 		}
+		if err := t.checkTypedTypeParamSlot(expr, s.typ, e.at()); err != nil {
+			return nil, err
+		}
 		if err := t.checkInterfaceSlot(expr, s.typ, e.at()); err != nil {
 			return nil, err
 		}
@@ -943,7 +946,7 @@ func (t *galaASTTransformer) lowerResultAgainst(e exprSrc, s slot, strict bool) 
 		t.typeNilAs(expr, s.typ)
 		t.typeConstAs(expr, s.typ)
 	}
-	return expr, nil
+	return t.boxForSlot(expr, s.typ), nil
 }
 
 // typeConstAs gives expr, when it is an untyped constant (isUntypedConst),

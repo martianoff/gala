@@ -1,0 +1,23 @@
+package main
+
+// A generic struct's default that constructs another generic struct reads
+// that struct's defaults against its own type parameters. When one of them
+// cannot be written for every type argument (`Some(1)` for an `Option[T]`),
+// the outer struct's Go constructor takes the field as a parameter, and the
+// GALA constructions keep their defaults.
+
+struct In[T any](Z T, Y Option[T] = Some(1))
+
+struct Out[T any](Z T, F func(T) In[T] = (x) => In(x))
+
+struct Twice[T any](Z T, G func(T, T) Tuple[In[T], In[T]] = (a, b) => (In(a), In(b)))
+
+struct Fine[T any](Z T, Y Option[T] = None())
+
+struct Wrap[T any](Z T, F func(T) Fine[T] = (x) => Fine(x))
+
+func main() {
+    Println(Out(1).F(2).Y)
+    Println(Twice(1).G(3, 4).V2.Y)
+    Println(Wrap("w").F("v").Y)
+}

@@ -56,6 +56,7 @@ func (t *galaASTTransformer) scopedStateChecks() []struct {
 		{"returnSlot", t.returnSlot.typ != nil || t.returnSlot.fillable || t.returnSlot.deferred != nil || t.returnSlot.typeParams != nil},
 		{"expectedArgTypes", len(t.expectedArgTypes.stack) != 0},
 		{"loweringDefault", t.loweringDefault != nil},
+		{"goCtor", t.goCtor != nil},
 		{"interpolationScope", t.interpolationScope != nil},
 		{"callFrames", len(t.callFrames) != 0},
 		{"matchInStatementPos", t.matchInStatementPos},
@@ -231,6 +232,7 @@ func (t *galaASTTransformer) saveScopedState() scopedStateSnapshot {
 func (t *galaASTTransformer) captureScopedState() func() {
 	saved := t.saveScopedState()
 	loweringDefault, tryThunk, pending := t.loweringDefault, t.tryThunkLambda, t.pendingMatchStmtBlock
+	goCtor := t.goCtor
 	interpolation, frames := t.interpolationScope, t.callFrames
 	matchPos, localDecl, hoistedPre := t.matchInStatementPos, t.localDeclaration, t.hoistedPre
 	dots, owner, nameDepth, probes := t.signatureDots, t.equalOwner, t.typeNameDepth, t.mismatchProbes
@@ -248,6 +250,7 @@ func (t *galaASTTransformer) captureScopedState() func() {
 		}
 		t.restoreScopedState(saved)
 		t.loweringDefault, t.tryThunkLambda, t.pendingMatchStmtBlock = loweringDefault, tryThunk, pending
+		t.goCtor = goCtor
 		t.interpolationScope, t.callFrames = interpolation, frames
 		t.matchInStatementPos, t.localDeclaration, t.hoistedPre = matchPos, localDecl, hoistedPre
 		t.signatureDots, t.equalOwner, t.typeNameDepth, t.mismatchProbes = dots, owner, nameDepth, probes
@@ -262,6 +265,7 @@ func (t *galaASTTransformer) restoreScopedState(s scopedStateSnapshot) {
 	t.typeParamConstraints = s.typeParamConstraints
 	t.expectedArgTypes.stack = t.expectedArgTypes.stack[:s.argDepth]
 	t.loweringDefault, t.tryThunkLambda, t.pendingMatchStmtBlock = nil, lambdaSrc{}, nil
+	t.goCtor = nil
 	t.calleeTypeParams = nil
 	t.interpolationScope = nil
 	t.callFrames = nil

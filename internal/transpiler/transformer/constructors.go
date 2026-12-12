@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
-	"strings"
 
 	"martianoff/gala/galaerr"
 	galaparser "martianoff/gala/internal/parser"
@@ -47,7 +46,10 @@ func (t *galaASTTransformer) lowerIdentifier(name string, at srcNode) (ast.Expr,
 				return nil, err
 			}
 		}
-		if _, boxed := t.valKind(name); boxed {
+		// A boxed val, and a var written Immutable[T] (markBoxVar), is read
+		// as the value in its box; a slot that takes the box takes it back
+		// (asBox).
+		if _, boxed := t.valKind(name); boxed || s.boxVars[name] {
 			t.markSourceRef(ident)
 			return &ast.CallExpr{
 				Fun: &ast.SelectorExpr{
@@ -296,7 +298,7 @@ func (t *galaASTTransformer) wrapImmutableFieldValueTypes(value ast.Expr, fieldT
 // of its element type is taken as it is.
 func (t *galaASTTransformer) newImmutableFor(value ast.Expr, target transpiler.Type) ast.Expr {
 	if t.isBoxOf(value, target) {
-		return value
+		return t.asBox(value)
 	}
 	if typeArg := t.immutableTypeArg(value, target); typeArg != nil {
 		return &ast.CallExpr{
@@ -947,10 +949,7 @@ func (t *galaASTTransformer) transformCompositeLiteral(c compositeSrc) (ast.Expr
 // error instead of a diagnostic at the literal.
 func (t *galaASTTransformer) checkIntLiteral(tok litTok) error {
 	text := tok.text
-	if len(text) < 2 || text[0] != '0' || strings.IndexFunc(text, func(r rune) bool { return r < '0' || r > '9' }) >= 0 {
-		return nil
-	}
-	bad := strings.IndexAny(text, "89")
+	bad := galaparser.BadOctalDigit(text)
 	if bad < 0 {
 		return nil
 	}

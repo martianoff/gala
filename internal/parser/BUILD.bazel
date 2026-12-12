@@ -8,6 +8,7 @@ go_library(
         "go_directive.go",
         "go_func_literal.go",
         "go_habits.go",
+        "int_literal.go",
         "native_errors.go",
         "native_lex.go",
         "native_tree.go",

@@ -1,0 +1,64 @@
+package transformer_test
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// TestPlaceholderSlotTypeParam pins that a placeholder or lambda over a type
+// parameter only the call's slot gives takes the slot's type, and that a `_`
+// in an argument filling a function-typed parameter is that call's own, not
+// a placeholder of the slot the call fills (#1561). With no slot, a lambda
+// there is GALA-E0033.
+func TestPlaceholderSlotTypeParam(t *testing.T) {
+	const header = `package main
+
+func lift[A any](f func(A) A) func(A) A = f
+
+func id[A any](a A) A = a
+
+func both[A any, B any](f func(A) A, g func(B) B) func(A) A = f
+
+func adder(n int) func(int) int = (x) => x + n
+
+func applyF(h func(int) func(int) int, n int) int = h(n)(1)
+
+struct Op(f func(int) int)
+
+func twice(n int) int = n * 2
+
+func pickOp(h func(Op) func(int) int, o Op) int = h(o)(5)
+
+func apply(h func(int) int, n int) int = h(n)
+
+func main() {
+    `
+	tests := []struct {
+		name, body string
+		contains   string
+		wantErr    string
+	}{
+		{name: "a placeholder", body: `Println(apply(lift(_ * 3), 3))`, contains: "apply(lift(func(__p0 int) int {\n\t\treturn __p0 * 3\n\t}), 3)"},
+		{name: "a lambda", body: `Println(apply(lift((x) => x * 3), 3))`, contains: "apply(lift(func(x int) int {\n\t\treturn x * 3\n\t}), 3)"},
+		{name: "a typed val", body: "val g func(int) int = lift(_ - 1)\n    Println(g(3))", contains: "lift(func(__p0 int) int {\n\t\treturn __p0 - 1\n\t})"},
+		{name: "a value-typed parameter's placeholder is the slot's", body: `Println(apply(id(_) * 5, 3))`, contains: "apply(func(__p0 int) int {\n\t\treturn id(__p0) * 5\n\t}, 3)"},
+		{name: "a `_` a value-typed call takes is the slot's", body: `Println(applyF(lift(adder(_)), 3))`, contains: "applyF(func(__p0 int) func(int) int {\n\t\treturn lift(adder(__p0))\n\t}, 3)"},
+		{name: "a member of `_` is the slot's", body: `Println(pickOp(lift(_.f), Op(twice)))`, contains: "pickOp(func(__p0 Op) func(int) int {\n\t\treturn lift(__p0.f.Get())\n\t}, Op{f: std.NewImmutable(twice)})"},
+		{name: "a lambda over a type parameter the slot does not give", body: `Println(apply(both(_ * 3, (y) => y), 3))`, wantErr: "GALA-E0033"},
+		{name: "a lambda with no slot", body: "val f = lift((x) => x * 3)\n    Println(f(1))", wantErr: "GALA-E0033"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := newAliasExpectedTranspiler().Transpile(header+tt.body+"\n}\n", "")
+			if tt.wantErr != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Contains(t, got, tt.contains)
+		})
+	}
+}

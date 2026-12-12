@@ -2,6 +2,8 @@ package coreexport_test
 
 import (
 	"bytes"
+	"go/constant"
+	"go/token"
 	"os"
 	"path/filepath"
 	"testing"
@@ -311,10 +313,10 @@ func TestHintsAreOptional(t *testing.T) {
 
 // TestSourceTextEdges checks the cases where the source text and the
 // program's meaning part: a byte order mark, carriage returns in a raw
-// string, and an integer literal Go reads as octal.
+// string, and a leading-zero integer literal with no octal value.
 func TestSourceTextEdges(t *testing.T) {
 	src := coreexport.Source{Path: "edges.gala",
-		Text: string(rune(0xFEFF)) + "package main\r\n\r\nval s = `a\r\nb`\r\nval o = 0755\r\nval z = 0\r\n"}
+		Text: string(rune(0xFEFF)) + "package main\r\n\r\nval s = `a\r\nb`\r\nval o = 0129\r\nval z = 0\r\n"}
 	p, err := coreexport.Export([]coreexport.Source{src}, hinted)
 	require.NoError(t, err)
 	data, err := coreexport.Marshal(p)
@@ -326,6 +328,50 @@ func TestSourceTextEdges(t *testing.T) {
 	require.Equal(t, &coreexport.Unsupported{What: coreexport.UnsupportedLeadingZero,
 		Pos: coreexport.Pos{Line: 5, Col: 9, Off: 43, End: 47}}, decls[1].(*coreexport.Val).Values[0])
 	require.Equal(t, "0", decls[2].(*coreexport.Val).Values[0].(*coreexport.Int).Text)
+}
+
+// TestIntLiteralValues checks that every integer literal the exporter
+// accepts keeps its text, and that the text means under go/constant the value
+// the transpiled program has. galaspec's reading of the same texts is pinned
+// in formal/tests/GalaTests.lean (Json.parseIntLit).
+func TestIntLiteralValues(t *testing.T) {
+	tests := []struct {
+		lit  string
+		want int64
+	}{
+		{"0644", 0o644},
+		{"0o644", 0o644},
+		{"0O755", 0o755},
+		{"00", 0},
+		{"0", 0},
+		{"0b101", 5},
+		{"0x1F", 31},
+		{"0x89", 0x89},
+		{"420", 420},
+	}
+	for _, tt := range tests {
+		t.Run(tt.lit, func(t *testing.T) {
+			src := coreexport.Source{Path: "lit.gala", Text: "package main\n\nval x = " + tt.lit + "\n"}
+			p, err := coreexport.Export([]coreexport.Source{src}, hinted)
+			require.NoError(t, err)
+			v0 := p.Files[0].Decls[0].(*coreexport.Val).Values[0]
+			n, ok := v0.(*coreexport.Int)
+			require.True(t, ok, "exported as %T", v0)
+			require.Equal(t, tt.lit, n.Text)
+			v, exact := constant.Int64Val(constant.MakeFromLiteral(n.Text, token.INT, 0))
+			require.True(t, exact)
+			require.Equal(t, tt.want, v)
+		})
+	}
+}
+
+// TestIntLiteralSeparators checks that GALA's lexer has no `_` separators:
+// such a literal is a syntax error, so no exported literal holds one.
+func TestIntLiteralSeparators(t *testing.T) {
+	for _, lit := range []string{"0x_FF", "1_000"} {
+		_, err := coreexport.Export([]coreexport.Source{{Path: "lit.gala", Text: "package main\n\nval x = " + lit + "\n"}}, hinted)
+		require.Error(t, err, lit)
+	}
 }
 
 // TestSyntaxErrorIsAnError checks that a file that does not parse is an

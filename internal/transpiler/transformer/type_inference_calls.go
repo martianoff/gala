@@ -14,9 +14,13 @@ import (
 func (t *galaASTTransformer) inferSelectorExprType(e *ast.SelectorExpr) transpiler.Type {
 	xType := t.getExprTypeNameManual(e.X)
 	// A field read through an alias of a pointer (`type Ref *T`) is a field
-	// of T.
-	if ptr, ok := t.followAliasChain(xType).(transpiler.PointerType); ok {
-		xType = ptr
+	// of T, and one read through an alias of a generic instance a field of
+	// that instance: `FPair[string]` for `type FPair[B any]
+	// Triple[float64, B]` is `Triple[float64, string]`, whose arguments bind
+	// Triple's own type parameters.
+	switch named := t.followAliasChain(xType).(type) {
+	case transpiler.PointerType, transpiler.GenericType:
+		xType = named
 	}
 	xTypeName := xType.String()
 	// Extract base type name (strip generic parameters + pointer prefix)
@@ -84,9 +88,10 @@ func (t *galaASTTransformer) inferSelectorExprType(e *ast.SelectorExpr) transpil
 			qualName := pkgName + "." + e.Sel.Name
 			// An imported package-level binding: a var is T, a val the
 			// std.Immutable[T] it lowers to — even with T unknown, so the
-			// unwrap still happens.
+			// unwrap still happens. A val that is the box of a box var
+			// (#1701) is that box, as the box var is.
 			if pv := t.importedPackageVal(x.Name, e.Sel.Name); pv != nil {
-				if !pv.IsVal {
+				if !pv.IsVal || pv.Boxed {
 					return pv.Type
 				}
 				return transpiler.GenericType{
@@ -811,6 +816,11 @@ func (t *galaASTTransformer) inferGetMethodType(e *ast.CallExpr, sel *ast.Select
 	if innerSel, ok := sel.X.(*ast.SelectorExpr); ok {
 		// Get the type of the receiver (e.g., for c.value, get type of c)
 		recvType := t.getExprTypeNameManual(innerSel.X)
+		// A field read through an alias of a pointer (`type Ref *T`) is a
+		// field of T (isImmutableField).
+		if ptr, isPtr := t.pointerOf(recvType); isPtr {
+			recvType = ptr
+		}
 		if !recvType.IsNil() {
 			baseRecvTypeName := recvType.String()
 			if idx := strings.Index(baseRecvTypeName, "["); idx != -1 {

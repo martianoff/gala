@@ -270,6 +270,8 @@ def requiredTheorems : List Name := [
   `Gala.M5.spinM_lowerProgram,
   `Gala.M5.spinM_spec_diverges,
   `Gala.M5.spin_program_diverges,
+  `Gala.M5.big_lowerProgram,
+  `Gala.M5.litsE_pat,
   `Gala.M5.scanFmtArgs_eq,
   `Gala.M5.sprintf_correct,
   `Gala.M5.sprintf_inst,

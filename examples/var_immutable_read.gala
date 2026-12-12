@@ -1,0 +1,66 @@
+package main
+
+// A var written `Immutable[T]` is typed T: a read of it where a T is needed
+// is the value in its box, at package level too, and so is a value bound
+// from it. Its compound assignments and increments compute from that value
+// and box the result again, and a T it is given is put in a box (#1695).
+
+var g Immutable[int] = NewImmutable(1)
+
+val pg int = g
+
+func twice(n int) int = n * 2
+
+func show(b Immutable[int]) string = s"<${b.Get()}>"
+
+// A name bound from a package-level box var declared later reads as its
+// value too, and still holds the box an Immutable[int] takes.
+func useLate() {
+    h := late
+    val k = late
+    Println(h + 1, show(h), k * 2, show(k))
+    Println(Some(late), (late, 2))
+}
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    Println(w + 1)
+    val y int = w
+    var v int = w
+    Println(y, v, pg, g + 10)
+    val copied = w
+    Println(copied * 3, show(copied))
+    z0 := w
+    Println(z0 + 4, show(z0))
+    Println(twice(w))
+    Println(Some(w), (w, w))
+    w += 2
+    Println(w)
+    w++
+    w -= 1
+    Println(w)
+    w *= 1 + 1
+    Println(w)
+    val plain = 5
+    var z Immutable[int] = plain
+    z = plain + 1
+    Println(z, show(z))
+    var s Immutable[string] = NewImmutable("a")
+    s += "b"
+    Println(s + "!", s.Get())
+    var o Immutable[Option[int]] = NewImmutable(Some(4))
+    Println(o.Get(), o.GetOrElse(0))
+    useLate()
+    bumpLate()
+    Println(late, lateCopy + 1)
+}
+
+// A package-level val of a box var declared later holds its value, and
+// such a box var steps like any other.
+val lateCopy = late
+
+func bumpLate() {
+    late++
+}
+
+var late Immutable[int] = NewImmutable(5)

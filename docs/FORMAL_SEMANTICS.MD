@@ -952,7 +952,8 @@ result is a `Full.Program` of two packages: `main`, lowered from the source, and
 checks that each is exactly the declaration of the same name in the exported standard
 library, as GoCore syntax. The theorems hold relative to `stdExcerpt`, and say so. The
 real standard library has more declarations, and package-level variables of its own;
-that adding them changes no run is a lemma M6 owes.
+that adding them changes no run is not proved: M6 stopped at measuring it (step 4 under
+[M6](#m6-per-program-translation-validation)), so the caveat stays.
 GoCore's models are trusted as GoCore is: `fmt`, the five `libFuncs` (`FormatStruct`,
 `Copy`, `Equal`, `EvalOperand`, `recoveredError`), `Immutable.Format` (hand-written in
 `std/types.go`), through which `FormatStruct` prints a struct's `Immutable` fields, and
@@ -1349,12 +1350,44 @@ Each step is its own pull request with a theorem.
     fuel, the folded one does the same at the same depth. The first gives the forward
     statement, the second divergence. The guarantee rests on the same five entries as
     step 2's.
-  - **The lowering's own literals.** The lowering writes a lone integer literal as it is
-    (`lowerLit`) without checking that it fits `int`; galaspec's run stops `unsupported` at
-    one that does not (`Spec.intLit`), so no claim is made about a run that evaluates it,
-    but one in code no run reaches would be lowered into Go gc rejects. That is the same
-    representability gap on the lowering's side; it is noted here, not closed.
+  - **The lowering's own literals.** The lowering writes an integer literal as it is
+    (`lowerLit`), and galaspec's run stops `unsupported` only at one it evaluates
+    (`Spec.intLit`), so a literal outside `int` in code no run reaches would be lowered
+    into Go gc rejects. `lowerProgram` refuses a program with an integer literal outside
+    `[-2^63, 2^63)` anywhere, patterns and default values included (`litsOK`,
+    `formal/Gala/M5/Program.lean`; `big_lowerProgram` pins a refusal, `litsE_pat` the
+    bounds and a pattern). No program the lowering accepted before is refused.
   - 6 programs validate now: step 2's 5 and `hex_literals` (`K = 11`).
+- **Step 4 (stopped at the measurement): the real `std`.** `match_nested_subject_unread`'s
+  Go imports the GALA `std` and adds the generated `Copy`, `Equal` and `String` methods on
+  `Box`. Validating it needs a proof that initializing the real `std`, as exported to
+  GoCore, ends normally, prints nothing and changes no run of `main`. Measured on that
+  export: 375 declarations (308 functions, 56 types, 11 value declarations: four constant
+  declarations and seven variable declarations, whose initializers call `reflect.TypeFor`
+  and `reflect.TypeOf`, declare `sync.Map`s and build a map literal), and no `init`
+  function. GoCore initializes a package with the same depth and step budget as `main`
+  (`runProgramAt`), allocating cells and writing globals, so `std`'s initialization is not
+  the no-op M5's `initPkg_nop` covers. GoCore has no model of `reflect.TypeFor`,
+  `reflect.TypeOf` or `sync.Map`: those initializers are poisoned, not run, which is
+  correct only under the `quietInitPackages` assumption (see [What is
+  trusted](#what-is-trusted)). Deciding the initialization by evaluation in Lean's kernel
+  is infeasible at this size, and a symbolic proof is last-percent work, so the step stops
+  at the measurement:
+  - `match_nested_subject_unread` stays rejected: the CLI's Go has packages besides
+    `main` (the GALA `std` and `go_builtins`), and the generated methods, which the
+    lowering does not write.
+  - The `stdExcerpt` caveat stays. M5's theorems for a program with a struct or a sealed
+    type hold relative to `stdExcerpt`, not the real `std`. It does not reach a validated
+    program: the validator accepts only Go whose one package is `main`, so no validated
+    program imports `std`. It would apply again to any future validation of Go that does.
+  - Trigger to revisit: a GoCore model of `reflect.TypeFor`, `reflect.TypeOf` and
+    `sync.Map`.
+- **Status: M6's exit criterion is not met.** M6 is done when every program of the corpus
+  `lowerProgram` accepts (6 of them) validates on the CLI's real Go in CI. 5 of the 6 do
+  (`hex_literals`, `if_expression_block`, `tco_deep_sum`, `tco_factorial`,
+  `tco_match_self_call`), with 1 generated program (`fuzzprograms/seed-014`): 6 validated
+  programs in all. `match_nested_subject_unread` is rejected, for the reason and with the
+  trigger in step 4.
 - **Normalizations M3 left to prove.** M3's model of `match` (retired at M5 step 4d)
   differed from what the transformer emits in six deliberate ways. M5's lowering writes
   the CLI's text for the `match` shapes it covers (checked by `rfl` against the CLI's
@@ -1412,6 +1445,16 @@ correct, is not planned: per-program validation gives the same guarantee for the
 programs it accepts, without rewriting the transformer. T5 and T7 need a typing judgment
 for the subset, which none of M1–M6 requires; they are scheduled only if the validator
 comes to need typing facts.
+
+M7's steps so far:
+- **Octal literals with a leading zero (an exporter fix).** The Core exporter used to
+  refuse `0644`, which GALA reads as octal, as Go does. It now exports the literal as
+  written (Core JSON version 12), and galaspec's reader (`Json.parseIntLit`) takes a
+  leading zero as base 8. A leading zero followed by an `8` or `9` (`0129`), which the
+  transpiler rejects, stays unsupported. The exporter's tests check each accepted text's
+  value with `go/constant`, and `GalaTests.lean` pins galaspec's reading of the same
+  texts. `octal_binary_literals` validates on the CLI's Go (`K = 11`): 7 validated
+  programs.
 
 **What stays trusted at the end:** the galop parser and the interpolated-string splitter
 (shared by both sides), the analyzer's type annotations, the Core JSON and Go AST
@@ -1501,6 +1544,7 @@ The table is honest about what the guarantees rest on.
 | gala2lean's translator and prelude | They decide what its Lean definitions mean | Mechanical rules; independent of galaspec; compared with galaspec and Go on every translated program |
 | Go toolchain and runtime | GoCore models the subset the transpiler emits, as whole programs (`formal/Gala/GoCore/*.lean`, from M4). That real Go behaves as GoCore says is assumed | GoCore runs next to `go run` on the transformer's output for every program in the corpus, and on fixtures whose expectations come from `go run` (`formal/tests/gocore`); runs Go aborts for lack of stack or memory are outside every claim |
 | GoCore's models of `fmt` and of the standard library's hand-written functions | GoCore runs the exported Go, but not Go's own standard library, nor the reflective functions of GALA's (`std/types.go`). `fmt`'s `Println`, `Print`, `Sprint`, `Printf`, `Sprintf` and `Errorf` (without `%w`, `errors.New` of its text; with `%v %d %s %t %x %X %e %E %f %F %g %G %c %T %%`, and flags, width and precision on integers, floats, booleans and strings, except `#` and `%+v` on floats; `%T` prints a type as `reflect` does, naming type arguments' packages by import path, except an interface type with methods or a struct type with fields in it, which `error` and tags make ambiguous to GoCore, a local type in a type argument (gc numbers it, `main.L·1`), and outside type arguments a package whose name GoCore cannot tell from its path) are modelled, and so are `slices.Clip`, `internal/stringslite.Clone` (a copy of a string, which is the string: strings are immutable; internal/stringslite/strings.go), `FormatStruct`, `Copy`, `Equal`, `EvalOperand`, `recoveredError` (a Try Failure's error, with its recorded stack left nil; a panic value neither an error nor a string gets `fmt.Errorf("panic: %v", r)`, which is `errors.New` of its text. Only `PanicStack` reads the stack, through `runtime.CallersFrames`, which GoCore does not run; `TestRecoveredErrorShape` and `TestPanicErrorPcsReaders` pin both), `Immutable.Format` and `(*panicError).Format`, replaced by name (`libFuncs` in `formal/Gala/GoCore/Eval.lean`); `fmt.Stringer` is the defined interface type of `fmt/print.go` (`libType?`). A map prints its entries sorted by key, in `internal/fmtsort`'s order. Anything `fmt` would print as `%!verb(...)` or as an address is unsupported, never imitated | Each model cites the code it follows; the differential run against `go run` tests them |
+| Quiet package initialization (`quietInitPackages`, `formal/Gala/GoCore/Run.lean`) | GoCore vs Go. The packages on the list, the GALA `std` among them, are assumed to print nothing and not to panic while they initialize: `std`'s initialization is assumed to print nothing, and an initializer that needs `reflect`, `sync` or `encoding/json`, which GoCore does not model, is poisoned instead of run (reading it ends the run `unsupported`). Every claim about a program whose Go imports `std` rests on it, M5's theorems relative to `stdExcerpt` included; no validated program imports `std` | `TestQuietInitPackages` checks the GALA packages on the list (no `init` function, no package-level initializer that prints or panics), `TestRunnableStdlibIsQuiet` the Go packages GoCore runs some files of; the differential run compares every program's output with `go run`. That the real `std`'s initialization changes no run is not proved (M6, step 4) |
 | GoCore's layout of a sealed value | The generated Go holds every case's fields in one struct with a tag; GoCore runs that flat struct, `_variant` included, through the generated `Unapply`, `Equal` and `String` bodies. No abstract layout remains: M3's was retired at M5 step 4d | For programs M5 lowers, the lowering is proved against GoCore's flat layout: M5's theorems run the flat struct, and `unapply_correct` shows the generated `Unapply` reads the tag and only the active case's slots. That Go lays it out and runs it as GoCore does stays GoCore's fidelity, tested against `go run`, as for every program |
 | gc runtime model (append growth, size classes) | The Go spec leaves the capacity a growing `append` gives a slice to the implementation. GoCore takes gc's: `growslice`'s growth, the allocator's size classes and amd64 type layout, as Go 1.25.5 has them (`formal/Gala/GoCore/GcRuntime.lean`), and nothing outside that module encodes them. Where gc's choice depends on its escape analysis (a 32-byte stack buffer for a slice grown from empty), GoCore keeps both capacities and stops `unsupported` when a run would tell them apart | Tested against the pinned toolchain: `tools/check_repo_policy.sh` keeps the modelled release equal to MODULE.bazel's Go SDK and to the formal workflow's, the differential test refuses any other `go`, and fixtures from `go run` cover growth across the 256-element threshold, aliasing after growth, pointerful elements over 512 bytes and zero-size elements. No proof may rely on the policy's numbers, only on what the spec guarantees (capacity at least the length; growth allocates a fresh array; an append within capacity shares it), so proofs hold across Go releases |
 | gc's order of evaluation | The Go spec orders only calls, method calls and receives among themselves. GoCore's run takes gc's order (`Order.gc`, `formal/Gala/GoCore/Hoist.lean`): a rewrite modelling Go 1.25.5's order pass, which evaluates calls, builtins, slice expressions, type assertions and `&&`/`\|\|` at their place and the other operands after them. Where gc's choice depends on static types (a value converted to an interface) and could be observed, the run stops `unsupported` | Read from order.go of the pinned toolchain and tested against it: the same version check as the gc runtime model, and `go run` fixtures (`eval_order` to `eval_order4`, `eval_order_call`). That the rewrite leaves alone exactly the statements on which the two orders agree is argued, not yet proved; the differential run tests it. M5's theorems take the order as a parameter, so they do not rest on gc's |
@@ -1709,7 +1753,7 @@ flowchart LR
     SRC --> TR[transpiler<br/>not trusted] --> GO[generated Go]
     subgraph P1[track 1: proof chain]
         GS[galaspec<br/>meaning of GALA] --> RL[reference lowering<br/>M5, partly proved]
-        VAL[validator<br/>M6, not started]
+        VAL[validator<br/>M6, exit not met]
     end
     subgraph P2[track 2: GoCore]
         GX[Go AST exporter] --> GC[GoCore<br/>meaning of the emitted Go]
@@ -1836,8 +1880,11 @@ below; this is their order and where they stand.
   loop temporaries with the CLI's typed ones (`var _tmp_1 int = ..`, step 3c's proofs
   redone on that shape, the theorems' statements unchanged) and added CI's drift check of
   the pinned texts. Its second (done) is the validator (`validate`, `validate_correct`) and
-  its CI lane, which checks the CLI's Go for every program against the lowering: 5
-  programs validate (see [M6](#m6-per-program-translation-validation)). Then come the six
+  its CI lane, which checks the CLI's Go for every program against the lowering. Its third
+  (done) folds `main`'s constant expressions. Its fourth, the real `std`, stopped at the
+  measurement. 6 programs validate, 5 of the corpus's 6 and 1 generated program;
+  `match_nested_subject_unread` is rejected, so M6's exit criterion is not met (see
+  [M6](#m6-per-program-translation-validation)). Then come the six
   normalization lemmas M3 left (for the pattern forms M5 does not lower),
   the temporaries' renaming M5 step 3c adds, the embedded string literal step 5b writes as
   text (where the CLI writes `%s` and an argument), and the parameters named as a Go-predeclared

@@ -113,6 +113,9 @@ filegroup(
         "newimmutable_nil.gala",
         "package_tuple_destructure/main.gala",
         "package_tuple_destructure/values.gala",
+        "package_val_box_var/lib/lib.gala",
+        "package_val_box_var/main.gala",
+        "package_val_box_var/vals.gala",
         "sealed_done_state_pkg/state/helpers.gala",
         "sealed_done_state_pkg/state/state.gala",
         "slice_unwrap/main.gala",
@@ -245,6 +248,14 @@ gala_exec_test(
     expected = "field_type_hidden_by_type_param.out",
 )
 
+# A val field read through an alias of a pointer to the struct is unwrapped
+# (#1714).
+gala_exec_test(
+    name = "val_field_through_pointer_alias",
+    src = "val_field_through_pointer_alias.gala",
+    expected = "val_field_through_pointer_alias.out",
+)
+
 # A wildcard typed pattern holds for every instance on a subject of type any
 # or of a type parameter too (#1644).
 gala_exec_test(
@@ -307,6 +318,32 @@ gala_exec_test(
     name = "placeholder_field_default_written",
     src = "placeholder_field_default_written.gala",
     expected = "placeholder_field_default_written.out",
+)
+
+# A placeholder lambda for a generic struct's field takes the field's
+# declared result when the slot gives the type argument (#1538).
+gala_exec_test(
+    name = "placeholder_slot_type_args",
+    src = "placeholder_slot_type_args.gala",
+    expected = "placeholder_slot_type_args.out",
+)
+
+# A generic struct's or case's default of a type built from T that Go
+# cannot write for every T (a constant inside another value, a value of a type
+# of its own) builds: its Go constructor takes the field as a parameter.
+gala_exec_test(
+    name = "generic_ctor_default_built_from_type_param",
+    src = "generic_ctor_default_built_from_type_param.gala",
+    expected = "generic_ctor_default_built_from_type_param.out",
+)
+
+# A generic struct's default that constructs another generic struct whose
+# own default Go cannot write for every T builds: the outer struct's Go
+# constructor takes the field as a parameter (#1728).
+gala_exec_test(
+    name = "generic_ctor_default_nested_construction",
+    src = "generic_ctor_default_nested_construction.gala",
+    expected = "generic_ctor_default_nested_construction.out",
 )
 
 gala_exec_test(
@@ -2566,11 +2603,36 @@ gala_exec_test(
     expected = "tuple_destructuring.out",
 )
 
+# A package-level val that reads a box var is that box, read the same from
+# its own file, another file of the package and another package (#1701).
+gala_library(
+    name = "package_val_box_var_lib",
+    srcs = ["package_val_box_var/lib/lib.gala"],
+    importpath = "martianoff/gala/examples/package_val_box_var/lib",
+    visibility = ["//visibility:public"],
+)
+
+gala_exec_test(
+    name = "package_val_box_var",
+    srcs = [
+        "package_val_box_var/main.gala",
+        "package_val_box_var/vals.gala",
+    ],
+    expected = "package_val_box_var/main.out",
+    gala_deps = [":package_val_box_var_lib"],
+)
+
 # A var written `Immutable[T]` holds the box itself (#1660).
 gala_exec_test(
     name = "var_immutable_type",
     src = "var_immutable_type.gala",
     expected = "var_immutable_type.out",
+)
+
+gala_exec_test(
+    name = "var_immutable_read",
+    src = "var_immutable_read.gala",
+    expected = "var_immutable_read.out",
 )
 
 # Mutable tuple destructuring: var (a, b) = tuple, then reassign a and b
@@ -4585,12 +4647,37 @@ gala_exec_test(
     deps = ["//collection_immutable"],
 )
 
+# A field read through a generic alias that fixes some of its named type's
+# type arguments has the type that instance gives it (#1734).
+gala_exec_test(
+    name = "alias_fixed_arg_field",
+    src = "alias_fixed_arg_field.gala",
+    expected = "alias_fixed_arg_field.out",
+)
+
+# A call through an alias of a type with a companion Apply goes to the Apply,
+# as a call of that type does (#1715).
+gala_exec_test(
+    name = "alias_companion_apply",
+    src = "alias_companion_apply.gala",
+    expected = "alias_companion_apply.out",
+)
+
 # A fallible Go call passed by name to a Try-shaped method is its thunk, as it
 # is for a function of the same shape (#1570).
 gala_exec_test(
     name = "try_thunk_method_arg",
     src = "try_thunk_method_arg.gala",
     expected = "try_thunk_method_arg.out",
+)
+
+# A placeholder or lambda over a type parameter only the call's slot gives
+# takes its type from the slot (#1561).
+gala_exec_test(
+    name = "placeholder_slot_type_param",
+    src = "placeholder_slot_type_param.gala",
+    expected = "placeholder_slot_type_param.out",
+    deps = ["//collection_immutable"],
 )
 
 # An alias of a generic std type, local or imported, binds the type arguments

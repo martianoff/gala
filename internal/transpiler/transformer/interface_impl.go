@@ -90,11 +90,15 @@ func (t *galaASTTransformer) checkInterfaceSlotType(valTypeOf func() transpiler.
 	return nil
 }
 
-// checkSlotFill is checkPtrSlot then checkInterfaceSlot, for a value that
-// fills a slot of type typ outside lowerAgainst: a target of a multiple
-// assignment, a tail call's argument, a clause of a bind group's Zip.
+// checkSlotFill is checkPtrSlot, checkTypedTypeParamSlot then
+// checkInterfaceSlot, for a value that fills a slot of type typ outside
+// lowerAgainst: a target of a multiple assignment, a tail call's argument, a
+// clause of a bind group's Zip.
 func (t *galaASTTransformer) checkSlotFill(expr ast.Expr, typ transpiler.Type, at srcNode) error {
 	if err := t.checkPtrSlot(expr, typ, at); err != nil {
+		return err
+	}
+	if err := t.checkTypedTypeParamSlot(expr, typ, at); err != nil {
 		return err
 	}
 	return t.checkInterfaceSlot(expr, typ, at)
@@ -109,6 +113,9 @@ func (t *galaASTTransformer) checkAssignFill(expr ast.Expr, typ transpiler.Type,
 		return err
 	}
 	if err := t.checkPointerForValue(expr, typ, at); err != nil {
+		return err
+	}
+	if err := t.checkTypedTypeParamSlot(expr, typ, at); err != nil {
 		return err
 	}
 	return t.checkInterfaceSlot(expr, typ, at)

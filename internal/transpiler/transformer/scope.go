@@ -2,6 +2,7 @@ package transformer
 
 import (
 	"go/ast"
+	"go/token"
 	"martianoff/gala/internal/transpiler"
 	"strings"
 )
@@ -198,8 +199,12 @@ func (t *galaASTTransformer) isBoxVar(name string) bool {
 }
 
 // isBoxVarRead reports whether e, a lowered expression, reads a var
-// markBoxVar recorded: the box itself.
+// markBoxVar recorded: the box itself, or the value in it (`w.Get()`), as
+// every read of the var is lowered (see lowerIdentifier).
 func (t *galaASTTransformer) isBoxVarRead(e ast.Expr) bool {
+	if sel := immutableGetReceiver(e); sel != nil {
+		e = sel.X
+	}
 	id, ok := e.(*ast.Ident)
 	return ok && t.isBoxVar(id.Name)
 }
@@ -227,16 +232,34 @@ func (t *galaASTTransformer) isBoxOf(e ast.Expr, elem transpiler.Type) bool {
 	}
 	// A package-level box var's binding is typed as the box (registerPackageVal).
 	typ := t.getExprTypeName(e)
-	if gen, ok := typ.(transpiler.GenericType); ok && len(gen.Params) == 1 && t.isImmutableType(typ) {
-		typ = gen.Params[0]
+	if inner, ok := t.immutableElemType(typ); ok {
+		typ = inner
 	}
 	same, known := t.identicalTypes(typ, elem)
 	return same && known
 }
 
+// boxForSlot is e, a lowered value filling a slot of type typ, as the box
+// when e reads a box var (markBoxVar) and typ is an Immutable of its element
+// type (see isBoxOf); e as it is otherwise.
+func (t *galaASTTransformer) boxForSlot(e ast.Expr, typ transpiler.Type) ast.Expr {
+	if elem, ok := t.immutableElemType(typ); ok && t.isBoxOf(e, elem) {
+		return t.asBox(e)
+	}
+	return e
+}
+
+// immutableElemType is T for typ an Immutable[T].
+func (t *galaASTTransformer) immutableElemType(typ transpiler.Type) (transpiler.Type, bool) {
+	if gen, ok := typ.(transpiler.GenericType); ok && len(gen.Params) == 1 && t.isImmutableType(typ) {
+		return gen.Params[0], true
+	}
+	return nil, false
+}
+
 // asBox is r, a lowered value a var written Immutable[T] takes, as that box:
-// a package-level val read through its box (`pv.Get()`, `other.Seed.Get()`)
-// gives the box itself.
+// a package-level val or a box var read through its box (`pv.Get()`,
+// `w.Get()`, `other.Seed.Get()`) gives the box itself.
 func (t *galaASTTransformer) asBox(r ast.Expr) ast.Expr {
 	sel := immutableGetReceiver(r)
 	if sel == nil {
@@ -244,7 +267,7 @@ func (t *galaASTTransformer) asBox(r ast.Expr) ast.Expr {
 	}
 	switch x := sel.X.(type) {
 	case *ast.Ident:
-		if t.isBoxedVal(x.Name) {
+		if t.isBoxedVal(x.Name) || t.isBoxVar(x.Name) {
 			return x
 		}
 	case *ast.SelectorExpr:
@@ -255,6 +278,43 @@ func (t *galaASTTransformer) asBox(r ast.Expr) ast.Expr {
 		}
 	}
 	return r
+}
+
+// boxFor is r, a lowered value the box var name (markBoxVar) is given, as
+// its box: a box read is the box itself (asBox), a value of an Immutable type
+// or of a type not known is kept as it is, and a value of the element type is
+// put in a box. With no name (a field target) it is asBox(r).
+func (t *galaASTTransformer) boxFor(name string, r ast.Expr) ast.Expr {
+	if box := t.asBox(r); box != r || name == "" || isNilIdent(ast.Unparen(r)) {
+		return box
+	}
+	if typ := t.getExprTypeName(r); transpiler.IsUnusable(typ) || t.isImmutableType(typ) {
+		return r
+	}
+	return t.newImmutableFor(r, t.boxElem(name))
+}
+
+// boxElem is the element type of the box var name: its binding's type, the
+// box's own for a package-level one (registerPackageVal).
+func (t *galaASTTransformer) boxElem(name string) transpiler.Type {
+	typ := t.getType(name)
+	if elem, ok := t.immutableElemType(typ); ok {
+		return elem
+	}
+	return typ
+}
+
+// boxUpdate is the assignment putting the value op computes from the box var
+// box's value and y back in its box: `w += y` is `w = NewImmutable(w.Get() +
+// y)`, as the box itself has no arithmetic.
+func (t *galaASTTransformer) boxUpdate(box *ast.Ident, op token.Token, y ast.Expr) ast.Stmt {
+	read := &ast.CallExpr{Fun: &ast.SelectorExpr{X: box, Sel: ast.NewIdent(transpiler.MethodGet)}}
+	if _, binary := y.(*ast.BinaryExpr); binary {
+		// `w *= a + b` multiplies by the whole of `a + b`.
+		y = &ast.ParenExpr{X: y}
+	}
+	value := t.newImmutableFor(&ast.BinaryExpr{X: read, Op: op, Y: y}, t.boxElem(box.Name))
+	return &ast.AssignStmt{Lhs: []ast.Expr{ast.NewIdent(box.Name)}, Tok: token.ASSIGN, Rhs: []ast.Expr{value}}
 }
 
 // certainInitType reports whether a val or var declared with annot (nil for
@@ -749,7 +809,7 @@ func (b binding) String() string {
 func (t *galaASTTransformer) lookupBinding(pkg, name string) (binding, bool) {
 	if pkg != "" {
 		if pv := t.importedPackageVal(pkg, name); pv != nil {
-			return binding{pkg: pkg, name: name, typ: pv.Type, isVal: pv.IsVal || t.importedEmbed(pkg, name), boxed: pv.IsVal}, true
+			return binding{pkg: pkg, name: name, typ: pv.Type, isVal: pv.IsVal || t.importedEmbed(pkg, name), boxed: pv.IsVal && !pv.Boxed}, true
 		}
 		return binding{}, false
 	}
@@ -797,11 +857,51 @@ func (t *galaASTTransformer) bindingRead(b binding) ast.Expr {
 	return id
 }
 
+// isBoxedPackageVal reports whether name is a package-level val of this
+// package that the analyzer marked as the box of the box var it reads
+// (#1701).
+func (t *galaASTTransformer) isBoxedPackageVal(name string) bool {
+	if t.richAST == nil {
+		return false
+	}
+	pv := t.richAST.PackageVals[name]
+	return pv != nil && pv.IsVal && pv.Boxed
+}
+
+// importedValBox is the box `pkg.Name` that e, the lowered read
+// `pkg.Name.Get()`, unwraps, when pkg.Name is an imported val that is the box
+// of a box var (#1701); nil otherwise. Asked only of the suffix that reads
+// pkg.Name (lowerSuffix): a later `.Get()` is a call on what the box holds.
+func (t *galaASTTransformer) importedValBox(e ast.Expr) ast.Expr {
+	get := immutableGetReceiver(e)
+	if get == nil {
+		return nil
+	}
+	sel, ok := get.X.(*ast.SelectorExpr)
+	if !ok {
+		return nil
+	}
+	pkg, ok := sel.X.(*ast.Ident)
+	if !ok {
+		return nil
+	}
+	if pv := t.importedPackageVal(pkg.Name, sel.Sel.Name); pv != nil && pv.IsVal && pv.Boxed {
+		return sel
+	}
+	return nil
+}
+
 // registerPackageVal binds a package-level val/var in the current scope.
 func (t *galaASTTransformer) registerPackageVal(name string, meta *transpiler.PackageValMetadata) {
-	if meta.IsVal {
+	switch {
+	case meta.IsVal && meta.Boxed:
+		// A val that reads a box var is that box (#1701), read as a box
+		// var is.
+		t.addVal(name, meta.Type)
+		t.markBoxVar(name)
+	case meta.IsVal:
 		t.addBoxedVal(name, meta.Type)
-	} else {
+	default:
 		t.addVar(name, meta.Type)
 		if meta.Boxed {
 			t.markBoxVar(name)

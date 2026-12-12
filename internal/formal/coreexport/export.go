@@ -751,8 +751,8 @@ func (e *exporter) literal(l native.LiteralNode) Node {
 	switch {
 	case l.INT_LIT().Ok():
 		text := l.GetText()
-		if len(text) > 1 && text[0] == '0' && text[1] >= '0' && text[1] <= '9' {
-			// `0755`: the grammar reads decimal digits, Go reads octal.
+		if parser.BadOctalDigit(text) >= 0 {
+			// `0129`: no octal number, so Go and the transpiler reject it.
 			return e.unsupported(UnsupportedLeadingZero, l.GalaNodeRef)
 		}
 		n := of(e, &Int{Text: text}, l.GalaNodeRef)

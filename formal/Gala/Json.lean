@@ -20,7 +20,7 @@ namespace Gala.Spec.Json
 open Lean (Json)
 
 /-- The Core JSON versions this decoder reads. -/
-def supportedCore : Nat := 11
+def supportedCore : Nat := 12
 
 /-- Decoding either succeeds or names what is malformed. -/
 abbrev D := Except String
@@ -60,8 +60,9 @@ def unsupportedOf (j : Json) : D (Option String) :=
 
 private def kindOf (j : Json) : D String := str j "kind"
 
-/-- The value of a Go integer literal: decimal, `0x`, `0b` or `0o`, with optional `_`
-    separators. A leading-zero octal literal is exported as unsupported, never here. -/
+/-- The value of a Go integer literal: decimal, `0x`, `0b`, `0o`, or octal with a leading
+    zero (`0644`), with optional `_` separators. A leading zero followed by an `8` or `9`
+    (`0129`) is no number, as in Go. -/
 def parseIntLit (text : String) : Option Int :=
   let s := text.toList.filter (· != '_')
   let digits (base : Nat) (cs : List Char) : Option Nat :=
@@ -78,7 +79,7 @@ def parseIntLit (text : String) : Option Int :=
       if x == 'x' || x == 'X' then digits 16 rest
       else if x == 'b' || x == 'B' then digits 2 rest
       else if x == 'o' || x == 'O' then digits 8 rest
-      else digits 10 s
+      else digits 8 s
     | _ => digits 10 s
   n?.map Int.ofNat
 

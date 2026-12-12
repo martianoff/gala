@@ -1,5 +1,10 @@
 package main
 
+import (
+    "errors"
+    "time"
+)
+
 // A struct with a companion Apply of its own: a call with as many arguments
 // as fields builds the struct literal, so a lambda for a function field takes
 // the field's type, not Apply's parameter's (`Rate((x) => 1.5)` is a
@@ -97,6 +102,44 @@ func (p Plain) Apply(body Sendable[func() int]) int = body()
 // A generic struct's Sendable field passed by name takes a placeholder.
 struct Ms[T any](G Sendable[func(int) T])
 
+// A field of no function type where Apply takes a thunk is given the
+// argument's value, never a thunk wrapping it (#1733).
+struct Lazy(A int, B int)
+
+func (l Lazy) Apply(f func() int) Lazy = Lazy(f(), f())
+
+struct Mixed(F func() int, B int)
+
+func (m Mixed) Apply(f func() int, g func() int) Mixed = Mixed(f, g())
+
+struct Opt(V Option[int], N int)
+
+func (o Opt) Apply(f func() int) Opt = Opt(Some(f()), f())
+
+func two() int = 2
+
+// So does a field of an alias, of an interface with methods, or of a Go
+// named type over no function.
+type Res[T any] Option[T]
+
+struct ViaAlias(R Res[int], N int)
+
+func (v ViaAlias) Apply(f func() int) ViaAlias = ViaAlias(Some(f()), f())
+
+struct WithErr(Err error, N int)
+
+func (w WithErr) Apply(f func() int) WithErr = WithErr(errors.New("apply"), f())
+
+type Fault error
+
+struct WithErrAlias(Err Fault, N int)
+
+func (w WithErrAlias) Apply(f func() int) WithErrAlias = WithErrAlias(errors.New("apply"), f())
+
+struct WithDur(Dur time.Duration, N int)
+
+func (w WithDur) Apply(f func() int) WithDur = WithDur(time.Second, f())
+
 func main() {
     Println(Rate((x) => 1.5).F(2))
     Println(Rate(if (_ > 0) 1.5 else 0.5).F(2))
@@ -127,4 +170,13 @@ func main() {
     n = 3.5
     Println(Plain(() => n).F())
     Println(Ms[float64](G = if (_ > 0) 1 else 0).G(2))
+    Println(Lazy(two(), two()))
+    Println(Lazy(() => 5))
+    val m = Mixed(two, two())
+    Println(m.F(), m.B)
+    Println(Opt(Some(1), 2))
+    Println(ViaAlias(Some(1), 2).N)
+    Println(WithErr(errors.New("literal"), 1).Err.Error())
+    Println(WithErrAlias(errors.New("aliased"), 1).Err.Error())
+    Println(WithDur(time.Second, 1).Dur)
 }

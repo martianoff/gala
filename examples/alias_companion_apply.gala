@@ -1,0 +1,84 @@
+package main
+
+// A call through an alias constructs as a call of the type it names: when that
+// type has a companion Apply, the call goes to it (#1715). `ErrTry(f)` for
+// `type ErrTry Try[error]` is `Try[error](f)`, which runs the thunk; it used to
+// be read as a literal that stored the thunk itself as the value, which
+// failed go build.
+
+import "errors"
+
+type ErrTry Try[error]
+
+type IntTry Try[int]
+
+// A generic alias passes its type arguments on, written or inferred.
+type Wrap[T any] Try[T]
+
+struct Pair[T any](Left T, Right T)
+
+// A struct's companion Apply, reached through an alias with fewer arguments
+// than fields; a full positional call still builds the struct.
+func (p Pair[T]) Apply(v T) Pair[T] = Pair(Left = v, Right = v)
+
+type IntPair Pair[int]
+
+// An alias that fixes one of the named type's arguments, with the other
+// written at the call.
+struct Triple[A any, B any](First A, Second B, Count int)
+
+func (t Triple[A, B]) Apply(a A, b B) Triple[A, B] = Triple(First = a, Second = b, Count = 0)
+
+type FloatPair[B any] Triple[float64, B]
+
+// An Apply whose parameters all have defaults, called through an alias with
+// no arguments.
+struct Config(Level int, Retries int)
+
+func (c Config) Apply(level int = 1) Config = Config(Level = level, Retries = 3)
+
+type AppConfig Config
+
+// An Apply that takes no parameters, called through an alias.
+struct Counter(Start int)
+
+func (c Counter) Apply() Counter = Counter(Start = 7)
+
+type FreshCounter Counter
+
+// One alias of a sealed type converted to another is a conversion, not a
+// construction.
+sealed type Shape {
+    case Circle(Radius int)
+    case Square(Side int)
+}
+
+type Figure Shape
+
+type Form Shape
+
+func asForm(s Shape) Form = s
+
+func run(f func() error) ErrTry = ErrTry(f)
+
+func failing() int = go_builtins.Panic("boom")
+
+func main() {
+    Println(run(() => errors.New("a")))
+    val t = ErrTry(() => errors.New("b"))
+    Println(t)
+    Println(IntTry(() => 4))
+    Println(IntTry(failing).IsFailure())
+    Println(Wrap[int](() => 6))
+    Println(Wrap(() => "w"))
+    Println(IntPair(5))
+    Println(IntPair(1, 2))
+    Println(FloatPair[string](1.5, "x"))
+    Println(AppConfig())
+    Println(LateConfig())
+    Println(FreshCounter())
+    Println(Figure(asForm(Circle(2))))
+}
+
+// An alias declared after its use.
+type LateConfig Config
