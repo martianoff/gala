@@ -41,6 +41,8 @@ func (b Box[T]) Foo[U any](z T, g func() U) U = g()
 			"the constant 1 cannot be V"},
 		{"a concrete type the lambda's result binds", `func b(xs Array[int]) string = xs.FoldLeft(1, (acc, x) => "s")`,
 			"the constant 1 cannot be a string"},
+		{"a receiver type argument named like the method's own", `func b[U any, V any](x Box[U], xs Array[int], v V) V = x.Pick(3, (z) => v)`,
+			"the constant 3 cannot be V"},
 		{"a type parameter of another name", `func b[W comparable](xs Array[int], u W) W = xs.FoldLeft("s", (acc, x) => u)`,
 			`the constant "s" cannot be W, the type expected here: W is constrained by comparable`},
 	}

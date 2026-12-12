@@ -1116,7 +1116,9 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 				}
 			}
 			preTransformed[i] = expr
-			if thunksFixable && !v.spread && t.isWeakConstArg(expr) {
+			// A by-name thunk's is retyped only where it can be
+			// (fixConstThunks).
+			if !v.spread && (t.isUntypedConstArg(expr) || thunksFixable && t.constThunkArg(expr) != nil) {
 				preConstAt[i] = v.expr.at()
 			}
 			argType := t.getExprTypeName(expr)
@@ -1612,16 +1614,32 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 		// enclosing declaration no constant fills for every type argument
 		// (`xs.FoldLeft(1, f)` whose U the slot binds to the enclosing V),
 		// or a type the slot or a lambda's result binds (`string`).
-		unbound := unboundTypeParams(methodMeta.TypeParams, typeSubst)
+		// The method's type parameters are renamed apart before the
+		// receiver's type arguments go in, so an enclosing `U` the receiver
+		// spells is not taken for the method's own (as for a method value
+		// above); one still unbound skips the check.
+		rename := make(typeSubstMap, len(methodMeta.TypeParams))
+		bound := make(typeSubstMap)
+		var unbound []string
+		for k, tp := range methodMeta.TypeParams {
+			fresh := calleeTypeParamPrefix + itoaInt(k)
+			rename[tp] = transpiler.NamedType{Name: fresh}
+			if typ, isBound := typeSubst[tp]; isBound {
+				bound[fresh] = typ
+			} else {
+				unbound = append(unbound, fresh)
+			}
+		}
 		for _, i := range slices.Sorted(maps.Keys(preConstAt)) {
 			pi := methodParamIndex(methodMeta, i)
 			if pi < 0 {
 				continue
 			}
-			param := t.substituteInType(t.substituteConcreteTypes(methodMeta.ParamTypes[pi], typeMeta.TypeParams, recvTypeArgTypes), typeSubst)
+			param := t.substituteConcreteTypes(t.substituteInType(methodMeta.ParamTypes[pi], rename), typeMeta.TypeParams, recvTypeArgTypes)
 			if typeMentionsTypeParam(param, unbound) {
 				continue
 			}
+			param = t.substituteTranspilerTypeParams(param, bound)
 			constant := preTransformed[i]
 			if lit := t.constThunkArg(constant); lit != nil {
 				ret, _ := lit.Body.List[0].(*ast.ReturnStmt)
