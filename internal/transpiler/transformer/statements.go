@@ -146,6 +146,15 @@ func (t *galaASTTransformer) lowerIncDec(d incDecDecl) (ast.Stmt, error) {
 	if d.dec {
 		tok = token.DEC
 	}
+	// A var written Immutable[T] is the box: its value is stepped and boxed
+	// again.
+	if name := d.expr.bareIdent(); name != "" && t.isBoxVar(name) {
+		op := token.ADD
+		if d.dec {
+			op = token.SUB
+		}
+		return t.boxUpdate(ast.NewIdent(name), op, &ast.BasicLit{Kind: token.INT, Value: "1"}), nil
+	}
 
 	return &ast.IncDecStmt{
 		X:   expr,
@@ -250,6 +259,11 @@ func (t *galaASTTransformer) lowerAssignment(d assignDecl) (ast.Stmt, error) {
 		if err != nil {
 			return nil, err
 		}
+		if name := target.bareIdent(); name != "" && t.isBoxVar(name) {
+			// A var written Immutable[T] is read as its value; the box is
+			// what is assigned to.
+			e = t.asBox(e)
+		}
 		lhsExprs[i] = e
 	}
 	discard := len(targets) == 1 && discards[0]
@@ -296,7 +310,11 @@ func (t *galaASTTransformer) lowerAssignment(d assignDecl) (ast.Stmt, error) {
 	unwrappedRhs := make([]ast.Expr, len(rhsExprs))
 	for i, r := range rhsExprs {
 		if d.op == "=" && len(rhsExprs) == len(targets) && !discards[i] && t.assignsBox(targets[i], lhsExprs[i]) {
-			unwrappedRhs[i] = t.asBox(r)
+			if name := targets[i].bareIdent(); name != "" {
+				unwrappedRhs[i] = t.boxFor(name, r)
+			} else {
+				unwrappedRhs[i] = t.asBox(r)
+			}
 			continue
 		}
 		unwrappedRhs[i] = t.unwrapImmutable(r)
@@ -334,12 +352,25 @@ func (t *galaASTTransformer) lowerAssignment(d assignDecl) (ast.Stmt, error) {
 	default:
 		return nil, semanticErrorAtStart(d.at, fmt.Sprintf("unknown assignment operator: %s", op))
 	}
+	// A compound assignment to a var written Immutable[T] computes from the
+	// value in its box and boxes the result again.
+	if box, ok := lhsExprs[0].(*ast.Ident); ok && tok != token.ASSIGN && len(lhsExprs) == 1 && len(unwrappedRhs) == 1 && t.isBoxVar(box.Name) {
+		return t.boxUpdate(box, compoundOps[tok], unwrappedRhs[0]), nil
+	}
 
 	return &ast.AssignStmt{
 		Lhs: lhsExprs,
 		Tok: tok,
 		Rhs: unwrappedRhs,
 	}, nil
+}
+
+// compoundOps maps a compound assignment's token to its binary operator.
+var compoundOps = map[token.Token]token.Token{
+	token.ADD_ASSIGN: token.ADD,
+	token.SUB_ASSIGN: token.SUB,
+	token.MUL_ASSIGN: token.MUL,
+	token.QUO_ASSIGN: token.QUO,
 }
 
 // assignsBox reports whether target, lowered to lowered, is a var written

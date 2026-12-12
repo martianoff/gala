@@ -1,0 +1,41 @@
+package main
+
+// A var written `Immutable[T]` is typed T: a read of it where a T is needed
+// is the value in its box, at package level too, and so is a value bound
+// from it. Its compound assignments and increments compute from that value
+// and box the result again, and a T it is given is put in a box (#1695).
+
+var g Immutable[int] = NewImmutable(1)
+
+val pg int = g
+
+func twice(n int) int = n * 2
+
+func show(b Immutable[int]) string = s"<${b.Get()}>"
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    Println(w + 1)
+    val y int = w
+    var v int = w
+    Println(y, v, pg, g + 10)
+    val copied = w
+    Println(copied * 3)
+    Println(twice(w))
+    w += 2
+    Println(w)
+    w++
+    w -= 1
+    Println(w)
+    w *= 1 + 1
+    Println(w)
+    val plain = 5
+    var z Immutable[int] = plain
+    z = plain + 1
+    Println(z, show(z))
+    var s Immutable[string] = NewImmutable("a")
+    s += "b"
+    Println(s + "!", s.Get())
+    var o Immutable[Option[int]] = NewImmutable(Some(4))
+    Println(o.Get(), o.GetOrElse(0))
+}

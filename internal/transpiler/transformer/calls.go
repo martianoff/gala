@@ -8021,6 +8021,10 @@ func (t *galaASTTransformer) transformArgument(e exprSrc, s slot, strict bool) (
 	// `Immutable[T]`, or a type parameter resolved to it from another arg.
 	if expectedType != nil && !expectedType.IsNil() && t.isImmutableType(expectedType) {
 		expr = t.liftToImmutableForArg(expr, expectedType)
+	} else if s.declared != nil {
+		// A parameter declared `Immutable[U]` whose U is not inferred yet
+		// takes a box var's box as it is.
+		expr = t.boxForSlot(expr, s.declared)
 	}
 
 	// By-name / thunk sugar: when the expected parameter type is a zero-arg
@@ -8649,7 +8653,7 @@ func (t *galaASTTransformer) liftToImmutableForArg(expr ast.Expr, expectedType t
 	// If the expression is already Immutable[…], no wrap is needed: a var
 	// written Immutable[T] is the box, though its type reads as T.
 	if gen, ok := expectedType.(transpiler.GenericType); ok && len(gen.Params) == 1 && t.isBoxOf(expr, gen.Params[0]) {
-		return expr
+		return t.asBox(expr)
 	}
 	exprType := t.getExprTypeName(expr)
 	if exprType != nil && !exprType.IsNil() && t.isImmutableType(exprType) {

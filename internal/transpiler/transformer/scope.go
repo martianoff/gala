@@ -2,6 +2,7 @@ package transformer
 
 import (
 	"go/ast"
+	"go/token"
 	"martianoff/gala/internal/transpiler"
 	"strings"
 )
@@ -198,8 +199,12 @@ func (t *galaASTTransformer) isBoxVar(name string) bool {
 }
 
 // isBoxVarRead reports whether e, a lowered expression, reads a var
-// markBoxVar recorded: the box itself.
+// markBoxVar recorded: the box itself, or the value in it (`w.Get()`), as
+// every read of the var is lowered (see lowerIdentifier).
 func (t *galaASTTransformer) isBoxVarRead(e ast.Expr) bool {
+	if sel := immutableGetReceiver(e); sel != nil {
+		e = sel.X
+	}
 	id, ok := e.(*ast.Ident)
 	return ok && t.isBoxVar(id.Name)
 }
@@ -234,9 +239,19 @@ func (t *galaASTTransformer) isBoxOf(e ast.Expr, elem transpiler.Type) bool {
 	return same && known
 }
 
+// boxForSlot is e, a lowered value filling a slot of type typ, as the box
+// when e reads a box var (markBoxVar) and typ is an Immutable of its element
+// type (see isBoxOf); e as it is otherwise.
+func (t *galaASTTransformer) boxForSlot(e ast.Expr, typ transpiler.Type) ast.Expr {
+	if gen, ok := typ.(transpiler.GenericType); ok && len(gen.Params) == 1 && t.isImmutableType(typ) && t.isBoxOf(e, gen.Params[0]) {
+		return t.asBox(e)
+	}
+	return e
+}
+
 // asBox is r, a lowered value a var written Immutable[T] takes, as that box:
-// a package-level val read through its box (`pv.Get()`, `other.Seed.Get()`)
-// gives the box itself.
+// a package-level val or a box var read through its box (`pv.Get()`,
+// `w.Get()`, `other.Seed.Get()`) gives the box itself.
 func (t *galaASTTransformer) asBox(r ast.Expr) ast.Expr {
 	sel := immutableGetReceiver(r)
 	if sel == nil {
@@ -244,7 +259,7 @@ func (t *galaASTTransformer) asBox(r ast.Expr) ast.Expr {
 	}
 	switch x := sel.X.(type) {
 	case *ast.Ident:
-		if t.isBoxedVal(x.Name) {
+		if t.isBoxedVal(x.Name) || t.isBoxVar(x.Name) {
 			return x
 		}
 	case *ast.SelectorExpr:
@@ -255,6 +270,43 @@ func (t *galaASTTransformer) asBox(r ast.Expr) ast.Expr {
 		}
 	}
 	return r
+}
+
+// boxFor is r, a lowered value the box var name (markBoxVar) is given, as
+// its box: a box read is the box itself (asBox), a value of an Immutable type
+// or of a type not known is kept as it is, and a value of the element type is
+// put in a box.
+func (t *galaASTTransformer) boxFor(name string, r ast.Expr) ast.Expr {
+	if box := t.asBox(r); box != r {
+		return box
+	}
+	if typ := t.getExprTypeName(r); isNilIdent(ast.Unparen(r)) || transpiler.IsUnusable(typ) || t.isImmutableType(typ) {
+		return r
+	}
+	return t.newImmutableFor(r, t.boxElem(name))
+}
+
+// boxElem is the element type of the box var name: its binding's type, the
+// box's own for a package-level one (registerPackageVal).
+func (t *galaASTTransformer) boxElem(name string) transpiler.Type {
+	typ := t.getType(name)
+	if gen, ok := typ.(transpiler.GenericType); ok && len(gen.Params) == 1 && t.isImmutableType(typ) {
+		return gen.Params[0]
+	}
+	return typ
+}
+
+// boxUpdate is the assignment putting the value op computes from the box var
+// box's value and y back in its box: `w += y` is `w = NewImmutable(w.Get() +
+// y)`, as the box itself has no arithmetic.
+func (t *galaASTTransformer) boxUpdate(box *ast.Ident, op token.Token, y ast.Expr) ast.Stmt {
+	read := &ast.CallExpr{Fun: &ast.SelectorExpr{X: box, Sel: ast.NewIdent(transpiler.MethodGet)}}
+	if _, binary := y.(*ast.BinaryExpr); binary {
+		// `w *= a + b` multiplies by the whole of `a + b`.
+		y = &ast.ParenExpr{X: y}
+	}
+	value := t.newImmutableFor(&ast.BinaryExpr{X: read, Op: op, Y: y}, t.boxElem(box.Name))
+	return &ast.AssignStmt{Lhs: []ast.Expr{ast.NewIdent(box.Name)}, Tok: token.ASSIGN, Rhs: []ast.Expr{value}}
 }
 
 // certainInitType reports whether a val or var declared with annot (nil for

@@ -812,10 +812,10 @@ func (t *galaASTTransformer) lowerVarDecl(d bindingDecl) (ast.Decl, error) {
 		// A var written `Immutable[T]` takes the box as it is.
 		unwrappedRhs := make([]ast.Expr, len(rhsExprs))
 		for i, r := range rhsExprs {
-			if !t.isBoxVar(namesCtx[min(i, len(namesCtx)-1)].text) {
+			if name := namesCtx[min(i, len(namesCtx)-1)].text; !t.isBoxVar(name) {
 				unwrappedRhs[i] = t.unwrapImmutable(r)
 			} else {
-				unwrappedRhs[i] = t.asBox(r)
+				unwrappedRhs[i] = t.boxFor(name, r)
 			}
 			if len(rhsExprs) == 1 && len(namesCtx) > 1 {
 				// `var a, err = goCall()` takes the results one by one.

@@ -218,6 +218,11 @@ func (t *galaASTTransformer) lowerSuffix(base ast.Expr, p postfixSrc, suffixes [
 		if err != nil {
 			return nil, err
 		}
+		// A var written Immutable[T] is read as the value in its box, but
+		// the box's own methods are the box's (`w.Get()`).
+		if i == 0 && t.isBoxVarRead(base) && t.typeHasMethod(withStdPrefix(transpiler.TypeImmutable), s.ident()) {
+			base = t.asBox(base)
+		}
 		return t.lowerMember(base, memberSrc{suffixSrc: s, called: next == "(", instantiated: next == "[", slot: slotType(s.ident())})
 	}
 	if s.childCount() >= 2 {

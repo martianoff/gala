@@ -16,6 +16,9 @@ import (
 // field of that type, and into a package-level box var assigned before its
 // declaration. A local val or `:=` name, a shadowing one too, and a
 // package-level var inferred from a box var are that box too (#1686).
+// A read of the var where its value is needed is that value,
+// `w.Get()` (#1695): a value of another type it fills (`any`) holds the
+// value, not the box.
 func TestVarImmutableType(t *testing.T) {
 	const header = `package main
 
@@ -47,7 +50,14 @@ func showAny[U any](b Immutable[U]) string = s"${b.Get()}"
 		{"a constructor field", "var w Immutable[float64] = mk()\n    Println(Held(w))", "Held{b: w}", "NewImmutable(w)"},
 		{"a tuple element", "var w Immutable[float64] = mk()\n    val p = (w, 2)\n    Println(p)", "V1: w,", "NewImmutable(w)"},
 		{"a generic Immutable parameter", "var w Immutable[float64] = mk()\n    Println(showAny(w))", "(w))", "NewImmutable["},
-		{"a field of another type", "var w Immutable[float64] = mk()\n    Println(Ev(w))", "NewImmutable[any](w)", ""},
+		{"a field of another type", "var w Immutable[float64] = mk()\n    Println(Ev(w))", "NewImmutable[any](w.Get())", ""},
+		{"an arithmetic read", "var w Immutable[float64] = mk()\n    Println(w + 1)", "w.Get() + 1", ""},
+		{"a read into a typed val", "var w Immutable[float64] = mk()\n    val y float64 = w\n    Println(y)", "var y float64 = w.Get()", ""},
+		{"a binding inferred from a read", "var w Immutable[float64] = mk()\n    val c = w\n    Println(c * 2)", "var c = w.Get()", ""},
+		{"a compound assignment", "var w Immutable[float64] = mk()\n    w += 2\n    Println(w)", "w = std.NewImmutable(w.Get() + 2)", "w += 2"},
+		{"an increment", "var n Immutable[int] = NewImmutable(1)\n    n++\n    Println(n)", "n = std.NewImmutable(n.Get() + 1)", "n++"},
+		{"a value of the element type", "val plain = 2.5\n    var u Immutable[float64] = plain\n    u = plain\n    Println(u)", "u = std.NewImmutable(plain)", "var u std.Immutable[float64] = plain\n"},
+		{"a method of the box", "var w Immutable[float64] = mk()\n    Println(w.Get())", "fmt.Println(w.Get())", "w.Get().Get()"},
 		{"a var field", "var s = Slot(mk())\n    s.u = mk()\n    Println(s.u)", "s.u = mk()", "mk().Get()"},
 		{"a package var assigned before its declaration", "set()\n    Println(pv)\n}\n\nfunc set() {\n    pv = mk()\n}\n\nvar pv Immutable[float64] = mk()\n\nfunc unused() {", "pv = mk()", "mk().Get()"},
 		{"a method of a generic box var", "Println(firstOf(1))\n}\n\nfunc firstOf[T any](x T) T {\n    var u Immutable[T] = NewImmutable(x)\n    u.Get()\n}\n\nfunc unused() {", "return u.Get()", ""},
