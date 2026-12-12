@@ -754,6 +754,14 @@ func (t *galaASTTransformer) lowerVarDecl(d bindingDecl) (ast.Decl, error) {
 		if err != nil {
 			return nil, err
 		}
+		// Each of several values fills a var of the written type.
+		if d.typ.ok() && len(namesCtx) > 1 && len(rhsExprs) == len(namesCtx) {
+			if typeExpr, terr := t.lowerType(d.typ); terr == nil {
+				for _, r := range rhsExprs {
+					t.settleBoxAddress(r, t.astTypeToTranspilerType(typeExpr))
+				}
+			}
+		}
 	}
 
 	// `var a, err = goCall()`: each name takes the matching result's type.

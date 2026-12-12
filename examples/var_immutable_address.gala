@@ -39,4 +39,7 @@ func main() {
     q = &w
     Println(peek(h.p), peek(q))
     Println(inGeneric("in"))
+    var a, b *Immutable[int] = &w, sharedBox()
+    a, b = b, &w
+    Println(peek(a), peek(b))
 }

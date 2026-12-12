@@ -230,14 +230,11 @@ func (t *galaASTTransformer) isBoxOf(e ast.Expr, elem transpiler.Type) bool {
 	if elem == nil || transpiler.IsUnusable(elem) || t.mentionsUnboundTypeParam(elem) {
 		return true
 	}
-	// So does one naming a type parameter of the function the call is in:
-	// it may be the callee's own of the same name (`peek[T]` called in
+	// So does one that is a bare type parameter of the function the call is
+	// in: it may be the callee's own of the same name (`peek[T]` called in
 	// `run[T]`). Were it the caller's, Go reports the mismatch, as it would
-	// a read.
-	if typeNameMatches(elem, func(name string) bool {
-		_, bare := splitPackageQualifier(name)
-		return bare == name && t.isActiveTypeParam(name)
-	}) {
+	// a read. An element built on one (`Shape[T]`) is compared below.
+	if name := elem.String(); !strings.ContainsAny(name, ".[*") && t.isActiveTypeParam(name) {
 		return true
 	}
 	// A package-level box var's binding is typed as the box (registerPackageVal).

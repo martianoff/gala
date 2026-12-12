@@ -431,6 +431,19 @@ func main() {
 			want: "Cell_peek(c, &w)",
 		},
 		{
+			name: "var written Immutable[T] given to several *Immutable[T] vars at once",
+			input: `package main
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    var x Immutable[int] = NewImmutable(2)
+    var a, b *Immutable[int] = &w, &x
+    a, b = &x, &w
+    Println((*a).Get(), (*b).Get())
+}`,
+			want: "a, b = &x, &w",
+		},
+		{
 			name: "var written Immutable[T] returned as *Immutable[T]",
 			input: `package main
 
