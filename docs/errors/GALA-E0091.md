@@ -11,7 +11,9 @@ not fit when it is:
   for an `int`);
 - a number out of the integer type's range (`300` for a `byte`);
 - a number where a `string` or `bool` is expected, or a string where a number
-  or `bool` is.
+  or `bool` is;
+- a number or string where a type parameter is expected whose constraint allows
+  a type that cannot hold it (`1` for a `T any`, `"s"` for a `T cmp.Ordered`).
 
 **Minimal repro.**
 
