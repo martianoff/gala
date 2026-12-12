@@ -1282,7 +1282,8 @@ Each step is its own pull request with a theorem.
   (`//internal/formal/difftest/differential`) runs it on every program that compiles,
   on the Go and Core JSON this commit's CLI produces, and fails unless the validated
   programs are exactly `validated_programs` in `baseline.json`; its report lists each
-  rejection and its reason. 4 programs validate: `if_expression_block` (`K = 20`: its
+  rejection and its reason. 5 programs validate, 4 examples and 1 generated program
+  (`fuzzprograms/seed-014`, `K = 132`, a `match` of two arms): `if_expression_block` (`K = 20`: its
   interpolation's format string `doubled: %d` has 11 characters, and `lowerC` needs
   `n + 9 ≤ K`), `tco_deep_sum` and `tco_factorial` (`K = 11`, the theorems' least) and
   `tco_match_self_call` (`K = 116`: a `match` of `m` arms needs `K ≥ 16m + 100`,
@@ -1787,7 +1788,7 @@ below; this is their order and where they stand.
   loop temporaries with the CLI's typed ones (`var _tmp_1 int = ..`, step 3c's proofs
   redone on that shape, the theorems' statements unchanged) and added CI's drift check of
   the pinned texts. Its second (done) is the validator (`validate`, `validate_correct`) and
-  its CI lane, which checks the CLI's Go for every program against the lowering: 4
+  its CI lane, which checks the CLI's Go for every program against the lowering: 5
   programs validate (see [M6](#m6-per-program-translation-validation)). Then come the six
   normalization lemmas M3 left (for the pattern forms M5 does not lower),
   the temporaries' renaming M5 step 3c adds, the embedded string literal step 5b writes as

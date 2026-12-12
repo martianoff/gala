@@ -7,6 +7,7 @@
     "examples/if_expression_block.gala",
     "examples/tco_deep_sum.gala",
     "examples/tco_factorial.gala",
-    "examples/tco_match_self_call.gala"
+    "examples/tco_match_self_call.gala",
+    "fuzzprograms/seed-014"
   ]
 }
