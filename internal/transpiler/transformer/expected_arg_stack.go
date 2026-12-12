@@ -111,12 +111,8 @@ func (s *expectedArgTypeStack) peek() transpiler.Type {
 // sites so the hint cannot be observed twice and nested calls inside this
 // one do not pick it up.
 func (s *expectedArgTypeStack) consume() transpiler.Type {
-	if len(s.stack) == 0 {
-		return nil
-	}
-	top := s.stack[len(s.stack)-1]
-	s.stack = s.stack[:len(s.stack)-1]
-	return top.typ
+	typ, _ := s.consumeSlot()
+	return typ
 }
 
 // consumeSlot is consume, with whether the hint is an argument's slot.
