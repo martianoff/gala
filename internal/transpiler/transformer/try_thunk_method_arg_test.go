@@ -42,6 +42,12 @@ func attempt(f func() int) Try[int] = Try(f)
 
 func (r Runner) Byte(f func() uint8) Try[uint8] = Try(f)
 
+func (r Runner) Bytes(f func() []byte) Try[[]byte] = Try(f)
+
+type R Try[int]
+
+func (r Runner) AttemptR(f func() R) Try[R] = Try(f)
+
 val top = strconv.Atoi("12")
 
 func home() string = os.Getenv("HOME")
@@ -68,6 +74,7 @@ func main() {
 		{"a call whose value is not the thunk's, to a method", `Println(Runner(1).Attempt(os.ReadFile("p")))`, true},
 		{"a call whose value is not the thunk's, to a function", `Println(attempt(os.ReadFile("p")))`, true},
 		{"a method, the call in parentheses", `Println(Runner(1).Attempt((strconv.Atoi("12"))))`, false},
+		{"a call whose value is not the thunk's slice", `Println(Runner(1).Bytes(strconv.Atoi("12")))`, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -87,5 +94,11 @@ func main() {
 		got, err := newAliasExpectedTranspiler().Transpile(header+"Println(Runner(1).Byte(reader().ReadByte()))\n}\n", "")
 		require.NoError(t, err)
 		assert.Contains(t, got, "func() uint8 {\n\t\t_v0, _err := reader().ReadByte()")
+	})
+	// A thunk returning an alias of the call's very Try takes the Try.
+	t.Run("a thunk returning an alias of the call's Try", func(t *testing.T) {
+		got, err := newAliasExpectedTranspiler().Transpile(header+"Println(Runner(1).AttemptR(strconv.Atoi(\"12\")))\n}\n", "")
+		require.NoError(t, err)
+		assert.Contains(t, got, "return std.GoTry(strconv.Atoi(\"12\"))")
 	})
 }

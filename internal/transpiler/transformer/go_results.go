@@ -766,19 +766,29 @@ func isTryThunkArg(callCtx callContext, nargs, pi int, spread bool, slotType tra
 // bound to such a call, a call that cannot fail, and one whose value is not
 // the thunk's are each the Try or Tuple they are anywhere.
 func (t *galaASTTransformer) tryThunkTakes(expr ast.Expr, result transpiler.Type) bool {
-	res := t.goResults[asCall(ast.Unparen(expr))]
-	if res == nil || !res.Fails {
+	res := t.goResultFails(expr)
+	if res == nil {
 		return false
 	}
 	elem, ok := transpiler.TryElem(res.Type)
 	if !ok {
 		return false
 	}
+	result = t.followAliasChain(result)
 	// `byte` and `uint8` are one type (goTypeSpelling).
 	if goTypeSpelling(stripPackagePrefix(result.String())) == goTypeSpelling(stripPackagePrefix(elem.String())) {
 		return true
 	}
 	return !t.cannotHold(result, elem)
+}
+
+// goResultFails is expr's converted Go call that can fail, parentheses
+// aside; nil for anything else.
+func (t *galaASTTransformer) goResultFails(expr ast.Expr) *goResult {
+	if res := t.goResults[asCall(ast.Unparen(expr))]; res != nil && res.Fails {
+		return res
+	}
+	return nil
 }
 
 // isTryThunkShape reports whether parameter pi of a callee with params and
