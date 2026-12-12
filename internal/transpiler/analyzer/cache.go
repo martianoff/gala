@@ -326,7 +326,9 @@ import (
 // v70: a package-level var initialized by a bare reference to a box var of
 // its package is marked as a box (PackageValMetadata.Boxed). A v69 payload
 // does not mark it.
-const CacheVersion = "v70"
+//
+// v71: so is a package-level val (#1701). A v70 payload marks only vars.
+const CacheVersion = "v71"
 
 // CompilerVersion is set by the CLI to include the compiler version and git commit
 // in the cache directory path. When the transpiler binary is upgraded, the cache path

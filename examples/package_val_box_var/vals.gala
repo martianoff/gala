@@ -1,0 +1,11 @@
+package main
+
+// A box var and the package-level bindings that read it, read from another
+// file of the package.
+var late Immutable[int] = NewImmutable(2)
+
+val pinned = late
+
+val again = pinned
+
+var fromVal = pinned

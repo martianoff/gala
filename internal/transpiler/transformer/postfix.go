@@ -84,6 +84,13 @@ func (t *galaASTTransformer) resolveFieldAccess(base ast.Expr, m memberSrc) (ast
 	if xIdent, ok := base.(*ast.Ident); ok && t.importedPackageVal(xIdent.Name, selName) != nil {
 		return t.unwrapImmutable(&ast.SelectorExpr{X: base, Sel: ast.NewIdent(selName)}), nil
 	}
+	// `Get` on an imported val that is the box of a box var (#1701) is the
+	// box's own, as it is on such a val of this package: `lib.Pinned.Get()`.
+	if selName == transpiler.MethodGet {
+		if box := t.importedValBox(base); box != nil {
+			return &ast.SelectorExpr{X: box, Sel: ast.NewIdent(selName)}, nil
+		}
+	}
 
 	xType := t.getExprTypeName(base)
 	isImmutable := t.isImmutableType(xType)

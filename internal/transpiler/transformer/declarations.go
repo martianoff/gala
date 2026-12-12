@@ -376,26 +376,33 @@ func (t *galaASTTransformer) lowerValDecl(d bindingDecl) (ast.Decl, error) {
 		// in Go, so it is a box var too (#1686). Asked before the val is
 		// bound, which may shadow the box var it reads (`val w = w`).
 		boxRead := annotType == nil && !t.valsAreBoxed() && i < len(rhsExprs) && t.readsBox(rhsExprs[i])
+		// A package-level val the analyzer marked as reading a box var is
+		// that box too, rather than a box of it (#1701): bound as every
+		// file binds it (registerPackageVal).
+		packageBox := annotType == nil && t.valsAreBoxed() && t.isBoxedPackageVal(name)
 		certain := t.certainInitType(annotType, initializerOf(t.exprsOf(d.exprs), i, len(namesCtx)))
-		t.addDeclaredVal(name, typeName)
+		if packageBox {
+			t.addVal(name, typeName)
+		} else {
+			t.addDeclaredVal(name, typeName)
+		}
 		if certain {
 			t.markCertainType(name)
 		}
-		if boxRead {
+		if boxRead || packageBox {
 			t.markBoxVar(name)
 		}
 		idents = append(idents, t.declaredName(d, "val", id))
 
 		var val ast.Expr
-		if boxRead || (annotType == nil && i < len(rhsExprs) && t.valsAreBoxed() && t.readsElemTypedBox(rhsExprs[i])) {
+		switch {
+		case boxRead || packageBox:
 			// The read is the value in the box (`w.Get()`); the val holds
-			// the box itself. A package-level val of a box var bound by its
-			// element boxes it once more, as it always has (#1701); one of a
-			// box var bound as the box holds the value.
+			// the box itself.
 			val = t.asBox(rhsExprs[i])
-		} else if i < len(rhsExprs) {
+		case i < len(rhsExprs):
 			val = t.unwrapImmutable(rhsExprs[i])
-		} else {
+		default:
 			val = &ast.IndexExpr{X: t.unwrapImmutable(rhsExprs[0]), Index: &ast.BasicLit{Kind: token.INT, Value: fmt.Sprintf("%d", i)}}
 		}
 
@@ -405,7 +412,11 @@ func (t *galaASTTransformer) lowerValDecl(d bindingDecl) (ast.Decl, error) {
 			return nil, t.semanticErrorIn(d.at.rng(), "variable assigned to None() must have an explicit type")
 		}
 
-		wrappedValues = append(wrappedValues, t.valInitializer(declType, val))
+		if packageBox {
+			wrappedValues = append(wrappedValues, val)
+		} else {
+			wrappedValues = append(wrappedValues, t.valInitializer(declType, val))
+		}
 	}
 
 	return &ast.GenDecl{

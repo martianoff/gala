@@ -1,0 +1,9 @@
+package lib
+
+// A box var and the package-level vals that read it, read from another
+// package.
+var Late Immutable[int] = NewImmutable(3)
+
+val Pinned = Late
+
+val Again = Pinned
