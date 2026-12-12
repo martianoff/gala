@@ -86,11 +86,21 @@ func (t *galaASTTransformer) isUnboundTypeParam(name string) bool {
 // of the list is bound, since it may name any of them.
 func (t *galaASTTransformer) bindTypeParams(params ...*ast.Field) func() {
 	var added []string
+	var unshadow []func()
 	for _, field := range params {
 		for _, n := range field.Names {
 			if !t.activeTypeParams[n.Name] {
 				t.activeTypeParams[n.Name] = true
 				added = append(added, n.Name)
+				// An alias of the name declared further down, bound for the
+				// declaration (bindAllForwardAliases), is no alias here: the
+				// type parameter hides it, as when it is not yet declared.
+				if t.forwardAliases[n.Name] {
+					unshadow = append(unshadow, t.hideForwardAlias(n.Name)...)
+				}
+				if len(t.forwardAliases) > 0 {
+					unshadow = append(unshadow, t.unbindForwardAliasesNaming(n.Name)...)
+				}
 			}
 		}
 	}
@@ -109,7 +119,68 @@ func (t *galaASTTransformer) bindTypeParams(params ...*ast.Field) func() {
 			delete(t.activeTypeParams, name)
 			delete(t.typeParamConstraints, name)
 		}
+		for i := len(unshadow) - 1; i >= 0; i-- {
+			unshadow[i]()
+		}
 	}
+}
+
+// hideForwardAlias takes name, a forward-bound alias (bindAllForwardAliases)
+// a type parameter of the name hides, out of t.typeAliases. Each other
+// forward alias that names it is first bound one step past it, to its
+// target (`type W T2` to T2's), which the type parameter would otherwise cut
+// short; every other link of the chain stays, with its methods. It returns
+// the functions that put each back.
+func (t *galaASTTransformer) hideForwardAlias(name string) []func() {
+	hidden, ok := t.typeAliases[name]
+	var restores []func()
+	if ok {
+		for other := range t.forwardAliases {
+			if target, bound := t.typeAliases[other]; other != name && bound && t.namesOwnType(target.BaseName(), name) {
+				restores = append(restores, saveEntry(t.typeAliases, other))
+				t.typeAliases[other] = hidden
+			}
+		}
+	}
+	return append(restores, saveEntry(t.typeAliases, name))
+}
+
+// unbindForwardAliasesNaming takes out of t.typeAliases every forward-bound
+// alias (bindAllForwardAliases) whose target names name, a type parameter
+// coming into scope (`type T2 Ring` read in `eq[Ring any]`, or a target
+// `Array[T2]` that hideForwardAlias leaves), and every forward alias whose
+// target is one taken out: in the type parameter's scope they are as
+// unknown as before they are declared, where their target would name the
+// type parameter. It returns the functions that put each back.
+func (t *galaASTTransformer) unbindForwardAliasesNaming(name string) []func() {
+	out := map[string]bool{}
+	for other := range t.forwardAliases {
+		if target, bound := t.typeAliases[other]; bound && typeNameMatches(target, func(n string) bool { return t.namesOwnType(n, name) }) {
+			out[other] = true
+		}
+	}
+	for grew := len(out) > 0; grew; {
+		grew = false
+		for other := range t.forwardAliases {
+			if target, bound := t.typeAliases[other]; bound && !out[other] {
+				if q, bare := splitPackageQualifier(target.BaseName()); (q == "" || q == t.packageName) && out[bare] {
+					out[other], grew = true, true
+				}
+			}
+		}
+	}
+	var restores []func()
+	for other := range out {
+		restores = append(restores, saveEntry(t.typeAliases, other))
+	}
+	return restores
+}
+
+// namesOwnType reports whether typeName, as a type spells it, is this
+// package's type name: bare, or qualified with this package.
+func (t *galaASTTransformer) namesOwnType(typeName, name string) bool {
+	q, bare := splitPackageQualifier(typeName)
+	return bare == name && (q == "" || q == t.packageName)
 }
 
 // constrainReceiverTypeParams records the constraints of the type parameters

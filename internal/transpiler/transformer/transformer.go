@@ -121,6 +121,8 @@ type galaASTTransformer struct {
 	typeAliases            map[string]transpiler.Type                    // type alias name -> underlying type (e.g., "Handler" -> func(string) Future[string])
 	fileTypeDeclTargets    map[string]transpiler.Type                    // this file's `type X Y` declarations, name -> target parsed as written; complete before any declaration is transformed
 	fileAliasDecls         map[string]typeDecl                           // this file's top-level non-generic `type X Y` declarations by name; see bindForwardAliases
+	forwardAliases         map[string]bool                               // the names of fileAliasDecls bound for the declaration being lowered though declared further down; see bindAllForwardAliases
+	forwardTargets         map[string]transpiler.Type                    // the targets of fileAliasDecls, lowered once per file; see bindAllForwardAliases
 	hasOpaque              bool                                          // some known type is an opaque type; gates every opaque-type check
 	ptrReceiverMethods     map[string]bool                               // names of the known methods on a Ptr receiver; gates the receiver nullability checks
 	ptrConstraintMethods   map[string][]string                           // memo of ptrConstraint: a type-parameter constraint to its methods on a Ptr receiver
@@ -645,9 +647,18 @@ func (t *galaASTTransformer) transform(richAST *transpiler.RichAST, collectLSPMe
 		return nil, nil, nil
 	}
 	t.fileAliasDecls = t.aliasDeclsNative(decls)
+	t.forwardAliases = nil
+	t.forwardTargets = nil
 
 	for _, td := range decls {
+		// A function, val or var sees every alias the file declares, one
+		// further down too, as it sees one above it (#1661).
+		unbind := func() {}
+		if declaresCode(td) {
+			unbind = t.bindAllForwardAliases()
+		}
 		lowered, err := t.transformTopLevelDeclarationNative(td)
+		unbind()
 		if err != nil {
 			return nil, nil, err
 		}
@@ -1159,6 +1170,47 @@ func (t *galaASTTransformer) bindForwardAliases(name string) func() {
 		for i := len(restores) - 1; i >= 0; i-- {
 			restores[i]()
 		}
+	}
+}
+
+// bindAllForwardAliases is bindForwardAliases for every alias this file
+// declares that is not bound yet, so a field read, a match or a lambda
+// result through one declared further down resolves as through one above.
+// The returned func takes the bindings back out.
+//
+// A name it binds is recorded in forwardAliases, so a type parameter of the
+// declaration spelled like it hides it (bindTypeParams), as it would before
+// the alias is declared.
+func (t *galaASTTransformer) bindAllForwardAliases() func() {
+	if len(t.fileAliasDecls) == 0 {
+		return func() {}
+	}
+	// Each target is lowered once per file, as bindForwardAliases lowers it.
+	if t.forwardTargets == nil {
+		t.forwardTargets = make(map[string]transpiler.Type, len(t.fileAliasDecls))
+		for name, d := range t.fileAliasDecls {
+			if target, err := t.aliasTargetExpr(d); err == nil && target != nil {
+				if underlying := t.astTypeToTranspilerType(target); !underlying.IsNil() {
+					t.forwardTargets[name] = underlying
+				}
+			}
+		}
+	}
+	var restores []func()
+	t.forwardAliases = map[string]bool{}
+	for name, target := range t.forwardTargets {
+		if _, walked := t.typeAliases[name]; walked {
+			continue
+		}
+		t.forwardAliases[name] = true
+		restores = append(restores, saveEntry(t.typeAliases, name))
+		t.typeAliases[name] = target
+	}
+	return func() {
+		for i := len(restores) - 1; i >= 0; i-- {
+			restores[i]()
+		}
+		t.forwardAliases = nil
 	}
 }
 

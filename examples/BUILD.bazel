@@ -4455,6 +4455,15 @@ gala_exec_test(
     gala_deps = [":cross_pkg_copy_overrides_shapes"],
 )
 
+# An alias declared further down the file is seen through as one above it:
+# a field read, a lambda's result, a match on a sealed type's alias (#1661).
+gala_exec_test(
+    name = "alias_declared_later",
+    src = "alias_declared_later.gala",
+    expected = "alias_declared_later.out",
+    deps = ["//collection_immutable"],
+)
+
 # An alias of a generic std type, local or imported, binds the type arguments
 # of the constructors in the positions it is the expected type of.
 gala_library(

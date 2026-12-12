@@ -84,6 +84,11 @@ func (t *galaASTTransformer) scopeLocalTypeName(name string) {
 		saveEntry(t.typeMetas, name),
 		saveEntry(t.typeAliases, name),
 	)
+	// A top-level alias declared further down whose target names it
+	// (`type W T2` beside a local `type T2 string`) means the top-level type,
+	// which the local one hides here: it is left unknown, as before it is
+	// declared (#1661).
+	t.currentScope.onPop = append(t.currentScope.onPop, t.unbindForwardAliasesNaming(name)...)
 	if t.currentScope.localTypes == nil {
 		t.currentScope.localTypes = map[string]bool{}
 	}
