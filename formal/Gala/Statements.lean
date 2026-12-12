@@ -38,6 +38,7 @@ import Gala.M5.MainInst
 import Gala.M5.ProgramInst
 import Gala.M5.InterpInst
 import Gala.M6.ValidateInst
+import Gala.M6.FoldInst
 
 namespace Gala.Statements
 
@@ -1762,5 +1763,49 @@ theorem progEq_refl_sw : progEq swProg swProg = true :=
 open Gala Gala.M5 Gala.M6 GoCore.Full in
 theorem fact_validates : validate 11 factProg factProgGo = true :=
   Gala.M6.fact_validates
+
+open Gala Gala.M5 Gala.M6 GoCore.Full in
+theorem evalExpr_ctree : ∀ (c : Ctx) (env : Env) (e : Expr) (v : Int), cval e = some v → ∀ (N : Nat) (g : St),
+    (height e ≤ N → (evalExpr c N env e).run.run g = (.ok (uint v), g)) ∧
+    (N < height e → ((evalExpr c N env e).run.run g).1 = .error .fuel) :=
+  Gala.M6.evalExpr_ctree
+
+open Gala Gala.M5 Gala.M6 GoCore.Full in
+theorem execStmts_fold_lit : ∀ (c : Ctx) (env : Env) (ss : List Stmt) {d d' : Nat}, d + foldDepth ss ≤ d' →
+    GSim 0 (execStmts c d env (foldSs ss)) (execStmts c d' env ss) :=
+  Gala.M6.execStmts_fold_lit
+
+open Gala Gala.M5 Gala.M6 GoCore.Full in
+theorem execStmts_fold_tree : ∀ (c : Ctx) (env : Env) (ss : List Stmt) (d : Nat),
+    GSim 0 (execStmts c d env ss) (execStmts c d env (foldSs ss)) :=
+  Gala.M6.execStmts_fold_tree
+
+open Gala Gala.M5 Gala.M6 GoCore.Full in
+theorem validateFold_correct : ∀ {K : Nat}, 11 ≤ K → ∀ {p : Spec.Program} {q : Program}, validateFold K p q = true →
+    ∀ (n : Nat), ((Spec.run p n).1 = .ok ∨ ∃ c t, (Spec.run p n).1 = .panic c t) →
+    ∀ m, (K + progS (Spec.collect (Spec.foldConstants p)).1) * n + 3 + foldDepthOf q ≤ m →
+      (runProgramAt .gc q m m).2 = (Spec.run p n).2 ∧ ProgOut (Spec.run p n).1 (runProgramAt .gc q m m).1 :=
+  Gala.M6.validateFold_correct
+
+open Gala Gala.M5 Gala.M6 GoCore.Full in
+theorem validateFold_diverge : ∀ {K : Nat}, 11 ≤ K → ∀ {p : Spec.Program} {q : Program}, validateFold K p q = true →
+    (∀ n, (Spec.run p n).1 = .fuel) → ∀ m, (runProgramAt .gc q m m).1 = .fuel :=
+  Gala.M6.validateFold_diverge
+
+open Gala Gala.M5 Gala.M6 GoCore.Full in
+theorem fact_validatesFold : validateFold 11 factProg factProgGo = true :=
+  Gala.M6.fact_validatesFold
+
+open Gala Gala.M5 Gala.M6 GoCore.Full in
+theorem sum_fold : foldSs sumCli = sumLow ∧ sumCli ≠ sumLow ∧ foldDepth sumCli = 2 :=
+  Gala.M6.sum_fold
+
+open Gala Gala.M5 Gala.M6 GoCore.Full in
+theorem foldable_2p63 : foldable (.binary "<<" (.intLit 1) (.intLit 63)) = false :=
+  Gala.M6.foldable_2p63
+
+open Gala Gala.M5 Gala.M6 GoCore.Full in
+theorem foldable_neg2p63 : foldable (neg (.binary "<<" (.intLit 1) (.intLit 63))) = true :=
+  Gala.M6.foldable_neg2p63
 
 end Gala.Statements

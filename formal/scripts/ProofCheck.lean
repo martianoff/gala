@@ -293,7 +293,16 @@ def requiredTheorems : List Name := [
   `Gala.M6.validate_diverge,
   `Gala.M6.progEq_refl_fact,
   `Gala.M6.progEq_refl_sw,
-  `Gala.M6.fact_validates
+  `Gala.M6.fact_validates,
+  `Gala.M6.evalExpr_ctree,
+  `Gala.M6.execStmts_fold_lit,
+  `Gala.M6.execStmts_fold_tree,
+  `Gala.M6.validateFold_correct,
+  `Gala.M6.validateFold_diverge,
+  `Gala.M6.fact_validatesFold,
+  `Gala.M6.sum_fold,
+  `Gala.M6.foldable_2p63,
+  `Gala.M6.foldable_neg2p63
 ]
 
 /-- The library's modules: `Gala` plus one module per `.lean` file under `Gala/`. -/
