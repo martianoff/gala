@@ -101,6 +101,35 @@ func main() {
 			hint: "declare it `var w int`",
 		},
 		{
+			name: "val holding a var written Immutable[T] given to a *Immutable[T] parameter",
+			input: `package main
+
+func peek(p *Immutable[int]) int = (*p).Get()
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    val y = w
+    Println(peek(&y))
+}`,
+			msg:  "cannot take the address of y: y is a val",
+			hint: "declare it `var y`",
+		},
+		{
+			name: "var written Immutable[T] given to a generic method's type parameter",
+			input: `package main
+
+struct Counter(k int)
+
+func (c Counter) keep[U any](u U) U = u
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    Println(Counter(1).keep(&w))
+}`,
+			msg:  "cannot take the address of w: w holds its value immutably",
+			hint: "declare it `var w int`",
+		},
+		{
 			name: "parenthesized var written Immutable[T]",
 			input: `package main
 
@@ -269,6 +298,31 @@ func peek(p *Immutable[int]) int = (*p).Get()
 func main() {
     var w Immutable[int] = NewImmutable(1)
     Println(peek(&w))
+}`,
+			want: "peek(&w)",
+		},
+		{
+			name: "var written Immutable[T] given to a Ptr[Immutable[T]] parameter",
+			input: `package main
+
+func peek(p Ptr[Immutable[int]]) int = (*p).Get()
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    Println(peek(&w))
+}`,
+			want: "peek(&w)",
+		},
+		{
+			name: "var written Immutable[T] given to a generic *Immutable[T] parameter",
+			input: `package main
+
+func peek[T any](p *Immutable[T]) T = (*p).Get()
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    val n = peek(&w)
+    Println(n + 1)
 }`,
 			want: "peek(&w)",
 		},

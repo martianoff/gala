@@ -27,6 +27,9 @@ func (t *galaASTTransformer) immutableAddressError(at, operandAt srcNode, operan
 	name, fixed := t.addressOperandBinding(operandAt)
 	var why, hint string
 	box := t.boxVarRoot(operand)
+	if box != nil && t.boxVarPlace(box) == nil {
+		box = nil // a val that holds a box var's box (`val y = w`) is a val
+	}
 	switch {
 	case box != nil:
 		why, hint = t.boxVarAddressReason(box)
@@ -75,6 +78,20 @@ func (t *galaASTTransformer) receiverAddressHint(name string, fixed fixedBinding
 	return addressHint(name, fmt.Sprintf("declare a pointer receiver (%s *%s)", name, recv))
 }
 
+// boxVarPlace is the box var e, a lowered expression, reads as a place: a
+// var written Immutable[T]. A val bound to a box var's box (`val y = w`) is
+// no place, so nil.
+func (t *galaASTTransformer) boxVarPlace(e ast.Expr) *ast.Ident {
+	box, ok := t.asBox(e).(*ast.Ident)
+	if !ok || !t.isBoxVar(box.Name) {
+		return nil
+	}
+	if b, ok := t.lookupBinding("", box.Name); ok && b.isVal {
+		return nil
+	}
+	return box
+}
+
 // boxVarRoot is the box var operand, a lowered address operand, reads or
 // reaches a field or fixed-array element of (`w`, `w.n`, `w.arr[0]`), or
 // nil. A path through a pointer (`w.n` for an Immutable[*P]) reaches the
@@ -116,9 +133,18 @@ func (t *galaASTTransformer) boxAddressForSlot(at srcNode, arg ast.Expr, s slot)
 	}
 	box := addr.X.(*ast.Ident)
 	for _, typ := range []transpiler.Type{s.typ, s.declared} {
-		if ptr, ok := typ.(transpiler.PointerType); ok {
-			if elem, ok := t.immutableElemType(ptr.Elem); ok && t.isBoxOf(box, elem) {
-				return nil
+		// A by-name parameter (`p => *Immutable[T]`) takes its thunk's result.
+		if ft, ok := typ.(transpiler.FuncType); ok && len(ft.Params) == 0 && len(ft.Results) == 1 {
+			typ = ft.Results[0]
+		}
+		if typ == nil {
+			continue
+		}
+		if view, _ := t.pointerView(typ, nil); view != nil {
+			if ptr, ok := view.(transpiler.PointerType); ok {
+				if elem, ok := t.immutableElemType(ptr.Elem); ok && t.isBoxOf(box, elem) {
+					return nil
+				}
 			}
 		}
 	}

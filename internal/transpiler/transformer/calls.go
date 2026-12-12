@@ -1469,6 +1469,11 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 		// it is written as lowerArg records the others, so the call
 		// evaluates its arguments in written order (call_order.go).
 		if expr, ok := preTransformed[i]; ok {
+			if pi := methodParamIndex(methodMeta, i); pi >= 0 && pi < len(methodParams) {
+				if err := t.boxAddressForSlot(v.expr.at(), expr, slot{typ: methodParams[pi]}); err != nil {
+					return true, nil, err
+				}
+			}
 			t.recordCallArg(v, expr)
 			mArgs = append(mArgs, expr)
 			continue
