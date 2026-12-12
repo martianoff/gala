@@ -420,6 +420,7 @@ func (t *galaASTTransformer) generateStructMetaDecls(config *structMetaConfig) (
 	// The typed serialisation methods. EncodeFields / DecodeFields /
 	// FieldIsEmpty / Empty live in codec_typed.go.
 	decls = append(decls, encode, decode, t.genFieldIsEmpty(config), t.genEmpty(config))
+	decls = append(decls, t.genStructKeyClash(config))
 
 	return decls, nil
 }
