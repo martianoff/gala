@@ -1250,7 +1250,11 @@ Each step is its own pull request with a theorem.
   M6's size.
 - **The lowering's shapes fit gc's scope.** M5's `lowerProg` checks each lowered body
   against gc's scope (`fitsSs`); that every body the lowering produces passes, as a theorem
-  about the lowering's shapes, is M6's: the validator needs the same shape facts.
+  about the lowering's shapes, is not proved, and it is false today: in
+  `user_names_like_generated`, `area`'s parameter `panic` hides the builtin its `match`'s
+  final `panic` calls, so `lowerProg` refuses that body. The counterexample stays while the
+  lowering keeps predeclared names (step 5's renaming would remove it). The check runs per
+  program, so no validated program depends on the theorem.
 - **Real gc's order.** M5's order results are about GoCore's model of gc's order
   (`Order.gc`), which hoists only where its trigger fires. Real gc copies every call, and
   every `&&` or `||` operand, into a temporary before the statement. On the bodies the
@@ -1300,7 +1304,10 @@ Each step is its own pull request with a theorem.
      as the lowering writes them; the GALA packages the Go imports are exported with it, so
      that the validator rejects them rather than never seeing them.
   3. galaspec, against GALA's intended meaning (`docs/GALA.MD`), and the Core JSON
-     exporter that gives it the program.
+     exporter that gives it the program. A known gap in galaspec's fidelity: it does not
+     enforce the prefix GALA reserves for generated names (`_gala_`, GALA-E0097), so it
+     runs a program declaring such a name, which GALA rejects. No validated program
+     declares one.
   4. The lane's inputs: the Go and the Core JSON are produced in CI from the same commit
      the theorems are checked at.
   5. The Lean compiler, the JSON readers of Core JSON and GoCore JSON, and the
@@ -1388,6 +1395,30 @@ Each step is its own pull request with a theorem.
   `tco_match_self_call`), with 1 generated program (`fuzzprograms/seed-014`): 6 validated
   programs in all. `match_nested_subject_unread` is rejected, for the reason and with the
   trigger in step 4.
+- **Step 5 (measured, deferred): the lowering's text where the CLI's differs.** Compared
+  function by function with the CLI's Go for `examples/` (640 files; 122 lowered
+  functions: 106 written as the CLI writes them, 8 equal after numbering `_tmp_N` per
+  function, 8 different), the remaining text differences gain functions but no program:
+  M6's claim is per program, and a function whose text is the CLI's validates nothing
+  unless its whole program does. Each is deferred, and each has the same trigger: a corpus
+  program whose only remaining obstacle is that item.
+  - Program-wide `_tmp_N` numbering in the lowering (the CLI numbers temporaries across
+    the program; the lowering numbers each `match` and loop step from `_tmp_1`): +8
+    functions, 0 programs, 1 pull request or more (a counter threaded through the
+    lowering and every theorem about it).
+  - The `if` chain's shape (the CLI writes `else if` and drops the condition's
+    parentheses and the enclosing block): +3 functions, 0 programs, about a third of a
+    pull request.
+  - Locals named as a Go predeclared identifier or `std`, renamed as the CLI does
+    (`len` becomes `_gala_len`): +3 functions, 0 programs, about 1 pull request (the
+    relation between galaspec's and GoCore's locals over a renaming). It would also
+    remove the counterexample to "the lowering's shapes fit gc's scope" above.
+  - A constant expression outside step 3's scope (`constant_expressions`' `four`): +1
+    function, 0 programs.
+
+  M6 closes here, with its exit criterion not met: 6 validated programs (5 of the
+  corpus's 6 and `fuzzprograms/seed-014`), `match_nested_subject_unread` rejected, and
+  the deferrals above and in step 4.
 - **Normalizations M3 left to prove.** M3's model of `match` (retired at M5 step 4d)
   differed from what the transformer emits in six deliberate ways. M5's lowering writes
   the CLI's text for the `match` shapes it covers (checked by `rfl` against the CLI's
@@ -1421,7 +1452,8 @@ Each step is its own pull request with a theorem.
   1. *Temporary renaming (program-wide numbering vs per-step).* The transformer
      numbers a self-tail-call loop's temporaries across the program (`_tmp_5`, `_tmp_6`
      in the program's third loop, and on through each later step of the same loop); M5's
-     lowering numbers each step's from `_tmp_1` (step 3c).
+     lowering numbers each step's from `_tmp_1` (step 3c). Measured and deferred at
+     step 5, as is the same numbering of `match` temporaries.
   2. *Typed loop temporaries.* The transformer types its tail-call temporaries
      (`var _tmp_1 int = n - 1`), and since M6's first step the lowering writes the same
      form, so this needs no lemma.
@@ -1884,12 +1916,12 @@ below; this is their order and where they stand.
   (done) folds `main`'s constant expressions. Its fourth, the real `std`, stopped at the
   measurement. 6 programs validate, 5 of the corpus's 6 and 1 generated program;
   `match_nested_subject_unread` is rejected, so M6's exit criterion is not met (see
-  [M6](#m6-per-program-translation-validation)). Then come the six
-  normalization lemmas M3 left (for the pattern forms M5 does not lower),
-  the temporaries' renaming M5 step 3c adds, the embedded string literal step 5b writes as
-  text (where the CLI writes `%s` and an argument), and the parameters named as a Go-predeclared
-  identifier (the transformer renames them, `_gala_int`; the lowering keeps the name, and
-  writes such a loop's `int` temporary with `:=`). What real gc's copying does in a body
+  [M6](#m6-per-program-translation-validation)). Its fifth, the lowering's remaining
+  text differences from the CLI (program-wide `_tmp_N` numbering, the `if` chain's shape,
+  predeclared names renamed as `_gala_int`), was measured at 0 programs and deferred; M6
+  closes there. The six normalization lemmas M3 left (for the pattern forms M5 does not
+  lower) and the embedded string literal step 5b writes as text (where the CLI writes `%s`
+  and an argument) come with the widening that needs them. What real gc's copying does in a body
   `Body3` refuses stays outside coverage: such a body is never lowered, so never validated.
 - **M7:** widening, S2 first, each construct family in galaspec, GoCore, the reference
   lowering and the validator together.
