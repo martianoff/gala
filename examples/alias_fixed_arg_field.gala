@@ -1,0 +1,36 @@
+package main
+
+// A field read through a generic alias that fixes some of its named type's
+// type arguments has the type that instance gives it (#1734). For
+// `type Measured[U any] Reading[float64, U]`, `m.Value` is a float64 and
+// `m.Unit` a U. The alias's own arguments used to be matched to the struct's
+// parameters by position, so `m.Value` was read as the alias's U (a string)
+// and `Some(m.Value)` failed go build.
+
+struct Reading[V any, U any](Value V, Unit U, Samples int)
+
+type Measured[U any] Reading[float64, U]
+
+// A chain of aliases ends at the same instance.
+type Celsius Measured[string]
+
+// An alias that passes its parameters on in another order.
+struct Two[A any, B any](X A, G func(int) B)
+
+type Swapped[B any, A any] Two[A, B]
+
+func value(m Measured[string]) float64 = m.Value
+
+func main() {
+    val m Measured[string] = Measured[string](21.5, "C", 3)
+    Println(Some(m.Value))
+    Println(m.Value * 2.0)
+    Println(m.Unit + "!")
+    Println(value(m))
+    val c Celsius = m
+    Println(Some(c.Value))
+    Println(c.Samples + 1)
+    val w = Swapped[float64, string](X = "x", G = (n) => 2.5)
+    Println(s"${w.G(3)}|${w.X}")
+    Println(w.G(3) / 4)
+}
