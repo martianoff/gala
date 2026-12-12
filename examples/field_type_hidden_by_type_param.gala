@@ -1,0 +1,53 @@
+package main
+
+// A function's type parameter `T` hides the package's type `T` inside it.
+// A struct field or an alias declared at package scope still names the
+// package's `T`: calling it, calling its methods, reading its fields and
+// binding it in a pattern work there.
+
+struct T(V int)
+
+func (n *T) Apply(x int) int = n.V + x
+
+func (n *T) Twice() int = n.V * 2
+
+type Ref *T
+
+struct PtrBox(R *T)
+
+struct ValBox(R T)
+
+struct RefBox(R Ref)
+
+struct GenBox[U any](R *T, u U)
+
+func viaPtr[T any](b PtrBox, x T) int = b.R(1)
+
+func viaVal[T any](b ValBox, x T) int = b.R(2)
+
+func viaRefField[T any](b RefBox, x T) int = b.R(3)
+
+func viaGeneric[T any](b GenBox[T], x T) int = b.R(4)
+
+func viaRefParam[T any](r Ref, x T) int = r(5)
+
+func method[T any](b PtrBox, x T) int = b.R.Twice()
+
+func field[T any](b ValBox, x T) int = b.R.V
+
+func pattern[T any](b PtrBox, x T) int = b match {
+    case PtrBox(r) => r(6)
+    case _ => 0
+}
+
+func main() {
+    var t = T(V = 10)
+    Println(viaPtr(PtrBox(R = &t), "a"))
+    Println(viaVal(ValBox(R = t), "a"))
+    Println(viaRefField(RefBox(R = &t), "a"))
+    Println(viaGeneric(GenBox(R = &t, u = "u"), "a"))
+    Println(viaRefParam(&t, "a"))
+    Println(method(PtrBox(R = &t), "a"))
+    Println(field(ValBox(R = t), "a"))
+    Println(pattern(PtrBox(R = &t), "a"))
+}

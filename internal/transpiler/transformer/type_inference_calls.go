@@ -25,6 +25,9 @@ func (t *galaASTTransformer) inferSelectorExprType(e *ast.SelectorExpr) transpil
 	resolvedTypeName := t.resolveStructTypeName(baseTypeName)
 	if !xType.IsNil() && t.structFieldTypes[resolvedTypeName] != nil {
 		if fType, ok := t.structFieldTypes[resolvedTypeName][e.Sel.Name]; ok && !fType.IsNil() {
+			// The field's type is spelled at package scope, where a type
+			// parameter of the code here does not reach.
+			fType = t.qualifyHiddenOwnNames(fType, resolvedTypeName)
 			// If xType is a generic type, substitute type parameters in the field type
 			// e.g., for acc.V1 where acc is Tuple[HashMap[K,V], HashMap[K,V]],
 			// the field V1 has declared type Immutable[A], substitute A -> HashMap[K,V]

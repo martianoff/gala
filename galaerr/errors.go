@@ -1252,6 +1252,14 @@ const (
 	// instance of any type arguments, which are not known there, so the
 	// binding keeps the subject's type, which has no such member.
 	CodeWildcardInstanceMember ErrorCode = "GALA-E0147"
+
+	// E0148: the generated Go would have to write a type of this package
+	// (`T`) inside a generic declaration whose type parameter of the same
+	// name hides it there (`func call[T any](b Box, x T)` with
+	// `struct Box(R *T)`): a lambda's parameter, a type argument, a val's
+	// type. Go reads the bare name there as the type parameter, and has no
+	// other spelling for the package's type.
+	CodeHiddenPackageType ErrorCode = "GALA-E0148"
 )
 
 // InternalTransformerPanicHint is the hint attached to every GALA-E0017.

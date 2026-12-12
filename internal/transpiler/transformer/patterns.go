@@ -1224,7 +1224,7 @@ func (t *galaASTTransformer) generateDirectStructFieldMatch(objExpr ast.Expr, ar
 		var fieldType transpiler.Type = transpiler.NilType{} // unknown, never erased to any
 		if fieldTypes != nil {
 			if ft, ok := fieldTypes[fieldName]; ok {
-				fieldType = substituteFieldType(ft)
+				fieldType = substituteFieldType(t.qualifyHiddenOwnNames(ft, structName))
 			}
 		}
 

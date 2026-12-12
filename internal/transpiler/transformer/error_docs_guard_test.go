@@ -2570,6 +2570,26 @@ func main() {
 `)
 			},
 		},
+		{
+			name: "a package type a type parameter hides, written as a lambda's parameter",
+			code: galaerr.CodeHiddenPackageType, // GALA-E0148
+			render: func(t *testing.T) string {
+				return renderRepro(t, "main.gala", `package main
+
+struct T(V int)
+
+struct Box(R T)
+
+func with[A any](a A, f func(A) int) int = f(a)
+
+func call[T any](b Box, x T) int = with(b.R, (v) => v.V + 1)
+
+func main() {
+    Println(call(Box(R = T(V = 5)), "a"))
+}
+`)
+			},
+		},
 		// The GALA-E0038 page also documents the rune-literal shape in prose
 		// (`'\d'`), but quotes no output for it, so there is nothing to pin.
 		// Its numeric forms (`'\x41'`) are not guardable here at all: GALA's

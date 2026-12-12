@@ -159,6 +159,7 @@ rather than inventing an example — trust the notice at the top of the page.
 | `GALA-E0145` | A local val or var declared again in the scope that already declares its name | [GALA-E0145.md](GALA-E0145.md) |
 | `GALA-E0146` | A method's type argument other than its receiver's, for a type parameter the method names like the receiver's | [GALA-E0146.md](GALA-E0146.md) |
 | `GALA-E0147` | A member of the pattern's type read through a wildcard typed pattern's name on an `any` or type-parameter subject | [GALA-E0147.md](GALA-E0147.md) |
+| `GALA-E0148` | A package type a generated lambda parameter or type argument would write where a type parameter of the same name hides it | [GALA-E0148.md](GALA-E0148.md) |
 
 ### Retired codes
 

@@ -413,7 +413,7 @@ func (t *galaASTTransformer) identicalTypes(a, b transpiler.Type) (same, known b
 	if !okA || !okB {
 		return false, false
 	}
-	if nameA != nameB {
+	if nameA != nameB || t.hiddenOwnSpelling(a) != t.hiddenOwnSpelling(b) {
 		return false, true
 	}
 	return t.identicalTypeLists(argsA, argsB)
