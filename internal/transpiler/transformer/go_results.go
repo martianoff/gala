@@ -771,7 +771,14 @@ func (t *galaASTTransformer) tryThunkTakes(expr ast.Expr, result transpiler.Type
 		return false
 	}
 	elem, ok := transpiler.TryElem(res.Type)
-	return ok && !t.cannotHold(result, elem)
+	if !ok {
+		return false
+	}
+	// `byte` and `uint8` are one type (goTypeSpelling).
+	if goTypeSpelling(stripPackagePrefix(result.String())) == goTypeSpelling(stripPackagePrefix(elem.String())) {
+		return true
+	}
+	return !t.cannotHold(result, elem)
 }
 
 // isTryThunkShape reports whether parameter pi of a callee with params and

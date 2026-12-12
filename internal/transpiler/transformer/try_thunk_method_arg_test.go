@@ -18,8 +18,10 @@ func TestTryThunkMethodArg(t *testing.T) {
 	const header = `package main
 
 import (
+    "bufio"
     "os"
     "strconv"
+    "strings"
 )
 
 struct Runner(n int)
@@ -38,9 +40,15 @@ func (c Cell[T]) Attempt(f func() T) Try[T] = Try(f)
 
 func attempt(f func() int) Try[int] = Try(f)
 
+func (r Runner) Byte(f func() uint8) Try[uint8] = Try(f)
+
+func (r Runner) Bytes(f func() []byte) Try[[]byte] = Try(f)
+
 val top = strconv.Atoi("12")
 
 func home() string = os.Getenv("HOME")
+
+func reader() *bufio.Reader = bufio.NewReader(strings.NewReader("a"))
 
 func main() {
     `
@@ -61,6 +69,7 @@ func main() {
 		{"a top-level val bound to the call", "Println(attempt(top))", true},
 		{"a call whose value is not the thunk's, to a method", `Println(Runner(1).Attempt(os.ReadFile("p")))`, true},
 		{"a call whose value is not the thunk's, to a function", `Println(attempt(os.ReadFile("p")))`, true},
+		{"a call whose value is not the thunk's slice", `Println(Runner(1).Bytes(strconv.Atoi("12")))`, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -75,4 +84,10 @@ func main() {
 			assert.NotContains(t, got, "return std.GoTry(strconv.Atoi")
 		})
 	}
+	// A call's `byte` is the thunk's `uint8`: Go spells one type two ways.
+	t.Run("a call whose value is the thunk's under another name", func(t *testing.T) {
+		got, err := newAliasExpectedTranspiler().Transpile(header+"Println(Runner(1).Byte(reader().ReadByte()))\n}\n", "")
+		require.NoError(t, err)
+		assert.Contains(t, got, "func() uint8 {\n\t\t_v0, _err := reader().ReadByte()")
+	})
 }

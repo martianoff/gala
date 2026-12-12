@@ -7737,8 +7737,11 @@ func (t *galaASTTransformer) transformArgument(e exprSrc, s slot, strict bool) (
 		// GALA-E0049, as in a lambda's body (#1555). Only a predeclared basic
 		// result: checkGoResultAgainst compares names, which an alias of the
 		// very Try (`type R Try[int]`) defeats. A Try thunk takes a Go call
-		// whose value fits (see tryThunkTakes).
-		if ft, _ := expectedType.(transpiler.FuncType); len(ft.Results) == 1 && isPredeclaredValueType(ft.Results[0]) && !(s.tryThunk && t.tryThunkTakes(expr, ft.Results[0])) {
+		// whose value fits (see tryThunkTakes), and reports any other Go
+		// call whatever its result.
+		ft, _ := expectedType.(transpiler.FuncType)
+		thunkCall := s.tryThunk && t.goResults[asCall(expr)] != nil
+		if len(ft.Results) == 1 && (thunkCall || isPredeclaredValueType(ft.Results[0])) && !(s.tryThunk && t.tryThunkTakes(expr, ft.Results[0])) {
 			if err := t.checkGoResultAgainst(expr, ft.Results[0], e.at()); err != nil {
 				return nil, err
 			}
