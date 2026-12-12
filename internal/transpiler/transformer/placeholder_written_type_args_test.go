@@ -10,7 +10,8 @@ import (
 // TestPlaceholderWrittenTypeArgResult pins that a placeholder lambda takes
 // the result a written type argument gives its slot, as for a generic
 // function's argument: a generic method's argument and default, a generic
-// function's default, and a generic struct's or sealed variant's field
+// function's default, and a generic struct's or sealed variant's field,
+// positional with an Apply of its own and through a generic alias included
 // (#1538). An inferred type argument keeps the body's type, from which Go
 // infers it.
 func TestPlaceholderWrittenTypeArgResult(t *testing.T) {
@@ -39,6 +40,16 @@ struct Wr[T any](Z T, G func(int) T)
 
 func (m Wr[T]) Apply(z T) Wr[T] = Wr[T](Z = z, G = (x) => z)
 
+struct Plain[T any](G func(int) T)
+
+type PlainA[T any] Plain[T]
+
+type MkA[T any] Mk[T]
+
+struct P2[A any, B any](G func(int) A, H func(int) B)
+
+type P2A[B any] P2[float64, B]
+
 func main() {
     `
 	tests := []struct{ name, body, want string }{
@@ -52,6 +63,12 @@ func main() {
 		{"a generic struct's only field, named, with an Apply of its own", "Println(Mk[float64](G = if (_ > 0) 1 else 0).G(3))", "func(__p0 int) float64"},
 		{"a generic struct's field by name, with an Apply of its own", "Println(Wr[float64](Z = 1, G = if (_ > 0) 1 else 0).G(3))", "func(__p0 int) float64"},
 		{"a generic sealed variant's field", "Println(GMap[float64](0, if (_ > 0) 1 else 0))", "func(__p0 int) float64"},
+		{"a generic struct's only field, positional, with an Apply of its own", "Println(Mk[float64](if (_ > 0) 1 else 0).G(3))", "func(__p0 int) float64"},
+		{"a field through a generic alias, by name", "Println(PlainA[float64](G = if (_ > 0) 1 else 0).G(3))", "func(__p0 int) float64"},
+		{"a field through a generic alias, positional", "Println(PlainA[float64](if (_ > 0) 1 else 0).G(3))", "func(__p0 int) float64"},
+		{"a field through a generic alias of a struct with an Apply", "Println(MkA[float64](if (_ > 0) 1 else 0).G(3))", "func(__p0 int) float64"},
+		{"a field the alias itself fixes", "Println(P2A[int](G = if (_ > 0) 1 else 0, H = _ * 2).G(3))", "func(__p0 int) float64"},
+		{"an inferred type argument through an alias", "Println(PlainA(G = if (_ > 0) 1 else 0).G(3))", "func(__p0 int) int"},
 		{"an inferred method type argument", "Println(Acc(6).Fold(0, if (_ > 0) 1 else 0))", "func(__p0 int) int"},
 		{"an inferred default's type argument", "Println(wd(0))", "func(__p0 int) int"},
 		{"an inferred struct type argument", "Println(Mapper(0, if (_ > 0) 1 else 0).G(3))", "func(__p0 int) int"},

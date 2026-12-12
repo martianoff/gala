@@ -1504,6 +1504,15 @@ gala_exec_test(
     expected = "placeholder_written_type_args.out",
 )
 
+# A written type argument settles a placeholder's result in a generic
+# struct's field filled by position through its own Apply, and through a
+# generic alias (#1538).
+gala_exec_test(
+    name = "placeholder_written_type_args_alias",
+    src = "placeholder_written_type_args_alias.gala",
+    expected = "placeholder_written_type_args_alias.out",
+)
+
 # A struct with a companion Apply of its own: a literal's function field
 # takes the field's type, and a call through Apply its declared parameter
 # (#1549), a named function type's field too, and a placeholder at a slot of
