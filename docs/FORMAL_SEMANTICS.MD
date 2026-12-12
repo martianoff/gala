@@ -1282,8 +1282,11 @@ Each step is its own pull request with a theorem.
   (`//internal/formal/difftest/differential`) runs it on every program that compiles,
   on the Go and Core JSON this commit's CLI produces, and fails unless the validated
   programs are exactly `validated_programs` in `baseline.json`; its report lists each
-  rejection and its reason. 4 programs validate: `if_expression_block` (`K = 20`),
-  `tco_deep_sum` and `tco_factorial` (`K = 11`) and `tco_match_self_call` (`K = 116`);
+  rejection and its reason. 4 programs validate: `if_expression_block` (`K = 20`: its
+  interpolation's format string `doubled: %d` has 11 characters, and `lowerC` needs
+  `n + 9 ≤ K`), `tco_deep_sum` and `tco_factorial` (`K = 11`, the theorems' least) and
+  `tco_match_self_call` (`K = 116`: a `match` of `m` arms needs `K ≥ 16m + 100`,
+  `matchK`, and its matches have one arm each);
   `hex_literals` is rejected (the CLI keeps constant expressions the lowering folds) and
   `match_nested_subject_unread` too (the CLI's Go imports the GALA `std` and its generated
   `Copy`, `Equal` and `String` methods, which the lowering does not write).
