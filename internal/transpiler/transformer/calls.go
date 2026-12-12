@@ -1105,9 +1105,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 				}
 			}
 			preTransformed[i] = expr
-			// A by-name thunk of a constant counts only where it can be
-			// retyped (weakArg, fixConstThunks).
-			if !v.spread && weakArg(expr) {
+			if !v.spread && t.isWeakConstArg(expr) {
 				if preConstAt == nil {
 					preConstAt = make(map[int]srcNode)
 				}
@@ -1610,8 +1608,13 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 		// receiver's type arguments go in, so an enclosing `U` the receiver
 		// spells is not taken for the method's own (as for a method value
 		// above); one still unbound skips the check.
+		// A receiver type argument not known leaves its parameter's name,
+		// which may be an enclosing one's: nothing is checked.
 		var rename, bound typeSubstMap
 		var unbound []string
+		if len(recvTypeArgTypes) != len(typeMeta.TypeParams) {
+			preConstAt = nil
+		}
 		if len(preConstAt) > 0 {
 			rename, bound, unbound = renameTypeParamsApart(methodMeta.TypeParams, typeSubst)
 		}
@@ -1628,10 +1631,11 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 			constant := preTransformed[i]
 			if lit := t.constThunkArg(constant); lit != nil {
 				ft, ok := thunkFuncType(param)
-				if !ok {
+				constant = constThunkValue(lit)
+				if !ok || constant == nil {
 					continue
 				}
-				constant, param = constThunkValue(lit), ft.Results[0]
+				param = ft.Results[0]
 			}
 			if err := t.checkConstSlot(constant, t.followAliasChain(param), preConstAt[i]); err != nil {
 				return true, nil, err
@@ -8483,9 +8487,15 @@ func (t *galaASTTransformer) constThunkArg(expr ast.Expr) *ast.FuncLit {
 }
 
 // constThunkValue is the constant the by-name thunk lit (constThunkArg)
-// returns.
+// returns, nil when its body is no longer the lone return it was built as.
 func constThunkValue(lit *ast.FuncLit) ast.Expr {
-	return lit.Body.List[0].(*ast.ReturnStmt).Results[0]
+	if len(lit.Body.List) != 1 {
+		return nil
+	}
+	if ret, ok := lit.Body.List[0].(*ast.ReturnStmt); ok && len(ret.Results) == 1 {
+		return ret.Results[0]
+	}
+	return nil
 }
 
 // thunkFuncType is param, the type of a parameter a by-name thunk fills,
