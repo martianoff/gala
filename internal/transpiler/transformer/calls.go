@@ -1018,13 +1018,34 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 				// the binding, as a bare argument's does (`b.Both(5,
 				// x64)`). One whose type comes from the slot (`None()`)
 				// is lowered against the binding, as before.
-				bindings := typeSubst
-				if len(weakConst) > 0 && !recvRespelled && typeMentionsTypeParam(byNameType, slices.Collect(maps.Keys(weakConst))) && t.hasOwnByNameType(v.expr, t.substituteTranspilerTypeParams(byNameType, typeSubst)) {
-					bindings = withoutKeys(typeSubst, weakConst)
-				}
+				// Where the receiver respells the method's type parameters,
+				// the slot is spelled with them renamed apart, those still
+				// unbound left as the renamed names (byNameUnbound), so
+				// the caller's `U` is not taken for the method's.
 				recvSubstituted := byNameType
-				byNameType = t.substituteTranspilerTypeParams(byNameType, bindings)
-				open := typeMentionsTypeParam(byNameType, methodMeta.TypeParams) || typeMentionsTypeParam(byNameType, typeMeta.TypeParams)
+				var byNameUnbound []string
+				byNameSlot := func(b typeSubstMap) transpiler.Type {
+					if !recvRespelled {
+						return t.substituteTranspilerTypeParams(recvSubstituted, b)
+					}
+					rename, bound, unbound := renameTypeParamsApart(methodMeta.TypeParams, b)
+					apart, _ := transpiler.UnwrapSendable(paramApart(pi, rename))
+					byNameUnbound = unbound
+					return t.substituteTranspilerTypeParams(apart, bound)
+				}
+				bindings := typeSubst
+				if len(weakConst) > 0 {
+					weakSlot := byNameSlot(typeSubst)
+					mentionsWeak := typeMentionsTypeParam(byNameType, slices.Collect(maps.Keys(weakConst)))
+					if recvRespelled {
+						mentionsWeak = weakSlot.String() != byNameSlot(withoutKeys(typeSubst, weakConst)).String()
+					}
+					if mentionsWeak && t.hasOwnByNameType(v.expr, weakSlot) {
+						bindings = withoutKeys(typeSubst, weakConst)
+					}
+				}
+				byNameType = byNameSlot(bindings)
+				open := typeMentionsTypeParam(byNameType, methodMeta.TypeParams) || typeMentionsTypeParam(byNameType, typeMeta.TypeParams) || typeMentionsTypeParam(byNameType, byNameUnbound)
 				// With the receiver a name in scope (not a call or member
 				// whose type some call left open), every receiver type
 				// argument known and not respelled, and no method type
@@ -1045,7 +1066,14 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 					deferred[i] = true
 					continue
 				}
-				expr, txErr = t.transformArgument(v.expr, slot{typ: byNameType, open: open, enclosingTypeParams: enclosing, tryThunk: isTryThunkArg(callContext{methodMeta: methodMeta}, len(c.args.list), pi, false, byNameType)}, false)
+				lower := func() (ast.Expr, error) {
+					return t.transformArgument(v.expr, slot{typ: byNameType, open: open, enclosingTypeParams: enclosing, tryThunk: isTryThunkArg(callContext{methodMeta: methodMeta}, len(c.args.list), pi, false, byNameType)}, false)
+				}
+				if len(byNameUnbound) > 0 {
+					expr, txErr = withCalleeTypeParams(t, byNameUnbound, lower)
+				} else {
+					expr, txErr = lower()
+				}
 				if _, lifted := expr.(*ast.FuncLit); txErr == nil && lifted && sendable {
 					if err := t.enforceSendableCapturesInArg(v); err != nil {
 						return true, nil, err
