@@ -19,9 +19,7 @@ func (t *galaASTTransformer) unaryOperation(op string, at, operand srcNode, expr
 		// `&w` of a box var given to a call is the box's address, checked
 		// against the parameter it fills (boxAddressForSlot).
 		if box := t.boxVarPlace(ast.Unparen(expr)); box != nil && isCallArgument(at.node) {
-			addr := &ast.UnaryExpr{Op: token.AND, X: box}
-			t.markOperand(addr, operandBoxAddress)
-			return addr, nil
+			return t.boxAddress(box, at), nil
 		}
 		if err := t.immutableAddressError(at, operand, expr); err != nil {
 			return nil, err

@@ -3,11 +3,13 @@ package transformer
 import (
 	"fmt"
 	"go/ast"
+	"go/token"
 	"strings"
 
 	"martianoff/gala/galaerr"
 	"martianoff/gala/internal/parser/native"
 	"martianoff/gala/internal/transpiler"
+	"martianoff/gala/internal/transpiler/registry"
 )
 
 // Taking the address of an immutable value
@@ -122,17 +124,60 @@ func (t *galaASTTransformer) boxVarRoot(operand ast.Expr) *ast.Ident {
 	}
 }
 
+// boxAddress is `&box`, the address of the box var box's own box, written
+// at at as a call argument: typed `*Immutable[T]`, and held in boxAddresses
+// until a parameter takes it (boxAddressForSlot).
+func (t *galaASTTransformer) boxAddress(box *ast.Ident, at srcNode) ast.Expr {
+	addr := &ast.UnaryExpr{Op: token.AND, X: box}
+	t.markOperand(addr, operandBoxAddress)
+	t.exprTypeCache[addr] = transpiler.PointerType{Elem: transpiler.GenericType{
+		Base:   transpiler.NamedType{Package: registry.StdPackageName, Name: transpiler.TypeImmutable},
+		Params: []transpiler.Type{t.boxElem(box.Name)},
+	}, NonNull: true}
+	if t.boxAddresses == nil {
+		t.boxAddresses = make(map[ast.Node]error)
+	}
+	t.boxAddresses[addr] = t.boxAddressError(at, box)
+	return addr
+}
+
+// checkStrayBoxAddresses reports the first `&w` of a box var in file that no
+// parameter took (boxAddresses): one on a call path that never asked
+// boxAddressForSlot, such as a tail call's or a partial function's
+// argument (GALA-E0076). A lowering that was thrown away is not in file.
+func (t *galaASTTransformer) checkStrayBoxAddresses(file *ast.File) error {
+	if len(t.boxAddresses) == 0 {
+		return nil
+	}
+	var stray error
+	ast.Inspect(file, func(n ast.Node) bool {
+		if err, ok := t.boxAddresses[n]; ok && stray == nil {
+			stray = err
+		}
+		return stray == nil
+	})
+	return stray
+}
+
 // boxAddressForSlot reports `&w` of a box var, arg lowered as the box's
-// address (operandBoxAddress) and written at at, filling a parameter s that
+// address (operandBoxAddress), filling a parameter s that
 // does not take that box: only a `*Immutable[T]` or `inout Immutable[T]`
 // parameter of w's element type T does (GALA-E0076). Any other arg is nil.
-func (t *galaASTTransformer) boxAddressForSlot(at srcNode, arg ast.Expr, s slot) error {
+func (t *galaASTTransformer) boxAddressForSlot(arg ast.Expr, s slot) error {
 	addr, ok := ast.Unparen(arg).(*ast.UnaryExpr)
 	if !ok || !t.marked(addr, operandBoxAddress) {
 		return nil
 	}
 	box := addr.X.(*ast.Ident)
-	for _, typ := range []transpiler.Type{s.typ, s.declared} {
+	stray := t.boxAddresses[addr]
+	delete(t.boxAddresses, addr)
+	// The parameter as the callee writes it (declared) is asked only when
+	// its type here is not known.
+	slots := []transpiler.Type{s.typ}
+	if s.typ == nil || transpiler.IsUnusable(s.typ) {
+		slots = append(slots, s.declared)
+	}
+	for _, typ := range slots {
 		// A by-name parameter (`p => *Immutable[T]`) takes its thunk's result.
 		if ft, ok := typ.(transpiler.FuncType); ok && len(ft.Params) == 0 && len(ft.Results) == 1 {
 			typ = ft.Results[0]
@@ -148,6 +193,12 @@ func (t *galaASTTransformer) boxAddressForSlot(at srcNode, arg ast.Expr, s slot)
 			}
 		}
 	}
+	return stray
+}
+
+// boxAddressError is the GALA-E0076 of `&box`, written at at, filling a
+// parameter that does not take the box.
+func (t *galaASTTransformer) boxAddressError(at srcNode, box *ast.Ident) error {
 	why, hint := t.boxVarAddressReason(box)
 	text := at.sourceText()
 	line, col := at.start()

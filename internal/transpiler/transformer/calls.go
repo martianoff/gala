@@ -1470,7 +1470,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 		// evaluates its arguments in written order (call_order.go).
 		if expr, ok := preTransformed[i]; ok {
 			if pi := methodParamIndex(methodMeta, i); pi >= 0 && pi < len(methodParams) {
-				if err := t.boxAddressForSlot(v.expr.at(), expr, slot{typ: methodParams[pi]}); err != nil {
+				if err := t.boxAddressForSlot(expr, slot{typ: methodParams[pi]}); err != nil {
 					return true, nil, err
 				}
 			}
@@ -8084,7 +8084,7 @@ func (t *galaASTTransformer) transformArgument(e exprSrc, s slot, strict bool) (
 	// arithmetic, etc.). Without this, Go rejects the bare value against
 	// the Immutable[T] parameter slot — a parameter explicitly typed
 	// `Immutable[T]`, or a type parameter resolved to it from another arg.
-	if err := t.boxAddressForSlot(e.at(), expr, s); err != nil {
+	if err := t.boxAddressForSlot(expr, s); err != nil {
 		return nil, err
 	}
 	if expectedType != nil && !expectedType.IsNil() && t.isImmutableType(expectedType) {

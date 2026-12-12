@@ -130,6 +130,22 @@ func main() {
 			hint: "declare it `var w int`",
 		},
 		{
+			name: "var written Immutable[T] given to a tail call's *int parameter",
+			input: `package main
+
+func loop(p *int, n int) int {
+    var w Immutable[int] = NewImmutable(1)
+    if n == 0 { 0 } else { loop(&w, n - 1) }
+}
+
+func main() {
+    var x = 0
+    Println(loop(&x, 2))
+}`,
+			msg:  "cannot take the address of w: w holds its value immutably",
+			hint: "declare it `var w int`",
+		},
+		{
 			name: "parenthesized var written Immutable[T]",
 			input: `package main
 
@@ -325,6 +341,19 @@ func main() {
     Println(n + 1)
 }`,
 			want: "peek(&w)",
+		},
+		{
+			name: "var written Immutable[T] typing a generic result through *Immutable[T]",
+			input: `package main
+
+func wrap[T any](p *Immutable[T]) Option[T] = Some((*p).Get())
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    val o = wrap(&w)
+    Println(o.GetOrElse(0) + 1)
+}`,
+			want: "wrap(&w)",
 		},
 		{
 			name: "var written Immutable[T] lent to an inout Immutable[T] parameter",
