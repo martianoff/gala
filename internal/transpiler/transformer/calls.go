@@ -9481,7 +9481,9 @@ func (t *galaASTTransformer) structCtorTypeSubst(
 // and Apply's parameter at the slot (expected) are read as the function types
 // they are or name (`type Handler func(int) float64`) and compared as Go
 // types (identicalTypes); a slot where Apply has no function parameter lowers
-// as before.
+// as before. A field of no function type where Apply has one is retyped too:
+// the argument is the field's value (`Box(two(), two())` for `struct Box(A
+// int, B int)` with `Apply(f func() int)`), never wrapped as Apply's thunk.
 //
 // Where the two differ, or Apply's cannot be compared (one naming a type
 // parameter the call masks, `func(int) T`), retype reports the field, the
@@ -9508,6 +9510,12 @@ func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotI
 	field, _ = transpiler.UnwrapSendable(field)
 	fieldFt := t.resolveTranspilerTypeAsFuncType(field)
 	applyFt := t.resolveTranspilerTypeAsFuncType(expected)
+	if fieldFt == nil && applyFt != nil && !transpiler.IsUnusable(field) {
+		// A field of no function type where Apply takes a function (a thunk,
+		// `Apply(f func() int)`): the argument is the field's value, not a
+		// function to wrap it in (#1733).
+		return field, true, false
+	}
 	if fieldFt == nil || applyFt == nil || transpiler.IsUnusable(*fieldFt) {
 		return nil, false, false
 	}

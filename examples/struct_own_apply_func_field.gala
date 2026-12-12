@@ -97,6 +97,18 @@ func (p Plain) Apply(body Sendable[func() int]) int = body()
 // A generic struct's Sendable field passed by name takes a placeholder.
 struct Ms[T any](G Sendable[func(int) T])
 
+// A field of no function type where Apply takes a thunk is given the
+// argument's value, never a thunk wrapping it (#1733).
+struct Lazy(A int, B int)
+
+func (l Lazy) Apply(f func() int) Lazy = Lazy(f(), f())
+
+struct Mixed(F func() int, B int)
+
+func (m Mixed) Apply(f func() int, g func() int) Mixed = Mixed(f, g())
+
+func two() int = 2
+
 func main() {
     Println(Rate((x) => 1.5).F(2))
     Println(Rate(if (_ > 0) 1.5 else 0.5).F(2))
@@ -127,4 +139,8 @@ func main() {
     n = 3.5
     Println(Plain(() => n).F())
     Println(Ms[float64](G = if (_ > 0) 1 else 0).G(2))
+    Println(Lazy(two(), two()))
+    Println(Lazy(() => 5))
+    val m = Mixed(two, two())
+    Println(m.F(), m.B)
 }
