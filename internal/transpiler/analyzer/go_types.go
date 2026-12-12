@@ -1917,6 +1917,10 @@ func constKindsRejected(iface *types.Interface) transpiler.ConstKinds {
 // is unresolved or mentions a type parameter: whether one is satisfied is
 // not known.
 func defaultsSatisfying(iface *types.Interface) transpiler.ConstDefaults {
+	// No default type has a method.
+	if iface.NumMethods() > 0 {
+		return 0
+	}
 	set := underlyingTypeSet(iface, nil)
 	for _, u := range set.types {
 		if !settledType(u) {
@@ -1924,20 +1928,17 @@ func defaultsSatisfying(iface *types.Interface) transpiler.ConstDefaults {
 		}
 	}
 	var sat transpiler.ConstDefaults
-	for bit, kind := range map[transpiler.ConstDefaults]types.BasicKind{
-		transpiler.DefaultBool:       types.Bool,
-		transpiler.DefaultString:     types.String,
-		transpiler.DefaultInt:        types.Int,
-		transpiler.DefaultRune:       types.Int32,
-		transpiler.DefaultFloat64:    types.Float64,
-		transpiler.DefaultComplex128: types.Complex128,
-	} {
+	for i, kind := range constDefaultKinds {
 		if types.Satisfies(types.Typ[kind], iface) {
-			sat |= bit
+			sat |= 1 << i
 		}
 	}
 	return sat
 }
+
+// constDefaultKinds is the default types of untyped constants, in the order
+// of their transpiler.ConstDefaults bits.
+var constDefaultKinds = [...]types.BasicKind{types.Bool, types.String, types.Int, types.Int32, types.Float64, types.Complex128}
 
 // settledType reports whether t mentions neither an unresolved type nor a
 // type parameter, at any depth.

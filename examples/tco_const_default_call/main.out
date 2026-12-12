@@ -1,5 +1,9 @@
 int
 float64
 1
+int 0
+int 0
 time.Duration 1
 1
+2
+float64 time.Duration

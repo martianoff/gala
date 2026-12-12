@@ -3,6 +3,7 @@ package transformer
 import (
 	"go/ast"
 	"go/token"
+	"maps"
 	"slices"
 
 	"martianoff/gala/internal/transpiler"
@@ -219,37 +220,53 @@ func selfCall(e exprSrc, funcName string) (callPat, bool) {
 // function tc.generic, binds one of its type parameters to another type than
 // itself: `show(n - 1, s"<$v>")` inside `show[T]` calls show[string], another
 // function, which the loop cannot become. A binding a typed argument makes
-// counts. So does one only an untyped constant makes, as Go's call infers the
-// constant's default type (`desc(n - 1, 1)` inside `desc[T Number]` calls
-// desc[int], whatever T is), where that type satisfies the constraint and the
-// result names no T (a sum[int] is no sum[T] to return), or no
-// constant of its kind is assignable to the type parameter (under `any`,
-// `comparable`, or a constraint some type of whose type set cannot hold it, a
-// string under `cmp.Ordered`). Where neither holds (`1` under `~int64`, a
-// result of type T, or a constraint whose type data is missing) the call left
-// as written does not build, while the loop does: it stays a loop step. A
-// type parameter no argument binds is left alone.
-func (t *galaASTTransformer) instantiatesAnother(call callPat, tc *tailCtx) bool {
+// counts. So does one only an untyped constant makes where no constant of its
+// kind is assignable to the type parameter: under `any` or `comparable`, or a
+// constraint some type of whose type set cannot hold it (a string under
+// `cmp.Ordered`). The call then infers the constant's default type
+// (`show(n - 1, "x")` calls show[string]).
+//
+// Where every type of the set may hold the constant, Go's call still infers
+// its default type (`desc(n - 1, 1)` inside `desc[T Number]` calls desc[int],
+// whatever T is). defaults is then each type parameter the constants bind,
+// mapped to that type, when the call as written builds: every default type
+// satisfies its constraint and the result names none of the type parameters
+// (a sum[int] is no sum[T] to return). The step loops only where the type
+// parameters already are those types (see guardDefaultStep). Where Go's call
+// would not build (`1` under `~int64`, a result of type T, a constraint whose
+// type data is missing) defaults is nil and the call stays a loop step, as it
+// builds. A type parameter no argument binds is left alone.
+func (t *galaASTTransformer) instantiatesAnother(call callPat, tc *tailCtx) (another bool, defaults map[string]transpiler.Type) {
 	fm := tc.generic
 	if fm == nil {
-		return false
+		return false, nil
 	}
 	typed := map[string]transpiler.Type{}
 	inferred := t.inferTypeArgsFromNonLambdaArgs(fm.TypeParams, fm.ParamTypes, fm.TypeParamConstraints, nil, fm.Variadic, t.callArgs(call.args, fm.ParamNames), typed)
 	for tp, typ := range typed {
 		if typ.String() != tp {
-			return true
+			return true, nil
 		}
 	}
+	builds := fm.ReturnType != nil
 	for tp, typ := range inferred {
 		if _, byTyped := typed[tp]; byTyped || transpiler.IsUnusable(typ) || typ.String() == tp {
 			continue
 		}
-		if c := fm.TypeParamConstraints[tp]; !transpiler.IsInterfaceConstraint(c) || t.rejectsConstOf(c, typ) || t.defaultSatisfies(c, typ) && fm.ReturnType != nil && !typeMentionsTypeParam(fm.ReturnType, []string{tp}) {
-			return true
+		c := fm.TypeParamConstraints[tp]
+		if !transpiler.IsInterfaceConstraint(c) || t.rejectsConstOf(c, typ) {
+			return true, nil
 		}
+		if defaults == nil {
+			defaults = map[string]transpiler.Type{}
+		}
+		defaults[tp] = typ
+		builds = builds && t.defaultSatisfies(c, typ)
 	}
-	return false
+	if !builds || len(defaults) == 0 || typeMentionsTypeParam(fm.ReturnType, slices.Collect(maps.Keys(defaults))) {
+		return false, nil
+	}
+	return false, defaults
 }
 
 // rejectsConstOf reports whether no untyped constant whose default type is
@@ -403,7 +420,8 @@ func (t *galaASTTransformer) buildTailCallStep(
 		return nil, false, nil
 	}
 	args := call.args.list
-	if len(args) != len(tc.paramNames) || t.instantiatesAnother(call, tc) {
+	another, defaults := t.instantiatesAnother(call, tc)
+	if len(args) != len(tc.paramNames) || another {
 		return nil, false, nil
 	}
 
@@ -500,7 +518,50 @@ func (t *galaASTTransformer) buildTailCallStep(
 	step := &ast.AssignStmt{Lhs: lhs, Tok: token.ASSIGN, Rhs: rhs}
 	tc.steps = append(tc.steps, step)
 	stmts = append(stmts, step, &ast.BranchStmt{Tok: token.CONTINUE})
+	if len(defaults) > 0 {
+		return t.guardDefaultStep(e, tc, stmts, defaults, hiding)
+	}
 	return stmts, true, nil
+}
+
+// guardDefaultStep is the tail call e whose type parameters only constants
+// bind, to defaults (see instantiatesAnother): the loop step stmts where each
+// type parameter already is its default type, as the call Go makes is then
+// this very function, and that call where it is not. So `desc(n - 1, 1)`
+// inside `desc[T Number]` is
+//
+//	if any((*T)(nil)) == any((*int)(nil)) { <step> }
+//	return desc(n-1, 1)
+//
+// which runs desc[int] once from a desc[float64] and loops there. Where a
+// parameter hides a name the test spells, e is the call alone.
+func (t *galaASTTransformer) guardDefaultStep(e exprSrc, tc *tailCtx, stmts []ast.Stmt, defaults map[string]transpiler.Type, hiding []string) ([]ast.Stmt, bool, error) {
+	call, err := t.lowerResultAgainst(e, t.tailResultSlot(tc), false)
+	if err != nil {
+		return nil, false, err
+	}
+	ret := &ast.ReturnStmt{Results: []ast.Expr{t.wrapWithAssertion(call, tc.retType)}}
+	var cond ast.Expr
+	for _, tp := range slices.Sorted(maps.Keys(defaults)) {
+		def := defaults[tp].String()
+		if slices.Contains(hiding, tp) || slices.Contains(hiding, def) {
+			return []ast.Stmt{ret}, true, nil
+		}
+		same := &ast.BinaryExpr{X: nilPtrAsAny(tp), Op: token.EQL, Y: nilPtrAsAny(def)}
+		if cond == nil {
+			cond = same
+		} else {
+			cond = &ast.BinaryExpr{X: cond, Op: token.LAND, Y: same}
+		}
+	}
+	return []ast.Stmt{&ast.IfStmt{Cond: cond, Body: &ast.BlockStmt{List: stmts}}, ret}, true, nil
+}
+
+// nilPtrAsAny is `any((*typ)(nil))`: two such values are equal exactly when
+// their types are identical.
+func nilPtrAsAny(typ string) ast.Expr {
+	ptr := &ast.CallExpr{Fun: &ast.ParenExpr{X: &ast.StarExpr{X: ast.NewIdent(typ)}}, Args: []ast.Expr{ast.NewIdent("nil")}}
+	return &ast.CallExpr{Fun: ast.NewIdent("any"), Args: []ast.Expr{ptr}}
 }
 
 // lowerTailArg lowers e, a tail call's argument for a parameter of type
