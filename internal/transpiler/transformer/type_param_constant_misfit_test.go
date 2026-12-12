@@ -42,6 +42,21 @@ func f[T Shower](z T) T = 4`, "T is constrained by the interface Shower"},
 		{"a Go constraint holding strings and numbers", `import "cmp"
 
 func f[T cmp.Ordered](z T) T = "s"`, "T is constrained by cmp.Ordered, which allows a type that cannot hold a string constant"},
+		{"a by-name constant of a method whose receiver spells its type parameter", `struct Box[T any](v T)
+
+func (b Box[T]) OrElse[U any](d func() U, f func() U) U = f()
+
+func f[U any, V any](x Box[U], v V) V = x.OrElse(4, () => v)`, "the constant 4 cannot be V, the type expected here: V is constrained by any"},
+		{"a by-name constant of a method over a concrete receiver", `struct Box[T any](v T)
+
+func (b Box[T]) OrElse[U any](d func() U, f func() U) U = f()
+
+func f[V any](x Box[int], v V) V = x.OrElse(4, () => v)`, "the constant 4 cannot be V, the type expected here: V is constrained by any"},
+		{"a by-name constant of a method", `struct Box[T any](v T)
+
+func (b Box[T]) OrElse[U any](d func() U, f func() U) U = f()
+
+func f[W any, V any](x Box[W], v V) V = x.OrElse(4, () => v)`, "the constant 4 cannot be V, the type expected here: V is constrained by any"},
 	}
 	for _, tc := range rejected {
 		t.Run(tc.name, func(t *testing.T) {
@@ -58,6 +73,26 @@ func f[T cmp.Ordered](z T) T = "s"`, "T is constrained by cmp.Ordered, which all
 		`struct P[T any](Z T, Y T = 1, G func(int) T = (x) => 2)
 
 func g() float64 = P[float64](0).Y`,
+		`struct Box[T any](v T)
+
+func (b Box[T]) OrElse[U any](d func() U, f func() U) U = f()
+
+func (b Box[T]) Pick[U any](d func() U, k func(T) U) U = k(b.v)
+
+func wide[U any](x Box[U]) int64 = x.OrElse(4, () => int64(5))
+
+func mapped[U any](x Box[U], f func(U) float64) float64 = x.Pick(4, f)`,
+		// The result slot binds the method's U from where it names it, not
+		// from the caller's U the receiver respells it as.
+		`struct Box[T any](v T)
+
+struct Pair[A any, B any](a A, b B)
+
+func (b Box[T]) Lazy[U any](d func() U) Pair[T, U] = Pair(b.v, d())
+
+func slotted[U any](x Box[U]) Pair[U, int] = x.Lazy(4)
+
+func widened[U any](x Box[U]) Pair[U, float64] = x.Lazy(4)`,
 	}
 	for _, src := range accepted {
 		_, err := trans.Transpile("package main\n\n"+src+"\n", "")

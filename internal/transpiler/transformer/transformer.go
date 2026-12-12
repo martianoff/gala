@@ -139,7 +139,7 @@ type galaASTTransformer struct {
 	mismatchTypes          []transpiler.Type                             // the number types those mismatches met, candidates for the binding a probe tries (see lowerLambdaOverWeakConst)
 	goResults              map[*ast.CallExpr]*goResult                   // Go calls converted to one GALA value, keyed by the wrapping helper call (see go_results.go)
 	goResultsByRaw         map[*ast.CallExpr]*goResult                   // the same conversions keyed by the raw call each wraps, the Go call or the literal sequencing it (see goCallResults)
-	constThunks            map[*ast.FuncLit]bool                         // by-name thunks of an untyped constant whose result type the call's type arguments fix (see constThunkArg)
+	constThunks            map[*ast.FuncLit]ast.Expr                     // by-name thunks of an untyped constant, to the constant, whose result type the call's type arguments fix (see constThunkArg)
 	genericGoResultCalls   map[*ast.CallExpr]*transpiler.GoFuncSignature // calls of a generic method lowered to a free function that declares a Go result list, with that function's signature (see declaredGoResultsSignature)
 	genericMethodCalls     map[*ast.CallExpr]*transpiler.MethodMetadata  // calls of a generic method lowered to a free function, with the method (see galaCalleeResult)
 	goIdentSignatures      map[string]*transpiler.GoFuncSignature        // lookupGoIdentSignature's answer per bare name (nil: no Go function)
