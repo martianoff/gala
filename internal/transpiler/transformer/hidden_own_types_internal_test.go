@@ -31,7 +31,7 @@ func TestHiddenOwnTypeIdentity(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tr := NewGalaASTTransformer().(*galaASTTransformer)
 			tr.packageName = "main"
-			tr.typeMetas["T"] = &transpiler.TypeMetadata{Name: "T"}
+			tr.typeMetas["T"] = &transpiler.TypeMetadata{Name: "T", Package: "main"}
 			if tc.active {
 				tr.activeTypeParams["T"] = true
 			}
@@ -50,15 +50,17 @@ func TestQualifyHiddenOwnNames(t *testing.T) {
 	named := func(n string) transpiler.Type { return transpiler.NamedType{Name: n} }
 	tr := NewGalaASTTransformer().(*galaASTTransformer)
 	tr.packageName = "main"
-	tr.typeMetas["T"] = &transpiler.TypeMetadata{Name: "T"}
+	tr.typeMetas["T"] = &transpiler.TypeMetadata{Name: "T", Package: "main"}
+	tr.typeMetas["Box"] = &transpiler.TypeMetadata{Name: "Box", Package: "main"}
+	tr.typeMetas["Own"] = &transpiler.TypeMetadata{Name: "Own", Package: "main", TypeParams: []string{"T"}}
 	tr.activeTypeParams["T"] = true
 	tr.activeTypeParams["U"] = true
 
 	assert.Equal(t, transpiler.PointerType{Elem: transpiler.NamedType{Package: "main", Name: "T"}},
-		tr.qualifyHiddenOwnNames(transpiler.PointerType{Elem: named("T")}, nil), "a hidden package type")
-	assert.Equal(t, named("T"), tr.qualifyHiddenOwnNames(named("T"), []string{"T"}), "the declaring type's own parameter")
-	assert.Equal(t, named("U"), tr.qualifyHiddenOwnNames(named("U"), nil), "no package type of the name")
+		tr.qualifyHiddenOwnNames(transpiler.PointerType{Elem: named("T")}, "Box"), "a hidden package type")
+	assert.Equal(t, named("T"), tr.qualifyHiddenOwnNames(named("T"), "Own"), "the declaring type's own parameter")
+	assert.Equal(t, named("U"), tr.qualifyHiddenOwnNames(named("U"), "Box"), "no package type of the name")
 
 	delete(tr.activeTypeParams, "T")
-	assert.Equal(t, named("T"), tr.qualifyHiddenOwnNames(named("T"), nil), "no type parameter hides it")
+	assert.Equal(t, named("T"), tr.qualifyHiddenOwnNames(named("T"), "Box"), "no type parameter hides it")
 }

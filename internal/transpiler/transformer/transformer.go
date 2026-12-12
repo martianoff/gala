@@ -1031,9 +1031,10 @@ func (t *galaASTTransformer) resolveTypeName(typeName string, exists func(string
 		// This package's own name, no import's, qualifies one of its types
 		// keyed bare (package main's): the spelling of a type a type
 		// parameter in scope hides (qualifyHiddenOwnNames).
-		if _, isImport := t.importManager.GetByAlias(pkgPrefix); !isImport && pkgPrefix == t.packageName &&
-			!t.useSiteBareKeysForeign() && exists(simpleName) {
-			return simpleName, true
+		if pkgPrefix == t.packageName && !t.useSiteBareKeysForeign() && exists(simpleName) {
+			if _, isImport := t.importManager.GetByAlias(pkgPrefix); !isImport {
+				return simpleName, true
+			}
 		}
 
 		// Qualifier was provided but no match in that package. Stop here
@@ -1295,14 +1296,10 @@ func (t *galaASTTransformer) aliasTargetByKey(key string, typ transpiler.Type) (
 	if !ok || next.IsNil() {
 		return nil, false
 	}
-	meta := t.getTypeMeta(key)
-	var own []string
-	if meta != nil {
-		own = meta.TypeParams
-	}
 	// The target is spelled at package scope, where a type parameter of the
 	// code here does not reach.
-	next = t.qualifyHiddenOwnNames(next, own)
+	next = t.qualifyHiddenOwnNames(next, key)
+	meta := t.getTypeMeta(key)
 	gen, isGeneric := typ.(transpiler.GenericType)
 	if !isGeneric {
 		if meta != nil && len(meta.TypeParams) > 0 {

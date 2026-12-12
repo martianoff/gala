@@ -45,6 +45,7 @@ func TestHiddenOwnTypeLookups(t *testing.T) {
 		{"Apply through an alias parameter", "func call[T any](r Ref, x T) int = r(3)", "r.Apply(3)"},
 		{"method through a field", "func call[T any](b PtrBox, x T) int = b.R.Twice()", "b.R.Get().Twice()"},
 		{"field through a field", "func call[T any](b ValBox, x T) int = b.R.V", "b.R.Get().V.Get()"},
+		{"Apply through a struct pattern's binding", "func call[T any](b PtrBox, x T) int = b match {\n    case PtrBox(r) => r(3)\n    case _ => 0\n}", ".Apply(3)"},
 		{"val bound to it", "func call[T any](b ValBox, x T) int {\n    val r = b.R\n    r.V + 1\n}", "var r = b.R.Get()"},	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

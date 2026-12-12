@@ -2,8 +2,8 @@ package main
 
 // A function's type parameter `T` hides the package's type `T` inside it.
 // A struct field or an alias declared at package scope still names the
-// package's `T`: calling it, calling its methods and reading its fields
-// work there.
+// package's `T`: calling it, calling its methods, reading its fields and
+// binding it in a pattern work there.
 
 struct T(V int)
 
@@ -35,6 +35,11 @@ func method[T any](b PtrBox, x T) int = b.R.Twice()
 
 func field[T any](b ValBox, x T) int = b.R.V
 
+func pattern[T any](b PtrBox, x T) int = b match {
+    case PtrBox(r) => r(6)
+    case _ => 0
+}
+
 func main() {
     var t = T(V = 10)
     Println(viaPtr(PtrBox(R = &t), "a"))
@@ -44,4 +49,5 @@ func main() {
     Println(viaRefParam(&t, "a"))
     Println(method(PtrBox(R = &t), "a"))
     Println(field(ValBox(R = t), "a"))
+    Println(pattern(PtrBox(R = &t), "a"))
 }

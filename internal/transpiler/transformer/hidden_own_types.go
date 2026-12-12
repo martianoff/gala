@@ -16,44 +16,43 @@ import (
 // (`NamedType{Package: <package>, Name: "T"}`): resolveTypeName finds the
 // package's type by it, while the bare name stays the type parameter.
 
-// qualifyHiddenOwnNames is typ, a type a package-scope declaration of this
-// package spells, with each bare name of one of the package's own types that
-// a type parameter in scope hides spelled with the package's name. own are
-// the type parameters of the declaration typ belongs to (a struct's), which
-// are its own names, not the package's. Every other name is kept as it is.
-func (t *galaASTTransformer) qualifyHiddenOwnNames(typ transpiler.Type, own []string) transpiler.Type {
+// qualifyHiddenOwnNames is typ, a type the package-scope declaration of
+// this package's type declKey spells (a struct's field, an alias's target),
+// with each bare name of one of the package's own types that a type
+// parameter in scope hides spelled with the package's name. The declared
+// type's own type parameters are its names, not the package's. Every other
+// name is kept as it is.
+func (t *galaASTTransformer) qualifyHiddenOwnNames(typ transpiler.Type, declKey string) transpiler.Type {
 	if typ == nil || len(t.activeTypeParams) == 0 {
 		return typ
 	}
-	var subst typeSubstMap
-	for name := range t.activeTypeParams {
-		if slices.Contains(own, name) || !t.declaresOwnType(name) {
-			continue
-		}
-		if subst == nil {
-			subst = typeSubstMap{}
-		}
-		subst[name] = transpiler.NamedType{Package: t.packageName, Name: name}
+	// declKey is the key the type is registered by, not a name to resolve:
+	// the type may be one a type parameter in scope hides.
+	var own []string
+	if meta := t.typeMetas[declKey]; meta != nil {
+		own = meta.TypeParams
 	}
-	if subst == nil {
+	subst := typeSubstMap{}
+	for name := range t.activeTypeParams {
+		if !slices.Contains(own, name) && t.declaresOwnType(name) {
+			subst[name] = transpiler.NamedType{Package: t.packageName, Name: name}
+		}
+	}
+	if len(subst) == 0 {
 		return typ
 	}
 	return t.substituteTranspilerTypeParams(typ, subst)
 }
 
 // declaresOwnType reports whether this package declares a type of the bare
-// name name (a struct, sealed or opaque type, or an alias), under the key it
-// registers it by: bare in package main, `pkg.Name` in any other.
+// name name: one packageDeclaresType reports, or an alias, which this
+// package keys by its bare name.
 func (t *galaASTTransformer) declaresOwnType(name string) bool {
-	for _, key := range []string{name, t.packageName + "." + name} {
-		if meta, ok := t.typeMetas[key]; ok && meta != nil && (meta.Package == "" || meta.Package == t.packageName) {
-			return true
-		}
-		if _, ok := t.typeAliases[key]; ok {
-			return true
-		}
+	if t.packageDeclaresType(name) {
+		return true
 	}
-	return false
+	_, isAlias := t.typeAliases[name]
+	return isAlias
 }
 
 // hiddenOwnType reports whether v is one of this package's types spelled
@@ -69,11 +68,7 @@ func (t *galaASTTransformer) hiddenOwnType(v transpiler.NamedType) bool {
 // hiddenOwnType: the package's type, not the type parameter its bare name
 // is here.
 func (t *galaASTTransformer) hiddenOwnSpelling(typ transpiler.Type) bool {
-	if g, isGeneric := typ.(transpiler.GenericType); isGeneric {
-		typ = g.Base
-	}
-	v, isNamed := typ.(transpiler.NamedType)
-	return isNamed && t.hiddenOwnType(v)
+	return t.hiddenOwnType(namedBase(typ))
 }
 
 // hiddenOwnTypeMessage is the GALA-E0148 message for the package's type name
