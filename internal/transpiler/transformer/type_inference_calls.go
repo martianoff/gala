@@ -811,6 +811,11 @@ func (t *galaASTTransformer) inferGetMethodType(e *ast.CallExpr, sel *ast.Select
 	if innerSel, ok := sel.X.(*ast.SelectorExpr); ok {
 		// Get the type of the receiver (e.g., for c.value, get type of c)
 		recvType := t.getExprTypeNameManual(innerSel.X)
+		// A field read through an alias of a pointer (`type Ref *T`) is a
+		// field of T (isImmutableField).
+		if ptr, isPtr := t.pointerOf(recvType); isPtr {
+			recvType = ptr
+		}
 		if !recvType.IsNil() {
 			baseRecvTypeName := recvType.String()
 			if idx := strings.Index(baseRecvTypeName, "["); idx != -1 {

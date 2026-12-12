@@ -1,0 +1,43 @@
+package main
+
+// A val field read through an alias of a pointer to the struct reads the
+// field's value, however the alias-typed value is reached.
+
+struct T(V int, var W int)
+
+struct Box[A any](V A)
+
+type Ref *T
+
+type Ref2 Ref
+
+type BoxRef[A any] *Box[A]
+
+struct Holder(R Ref)
+
+func with[A any](a A, f func(A) int) int = f(a)
+
+func param(r Ref) int = r.V + 1
+
+func lambda(r Ref) int = with(r, (p) => p.V + 2)
+
+func chained(r Ref2) int = r.V + 3
+
+func generic(r BoxRef[int]) int = r.V + 4
+
+func throughField(h Holder) int = h.R.V + 5
+
+func varField(r Ref) int = r.W + 6
+
+func main() {
+    var t = T(V = 10, W = 100)
+    var b = Box(V = 20)
+    var r Ref = &t
+    Println(param(&t))
+    Println(lambda(&t))
+    Println(chained(&t))
+    Println(generic(&b))
+    Println(throughField(Holder(R = &t)))
+    Println(varField(&t))
+    Println(r.V * 2)
+}
