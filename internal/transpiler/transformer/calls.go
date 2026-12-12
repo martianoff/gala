@@ -553,13 +553,6 @@ func (t *galaASTTransformer) lowerCallSuffix(base ast.Expr, c callSrc) (ast.Expr
 				if err := t.checkPrivateFieldCtor(base, meta, fields, func(int, string) bool { return false }, c); err != nil {
 					return nil, err
 				}
-				// The type arguments written settle a placeholder default's
-				// result. Taken before structLiteralType, which may add the
-				// slot's, which are not written.
-				var settled map[string]bool
-				if meta != nil {
-					settled = t.writtenCtorTypeParams(base, typeName, meta.TypeParams)
-				}
 				typed, err := t.structLiteralType(base, typeName, resolved, t.expectedArgTypes.peek(), line, col,
 					func([]string, map[string]transpiler.Type, map[string]transpiler.Type) {})
 				if err != nil {
@@ -572,6 +565,10 @@ func (t *galaASTTransformer) lowerCallSuffix(base ast.Expr, c callSrc) (ast.Expr
 				if len(fields) == 0 {
 					return &ast.CompositeLit{Type: base}, nil
 				}
+				// structLiteralType spells every type argument in the Go
+				// literal, written, the alias's or the slot's: each settles
+				// a placeholder default's result.
+				settled := withSettled(nil, meta.TypeParams)
 				// A struct called with no arguments is a real construction
 				// meaning "all defaults". It has to be handled here with the
 				// other zero-argument forms: `Cfg()` carries no argument
@@ -2643,6 +2640,10 @@ func (t *galaASTTransformer) tryTransformCompanionApplyOrStructCtor(
 	// the type it names, so they are left as written.
 	_, viaAlias := t.lookupTypeAlias(origTypeName)
 	var uninferred error
+	// The type arguments the slot gives, spelled in the Go call as written
+	// ones are: they settle a case's field defaults (`val s GM[float64] =
+	// GOnly()`).
+	var slotGiven map[string]transpiler.Type
 	if len(typeArgs) < len(typeMeta.TypeParams) && !(viaAlias && len(typeArgs) > 0) {
 		inferredMap := t.writtenTypeArgs(typeMeta.TypeParams, typeArgs)
 		// The type of the slot the construction fills, matched against what
@@ -2655,6 +2656,10 @@ func (t *galaASTTransformer) tryTransformCompanionApplyOrStructCtor(
 		for tp, typ := range t.resultSlotTypeArgs(methodMeta.ReturnType, typeMeta.TypeParams, slotType) {
 			if _, written := inferredMap[tp]; !written {
 				inferredMap[tp] = typ
+				if slotGiven == nil {
+					slotGiven = map[string]transpiler.Type{}
+				}
+				slotGiven[tp] = typ
 			}
 		}
 		// Then the Apply method's arguments, each against the parameter it
@@ -2775,7 +2780,7 @@ func (t *galaASTTransformer) tryTransformCompanionApplyOrStructCtor(
 		var filled []ast.Expr
 		var err error
 		if variant.parent != nil {
-			filled, err = t.variantApplyArgs(fun, origTypeName, methodMeta, methodMeta.ParamNames, args, nil, settled, line, col)
+			filled, err = t.variantApplyArgs(fun, origTypeName, methodMeta, methodMeta.ParamNames, args, nil, withSettledKeys(maps.Clone(settled), slotGiven), line, col)
 		} else {
 			filled, err = t.fillDefaultArgsMethod(&ast.CompositeLit{Type: fun}, args, methodMeta, t.astTypeToTranspilerType(fun), nil, line, col)
 		}
@@ -4178,14 +4183,16 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 // the alias and its written type arguments fix of them; an alias of an
 // instantiated generic (`IntH(...)`) is kept as written.
 //
-// settled names the returned type parameters whose type arguments are as
-// written: those fun writes, or, through a generic alias, those the alias
-// and its written type arguments fix (`T` of `MkA[float64](...)` for `type
-// MkA[T any] Mk[T]`). Go takes them as written (settledFuncResult).
+// settled names the returned type parameters whose type arguments the Go
+// literal spells, so that Go takes them as the transformer does
+// (settledFuncResult): those fun writes, those a generic alias and its
+// written type arguments fix (`T` of `MkA[float64](...)` for `type MkA[T
+// any] Mk[T]`), and those the slot gives (`val m Mk[float64] = Mk(...)`).
 func (t *galaASTTransformer) structCtorSlotArgs(fun ast.Expr, funcName, resolved string, typeParams []string, slotType transpiler.Type) (_ []string, _ ast.Expr, fromSlot map[string]transpiler.Type, settled map[string]bool) {
 	target, isAlias := t.lookupTypeAlias(funcName)
 	if !isAlias {
-		return typeParams, fun, t.slotTypeArgs(slotType, resolved, typeParams), writtenTypeParamSet(typeParams, len(t.extractFuncCallTypeArgs(fun)))
+		fromSlot = t.slotTypeArgs(slotType, resolved, typeParams)
+		return typeParams, fun, fromSlot, withSettledKeys(t.writtenCtorTypeParams(fun, funcName, typeParams), fromSlot)
 	}
 	structMeta := t.getTypeMeta(resolved)
 	named, isGeneric := t.aliasedStructType(target, typeParams)
@@ -4198,13 +4205,12 @@ func (t *galaASTTransformer) structCtorSlotArgs(fun ast.Expr, funcName, resolved
 		return typeParams, fun, nil, nil
 	}
 	fromSlot = t.aliasFixedStructArgs(named, structMeta.TypeParams, typeParams, t.writtenTypeArgs(typeParams, written))
-	settled = withSettled(nil, slices.Collect(maps.Keys(fromSlot)))
 	for tp, typ := range t.slotTypeArgs(t.followAliasChain(slotType), resolved, structMeta.TypeParams) {
 		if _, bound := fromSlot[tp]; !bound {
 			fromSlot[tp] = typ
 		}
 	}
-	return structMeta.TypeParams, base, fromSlot, settled
+	return structMeta.TypeParams, base, fromSlot, withSettledKeys(nil, fromSlot)
 }
 
 // explicitTypeArgSubst maps typeParams to a call's explicit type arguments, or
@@ -7687,6 +7693,18 @@ func withSettled(settled map[string]bool, typeParams []string) map[string]bool {
 	for _, tp := range typeParams {
 		if settled == nil {
 			settled = make(map[string]bool, len(typeParams))
+		}
+		settled[tp] = true
+	}
+	return settled
+}
+
+// withSettledKeys is settled with bound's type parameters added, as
+// withSettled.
+func withSettledKeys(settled map[string]bool, bound map[string]transpiler.Type) map[string]bool {
+	for tp := range bound {
+		if settled == nil {
+			settled = make(map[string]bool, len(bound))
 		}
 		settled[tp] = true
 	}
