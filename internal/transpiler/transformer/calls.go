@@ -2875,6 +2875,11 @@ func (t *galaASTTransformer) aliasApplyTarget(fun ast.Expr, aliasName string, al
 		// A method or value of the alias's name (`s.AppConfig()`).
 		return nil, "", nil, false, nil
 	}
+	if qualifier, bare := splitPackageQualifier(aliasName); qualifier != "" && qualifier != t.packageName && t.packageDeclaresType(bare) {
+		// `lib.Config` would be found as this package's own `type Config X`
+		// by its bare name (lookupTypeAlias): not the alias called.
+		return nil, "", nil, false, nil
+	}
 	target, isAlias := t.lookupTypeAlias(aliasName)
 	if !isAlias {
 		return nil, "", nil, false, nil
