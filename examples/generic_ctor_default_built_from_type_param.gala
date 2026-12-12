@@ -26,10 +26,10 @@ sealed type S[T any] {
 }
 
 func main() {
-    val a = A[int](0)
+    val a = A(0)
     Println(a.Y, a.N)
-    val c = C[int](0)
+    val c = C(0)
     Println(c.G(5), c.D(5))
-    Println(E[int](0, Compiler = 3, Less = 4).Y, E[string]("", Y = "y", Less = "l").Compiler, E[bool](false, Y = true, Compiler = false).Less)
-    Println(B[int](0).Y)
+    Println(E(0, Compiler = 3, Less = 4).Y, E("", Y = "y", Less = "l").Compiler, E(false, Y = true, Compiler = false).Less)
+    Println(B(0).Y)
 }
