@@ -72,11 +72,12 @@ func BuildKeys(numFields int, fieldName func(int) string, naming Naming, config 
     KeysConfig(Keys = keys, ReverseKeys = reverseKeys, OmitIfEmpty = omitIfEmpty)
 }
 
-// CheckNestedKeys panics with clash, which a generated KeyClash method gave,
-// unless it is empty: two fields of a struct nested in the codec's type map
-// to the same key. Such fields take their keys from the naming alone, as
-// Rename and Omit reach only the codec type's own fields.
-func CheckNestedKeys(clash string) {
+// checkNestedKeys panics when keyClash, a generated KeyClash method, reports
+// two fields of a struct nested in the codec's type that n maps to the same
+// key. Such fields take their keys from the naming alone, as Rename and Omit
+// reach only the codec type's own fields.
+func checkNestedKeys(keyClash func(func(string) string) string, n Naming) {
+    val clash = keyClash(namingFn(n))
     if clash != "" {
         go_builtins.Panic(s"yaml: $clash; its fields take their keys from the naming alone, so choose a naming that keeps them apart")
     }

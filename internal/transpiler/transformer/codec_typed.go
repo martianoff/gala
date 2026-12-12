@@ -36,7 +36,6 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
-	"strconv"
 
 	"martianoff/gala/galaerr"
 	"martianoff/gala/internal/transpiler"
@@ -1266,7 +1265,7 @@ func (t *galaASTTransformer) genKeyClash(genName string, structs []*structMetaCo
 	returnIfClash := func(check ast.Expr) ast.Stmt {
 		return &ast.IfStmt{
 			Init: &ast.AssignStmt{Lhs: []ast.Expr{ast.NewIdent("c")}, Tok: token.DEFINE, Rhs: []ast.Expr{check}},
-			Cond: &ast.BinaryExpr{X: ast.NewIdent("c"), Op: token.NEQ, Y: &ast.BasicLit{Kind: token.STRING, Value: `""`}},
+			Cond: &ast.BinaryExpr{X: ast.NewIdent("c"), Op: token.NEQ, Y: stringLit("")},
 			Body: &ast.BlockStmt{List: []ast.Stmt{&ast.ReturnStmt{Results: []ast.Expr{ast.NewIdent("c")}}}},
 		}
 	}
@@ -1276,7 +1275,7 @@ func (t *galaASTTransformer) genKeyClash(genName string, structs []*structMetaCo
 			returnIfClash(&ast.CallExpr{
 				Fun: t.stdIdent("FieldKeyClash"),
 				Args: []ast.Expr{
-					&ast.BasicLit{Kind: token.STRING, Value: strconv.Quote(config.typeName)},
+					stringLit(config.typeName),
 					&ast.CallExpr{Fun: &ast.SelectorExpr{X: meta(), Sel: ast.NewIdent("NumFields")}},
 					&ast.SelectorExpr{X: meta(), Sel: ast.NewIdent("FieldName")},
 					ast.NewIdent("naming"),
@@ -1292,7 +1291,7 @@ func (t *galaASTTransformer) genKeyClash(genName string, structs []*structMetaCo
 		// _ = naming
 		body = append(body, &ast.AssignStmt{Lhs: []ast.Expr{ast.NewIdent("_")}, Tok: token.ASSIGN, Rhs: []ast.Expr{ast.NewIdent("naming")}})
 	}
-	body = append(body, &ast.ReturnStmt{Results: []ast.Expr{&ast.BasicLit{Kind: token.STRING, Value: `""`}}})
+	body = append(body, &ast.ReturnStmt{Results: []ast.Expr{stringLit("")}})
 	return &ast.FuncDecl{
 		Recv: blankRecv(genName),
 		Name: ast.NewIdent("KeyClash"),
