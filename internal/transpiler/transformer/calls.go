@@ -891,6 +891,10 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 	}
 	var funcRefs []funcRefArg
 	preTransformed := make(map[int]ast.Expr)
+	// Where each untyped constant argument the pre-pass lowered is written:
+	// checked against its parameter once the type arguments are known
+	// (checkConstTypeParamSlot).
+	preConstAt := make(map[int]srcNode)
 	// The by-name arguments only their slot's result can type, lowered once
 	// the others bound what they can (see below).
 	deferred := make(map[int]bool)
@@ -1112,6 +1116,9 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 				}
 			}
 			preTransformed[i] = expr
+			if !v.spread && t.isUntypedConstArg(expr) {
+				preConstAt[i] = v.expr.at()
+			}
 			argType := t.getExprTypeName(expr)
 			if transpiler.IsUnusableOrAny(argType) {
 				continue
@@ -1598,6 +1605,21 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 		}
 		if typeArgs, err = t.resultOnlyMethodTypeArgs(c, methodMeta, typeArgs, typeSubst, slotTyped, yields, mArgs); err != nil {
 			return true, nil, err
+		}
+		// A constant the pre-pass lowered with no slot fills, once the type
+		// arguments are known, a parameter that may be a type parameter of
+		// the enclosing declaration no constant fills for every type
+		// argument (`xs.FoldLeft(1, f)` whose U the slot binds to the
+		// enclosing V).
+		for _, i := range slices.Sorted(maps.Keys(preConstAt)) {
+			pi := methodParamIndex(methodMeta, i)
+			if pi < 0 {
+				continue
+			}
+			param := t.substituteInType(t.substituteConcreteTypes(methodMeta.ParamTypes[pi], typeMeta.TypeParams, recvTypeArgTypes), typeSubst)
+			if err := t.checkConstTypeParamSlot(preTransformed[i], param, preConstAt[i]); err != nil {
+				return true, nil, err
+			}
 		}
 		if thunksFixable {
 			t.fixConstThunks(mArgs, methodMeta.TypeParams, func(i int) transpiler.Type {

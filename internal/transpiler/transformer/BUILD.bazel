@@ -249,6 +249,7 @@ go_test(
         "generic_func_weak_const_by_name_test.go",
         "generic_funcref_chain_test.go",
         "generic_method_arg_order_test.go",
+        "generic_method_const_slot_test.go",
         "generic_method_named_args_test.go",
         "generic_method_variadic_test.go",
         "generic_method_weak_const_args_test.go",
