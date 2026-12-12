@@ -6,6 +6,7 @@ go_library(
         "docs.go",
         "expr_native.go",
         "go_directive.go",
+        "int_literal.go",
         "go_func_literal.go",
         "go_habits.go",
         "native_errors.go",

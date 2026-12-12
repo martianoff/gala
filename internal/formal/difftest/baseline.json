@@ -6,6 +6,7 @@
   "validated_programs": [
     "examples/hex_literals.gala",
     "examples/if_expression_block.gala",
+    "examples/octal_binary_literals.gala",
     "examples/tco_deep_sum.gala",
     "examples/tco_factorial.gala",
     "examples/tco_match_self_call.gala",

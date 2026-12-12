@@ -27,6 +27,17 @@ open Gala.Spec
 #guard Json.parseIntLit "12" == some 12
 #guard Json.parseIntLit "0x" == none
 #guard Json.parseIntLit "1a" == none
+-- A leading zero is octal, as in Go (`go/constant` reads each of these the same way;
+-- `coreexport`'s TestIntLiteralValues pins the Go side).
+#guard Json.parseIntLit "0644" == some 420
+#guard Json.parseIntLit "0o644" == some 420
+#guard Json.parseIntLit "0O755" == some 493
+#guard Json.parseIntLit "00" == some 0
+#guard Json.parseIntLit "0" == some 0
+#guard Json.parseIntLit "0129" == none
+#guard Json.parseIntLit "0x_FF" == some 255
+#guard Json.parseIntLit "1_000" == some 1000
+#guard Json.parseIntLit "0_644" == some 420
 
 -- Println and Print spacing.
 private def noDecls : Decls := { funcs := [], structs := [], shorthands := [], sealeds := [], unsupported := [] }
@@ -40,7 +51,7 @@ private def noDecls : Decls := { funcs := [], structs := [], shorthands := [], s
 
 -- The decoder rejects an unknown version and malformed documents.
 private def decodes (s : String) : Bool := (Json.parse s).toBool
-#guard decodes "{\"core\": 11, \"files\": []}"
+#guard decodes "{\"core\": 12, \"files\": []}"
 #guard !decodes "{\"core\": 10, \"files\": []}"
 #guard !decodes "{\"core\": 9, \"files\": []}"
 #guard !decodes "{\"core\": 8, \"files\": []}"
@@ -50,7 +61,7 @@ private def decodes (s : String) : Bool := (Json.parse s).toBool
 #guard !decodes "{\"core\": 4, \"files\": []}"
 #guard !decodes "{\"core\": 3, \"files\": []}"
 #guard !decodes "{\"files\": []}"
-#guard !decodes "{\"core\": 11, \"files\": [{\"kind\": \"nope\"}]}"
+#guard !decodes "{\"core\": 12, \"files\": [{\"kind\": \"nope\"}]}"
 #guard !decodes "not json"
 
 -- An import runs its package's initializers, which galaspec does not model, whether
@@ -60,7 +71,7 @@ private def decodes (s : String) : Bool := (Json.parse s).toBool
 -- run.
 private def withImport (path alias : String) : String :=
   let pos := "\"pos\": {\"line\": 1, \"col\": 1, \"off\": 0, \"end\": 1}"
-  "{\"core\": 11, \"files\": [{\"kind\": \"file\", " ++ pos ++ ", \"path\": \"m.gala\", " ++
+  "{\"core\": 12, \"files\": [{\"kind\": \"file\", " ++ pos ++ ", \"path\": \"m.gala\", " ++
   "\"package\": \"main\", \"decls\": [" ++
   "{\"kind\": \"import\", " ++ pos ++ ", \"path\": \"" ++ path ++ "\", \"alias\": \"" ++ alias ++ "\"}, " ++
   "{\"kind\": \"func\", " ++ pos ++ ", \"name\": \"main\", \"receiver\": null, " ++
@@ -79,7 +90,7 @@ private def withImport (path alias : String) : String :=
 -- 10), stops the run as `index`; a `null` bracket is no bracket.
 private def withBracket (bracket : String) : String :=
   let pos := "\"pos\": {\"line\": 1, \"col\": 1, \"off\": 0, \"end\": 1}"
-  "{\"core\": 11, \"files\": [{\"kind\": \"file\", " ++ pos ++ ", \"path\": \"m.gala\", " ++
+  "{\"core\": 12, \"files\": [{\"kind\": \"file\", " ++ pos ++ ", \"path\": \"m.gala\", " ++
   "\"package\": \"main\", \"decls\": [" ++
   "{\"kind\": \"func\", " ++ pos ++ ", \"name\": \"main\", \"receiver\": null, " ++
   "\"type-params\": [], \"params\": [], \"result\": null, " ++
@@ -95,7 +106,7 @@ private def withBracket (bracket : String) : String :=
 private def withVariadic (variadic : Bool) (arg : String) : String :=
   let pos := "\"pos\": {\"line\": 1, \"col\": 1, \"off\": 0, \"end\": 1}"
   let int := "{\"kind\": \"type-name\", " ++ pos ++ ", \"package\": \"\", \"name\": \"int\", \"args\": []}"
-  "{\"core\": 11, \"files\": [{\"kind\": \"file\", " ++ pos ++ ", \"path\": \"m.gala\", " ++
+  "{\"core\": 12, \"files\": [{\"kind\": \"file\", " ++ pos ++ ", \"path\": \"m.gala\", " ++
   "\"package\": \"main\", \"decls\": [" ++
   "{\"kind\": \"func\", " ++ pos ++ ", \"name\": \"f\", \"receiver\": null, " ++
   "\"type-params\": [], \"params\": [{\"kind\": \"param\", " ++ pos ++ ", \"name\": \"xs\", \"type\": " ++
