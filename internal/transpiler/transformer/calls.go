@@ -831,9 +831,15 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 	if recvRespelled {
 		apartRename, _, apartNames = renameTypeParamsApart(methodMeta.TypeParams, nil)
 	}
+	// A binding that still names a renamed parameter (an argument typed by
+	// its renamed slot) binds nothing.
 	fromApart := func(renamed, into map[string]transpiler.Type) {
+		names := make([]string, len(methodMeta.TypeParams))
+		for k := range names {
+			names[k] = calleeTypeParamPrefix + itoaInt(k)
+		}
 		for k, tp := range methodMeta.TypeParams {
-			if typ, ok := renamed[calleeTypeParamPrefix+itoaInt(k)]; ok {
+			if typ, ok := renamed[names[k]]; ok && !typeMentionsTypeParam(typ, names) {
 				into[tp] = typ
 			}
 		}

@@ -83,6 +83,10 @@ func wide[U any](x Box[U]) int64 = x.OrElse(4, () => int64(5))
 
 func typed[U any](x Box[U], v int64) int64 = x.OrElse(4, v)
 
+func picked[U any](x Box[U], c bool) int = x.OrElse(if (c) 1 else 2, () => 3)
+
+func none[U any](x Box[U]) Option[int] = x.OrElse(None(), () => Some(1))
+
 func mapped[U any](x Box[U], f func(U) float64) float64 = x.Pick(4, f)`,
 		// The result slot binds the method's U from where it names it, not
 		// from the caller's U the receiver respells it as.
