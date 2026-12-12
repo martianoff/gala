@@ -118,14 +118,16 @@ def leastUpTo (ok : Nat → Bool) (hi : Nat) : Nat := Id.run do
       if ok m then hi := m else lo := m + 1
   return hi
 
-/-- The budget the validator searches initialization's depth in. -/
+/-- The steps the validator gives initialization, as `gocore` gives a run by default. Its
+    depth is capped at GoCore's `maxDepth`, which keeps the compiled evaluator within its
+    native stack: a deeper initialization ends `fuel` instead of crashing `validate`. -/
 def initCap : Nat := 10000000
 
 /-- Why `q`'s initialization is not accepted, or its least depth `D`, the steps `S` it
     takes, and the state `initCheck q D S` accepts. -/
 def initReport (q : Program) : Except String (Nat × Nat × St) :=
   let c := buildCtx (Order.gc q)
-  match initRunIn c initCap initCap with
+  match initRunIn c maxDepth initCap with
   | (.error e, _) => .error s!"initialization does not end ok: {match e with
       | .panic .. => "panic" | .fuel => "fuel" | .unsupported w => s!"unsupported {w}"
       | .stuck m => s!"stuck: {m}" | _ => "stopped"}"
@@ -135,7 +137,7 @@ def initReport (q : Program) : Except String (Nat × Nat × St) :=
       .error s!"initialization leaves a deferred call, a recover, a value being printed or a global outside {initPackages}"
     else
       let S := initCap - s.steps
-      let D := leastUpTo (fun d => (initCheckIn c d initCap).isSome) initCap
+      let D := leastUpTo (fun d => (initCheckIn c d initCap).isSome) maxDepth
       match initCheckIn c D S with
       | some σ => .ok (D, S, σ)
       | none => .error s!"initialization at depth {D} needs more than the {S} steps it took"
