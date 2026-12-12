@@ -909,6 +909,9 @@ func (t *galaASTTransformer) lowerAgainst(e exprSrc, s slot, strict bool) (ast.E
 		if err := t.checkConstSlot(expr, s.typ, e.at()); err != nil {
 			return nil, err
 		}
+		if t.typedIntoTypeParam(expr, s.typ) {
+			t.goCtor.untypable = true
+		}
 		if err := t.checkInterfaceSlot(expr, s.typ, e.at()); err != nil {
 			return nil, err
 		}

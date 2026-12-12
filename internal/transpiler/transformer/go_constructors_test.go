@@ -327,14 +327,92 @@ func main() { Println(O[float64](0, S = 2.5).Y, Flag[bool](false).On) }`,
 			contains: []string{"func NewO[T cmp.Ordered](z T, y T, s T) O[T] {", "func NewFlag[T any](z T, on T) Flag[T] {"},
 		},
 		{
-			// A constraint whose types all hold the constant takes it.
+			// A constant inside a value of another type, a value of a type of
+			// its own, and a constant this reads by its type: Go writes none
+			// for every T. A default built from T stays an option.
+			name: "defaults of a type built from a type parameter",
+			src: `package main
+
+import "runtime"
+
+val one = 1
+
+func someInt() int = 7
+
+struct A[T any](Z T, Y Option[T] = Some(1), N Option[T] = None())
+
+struct C[T any](Z T, G func(int) Option[T] = (x) => Some(1), D func(int) T = (x) => x + one)
+
+struct E[T any](Z T, Y T = someInt(), OS T = runtime.GOOS, Less T = 1 < 2)
+
+sealed type S[T any] {
+    case B(Z T, Y Option[T] = Some(2))
+}
+
+func main() { Println(A[int](0).Y, C[int](0).G(1), E[int](0, OS = 1, Less = 2).Y, B[int](0).Y) }`,
+			contains: []string{
+				"func NewA[T any](z T, y std.Option[T], _opts ...AOption[T]) A[T] {",
+				"func WithAN[T any](v std.Option[T]) AOption[T] {",
+				"func NewC[T any](z T, g func(int) std.Option[T], d func(int) T) C[T] {",
+				"func NewE[T any](z T, y T, os T, less T) E[T] {",
+				"func NewSB[T any](z T, y std.Option[T]) S[T] {",
+			},
+			absent: []string{"func WithAY", "func WithCG", "func WithCD", "func WithEY", "func WithEOS", "func WithELess", "func WithSBY"},
+		},
+		{
+			// A typed value fills no T whatever T's constraint holds.
+			name: "typed defaults of a constrained type parameter",
+			src: `package main
+
+import "cmp"
+
+func someInt() int = 7
+
+struct M[T cmp.Ordered](Z T, Y T = someInt(), Less T = 1 < 2)
+
+func main() { Println(M[int](0, Less = 1).Y) }`,
+			contains: []string{"func NewM[T cmp.Ordered](z T, y T, less T) M[T] {"},
+			absent:   []string{"func WithMY"},
+		},
+		{
+			// A typed Go constant or variable fills no T either, and a
+			// default the constraint itself rejects (`==` of a `T any`, a
+			// method T may not have) is a parameter, not an error: a GALA
+			// construction lowers it against its type arguments.
+			name: "Go package members and defaults only their type arguments make valid",
+			src: `package main
+
+import (
+    "os"
+    "runtime"
+)
+
+struct F[T int](Z T, Flag T = os.O_RDONLY, Rate T = runtime.MemProfileRate)
+
+struct P[T any](Z T, Eq func(T, T) bool = (a, b) => a == b)
+
+func main() { Println(F[int](0).Flag, F[int](0).Rate > 0, P(1).Eq(1, 1)) }`,
+			contains: []string{
+				"func NewF[T int](z T, flag T, rate T) F[T] {",
+				"func NewP[T any](z T, eq func(T, T) bool) P[T] {",
+			},
+			absent: []string{"func WithFFlag", "func WithFRate", "func WithPEq"},
+		},
+		{
+			// A constraint whose types all hold the constant takes it, and
+			// one whose types are all bools takes a constant comparison.
 			name: "a constant default of a type parameter constrained to a number",
 			src: `package main
 
 struct N[T int64](Z T, Y T = 1)
 
-func main() { Println(N[int64](0).Y) }`,
-			contains: []string{"func NewN[T int64](z T, _opts ...NOption[T]) N[T] {", "_args := nArgs[T]{Y: 1}"},
+struct V[T bool](Z T, Less T = 1 < 2)
+
+func main() { Println(N[int64](0).Y, V[bool](false).Less) }`,
+			contains: []string{
+				"func NewN[T int64](z T, _opts ...NOption[T]) N[T] {", "_args := nArgs[T]{Y: 1}",
+				"func NewV[T bool](z T, _opts ...VOption[T]) V[T] {",
+			},
 		},
 		{
 			name: "an unexported field",
