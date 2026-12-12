@@ -1517,8 +1517,8 @@ M7's steps so far:
   and Go's `errors` before `main`. The validator accepts no other package besides main
   (`initPackages`, `formal/Gala/M6/InitCheck.lean`), and its lane exports a program as the
   GoCore lane does, with the runnable files of Go's standard library it imports
-  (`gocoreexport.AddStdlib`). `initCheck q d f` runs GoCore's initialization loop (the
-  one `runProgramAt` runs before `main`) at depth `d` with `f` steps, and accepts it when
+  (`gocoreexport.AddStdlib`). `initCheck q d f` runs GoCore's initialization loop
+  (`initLoop`, which `runProgramAt` itself calls before `main`) at depth `d` with `f` steps, and accepts it when
   it ends `ok`, has printed nothing, leaves no deferred call, `recover` or printing
   pending, and has made only those packages' variables. Every cell it made is fresh: the
   run starts with none. `initCheck_sound` proves, from GoCore's fuel adequacy, that the
@@ -1529,7 +1529,7 @@ M7's steps so far:
   the same at every larger budget. That is proved, not inferred from one run. `validate`
   runs the check compiled, at the least depth `D` and steps `S` it finds, and its verdict
   prints them. On the real `std` (`match_nested_subject_unread`): `D = 15`, `S = 1`,
-  8 globals (`errors.ErrUnsupported` and 7 of `std`'s), 10 cells and 1 map, in 0.3 s for
+  8 globals (`errors.ErrUnsupported` and 7 of `std`'s), 10 cells and 1 map, in 0.15 s for
   the whole `validate check`. `InitCheckInst.lean` pins the check on small programs: a
   poisoned `std` variable accepted, with the same poison at a larger budget, and refusals
   of initialization that prints, panics, stops `unsupported` outside a quiet package or

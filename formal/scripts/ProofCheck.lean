@@ -310,7 +310,7 @@ def requiredTheorems : List Name := [
   `Gala.M5.resolve_pins,
   `Gala.M5.resolve_lower_pins,
   `Gala.M5.resolveArgs_argSlots_error,
-  `Gala.M6.initLoop_sim,
+  `Gala.M5.initLoop_sim,
   `Gala.M6.initCheck_sound,
   `Gala.M6.initCheck_cells
 ]

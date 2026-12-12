@@ -2032,8 +2032,7 @@ theorem initPkg_sim (c : Ctx) (k : Nat) {d d' : Nat} (h : d ≤ d') (path : Stri
     by `panicText`. Its own copy, which `runProgramAt_eq` checks against the definition. -/
 def runGo (c : Ctx) (depth : Nat) : GM (Option String) :=
   tryCatch (do
-      for path in pkgOrder c do
-        initPkg c depth path
+      initLoop c depth
       let mainFn ← funcVal c depth c.main "main" []
       let _ ← callValue c depth mainFn [] false
       pure none) fun
@@ -2068,13 +2067,15 @@ theorem initPkg_sync (c : Ctx) (d : Nat) (path : String) : Pres Sync (initPkg c 
   have ih := syncAll c d
   unfold initPkg; pres_auto
 
+theorem initLoop_sync (c : Ctx) (d : Nat) : Pres Sync (initLoop c d) :=
+  pres_forIn _ _ fun p _ => pres_bind (initPkg_sync c d p) fun _ => pres_pure _
+
 /-- A whole run keeps `Sync`: package initialization, `main`, and a panic's text. -/
 theorem runGo_sync (c : Ctx) (d : Nat) : Pres Sync (runGo c d) := by
   have ih := syncAll c d
-  have ihP := fun p => initPkg_sync c d p
   unfold runGo
   refine pres_tryCatch ?_ (fun e => ?_)
-  · refine pres_bind (pres_forIn _ _ fun p _ => pres_bind (ihP p) fun _ => pres_pure _) fun _ => ?_
+  · refine pres_bind (initLoop_sync c d) fun _ => ?_
     pres_auto
   · pres_auto
 
@@ -2086,13 +2087,22 @@ theorem runProgramAt_sync (ord : Order) (prog : Program) (d f : Nat) :
     Sync ((runGo (buildCtx (ord prog)) d).run.run (initSt f)).2 :=
   runGo_sync _ d _ rfl
 
+/-- The packages' initialization, at a larger depth and with `k` more steps, does what
+    it does. -/
+theorem initLoop_sim (c : Ctx) (k : Nat) {d d' : Nat} (h : d ≤ d') :
+    GSim k (initLoop c d) (initLoop c d') :=
+  sim_forIn _ _ fun p _ => sim_bind (initPkg_sim c k h p) fun _ => sim_pure _
+
+/-- `initSt` with more fuel is `initSt` shifted. -/
+theorem initSt_shift {f f' : Nat} (hf : f ≤ f') : initSt f' = shift (f' - f) (initSt f) := by
+  simp only [initSt, shift]; congr; omega
+
 theorem runGo_sim (c : Ctx) (k : Nat) {d d' : Nat} (h : d ≤ d') :
     GSim k (runGo c d) (runGo c d') := by
   have ih := simAll c k d d' h
-  have ihP := fun p => initPkg_sim c k h p
   unfold runGo
   refine sim_tryCatch ?_ (fun e => ?_) (fun _ hs => hs)
-  · refine sim_bind (sim_forIn _ _ fun p _ => sim_bind (ihP p) fun _ => sim_pure _) fun _ => ?_
+  · refine sim_bind (initLoop_sim c k h) fun _ => ?_
     gsim_auto
   · gsim_auto
 
@@ -2108,9 +2118,7 @@ theorem runProgramAt_adequate (ord : Order) (prog : Program) {d d' f f' : Nat}
     runProgramAt ord prog d' f' = runProgramAt ord prog d f := by
   rw [runProgramAt_eq] at h ⊢
   rw [runProgramAt_eq]
-  have hs : initSt f' = shift (f' - f) (initSt f) := by
-    simp only [initSt, shift]; congr; omega
-  rw [hs]
+  rw [initSt_shift hf]
   rcases hr : (runGo (buildCtx (ord prog)) d).run.run (initSt f) with ⟨r, t⟩
   rw [hr] at h
   have hnf : GNotFuel r := by

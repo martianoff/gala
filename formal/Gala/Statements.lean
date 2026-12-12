@@ -1867,7 +1867,7 @@ theorem resolve_run :
 
 open Gala Gala.M5 Gala.M6 GoCore.Full in
 theorem initLoop_sim : ∀ (c : Ctx) (k : Nat) {d d' : Nat}, d ≤ d' → GSim k (initLoop c d) (initLoop c d') :=
-  Gala.M6.initLoop_sim
+  Gala.M5.initLoop_sim
 
 open Gala Gala.M5 Gala.M6 GoCore.Full in
 theorem initCheck_sound : ∀ {q : Program} {d f : Nat} {σ : St}, initCheck q d f = some σ →

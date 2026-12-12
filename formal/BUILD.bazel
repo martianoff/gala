@@ -308,7 +308,7 @@ REQUIRED_THEOREMS = [
     "Gala.M6.sum_fold",
     "Gala.M6.foldable_2p63",
     "Gala.M6.foldable_neg2p63",
-    "Gala.M6.initLoop_sim",
+    "Gala.M5.initLoop_sim",
     "Gala.M6.initCheck_sound",
     "Gala.M6.initCheck_cells",
     "Gala.M5.funcArgs_resolve",

@@ -6,13 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
-
-	"martianoff/gala/internal/formal/gocoreexport"
 )
 
 // The validator lane (docs/FORMAL_SEMANTICS.MD, "M6"): for each program, the
@@ -129,18 +126,13 @@ func ParseValidate(stdout string, exitCode int) (ValidateRecord, error) {
 
 // ValidateLane is a program's validator lane: the transpiler's Go prog, main
 // and the GALA packages it imports (the std included), with the runnable files
-// of Go's standard library they import (gocoreexport.AddStdlib, as the GoCore
-// lane exports them), against the lowering of the Core JSON document at core.
+// of Go's standard library they import (exportGoCore, as the GoCore lane), against the lowering of the Core JSON document at core.
 // The validator checks the initialization of every package besides main, and
 // rejects Go that is not one file of package main, so a program is never
 // validated with a package it runs left out. The error is for an export or a
 // validate run that failed.
 func ValidateLane(r ValidatorRunner, dir, id, core string, prog GoProgram) (ValidateRecord, error) {
-	pkgs, err := gocoreexport.AddStdlib(prog.GoRoot, goSources(prog))
-	if err != nil {
-		return ValidateRecord{}, fmt.Errorf("Go AST export: %w", err)
-	}
-	file, err := writeGoCore(filepath.Join(dir, safeName(id)+".validate.gocore.json"), pkgs)
+	file, err := exportGoCore(dir, id+".validate", prog)
 	if err != nil {
 		return ValidateRecord{}, fmt.Errorf("Go AST export: %w", err)
 	}

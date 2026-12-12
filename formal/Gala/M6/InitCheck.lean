@@ -32,19 +32,20 @@ open Gala.GoCore.Full Gala.M5
 
 /-- The packages besides `main` whose initialization the validator accepts in a program:
     the GALA `std`, `go_builtins` (which `std` dot-imports) and Go's `errors`, which `std`
-    imports and whose initialization GoCore runs like any Go code it models. -/
+    imports and whose initialization GoCore runs like any Go code it models. Not a subset
+    of `quietInitPackages`: `go_builtins` is accepted here, but an initializer of it that
+    GoCore does not model stops the run instead of being poisoned. -/
 def initPackages : List String :=
   ["martianoff/gala/std", "martianoff/gala/go_builtins", "errors"]
 
-/-- The loop `runGo` runs before `main`: each package's initialization, in `pkgOrder`. -/
-def initLoop (c : Ctx) (d : Nat) : GM Unit := do
-  for path in pkgOrder c do
-    initPkg c d path
+/-- `initLoop` in the context `c`, at depth `d` with `f` steps, from the state a run
+    starts in. -/
+def initRunIn (c : Ctx) (d f : Nat) : Except Stop Unit × St :=
+  (initLoop c d).run.run (initSt f)
 
-/-- `initLoop` on the program `q`, as `runProgramAt .gc` builds its context, at depth `d`
-    with `f` steps, from the state a run starts in. -/
+/-- `initLoop` on the program `q`, in the context `runProgramAt .gc` builds. -/
 def initRun (q : Program) (d f : Nat) : Except Stop Unit × St :=
-  (initLoop (buildCtx (Order.gc q)) d).run.run (initSt f)
+  initRunIn (buildCtx (Order.gc q)) d f
 
 /-- The global `x` (keyed `path.name`) belongs to one of `initPackages`. -/
 def initGlobal (x : String) : Bool :=
@@ -58,20 +59,14 @@ def footOK (s : St) : Bool :=
 
 /-- **The initialization check**: the state `q`'s initialization ends in at depth `d` with
     `f` steps, when it ends `ok` there and quietly (`footOK`). -/
-def initCheck (q : Program) (d f : Nat) : Option St :=
-  match initRun q d f with
+def initCheckIn (c : Ctx) (d f : Nat) : Option St :=
+  match initRunIn c d f with
   | (.ok (), s) => if footOK s then some s else none
   | _ => none
 
-/-- The loop, at a larger depth and with `k` more steps, does what it does. -/
-theorem initLoop_sim (c : Ctx) (k : Nat) {d d' : Nat} (h : d ≤ d') :
-    GSim k (initLoop c d) (initLoop c d') := by
-  unfold initLoop
-  exact sim_bind (sim_forIn _ _ fun p _ => sim_bind (initPkg_sim c k h p) fun _ => sim_pure _)
-    fun _ => sim_pure _
-
-theorem initSt_shift {f f' : Nat} (hf : f ≤ f') : initSt f' = shift (f' - f) (initSt f) := by
-  simp only [initSt, shift]; congr; omega
+/-- `initCheckIn` in the context `runProgramAt .gc` builds for `q`. -/
+def initCheck (q : Program) (d f : Nat) : Option St :=
+  initCheckIn (buildCtx (Order.gc q)) d f
 
 /-- **`initCheck` is sound at every larger budget**: where it accepts at depth `d` with `f`
     steps, initialization at any depth `d' ≥ d` with any `f' ≥ f` steps ends `ok`, in the
@@ -79,14 +74,15 @@ theorem initSt_shift {f f' : Nat} (hf : f ≤ f') : initSt f' = shift (f' - f) (
 theorem initCheck_sound {q : Program} {d f : Nat} {σ : St} (h : initCheck q d f = some σ)
     {d' f' : Nat} (hd : d ≤ d') (hf : f ≤ f') :
     initRun q d' f' = (.ok (), shift (f' - f) σ) ∧ footOK (shift (f' - f) σ) = true := by
-  unfold initCheck at h
+  unfold initCheck initCheckIn at h
   split at h
   · rename_i s hr
     by_cases hok : footOK s = true
     · simp only [hok, ↓reduceIte, Option.some.injEq] at h
       subst h
       refine ⟨?_, hok⟩
-      unfold initRun at hr ⊢
+      unfold initRunIn at hr
+      unfold initRun initRunIn
       rw [initSt_shift hf, (initLoop_sim _ (f' - f) hd).prop _ (by rw [hr]; trivial), hr]
     · simp only [hok] at h; cases h
   · cases h
@@ -108,36 +104,40 @@ theorem initCheck_cells {q : Program} {d f : Nat} {σ : St} (h : initCheck q d f
 
 /-! ## The tool's report -/
 
-/-- The least `x ≤ hi` with `ok x`, for `ok` monotone (`initLoop_sim`); `hi` when none. -/
+/-- The least `x ≤ hi` with `ok x`, for `ok` monotone (`initLoop_sim`) and `ok hi`:
+    doubling from 1, then halving the last interval. -/
 def leastUpTo (ok : Nat → Bool) (hi : Nat) : Nat := Id.run do
-  let mut lo := 0
-  let mut hi := hi
+  let mut top := 1
+  for _ in [0:64] do
+    if top < hi && !ok top then top := 2 * top
+  let mut lo := top / 2
+  let mut hi := min top hi
   for _ in [0:64] do
     if lo < hi then
       let m := (lo + hi) / 2
       if ok m then hi := m else lo := m + 1
   return hi
 
-/-- The budget the validator searches initialization's depth and steps in. -/
+/-- The budget the validator searches initialization's depth in. -/
 def initCap : Nat := 10000000
 
-/-- Why `q`'s initialization is not accepted, or its least depth `D` and steps `S` and the
-    state at them, which `initCheck q D S` accepts. -/
+/-- Why `q`'s initialization is not accepted, or its least depth `D`, the steps `S` it
+    takes, and the state `initCheck q D S` accepts. -/
 def initReport (q : Program) : Except String (Nat × Nat × St) :=
-  match initRun q initCap initCap with
+  let c := buildCtx (Order.gc q)
+  match initRunIn c initCap initCap with
   | (.error e, _) => .error s!"initialization does not end ok: {match e with
       | .panic .. => "panic" | .fuel => "fuel" | .unsupported w => s!"unsupported {w}"
       | .stuck m => s!"stuck: {m}" | _ => "stopped"}"
   | (.ok (), s) =>
     if !s.out.isEmpty then .error "initialization prints"
     else if !footOK s then
-      .error s!"initialization leaves a deferred call, a recover or a global outside {initPackages}"
+      .error s!"initialization leaves a deferred call, a recover, a value being printed or a global outside {initPackages}"
     else
-      let ok := fun d f => (initCheck q d f).isSome
-      let D := leastUpTo (fun d => ok d initCap) initCap
-      let S := leastUpTo (fun f => ok D f) initCap
-      match initCheck q D S with
+      let S := initCap - s.steps
+      let D := leastUpTo (fun d => (initCheckIn c d initCap).isSome) initCap
+      match initCheckIn c D S with
       | some σ => .ok (D, S, σ)
-      | none => .error "initialization is not monotone in its budget"
+      | none => .error s!"initialization at depth {D} needs more than the {S} steps it took"
 
 end Gala.M6

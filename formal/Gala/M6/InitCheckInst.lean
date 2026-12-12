@@ -16,9 +16,7 @@ namespace Gala.M6.InitInst
 
 open Gala.GoCore.Full Gala.M6
 
-def noSig : Sig := .mk [] [] false
-
-def mainFn : Decl := .func "main" none [] noSig (some [])
+def mainFn : Decl := .func "main" none [] Gala.M5.mainSig (some [])
 
 /-- `main` with the declarations `ds` before `func main`. -/
 def mainPkg (ds : List Decl := []) : Package :=
@@ -29,7 +27,7 @@ def pkg (path name : String) (imports : List Import) (ds : List Decl) : Package 
 
 def varD (x : String) (e : Expr) : Decl := .value false [.mk [x] none [e]]
 
-def initD (body : List Stmt) : Decl := .func "init" none [] noSig (some body)
+def initD (body : List Stmt) : Decl := .func "init" none [] Gala.M5.mainSig (some body)
 
 def std := "martianoff/gala/std"
 
@@ -64,33 +62,20 @@ def poisonOf (s : St) (x : String) : Option String :=
   | some (.poison w) => some w
   | _ => none
 
-/-- The report's numbers: `D`, `S` and the state's globals, cells and maps. -/
-def numbers (q : Program) : Option (Nat × Nat × Nat × Nat × Nat) :=
-  match initReport q with
-  | .ok (D, S, σ) => some (D, S, σ.globals.size, σ.cells.size, σ.maps.size)
-  | .error _ => none
-
-def why (q : Program) : String :=
-  match initReport q with
-  | .ok _ => "accepted"
-  | .error w => w
-
 -- Accepted, `b` poisoned, `a` not.
-#guard (initCheck quietProg 10 10).isSome
-#guard numbers quietProg == some (2, 0, 2, 2, 0)
+#guard initNote quietProg == "init ok D=2 S=0 globals=2 cells=2 maps=0"
 #guard ((initCheck quietProg 2 0).map (poisonOf · s!"{std}.b")) == some (some "reflect")
 #guard ((initCheck quietProg 2 0).map (poisonOf · s!"{std}.a")) == some none
 -- The same poison at a larger budget, and below the least depth, no acceptance.
 #guard poisonOf (initRun quietProg 400 1000).2 s!"{std}.b" == some "reflect"
 #guard (initCheck quietProg 1 0).isNone
 -- Rejected: printing, a panic, `unsupported` outside a quiet package, a variable of main.
-#guard why printProg == "initialization prints"
-#guard why panicProg == "initialization does not end ok: panic"
-#guard why loudProg == "initialization does not end ok: unsupported reflect"
-#guard (why mainVarProg).startsWith "initialization leaves a deferred call, a recover or a global outside"
--- The validator's shape check, with the report.
-#guard shapeError quietProg ==
-  some s!"the transpiler's Go has packages besides main: [{std}]; init ok D=2 S=0 globals=2 cells=2 maps=0"
+#guard initNote printProg == "init rejected: initialization prints"
+#guard initNote panicProg == "init rejected: initialization does not end ok: panic"
+#guard initNote loudProg == "init rejected: initialization does not end ok: unsupported reflect"
+#guard (initNote mainVarProg).startsWith "init rejected: initialization leaves a deferred call"
+-- The validator's shape check: `initPackages` only.
+#guard shapeError quietProg == none
 #guard shapeError otherProg ==
   some s!"the transpiler's Go has packages besides main and {initPackages}: [example.com/other]"
 
