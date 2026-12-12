@@ -7,3 +7,8 @@ var Late Immutable[int] = NewImmutable(3)
 val Pinned = Late
 
 val Again = Pinned
+
+// A box whose value has a Get of its own.
+var LateOpt Immutable[Option[int]] = NewImmutable(Some(5))
+
+val PinnedOpt = LateOpt

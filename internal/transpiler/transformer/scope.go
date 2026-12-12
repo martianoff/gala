@@ -868,9 +868,10 @@ func (t *galaASTTransformer) isBoxedPackageVal(name string) bool {
 	return pv != nil && pv.IsVal && pv.Boxed
 }
 
-// importedValBox is the box `pkg.Name` that e, a lowered read
+// importedValBox is the box `pkg.Name` that e, the lowered read
 // `pkg.Name.Get()`, unwraps, when pkg.Name is an imported val that is the box
-// of a box var (#1701); nil otherwise.
+// of a box var (#1701); nil otherwise. Asked only of the suffix that reads
+// pkg.Name (lowerSuffix): a later `.Get()` is a call on what the box holds.
 func (t *galaASTTransformer) importedValBox(e ast.Expr) ast.Expr {
 	get := immutableGetReceiver(e)
 	if get == nil {

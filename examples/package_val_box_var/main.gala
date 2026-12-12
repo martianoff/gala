@@ -34,4 +34,5 @@ func main() {
     show(lib.Again)
     Println(lib.Pinned.Get() + 1, lib.Again.Get() + 1)
     Println(Held(lib.Again).v)
+    Println(lib.PinnedOpt.Get().Get() + 1)
 }
