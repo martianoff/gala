@@ -1826,6 +1826,19 @@ gala_exec_test(
     ],
 )
 
+# A struct nested in a codec's type whose fields map to the same key under
+# the naming panics when the codec is built (#1692).
+gala_exec_test(
+    name = "codec_nested_key_clash",
+    src = "codec_nested_key_clash.gala",
+    expected = "codec_nested_key_clash.out",
+    deps = [
+        "//collection_immutable",
+        "//json",
+        "//yaml",
+    ],
+)
+
 # Flow sequences and mappings on one line, as values, items and documents,
 # and the error for one that spans lines (#1374).
 gala_exec_test(

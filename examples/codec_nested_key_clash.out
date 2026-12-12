@@ -1,0 +1,11 @@
+yaml Codec: yaml: fields UserID and UserId of the struct Ids both map to the key "user_id"; its fields take their keys from the naming alone, so choose a naming that keeps them apart
+json Codec: json: fields UserID and UserId of the struct Ids both map to the key "user_id"; its fields take their keys from the naming alone, so choose a naming that keeps them apart
+yaml Deep: yaml: fields UserID and UserId of the struct Ids both map to the key "user_id"; its fields take their keys from the naming alone, so choose a naming that keeps them apart
+json Naming: json: fields UserID and UserId of the struct Ids both map to the key "user_id"; its fields take their keys from the naming alone, so choose a naming that keeps them apart
+yaml Array: yaml: fields UserID and UserId of the struct Ids both map to the key "user_id"; its fields take their keys from the naming alone, so choose a naming that keeps them apart
+json Option: json: fields UserID and UserId of the struct Ids both map to the key "user_id"; its fields take their keys from the naming alone, so choose a naming that keeps them apart
+json Value: json: fields UserID and UserId of the struct Ids both map to the key "user_id"; its fields take their keys from the naming alone, so choose a naming that keeps them apart
+yaml Value: yaml: fields UserID and UserId of the struct Ids both map to the key "user_id"; its fields take their keys from the naming alone, so choose a naming that keeps them apart
+json AsIs: Success(Outer(Ids(1, 2)))
+yaml Value AsIs: Success(Array(Ids(1, 2)))
+yaml Book: Success(Book(Name(Ada, Lovelace), List(Name(Charles, Babbage))))

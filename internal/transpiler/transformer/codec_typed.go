@@ -36,6 +36,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
+	"strconv"
 
 	"martianoff/gala/galaerr"
 	"martianoff/gala/internal/transpiler"
@@ -1215,5 +1216,90 @@ func funcStringStringType() ast.Expr {
 	return &ast.FuncType{
 		Params:  &ast.FieldList{List: []*ast.Field{{Type: ast.NewIdent("string")}}},
 		Results: &ast.FieldList{List: []*ast.Field{{Type: ast.NewIdent("string")}}},
+	}
+}
+
+// --- KeyClash(naming func(string) string) string ---
+
+// directStructMetas returns, in the order first reached and each once, the
+// StructMeta of every struct a value of one of the types tys holds itself or
+// through container layers (Immutable, Option, Array, List, HashMap value).
+// pkg is the package the unqualified names in tys belong to ("" for this
+// one). Structs nested deeper are left to those structs' own KeyClash, which
+// can reach a struct their package keeps private.
+func (t *galaASTTransformer) directStructMetas(tys []transpiler.Type, pkg string) []*structMetaConfig {
+	var out []*structMetaConfig
+	seen := map[*structMetaConfig]bool{}
+	for _, ty := range tys {
+		t.collectNestedStructTypeNames(ty, pkg, func(name string) {
+			meta, resolved := t.getTypeMetaResolved(name)
+			if meta == nil {
+				return
+			}
+			if config, ok := t.structMetas[resolved]; ok && !seen[config] {
+				seen[config] = true
+				out = append(out, config)
+			}
+		})
+	}
+	return out
+}
+
+// genKeyClash emits the KeyClash method of the metadata type genName. For
+// each struct in structs it checks the struct's own keys under the naming,
+// then the structs nested in it, through their StructMeta's KeyClash:
+//
+//	func (_ genName) KeyClash(naming func(string) string) string {
+//		if c := std.FieldKeyClash("Inner", _StructMeta_Inner{}.NumFields(), _StructMeta_Inner{}.FieldName, naming); c != "" {
+//			return c
+//		}
+//		if c := (_StructMeta_Inner{}).KeyClash(naming); c != "" {
+//			return c
+//		}
+//		...
+//		return ""
+//	}
+//
+// A struct cannot hold itself by value, so the calls end.
+func (t *galaASTTransformer) genKeyClash(genName string, structs []*structMetaConfig) *ast.FuncDecl {
+	var body []ast.Stmt
+	returnIfClash := func(check ast.Expr) ast.Stmt {
+		return &ast.IfStmt{
+			Init: &ast.AssignStmt{Lhs: []ast.Expr{ast.NewIdent("c")}, Tok: token.DEFINE, Rhs: []ast.Expr{check}},
+			Cond: &ast.BinaryExpr{X: ast.NewIdent("c"), Op: token.NEQ, Y: &ast.BasicLit{Kind: token.STRING, Value: `""`}},
+			Body: &ast.BlockStmt{List: []ast.Stmt{&ast.ReturnStmt{Results: []ast.Expr{ast.NewIdent("c")}}}},
+		}
+	}
+	for _, config := range structs {
+		meta := func() ast.Expr { return &ast.CompositeLit{Type: t.structMetaRef(config)} }
+		body = append(body,
+			returnIfClash(&ast.CallExpr{
+				Fun: t.stdIdent("FieldKeyClash"),
+				Args: []ast.Expr{
+					&ast.BasicLit{Kind: token.STRING, Value: strconv.Quote(config.typeName)},
+					&ast.CallExpr{Fun: &ast.SelectorExpr{X: meta(), Sel: ast.NewIdent("NumFields")}},
+					&ast.SelectorExpr{X: meta(), Sel: ast.NewIdent("FieldName")},
+					ast.NewIdent("naming"),
+				},
+			}),
+			returnIfClash(&ast.CallExpr{
+				Fun:  &ast.SelectorExpr{X: meta(), Sel: ast.NewIdent("KeyClash")},
+				Args: []ast.Expr{ast.NewIdent("naming")},
+			}),
+		)
+	}
+	if len(structs) == 0 {
+		// _ = naming
+		body = append(body, &ast.AssignStmt{Lhs: []ast.Expr{ast.NewIdent("_")}, Tok: token.ASSIGN, Rhs: []ast.Expr{ast.NewIdent("naming")}})
+	}
+	body = append(body, &ast.ReturnStmt{Results: []ast.Expr{&ast.BasicLit{Kind: token.STRING, Value: `""`}}})
+	return &ast.FuncDecl{
+		Recv: blankRecv(genName),
+		Name: ast.NewIdent("KeyClash"),
+		Type: &ast.FuncType{
+			Params:  &ast.FieldList{List: []*ast.Field{{Names: idents("naming"), Type: funcStringStringType()}}},
+			Results: &ast.FieldList{List: []*ast.Field{{Type: ast.NewIdent("string")}}},
+		},
+		Body: &ast.BlockStmt{List: body},
 	}
 }

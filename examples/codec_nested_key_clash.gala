@@ -1,0 +1,75 @@
+package main
+
+// A struct nested in a codec's type takes its keys from the naming alone, as
+// Rename and Omit reach only the codec type's own fields. Two of its fields
+// that map to the same key would be written twice, and decoding would give
+// both values to one field (#1692). Building such a codec panics, in yaml and
+// json alike, for Codec[T] and Value[T]() and wherever the struct is nested:
+// in a field at any depth, an Option or an Array.
+
+import (
+    . "martianoff/gala/collection_immutable"
+    "martianoff/gala/json"
+    "martianoff/gala/yaml"
+)
+
+struct Ids(UserID int, UserId int)
+
+struct Outer(Inner Ids)
+
+struct Deep(Mid Outer)
+
+struct InArray(Items Array[Ids])
+
+struct InOption(Maybe Option[Ids])
+
+// Name's keys stay apart under SnakeCase, wherever it is nested.
+struct Name(FirstName string, LastName string)
+
+struct Book(Author Name, Editors List[Name])
+
+val ids = Ids(UserID = 1, UserId = 2)
+
+val outer = Outer(Inner = ids)
+
+func yamlRoundTrip[T any](label string, codec Try[yaml.YamlEncoder[T]], value T) = codec match {
+    case Success(c) => Println(s"$label: ${c.Decode(c.Encode(value).Get())}")
+    case Failure(err) => Println(s"$label: ${err.Error()}")
+}
+
+func jsonRoundTrip[T any](label string, codec Try[json.JsonEncoder[T]], value T) = codec match {
+    case Success(c) => Println(s"$label: ${c.Decode(c.Encode(value).Get())}")
+    case Failure(err) => Println(s"$label: ${err.Error()}")
+}
+
+func yamlValueRoundTrip[T any](label string, codec Try[yaml.YamlValueEncoder[T]], value T) = codec match {
+    case Success(c) => Println(s"$label: ${c.Decode(c.Encode(value).Get())}")
+    case Failure(err) => Println(s"$label: ${err.Error()}")
+}
+
+func jsonValueRoundTrip[T any](label string, codec Try[json.JsonValueEncoder[T]], value T) = codec match {
+    case Success(c) => Println(s"$label: ${c.Decode(c.Encode(value).Get())}")
+    case Failure(err) => Println(s"$label: ${err.Error()}")
+}
+
+func main() {
+    // The naming makes Ids' UserID and UserId both "user_id".
+    yamlRoundTrip("yaml Codec", Try(yaml.Codec[Outer](yaml.SnakeCase())), outer)
+    jsonRoundTrip("json Codec", Try(json.Codec[Outer](json.SnakeCase())), outer)
+    // Two levels down.
+    yamlRoundTrip("yaml Deep", Try(yaml.Codec[Deep](yaml.SnakeCase())), Deep(Mid = outer))
+    // Setting the naming in a builder step is checked too.
+    jsonRoundTrip("json Naming", Try(json.Codec[Outer](json.AsIs()).Naming(json.SnakeCase())), outer)
+    // Inside an Array or an Option.
+    yamlRoundTrip("yaml Array", Try(yaml.Codec[InArray](yaml.SnakeCase())), InArray(Items = ArrayOf(ids)))
+    jsonRoundTrip("json Option", Try(json.Codec[InOption](json.SnakeCase())), InOption(Maybe = Some(ids)))
+    // Value[T]() checks every struct in the value, a root struct included.
+    jsonValueRoundTrip("json Value", Try(json.Value[Array[Ids]]().Naming(json.SnakeCase())), ArrayOf(ids))
+    yamlValueRoundTrip("yaml Value", Try(yaml.Value[Ids]().Naming(yaml.SnakeCase())), ids)
+
+    // A naming that keeps the keys apart builds and round-trips.
+    jsonRoundTrip("json AsIs", Try(json.Codec[Outer](json.AsIs())), outer)
+    yamlValueRoundTrip("yaml Value AsIs", Try(yaml.Value[Array[Ids]]()), ArrayOf(ids))
+    val book = Book(Author = Name(FirstName = "Ada", LastName = "Lovelace"), Editors = ListOf(Name(FirstName = "Charles", LastName = "Babbage")))
+    yamlRoundTrip("yaml Book", Try(yaml.Codec[Book](yaml.SnakeCase())), book)
+}

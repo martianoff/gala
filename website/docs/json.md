@@ -64,6 +64,8 @@ val codec = Codec[Ids](AsIs())
 
 Each step is checked on its own, so the order of renames matters too: under `SnakeCase()`, swapping the keys of `A` and `B` clashes at whichever `Rename` comes first. Do the renames under `AsIs()`, where the keys are the field names, and set the naming last: `Codec[Two](AsIs()).Rename("A", "b").Rename("B", "a").Naming(SnakeCase())`.
 
+The fields of a nested struct, and of every struct inside a `Value[T]()`, take their keys from the naming alone, as `Rename` and `Omit` reach only the fields of `T` itself. So the codec is checked for those too: with `struct Outer(Inner Ids)`, `Codec[Outer](SnakeCase())` panics with `json: fields UserID and UserId of the struct Ids both map to the key "user_id"; its fields take their keys from the naming alone, so choose a naming that keeps them apart`, and so does `.Naming(SnakeCase())` on a codec or on a `Value[Ids]()`. A struct is checked wherever it is nested: in a field, an `Option`, an `Array`, a `List` or a `HashMap` value.
+
 ### Naming Strategies
 
 | Strategy | Input | Output |

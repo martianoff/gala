@@ -44,6 +44,7 @@ var synthesizedMethodNames = func() map[string]bool {
 		"EncodeFields": true,
 		"DecodeFields": true,
 		"FieldIsEmpty": true,
+		"KeyClash":     true,
 	}
 	// methods.go, sealed.go — generated on every struct and sealed type
 	for _, n := range transpiler.StructGeneratedMethods {

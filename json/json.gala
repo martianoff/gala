@@ -39,14 +39,8 @@ type Codec[T any] struct {}
 // Apply creates a typed JsonEncoder[T].
 // The first parameter (meta StructMeta[T]) is auto-injected by the transpiler
 // when the user calls Codec[T](naming).
-func (c Codec[T]) Apply(meta StructMeta[T], naming Naming) JsonEncoder[T] {
-    val config = NewKeyConfig().WithNaming(naming)
-    return JsonEncoder[T](
-        Meta = meta,
-        Config = config,
-        Keys = BuildKeysSimple(meta.NumFields(), meta.FieldName, naming),
-    )
-}
+func (c Codec[T]) Apply(meta StructMeta[T], naming Naming) JsonEncoder[T] =
+    rebuildEncoder[T](meta, NewKeyConfig().WithNaming(naming))
 
 // JsonEncoder[T] is a fully typed JSON codec instance.
 // Created by Codec[T](naming) and configured via builder methods.
@@ -77,12 +71,13 @@ func (c JsonEncoder[T]) Rename(field string, key string) JsonEncoder[T] =
 func (c JsonEncoder[T]) OmitEmpty(field string) JsonEncoder[T] =
     rebuildEncoder[T](c.Meta, c.Config.WithOmitEmpty(field))
 
-func rebuildEncoder[T any](meta StructMeta[T], config KeyConfig) JsonEncoder[T] =
-    JsonEncoder[T](
-        Meta = meta,
-        Config = config,
-        Keys = BuildKeys(meta.NumFields(), meta.FieldName, config.NamingStrategy, config),
-    )
+// rebuildEncoder builds the codec for config. It panics when two fields get
+// the same key: T's own (BuildKeys), or a nested struct's (CheckNestedKeys).
+func rebuildEncoder[T any](meta StructMeta[T], config KeyConfig) JsonEncoder[T] {
+    val keys = BuildKeys(meta.NumFields(), meta.FieldName, config.NamingStrategy, config)
+    CheckNestedKeys(meta.KeyClash(namingFn(config.NamingStrategy)))
+    JsonEncoder[T](Meta = meta, Config = config, Keys = keys)
+}
 
 // nameFnFromKeys returns a function that maps a field index to its serialized
 // key.  An empty key signals an omitted field.
@@ -267,7 +262,11 @@ type JsonValueEncoder[T any] struct {
 }
 
 // Naming sets the key naming for structs reached inside the value.
-func (c JsonValueEncoder[T]) Naming(n Naming) JsonValueEncoder[T] = c.Copy(NamingStrategy = n)
+func (c JsonValueEncoder[T]) Naming(n Naming) JsonValueEncoder[T] {
+    // Structs inside the value take their keys from the naming alone.
+    CheckNestedKeys(c.Meta.KeyClash(namingFn(n)))
+    c.Copy(NamingStrategy = n)
+}
 
 // Encode serializes the value to compact JSON.
 func (c JsonValueEncoder[T]) Encode(v T) Try[string] =
