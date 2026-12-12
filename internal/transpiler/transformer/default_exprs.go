@@ -415,8 +415,8 @@ func (t *galaASTTransformer) transformDefaultExpr(src defaultSource, useLine, us
 	defer t.onlyTypeParams(append(slices.Clip(src.typeParams), src.carried...))()
 	// A generic Go constructor's default is lowered against its own type
 	// parameters, with their constraints (see goCtorDefault).
-	if prev == nil && t.goCtorConstraints != nil {
-		maps.Copy(t.typeParamConstraints, t.goCtorConstraints)
+	if prev == nil && t.goCtor != nil {
+		maps.Copy(t.typeParamConstraints, t.goCtor.constraints)
 	}
 	if foreignPkg := t.loweringForeignDefault(); foreignPkg || t.lexicallyScoped(src) {
 		// A foreign default reads its own package's vals and vars by bare

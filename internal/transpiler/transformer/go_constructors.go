@@ -1,7 +1,6 @@
 package transformer
 
 import (
-	"errors"
 	"fmt"
 	"go/ast"
 	"go/token"
@@ -288,9 +287,8 @@ func (t *galaASTTransformer) optionsConstructor(c goOptionsCtor) ([]ast.Decl, er
 			required = append(required, param{goCtorParam: p, i: i})
 			continue
 		}
-		val, err := t.goCtorDefault(c.defaultOf, i, constraints)
-		untypable := errors.Is(err, errUntypableDefault)
-		if err != nil && !untypable {
+		val, untypable, err := t.goCtorDefault(c.defaultOf, i, constraints)
+		if err != nil {
 			return nil, err
 		}
 		// An if-expression over constants lowers to a call of a function
@@ -561,43 +559,85 @@ func (t *galaASTTransformer) declaredConstraints(tParams *ast.FieldList) map[str
 	return constraints
 }
 
-// errUntypableDefault stops the lowering of a generic Go constructor's
-// default (goCtorDefault) that puts a value Go rejects where it expects one
-// of the constructor's type parameters.
-var errUntypableDefault = errors.New("a default Go cannot write for every type argument")
+// goCtorLowering is the state of the lowering of a generic Go constructor's
+// default (goCtorDefault).
+type goCtorLowering struct {
+	constraints map[string]transpiler.Type // the constructor's type parameters' constraints
+	untypable   bool                       // the default puts a value Go rejects where one of them is expected
+}
 
 // goCtorDefault is defaultOf(i), a default of a generic Go constructor,
 // lowered with its type parameters constrained by constraints, as Go reads
-// it. It fails with errUntypableDefault when the default puts a value Go
-// cannot write for every type argument where one of them is expected: an
-// untyped constant their constraint's types do not all hold, inside a value
-// of another type too (`Some(1)` for an `Option[T]`), or a value of a type of
-// its own (`someInt()` for a `T`, typedIntoTypeParam).
-func (t *galaASTTransformer) goCtorDefault(defaultOf func(int) (ast.Expr, error), i int, constraints map[string]transpiler.Type) (ast.Expr, error) {
-	if len(constraints) > 0 {
-		prev := t.goCtorConstraints
-		t.goCtorConstraints = constraints
-		defer func() { t.goCtorConstraints = prev }()
+// it. untypable reports that the default puts a value Go cannot write for
+// every type argument where one of them is expected: an untyped constant
+// their constraint's types do not all hold, inside a value of another type
+// too (`Some(1)` for an `Option[T]`), or a value of a type of its own
+// (`someInt()` for a `T`, typedIntoTypeParam). The lowering itself is the
+// one without the constraints: the checks only take note.
+func (t *galaASTTransformer) goCtorDefault(defaultOf func(int) (ast.Expr, error), i int, constraints map[string]transpiler.Type) (val ast.Expr, untypable bool, err error) {
+	if len(constraints) == 0 {
+		val, err = defaultOf(i)
+		return val, false, err
 	}
-	return defaultOf(i)
+	prev := t.goCtor
+	lowering := &goCtorLowering{constraints: constraints}
+	t.goCtor = lowering
+	defer func() { t.goCtor = prev }()
+	val, err = defaultOf(i)
+	return val, lowering.untypable, err
 }
 
 // loweringGoCtorDefault reports whether the code being lowered is a generic
 // Go constructor's default itself (goCtorDefault), not another default it
 // reads, which is lowered in its own declaration's scope.
 func (t *galaASTTransformer) loweringGoCtorDefault() bool {
-	return t.goCtorConstraints != nil && t.loweringDefault != nil && t.loweringDefault.outer == nil
+	return t.goCtor != nil && t.loweringDefault != nil && t.loweringDefault.outer == nil
+}
+
+// namesGoCtorTypeParam reports whether typ names one of the type parameters
+// of the Go constructor whose default is being lowered, not a callee's.
+func (t *galaASTTransformer) namesGoCtorTypeParam(typ transpiler.Type) bool {
+	return typeNameMatches(typ, func(name string) bool {
+		_, ok := t.goCtor.constraints[name]
+		return ok
+	})
+}
+
+// mayBeUntypedConst reports whether expr, a lowered value of a basic type,
+// may be an untyped constant: built from literals, `true` and `false`, Go
+// package members (`runtime.GOOS`) and operators, or a comparison, whose
+// result is untyped whatever its operands. A call or a GALA val read
+// (`one.Get()`) has the type its declaration gives it.
+func (t *galaASTTransformer) mayBeUntypedConst(expr ast.Expr) bool {
+	switch e := ast.Unparen(expr).(type) {
+	case *ast.BasicLit:
+		return true
+	case *ast.Ident:
+		return t.isUntypedBoolConst(e)
+	case *ast.SelectorExpr:
+		pkg, ok := e.X.(*ast.Ident)
+		return ok && t.importManager != nil && t.importManager.IsPackage(pkg.Name) && t.shadowingScope(pkg.Name) == nil
+	case *ast.UnaryExpr:
+		return t.mayBeUntypedConst(e.X)
+	case *ast.BinaryExpr:
+		switch e.Op {
+		case token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
+			return true
+		}
+		return t.mayBeUntypedConst(e.X) && t.mayBeUntypedConst(e.Y)
+	}
+	return false
 }
 
 // typedIntoTypeParam reports whether expr, lowered where typ is expected in a
 // generic Go constructor's default (goCtorDefault), is a value of a type of
 // its own that typ, naming the constructor's type parameters, is not: Go
 // assigns no such value to a type parameter, nor to a type built from one
-// that is no interface (`Option[T]`, `func(int) T`). A value of a basic type
-// may be an untyped constant this cannot tell from a typed one (`1 < 2`,
-// `runtime.GOOS`); it is read as the constant (constConstraintMisfit).
+// (`Option[T]`, `func(int) T`, `Seq[T]`). A value of a basic type that may be
+// an untyped constant (mayBeUntypedConst: `1 < 2`, `runtime.GOOS`) is read
+// as the constant (constConstraintMisfit).
 func (t *galaASTTransformer) typedIntoTypeParam(expr ast.Expr, typ transpiler.Type) bool {
-	if !t.loweringGoCtorDefault() || typ == nil || !t.hasTypeParams(typ) || t.isUntypedConstArg(expr) {
+	if !t.loweringGoCtorDefault() || typ == nil || !t.namesGoCtorTypeParam(typ) || t.isUntypedConstArg(expr) {
 		return false
 	}
 	vt := t.getExprTypeName(expr)
@@ -605,11 +645,11 @@ func (t *galaASTTransformer) typedIntoTypeParam(expr ast.Expr, typ transpiler.Ty
 		return false
 	}
 	param, isParam := typ.(transpiler.BasicType)
-	c, constrained := t.typeParamConstraints[param.Name]
-	if !isParam || !constrained {
-		return !isParam && !t.isInterfaceType(typ)
+	if !isParam || !isPredeclaredValueType(vt) || !t.mayBeUntypedConst(expr) {
+		return true
 	}
-	return !isPredeclaredValueType(vt) || t.constraintKindMisfit(c, vt, "") != ""
+	c, constrained := t.goCtor.constraints[param.Name]
+	return constrained && t.constraintKindMisfit(c, vt, "") != ""
 }
 
 // rejectsValue reports whether Go rejects val, a lowered value, where a type
