@@ -134,7 +134,7 @@ func buildSyntheticCache() *CachedRichAST {
 		NoCopy:         "sync.Mutex",
 	}
 	r.GoTypeInfo.Types["pkg.Int64ish"] = &transpiler.GoTypeData{Kind: "interface", CoreType: transpiler.BasicType{Name: "int64"}}
-	r.GoTypeInfo.Types["pkg.Mixed"] = &transpiler.GoTypeData{Kind: "interface", NoCoreType: true}
+	r.GoTypeInfo.Types["pkg.Mixed"] = &transpiler.GoTypeData{Kind: "interface", NoCoreType: true, RejectsConsts: transpiler.ConstBool | transpiler.ConstString}
 	for i := 0; i < 50; i++ {
 		name := "T" + itoa(i)
 		r.Types["synthetic."+name] = &transpiler.TypeMetadata{

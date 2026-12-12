@@ -1880,6 +1880,38 @@ func interfaceHasNoCoreType(iface *types.Interface) bool {
 	return distinct
 }
 
+// constKindsRejected is the kinds of untyped constant some type of iface's
+// type set cannot hold, whatever the constant's value
+// (GoTypeData.RejectsConsts): a boolean, string or numeric constant goes
+// only into a type of its own kind, and no constant into any other type. An
+// unrestricted set rejects every kind. A type that is unresolved or mentions
+// a type parameter adds nothing, as it may be of any kind.
+func constKindsRejected(iface *types.Interface) transpiler.ConstKinds {
+	set := underlyingTypeSet(iface, nil)
+	if set.all {
+		return transpiler.AllConstKinds
+	}
+	var rejected transpiler.ConstKinds
+	for _, u := range set.types {
+		if !settledType(u) {
+			continue
+		}
+		holds := transpiler.ConstKinds(0)
+		if b, ok := u.(*types.Basic); ok {
+			switch info := b.Info(); {
+			case info&types.IsBoolean != 0:
+				holds = transpiler.ConstBool
+			case info&types.IsString != 0:
+				holds = transpiler.ConstString
+			case info&types.IsNumeric != 0:
+				holds = transpiler.ConstNumeric
+			}
+		}
+		rejected |= transpiler.AllConstKinds &^ holds
+	}
+	return rejected
+}
+
 // settledType reports whether t mentions neither an unresolved type nor a
 // type parameter, at any depth.
 func settledType(t types.Type) bool {
@@ -2160,6 +2192,7 @@ func extractTypeData(tn *types.TypeName, forceKind string, own bool) *transpiler
 			}
 		}
 		data.NoCoreType = interfaceHasNoCoreType(iface)
+		data.RejectsConsts = constKindsRejected(iface)
 	} else if !isGenericGoType(typ) {
 		data.SelfEqual = hasSelfEqual(typ)
 	}

@@ -113,6 +113,17 @@ type GoParam struct {
 // they stay on the Go side.
 const GoKindMethodsOnly = "methods-only"
 
+// ConstKinds is a set of kinds of untyped constant.
+type ConstKinds uint8
+
+const (
+	ConstBool    ConstKinds = 1 << iota
+	ConstString             // string constants
+	ConstNumeric            // integer, rune, floating-point and complex constants
+
+	AllConstKinds = ConstBool | ConstString | ConstNumeric
+)
+
 // GoTypeData describes a Go type (struct, interface, or named type).
 type GoTypeData struct {
 	Kind       string                    // "struct", "interface", "alias", "named", GoKindMethodsOnly
@@ -162,6 +173,14 @@ type GoTypeData struct {
 	// as for a set with an unresolved type or one read without type
 	// checking.
 	NoCoreType bool
+	// RejectsConsts is, for an interface, the kinds of untyped constant some
+	// type of its type set cannot hold, whatever the constant's value: no
+	// such constant fills a type parameter it constrains. Every kind for an
+	// unrestricted set (`any`, methods only) and for `cmp.Ordered`, which
+	// holds both strings and numbers; the numeric and boolean ones for
+	// `~string`. A type of the set that is unresolved or mentions a type
+	// parameter rejects nothing.
+	RejectsConsts ConstKinds
 	// SelfEqual is true when the value method set of this (non-generic,
 	// non-interface) type has `Equal(T) bool` with T the type itself, as
 	// time.Time's does: == on it calls that Equal.

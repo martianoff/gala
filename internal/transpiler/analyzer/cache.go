@@ -311,7 +311,11 @@ import (
 // v67: a Go struct records the fields it gets through its embedded fields
 // (GoTypeData.PromotedFields), so `f.Name` of a zip.File is typed. A v66
 // payload has no record of them.
-const CacheVersion = "v67"
+//
+// v68: a Go interface records the kinds of untyped constant its type set
+// rejects (GoTypeData.RejectsConsts), so a generic tail call bound only by
+// such a constant stays a real call. A v67 payload lacks them.
+const CacheVersion = "v68"
 
 // CompilerVersion is set by the CLI to include the compiler version and git commit
 // in the cache directory path. When the transpiler binary is upgraded, the cache path

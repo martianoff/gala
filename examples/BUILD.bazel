@@ -333,6 +333,12 @@ gala_exec_test(
 )
 
 gala_exec_test(
+    name = "tco_byname_value_kinds",
+    src = "tco_byname_value_kinds.gala",
+    expected = "tco_byname_value_kinds.out",
+)
+
+gala_exec_test(
     name = "tco_generic_const_instantiation",
     src = "tco_generic_const_instantiation.gala",
     expected = "tco_generic_const_instantiation.out",

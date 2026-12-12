@@ -7,6 +7,8 @@ import (
 	"go/types"
 	"testing"
 
+	"martianoff/gala/internal/transpiler"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -134,5 +136,56 @@ type B interface{ A }
 		if iface, ok := pkg.Scope().Lookup(name).Type().Underlying().(*types.Interface); ok {
 			assert.Nil(t, interfaceCoreType(iface), name)
 		}
+	}
+}
+
+// constKindsRejected names the kinds of untyped constant some type of a type
+// set cannot hold: a constant of such a kind fills no type parameter the
+// constraint constrains. An unresolved type, or one mentioning a type
+// parameter, rejects nothing by itself.
+func TestConstKindsRejected(t *testing.T) {
+	const src = `package p
+
+import "example.test/missing"
+
+type MyInt int64
+
+type Any interface{}
+type Methods interface{ String() string }
+type Ordered interface {
+	~int | ~int64 | ~float64 | ~string
+}
+type Number interface{ ~int | ~float64 | MyInt }
+type Text interface{ ~string }
+type Flag interface{ ~bool }
+type Slice interface{ ~[]int }
+type Unresolved interface{ ~int | missing.ID }
+type Elems[E any] interface{ ~int | ~[]E }
+`
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "p.go", src, 0)
+	require.NoError(t, err)
+	conf := types.Config{Error: func(error) {}}
+	pkg, _ := conf.Check("example.com/p", fset, []*ast.File{file}, nil)
+	require.NotNil(t, pkg)
+	const (
+		b   = transpiler.ConstBool
+		s   = transpiler.ConstString
+		n   = transpiler.ConstNumeric
+		all = transpiler.AllConstKinds
+	)
+	for name, want := range map[string]transpiler.ConstKinds{
+		"Any":        all,
+		"Methods":    all,
+		"Ordered":    all,
+		"Number":     b | s,
+		"Text":       b | n,
+		"Flag":       s | n,
+		"Slice":      all,
+		"Unresolved": b | s,
+		"Elems":      b | s,
+	} {
+		iface := pkg.Scope().Lookup(name).Type().Underlying().(*types.Interface)
+		assert.Equal(t, want, constKindsRejected(iface), name)
 	}
 }
