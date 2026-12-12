@@ -1349,11 +1349,13 @@ Each step is its own pull request with a theorem.
     fuel, the folded one does the same at the same depth. The first gives the forward
     statement, the second divergence. The guarantee rests on the same five entries as
     step 2's.
-  - **The lowering's own literals.** The lowering writes a lone integer literal as it is
-    (`lowerLit`) without checking that it fits `int`; galaspec's run stops `unsupported` at
-    one that does not (`Spec.intLit`), so no claim is made about a run that evaluates it,
-    but one in code no run reaches would be lowered into Go gc rejects. That is the same
-    representability gap on the lowering's side; it is noted here, not closed.
+  - **The lowering's own literals.** The lowering writes an integer literal as it is
+    (`lowerLit`), and galaspec's run stops `unsupported` only at one it evaluates
+    (`Spec.intLit`), so a literal outside `int` in code no run reaches would be lowered
+    into Go gc rejects. `lowerProgram` refuses a program with an integer literal outside
+    `[-2^63, 2^63)` anywhere, patterns and default values included (`litsOK`,
+    `formal/Gala/M5/Program.lean`; `big_lowerProgram` pins a refusal, `litsE_pat` the
+    bounds and a pattern). No program the lowering accepted before is refused.
   - 6 programs validate now: step 2's 5 and `hex_literals` (`K = 11`).
 - **Normalizations M3 left to prove.** M3's model of `match` (retired at M5 step 4d)
   differed from what the transformer emits in six deliberate ways. M5's lowering writes
