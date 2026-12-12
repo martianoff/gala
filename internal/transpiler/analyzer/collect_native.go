@@ -1005,12 +1005,13 @@ func (a *galaAnalyzer) extractPackageValsNative(nf nativeFile, pkgName string, r
 			if typeCtx.Ok() {
 				valType = a.resolveTypeWithParams(galaparser.NativeTypeText(typeCtx), pkgName, nil)
 			} else if len(exprs) == len(names) {
-				valType = a.inferPackageValInitTypeNative(exprs[i], pkgName, richAST)
+				var ref *packageValOperand
+				valType, ref = a.inferPackageValInitTypeNative(exprs[i], pkgName, richAST)
 				if a.onInferInit != nil {
 					a.onInferInit(exprs[i], valType)
 				}
-				if op, ok := a.packageValRef(exprs[i]); ok {
-					decls.boxRefs = append(decls.boxRefs, packageValRef{name: name, op: op})
+				if ref != nil {
+					decls.boxRefs = append(decls.boxRefs, packageValRef{name: name, op: *ref})
 				}
 			}
 			valType = knownType(valType)

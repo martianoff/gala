@@ -3656,25 +3656,31 @@ type packageValRef struct {
 // after the one reading it, in the same file or another, and may itself be
 // such a var, so this runs once all are recorded, until nothing changes.
 func (d *packageDecls) markBoxedRefs(richAST *transpiler.RichAST) {
+	// boxRead is the binding ref reads when it is a box var, else nil.
+	boxRead := func(ref packageValRef) (pv, src *transpiler.PackageValMetadata) {
+		pv, src = richAST.PackageVals[ref.name], packageValRefMeta(ref.op, richAST)
+		if pv == nil || src == nil || !src.Boxed {
+			return nil, nil
+		}
+		return pv, src
+	}
 	for changed := true; changed; {
 		changed = false
 		for _, ref := range d.boxRefs {
-			pv := richAST.PackageVals[ref.name]
-			src := packageValRefMeta(ref.op, richAST)
-			if pv == nil || pv.Boxed || src == nil || !src.Boxed {
-				continue
-			}
-			if pv.IsVal {
-				if elem, ok := transpiler.ImmutableElem(src.Type); ok {
-					pv.Type = elem
+			if pv, src := boxRead(ref); pv != nil && !pv.IsVal && !pv.Boxed {
+				pv.Boxed = true
+				if transpiler.IsUnusable(pv.Type) {
+					pv.Type = src.Type
 				}
-				continue
+				changed = true
 			}
-			pv.Boxed = true
-			if transpiler.IsUnusable(pv.Type) {
-				pv.Type = src.Type
+		}
+	}
+	for _, ref := range d.boxRefs {
+		if pv, src := boxRead(ref); pv != nil && pv.IsVal {
+			if elem, ok := transpiler.ImmutableElem(src.Type); ok {
+				pv.Type = elem
 			}
-			changed = true
 		}
 	}
 }
@@ -4234,15 +4240,6 @@ func (a *galaAnalyzer) packageValOperand(name, sel string) (packageValOperand, b
 		pkg = name
 	}
 	return packageValOperand{name: sel, importPath: b.Path, pkg: pkg}, true
-}
-
-// packageValRefType is the type of a reference to the package-level binding
-// op names, NilType when none is recorded.
-func packageValRefType(op packageValOperand, richAST *transpiler.RichAST) transpiler.Type {
-	if pv := packageValRefMeta(op, richAST); pv != nil {
-		return pv.Type
-	}
-	return transpiler.NilType{}
 }
 
 // packageValRefMeta is the record of the package-level binding op names, nil

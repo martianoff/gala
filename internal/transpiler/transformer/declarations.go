@@ -380,8 +380,10 @@ func (t *galaASTTransformer) lowerValDecl(d bindingDecl) (ast.Decl, error) {
 		idents = append(idents, t.declaredName(d, "val", id))
 
 		var val ast.Expr
+		boxRead := false
 		if i < len(rhsExprs) {
 			val = t.unwrapImmutable(rhsExprs[i])
+			boxRead = annotType == nil && t.isBoxVarRead(rhsExprs[i])
 		} else {
 			val = &ast.IndexExpr{X: t.unwrapImmutable(rhsExprs[0]), Index: &ast.BasicLit{Kind: token.INT, Value: fmt.Sprintf("%d", i)}}
 		}
@@ -396,7 +398,7 @@ func (t *galaASTTransformer) lowerValDecl(d bindingDecl) (ast.Decl, error) {
 		// a local one is a box var too, and a package-level one, boxed as
 		// every package-level val is, takes the box as its own.
 		switch {
-		case annotType != nil || i >= len(rhsExprs) || !t.isBoxVarRead(rhsExprs[i]):
+		case !boxRead:
 			wrappedValues = append(wrappedValues, t.valInitializer(declType, val))
 		case !t.valsAreBoxed():
 			t.markBoxVar(name)
