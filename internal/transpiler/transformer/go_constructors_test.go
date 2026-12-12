@@ -375,6 +375,30 @@ func main() { Println(M[int](0, Less = 1).Y) }`,
 			absent:   []string{"func WithMY"},
 		},
 		{
+			// A typed Go constant or variable fills no T either, and a
+			// default the constraint itself rejects (`==` of a `T any`, a
+			// method T may not have) is a parameter, not an error: a GALA
+			// construction lowers it against its type arguments.
+			name: "Go package members and defaults only their type arguments make valid",
+			src: `package main
+
+import (
+    "os"
+    "runtime"
+)
+
+struct F[T int](Z T, Flag T = os.O_RDONLY, Rate T = runtime.MemProfileRate)
+
+struct P[T any](Z T, Eq func(T, T) bool = (a, b) => a == b)
+
+func main() { Println(F[int](0).Flag, F[int](0).Rate > 0, P(1).Eq(1, 1)) }`,
+			contains: []string{
+				"func NewF[T int](z T, flag T, rate T) F[T] {",
+				"func NewP[T any](z T, eq func(T, T) bool) P[T] {",
+			},
+			absent: []string{"func WithFFlag", "func WithFRate", "func WithPEq"},
+		},
+		{
 			// A constraint whose types all hold the constant takes it, and
 			// one whose types are all bools takes a constant comparison.
 			name: "a constant default of a type parameter constrained to a number",

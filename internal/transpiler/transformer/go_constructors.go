@@ -574,17 +574,31 @@ type goCtorLowering struct {
 // too (`Some(1)` for an `Option[T]`), or a value of a type of its own
 // (`someInt()` for a `T`, typedIntoTypeParam). The lowering itself is the
 // one without the constraints: the checks only take note.
+//
+// A default the constraints make another check reject (`a == b` of a `T
+// any`, `x.String()` of one) fails here only for them: it is lowered again
+// without them, as a GALA construction lowers it, and is untypable when
+// that succeeds.
 func (t *galaASTTransformer) goCtorDefault(defaultOf func(int) (ast.Expr, error), i int, constraints map[string]transpiler.Type) (val ast.Expr, untypable bool, err error) {
 	if len(constraints) == 0 {
 		val, err = defaultOf(i)
 		return val, false, err
 	}
-	prev := t.goCtor
+	restore, undo := t.captureScopedState(), t.snapshotTrialLowering()
 	lowering := &goCtorLowering{constraints: constraints}
+	prev := t.goCtor
 	t.goCtor = lowering
-	defer func() { t.goCtor = prev }()
 	val, err = defaultOf(i)
-	return val, lowering.untypable, err
+	t.goCtor = prev
+	if err == nil {
+		return val, lowering.untypable, nil
+	}
+	restore()
+	undo()
+	if val, err = defaultOf(i); err != nil {
+		return nil, false, err
+	}
+	return val, true, nil
 }
 
 // loweringGoCtorDefault reports whether the code being lowered is a generic
@@ -615,8 +629,7 @@ func (t *galaASTTransformer) mayBeUntypedConst(expr ast.Expr) bool {
 	case *ast.Ident:
 		return t.isUntypedBoolConst(e)
 	case *ast.SelectorExpr:
-		pkg, ok := e.X.(*ast.Ident)
-		return ok && t.importManager != nil && t.importManager.IsPackage(pkg.Name) && t.shadowingScope(pkg.Name) == nil
+		return t.isGoUntypedConst(e)
 	case *ast.UnaryExpr:
 		return t.mayBeUntypedConst(e.X)
 	case *ast.BinaryExpr:
@@ -627,6 +640,21 @@ func (t *galaASTTransformer) mayBeUntypedConst(expr ast.Expr) bool {
 		return t.mayBeUntypedConst(e.X) && t.mayBeUntypedConst(e.Y)
 	}
 	return false
+}
+
+// isGoUntypedConst reports whether sel names an untyped constant of a Go
+// package (`runtime.GOOS`, not `os.O_RDONLY`, an int); with no Go type info,
+// any member of an imported Go package may be one.
+func (t *galaASTTransformer) isGoUntypedConst(sel *ast.SelectorExpr) bool {
+	qualifier, ok := sel.X.(*ast.Ident)
+	if !ok || t.shadowingScope(qualifier.Name) != nil {
+		return false
+	}
+	entry, isGala, ok := t.importForQualifier(qualifier.Name)
+	if !ok || isGala {
+		return false
+	}
+	return t.goTypeInfo == nil || t.goTypeInfo.UntypedConstants[entry.PkgName+"."+sel.Sel.Name]
 }
 
 // typedIntoTypeParam reports whether expr, lowered where typ is expected in a
