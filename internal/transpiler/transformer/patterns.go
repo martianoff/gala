@@ -788,6 +788,13 @@ func (t *galaASTTransformer) transformTypedPattern(pat patSrc, objExpr ast.Expr,
 		if _, alreadyPtr := typeName.(transpiler.PointerType); !alreadyPtr {
 			typeName = transpiler.PointerType{Elem: typeName}
 		}
+		// A pointer to a generic type keeps its type arguments
+		// (`*Option[int]`), which the base name above dropped.
+		if full, ok := t.astTypeToTranspilerType(typeExpr).(transpiler.PointerType); ok {
+			if _, generic := full.Elem.(transpiler.GenericType); generic {
+				typeName = full
+			}
+		}
 	}
 	t.addVar(name, typeName)
 

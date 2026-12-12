@@ -91,6 +91,30 @@ func main() {
 			hint: "declare it `var w int`",
 		},
 		{
+			name: "address of a var written Immutable[T] compared with a *int",
+			input: `package main
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    var i = 1
+    Println(&w == &i)
+}`,
+			msg:  "cannot take the address of w: w holds its value immutably",
+			hint: "declare it `var w int`",
+		},
+		{
+			name: "address of a var written Immutable[T] given to a function value of a *int",
+			input: `package main
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    val read = (p *int) => *p
+    Println(read(&w))
+}`,
+			msg:  "cannot take the address of w: w holds its value immutably",
+			hint: "declare it `var w int`",
+		},
+		{
 			name: "var written Immutable[T] given to an any parameter",
 			input: `package main
 
@@ -333,6 +357,52 @@ func (o Obj) Addr() int {
 		input string
 		want  string
 	}{
+		{
+			name: "box method called on the address of a var written Immutable[T]",
+			input: `package main
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    Println((&w).Get())
+}`,
+			want: "(&w).Get()",
+		},
+		{
+			name: "address of a var written Immutable[T] compared with a *Immutable[T]",
+			input: `package main
+
+func same(q *Immutable[int]) bool {
+    var w Immutable[int] = NewImmutable(1)
+    &w == q
+}
+
+func main() {
+    Println(same(nil))
+}`,
+			want: "&w == q",
+		},
+		{
+			name: "address of a var written Immutable[T] given to a function value",
+			input: `package main
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    val read = (p *Immutable[int]) => (*p).Get()
+    Println(read(&w))
+}`,
+			want: "read(&w)",
+		},
+		{
+			name: "address of a var written Immutable[T] given to a partial function",
+			input: `package main
+
+func main() {
+    var w Immutable[int] = NewImmutable(1)
+    val pick = { case p: *Immutable[int] => (*p).Get() }
+    Println(pick(&w))
+}`,
+			want: "std.Some[int]{}.Apply((*p).Get())",
+		},
 		{
 			name: "var written Immutable[T] given to a *Immutable[T] parameter",
 			input: `package main

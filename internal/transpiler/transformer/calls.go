@@ -3176,6 +3176,16 @@ func (t *galaASTTransformer) transformFunctionArgs(
 		case transpiler.IsUnusable(expectedType) && !v.spread:
 			expectedType = t.goParamSlot(goSig, slotIdx, v.expr)
 		}
+		// A value of function type whose parameter spells a box
+		// (`*Immutable[T]`), such as a lambda or a partial function, takes a
+		// box var's address there (boxAddressForSlot).
+		if transpiler.IsUnusable(expectedType) && !v.spread && slotIdx < len(callCtx.goFuncParamTypes) {
+			if ptr, ok := callCtx.goFuncParamTypes[slotIdx].(transpiler.PointerType); ok {
+				if _, box := t.immutableElemType(ptr.Elem); box {
+					expectedType = ptr
+				}
+			}
+		}
 		if genericGo && (t.readsGenericGoSlot(v, expectedType) || !v.spread && t.readsGenericGoSlot(v, goSigParamType(goSig, slotIdx))) {
 			// The arguments lowered so far, each at its parameter, bind the
 			// type parameters: those passed by name too.
