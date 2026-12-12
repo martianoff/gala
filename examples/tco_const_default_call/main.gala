@@ -26,8 +26,15 @@ func frac[T go_tilde_constraint_bridge.IntOrFloat](n int, v T) string =
 func both[T go_tilde_constraint_bridge.IntOrFloat](n int, a T, b T) string =
     if (n == 0) fmt.Sprintf("%T %v %v", a, a, b) else both(n - 1, 1, 2.5)
 
-// A tail call with a lambda argument is a real call anyway: its float64
-// binding leaves the other call's int one in force.
+// Two tail calls binding T to different default types go from alt[float64]
+// to alt[int] and back, as Go's calls do: no loop over one instantiation
+// can, so both are real calls, and the stack grows with n. 2.5, which an int
+// T cannot hold, goes only to alt[float64].
+func alt[T go_tilde_constraint_bridge.IntOrFloat](n int, v T) string =
+    if (n == 0) fmt.Sprintf("%T %v", v, v / 2) else if (n % 2 == 1) alt(n - 1, 2.5) else alt(n - 1, 1)
+
+// A tail call with a lambda argument is a real call anyway, and it counts:
+// with the other call's int binding, both are real calls.
 func viaLambda[T go_tilde_constraint_bridge.IntOrFloat](n int, v T, f func() string) string =
     if (n == 0) fmt.Sprintf("%T %s", v, f()) else if (n % 2 == 1) viaLambda(n - 1, 3, f) else viaLambda(n - 1, 2.0, () => "x")
 
@@ -55,11 +62,6 @@ func pair[T go_tilde_constraint_bridge.IntOrFloat, U go_tilde_constraint_bridge.
 func tagged[T go_tilde_constraint_bridge.IntOrFloat, V any](n int, v T) Option[V] =
     if (n == 0) None[V]() else tagged(n - 1, 1)
 
-// Two tail calls binding T to different default types would have
-// alt[int] and alt[float64] call each other at every step: both stay loop
-// steps, and a hundred million steps run in constant stack.
-func alt[T go_tilde_constraint_bridge.IntOrFloat](n int, v T) string =
-    if (n == 0) fmt.Sprintf("%T", v) else if (n % 2 == 0) alt(n - 1, 1) else alt(n - 1, 2.0)
 
 // s binds E through S's constraint before the constant does: the call is sl
 // itself, and loops a hundred million steps.
@@ -85,5 +87,5 @@ func main() {
     Println(mixed(1, 2.5, time.Second))
     Println(tagged[float64, string](1, 2.5))
     Println(sl(100000000, go_tilde_constraint_bridge.Floats(nil), 2.5))
-    Println(alt(100000000, 1.5))
+    Println(alt(2, 1.5))
 }

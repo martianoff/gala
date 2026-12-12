@@ -13,4 +13,4 @@ time.Duration 1
 float64 time.Duration
 None()
 float64 1
-float64
+float64 1.25
