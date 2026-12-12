@@ -41,6 +41,10 @@ type Harness struct {
 	// that compiles, read back by the Go AST exporter, and compares it with
 	// `go run` (Record.GoCore).
 	GoCore GoCoreRunner
+	// Validator, when set, checks the Go the transformer emitted for each
+	// program that compiles against the reference lowering of its Core JSON
+	// (Record.Validate).
+	Validator ValidatorRunner
 }
 
 // Check compares one program, and fails tb only for a broken setup: a
@@ -84,8 +88,9 @@ func (h Harness) Check(tb testing.TB, p Program) Record {
 		stderr string
 		goProg *GoProgram
 	)
-	if NeedsReal(spec) || leanRes != nil || h.GoCore != nil {
-		real, stderr, goProg = realRun(tb, p, h.GoCore != nil)
+	withGo := h.GoCore != nil || h.Validator != nil
+	if NeedsReal(spec) || leanRes != nil || withGo {
+		real, stderr, goProg = realRun(tb, p, withGo)
 	}
 	rec.Comparison = Compare(spec, real)
 	if h.GoCore != nil && goProg != nil {
@@ -94,6 +99,13 @@ func (h Harness) Check(tb testing.TB, p Program) Record {
 			tb.Fatalf("%s: %v", p.ID, err)
 		}
 		rec.GoCore = &gr
+	}
+	if h.Validator != nil && goProg != nil {
+		vr, err := ValidateLane(h.Validator, h.Dir, p.ID, file, *goProg)
+		if err != nil {
+			tb.Fatalf("%s: %v", p.ID, err)
+		}
+		rec.Validate = &vr
 	}
 	if leanRes != nil {
 		lr, err := compareLean(h.Lean, leanRes, spec, real)

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -230,28 +231,34 @@ func GoCoreLane(r GoCoreRunner, dir, id string, prog GoProgram, real Run, stderr
 	return compareGoCore(g, real, goPanicText(stderr)), g, nil
 }
 
-// exportGoCore writes prog's GoCore JSON document under dir, named for id,
-// and returns its path.
+// exportGoCore writes prog's GoCore JSON document, Go's standard library
+// included, under dir, named for id, and returns its path.
 func exportGoCore(dir, id string, prog GoProgram) (string, error) {
-	pkgs := []gocoreexport.PackageSource{{Path: "main", Files: []gocoreexport.Source{{Name: "main.go", Text: prog.Main}}}}
-	paths := make([]string, 0, len(prog.Packages))
-	for p := range prog.Packages {
-		paths = append(paths, p)
+	pkgs, err := gocoreexport.AddStdlib(prog.GoRoot, goSources(prog))
+	if err != nil {
+		return "", err
 	}
+	return writeGoCore(filepath.Join(dir, safeName(id)+".gocore.json"), pkgs)
+}
+
+// goSources is prog's packages for the exporter: main, as main.go, then the
+// GALA packages it imports.
+func goSources(prog GoProgram) []gocoreexport.PackageSource {
+	pkgs := []gocoreexport.PackageSource{{Path: "main", Files: []gocoreexport.Source{{Name: "main.go", Text: prog.Main}}}}
 	// The exporter keeps the order given; sorted, the document is the same
 	// from run to run.
-	slices.Sort(paths)
-	for _, p := range paths {
+	for _, p := range slices.Sorted(maps.Keys(prog.Packages)) {
 		ps := gocoreexport.PackageSource{Path: p}
 		for name, text := range prog.Packages[p] {
 			ps.Files = append(ps.Files, gocoreexport.Source{Name: name, Text: text})
 		}
 		pkgs = append(pkgs, ps)
 	}
-	pkgs, err := gocoreexport.AddStdlib(prog.GoRoot, pkgs)
-	if err != nil {
-		return "", err
-	}
+	return pkgs
+}
+
+// writeGoCore exports pkgs to the GoCore JSON file file and returns its path.
+func writeGoCore(file string, pkgs []gocoreexport.PackageSource) (string, error) {
 	doc, err := gocoreexport.Export(pkgs)
 	if err != nil {
 		return "", err
@@ -260,7 +267,6 @@ func exportGoCore(dir, id string, prog GoProgram) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	file := filepath.Join(dir, safeName(id)+".gocore.json")
 	return file, os.WriteFile(file, data, 0o644)
 }
 

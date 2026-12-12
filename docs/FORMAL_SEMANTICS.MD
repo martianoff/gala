@@ -156,6 +156,12 @@ formal/
      `DISAGREE` is a GoCore or exporter bug, never listed as a known disagreement: it fails
      the run until it is fixed or the construct is reported as unsupported.
      `//formal:gocore` comes in as `//formal:galaspec` does, or from `GALA_GOCORE_BIN`.
+  5. From M6, for a program that compiles: the validator lane. The Go it ran, main and the
+     GALA packages it imports (not Go's standard library), is exported to GoCore JSON and
+     checked against the reference lowering
+     of the program's Core JSON (`validate check`, see
+     [M6](#m6-per-program-translation-validation)). `//formal:validate` comes in as
+     `//formal:galaspec` does, or from `GALA_VALIDATE_BIN`.
 - **Where `galaspec` comes from:** under `--config=formal`, `//formal:galaspec`, built with
   rules_lean, is a data dependency of the target. Without the config, the
   `GALA_SPEC_BIN` environment variable names one instead, e.g. a Lake-built galaspec
@@ -1208,8 +1214,9 @@ Each step is its own pull request with a theorem.
    states, the whole-program lowering (`lowerProg`), whose context meets `FunRel` and
    whose bodies fit gc's scope, and the divergence theorem (`calls_diverge`): if galaspec
    diverges on a lowered expression, GoCore's run of the lowering never ends normally,
-   at any depth or step budget. That full hoisting agrees with left to right is M6's,
-   not 3d's: it needs a model of real gc's copying of every call.
+   at any depth or step budget. That full hoisting agrees with left to right is not
+   3d's: it needs a model of real gc's copying of every call, and M6 leaves it outside
+   coverage (bodies `Body3` refuses are never lowered).
 4. Structs and sealed values on the flat layout; `match` re-proved against `Full`; the
    M3 fragment retired. Done (4a to 4d); what it defers is in the Plan.
 5. Package-level initialization (galaspec's `mentions` order against GoCore's
@@ -1245,10 +1252,61 @@ Each step is its own pull request with a theorem.
   about the lowering's shapes, is M6's: the validator needs the same shape facts.
 - **Real gc's order.** M5's order results are about GoCore's model of gc's order
   (`Order.gc`), which hoists only where its trigger fires. Real gc copies every call, and
-  every `&&` or `||` operand, into a temporary before the statement. That this full
-  hoisting agrees with left to right on the statements the model leaves alone
-  (`untriggered_orders_agree`, carried from M5 steps 2a to 3) is M6's: it needs a model
-  of that copying, which GoCore does not have; the differential run tests it meanwhile.
+  every `&&` or `||` operand, into a temporary before the statement. On the bodies the
+  lowering accepts (`Body3`), that real gc runs them as `Order.gc` does is part of
+  GoCore's fidelity to Go: trusted, and tested by the differential run. A body `Body3`
+  refuses is never lowered, so no validated program has one: what gc's copying does there
+  is outside M6's coverage, neither proved nor trusted. Proving full hoisting against left
+  to right (`untriggered_orders_agree`, carried from M5 steps 2a to 3) would need a model
+  of that copying, which GoCore does not have.
+- **Step 2 (done): the validator and its CI lane.** `validate K p q`
+  (`formal/Gala/M6/Validate.lean`) holds when `lowerProgram K p = some q'` and `q'` is `q`;
+  `validate_correct` and `validate_diverge` are `program_correct_gc` and
+  `program_diverge_gc` with `validate K p q = true` and `11 ≤ K` as the hypotheses, for the
+  transpiler's own Go `q`. Equality is decided by `progEq` (`formal/Gala/M6/SynEq.lean`),
+  a structural comparison by recursion over GoCore's syntax, proved sound (`progEq_sound`:
+  `true` gives `q' = q`); its completeness is not proved, so a wrong `false` would only
+  reject. It is alpha-sensitive: every name, temporaries included, must be the lowering's,
+  so the renaming and normalization lemmas below are not used yet, and a program needing
+  one is rejected. The `validate check` executable (`formal/Validate.lean`) reads the
+  program's Core JSON and the GoCore JSON of the CLI's Go for it, finds the least `K` from
+  11 to 200 at which `lowerProgram` accepts the program and decides `validate` there,
+  reporting `K`: the theorems' fuel bound is `(K + progS) * n + 3` at that `K`. A program
+  no `K` up to 200 lowers is reported as not lowered, apart from the rejections, and is
+  never retried at a larger `K` once rejected. It rejects, each with its reason: Go whose
+  main file's imports are not the lowering's (the GALA `std` included), Go with a package
+  besides `main` or more than one file, and Go that is not the lowering. If the derived
+  `==` calls the two equal where `progEq` does not, the lane fails (`incomplete`).
+  `ValidateInst.lean` pins `progEq q q = true` on two instances, `tco_factorial`'s text
+  validating at `K = 11`, and each rejection. The differential run
+  (`//internal/formal/difftest/differential`) runs it on every program that compiles,
+  on the Go and Core JSON this commit's CLI produces, and fails unless the validated
+  programs are exactly `validated_programs` in `baseline.json`; its report lists each
+  rejection and its reason. 5 programs validate, 4 examples and 1 generated program
+  (`fuzzprograms/seed-014`, `K = 132`, a `match` of two arms): `if_expression_block` (`K = 20`: its
+  interpolation's format string `doubled: %d` has 11 characters, and `lowerC` needs
+  `n + 9 ≤ K`), `tco_deep_sum` and `tco_factorial` (`K = 11`, the theorems' least) and
+  `tco_match_self_call` (`K = 116`: a `match` of `m` arms needs `K ≥ 16m + 100`,
+  `matchK`, and its matches have one arm each);
+  `hex_literals` is rejected (the CLI keeps constant expressions the lowering folds) and
+  `match_nested_subject_unread` too (the CLI's Go imports the GALA `std` and its generated
+  `Copy`, `Equal` and `String` methods, which the lowering does not write).
+  **What a validated program's guarantee rests on:**
+  1. GoCore's fidelity to Go, gc's order on the bodies the lowering accepts included:
+     tested by the differential run, not proved.
+  2. The Go AST exporter (`gocoreexport`), which reads the CLI's Go into GoCore, and its
+     normalization: the main package gets path `main`, file `main.go` and is not partial,
+     as the lowering writes them; the GALA packages the Go imports are exported with it, so
+     that the validator rejects them rather than never seeing them.
+  3. galaspec, against GALA's intended meaning (`docs/GALA.MD`), and the Core JSON
+     exporter that gives it the program.
+  4. The lane's inputs: the Go and the Core JSON are produced in CI from the same commit
+     the theorems are checked at.
+  5. The Lean compiler, the JSON readers of Core JSON and GoCore JSON, and the
+     `validate` executable around `validate`: the check runs compiled, not in the kernel.
+
+  Outside coverage, and not trusted: what real gc's copying does in a body `Body3`
+  refuses (above); no validated program has one.
 - **Normalizations M3 left to prove.** M3's model of `match` (retired at M5 step 4d)
   differed from what the transformer emits in six deliberate ways. M5's lowering writes
   the CLI's text for the `match` shapes it covers (checked by `rfl` against the CLI's
@@ -1729,12 +1787,15 @@ below; this is their order and where they stand.
 - **M6:** per-program translation validation. Its first step (done) realigned the lowering's
   loop temporaries with the CLI's typed ones (`var _tmp_1 int = ..`, step 3c's proofs
   redone on that shape, the theorems' statements unchanged) and added CI's drift check of
-  the pinned texts. Then come the six normalization lemmas M3 left (for the pattern forms M5 does not lower),
+  the pinned texts. Its second (done) is the validator (`validate`, `validate_correct`) and
+  its CI lane, which checks the CLI's Go for every program against the lowering: 5
+  programs validate (see [M6](#m6-per-program-translation-validation)). Then come the six
+  normalization lemmas M3 left (for the pattern forms M5 does not lower),
   the temporaries' renaming M5 step 3c adds, the embedded string literal step 5b writes as
-  text (where the CLI writes `%s` and an argument), the parameters named as a Go-predeclared
+  text (where the CLI writes `%s` and an argument), and the parameters named as a Go-predeclared
   identifier (the transformer renames them, `_gala_int`; the lowering keeps the name, and
-  writes such a loop's `int` temporary with `:=`), and the order obligations M5 leaves (real
-  gc's copying, below).
+  writes such a loop's `int` temporary with `:=`). What real gc's copying does in a body
+  `Body3` refuses stays outside coverage: such a body is never lowered, so never validated.
 - **M7:** widening, S2 first, each construct family in galaspec, GoCore, the reference
   lowering and the validator together.
 

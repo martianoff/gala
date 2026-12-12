@@ -40,6 +40,10 @@ type Record struct {
 	// with `go run`; nil when the run did not use it or the program did not
 	// compile.
 	GoCore *GoCoreRecord
+	// Validate is the validator's verdict on the transpiler's Go against the
+	// reference lowering; nil when the run did not use it or the program did
+	// not compile.
+	Validate *ValidateRecord
 }
 
 // Baseline is the ratchet the coverage may not fall below.
@@ -58,6 +62,9 @@ type Baseline struct {
 	// GoCore runs with the same stdout and ending as `go run`: so GoCore cannot
 	// quietly turn agreeing programs into unsupported ones.
 	GoCoreFidelityAgreeing int `json:"gocore_fidelity_agreeing"`
+	// ValidatedPrograms is exactly the programs whose transpiled Go the
+	// validator finds to be the reference lowering (CheckValidated).
+	ValidatedPrograms []string `json:"validated_programs"`
 }
 
 // GoCoreFidelityAgreeing is how many records GoCore agrees with `go run` on.

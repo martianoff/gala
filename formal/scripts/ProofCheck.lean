@@ -287,7 +287,13 @@ def requiredTheorems : List Name := [
   `Gala.M5.cmp_body3,
   `Gala.M5.cmp_not_body3,
   `Gala.M5.cmpOk_lowerC,
-  `Gala.M5.cmpBad_lowerC
+  `Gala.M5.cmpBad_lowerC,
+  `Gala.GoCore.Full.progEq_sound,
+  `Gala.M6.validate_correct,
+  `Gala.M6.validate_diverge,
+  `Gala.M6.progEq_refl_fact,
+  `Gala.M6.progEq_refl_sw,
+  `Gala.M6.fact_validates
 ]
 
 /-- The library's modules: `Gala` plus one module per `.lean` file under `Gala/`. -/
