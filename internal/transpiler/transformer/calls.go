@@ -2926,7 +2926,13 @@ func (t *galaASTTransformer) transformFunctionArgs(
 		// the Failure itself (see tryThunkValue).
 		// A literal's field is no Try thunk of the type's own Apply: a
 		// fallible Go call there is reported as in a struct with no Apply.
-		tryThunk := !literal && isTryThunkArg(funcCallCtx, len(args), slotIdx, v.spread, expectedType)
+		// In a Try[error] slot no type argument wrote (slotTryError), the
+		// thunk is still a Try's: its call's error is the Failure.
+		thunkSlot := expectedType
+		if callCtx.slotTryError {
+			thunkSlot = callCtx.applyMethodMeta.ParamTypes[0]
+		}
+		tryThunk := !literal && isTryThunkArg(funcCallCtx, len(args), slotIdx, v.spread, thunkSlot)
 		expr, aerr := t.lowerFunctionArg(v, expectedType, callCtx, funcParamIndex(callCtx.funcMeta, slotIdx), argPlace{slot: slotIdx, name: argName, fieldSlot: fieldSlot}, tryThunk)
 		if aerr != nil {
 			return nil, aerr
@@ -3700,9 +3706,9 @@ type functionCallContext struct {
 	// a name of a certain type (certainName), whose parameter types
 	// goFuncParamTypes are as Go types them (settledFuncResult).
 	certainCallee bool
-	// slotTryError: the slot the call fills gives a Try thunk an `error`
-	// result, which only a written `Try[error](...)` gives it (see
-	// checkSlotTryError).
+	// slotTryError: the slot the call fills, not a written type argument,
+	// gives a Try thunk an `error` result. The thunk is still lowered as a
+	// Try's, whose call's error is the Failure (see checkSlotTryError).
 	slotTryError bool
 }
 
@@ -3892,15 +3898,9 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 		// so the arguments are lowered against that binding too. `Try(f)`
 		// returned as a `Try[int]` takes f as its `func() int` thunk (#1694,
 		// #1696).
-		// A Try thunk whose `error` result only the slot gives is not
-		// bound by it: its error stays the Failure, as in Try(() => f())
-		// (see checkSlotTryError).
 		if fromSlot := t.resultSlotTypeArgs(ctx.applyMethodMeta.ReturnType, ctx.applyTypeParams, slotType); len(fromSlot) == len(ctx.applyTypeParams) {
-			if t.fixesTryThunkToError(ctx.applyMethodMeta, fromSlot) {
-				ctx.slotTryError = true
-			} else {
-				ctx.applyTypeSubst = fromSlot
-			}
+			ctx.applyTypeSubst = fromSlot
+			ctx.slotTryError = t.fixesTryThunkToError(ctx.applyMethodMeta, fromSlot)
 		}
 	}
 
@@ -8231,28 +8231,74 @@ func (t *galaASTTransformer) fixConstThunks(args []ast.Expr, typeParams []string
 
 // fixesTryThunkToError reports whether binding the type parameters of the
 // companion Apply meta to subst makes its sole parameter a Try thunk
-// returning `error` (see isTryThunkParam).
+// returning `error` (see isTryThunkShape).
 func (t *galaASTTransformer) fixesTryThunkToError(meta *transpiler.MethodMetadata, subst typeSubstMap) bool {
-	if len(meta.ParamTypes) != 1 || !isTryThunkParam(callContext{applyMethodMeta: meta}, 0) {
+	if len(meta.ParamTypes) != 1 || !isTryThunkShape(meta.ParamTypes, meta.ReturnType, 0) {
 		return false
 	}
 	return thunkReturnsError(t.substituteTranspilerTypeParams(meta.ParamTypes[0], subst))
 }
 
 // checkSlotTryError reports thunk, the lowered thunk of a Try(...) whose slot
-// is a Try[error] with no type argument written, when it does not return the
-// error as its value: a non-nil error from `f` in Try(f), Try(f()) or
-// Try(() => f()) is the Failure (see tryThunkValue), so the Try is not the
-// Try[error] the slot wants, and binding it to one would turn every error
-// into a Success. Only a written Try[error](...) keeps the error as the value.
+// is a Try[error] with no type argument written, when it was lowered as a
+// call whose error is the Failure, a thunk returning Void: a non-nil error
+// from `f` in Try(f), Try(f()) or Try(() => f()) is the Failure (see
+// tryThunkValue, errorFuncThunk), so the Try is a Try[Void], and taking it as
+// the Try[error] the slot wants would turn every error into a Success. Only
+// a written Try[error](...) keeps such an error as the value; a thunk with
+// no such call (`Try(() => MyErr("x"))`) is the slot's.
 func (t *galaASTTransformer) checkSlotTryError(thunk ast.Expr, at srcNode) error {
-	ft := t.resolveTranspilerTypeAsFuncType(t.getExprTypeName(thunk))
-	if ft == nil || len(ft.Results) != 1 || isErrorType(ft.Results[0]) || transpiler.IsUnusable(ft.Results[0]) {
+	if !t.returnsVoid(thunk) {
 		return nil
 	}
-	return semanticErrorAtStart(at, fmt.Sprintf("this Try(...) is a Try[%s], not the Try[error] expected here: "+
-		"a non-nil error from the call is its Failure. Write Try[error](...) to keep the error as the Success value, "+
-		"or expect a Try[%[1]s]", displayType(ft.Results[0])))
+	return semanticErrorAtStart(at, "this Try(...) is a Try[Void], not the Try[error] expected here: "+
+		"a non-nil error from its call is its Failure. Write Try[error](...) to keep the error as the Success value, "+
+		"or expect a Try[Void]")
+}
+
+// returnsVoid reports whether thunk, a lowered Try thunk, gives Void: its
+// type's result is Void (a function value or a call wrapped as a thunk), or,
+// for a lambda typed by its slot, its body returns Void (tryThunkValue).
+func (t *galaASTTransformer) returnsVoid(thunk ast.Expr) bool {
+	if ft := t.resolveTranspilerTypeAsFuncType(t.getExprTypeName(thunk)); ft != nil && len(ft.Results) == 1 {
+		if named, ok := ft.Results[0].(transpiler.NamedType); ok && named.Name == "Void" && (named.Package == registry.StdPackageName || named.Package == "") {
+			return true
+		}
+	}
+	lit, ok := ast.Unparen(thunk).(*ast.FuncLit)
+	if !ok {
+		return false
+	}
+	found := false
+	ast.Inspect(lit.Body, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.ReturnStmt:
+			for _, r := range n.Results {
+				found = found || isVoidLit(r)
+			}
+		}
+		return !found
+	})
+	return found
+}
+
+// isVoidLit reports whether e is the literal Void{} (stdIdent), as std
+// itself or another package names it.
+func isVoidLit(e ast.Expr) bool {
+	c, ok := e.(*ast.CompositeLit)
+	if !ok {
+		return false
+	}
+	switch typ := c.Type.(type) {
+	case *ast.Ident:
+		return typ.Name == "Void"
+	case *ast.SelectorExpr:
+		x, ok := typ.X.(*ast.Ident)
+		return ok && x.Name == registry.StdPackageName && typ.Sel.Name == "Void"
+	}
+	return false
 }
 
 // passesNamedFunctionAsThunk reports whether a value of a named function type
