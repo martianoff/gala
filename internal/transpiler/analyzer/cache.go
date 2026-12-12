@@ -322,7 +322,11 @@ import (
 // typed pattern change (#1674), which removed std's helpers that matched only
 // `[any]` instances: that cache, keyed by the same version, holds the old
 // code, which reads fields through such a binding (GALA-E0147).
-const CacheVersion = "v69"
+//
+// v70: a package-level var initialized by a bare reference to a box var is
+// marked as a box (PackageValMetadata.Boxed), and a val reading one is typed
+// by the value inside. A v69 payload marks neither.
+const CacheVersion = "v70"
 
 // CompilerVersion is set by the CLI to include the compiler version and git commit
 // in the cache directory path. When the transpiler binary is upgraded, the cache path

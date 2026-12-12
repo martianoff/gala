@@ -392,6 +392,10 @@ func (t *galaASTTransformer) lowerShortVarDecl(d shortVarDecl, mutable bool) (as
 		} else {
 			t.addVal(name, typeName)
 		}
+		// A name that reads a box var (`y := w`) is that box in Go (#1686).
+		if t.isBoxVarRead(rhsExprs[i]) {
+			t.markBoxVar(name)
+		}
 		lhs = append(lhs, ast.NewIdent(name))
 
 		val := t.unwrapImmutable(rhsExprs[i])

@@ -1443,7 +1443,8 @@ func (a *galaAnalyzer) analyzeFile(docs galaparser.Docs, handle *galaparser.Nati
 
 	// 2b. Record this file's package-level val/var declarations so cross-file
 	// references unwrap their std.Immutable[T] wrapper correctly.
-	a.extractPackageValsNative(nf, pkgName, richAST, docs, absFilePath)
+	a.extractPackageValsNative(nf, pkgName, richAST, docs, absFilePath, decls)
+	decls.markBoxedRefs(richAST)
 
 	// 2c. A struct field and a method of one name, which Go cannot hold.
 	if err := a.fieldNamedLikeMethodError(richAST, pkgName, filePath); err != nil {
@@ -3635,6 +3636,47 @@ type packageDecls struct {
 	// keywordlessFields holds the shorthand fields declared without `val` or
 	// `var`, for markStoredAsDeclared once every alias is known.
 	keywordlessFields []shorthandField
+	// boxRefs holds the package-level bindings initialized by a bare
+	// reference to another, for markBoxedRefs once every file's are recorded.
+	boxRefs []packageValRef
+}
+
+// packageValRef is a package-level binding, name, whose initializer is a
+// bare reference to the binding op names (`var copied = total`).
+type packageValRef struct {
+	name string
+	op   packageValOperand
+}
+
+// markBoxedRefs settles each binding of d.boxRefs whose initializer reads a
+// box var (#1686). A var is marked as a box, its Go var that box as a var
+// written Immutable[T]'s is, and takes the box var's type when its own was
+// not known yet. A val, boxed as every package-level val is, holds the value
+// inside: its type is the box's element. The binding read may be declared
+// after the one reading it, in the same file or another, and may itself be
+// such a var, so this runs once all are recorded, until nothing changes.
+func (d *packageDecls) markBoxedRefs(richAST *transpiler.RichAST) {
+	for changed := true; changed; {
+		changed = false
+		for _, ref := range d.boxRefs {
+			pv := richAST.PackageVals[ref.name]
+			src := packageValRefMeta(ref.op, richAST)
+			if pv == nil || pv.Boxed || src == nil || !src.Boxed {
+				continue
+			}
+			if pv.IsVal {
+				if elem, ok := transpiler.ImmutableElem(src.Type); ok {
+					pv.Type = elem
+				}
+				continue
+			}
+			pv.Boxed = true
+			if transpiler.IsUnusable(pv.Type) {
+				pv.Type = src.Type
+			}
+			changed = true
+		}
+	}
 }
 
 // shorthandField is the field at index of the shorthand struct meta
@@ -4197,14 +4239,19 @@ func (a *galaAnalyzer) packageValOperand(name, sel string) (packageValOperand, b
 // packageValRefType is the type of a reference to the package-level binding
 // op names, NilType when none is recorded.
 func packageValRefType(op packageValOperand, richAST *transpiler.RichAST) transpiler.Type {
-	pv := richAST.PackageVals[op.name]
+	if pv := packageValRefMeta(op, richAST); pv != nil {
+		return pv.Type
+	}
+	return transpiler.NilType{}
+}
+
+// packageValRefMeta is the record of the package-level binding op names, nil
+// when none is recorded.
+func packageValRefMeta(op packageValOperand, richAST *transpiler.RichAST) *transpiler.PackageValMetadata {
 	if op.importPath != "" {
-		pv = richAST.ImportedVals[op.importPath][op.name]
+		return richAST.ImportedVals[op.importPath][op.name]
 	}
-	if pv == nil {
-		return transpiler.NilType{}
-	}
-	return pv.Type
+	return richAST.PackageVals[op.name]
 }
 
 // packageValCallType is the type of a call of op, a constructor or function,

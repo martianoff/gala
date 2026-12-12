@@ -14,7 +14,8 @@ import (
 // is kept in a tuple assignment, into a var inferred from a box var, from a
 // package-level val, into an `Immutable[T]` parameter or field, into a `var`
 // field of that type, and into a package-level box var assigned before its
-// declaration.
+// declaration. A local val or `:=` name, a package-level val and a
+// package-level var inferred from a box var are that box too (#1686).
 func TestVarImmutableType(t *testing.T) {
 	const header = `package main
 
@@ -50,6 +51,10 @@ func showAny[U any](b Immutable[U]) string = s"${b.Get()}"
 		{"a var field", "var s = Slot(mk())\n    s.u = mk()\n    Println(s.u)", "s.u = mk()", "mk().Get()"},
 		{"a package var assigned before its declaration", "set()\n    Println(pv)\n}\n\nfunc set() {\n    pv = mk()\n}\n\nvar pv Immutable[float64] = mk()\n\nfunc unused() {", "pv = mk()", "mk().Get()"},
 		{"a method of a generic box var", "Println(firstOf(1))\n}\n\nfunc firstOf[T any](x T) T {\n    var u Immutable[T] = NewImmutable(x)\n    u.Get()\n}\n\nfunc unused() {", "return u.Get()", ""},
+		{"a val of a box var", "var w Immutable[float64] = mk()\n    val y = w\n    Println(show(y))", "show(y)", "NewImmutable[float64](y)"},
+		{"a short declaration of a box var", "var w Immutable[float64] = mk()\n    y := w\n    Println(Held(y))", "Held{b: y}", "NewImmutable(y)"},
+		{"a package val of a box var", "Println(show(pinned))\n}\n\nvar late Immutable[float64] = mk()\n\nval pinned = late\n\nfunc unused() {", "var pinned = late\n", "NewImmutable(late)"},
+		{"a package var inferred from a later box var", "set()\n    Println(cp)\n}\n\nfunc set() {\n    cp = mk()\n}\n\nvar cp = late\n\nvar late Immutable[float64] = mk()\n\nfunc unused() {", "cp = mk()", "mk().Get()"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

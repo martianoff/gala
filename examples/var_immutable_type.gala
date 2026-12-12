@@ -11,6 +11,11 @@ package main
 // parameter or field (a generic one too), into a tuple, into a `var` field of
 // that type, and into a package-level box var assigned before its
 // declaration. Its methods are the box's, in generic code too (#1660).
+//
+// A binding that reads a box var is that box too: a package-level var
+// inferred from one, assigned before its declaration and even declared
+// before the box var it reads, a local val or `:=` name, which keeps the box
+// in an `Immutable[T]` slot, and a package-level val (#1686).
 
 val boxed = 4.5
 
@@ -21,6 +26,19 @@ func setTotal() {
 }
 
 var total Immutable[int] = NewImmutable(1)
+
+func setCopies() {
+    copiedTotal = NewImmutable(20)
+    beforeLate = NewImmutable(30)
+}
+
+var copiedTotal = total
+
+var beforeLate = late
+
+var late Immutable[int] = NewImmutable(2)
+
+val pinned = late
 
 val seed = 3
 
@@ -77,4 +95,11 @@ func main() {
     setTotal()
     Println(total)
     Println(firstOf("first"))
+    val kept = a
+    Println(show(kept), Held(kept).b)
+    held := a
+    Println(showEach(held), (held, 1))
+    Println(show(pinned))
+    setCopies()
+    Println(copiedTotal, beforeLate)
 }

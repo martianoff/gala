@@ -52,19 +52,9 @@ func (a *galaAnalyzer) inferPackageValInitTypeNative(e native.ExpressionNode, pk
 	if !id.Ok() {
 		return transpiler.NilType{}
 	}
-
-	var sel string
-	if len(suffixes) > 0 {
-		if s := suffixes[0].Identifier(); s.Ok() {
-			sel = s.GetText()
-		}
-	}
-	op, ok := a.packageValOperand(id.GetText(), sel)
+	op, suffixes, ok := a.initOperand(id.GetText(), suffixes)
 	if !ok {
 		return transpiler.NilType{}
-	}
-	if op.qualified() {
-		suffixes = suffixes[1:]
 	}
 
 	switch len(suffixes) {
@@ -84,6 +74,41 @@ func (a *galaAnalyzer) inferPackageValInitTypeNative(e native.ExpressionNode, pk
 		args++
 	}
 	return a.packageValCallType(op, args, pkgName, richAST)
+}
+
+// initOperand is the binding or callee an initializer names by name, the
+// identifier id followed by suffixes (`Other`, `pkg.Other`, `Name(...)`), with
+// the suffixes that apply to it.
+func (a *galaAnalyzer) initOperand(id string, suffixes []native.PostfixSuffixNode) (packageValOperand, []native.PostfixSuffixNode, bool) {
+	var sel string
+	if len(suffixes) > 0 {
+		if s := suffixes[0].Identifier(); s.Ok() {
+			sel = s.GetText()
+		}
+	}
+	op, ok := a.packageValOperand(id, sel)
+	if !ok {
+		return packageValOperand{}, nil, false
+	}
+	if op.qualified() {
+		suffixes = suffixes[1:]
+	}
+	return op, suffixes, true
+}
+
+// packageValRef is the binding an initializer e is a bare reference to
+// (`Other`, `pkg.Other`).
+func (a *galaAnalyzer) packageValRef(e native.ExpressionNode) (packageValOperand, bool) {
+	postfix := galaparser.NativeSolePostfixExpr(e)
+	if !postfix.Ok() || len(postfix.AllCaseClause()) > 0 {
+		return packageValOperand{}, false
+	}
+	id := postfix.PrimaryExpr().Primary().Identifier()
+	if !id.Ok() {
+		return packageValOperand{}, false
+	}
+	op, rest, ok := a.initOperand(id.GetText(), postfix.AllPostfixSuffix())
+	return op, ok && len(rest) == 0
 }
 
 // NativeLiteralType is the type of a literal, by its token: the type an
