@@ -1,5 +1,7 @@
 package main
 
+import . "martianoff/gala/collection_immutable"
+
 // A placeholder or lambda over a type parameter only the call's slot gives
 // takes its type from the slot: `lift(_ * 3)` filling a `func(int) int` is
 // `lift((x int) => x * 3)`, the `_` lift's own, not a placeholder of the slot.
@@ -24,4 +26,5 @@ func main() {
     Println(apply(id(_) * 5, 3))
     val g func(int) int = lift(_ - 1)
     Println(g(3))
+    Println(ArrayOf(1, 2).Map(lift(_ * 3)))
 }

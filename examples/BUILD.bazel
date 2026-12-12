@@ -4533,6 +4533,7 @@ gala_exec_test(
     name = "placeholder_slot_type_param",
     src = "placeholder_slot_type_param.gala",
     expected = "placeholder_slot_type_param.out",
+    deps = ["//collection_immutable"],
 )
 
 # An alias of a generic std type, local or imported, binds the type arguments
