@@ -37,6 +37,7 @@
 -/
 import Gala.M5.UnapplyDecl
 import Gala.M5.SprintfGo
+import Gala.M5.Resolve
 
 namespace Gala.M5
 open Gala.GoCore.Full
@@ -384,170 +385,6 @@ theorem callBody0_panic (c : Ctx) (n : Nat) (env : Env) (k : Kind) (hkb : k.base
 section SpecCall
 open Spec (eval evalList funcArgs bindArgs bindDefaults callFunc runIn argSlots)
 
-/-- A `for` loop in a state-and-exception monad each of whose iterations changes no
-    state and goes on: its result is the fold of `step`. -/
-theorem forIn_fold {σ A B : Type} (F : A → B → ExceptT Spec.Stop (StateM σ) (ForInStep B)) (step : A → B → B)
-    (P : A → Prop) (hF : ∀ a b s, P a → (F a b).run.run s = (.ok (.yield (step a b)), s)) :
-    ∀ (l : List A) (b : B) (s : σ), (∀ a ∈ l, P a) →
-      (forIn l b F).run.run s = (.ok (l.foldl (fun b a => step a b) b), s)
-  | [], _, _, _ => rfl
-  | a :: l, b, s, hP => by
-    rw [List.forIn_cons, Spec.run_bind_eq, hF a b s (hP a (by simp))]
-    exact forIn_fold F step P hF l _ s (fun x hx => hP x (by simp [hx]))
-
-theorem eraseDups_nodup {α : Type} [BEq α] [LawfulBEq α] :
-    ∀ (n : Nat) (l : List α), l.length ≤ n → l.Nodup → l.eraseDups = l
-  | _, [], _, _ => rfl
-  | n + 1, a :: l, hl, hnd => by
-    rw [List.eraseDups_cons]
-    have hnd' := List.nodup_cons.mp hnd
-    have hf : l.filter (fun b => !b == a) = l := by
-      rw [List.filter_eq_self]
-      intro b hb
-      have : b ≠ a := fun h => hnd'.1 (h ▸ hb)
-      simpa using this
-    rw [hf, eraseDups_nodup n l (by simp at hl; omega) hnd'.2]
-
-/-- A positional argument takes the next slot. -/
-theorem argSlots_go_pos (names : List String) (a : Spec.Expr) (as : List Spec.Expr) (slots : List Nat)
-    (ha : Spec.isNamed a = false) :
-    argSlots.go names (a :: as) false slots = argSlots.go names as false (slots ++ [slots.length]) := by
-  cases a <;> simp [Spec.isNamed] at ha <;> rfl
-
-theorem argSlots_go_range (names : List String) :
-    ∀ (args : List Spec.Expr) (m : Nat), (∀ a ∈ args, Spec.isNamed a = false) →
-      m + args.length ≤ names.length →
-      argSlots.go names args false (List.range m) = .ok (List.range (m + args.length))
-  | [], m, _, hl => by
-    simp only [argSlots.go, List.length_nil, Nat.add_zero]
-    rw [eraseDups_nodup _ _ (Nat.le_refl _) List.nodup_range]
-    have : (List.range m).any (· ≥ names.length) = false := by
-      simp only [List.any_eq_false, List.mem_range, decide_eq_true_eq, Nat.not_le]
-      intro x hx; simp at hl; omega
-    simp [this]
-  | a :: as, m, ha, hl => by
-    rw [argSlots_go_pos names a as _ (ha a (by simp)), List.length_range, ← List.range_succ]
-    rw [argSlots_go_range names as (m + 1) (fun b hb => ha b (by simp [hb])) (by simp at hl ⊢; omega)]
-    simp [Nat.add_assoc, Nat.add_comm 1]
-
-/-- **Positional arguments covering every parameter** take the slots `0, 1, ...`. -/
-theorem argSlots_pos (names : List String) (args : List Spec.Expr) (ha : ∀ a ∈ args, Spec.isNamed a = false)
-    (hl : args.length = names.length) : argSlots names args = .ok (List.range args.length) := by
-  unfold argSlots
-  simpa using argSlots_go_range names args 0 ha (by omega)
-
-theorem lookup_range_zip {β : Type} : ∀ (l : List β) (m j : Nat),
-    ((List.range' m l.length).zip l).lookup j = if m ≤ j then l[j - m]? else none
-  | [], m, j => by simp
-  | b :: l, m, j => by
-    rw [List.length_cons, List.range'_succ, List.zip_cons_cons, List.lookup_cons, lookup_range_zip l (m + 1) j]
-    by_cases h : j = m
-    · subst h; simp
-    · have : (j == m) = false := by simpa using h
-      rw [this]
-      by_cases h2 : m + 1 ≤ j
-      · have : j - m = (j - (m + 1)) + 1 := by omega
-        simp [h2, show m ≤ j by omega, this]
-      · simp [h2, show ¬ m ≤ j by omega]
-
-theorem foldl_append_map {α β : Type} (f : α → β) : ∀ (l : List α) (acc : List β),
-    l.foldl (fun b a => b ++ [f a]) acc = acc ++ l.map f
-  | [], acc => by simp
-  | a :: l, acc => by simp [foldl_append_map f l]
-
-theorem bindDefaults_given (ds : Spec.Decls) (d : Nat) (names : List String) (tys : List (Option Spec.Ty))
-    (dflts : List (Option Spec.Expr)) (fs : Bool) (vs : List Spec.Val) (hl : vs.length = names.length)
-    (s : Spec.St) :
-    (bindDefaults ds d names tys dflts fs ((List.range vs.length).zip vs)).run.run s = (.ok vs, s) := by
-  rw [Spec.bindDefaults.eq_def]
-  simp only
-  rw [Spec.run_bind_eq, forIn_fold _ (fun a acc => acc ++ [vs[a.2]!]) (fun a => a.2 < vs.length) ?step _ _ _
-    (fun a ha => hl ▸ List.snd_lt_of_mem_zipIdx ha)]
-  case step =>
-    intro a acc s' ha
-    have hlk : List.lookup a.2 ((List.range vs.length).zip vs) = some vs[a.2]! := by
-      rw [List.range_eq_range', lookup_range_zip vs 0 a.2]
-      simp [ha]
-    simp only [hlk]
-    rfl
-  rw [foldl_append_map (fun a : String × Nat => vs[a.2]!)]
-  have hm : names.zipIdx.map (fun a : String × Nat => vs[a.2]!) = vs := by
-    rw [show (fun a : String × Nat => vs[a.2]!) = (fun j => vs[j]!) ∘ Prod.snd from rfl, ← List.map_map,
-      List.zipIdx_map_snd, ← hl]
-    apply List.ext_getElem
-    · simp
-    · intro i h1 h2; simp [List.getElem?_eq_getElem h2]
-  rw [hm]
-  rfl
-
-theorem evalList_length (ds : Spec.Decls) (d : Nat) : ∀ (es : List Spec.Expr) (s : Spec.St) (vs : List Spec.Val) (t : Spec.St),
-    (evalList ds d es).run.run s = (.ok vs, t) → vs.length = es.length
-  | [], s, vs, t, h => by
-    rw [Spec.evalList.eq_def] at h; simp only at h
-    cases h; rfl
-  | e :: es, s, vs, t, h => by
-    rw [Spec.evalList.eq_def] at h
-    simp only [Spec.run_bind_eq] at h
-    rcases h1 : (eval ds d e).run.run s with ⟨r1, s1⟩
-    rw [h1] at h
-    cases r1 with
-    | error => cases h
-    | ok v =>
-      simp only at h
-      rcases h2 : (evalList ds d es).run.run s1 with ⟨r2, s2⟩
-      rw [h2] at h
-      cases r2 with
-      | error => cases h
-      | ok vs' =>
-        simp only [run_pureM] at h
-        cases h
-        simp [evalList_length ds d es s1 vs' _ h2]
-
-theorem map_unnamed (args : List Spec.Expr) (ha : ∀ a ∈ args, Spec.isNamed a = false) :
-    args.map Spec.unnamed = args := by
-  induction args with
-  | nil => rfl
-  | cons a as ih =>
-    rw [List.map_cons, ih (fun b hb => ha b (by simp [hb]))]
-    have := ha a (by simp)
-    cases a <;> simp_all [Spec.isNamed, Spec.unnamed]
-
-theorem byNameOk_named (ds : Spec.Decls) (l : Spec.Env) (t : String) (a : Spec.Expr) (c : Spec.Core) :
-    (Spec.byNameOk ds l (some (.name t)) a).run.run c = (.ok true, c) := by
-  unfold Spec.byNameOk
-  rw [Spec.run_get_bind]
-  cases a <;> rfl
-
-/-- **Arguments by position, one per parameter**, of parameters of named types: galaspec
-    binds them as it evaluates them, left to right. -/
-theorem bindArgs_posF (ds : Spec.Decls) (d : Nat) (names : List String) (tys : List (Option Spec.Ty))
-    (dflts : List (Option Spec.Expr)) (fsc : Bool) (args : List Spec.Expr) (ha : ∀ a ∈ args, Spec.isNamed a = false)
-    (hl : args.length = names.length) (htys : ∀ j < names.length, ∃ t, tys.getD j none = some (.name t)) (s : Spec.St) :
-    (bindArgs ds d names tys dflts fsc args).run.run s = (evalList ds d args).run.run s := by
-  rw [Spec.bindArgs.eq_def]
-  simp only [argSlots_pos names args ha hl, Spec.run_bind_eq, run_pureM, Spec.run_liftM, Spec.run_getCore]
-  rw [forIn_fold _ (fun _ _ => PUnit.unit) (fun a => ∃ t, tys.getD a.2 none = some (.name t)) ?step _ _ _
-    (fun a ha => htys a.2 (by have := (List.of_mem_zip ha).2; simp at this; omega))]
-  case step =>
-    rintro ⟨a, j⟩ u s' ⟨t, ht⟩
-    simp only [Spec.run_bind_eq, Spec.run_liftM, ht, byNameOk_named]
-    rfl
-  simp only [map_unnamed args ha]
-  rcases he : (evalList ds d args).run.run _ with ⟨r, t⟩
-  cases r with
-  | error => rfl
-  | ok vs =>
-    have hvl := evalList_length ds d args _ vs t he
-    simp only
-    rw [← hvl, bindDefaults_given ds d names tys dflts fsc vs (by omega)]
-
-/-- `bindArgs_posF` for a function's parameters. -/
-theorem bindArgs_pos (ds : Spec.Decls) (d : Nat) (names : List String) (tys : List (Option Spec.Ty))
-    (dflts : List (Option Spec.Expr)) (args : List Spec.Expr) (ha : ∀ a ∈ args, Spec.isNamed a = false)
-    (hl : args.length = names.length) (htys : ∀ j < names.length, ∃ t, tys.getD j none = some (.name t)) (s : Spec.St) :
-    (bindArgs ds d names tys dflts false args).run.run s = (evalList ds d args).run.run s :=
-  bindArgs_posF ds d names tys dflts false args ha hl htys s
-
 /-- A kind galaspec checks as a type: `int`, `bool`, `string`, or a struct the program
     declares. -/
 def SpecK (ds : Spec.Decls) (k : Kind) : Prop :=
@@ -649,14 +486,19 @@ structure Sigs where
   /-- Whether the lowered code may call `fmt` (step 5b: an interpolation with an embedded
       expression is `fmt.Sprintf`): the file imports `fmt` under its own name. -/
   fm : Bool := false
+  /-- Each function's parameter names and defaults, where the lowering may put a call's
+      named arguments in order and fill its constant defaults (`resolveArgs`). -/
+  ar : String → Option (List String × List (Option Spec.Expr)) := fun _ => none
 
 instance : CoeFun Sigs (fun _ => String → Option (List Kind × Kind)) := ⟨Sigs.fn⟩
 
-/-- The signatures `fn`, no struct. -/
-def Sigs.ofFn (fn : String → Option (List Kind × Kind)) : Sigs := { fn }
+/-- The signatures `fn`, no struct; parameters `ar`. -/
+def Sigs.ofFn (fn : String → Option (List Kind × Kind))
+    (ar : String → Option (List String × List (Option Spec.Expr)) := fun _ => none) : Sigs := { fn, ar }
 
-@[simp] theorem Sigs.ofFn_apply (fn : String → Option (List Kind × Kind)) (f : String) :
-    (Sigs.ofFn fn) f = fn f := rfl
+@[simp] theorem Sigs.ofFn_apply (fn : String → Option (List Kind × Kind))
+    (ar : String → Option (List String × List (Option Spec.Expr))) (f : String) :
+    (Sigs.ofFn fn ar) f = fn f := rfl
 
 /-- Fields as kinds, each field's type given a kind by `tk`, with whether it is a `var`. -/
 def fieldsWith (tk : Spec.Ty → Option Kind) : List Spec.Field → Option Fields
@@ -823,6 +665,17 @@ def hasCall : Spec.Expr → Bool
 /-- A call-free expression, at most `K` deep in GoCore: step 2a's lowering. -/
 def lowerLeaf (K : Nat) (κ : String → Option Kind) (e : Spec.Expr) : Option (Kind × Expr) :=
   if gdepth e ≤ K then lowerX κ e else none
+
+/-- Arguments that are leaves, each of its kind: `lowerArgs` on them, with no recursion
+    (a call's defaults, which are not part of the call, step M7). -/
+def lowerLeafArgs (K : Nat) (κ : String → Option Kind) : List Kind → List Spec.Expr → Option (List Expr)
+  | [], [] => some []
+  | k :: ks, a :: as =>
+    if Spec.isNamed a then none else
+    match lowerLeaf K κ a with
+    | some (k', l) => if k' = k then (lowerLeafArgs K κ ks as).map (l :: ·) else none
+    | none => none
+  | _, _ => none
 
 /-- `return le`: the tail of a value. -/
 def retTail : Kind × Expr → Kind × List Stmt
@@ -1224,7 +1077,10 @@ def lowerC (K : Nat) (sg : Sigs) (κ : String → Option Kind) : Spec.Expr → O
     if f = "_" ∨ (κ f).isSome then none else
     match sg f with
     | some (ks, k) => do
-      let las ← lowerArgs K sg κ ks args
+      let args' ← resolveArgs (sg.ar f) args
+      let las ← (if args'.all litArg then lowerLeafArgs K κ ks args' else
+        (lowerArgs K sg κ (ks.take args.length) args).bind fun l1 =>
+          (lowerLeafArgs K κ (ks.drop args.length) (args'.drop args.length)).map (l1 ++ ·) : Option (List Expr))
       pure (k, .call (.ident f) las false)
     | none =>
       match sg.st f with
@@ -1834,6 +1690,9 @@ structure FunRel0 (K : Nat) (sg : Sigs) (ds : Spec.Decls) (cx : Ctx) (P : String
       it) and each file of `P` declaring a function imports it. -/
   fmt : sg.fm = true → cx.pkgs.get? "fmt" = none ∧ ∀ p f fi tps sig b, cx.pkgs.get? P = some p →
     p.objs.get? f = some (.func fi tps sig b) → importOf cx (calleeEnv P fi) "fmt" = some "fmt"
+  /-- The parameters the lowering resolves a call's arguments against (`Sigs.ar`) are
+      galaspec's function's, or none. -/
+  ar : ∀ f F, ds.funcs.lookup f = some F → sg.ar f = none ∨ sg.ar f = some (F.params.map (·.name), F.defaults)
 
 /-- **`FunRel0`, and each case's `Unapply`** (step 4c: a `match` arm calls it): for each case
     of each sealed type of the table, `main` declares its `Unapply` as the transformer writes
@@ -3578,10 +3437,64 @@ def BodySimB (d : Nat) : Prop :=
     Inv3 cx P sg (paramKinds xks) s.toCore g env → sg.S * s.steps ≤ g.steps → ∀ N, K * d + 3 ≤ N →
       ResB sg.S ρ s g ((Spec.eval ds d F.body).run.run s) ((execStmts cx N env lb).run.run g)
 
+theorem lowerLeafArgs_eq (κ : String → Option Kind) : ∀ (ks : List Kind) (as : List Spec.Expr),
+    (∀ a ∈ as, litArg a = true) → lowerLeafArgs K κ ks as = lowerArgs K sg κ ks as
+  | [], [], _ => by simp [lowerLeafArgs, lowerArgs]
+  | k :: ks, a :: as, h => by
+    have ha := h a (by simp)
+    have ih := lowerLeafArgs_eq κ ks as (fun x hx => h x (by simp [hx]))
+    obtain ⟨l, rfl⟩ : ∃ l, a = .lit l := by cases a <;> simp [litArg] at ha; exact ⟨_, rfl⟩
+    simp only [lowerLeafArgs, lowerArgs, lowerC, ih]
+  | [], _ :: _, _ | _ :: _, [], _ => by simp [lowerLeafArgs, lowerArgs]
+
+theorem lowerArgs_append (κ : String → Option Kind) : ∀ (ks : List Kind) (as bs : List Spec.Expr),
+    lowerArgs K sg κ ks (as ++ bs) = (do
+      let l1 ← lowerArgs K sg κ (ks.take as.length) as
+      let l2 ← lowerArgs K sg κ (ks.drop as.length) bs
+      pure (l1 ++ l2))
+  | ks, [], bs => by cases ks <;> simp [lowerArgs]
+  | [], a :: as, bs => by simp [lowerArgs]
+  | k :: ks, a :: as, bs => by
+    simp only [List.cons_append, lowerArgs, List.length_cons, List.take_succ_cons, List.drop_succ_cons]
+    split
+    · simp
+    · split
+      · rename_i k' l _
+        split
+        · rw [lowerArgs_append κ ks as bs]
+          cases lowerArgs K sg κ (List.take as.length ks) as <;>
+            simp only [Option.bind_eq_bind, Option.bind_none, Option.map_none, Option.bind_some, Option.pure_def,
+              Option.map_some]
+          cases lowerArgs K sg κ (List.drop as.length ks) bs <;> simp
+        · simp
+      · simp
+
+/-- **A call's arguments, lowered**: what the call case builds is `lowerArgs` of the
+    resolved arguments. -/
+theorem lowerArgs_resolved {κ : String → Option Kind} {ar : Option (List String × List (Option Spec.Expr))}
+    {args args' : List Spec.Expr} {ks : List Kind} {las : List Expr} (hr : resolveArgs ar args = some args')
+    (h : (if args'.all litArg then lowerLeafArgs K κ ks args' else
+        (lowerArgs K sg κ (ks.take args.length) args).bind fun l1 =>
+          (lowerLeafArgs K κ (ks.drop args.length) (args'.drop args.length)).map (l1 ++ ·)) = some las) :
+    lowerArgs K sg κ ks args' = some las := by
+  split at h
+  · rename_i hl
+    rwa [lowerLeafArgs_eq K sg κ ks args' (List.all_eq_true.mp hl)] at h
+  · rename_i hl
+    rcases resolveArgs_shape hr with h' | ⟨heq, hD⟩
+    · exact absurd h' hl
+    · rw [lowerLeafArgs_eq K sg κ (ks.drop args.length) _ (List.all_eq_true.mp hD)] at h
+      calc lowerArgs K sg κ ks args' = lowerArgs K sg κ ks (args ++ args'.drop args.length) := by rw [← heq]
+        _ = some las := by
+          rw [lowerArgs_append, ← h]
+          cases lowerArgs K sg κ (List.take args.length ks) args <;> simp only [Option.bind_eq_bind, Option.bind_none,
+            Option.bind_some]
+          cases lowerArgs K sg κ (List.drop args.length ks) (List.drop args.length args') <;> rfl
+
 theorem lowerC_call {κ : String → Option Kind} {f : String} {args : List Spec.Expr} {k : Kind} {le : Expr}
     (hsf : (sg f).isSome = true) (h : lowerC K sg κ (.call (.name f) args) = some (k, le)) :
-    κ f = none ∧ ∃ ks las, sg f = some (ks, k) ∧ lowerArgs K sg κ ks args = some las ∧
-      le = .call (.ident f) las false := by
+    κ f = none ∧ ∃ args' ks las, resolveArgs (sg.ar f) args = some args' ∧ sg f = some (ks, k) ∧
+      lowerArgs K sg κ ks args' = some las ∧ le = .call (.ident f) las false := by
   simp only [lowerC] at h
   split at h
   · cases h
@@ -3589,11 +3502,11 @@ theorem lowerC_call {κ : String → Option Kind} {f : String} {args : List Spec
     have hκ : κ f = none := by cases h' : κ f <;> simp_all
     split at h
     · rename_i ks k' hsg
-      simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
-      obtain ⟨las, hlas, hp⟩ := h
-      simp only [Prod.mk.injEq] at hp
+      obtain ⟨args', hr, h⟩ := Option.bind_eq_some_iff.mp h
+      obtain ⟨las, hlas, hp⟩ := Option.bind_eq_some_iff.mp h
+      simp only [Option.pure_def, Option.some.injEq, Prod.mk.injEq] at hp
       obtain ⟨rfl, rfl⟩ := hp
-      exact ⟨hκ, ks, las, hsg, hlas, rfl⟩
+      exact ⟨hκ, args', ks, las, hr, hsg, lowerArgs_resolved K sg hr hlas, rfl⟩
     · rename_i hsg; rw [hsg] at hsf; cases hsf
 
 /-- A constructor call, lowered: `S` a struct of the table, no function the lowering calls
@@ -3775,7 +3688,7 @@ theorem call_sim3 (d : Nat) (hF : FunRel K sg ds cx P) (hK : 7 ≤ K) (ihE : Exp
     (hi : Inv3 cx P sg κ s.toCore g env) (hsg : sg.S * s.steps ≤ g.steps) (N : Nat) (hN : K * (d + 1) ≤ N) :
     ERes3 sg.S k (isLitE (.call (.name f) args)) s g ((Spec.eval ds (d + 1) (.call (.name f) args)).run.run s)
       ((evalExpr cx N env le).run.run g) := by
-  obtain ⟨hκ, ks, las, hsgf, hlas, rfl⟩ := lowerC_call K sg hsf hl
+  obtain ⟨hκ, args', ks, las, hrs, hsgf, hlas, rfl⟩ := lowerC_call K sg hsf hl
   rw [show isLitE (.call (.name f) args) = false by simp [isLitE]]
   obtain ⟨p, hpk, hobjs, hfun⟩ := hF.pkg
   obtain ⟨F, xks, ρ, lb, fi, hFl, hsig, hks, hlb, hobj⟩ := hfun f _ hsgf
@@ -3783,7 +3696,7 @@ theorem call_sim3 (d : Nat) (hF : FunRel K sg ds cx P) (hK : 7 ≤ K) (ihE : Exp
   obtain ⟨rfl, hkρ⟩ := hks
   subst k
   obtain ⟨hnames, htys, hres⟩ := sigOf_facts hsig
-  obtain ⟨hargsU, hargsL⟩ := lowerArgs_facts K sg κ _ args las hlas
+  obtain ⟨hargsU, hargsL⟩ := lowerArgs_facts K sg κ _ args' las hlas
   obtain ⟨m, rfl⟩ : ∃ m, N = m + 6 := ⟨N - 6, by rw [Nat.mul_succ] at hN; omega⟩
   cases hs : s.steps with
   | zero => rw [eval_fuel _ _ _ _ hs]; trivial
@@ -3799,17 +3712,20 @@ theorem call_sim3 (d : Nat) (hF : FunRel K sg ds cx P) (hK : 7 ≤ K) (ihE : Exp
     evalCall_fn cx env f p fi (lowerSigOf xks ρ) lb hpk' henvf hi.tenv hobj (m + 3), grun_bind]
   have hlenP : F.params.length = xks.length := by
     have := congrArg List.length hnames; simpa using this
-  have hfa : ∀ s', (Spec.funcArgs ds d F args).run.run s' = (Spec.evalList ds d args).run.run s' := by
-    intro s'
-    rw [Spec.funcArgs.eq_def]
-    refine bindArgs_pos ds d _ _ _ args hargsU (by simp [hargsL, hlenP]) (fun j hj => ?_) s'
-    rw [htys]
-    simp only [List.length_map] at hj
-    exact ⟨kindName xks[j].2, by simp [List.getD_eq_getElem?_getD, hlenP ▸ hj]⟩
-  rw [Spec.run_bind_eq, hfa]
-  have hA := args_sim ds cx P K sg d ihE κ _ args las hlas { s with steps := k1 } g env hi
+  have hfa := funcArgs_agree ds d F args args' (sg.ar f) (hF.ar f F hFl) hrs hargsU (by simp [hargsL, hlenP])
+    (fun j hj => by rw [htys]; exact ⟨kindName xks[j].2, by simp [List.getD_eq_getElem?_getD, hlenP ▸ hj]⟩)
+    { s with steps := k1 }
+  rw [Spec.run_bind_eq]
+  rcases hfa with hfa | ⟨hfa, -⟩
+  rotate_left
+  · revert hfa
+    rcases (Spec.funcArgs ds d F args).run.run { s with steps := k1 } with ⟨r, t⟩
+    intro hfa; simp only at hfa; subst hfa
+    trivial
+  rw [hfa]
+  have hA := args_sim ds cx P K sg d ihE κ _ args' las hlas { s with steps := k1 } g env hi
     (by show sg.S * k1 ≤ g.steps; spent_omega) (m + 3) (by rw [Nat.mul_succ] at hN; omega)
-  rcases hra : (Spec.evalList ds d args).run.run { s with steps := k1 } with ⟨ra, sa⟩
+  rcases hra : (Spec.evalList ds d args').run.run { s with steps := k1 } with ⟨ra, sa⟩
   rw [hra] at hA
   have ht := ticked_of s k1 hs
   cases ra with
@@ -5293,7 +5209,7 @@ theorem lowerC_ident {κ : String → Option Kind} {e : Spec.Expr} {k : Kind} {x
     · exact Or.inl (leaf _ h)
   | .call (.name f) args, h =>
     cases hsf : sg f with
-    | some _ => obtain ⟨-, _, _, -, -, he⟩ := lowerC_call K sg (by rw [hsf]; rfl) h; cases he
+    | some _ => obtain ⟨-, _, _, _, -, -, -, he⟩ := lowerC_call K sg (by rw [hsf]; rfl) h; cases he
     | none => rcases lowerC_ctor_shape K sg hsf h with ⟨_, _, he⟩ | ⟨_, he⟩ <;> cases he
   | .ifExpr c a b, h =>
     obtain ⟨_, -, -, -, he⟩ := lowerC_ifExpr K sg h; simp [iife] at he
@@ -5832,7 +5748,7 @@ theorem lowerC_idName {κ : String → Option Kind} {e : Spec.Expr} {k : Kind} {
       · exact leaf _ h
     | .call (.name f) args, h =>
       cases hsf : sg f with
-      | some _ => obtain ⟨-, _, _, -, -, he⟩ := lowerC_call K sg (by rw [hsf]; rfl) h; cases he
+      | some _ => obtain ⟨-, _, _, _, -, -, -, he⟩ := lowerC_call K sg (by rw [hsf]; rfl) h; cases he
       | none => rcases lowerC_ctor_shape K sg hsf h with ⟨_, _, he⟩ | ⟨_, he⟩ <;> cases he
     | .ifExpr c a b, h =>
       obtain ⟨_, -, -, -, he⟩ := lowerC_ifExpr K sg h; simp [iife] at he
@@ -5888,7 +5804,7 @@ theorem lowerC_selName {κ : String → Option Kind} {e : Spec.Expr} {k : Kind} 
     · exact (leaf _ h).elim
   | .call (.name f) args, h =>
     cases hsf : sg f with
-    | some _ => obtain ⟨-, _, _, -, -, he⟩ := lowerC_call K sg (by rw [hsf]; rfl) h; cases he
+    | some _ => obtain ⟨-, _, _, _, -, -, -, he⟩ := lowerC_call K sg (by rw [hsf]; rfl) h; cases he
     | none => rcases lowerC_ctor_shape K sg hsf h with ⟨_, _, he⟩ | ⟨_, he⟩ <;> cases he
   | .ifExpr c a b, h =>
     obtain ⟨_, -, -, -, he⟩ := lowerC_ifExpr K sg h; simp [iife] at he
@@ -6559,8 +6475,9 @@ structure SigsLe (sg sg' : Sigs) : Prop where
   S : sg.S ≤ sg'.S
   /-- Where `sg`'s code may call `fmt`, `sg'`'s may. -/
   fm : sg.fm = true → sg'.fm = true
+  ar : sg'.ar = sg.ar
 
-theorem SigsLe.refl (sg : Sigs) : SigsLe sg sg := ⟨rfl, rfl, rfl, rfl, Nat.le_refl _, id⟩
+theorem SigsLe.refl (sg : Sigs) : SigsLe sg sg := ⟨rfl, rfl, rfl, rfl, Nat.le_refl _, id, rfl⟩
 
 section MonoK
 
@@ -6573,6 +6490,31 @@ theorem lowerLeaf_mono (hKK : K ≤ K') {κ : String → Option Kind} {e : Spec.
   · have : gdepth e ≤ K' := by omega
     simp only [this, ↓reduceIte]; exact h
   · cases h
+
+theorem lowerLeafArgs_mono (hKK : K ≤ K') (κ : String → Option Kind) : ∀ (ks : List Kind) (as : List Spec.Expr)
+    (las : List GoCore.Full.Expr), lowerLeafArgs K κ ks as = some las → lowerLeafArgs K' κ ks as = some las
+  | [], [], _, h => h
+  | k :: ks, a :: as, las, h => by
+    simp only [lowerLeafArgs] at h ⊢
+    split at h
+    · cases h
+    · rename_i hn
+      simp only [hn, Bool.false_eq_true, ↓reduceIte]
+      cases hl : lowerLeaf K κ a with
+      | none => rw [hl] at h; cases h
+      | some p =>
+        rw [hl] at h
+        rw [lowerLeaf_mono hKK hl]
+        obtain ⟨k', l⟩ := p
+        simp only at h ⊢
+        split at h
+        · rename_i hk
+          simp only [hk, ↓reduceIte]
+          cases hr : lowerLeafArgs K κ ks as with
+          | none => rw [hr] at h; cases h
+          | some ls => rw [hr] at h; rw [lowerLeafArgs_mono hKK κ ks as ls hr]; exact h
+        · cases h
+  | [], _ :: _, _, h | _ :: _, [], _, h => by simp [lowerLeafArgs] at h
 
 theorem armOf_mono {x : Spec.Expr} {ot ot' : Option (Kind × List GoCore.Full.Stmt)}
     {oe oe' : Option (Kind × GoCore.Full.Expr)} (ht : ∀ p, ot = some p → ot' = some p)
@@ -6677,10 +6619,25 @@ theorem lowerC_monoKS (hKK : K ≤ K') (hS : SigsLe sg sg') (κ : String → Opt
           · cases h
       | some p =>
         obtain ⟨ks, k⟩ := p
-        simp only [hs] at h ⊢
-        cases ha : lowerArgs K sg κ ks args with
-        | none => rw [ha] at h; cases h
-        | some las => rw [ha] at h; rw [lowerArgs_monoKS hKK hS κ ks args las ha]; exact h
+        simp only [hs, hS.ar] at h ⊢
+        cases hr : resolveArgs (sg.ar f) args with
+        | none => rw [hr] at h; cases h
+        | some args' =>
+        obtain ⟨a', ha', h⟩ := Option.bind_eq_some_iff.mp h
+        rw [hr, Option.some.injEq] at ha'
+        subst ha'
+        refine Option.bind_eq_some_iff.mpr ⟨_, rfl, ?_⟩
+        obtain ⟨las, hlas, hp⟩ := Option.bind_eq_some_iff.mp h
+        refine Option.bind_eq_some_iff.mpr ⟨las, ?_, hp⟩
+        split at hlas
+        · rename_i hl
+          simp only [hl, ↓reduceIte]; exact lowerLeafArgs_mono hKK κ ks args' las hlas
+        · rename_i hl
+          simp only [hl, Bool.false_eq_true, ↓reduceIte]
+          obtain ⟨l1, h1, hlas⟩ := Option.bind_eq_some_iff.mp hlas
+          obtain ⟨l2, h2, hlas⟩ := Option.map_eq_some_iff.mp hlas
+          rw [lowerArgs_monoKS hKK hS κ _ args l1 h1, Option.bind_some,
+            lowerLeafArgs_mono hKK κ _ _ l2 h2, Option.map_some, hlas]
   | .ifExpr c a b, r, h => by
     simp only [lowerC, Option.bind_eq_bind, Option.bind_eq_some_iff] at h ⊢
     obtain ⟨p, hp, h⟩ := h

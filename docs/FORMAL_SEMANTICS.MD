@@ -1487,6 +1487,31 @@ M7's steps so far:
   value with `go/constant`, and `GalaTests.lean` pins galaspec's reading of the same
   texts. `octal_binary_literals` validates on the CLI's Go (`K = 11`): 7 validated
   programs.
+- **Named arguments and constant defaults, resolved to positions.** The reference
+  lowering puts a call's arguments in parameter order and fills the parameters it leaves
+  out with their defaults (`resolveArgs`, `formal/Gala/M5/Resolve.lean`), when the
+  callee is a top-level function no local shadows. It does so in two shapes only. In
+  shape A every argument is positional, and the parameters left out at the end have
+  literal defaults. In shape B every written argument is a literal, in any order and by
+  name or position, and every parameter left out has a literal default. Constant folding
+  has already turned constant defaults such as `-1` or `1 + 2` into literals. A literal
+  can neither panic nor print, so evaluating the arguments in parameter order instead of
+  galaspec's written order changes nothing. `funcArgs_resolve` proves this: galaspec's
+  `funcArgs` on the call's arguments and `evalList` on the resolved ones end alike, or
+  both run out of fuel (`AgreeF`). A default costs galaspec one step and GoCore none, so
+  `KszOK` charges each function's defaults to `Q`. The fuel half of `call_sf` covers
+  galaspec running out on a default literal: either GoCore has already run out on the
+  written arguments, or the claim's bound with the stutter bound on the written
+  arguments leaves galaspec more steps than the defaults take. The lowering refuses any
+  call whose arguments galaspec's `argSlots` rejects (a parameter named twice, an
+  unknown name, a positional argument after a named one, too many arguments), a call
+  that leaves out a parameter with no default, and a named argument to a local of the
+  callee's name. These are pinned in `ResolveInst.lean`, including the refused
+  `divide(divisor = show(4), dividend = show(20))`. `named_args` (`K = 24`) and
+  `default_params` (`K = 17`) validate: 9 validated programs.
+  Deferred: named arguments that are not literals and are given out of order. The CLI
+  evaluates them in the written order through an IIFE with temporaries, and galaspec
+  agrees. The lowering will build the same IIFE when a validated program first needs it.
 
 **What stays trusted at the end:** the galop parser and the interpolated-string splitter
 (shared by both sides), the analyzer's type annotations, the Core JSON and Go AST

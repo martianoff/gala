@@ -30,8 +30,8 @@ def evenOddDs : Spec.Decls :=
   { funcs := [("isEven", isEvenF), ("isOdd", isOddF)], structs := [], shorthands := [], sealeds := [],
     unsupported := [] }
 
-def evenOddSg : Sigs := Sigs.ofFn fun f =>
-  if f = "isEven" then some ([.int], .bool) else if f = "isOdd" then some ([.int], .bool) else none
+def evenOddSg : Sigs := Sigs.ofFn (fun f =>
+  if f = "isEven" then some ([.int], .bool) else if f = "isOdd" then some ([.int], .bool) else none) (progAr evenOddDs)
 
 def boolParamG (callee : String) (base : Bool) : List Stmt :=
   [.block [ifT (.binary "==" (.ident "n") (.intLit 0)) [.ret [.ident (if base then "true" else "false")]]

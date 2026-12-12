@@ -22,7 +22,7 @@ def incF : Spec.Func :=
 
 def incDs : Spec.Decls := { funcs := [("inc", incF)], structs := [], shorthands := [], sealeds := [], unsupported := [] }
 
-def incSg : Sigs := Sigs.ofFn fun f => if f = "inc" then some ([.int], .int) else none
+def incSg : Sigs := Sigs.ofFn (fun f => if f = "inc" then some ([.int], .int) else none) (progAr incDs)
 
 def incBody : List Stmt := [.ret [.binary "+" (.ident "x") (.intLit 1)]]
 
@@ -166,7 +166,7 @@ def oneF : Spec.Func :=
 
 def oneDs : Spec.Decls := { funcs := [("one", oneF)], structs := [], shorthands := [], sealeds := [], unsupported := [] }
 
-def oneSg : Sigs := Sigs.ofFn fun f => if f = "one" then some ([], .int) else none
+def oneSg : Sigs := Sigs.ofFn (fun f => if f = "one" then some ([], .int) else none) (progAr oneDs)
 
 def oneBody : List Stmt := [.ret [.intLit 1]]
 

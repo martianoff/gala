@@ -48,7 +48,7 @@ def factDs : Spec.Decls :=
   { funcs := [("factorial", factorialF), ("main", factMainF)], structs := [], shorthands := [], sealeds := [],
     unsupported := [] }
 
-def factSg : Sigs := Sigs.ofFn fun f => if f = "factorial" then some ([.int, .int], .int) else none
+def factSg : Sigs := Sigs.ofFn (fun f => if f = "factorial" then some ([.int, .int], .int) else none) (progAr factDs)
 
 /-- The Go above, in GoCore. -/
 def factMainGo : List Stmt := [printS [.call (.ident "factorial") [.intLit 10, .intLit 1] false]]

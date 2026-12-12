@@ -90,7 +90,7 @@ def spinF : Spec.Func :=
 def spinDs : Spec.Decls :=
   { funcs := [("spin", spinF)], structs := [], shorthands := [], sealeds := [], unsupported := [] }
 
-def spinSg : Sigs := Sigs.ofFn fun f => if f = "spin" then some ([.int], .int) else none
+def spinSg : Sigs := Sigs.ofFn (fun f => if f = "spin" then some ([.int], .int) else none) (progAr spinDs)
 
 theorem spin_kszOf : kszOf spinDs = 7 := rfl
 

@@ -54,22 +54,30 @@ def eszArms : List (Spec.Pat × Option Spec.Expr × Spec.Expr) → Nat
   | (_, g, b) :: cs => eszOpt g + esz b + eszArms cs
 end
 
-/-- `Q` bounds the steps one GoCore step pays for: at least one, and more than every
-    function body's size. -/
-def KszOK (ds : Spec.Decls) (Q : Nat) : Prop :=
-  1 ≤ Q ∧ ∀ f F, ds.funcs.lookup f = some F → esz F.body + 1 ≤ Q
+/-- How many of a function's parameters have a default: a call may fill each with one
+    galaspec step that GoCore matches with none (step M7). -/
+def ndflt (dflts : List (Option Spec.Expr)) : Nat := (dflts.filter Option.isSome).length
 
-/-- **The program's constant**: the largest function body's size, plus one. -/
+/-- A function's share of `Q`: its body's size and its defaults. -/
+def fsz (F : Spec.Func) : Nat := esz F.body + ndflt F.defaults
+
+/-- `Q` bounds the steps one GoCore step pays for: at least one, and more than every
+    function body's size and its defaults (the steps galaspec spends on a call's body and on
+    the defaults it fills, while GoCore takes the call's one step). -/
+def KszOK (ds : Spec.Decls) (Q : Nat) : Prop :=
+  1 ≤ Q ∧ ∀ f F, ds.funcs.lookup f = some F → esz F.body + ndflt F.defaults + 1 ≤ Q
+
+/-- **The program's constant**: the largest function body's size and defaults, plus one. -/
 def kszOf (ds : Spec.Decls) : Nat :=
-  ds.funcs.foldl (fun m p => max m (esz p.2.body)) 0 + 1
+  ds.funcs.foldl (fun m p => max m (fsz p.2)) 0 + 1
 
 theorem foldl_max_ge : ∀ (l : List (String × Spec.Func)) (m : Nat),
-    m ≤ l.foldl (fun m p => max m (esz p.2.body)) m
+    m ≤ l.foldl (fun m p => max m (fsz p.2)) m
   | [], _ => Nat.le_refl _
   | _ :: l, _ => Nat.le_trans (Nat.le_max_left _ _) (foldl_max_ge l _)
 
 theorem foldl_max_mem : ∀ (l : List (String × Spec.Func)) (m : Nat) (p : String × Spec.Func), p ∈ l →
-    esz p.2.body ≤ l.foldl (fun m p => max m (esz p.2.body)) m
+    fsz p.2 ≤ l.foldl (fun m p => max m (fsz p.2)) m
   | [], _, _, h => nomatch h
   | q :: l, m, p, h => by
     rcases List.mem_cons.mp h with rfl | h
@@ -349,5 +357,130 @@ theorem callBody_fuel (c : Ctx) (n : Nat) (P : String) (fi : Nat) (xks : List (S
   simp only [paramsBound] at hb
   simp only [hb]
   rfl
+
+/-! ## A call's resolved arguments' size (step M7) -/
+
+theorem esz_pos (e : Spec.Expr) : 1 ≤ esz e := by
+  cases e <;> simp only [esz] <;> omega
+
+theorem length_le_eszs : ∀ l : List Spec.Expr, l.length ≤ eszs l
+  | [] => Nat.le_refl _
+  | e :: l => by simp only [List.length_cons, eszs]; have := esz_pos e; have := length_le_eszs l; omega
+
+theorem eszs_append : ∀ l1 l2 : List Spec.Expr, eszs (l1 ++ l2) = eszs l1 + eszs l2
+  | [], _ => by simp [eszs]
+  | e :: l1, l2 => by simp only [List.cons_append, eszs, eszs_append l1 l2]; omega
+
+theorem eszs_lits : ∀ l : List Spec.Expr, (∀ e ∈ l, litArg e = true) → eszs l = l.length
+  | [], _ => rfl
+  | e :: l, h => by
+    have he := h e (by simp)
+    have ih := eszs_lits l (fun x hx => h x (by simp [hx]))
+    obtain ⟨c, rfl⟩ : ∃ c, e = .lit c := by cases e <;> simp [litArg] at he; exact ⟨_, rfl⟩
+    simp [eszs, esz, ih]; omega
+
+theorem length_filter_mono {α : Type} {p q : α → Bool} (l : List α) (h : ∀ x ∈ l, p x = true → q x = true) :
+    (l.filter p).length ≤ (l.filter q).length := by
+  simpa only [List.countP_eq_length_filter] using List.countP_mono_left h
+
+theorem ndflt_range : ∀ (dflts : List (Option Spec.Expr)) (n : Nat),
+    ((List.range n).filter fun j => (dflts.getD j none).isSome).length ≤ ndflt dflts
+  | [], n => by simp [ndflt]
+  | _ :: _, 0 => by simp
+  | d :: ds, n + 1 => by
+    rw [List.range_succ_eq_map, List.filter_cons, List.filter_map]
+    have ih := ndflt_range ds n
+    have hc : ((fun j => ((d :: ds).getD j none).isSome) ∘ Nat.succ) = fun j => (ds.getD j none).isSome := by
+      funext j; simp
+    rw [hc]
+    unfold ndflt at ih ⊢
+    cases d <;> simpa using ih
+
+/-- **A call's resolved arguments**: those written (in the order written), then literals,
+    within the call's size and the callee's defaults. -/
+theorem resolve_split {ar : Option (List String × List (Option Spec.Expr))} {F : Spec.Func}
+    {args args' : List Spec.Expr} (har : ar = none ∨ ar = some (F.params.map (·.name), F.defaults))
+    (hr : resolveArgs ar args = some args') :
+    ∃ L1 L2, args' = L1 ++ L2 ∧ (∀ e ∈ L2, litArg e = true) ∧ eszs L1 ≤ eszs args ∧
+      eszs L1 + L2.length ≤ eszs args + ndflt F.defaults := by
+  rcases har with rfl | rfl
+  · simp only [resolveArgs, Option.some.injEq] at hr; subst hr
+    exact ⟨args, [], by simp, by simp, Nat.le_refl _, by simp⟩
+  simp only [resolveArgs] at hr
+  split at hr
+  · cases hr
+  rename_i slots hs
+  obtain ⟨hsl, hlt, hnd⟩ := argSlots_facts hs
+  generalize hn : (F.params.map (·.name)).length = n at hr hlt
+  have hcnt := ndflt_range F.defaults n
+  split at hr
+  · rename_i hA
+    obtain ⟨D, hD, rfl⟩ := Option.map_eq_some_iff.mp hr
+    have hu : args.map Spec.unnamed = args := map_unnamed args (fun a ha => by
+      have := List.all_eq_true.mp hA.2 a ha; simpa using this)
+    rw [hu]
+    obtain ⟨hDl, hDi⟩ := mapM_option _ _ _ hD
+    simp only [List.length_range'] at hDl
+    have hmn : args.length ≤ n := by
+      rcases Nat.eq_zero_or_pos args.length with h | h
+      · omega
+      · have := hlt (args.length - 1) (by rw [hA.1, List.mem_range]; omega); omega
+    refine ⟨args, D, rfl, fun e he => ?_, Nat.le_refl _, ?_⟩
+    · obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp he
+      exact (dfltLit_some (by have := hDi i (by simp; omega) hi; simpa using this)).2
+    · have hsub : ((List.range' args.length (n - args.length)).filter fun j => (F.defaults.getD j none).isSome).length
+          = n - args.length := by
+        rw [List.filter_eq_self.mpr]
+        · simp
+        · intro j hj
+          obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp hj
+          have := hDi i hi (by rw [hDl]; simpa using hi)
+          obtain ⟨h1, -⟩ := dfltLit_some this
+          rw [h1]; rfl
+      have hsplit : List.range n = List.range args.length ++ List.range' args.length (n - args.length) := by
+        rw [List.range_eq_range', List.range_eq_range']
+        have := (List.range'_append_1 (s := 0) (m := args.length) (n := n - args.length)).symm
+        rw [Nat.zero_add, show args.length + (n - args.length) = n by omega] at this
+        exact this
+      rw [hsplit, List.filter_append, List.length_append] at hcnt
+      omega
+  split at hr
+  · rename_i hU
+    obtain ⟨hal, hai⟩ := mapM_option _ _ _ hr
+    simp only [List.length_range] at hal
+    obtain ⟨hleft, hsn⟩ := count_left_out n slots hnd hlt
+    refine ⟨[], args', rfl, fun e he => ?_, by simp [eszs], ?_⟩
+    · obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp he
+      have hg := hai i (by simp; omega) hi
+      simp only [List.getElem_range] at hg
+      revert hg
+      generalize (List.map Spec.unnamed args) = U at hU
+      intro hg
+      cases hl' : (slots.zip U).lookup i with
+      | some a =>
+        rw [hl'] at hg; simp only [Option.orElse_some, Option.some.injEq] at hg; subst hg
+        exact List.all_eq_true.mp hU _ (List.of_mem_zip (lookup_zip_mem _ _ _ hl')).2
+      | none =>
+        rw [hl', Option.orElse_none] at hg
+        exact (dfltLit_some hg).2
+    · have hmono : ((List.range n).filter fun j => !decide (j ∈ slots)).length ≤
+          ((List.range n).filter fun j => (F.defaults.getD j none).isSome).length := by
+        apply length_filter_mono
+        intro j hj hns
+        simp only [List.mem_range] at hj
+        simp only [Bool.not_eq_true', decide_eq_false_iff_not] at hns
+        have hg := hai j (by simp; omega) (by omega)
+        simp only [List.getElem_range] at hg
+        have hlk : (slots.zip (args.map Spec.unnamed)).lookup j = none := by
+          have := lookup_zip_isSome slots (args.map Spec.unnamed) j (by simp [hsl])
+          cases h : (slots.zip (args.map Spec.unnamed)).lookup j
+          · rfl
+          · rw [h] at this; simp at this; exact absurd this hns
+        rw [hlk, Option.orElse_none] at hg
+        rw [(dfltLit_some hg).1]; rfl
+      have := length_le_eszs args
+      simp only [eszs] at *
+      omega
+  · cases hr
 
 end Gala.M5

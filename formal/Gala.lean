@@ -31,6 +31,7 @@ import Gala.M5.StdExcerptCheck
 import Gala.M5.StructGo
 import Gala.M5.SealedGo
 import Gala.M5.UnapplyDecl
+import Gala.M5.Resolve
 import Gala.M5.Call
 import Gala.M5.UnapplyGo
 import Gala.M5.MatchGo
@@ -68,6 +69,7 @@ import Gala.M5.MainDiv
 import Gala.M5.Program
 import Gala.M5.ProgramInst
 import Gala.M5.InterpInst
+import Gala.M5.ResolveInst
 import Gala.M6.SynEq
 import Gala.M6.Validate
 import Gala.M6.ValidateInst
