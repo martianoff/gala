@@ -2869,7 +2869,7 @@ func (t *galaASTTransformer) aliasCompanionApplyCall(
 		t.positionalCallBuildsStructLiteral(targetMeta, fields, len(args)) {
 		return nil, false, nil
 	}
-	handled, call, err := t.tryTransformCompanionApplyOrStructCtor(targetFun, targetName, args, list, slotType, line, col)
+	handled, call, err := t.tryTransformCompanionApplyOrStructCtor(targetFun, targetName, args, list, slotType, nil, line, col)
 	if !handled && err == nil && targetMeta.IsSealed {
 		return nil, true, t.aliasOfSealedError(aliasName, targetFun, targetMeta, line, col)
 	}
