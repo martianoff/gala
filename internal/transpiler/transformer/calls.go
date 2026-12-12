@@ -288,18 +288,23 @@ func (t *galaASTTransformer) lowerCallSuffix(base ast.Expr, c callSrc) (ast.Expr
 		// Empty argument list - check for zero-argument Apply method
 		typeName := t.getBaseTypeName(base)
 		if typeName != "" && !ownFunc {
+			// An alias declared further down is bound for the Apply paths
+			// below, as tryTransformCompanionApplyOrStructCtor binds it.
+			defer t.bindForwardAliases(typeName)()
 			// Use unified resolution to find type metadata
 			typeMeta := t.getTypeMeta(typeName)
+			// An alias called with no arguments is called as the type it
+			// names, as with arguments (aliasCompanionApplyCall): `MyCfg()`
+			// for `type MyCfg Cfg` reaches Cfg's Apply. A call none of the
+			// Apply paths takes is left as the alias.
+			origBase, origTypeName, viaAlias := base, typeName, false
 			if typeMeta != nil {
-				// An alias called with no arguments is called as the type it
-				// names, as with arguments (aliasCompanionApplyCall):
-				// `MyCfg()` for `type MyCfg Cfg` reaches Cfg's Apply.
 				targetFun, targetName, targetMeta, ok, err := t.aliasApplyTarget(base, typeName, typeMeta, sl, sc)
 				if err != nil {
 					return nil, err
 				}
 				if ok {
-					base, typeName, typeMeta = targetFun, targetName, targetMeta
+					base, typeName, typeMeta, viaAlias = targetFun, targetName, targetMeta, true
 				}
 			}
 			if typeMeta != nil {
@@ -340,6 +345,9 @@ func (t *galaASTTransformer) lowerCallSuffix(base ast.Expr, c callSrc) (ast.Expr
 						}
 					}
 				}
+			}
+			if viaAlias {
+				base, typeName = origBase, origTypeName
 			}
 		}
 
@@ -2894,14 +2902,15 @@ func (t *galaASTTransformer) aliasApplyTarget(fun ast.Expr, aliasName string, al
 			return nil, "", nil, false, nil
 		case len(written) == 0 && aliasPassesParamsThrough(named, params):
 			targetFun = t.typeToExpr(named.Base)
-		case len(written) < len(params):
+		case len(written) != len(params):
 			// A partial list names alias parameters, not the named type's,
 			// and an alias that fixes some of the named type's arguments
 			// (`type FPair[B any] Triple[float64, B]`) cannot leave the rest
-			// to the named type's inference without losing them.
+			// to the named type's inference without losing them. Too many
+			// are reported on the alias's own path.
 			return nil, "", nil, false, nil
 		default:
-			targetFun = t.typeToExpr(t.substituteInType(named, t.writtenTypeArgs(params, written[:len(params)])))
+			targetFun = t.typeToExpr(t.substituteInType(named, t.writtenTypeArgs(params, written)))
 		}
 	}
 	return targetFun, targetName, targetMeta, true, nil

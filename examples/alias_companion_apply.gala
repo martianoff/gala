@@ -68,5 +68,9 @@ func main() {
     Println(IntPair(1, 2))
     Println(FloatPair[string](1.5, "x"))
     Println(AppConfig())
+    Println(LateConfig())
     Println(Figure(asForm(Circle(2))))
 }
+
+// An alias declared after its use.
+type LateConfig Config
