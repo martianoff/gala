@@ -430,6 +430,7 @@ go_test(
         "type_import_path_test.go",
         "type_inference_regression_test.go",
         "type_inference_test.go",
+        "type_param_constant_misfit_test.go",
         "type_param_constraint_test.go",
         "type_param_scope_test.go",
         "type_switch_match_test.go",
