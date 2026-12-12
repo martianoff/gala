@@ -292,6 +292,14 @@ func (t *galaASTTransformer) instantiatesAnother(call callPat, tc *tailCtx) (ano
 	if typeMentionsTypeParam(fm.ReturnType, keys) {
 		return false, nil
 	}
+	// A parameter of another type naming one (`xs []T`) bound nothing: its
+	// argument is of a type the inference could not tell, which may bind T
+	// to T in Go's call, as it binds a T parameter's.
+	for _, pt := range fm.ParamTypes {
+		if defaults[pt.String()] == nil && typeMentionsTypeParam(pt, keys) {
+			return false, nil
+		}
+	}
 	// Go's call infers every type parameter from its arguments, or it does
 	// not build (an Option[V] result whose V no argument binds). A constraint
 	// naming a constant-bound one (`S SliceOf[E]`) binds that one through the
@@ -511,20 +519,20 @@ func (t *galaASTTransformer) buildTailCallStep(
 		return nil, false, nil
 	}
 
+	// Only plain positional expression arguments are supported.
+	if !t.plainArgs(call) {
+		return nil, false, nil
+	}
 	lowered := make([]ast.Expr, len(args))
 	srcs := make([]exprSrc, len(args))
+	hidden := make([]bool, len(args))
+	// bound[i]: the type parameter the constants bind that parameter i is
+	// of, "" for any other parameter.
+	bound := make([]string, len(args))
 	for i, a := range args {
-		// Named arguments (name = expr) are not supported for the rewrite.
-		if a.named() {
-			return nil, false, nil
-		}
 		v, err := t.argContent(a)
 		if err != nil {
 			return nil, false, err
-		}
-		// Only plain positional expression arguments are supported.
-		if v.lambda.ok() || v.spread || !v.expr.ok() {
-			return nil, false, nil
 		}
 		srcs[i] = v.expr
 		t.nativeShape(v.expr.node, "tail call")
@@ -538,40 +546,39 @@ func (t *galaASTTransformer) buildTailCallStep(
 		if err := t.checkSlotFill(arg, paramType, v.expr.at()); err != nil {
 			return nil, false, err
 		}
-		hidden := namesAny(tc.paramTypes[i], hiding)
+		hidden[i] = namesAny(tc.paramTypes[i], hiding)
 		if asserted := t.wrapWithAssertion(arg, tc.paramTypes[i]); asserted != arg {
 			// The assertion spells the parameter's type in the body; where a
 			// parameter hides it, keep the real recursion.
-			if hidden {
+			if hidden[i] {
 				return nil, false, nil
 			}
 			arg = asserted
 		}
 		lowered[i] = arg
-	}
-	// Each argument of a type parameter the constants bind is a constant:
-	// one the inference could not type (a Go call's result) may be a T,
-	// which makes the call this very function, kept a plain loop step.
-	for i, arg := range lowered {
-		if id, ok := tc.paramTypes[i].(*ast.Ident); ok && defaults[id.Name] != nil && !t.isUntypedConstArg(arg) {
-			defaults = nil
-			break
+		if id, ok := tc.paramTypes[i].(*ast.Ident); ok && defaults[id.Name] != nil {
+			bound[i] = id.Name
+			// Each such argument is a constant: one the inference could not
+			// type (a Go call's result) may be a T, which makes the call this
+			// very function, kept a plain loop step.
+			if !t.isUntypedConstArg(arg) {
+				defaults = nil
+			}
 		}
 	}
 
 	rhsExprs := make([]ast.Expr, len(args)) // what each parameter is assigned
 	stmts := make([]ast.Stmt, 0, len(args)+2)
 	for i, arg := range lowered {
-		hidden := namesAny(tc.paramTypes[i], hiding)
 		// A constant of a type parameter the constants bind goes in as its
 		// default type (`1` as a float64 beside a `2.5`) through any: a
 		// constant only some types of the set hold (`2.5` under
 		// `~int | ~float64`) is no T for Go, though the guard runs the step
 		// only where T is that type (see guardDefaultStep), so the assertion
 		// holds.
-		if id, ok := tc.paramTypes[i].(*ast.Ident); ok && defaults[id.Name] != nil {
-			def := &ast.CallExpr{Fun: ast.NewIdent(defaults[id.Name].String()), Args: []ast.Expr{arg}}
-			arg = &ast.TypeAssertExpr{X: &ast.CallExpr{Fun: ast.NewIdent("any"), Args: []ast.Expr{def}}, Type: ast.NewIdent(id.Name)}
+		if tp := bound[i]; tp != "" && defaults != nil {
+			def := &ast.CallExpr{Fun: ast.NewIdent(defaults[tp].String()), Args: []ast.Expr{arg}}
+			arg = &ast.TypeAssertExpr{X: &ast.CallExpr{Fun: ast.NewIdent("any"), Args: []ast.Expr{def}}, Type: ast.NewIdent(tp)}
 		}
 		// A tail call whose argument lowers to a function literal (a lambda,
 		// a by-name value, an if-expression or match) is not rewritten: it
@@ -598,7 +605,7 @@ func (t *galaASTTransformer) buildTailCallStep(
 		// #1633): it neither panics nor depends on when it runs, and there it
 		// takes the parameter's type. Otherwise (`1 << n` too) it keeps a `:=`
 		// temporary.
-		if hidden {
+		if hidden[i] {
 			if isLiteralExpr(arg) || isLiteralConstExpr(arg) {
 				rhsExprs[i] = arg
 				continue
