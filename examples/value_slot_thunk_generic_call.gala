@@ -9,6 +9,8 @@ type GThunk[T any] func() T
 
 func run[T any](f GThunk[T]) T = f()
 
+func runTap[T any](f GThunk[T], tap func(T) T) T = tap(f())
+
 // run's T is the GThunk[int] the result names: f is its by-name value.
 func viaResult(f GThunk[int]) GThunk[int] = run(f)
 
@@ -22,6 +24,9 @@ func viaVal(f GThunk[int]) GThunk[int] {
     val g GThunk[int] = run(f)
     return g
 }
+
+// The call's other arguments see that T too: g is a GThunk[int].
+func viaTap(f GThunk[int]) GThunk[int] = runTap(f, (g) => () => g() + 1)
 
 func viaGeneric[U any](f GThunk[U]) GThunk[U] = run(f)
 
@@ -37,6 +42,7 @@ func main() {
     Println(viaIf(f, true)(), viaIf(f, false)())
     Println(viaMatch(f)())
     Println(viaVal(f)())
+    Println(viaTap(f)())
     Println(viaGeneric(f)())
     Println(nested(() => f)())
     Println(outer(run(f)))
