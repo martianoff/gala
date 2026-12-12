@@ -290,14 +290,16 @@ func (t *galaASTTransformer) lowerCallSuffix(base ast.Expr, c callSrc) (ast.Expr
 		if typeName != "" && !ownFunc {
 			// Use unified resolution to find type metadata
 			typeMeta := t.getTypeMeta(typeName)
-			if typeMeta != nil && t.aliasApplyHasDefaults(typeName, typeMeta) {
-				// An alias called with no arguments goes to the defaulted
-				// Apply of the type it names, as a call of that type does
-				// (aliasCompanionApplyCall): `MyCfg()` for `type MyCfg Cfg`.
-				pending := t.expectedArgTypes.takeFor(c.post.owner)
-				handled, expr, err := t.tryTransformCompanionApplyOrStructCtor(base, typeName, nil, argsSrc{}, pending, sl, sc)
-				if err != nil || handled {
-					return expr, err
+			if typeMeta != nil {
+				// An alias called with no arguments is called as the type it
+				// names, as with arguments (aliasCompanionApplyCall):
+				// `MyCfg()` for `type MyCfg Cfg` reaches Cfg's Apply.
+				targetFun, targetName, targetMeta, ok, err := t.aliasApplyTarget(base, typeName, typeMeta, sl, sc)
+				if err != nil {
+					return nil, err
+				}
+				if ok {
+					base, typeName, typeMeta = targetFun, targetName, targetMeta
 				}
 			}
 			if typeMeta != nil {
@@ -2833,65 +2835,85 @@ func (t *galaASTTransformer) aliasCompanionApplyCall(
 	slotType transpiler.Type,
 	line, col int,
 ) (ast.Expr, bool, error) {
-	target, isAlias := t.lookupTypeAlias(aliasName)
-	if !isAlias {
-		return nil, false, nil
-	}
-	if _, own := aliasMeta.Methods["Apply"]; own {
-		return nil, false, nil
-	}
-	target = t.followAliasChain(target)
-	targetName := target.BaseName()
-	if _, again := t.lookupTypeAlias(targetName); again {
-		// The named type's name also reads as an alias (`lib.Opt` found as
-		// a local `type Opt lib.Opt[int]` by its bare name): calling it
-		// would come back here.
-		return nil, false, nil
-	}
-	targetMeta := t.getTypeMeta(targetName)
-	if targetMeta == nil {
-		return nil, false, nil
-	}
-	if _, hasApply := targetMeta.Methods["Apply"]; !hasApply && !targetMeta.IsSealed {
-		return nil, false, nil
+	targetFun, targetName, targetMeta, ok, err := t.aliasApplyTarget(fun, aliasName, aliasMeta, line, col)
+	if !ok || err != nil {
+		return nil, err != nil, err
 	}
 	// Left to the alias's path so that the literal keeps the alias's spelling.
 	if fields := t.structFields[resolvedTypeName]; !targetMeta.IsSealed && len(args) == len(fields) &&
 		t.positionalCallBuildsStructLiteral(targetMeta, fields, len(args)) {
 		return nil, false, nil
 	}
-	// The named type with the alias's type arguments put in: written ones
-	// for its parameters, or none at all, so that the call infers them as a
-	// call of the named type does.
-	targetFun := t.typeToExpr(target)
+	handled, call, err := t.tryTransformCompanionApplyOrStructCtor(targetFun, targetName, args, list, slotType, line, col)
+	if !handled && err == nil && targetMeta.IsSealed {
+		return nil, true, t.aliasOfSealedError(aliasName, targetFun, targetMeta, line, col)
+	}
+	return call, handled, err
+}
+
+// aliasApplyTarget is the type the alias aliasName names, as the callee of a
+// call of it (targetFun), when that type has a companion Apply: the named
+// type with the alias's type arguments put in, written ones for its
+// parameters or none at all, so that the call infers them as a call of the
+// named type does. ok is false when the alias has an Apply of its own, the
+// named type has none, or the alias's type arguments cannot be put in. A
+// sealed named type without an Apply is an error: no call constructs it.
+func (t *galaASTTransformer) aliasApplyTarget(fun ast.Expr, aliasName string, aliasMeta *transpiler.TypeMetadata, line, col int) (
+	targetFun ast.Expr, targetName string, targetMeta *transpiler.TypeMetadata, ok bool, err error) {
+	target, isAlias := t.lookupTypeAlias(aliasName)
+	if !isAlias {
+		return nil, "", nil, false, nil
+	}
+	if _, own := aliasMeta.Methods["Apply"]; own {
+		return nil, "", nil, false, nil
+	}
+	target = t.followAliasChain(target)
+	targetName = target.BaseName()
+	targetMeta = t.getTypeMeta(targetName)
+	if targetMeta == nil {
+		return nil, "", nil, false, nil
+	}
+	if _, hasApply := targetMeta.Methods["Apply"]; !hasApply {
+		if targetMeta.IsSealed {
+			return nil, "", nil, false, t.aliasOfSealedError(aliasName, t.typeToExpr(target), targetMeta, line, col)
+		}
+		return nil, "", nil, false, nil
+	}
+	if _, again := t.lookupTypeAlias(targetName); again {
+		// The named type's name also reads as an alias (`lib.Opt` found as
+		// a local `type Opt lib.Opt[int]` by its bare name): calling it
+		// would come back here.
+		return nil, "", nil, false, nil
+	}
+	targetFun = t.typeToExpr(target)
 	if params := aliasMeta.TypeParams; len(params) > 0 {
 		_, written := splitCallFunTypeArgs(fun)
-		named, ok := t.aliasedStructType(target, params)
+		named, isGeneric := t.aliasedStructType(target, params)
 		switch {
-		case !ok:
-			return nil, false, nil
+		case !isGeneric:
+			return nil, "", nil, false, nil
 		case len(written) == 0 && aliasPassesParamsThrough(named, params):
 			targetFun = t.typeToExpr(named.Base)
 		case len(written) < len(params):
 			// A partial list names alias parameters, not the named type's,
 			// and an alias that fixes some of the named type's arguments
 			// (`type FPair[B any] Triple[float64, B]`) cannot leave the rest
-			// to the named type's inference without losing them: both are
-			// left to the alias's own path.
-			return nil, false, nil
+			// to the named type's inference without losing them.
+			return nil, "", nil, false, nil
 		default:
 			targetFun = t.typeToExpr(t.substituteInType(named, t.writtenTypeArgs(params, written[:len(params)])))
 		}
 	}
-	handled, call, err := t.tryTransformCompanionApplyOrStructCtor(targetFun, targetName, args, list, slotType, line, col)
-	if !handled && err == nil && targetMeta.IsSealed {
-		// No call constructs a sealed type without an Apply: reported as for
-		// the type itself (checkTypeUsedAsConstructor), but under the alias's
-		// name, which typeAsConstructorError would replace with the target's.
-		typeName, qualifiedName := extractTypeNameFromExpr(targetFun)
-		return nil, true, typeNotConstructorError(aliasName, t.constructorHintFor(typeName, qualifiedName, targetMeta), line, col, false)
-	}
-	return call, handled, err
+	return targetFun, targetName, targetMeta, true, nil
+}
+
+// aliasOfSealedError reports a call of the alias aliasName of a sealed type
+// that no call constructs: as for the type itself (checkTypeUsedAsConstructor),
+// but under the alias's name, which typeAsConstructorError would replace with
+// the target's.
+func (t *galaASTTransformer) aliasOfSealedError(aliasName string, targetFun ast.Expr, targetMeta *transpiler.TypeMetadata, line, col int) error {
+	typeName, qualifiedName := extractTypeNameFromExpr(targetFun)
+	return typeNotConstructorError(aliasName, t.constructorHintFor(typeName, qualifiedName, targetMeta), line, col, false)
 }
 
 // aliasPassesParamsThrough reports whether the alias's type parameters are
@@ -2908,24 +2930,6 @@ func aliasPassesParamsThrough(named transpiler.GenericType, aliasParams []string
 		}
 	}
 	return true
-}
-
-// aliasApplyHasDefaults reports whether name is an alias without an Apply of
-// its own that names a type whose Apply has parameter defaults.
-func (t *galaASTTransformer) aliasApplyHasDefaults(name string, aliasMeta *transpiler.TypeMetadata) bool {
-	if _, own := aliasMeta.Methods["Apply"]; own {
-		return false
-	}
-	target, isAlias := t.lookupTypeAlias(name)
-	if !isAlias {
-		return false
-	}
-	targetMeta := t.getTypeMeta(t.followAliasChain(target).BaseName())
-	if targetMeta == nil {
-		return false
-	}
-	apply, has := targetMeta.Methods["Apply"]
-	return has && len(apply.DefaultExprs) > 0
 }
 
 // positionalCallBuildsStructLiteral reports whether a call of the struct type
