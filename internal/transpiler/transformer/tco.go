@@ -484,10 +484,16 @@ func (t *galaASTTransformer) buildTailCallStep(
 		return nil, false, nil
 	}
 	// The guard and the step spell `any` and the default types, which a
-	// binding or type of the package may name: the step is then a plain
-	// loop step, as it was.
-	if len(defaults) > 0 && (t.namesSomethingElse("any") || slices.ContainsFunc(slices.Collect(maps.Values(defaults)), func(d transpiler.Type) bool { return t.namesSomethingElse(d.String()) })) {
-		defaults = nil
+	// binding or type of the package may name: the call is then the call
+	// alone, as Go's call names none of them.
+	if len(defaults) > 0 {
+		shadowed := t.namesSomethingElse("any")
+		for _, d := range defaults {
+			shadowed = shadowed || t.namesSomethingElse(d.String())
+		}
+		if shadowed {
+			return nil, false, nil
+		}
 	}
 	lowered := make([]ast.Expr, len(args))
 	srcs := make([]exprSrc, len(args))
