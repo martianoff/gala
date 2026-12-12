@@ -1,0 +1,41 @@
+package main
+
+type GThunk[T any] func() T
+
+func run[T any](f GThunk[T]) T = f()
+
+// In a generic body, a value of the parameter's own function type is that
+// function, as in a concrete body, also where the call's slot does not say
+// what the thunk returns: an unannotated val, an interpolation, a recursive call.
+func rec[T any](n int, f GThunk[T]) T {
+    if (n == 0) {
+        return f()
+    }
+    val r = rec(n - 1, f)
+    r
+}
+
+func show[U any](g GThunk[U]) string {
+    val o = run(g)
+    s"$o ${run(g)}"
+}
+
+func showInt(g GThunk[int]) string {
+    val o = run(g)
+    s"$o ${run(g)}"
+}
+
+// A bare statement runs g, as in a concrete body.
+func touch[U any](g GThunk[U]) {
+    run(g)
+}
+
+func main() {
+    touch(() => {
+        Println("touched")
+        0
+    })
+    Println(rec(3, () => 7))
+    Println(show(() => 7))
+    Println(showInt(() => 7))
+}

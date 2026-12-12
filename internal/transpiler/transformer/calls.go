@@ -3249,6 +3249,7 @@ func (t *galaASTTransformer) lowerFunctionArg(
 	if callCtx.funcMeta != nil && paramIdx >= 0 && paramIdx < len(callCtx.funcMeta.ParamTypes) {
 		s.declared = callCtx.funcMeta.ParamTypes[paramIdx]
 		s.declaredResults = t.declaredThunkResults(s.declared, callCtx)
+		s.slotUnknown = transpiler.IsUnusable(callCtx.slotType)
 	}
 	// Read only by a placeholder lambda filling the slot (knownPlaceholderResult).
 	if !v.lambda.ok() && t.isPlaceholderLambdaArg(v.expr, expected) {
@@ -7719,23 +7720,28 @@ func (t *galaASTTransformer) sameFuncOrType(a, b transpiler.Type) bool {
 // ofDeclaredFuncType reports whether expr's type is the named function type
 // s.declared, a free function's parameter type as the callee writes it
 // (`GThunk[T]`, an alias of `func() T`), where slotType's result still names
-// a type parameter and the slot the call itself fills binds that result
+// a type parameter, and the slot the call itself fills is unknown (s.slotUnknown:
+// an unannotated val, an interpolation) or binds that result
 // (s.declaredResults) to types other than expr's: expr is then a function
-// value passed as itself (`pass[T](f GThunk[T]) T = run(f)`). A value whose
-// type is the thunk's result (a `Lazy[U]` where `force(l)` fills a
-// `Lazy[U]`), or where the call's slot is unknown, is a by-name value, lifted
-// as ever. Once the slot is `func() T`, its result naming a type parameter
-// leaves wrapExprAsThunkIfNeeded undecided between the two.
+// value passed as itself, as a value of a concrete instance of the type is
+// (`pass[T](f GThunk[T]) T = run(f)`, `val r = rec(n - 1, f)`). A value
+// whose type is the thunk's result as the call's slot binds it (a `Lazy[U]`
+// where `force(l)` fills a `Lazy[U]`) is a by-name value, lifted as ever, as
+// is one where a known slot binds nothing in the result (an outer call's
+// unbound type parameter). Once the slot is `func() T`, its result
+// naming a type parameter leaves wrapExprAsThunkIfNeeded undecided between
+// the two.
 func (t *galaASTTransformer) ofDeclaredFuncType(expr ast.Expr, s slot, slotType transpiler.Type) bool {
 	switch s.declared.(type) {
 	case transpiler.NamedType, transpiler.GenericType:
 	default:
 		return false
 	}
-	// Only where the call's own slot says what the thunk returns: else the
-	// value is read as on master. Checked before expr's type is looked up,
-	// which records a type it cannot resolve.
-	if len(s.declaredResults) == 0 {
+	// A slot that is known but binds nothing in the thunk's result (one of
+	// an outer call's unbound type parameters) leaves the value as on master.
+	// Checked before expr's type is looked up, which records a type it cannot
+	// resolve.
+	if len(s.declaredResults) == 0 && !s.slotUnknown {
 		return false
 	}
 	ft, ok := slotType.(transpiler.FuncType)

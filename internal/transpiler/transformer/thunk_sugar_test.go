@@ -764,3 +764,29 @@ func main() {
 	assert.Contains(t, out, "return run(l)", "l must be passed as itself; generated:\n%s", out)
 	assert.NotContains(t, out, "func() GThunk[U] {", "l must not be lifted into a thunk; generated:\n%s", out)
 }
+
+// A value of the parameter's own generic function type is passed as itself
+// also where the call's slot is unknown, as a concrete instance's is: an
+// unannotated val, a bare statement, an interpolation.
+func TestThunkSugar_OwnFunctionTypeWithUnknownSlot(t *testing.T) {
+	input := `package main
+
+type GThunk[T any] func() T
+
+func run[T any](f GThunk[T]) T = f()
+
+func show[U any](g GThunk[U]) string {
+    val o = run(g)
+    run(g)
+    s"$o ${run(g)}"
+}
+
+func main() {
+    Println(show(() => 7))
+}`
+
+	out, err := newThunkSugarTranspiler().Transpile(input, "")
+	require.NoError(t, err)
+	assert.Equal(t, 3, strings.Count(out, "run(g)"), "each g must be passed as itself; generated:\n%s", out)
+	assert.NotContains(t, out, "func() GThunk[U] {", "g must not be lifted into a thunk; generated:\n%s", out)
+}
