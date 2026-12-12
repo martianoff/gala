@@ -1652,6 +1652,15 @@ theorem spin_program_diverges : ∀ m, (runProgramAt .gc spinQ m m).1 = .fuel :=
   Gala.M5.spin_program_diverges
 
 open Gala Gala.M5 GoCore.Full in
+theorem big_lowerProgram : lowerProgram 11 bigProg = none :=
+  Gala.M5.big_lowerProgram
+
+open Gala Gala.M5 GoCore.Full in
+theorem litsE_pat : litsE (.mtch (.name "n") [(.lit (.int (2 ^ 63)), none, .lit (.int 0))]) = false ∧
+    litsE (.binary "+" (.lit (.int (-2 ^ 63))) (.lit (.int (2 ^ 63 - 1)))) = true :=
+  Gala.M5.litsE_pat
+
+open Gala Gala.M5 GoCore.Full in
 theorem sprintf_correct : ∀ (ds : Spec.Decls) (c : Ctx) (g : St) {ps : List IPart} {vs : List Spec.Val}
     {ws : List Val}, IRel ps vs ws → ∀ (n : Nat), 7 + (fmtChars ps).length ≤ n → ∀ (ft : Ty),
     ∃ t, Spec.Print.interp ds vs = .ok t ∧

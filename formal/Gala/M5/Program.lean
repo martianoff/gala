@@ -31,12 +31,77 @@ def lowerAll (K : Nat) (ds : Spec.Decls) (F : Spec.Func) (u : Bool) :
   let lb ← lowerMain K ds (progSigs ds u) F
   pure (fs, lb)
 
+/-! ## Integer literals fit `int`
+
+The lowering writes an integer literal as it is (`lowerLit`), and Go gives an untyped
+constant in a value position the type `int`, so one outside `[-2^63, 2^63)` is Go gc
+rejects. galaspec's run stops `unsupported` at such a literal (`Spec.intLit`), but only when
+it evaluates it: `lowerProgram` refuses a program with one anywhere, run or not. -/
+
+/-- `l` is not an integer literal outside `int`. -/
+def litFits : Spec.Lit → Bool
+  | .int v => decide (Spec.intMin ≤ v ∧ v ≤ Spec.intMax)
+  | _ => true
+
+mutual
+/-- Every integer literal pattern in `p` fits `int`. -/
+def litsP : Spec.Pat → Bool
+  | .lit l => litFits l
+  | .tuple ps => litsPs ps
+  | .extract _ ps => litsPs ps
+  | .wild | .name _ | .unsupported _ => true
+  termination_by structural p => p
+def litsPs : List Spec.Pat → Bool
+  | [] => true
+  | p :: ps => litsP p && litsPs ps
+  termination_by structural ps => ps
+end
+
+mutual
+/-- Every integer literal in `e`, its patterns' included, fits `int`. -/
+def litsE : Spec.Expr → Bool
+  | .lit l => litFits l
+  | .unary _ e | .paren e | .select e _ | .incdec _ e | .lambda _ _ e | .named _ e => litsE e
+  | .binary _ l r => litsE l && litsE r
+  | .call c as => litsE c && litsEs as
+  | .tuple es | .block es | .interp es => litsEs es
+  | .ifExpr c a b => litsE c && litsE a && litsE b
+  | .mtch s cs => litsE s && litsCases cs
+  | .ifStmt c a b => litsE c && litsE a && litsOE b
+  | .ret v => litsOE v
+  | .assign _ ts vs => litsEs ts && litsEs vs
+  | .decl _ _ _ _ vs => litsEs vs
+  | .name _ | .unsupported _ => true
+  termination_by structural e => e
+def litsEs : List Spec.Expr → Bool
+  | [] => true
+  | e :: es => litsE e && litsEs es
+  termination_by structural es => es
+def litsOE : Option Spec.Expr → Bool
+  | none => true
+  | some e => litsE e
+  termination_by structural o => o
+def litsCases : List (Spec.Pat × Option Spec.Expr × Spec.Expr) → Bool
+  | [] => true
+  | (p, g, b) :: cs => litsP p && litsOE g && litsE b && litsCases cs
+  termination_by structural cs => cs
+end
+
+/-- Every integer literal of `ds` fits `int`: in each function's body and default values,
+    and in each struct's and sealed case's field defaults. -/
+def litsOK (ds : Spec.Decls) : Bool :=
+  let fld (f : Spec.Field) := litsOE f.default
+  ds.funcs.all (fun x => litsE x.2.body && x.2.defaults.all litsOE) &&
+    ds.structs.all (fun x => x.2.all fld) &&
+    ds.sealeds.all (fun x => x.2.all fun v => v.fields.all fld)
+
 /-- **The lowering of a whole program**: see the module docstring. The `fmt` flag is decided
     as for `lowerProg` (`withFmt`), over every body, `main`'s included. -/
 def lowerProgram (K : Nat) (p : Spec.Program) : Option Program :=
   match Spec.collect (Spec.foldConstants p) with
   | (ds, gs) =>
-    if gs.isEmpty && ds.unsupported.isEmpty && namesOK ds && sealedOK ds && !(declKeys ds).contains "main" then
+    if gs.isEmpty && ds.unsupported.isEmpty && namesOK ds && sealedOK ds && !(declKeys ds).contains "main" &&
+        litsOK ds then
       match ds.funcs.lookup "main" with
       | some F =>
         match withFmt (fun r => usesFmt (r.1 ++ [mainEntry r.2])) (fmOK ds) (lowerAll K ds F) with
@@ -64,7 +129,7 @@ theorem lowerProgram_some {K : Nat} {p : Spec.Program} {q : Program} (h : lowerP
   case isFalse => cases h
   rename_i hok
   simp only [Bool.and_eq_true, List.isEmpty_iff, Bool.not_eq_true'] at hok
-  obtain ⟨⟨⟨⟨hg, hu⟩, hn⟩, hs⟩, hm⟩ := hok
+  obtain ⟨⟨⟨⟨⟨hg, hu⟩, hn⟩, hs⟩, hm⟩, -⟩ := hok
   subst hg
   split at h
   case h_2 => cases h

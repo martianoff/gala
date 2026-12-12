@@ -383,4 +383,18 @@ theorem spinM_spec_diverges : ∀ n, (Spec.run spinProg n).1 = .fuel := by
 theorem spin_program_diverges : ∀ m, (runProgramAt .gc spinQ m m).1 = .fuel :=
   program_diverge_gc (Nat.le_refl _) spinM_lowerProgram spinM_spec_diverges
 
+/-! ## A literal outside `int` is refused -/
+
+/-- `tco_factorial` with `factorial(2^63, 1)` for `factorial(10, 1)`: gc rejects the
+    literal, so the lowering refuses the program, though every other check passes. -/
+def bigProg : Spec.Program :=
+  ⟨[⟨"examples/tco_factorial.gala", "main", [.func factorialF, .func { factMainF with
+    body := .block [.call (.name "Println") [.call (.name "factorial") [.lit (.int (2 ^ 63)), .lit (.int 1)]]] }]⟩]⟩
+
+theorem big_lowerProgram : lowerProgram 11 bigProg = none := by decide +kernel
+
+/-- The literal check reads patterns too, and `-2^63` and `2^63 - 1` fit. -/
+theorem litsE_pat : litsE (.mtch (.name "n") [(.lit (.int (2 ^ 63)), none, .lit (.int 0))]) = false ∧
+    litsE (.binary "+" (.lit (.int (-2 ^ 63))) (.lit (.int (2 ^ 63 - 1)))) = true := by decide +kernel
+
 end Gala.M5
