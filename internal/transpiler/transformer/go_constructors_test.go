@@ -399,6 +399,29 @@ func main() { Println(F[int](0).Flag, F[int](0).Rate > 0, P(1).Eq(1, 1)) }`,
 			absent: []string{"func WithFFlag", "func WithFRate", "func WithPEq"},
 		},
 		{
+			// A default that constructs another generic struct reads the
+			// fields it leaves out against the constructor's type
+			// parameters (#1728): one Go cannot write for every T makes the
+			// field a parameter, one it can keeps the option.
+			name: "a default constructing a struct whose default Go cannot write for every T",
+			src: `package main
+
+struct In[T any](Z T, Y Option[T] = Some(1))
+
+struct Out[T any](Z T, F func(T) In[T] = (x) => In(x))
+
+struct Fine[T any](Z T, Y Option[T] = None())
+
+struct Wrap[T any](Z T, F func(T) Fine[T] = (x) => Fine(x))
+
+func main() { Println(Out(1).F(2).Y, Wrap(1).F(2).Y) }`,
+			contains: []string{
+				"func NewOut[T any](z T, f func(T) In[T]) Out[T] {",
+				"func WithWrapF[T any](v func(T) Fine[T]) WrapOption[T] {",
+			},
+			absent: []string{"func WithOutF"},
+		},
+		{
 			// A constraint whose types all hold the constant takes it, and
 			// one whose types are all bools takes a constant comparison.
 			name: "a constant default of a type parameter constrained to a number",
