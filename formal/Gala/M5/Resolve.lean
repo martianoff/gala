@@ -77,26 +77,6 @@ def AgreeF (r r' : Except Spec.Stop α × Spec.St) : Prop :=
 
 theorem AgreeF.refl (r : Except Spec.Stop α × Spec.St) : AgreeF r r := ⟨rfl, fun _ => rfl⟩
 
-/-- `AgreeF` survives what comes after. -/
-theorem AgreeF.bind {x y : Spec.M α} {f : α → Spec.M β} {s : Spec.St}
-    (h : AgreeF (x.run.run s) (y.run.run s)) : AgreeF ((x >>= f).run.run s) ((y >>= f).run.run s) := by
-  rw [Spec.run_bind_eq, Spec.run_bind_eq]
-  obtain ⟨h1, h2⟩ := h
-  rcases hx : x.run.run s with ⟨rx, sx⟩
-  rcases hy : y.run.run s with ⟨ry, sy⟩
-  rw [hx, hy] at h1 h2
-  simp only at h1 h2
-  subst h1
-  cases rx with
-  | ok a =>
-    have := h2 (by simp)
-    subst this
-    exact AgreeF.refl _
-  | error e =>
-    refine ⟨rfl, fun he => ?_⟩
-    have hne : (Except.error e : Except Spec.Stop α) ≠ .error .fuel := fun h => he (by cases h; rfl)
-    rw [h2 hne]
-
 /-! ## galaspec's arguments, by position (step 3a) -/
 
 section SpecCall
@@ -327,9 +307,6 @@ theorem forIn_ticks {A B : Type} (F : A → B → Spec.M (ForInStep B)) (step : 
           rw [hF] at this; simp only at this; subst this; rfl
 
 /-! ## Literals -/
-
-theorem litArg_lit {e : Spec.Expr} (h : litArg e = true) : ∃ l, e = .lit l := by
-  unfold litArg at h; split at h <;> first | exact ⟨_, rfl⟩ | cases h
 
 /-- **A literal argument's evaluation**: one step, and its value. -/
 theorem eval_litArg (ds : Spec.Decls) (d : Nat) {e : Spec.Expr} (he : litArg e = true) (t : Spec.St) (k : Nat)
@@ -566,12 +543,10 @@ theorem bindDefaults_lits (ds : Spec.Decls) (d : Nat) (names : List String) (tys
 
 /-! ## List facts -/
 
-theorem length_filter_add_not {α : Type} (p : α → Bool) :
-    ∀ l : List α, (l.filter p).length + (l.filter fun a => !p a).length = l.length
-  | [] => rfl
-  | a :: l => by
-    have := length_filter_add_not p l
-    cases h : p a <;> simp [h] <;> omega
+theorem length_filter_add_not {α : Type} (p : α → Bool) (l : List α) :
+    (l.filter p).length + (l.filter fun a => !p a).length = l.length := by
+  rw [List.length_eq_countP_add_countP p (l := l), List.countP_eq_length_filter, List.countP_eq_length_filter]
+  simp
 
 theorem lookup_zip_map {β γ : Type} (f : β → γ) : ∀ (ks : List Nat) (vs : List β) (j : Nat),
     (ks.zip (vs.map f)).lookup j = ((ks.zip vs).lookup j).map f

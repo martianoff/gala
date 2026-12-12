@@ -379,13 +379,9 @@ theorem eszs_lits : ∀ l : List Spec.Expr, (∀ e ∈ l, litArg e = true) → e
     obtain ⟨c, rfl⟩ : ∃ c, e = .lit c := by cases e <;> simp [litArg] at he; exact ⟨_, rfl⟩
     simp [eszs, esz, ih]; omega
 
-theorem length_filter_mono {α : Type} {p q : α → Bool} : ∀ l : List α, (∀ x ∈ l, p x = true → q x = true) →
-    (l.filter p).length ≤ (l.filter q).length
-  | [], _ => Nat.le_refl _
-  | a :: l, h => by
-    have ih := length_filter_mono l (fun x hx => h x (by simp [hx]))
-    have ha := h a (by simp)
-    cases hp : p a <;> cases hq : q a <;> simp [hp, hq] <;> simp [hp, hq] at ha <;> omega
+theorem length_filter_mono {α : Type} {p q : α → Bool} (l : List α) (h : ∀ x ∈ l, p x = true → q x = true) :
+    (l.filter p).length ≤ (l.filter q).length := by
+  simpa only [List.countP_eq_length_filter] using List.countP_mono_left h
 
 theorem ndflt_range : ∀ (dflts : List (Option Spec.Expr)) (n : Nat),
     ((List.range n).filter fun j => (dflts.getD j none).isSome).length ≤ ndflt dflts
@@ -398,9 +394,7 @@ theorem ndflt_range : ∀ (dflts : List (Option Spec.Expr)) (n : Nat),
       funext j; simp
     rw [hc]
     unfold ndflt at ih ⊢
-    cases hd : d with
-    | none => simp; exact ih
-    | some e => simp; exact ih
+    cases d <;> simpa using ih
 
 /-- **A call's resolved arguments**: those written (in the order written), then literals,
     within the call's size and the callee's defaults. -/
