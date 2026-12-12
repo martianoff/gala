@@ -16,6 +16,8 @@ func (b Box[T]) Pick[U any](d func() U, k func(T) U) U = k(b.v)
 
 func (b Box[T]) Lazy[U any](d func() U) Pair[T, U] = Pair(b.v, d())
 
+func (b Box[T]) Feed[U any](d func() U, k func(U) T) T = k(d())
+
 func wide[U any](x Box[U]) int64 = x.OrElse(4, () => int64(5))
 
 func typed[U any](x Box[U], v int64) int64 = x.OrElse(4, v)
@@ -28,6 +30,8 @@ func slotted[U any](x Box[U]) Pair[U, int] = x.Lazy(4)
 
 func widened[U any](x Box[U]) Pair[U, float64] = x.Lazy(4)
 
+func applied[U any](x Box[U], v U) U = x.Feed(4, (n) => if (n > 3) v else x.v)
+
 func main() {
     Println(wide(Box("a")))
     Println(typed(Box("a"), 7))
@@ -35,4 +39,5 @@ func main() {
     Println(mapped(Box(3), (n) => float64(n) / 2))
     Println(slotted(Box("s")).b)
     Println(widened(Box("s")).b / 8)
+    Println(applied(Box("a"), "b"))
 }

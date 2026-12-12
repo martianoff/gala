@@ -838,6 +838,23 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 			}
 		}
 	}
+	// recvArgsOwn is recvTypeArgTypes with the method's type parameter
+	// names they spell renamed apart: a parameter read with them names the
+	// method's own type parameters only where the method does (`func(U) T`
+	// of a `Box[U]` reads `func(U) __mtpcr0`, not `func(U) U`). It is for
+	// reading a parameter's shape (the lambda probes below), never for
+	// lowering against.
+	recvArgsOwn := recvTypeArgTypes
+	if recvRespelled {
+		callerRename := make(typeSubstMap, len(methodMeta.TypeParams))
+		for k, tp := range methodMeta.TypeParams {
+			callerRename[tp] = transpiler.NamedType{Name: calleeTypeParamPrefix + "r" + itoaInt(k)}
+		}
+		recvArgsOwn = make([]transpiler.Type, len(recvTypeArgTypes))
+		for k, arg := range recvTypeArgTypes {
+			recvArgsOwn[k] = t.substituteInType(arg, callerRename)
+		}
+	}
 
 	// A non-lambda argument of a known type binds its type parameters before
 	// the slot does (FoldLeft's U is the type of its zero value, `Circle`, in
@@ -1442,7 +1459,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 		}
 		// The parameter as the lambda lowering reads it (see the weak
 		// probe below).
-		param, _ := transpiler.UnwrapSendable(t.substituteConcreteTypes(methodMeta.ParamTypes[pi], typeMeta.TypeParams, recvTypeArgTypes))
+		param, _ := transpiler.UnwrapSendable(t.substituteConcreteTypes(methodMeta.ParamTypes[pi], typeMeta.TypeParams, recvArgsOwn))
 		return t.resolveTranspilerTypeAsFuncType(param) != nil && typeMentionsTypeParam(param, slices.Collect(maps.Keys(weakConst)))
 	}
 	var rerun *methodRerun
@@ -1569,7 +1586,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 		if pi := methodParamIndex(methodMeta, i); len(weakConst) > 0 && typeMeta != nil && pi >= 0 && (v.lambda.ok() || t.probesAsLambda(callArg{expr: v.expr, spread: v.spread}, methodMeta.ParamTypes[pi])) {
 			// A probe changes typeSubst between lowerings, so each one
 			// reads the context afresh.
-			paramType := t.substituteConcreteTypes(methodMeta.ParamTypes[pi], typeMeta.TypeParams, recvTypeArgTypes)
+			paramType := t.substituteConcreteTypes(methodMeta.ParamTypes[pi], typeMeta.TypeParams, recvArgsOwn)
 			expr, aerr = t.lowerLambdaOverWeakConst(paramType, weakConst, typeSubst, func() (ast.Expr, error) { return lowerIn(methodCtx()) })
 		} else {
 			expr, aerr = lowerIn(genMethodCtx)
@@ -1587,7 +1604,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 			// lambda's actual result/param types and commit to typeSubst.
 			if pi := methodParamIndex(methodMeta, i); typeMeta != nil && pi >= 0 {
 				if paramFT, ok := methodMeta.ParamTypes[pi].(transpiler.FuncType); ok {
-					substitutedParamFT := t.substituteConcreteTypes(paramFT, typeMeta.TypeParams, recvTypeArgTypes)
+					substitutedParamFT := t.substituteConcreteTypes(paramFT, typeMeta.TypeParams, recvArgsOwn)
 					if actualFT, isFT := t.lambdaActualFuncType(expr).(transpiler.FuncType); isFT {
 						inferredMap := make(map[string]transpiler.Type)
 						t.unifyForInference(substitutedParamFT, actualFT, methodMeta.TypeParams, inferredMap)

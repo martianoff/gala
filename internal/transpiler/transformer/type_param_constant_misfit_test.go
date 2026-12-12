@@ -95,6 +95,13 @@ func (b Box[T]) Lazy[U any](d func() U) Pair[T, U] = Pair(b.v, d())
 func slotted[U any](x Box[U]) Pair[U, int] = x.Lazy(4)
 
 func widened[U any](x Box[U]) Pair[U, float64] = x.Lazy(4)`,
+		// A lambda's parameter type, `func(U) T` of a `Box[U]`, names the
+		// caller's U for T: its body binds the method's U to nothing.
+		`struct Box[T any](v T)
+
+func (b Box[T]) Feed[U any](d func() U, k func(U) T) T = k(d())
+
+func applied[U any](x Box[U], v U) U = x.Feed(4, (n) => if (n > 3) v else x.v)`,
 	}
 	for _, src := range accepted {
 		_, err := trans.Transpile("package main\n\n"+src+"\n", "")
