@@ -2847,11 +2847,6 @@ func (t *galaASTTransformer) aliasCompanionApplyCall(
 	line, col int,
 ) (ast.Expr, bool, error) {
 	targetFun, targetName, targetMeta, ok, err := t.aliasApplyTarget(fun, aliasName, aliasMeta, line, col)
-	if err != nil && len(args) == 1 && t.getExprTypeName(args[0]).IsNil() {
-		// Maybe a conversion of a value of the sealed type whose type is not
-		// known here: left to the alias's own path.
-		return nil, false, nil
-	}
 	if !ok || err != nil {
 		return nil, err != nil, err
 	}
@@ -2876,6 +2871,10 @@ func (t *galaASTTransformer) aliasCompanionApplyCall(
 // sealed named type without an Apply is an error: no call constructs it.
 func (t *galaASTTransformer) aliasApplyTarget(fun ast.Expr, aliasName string, aliasMeta *transpiler.TypeMetadata, line, col int) (
 	targetFun ast.Expr, targetName string, targetMeta *transpiler.TypeMetadata, ok bool, err error) {
+	if !t.isTypeBaseExpr(fun) {
+		// A method or value of the alias's name (`s.AppConfig()`).
+		return nil, "", nil, false, nil
+	}
 	target, isAlias := t.lookupTypeAlias(aliasName)
 	if !isAlias {
 		return nil, "", nil, false, nil
