@@ -3245,13 +3245,13 @@ func (t *galaASTTransformer) outerBoundArgSlot(v argValue, expected transpiler.T
 		return expected
 	}
 	// Each binding is the slot's own type, no interface: a wider slot
-	// (`Try[any]`, or the `any` an open slot holds) says nothing of what the
-	// inner call returns.
+	// (`Try[Stringer]`) says nothing of what the inner call returns. An `any`
+	// binding, the one an open slot holds too, concreteFuncSlot rejects below.
 	named := map[string]bool{}
 	t.collectReferencedParams(mm.ParamTypes[i], callCtx.applyTypeParams, named)
 	for tp := range named {
 		b, ok := fromSlot[tp]
-		if !ok || t.isInterfaceType(b) || typeNameMatches(b, func(name string) bool { return name == "any" }) {
+		if !ok || t.isInterfaceType(b) {
 			return expected
 		}
 	}
