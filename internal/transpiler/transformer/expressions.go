@@ -708,6 +708,10 @@ type slot struct {
 	// (`Try(force(l))`), is not unknown: it may still take the thunk's
 	// result, so the value there is lifted as before.
 	callSlot transpiler.Type
+	// byName: the slot is an argument's, where a plain value filling a thunk
+	// is passed by name (wrapExprAsThunkIfNeeded); the call that is its
+	// value is told so (functionCallContext.slotByName).
+	byName bool
 	// tryThunk: the slot is the thunk parameter of Try(...), which turns an
 	// error into a Failure, so a Go call there yields its plain value and
 	// panics on the error rather than producing a Try (see tryThunkValue).
@@ -891,7 +895,7 @@ func (t *galaASTTransformer) lowerAgainstSlot(e exprSrc, s slot, strict bool) (a
 	// generic calls that read it match its structure (`Try[Email]` for
 	// `type Checked Try[Email]`) to bind their type arguments.
 	if hint := t.followAliasChain(s.typ); t.consumesSlotType(e, hint) {
-		release := t.expectedArgTypes.pushFor(hint, t.hintKey(e.solePostfix()))
+		release := t.expectedArgTypes.pushSlotFor(hint, t.hintKey(e.solePostfix()), s.byName)
 		defer release()
 	}
 	expr, err := t.lowerExpr(e)

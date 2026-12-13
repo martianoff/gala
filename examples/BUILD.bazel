@@ -264,6 +264,14 @@ gala_exec_test(
     expected = "try_by_name_generic_call.out",
 )
 
+# A generic call filling a result or val of its parameter's thunk type takes
+# the argument by name, typed by that slot (#1760).
+gala_exec_test(
+    name = "value_slot_thunk_generic_call",
+    src = "value_slot_thunk_generic_call.gala",
+    expected = "value_slot_thunk_generic_call.out",
+)
+
 # A wildcard typed pattern holds for every instance on a subject of type any
 # or of a type parameter too (#1644).
 gala_exec_test(
