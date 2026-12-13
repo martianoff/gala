@@ -175,36 +175,37 @@ theorem methIs_sound {p : PkgCtx} {k : String} {me : Method} (h : methIs p k me 
   · rename_i me' hme; rw [hme, methEq_sound h]
   · cases h
 
-/-- `StdOptOK` of the package `p`, decided. -/
-def stdPkgOK (p : PkgCtx) : Bool :=
-  objIs p "Immutable" (.type (immFile p) immSpec) &&
-  objIs p "NewImmutable" (.func (immFile p) immTps newImmSig (some newImmBody)) &&
-  methIs p "Immutable.Get" (getMethod (immFile p)) &&
-  objIs p "Option" (.type (optFile p) optSpec) &&
-  objIs p "Some" (.type (optFile p) (optCaseSpec "Some")) &&
-  objIs p "None" (.type (optFile p) (optCaseSpec "None")) &&
-  objIs p "Tuple" (.type (tupFile p) tupleSpec) &&
-  objIs p "_Option_Some" (.const (optFile p) (some (.ident "uint8")) (some (.intLit 1)) 0) &&
-  objIs p "_Option_None" (.const (optFile p) (some (.ident "uint8")) (some (.intLit 0)) 1) &&
-  methIs p "Some.Apply" (someApplyMethod (optFile p)) &&
-  methIs p "None.Apply" (noneApplyMethod (optFile p)) &&
-  !p.objs.contains "uint8" &&
-  methIs p "Option.isSome" (isSomeMethod (optFile p)) &&
-  methIs p "Option.IsDefined" (isDefinedMethod (optFile p)) &&
-  !p.objs.contains "bool"
+/-- Each fact `StdOptOK` states of the package `p`, decided, by the name a diagnostic gives. -/
+def stdItems (p : PkgCtx) : List (String × Bool) :=
+  [("Immutable", objIs p "Immutable" (.type (immFile p) immSpec)),
+   ("NewImmutable", objIs p "NewImmutable" (.func (immFile p) immTps newImmSig (some newImmBody))),
+   ("Immutable.Get", methIs p "Immutable.Get" (getMethod (immFile p))),
+   ("Option", objIs p "Option" (.type (optFile p) optSpec)),
+   ("Some", objIs p "Some" (.type (optFile p) (optCaseSpec "Some"))),
+   ("None", objIs p "None" (.type (optFile p) (optCaseSpec "None"))),
+   ("Tuple", objIs p "Tuple" (.type (tupFile p) tupleSpec)),
+   ("_Option_Some", objIs p "_Option_Some" (.const (optFile p) (some (.ident "uint8")) (some (.intLit 1)) 0)),
+   ("_Option_None", objIs p "_Option_None" (.const (optFile p) (some (.ident "uint8")) (some (.intLit 0)) 1)),
+   ("Some.Apply", methIs p "Some.Apply" (someApplyMethod (optFile p))),
+   ("None.Apply", methIs p "None.Apply" (noneApplyMethod (optFile p))),
+   ("no uint8", !p.objs.contains "uint8"),
+   ("Option.isSome", methIs p "Option.isSome" (isSomeMethod (optFile p))),
+   ("Option.IsDefined", methIs p "Option.IsDefined" (isDefinedMethod (optFile p))),
+   ("no bool", !p.objs.contains "bool")]
 
 /-- **The standard library of `c` holds the excerpt**, decided. -/
 def stdOptOKb (c : Ctx) : Bool :=
   match c.pkgs.get? stdPath with
-  | some p => stdPkgOK p
+  | some p => (stdItems p).all (·.2)
   | none => false
 
 theorem stdOptOKb_sound {c : Ctx} (h : stdOptOKb c = true) : ∃ p, StdOptOK c p := by
   unfold stdOptOKb at h
   split at h
   · rename_i p hp
-    simp only [stdPkgOK, Bool.and_eq_true, Bool.not_eq_true'] at h
-    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩, h13⟩, h14⟩, h15⟩ := h
+    simp only [stdItems, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true,
+      Bool.not_eq_true'] at h
+    obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15⟩ := h
     exact ⟨p, ⟨⟨hp, objIs_sound h1, objIs_sound h2, methIs_sound h3⟩, objIs_sound h4, objIs_sound h5,
       objIs_sound h6, objIs_sound h7, objIs_sound h8, objIs_sound h9, methIs_sound h10, methIs_sound h11, h12,
       methIs_sound h13, methIs_sound h14, h15⟩⟩
@@ -337,10 +338,16 @@ end MainRun
 /-- **The std route's checks on the transpiler's program `q`**, against the lowering `lq`,
     all on `Order.gc q`, the program a run in gc's order reads: its first package is
     `main`, which is `lq`'s (`mainEqb`); no package is `fmt`; its `std` holds the excerpt
-    (`stdOptOKb`). -/
-def stdRoute (lq q : Program) : Bool :=
-  ((Order.gc q).packages.head?.map (·.path)).getD "" == "main" && mainEqb lq (Order.gc q) &&
-    !(Order.gc q).packages.any (·.path == "fmt") && stdOptOKb (buildCtx (Order.gc q))
+    (`stdOptOKb`). Each check comes with what `whyStd` says when it fails. -/
+def routeItems (lq q : Program) : List (String × Bool) :=
+  let gq := Order.gc q
+  [("the first package is not main", ((gq.packages.head?.map (·.path)).getD "") == "main"),
+   ("package main is not the lowering's", mainEqb lq gq),
+   ("the program holds a package fmt", !gq.packages.any (·.path == "fmt")),
+   ("the standard library does not hold the excerpt", stdOptOKb (buildCtx gq))]
+
+/-- **The std route holds**: every check of `routeItems`. -/
+def stdRoute (lq q : Program) : Bool := (routeItems lq q).all (·.2)
 
 /-- **The validator for a program that runs `std`**: the lowering of `p` at `K` meets
     `stdRoute` against `q`, and `q`'s initialization is accepted at depth `D` with `S`
@@ -373,8 +380,9 @@ theorem validateStd_setup {K D S : Nat} {p : Spec.Program} {q : Program} (h : va
   rename_i lq hq
   simp only [Bool.and_eq_true, Option.isSome_iff_exists] at h
   obtain ⟨hr, σ, hσ⟩ := h
-  simp only [stdRoute, Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true', List.any_eq_false] at hr
-  obtain ⟨⟨⟨hhead, hme⟩, hnf⟩, hstd⟩ := hr
+  simp only [stdRoute, routeItems, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true, beq_iff_eq,
+    Bool.not_eq_true', List.any_eq_false] at hr
+  obtain ⟨hhead, hme, hnf, hstd⟩ := hr
   have hME := mainEqb_sound hme
   obtain ⟨ps, hps⟩ := stdOptOKb_sound hstd
   have hfpk : (buildCtx (Order.gc q)).pkgs.get? "fmt" = none :=
@@ -524,5 +532,26 @@ theorem validateStd_diverge {K D S : Nat} (hK : 11 ≤ K) {p : Spec.Program} {q 
   have := runProgramAt_adequate .gc q (d := m) (d' := N + 3) (f := m) (f' := f) (by omega) (by omega) hne
   rw [this] at hbig
   exact hne hbig
+
+/-! ## The tool's diagnostics -/
+
+/-- Why `stdRoute lq q` fails, if it does: the first check that does. -/
+def whyStd (lq q : Program) : String :=
+  let gq := Order.gc q
+  match (routeItems lq q).find? (!·.2) with
+  | none => "none"
+  | some (w, _) =>
+    if w == "package main is not the lowering's" then
+      -- the finer reasons `mainEqb` folds together
+      let dots := ((mainPkgOf gq).map fun pk =>
+        pk.files.flatMap fun f => (f.imports.filter (·.name == ".")).map (·.path)).getD []
+      if !dots.isEmpty then s!"main dot-imports {dots}"
+      else if !decide (gq.packages.map (·.path)).Nodup then "two packages have the same path"
+      else w
+    else if w == "the standard library does not hold the excerpt" then
+      match (buildCtx gq).pkgs.get? stdPath with
+      | none => "no standard library"
+      | some p => s!"{w}: {((stdItems p).filter (!·.2)).map (·.1)}"
+    else w
 
 end Gala.M6

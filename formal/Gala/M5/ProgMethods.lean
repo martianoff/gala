@@ -224,7 +224,7 @@ theorem buildPkg_std_methods_eq (names : Std.HashMap String String) (ses : List 
   cases ses.isEmpty <;>
     simp [buildPkg, stdExcerptS, stdExcerpt, stdOptFiles, stdOptionDecls, stdImmFile, stdImmutableDecl, stdGetDecl,
       stdNewImmutableDecl, immSpec, recvBase, immE, optSpec, optCaseSpec, tupleSpec, stdOptTagsDecl, optApplyDecl,
-      optMethodDecl, optE, immFile, optFile, tupFile, getMethod, someApplyMethod, noneApplyMethod, isSomeMethod, isDefinedMethod, insAll,
+      optMethodDecl, optE, getMethod, someApplyMethod, noneApplyMethod, isSomeMethod, isDefinedMethod, insAll,
       hS, hN, hG, hI, hD]
 
 /-- The methods of a lowered program, keyed `T.m`: each case's `Apply` and `Unapply`, and,
