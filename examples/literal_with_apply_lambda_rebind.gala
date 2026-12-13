@@ -10,6 +10,17 @@ struct TwinF[T any](A T, F func(T) T)
 
 func (w TwinF[T]) Apply(a T) TwinF[T] = TwinF(a, (x) => x)
 
+struct Two[T any](A T, F func(T) T, G func(T) T)
+
+func (w Two[T]) Apply(a T) Two[T] = Two(a, (x) => x, (x) => x)
+
+// Apply's second parameter is not the literal's field.
+struct Pick[T any](A T, F func(T) T)
+
+func (p Pick[T]) Apply(a T, g func(int) int) Pick[T] = Pick(a, (x) => x)
+
+func inc(n int) int = n + 1
+
 func main() {
     // The lambda rebinds T from the constant's int to float64.
     val scaled = TwinF(1, (x) => x * 2.5)
@@ -23,6 +34,13 @@ func main() {
     // A whole-number constant keeps T an int, as with no Apply.
     val whole = TwinF(3, (x) => x * 2)
     Println(whole.F(whole.A))
+    // A later lambda rebinds T after an earlier one took the constant's.
+    val two = Two(1, (u) => u, (n) => n * 2.5)
+    Println(two.G(two.F(two.A)))
+    // A field whose Apply parameter differs.
+    val picked = Pick(1, inc)
+    val pickedScaled = Pick(1, (x) => x * 2.5)
+    Println(picked.F(picked.A), pickedScaled.F(pickedScaled.A))
     // Apply itself.
     val viaApply = TwinF(5)
     Println(viaApply.F(viaApply.A))
