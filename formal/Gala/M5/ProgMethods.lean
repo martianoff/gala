@@ -209,9 +209,9 @@ theorem contains_allMethods (c : Ctx)
 
 /-- The standard library excerpt's methods, keyed `T.m` as `buildPkg` keys them. -/
 def stdMeths (ses : List (String × Cases)) : List (String × Method) :=
-  ("Immutable.Get", getMethod) :: if ses.isEmpty then [] else
-    [("Some.Apply", someApplyMethod), ("None.Apply", noneApplyMethod), ("Option.isSome", isSomeMethod),
-     ("Option.IsDefined", isDefinedMethod)]
+  ("Immutable.Get", getMethod 0) :: if ses.isEmpty then [] else
+    [("Some.Apply", someApplyMethod 1), ("None.Apply", noneApplyMethod 1), ("Option.isSome", isSomeMethod 1),
+     ("Option.IsDefined", isDefinedMethod 1)]
 
 theorem buildPkg_std_methods_eq (names : Std.HashMap String String) (ses : List (String × Cases)) :
     (buildPkg names (stdOf ses)).methods = insAll ∅ (stdMeths ses) := by
@@ -224,7 +224,7 @@ theorem buildPkg_std_methods_eq (names : Std.HashMap String String) (ses : List 
   cases ses.isEmpty <;>
     simp [buildPkg, stdExcerptS, stdExcerpt, stdOptFiles, stdOptionDecls, stdImmFile, stdImmutableDecl, stdGetDecl,
       stdNewImmutableDecl, immSpec, recvBase, immE, optSpec, optCaseSpec, tupleSpec, stdOptTagsDecl, optApplyDecl,
-      optMethodDecl, optE, getMethod, someApplyMethod, noneApplyMethod, isSomeMethod, isDefinedMethod, insAll,
+      optMethodDecl, optE, immFile, optFile, tupFile, getMethod, someApplyMethod, noneApplyMethod, isSomeMethod, isDefinedMethod, insAll,
       hS, hN, hG, hI, hD]
 
 /-- The methods of a lowered program, keyed `T.m`: each case's `Apply` and `Unapply`, and,
