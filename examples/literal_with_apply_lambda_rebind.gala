@@ -21,6 +21,15 @@ func (p Pick[T]) Apply(a T, g func(int) int) Pick[T] = Pick(a, (x) => x)
 
 func inc(n int) int = n + 1
 
+// A partial type-argument list, and an Apply typing a later slot itself.
+struct Tagged[A any, T any](S A, N T, F func(T) T)
+
+func (p Tagged[A, T]) Apply(s A, n T) Tagged[A, T] = Tagged(s, n, (x) => x)
+
+struct Shown[T any](A T, F func(T) T, H func(T) string)
+
+func (q Shown[T]) Apply(a T, f func(T) int, h func(T) string) Shown[T] = Shown(a, (x) => x, h)
+
 func main() {
     // The lambda rebinds T from the constant's int to float64.
     val scaled = TwinF(1, (x) => x * 2.5)
@@ -41,6 +50,10 @@ func main() {
     val picked = Pick(1, inc)
     val pickedScaled = Pick(1, (x) => x * 2.5)
     Println(picked.F(picked.A), pickedScaled.F(pickedScaled.A))
+    val tagged = Tagged[string]("s", 1, (x) => x * 2.5)
+    Println(tagged.S, tagged.F(tagged.N))
+    val shown = Shown(1, (x) => x * 2.5, (y) => s"<$y>")
+    Println(shown.H(shown.F(shown.A)))
     // Apply itself.
     val viaApply = TwinF(5)
     Println(viaApply.F(viaApply.A))

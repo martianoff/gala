@@ -17,6 +17,10 @@ func (w TwinF[T]) Apply(a T) TwinF[T] = TwinF(a, (x) => x)
 struct Two[T any](A T, F func(T) T, G func(T) T)
 
 func (w Two[T]) Apply(a T) Two[T] = Two(a, (x) => x, (x) => x)
+
+struct Tagged[A any, T any](S A, N T, F func(T) T)
+
+func (p Tagged[A, T]) Apply(s A, n T) Tagged[A, T] = Tagged(s, n, (x) => x)
 `
 
 // TestLiteralWithApplyLambdaRebind pins that a lambda in a literal of a
@@ -34,6 +38,7 @@ func TestLiteralWithApplyLambdaRebind(t *testing.T) {
 		{"converting lambda", "func f() float64 {\n    val w = TwinF(1, (x) => float64(x) * 2.5)\n    return w.F(w.A)\n}", "TwinF[float64]{"},
 		{"whole-number constant keeps int", "func f() int {\n    val w = TwinF(3, (x) => x * 2)\n    return w.F(w.A)\n}", "TwinF[int]{"},
 		{"a later lambda rebinds", "func f() float64 {\n    val w = Two(1, (u) => u, (n) => n * 2.5)\n    return w.G(w.F(w.A))\n}", "Two[float64]{A: std.NewImmutable[float64](1), F: std.NewImmutable(func(u float64) float64"},
+		{"partial type arguments", "func f() float64 {\n    val w = Tagged[string](\"s\", 1, (x) => x * 2.5)\n    return w.F(w.N)\n}", "Tagged[string, float64]{"},
 		{"named arguments", "func f() float64 {\n    val w = TwinF(A = 1, F = (x) => float64(x) / 4)\n    return w.F(w.A)\n}", "TwinF[float64]{"},
 	}
 	for _, tt := range tests {
