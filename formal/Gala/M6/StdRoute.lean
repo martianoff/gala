@@ -301,16 +301,16 @@ def endH (c : Ctx) (d : Nat) : Stop → GM (Option String)
 
 theorem runGo_split (c : Ctx) (d : Nat) : runGo c d = tryCatch (initLoop c d >>= fun _ => mainCall c d) (endH c d) := rfl
 
-/-- **The state `main` runs from is the state `initCheck` examined** (pinned below): a run
-    of `q` with depth and steps `m` is `initRun q m m`, then, where that ends `ok`, `main`
-    from the state it ends in. -/
-theorem runProgramAt_init (q : Program) (m : Nat) :
-    runProgramAt .gc q m m = finish (match initRun q m m with
-      | (.ok (), σ) => (tryCatch (mainCall (buildCtx (Order.gc q)) m) (endH (buildCtx (Order.gc q)) m)).run.run σ
-      | (.error e, σ) => (endH (buildCtx (Order.gc q)) m e).run.run σ) := by
+/-- **The state `main` runs from is the state `initCheck` examined** (pinned in
+    `StdRouteInst`): a run of `q` at depth `d` with `f` steps is `initRun q d f`, then, where
+    that ends `ok`, `main` called from the state it ends in. -/
+theorem runProgramAt_init (q : Program) (d f : Nat) :
+    runProgramAt .gc q d f = finish (match initRun q d f with
+      | (.ok (), σ) => (tryCatch (mainCall (buildCtx (Order.gc q)) d) (endH (buildCtx (Order.gc q)) d)).run.run σ
+      | (.error e, σ) => (endH (buildCtx (Order.gc q)) d e).run.run σ) := by
   rw [runProgramAt_eq, runGo_split, gtryCatch, grun_bind]
   unfold initRun initRunIn
-  rcases (initLoop (buildCtx (Order.gc q)) m).run.run (initSt m) with ⟨r, σ⟩
+  rcases (initLoop (buildCtx (Order.gc q)) d).run.run (initSt f) with ⟨r, σ⟩
   rcases r with e | ⟨⟩
   · rfl
   · simp only [gtryCatch]
@@ -331,5 +331,198 @@ theorem mainCall_run (N : Nat) (g : St) :
   rw [callValue_main c p lb hpk hobj _ (N + 2) g]
 
 end MainRun
+
+/-! ## The validator and its theorems -/
+
+/-- **The std route's checks on the transpiler's program `q`**, against the lowering `lq`,
+    all on `Order.gc q`, the program a run in gc's order reads: its first package is
+    `main`, which is `lq`'s (`mainEqb`); no package is `fmt`; its `std` holds the excerpt
+    (`stdOptOKb`). -/
+def stdRoute (lq q : Program) : Bool :=
+  ((Order.gc q).packages.head?.map (·.path)).getD "" == "main" && mainEqb lq (Order.gc q) &&
+    !(Order.gc q).packages.any (·.path == "fmt") && stdOptOKb (buildCtx (Order.gc q))
+
+/-- **The validator for a program that runs `std`**: the lowering of `p` at `K` meets
+    `stdRoute` against `q`, and `q`'s initialization is accepted at depth `D` with `S`
+    steps. -/
+def validateStd (K D S : Nat) (p : Spec.Program) (q : Program) : Bool :=
+  match lowerProgram K p with
+  | some lq => stdRoute lq q && (initCheck q D S).isSome
+  | none => false
+
+/-- The state `main`'s body runs from, after the call's step, from `g`. -/
+def mainStOf (g : St) (k : Nat) : St := { g with steps := k, defers := [] :: g.defers }
+
+/-- What the theorems use of a validated program. -/
+theorem validateStd_setup {K D S : Nat} {p : Spec.Program} {q : Program} (h : validateStd K D S p q = true) :
+    ∃ ds F lb sg σ, Spec.collect (Spec.foldConstants p) = (ds, []) ∧ sg.S = progS ds ∧
+      FunRel K sg ds (buildCtx (Order.gc q)) "main" ∧ lowerMain K ds sg F = some lb ∧
+      (buildCtx (Order.gc q)).pkgs.get? "fmt" = none ∧
+      (∀ n, Spec.run p n = specOut ((Spec.eval ds n F.body).run.run { locals := [], globals := [], out := "", steps := n })) ∧
+      (∀ N g, (tryCatch (mainCall (buildCtx (Order.gc q)) (N + 3)) (endH (buildCtx (Order.gc q)) (N + 3))).run.run g =
+        (tryCatch (do
+          let _ ← callBody (buildCtx (Order.gc q)) (N + 2) { pkg := "main", file := 0, tenv := [] } mainSig (some lb) none [] false
+          pure none) (endH (buildCtx (Order.gc q)) (N + 3))).run.run g) ∧
+      (∀ n g k, g.out = "" → Sync g → Inv3 (buildCtx (Order.gc q)) "main" sg (fun _ => none)
+        ({ locals := [], globals := [], out := "", steps := n } : Spec.St).toCore (mainStOf g k) mainEnvB) ∧
+      (mainPrints F = true → importOf (buildCtx (Order.gc q)) mainEnvB "fmt" = some "fmt") ∧
+      initCheck q D S = some σ := by
+  unfold validateStd at h
+  split at h
+  case h_2 => cases h
+  rename_i lq hq
+  simp only [Bool.and_eq_true, Option.isSome_iff_exists] at h
+  obtain ⟨hr, σ, hσ⟩ := h
+  simp only [stdRoute, Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true', List.any_eq_false] at hr
+  obtain ⟨⟨⟨hhead, hme⟩, hnf⟩, hstd⟩ := hr
+  have hME := mainEqb_sound hme
+  obtain ⟨ps, hps⟩ := stdOptOKb_sound hstd
+  have hfpk : (buildCtx (Order.gc q)).pkgs.get? "fmt" = none :=
+    buildCtx_none (by simpa using hnf)
+  have hmainC : (buildCtx (Order.gc q)).main = "main" := hhead
+  obtain ⟨ds, F, fs, lb, u, hc, hu, hok, hsok, hm, hF, hfs, hlb, -, huses, -, rfl⟩ := lowerProgram_some hq
+  have hFR := progOf_funRel hok hsok hfs [mainEntry lb] (by simp [mainEntry, reservedNames])
+    (mainEntry_nodup hsok hm lb)
+  obtain ⟨-, ⟨pm, hpk, hobj⟩, -, -, hfimp⟩ := progOf_ctx hok hsok hfs hm lb u
+  have hFR' := funRel_tr hME hFR hps hfpk
+  have hpu : mainPrints F = true → u = true := fun hp => by
+    rw [← huses]; simp [usesFmt, mainEntry, lowerMain_fmt hlb hp]
+  obtain ⟨hpar, hres⟩ := lowerMain_sig hlb
+  have hpk' : (buildCtx (Order.gc q)).pkgs.get? "main" = some pm := hME.trans hpk
+  obtain ⟨p', hp', hobjs, -⟩ := hFR'.pkg
+  rw [hpk'] at hp'; cases hp'
+  refine ⟨ds, F, lb, progSigs ds u, σ, hc, progSigs_S ds u, hFR', hlb, hfpk, spec_run_main hc hu hF hpar hres,
+    mainCall_run hmainC hpk' hobj, fun n g k hout hsync => ?_,
+    fun h => (importOf_push _ _ _).trans ((importOf_tr hME rfl _).trans (hfimp (hpu h))), hσ⟩
+  refine ⟨⟨(fun x k hk => by simp at hk), hout.symm, predeclared_callee _ "main" 0 pm hpk' hobjs⟩, rfl, rfl, fun x _ =>
+    ⟨by simp [Spec.lookup], fun _ => by simp [mainEnvB, calleeEnv, Env.push, Env.lookup, List.findSome?]⟩,
+    fun f _ => by simp [Spec.lookup], hsync, fun S fs hS => ?_,
+    fun hm => (importOf_push _ _ _).trans ((hFR'.fmt hm).2 pm "main" 0 [] mainSig (some lb) hpk' hobj)⟩
+  exact (importOf_push _ _ _).trans (hFR'.std S fs hS pm "main" 0 [] mainSig (some lb) hpk' hobj)
+
+/-- The state initialization ends in, at depth `d ≥ D` with `f ≥ S` steps: `initCheck`'s,
+    `f - S` more steps left, nothing printed, no deferred call, cells and types in step. -/
+theorem init_end {q : Program} {D S : Nat} {σ : St} (h : initCheck q D S = some σ) {d f : Nat} (hd : D ≤ d)
+    (hf : S ≤ f) :
+    initRun q d f = (.ok (), shift (f - S) σ) ∧ (shift (f - S) σ).out = "" ∧ (shift (f - S) σ).defers = [] ∧
+      Sync (shift (f - S) σ) ∧ f - S ≤ (shift (f - S) σ).steps := by
+  obtain ⟨hr, hok⟩ := initCheck_sound h hd hf
+  have hsync : Sync (initRun q d f).2 := initLoop_sync _ d (initSt f) rfl
+  rw [hr] at hsync
+  simp only [footOK, Bool.and_eq_true, String.isEmpty_iff, List.isEmpty_iff] at hok
+  exact ⟨hr, hok.1.1.1.1, hok.1.1.1.2, hsync, by rw [shift_steps]; omega⟩
+
+/-- **M7: a validated program that runs `std` does what galaspec's run of its source
+    does.** `validateStd K D S p q` (the lowering of `p` meets `stdRoute` against the
+    transpiler's own Go `q`, whose initialization `initCheck` accepts at depth `D` with `S`
+    steps): wherever galaspec's run with `n` steps ends normally or with a panic, GoCore's
+    run of `q` in gc's order, with every depth and fuel `m ≥ max(D, (K + S') * n + 3 + S)`
+    (`S'` the program's step factor, `progS`), prints the same output and ends the same way.
+    `std`'s package-level variables, poisoned or not, and every declaration of `std`,
+    `go_builtins` and `errors` beyond the excerpt are read by no step of it: the simulation
+    holds for every context and start state meeting its hypotheses, which `validateStd`
+    decides on `q`. -/
+theorem validateStd_correct {K D S : Nat} (hK : 11 ≤ K) {p : Spec.Program} {q : Program}
+    (h : validateStd K D S p q = true) (n : Nat)
+    (hend : (Spec.run p n).1 = .ok ∨ ∃ c t, (Spec.run p n).1 = .panic c t) :
+    ∀ m, max D ((K + progS (Spec.collect (Spec.foldConstants p)).1) * n + 3 + S) ≤ m →
+      (runProgramAt .gc q m m).2 = (Spec.run p n).2 ∧ ProgOut (Spec.run p n).1 (runProgramAt .gc q m m).1 := by
+  obtain ⟨ds, F, lb, sg, σ, hc, hS, hFR, hlb, hfpk, hrun, hgo, hinv, hfimp, hσ⟩ := validateStd_setup h
+  intro m hm
+  rw [hc] at hm
+  simp only at hm
+  have hD : D ≤ m := Nat.le_trans (Nat.le_max_left _ _) hm
+  have hb : (K + progS ds) * n + 3 + S ≤ m := Nat.le_trans (Nat.le_max_right _ _) hm
+  obtain ⟨hir, hout, -, hsync, hst⟩ := init_end hσ hD (show S ≤ m by omega)
+  generalize shift (m - S) σ = g0 at hir hout hsync hst
+  obtain ⟨N, rfl⟩ : ∃ N, m = N + 3 := ⟨m - 3, by omega⟩
+  obtain ⟨k, hk⟩ : ∃ k, g0.steps = k + 1 := ⟨g0.steps - 1, by omega⟩
+  rw [runProgramAt_init, hir]
+  simp only
+  rw [hgo]
+  rw [hrun] at hend ⊢
+  have hsg : sg.S * n ≤ (mainStOf g0 k).steps := by
+    rw [hS]; simp only [mainStOf]; rw [Nat.add_mul] at hb; omega
+  have h := main_correct ds _ "main" K sg hFR hK hfpk F lb hlb _ (mainStOf g0 k) mainEnvB
+    (hinv n g0 k hout hsync) hfimp (by simp [Spec.lookup]) hsg n (N + 1) (by rw [Nat.add_mul] at hb; omega)
+  rcases hr : (Spec.eval ds n F.body).run.run { locals := [], globals := [], out := "", steps := n } with ⟨r, s'⟩
+  try rw [hr] at h
+  try rw [hr] at hend
+  rcases r with e | v
+  · cases e with
+    | panic pc msg =>
+      obtain ⟨pv, g', hg, hpr, hout', hgf⟩ := h
+      have hcb := callBody_main_panic _ (N + 1) (calleeEnv "main" 0) lb g0 k hk pv true g' hg (gframeO_defers hgf)
+      obtain ⟨rfl, -⟩ : pv = .str .string msg ∧ True := by
+        unfold PanicRel at hpr; split at hpr
+        · exact ⟨by rw [hpr.2], trivial⟩
+        · exact hpr.elim
+      simp only [gtryCatch, grun_bind, calleeEnv] at hcb ⊢
+      rw [hcb]
+      exact ⟨by show _ = s'.out; rw [hout']; rfl, hpr⟩
+    | ret => exact h.elim
+    | fuel => simp [specOut] at hend
+    | unsupported => simp [specOut] at hend
+    | stuck => simp [specOut] at hend
+  · obtain ⟨env', g', hg, hout', hgf, -⟩ := h
+    have hcb := callBody_main_ok _ (N + 1) (calleeEnv "main" 0) lb g0 k hk env' g' hg (gframeO_defers hgf)
+    simp only [gtryCatch, grun_bind, calleeEnv] at hcb ⊢
+    rw [hcb]
+    exact ⟨by show _ = s'.out; rw [hout']; rfl, trivial⟩
+
+/-- **M7: a validated program that runs `std` diverges where its source does**: at every
+    depth and fuel `m`. The proof runs `q` with more depth and steps than `m` (initialization
+    accepted, `main`'s body given `main_fuel`'s budget) and comes back to `m` by GoCore's fuel
+    adequacy (`runProgramAt_adequate`). -/
+theorem validateStd_diverge {K D S : Nat} (hK : 11 ≤ K) {p : Spec.Program} {q : Program}
+    (h : validateStd K D S p q = true) (hdiv : ∀ n, (Spec.run p n).1 = .fuel) :
+    ∀ m, (runProgramAt .gc q m m).1 = .fuel := by
+  obtain ⟨ds, F, lb, sg, σ, hc, -, hFR, hlb, hfpk, hrun, hgo, hinv, hfimp, hσ⟩ := validateStd_setup h
+  intro m
+  by_cases hne : (runProgramAt .gc q m m).1 = .fuel
+  · exact hne
+  exfalso
+  obtain ⟨f, hf⟩ : ∃ f, f = m + S := ⟨_, rfl⟩
+  obtain ⟨hir0, hout, -, hsync, -⟩ := init_end hσ (d := D) (Nat.le_refl _) (show S ≤ f by omega)
+  generalize hg0 : shift (f - S) σ = g0 at hir0 hout hsync
+  obtain ⟨n, hn⟩ : ∃ n, n = kszOf ds * (g0.steps + 1) + esz F.body := ⟨_, rfl⟩
+  obtain ⟨N, hN⟩ : ∃ N, N = K * n + m + D := ⟨_, rfl⟩
+  have hir : initRun q (N + 3) f = (.ok (), g0) := by
+    rw [← hg0]; exact (init_end hσ (show D ≤ N + 3 by omega) (show S ≤ f by omega)).1
+  have hbig : (runProgramAt .gc q (N + 3) f).1 = .fuel := by
+    rw [runProgramAt_init, hir]
+    simp only
+    rw [hgo]
+    have hcb : ((callBody (buildCtx (Order.gc q)) (N + 2) { pkg := "main", file := 0, tenv := [] } mainSig (some lb)
+        none [] false).run.run g0).1 = .error .fuel := by
+      rcases hk : g0.steps with _ | k
+      · exact callBody_main_zero _ _ _ _ _ hk
+      · have hs := hdiv n
+        rw [hrun] at hs
+        have hfu : ((Spec.eval ds n F.body).run.run { locals := [], globals := [], out := "", steps := n }).1 =
+            .error .fuel := by
+          revert hs
+          rcases (Spec.eval ds n F.body).run.run { locals := [], globals := [], out := "", steps := n } with ⟨r, s'⟩
+          rcases r with e | v
+          · cases e <;> simp [specOut]
+          · simp [specOut]
+        have h := main_fuel ds _ "main" K sg (kszOf ds) hFR hK (kszOf_ok ds) hfpk F lb hlb _
+          (mainStOf g0 k) mainEnvB (hinv n g0 k hout hsync) hfimp (by simp [Spec.lookup]) n (Nat.le_refl _)
+          (by show kszOf ds * (k + 1) + esz F.body ≤ n; rw [hn, hk]; exact Nat.add_le_add_right (Nat.mul_le_mul_left _ (by omega)) _) hfu (N + 1) (by omega)
+        rcases hx : (execStmts (buildCtx (Order.gc q)) (N + 1) mainEnvB lb).run.run (mainStOf g0 k) with ⟨rx, g1⟩
+        rw [hx] at h
+        simp only at h
+        subst h
+        exact callBody_main_fuel _ _ _ _ g0 k hk g1 hx
+    simp only [gtryCatch, grun_bind]
+    rcases hx : (callBody (buildCtx (Order.gc q)) (N + 2) { pkg := "main", file := 0, tenv := [] } mainSig (some lb)
+        none [] false).run.run g0 with ⟨rx, g1⟩
+    rw [hx] at hcb
+    simp only at hcb
+    subst hcb
+    rfl
+  have := runProgramAt_adequate .gc q (d := m) (d' := N + 3) (f := m) (f' := f) (by omega) (by omega) hne
+  rw [this] at hbig
+  exact hne hbig
 
 end Gala.M6
