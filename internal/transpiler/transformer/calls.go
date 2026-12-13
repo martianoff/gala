@@ -3383,7 +3383,7 @@ func (t *galaASTTransformer) transformFunctionArgs(
 			if argName != "" {
 				slot = -1
 			}
-			declared, _, _, _ = callCtx.ctorField(argPlace{slot: slot, name: argName})
+			declared, _ = callCtx.weakCtorField(argPlace{slot: slot, name: argName})
 		}
 		if declared == nil {
 			return false
@@ -3767,7 +3767,7 @@ func (t *galaASTTransformer) lowerFunctionArg(
 		if len(callCtx.weakTypeParams) > 0 && paramIdx >= 0 && paramIdx < len(callCtx.funcMeta.ParamTypes) {
 			declared, weak, subst = callCtx.funcMeta.ParamTypes[paramIdx], callCtx.weakTypeParams, callCtx.inferredTypeSubst
 		} else if len(callCtx.structWeakTypeParams) > 0 {
-			declared, _, subst, _ = callCtx.ctorField(at)
+			declared, subst = callCtx.weakCtorField(at)
 			weak = callCtx.structWeakTypeParams
 		}
 		// Only a slot that is the declared one with the call's bindings:
@@ -7699,6 +7699,23 @@ func (c functionCallContext) ctorField(at argPlace) (declared transpiler.Type, t
 		return declared, slices.Concat(c.applyTypeParams, mm.TypeParams), c.applyTypeSubst, true
 	}
 	return nil, nil, nil, false
+}
+
+// weakCtorField is ctorField, and for a literal of a struct with an Apply of
+// its own, the field at fills: the literal calls no Apply, so a lambda
+// filling a field over a type parameter only untyped constants bind rebinds
+// it as in a struct with none (`TwinF(1, (x) => x * 2.5)`).
+func (c functionCallContext) weakCtorField(at argPlace) (declared transpiler.Type, subst typeSubstMap) {
+	if declared, _, subst, ctor := c.ctorField(at); ctor {
+		return declared, subst
+	}
+	if c.structLiteral && c.structFieldDeclared != nil && c.variant == nil {
+		if i := at.index(c.structFieldNames, func(slot int) int { return slot }); i >= 0 && i < len(c.structFieldDeclared) {
+			declared = c.structFieldDeclared[i]
+		}
+		return declared, c.structTypeSubst
+	}
+	return nil, nil
 }
 
 // settledFuncResult reports whether the parameter or field the argument at

@@ -1,0 +1,29 @@
+package main
+
+import "math"
+
+// A struct literal calls no Apply the struct has: a lambda filling a field
+// rebinds a type parameter only an untyped constant bound, as in a struct
+// with none.
+
+struct TwinF[T any](A T, F func(T) T)
+
+func (w TwinF[T]) Apply(a T) TwinF[T] = TwinF(a, (x) => x)
+
+func main() {
+    // The lambda rebinds T from the constant's int to float64.
+    val scaled = TwinF(1, (x) => x * 2.5)
+    Println(scaled.F(scaled.A))
+    val converted = TwinF(1, (x) => float64(x) * 2.5)
+    Println(converted.F(converted.A))
+    val named = TwinF(A = 1, F = (x) => float64(x) / 4)
+    Println(named.F(named.A))
+    val root = TwinF(4, (x) => math.Sqrt(x))
+    Println(root.F(root.A))
+    // A whole-number constant keeps T an int, as with no Apply.
+    val whole = TwinF(3, (x) => x * 2)
+    Println(whole.F(whole.A))
+    // Apply itself.
+    val viaApply = TwinF(5)
+    Println(viaApply.F(viaApply.A))
+}
