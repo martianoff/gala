@@ -1169,15 +1169,23 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 			if id, isIdent := expr.(*ast.Ident); isIdent && substitutedParamType != nil && !substitutedParamType.IsNil() {
 				if fm, exists := t.functionByName(id.Name); exists && len(fm.TypeParams) > 0 {
 					if expectedFT, isFT := substitutedParamType.(transpiler.FuncType); isFT {
-						rawFT := t.funcMetaToRawType(fm)
-						combined := append([]string{}, methodMeta.TypeParams...)
-						combined = append(combined, fm.TypeParams...)
+						// The function's type params are renamed apart from the
+						// method's: `bumpIt[B]` passed to `Each[B any]` would
+						// otherwise bind B to itself (#1768).
+						funcRename := make(map[string]transpiler.Type, len(fm.TypeParams))
+						freshFuncParams := make([]string, len(fm.TypeParams))
+						for fi, fp := range fm.TypeParams {
+							freshFuncParams[fi] = funcRefTypeParamPrefix + itoaInt(fi)
+							funcRename[fp] = transpiler.NamedType{Name: freshFuncParams[fi]}
+						}
+						rawFT := t.substituteInType(t.funcMetaToRawType(fm), funcRename)
+						combined := append(slices.Clone(methodMeta.TypeParams), freshFuncParams...)
 						combinedInferred := make(map[string]transpiler.Type)
 						t.unifyForInference(expectedFT, rawFT, combined, combinedInferred)
 						// If all function-level type params got bound, instantiate.
 						funcTypeArgs := make([]transpiler.Type, 0, len(fm.TypeParams))
 						allBound := true
-						for _, fp := range fm.TypeParams {
+						for _, fp := range freshFuncParams {
 							if v, ok := combinedInferred[fp]; ok && v != nil && !v.IsNil() {
 								funcTypeArgs = append(funcTypeArgs, v)
 							} else {
@@ -1199,7 +1207,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 							}
 							// Commit method-level inferences from the same unification.
 							for _, mtp := range methodMeta.TypeParams {
-								if v, ok := combinedInferred[mtp]; ok && v != nil && !v.IsNil() {
+								if v, ok := combinedInferred[mtp]; ok && v != nil && !v.IsNil() && !typeMentionsTypeParam(v, freshFuncParams) {
 									if _, alreadySet := typeSubst[mtp]; !alreadySet {
 										typeSubst[mtp] = v
 									}

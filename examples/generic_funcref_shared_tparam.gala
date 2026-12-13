@@ -1,0 +1,43 @@
+package main
+
+// A generic function passed by reference to a generic method takes its type
+// arguments from the parameter it fills, even where its type parameters
+// share their names with the method's (#1768): bumpIt's B is Each's B only
+// by name, and pairUp's A and B fill Both's B and A.
+
+struct Counter(var N int)
+
+func (c Ptr[Counter]) Bump() {
+    c.N = c.N + 1
+}
+
+type Bumper interface {
+    Bump()
+}
+
+func bumpIt[B Bumper](b B) = b.Bump()
+
+func pairUp[A any, B any](a A, b B) string = s"$a/$b"
+
+struct Runner(n int)
+
+func (r Runner) Each[B any](f func(B), x B) = f(x)
+
+func (r Runner) Both[A any, B any](f func(B, A) string, b B, a A) string = f(b, a)
+
+struct Box[T any](v T)
+
+func (b Box[T]) Each[B any](f func(B), x B) = f(x)
+
+struct Named[B any](v B)
+
+func (n Named[B]) Each[E any](f func(E), x E) = f(x)
+
+func main() {
+    var c = Counter(0)
+    Runner(0).Each(bumpIt, &c)
+    Box(1).Each(bumpIt, &c)
+    Named(2).Each(bumpIt, &c)
+    Println(c.N)
+    Println(Runner(0).Both(pairUp, 1, "x"))
+}

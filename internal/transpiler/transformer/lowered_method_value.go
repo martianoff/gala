@@ -260,6 +260,11 @@ const methodValueTypeParamPrefix = freshMethodTypeParamPrefix + "v"
 // apart from those placeholders themselves.
 const calleeTypeParamPrefix = freshMethodTypeParamPrefix + "c"
 
+// funcRefTypeParamPrefix starts the name a generic function reference's own
+// type parameter takes while it is unified against the parameter of a generic
+// method it fills, apart from the method's, which may share its name.
+const funcRefTypeParamPrefix = freshMethodTypeParamPrefix + "f"
+
 // instantiatedMethodValue lowers idx, `recv.m[A]` not called, to the method
 // value of m with those type arguments when m is a method with type
 // parameters of its own (see loweredMethodValue); slot is the type of the
