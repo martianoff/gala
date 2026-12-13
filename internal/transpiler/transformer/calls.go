@@ -3383,7 +3383,7 @@ func (t *galaASTTransformer) transformFunctionArgs(
 			if argName != "" {
 				slot = -1
 			}
-			declared, _ = callCtx.weakCtorField(argPlace{slot: slot, name: argName})
+			declared, _, _, _ = callCtx.ctorField(argPlace{slot: slot, name: argName})
 		}
 		if declared == nil {
 			return false
@@ -3767,7 +3767,7 @@ func (t *galaASTTransformer) lowerFunctionArg(
 		if len(callCtx.weakTypeParams) > 0 && paramIdx >= 0 && paramIdx < len(callCtx.funcMeta.ParamTypes) {
 			declared, weak, subst = callCtx.funcMeta.ParamTypes[paramIdx], callCtx.weakTypeParams, callCtx.inferredTypeSubst
 		} else if len(callCtx.structWeakTypeParams) > 0 {
-			declared, subst = callCtx.weakCtorField(at)
+			declared, _, subst, _ = callCtx.ctorField(at)
 			weak = callCtx.structWeakTypeParams
 		}
 		// Only a slot that is the declared one with the call's bindings:
@@ -7680,13 +7680,14 @@ func (t *galaASTTransformer) declaresAnyResult(s slot) bool {
 // ctorField is the field at fills of the construction callCtx makes, as
 // declared, with the type parameters it is written over and the bindings the
 // call's slots are typed with. A struct literal's field is as the struct
-// declares it; a type with an Apply of its own types the call's slots from
-// Apply, which need not be its fields, so only a sealed variant's Apply,
-// whose parameters are its fields, is read. ctor is false when the call is
-// neither; declared is nil when at fills no field.
+// declares it, whether the struct has an Apply or not: the literal calls
+// none. A type with an Apply of its own otherwise types the call's slots
+// from Apply, which need not be its fields, so only a sealed variant's
+// Apply, whose parameters are its fields, is read. ctor is false when the
+// call is neither; declared is nil when at fills no field.
 func (c functionCallContext) ctorField(at argPlace) (declared transpiler.Type, typeParams []string, subst typeSubstMap, ctor bool) {
 	switch {
-	case c.structLiteral && c.structFieldDeclared != nil && c.applyMethodMeta == nil:
+	case c.structLiteral && c.structFieldDeclared != nil && c.variant == nil:
 		if i := at.index(c.structFieldNames, func(slot int) int { return slot }); i >= 0 && i < len(c.structFieldDeclared) {
 			declared = c.structFieldDeclared[i]
 		}
@@ -7701,23 +7702,6 @@ func (c functionCallContext) ctorField(at argPlace) (declared transpiler.Type, t
 	return nil, nil, nil, false
 }
 
-// weakCtorField is ctorField, and for a literal of a struct with an Apply of
-// its own, the field at fills: the literal calls no Apply, so a lambda
-// filling a field over a type parameter only untyped constants bind rebinds
-// it as in a struct with none (`TwinF(1, (x) => x * 2.5)`).
-func (c functionCallContext) weakCtorField(at argPlace) (declared transpiler.Type, subst typeSubstMap) {
-	if declared, _, subst, ctor := c.ctorField(at); ctor {
-		return declared, subst
-	}
-	if c.structLiteral && c.structFieldDeclared != nil && c.variant == nil {
-		if i := at.index(c.structFieldNames, func(slot int) int { return slot }); i >= 0 && i < len(c.structFieldDeclared) {
-			declared = c.structFieldDeclared[i]
-		}
-		return declared, c.structTypeSubst
-	}
-	return nil, nil
-}
-
 // settledFuncResult reports whether the parameter or field the argument at
 // fills (paramIdx of a GALA callee's parameters) is a function whose one
 // result is as declared or written: it names none of the callee's type
@@ -7729,26 +7713,19 @@ func (c functionCallContext) weakCtorField(at argPlace) (declared transpiler.Typ
 // function with none of its own. A call through a generic type's or a
 // generic Apply, and a generic Go function, are not known to settle it.
 func (t *galaASTTransformer) settledFuncResult(callCtx functionCallContext, paramIdx int, at argPlace) bool {
-	// A struct literal of a type with no Apply, or a sealed variant's
-	// constructor (ctorField); a type with an Apply of its own is read by the
-	// cases below, where its slot is known to be the field or Apply's.
+	// A literal of a struct with an Apply of its own: a named argument's
+	// slot is its field's (resolveNamedArgExpectedFuncType), a positional
+	// one's only where literalFuncField found it of the field's signature,
+	// retyped or as Apply's parameter already was.
+	if callCtx.structLiteral && callCtx.structFieldDeclared != nil && callCtx.variant == nil && callCtx.applyMethodMeta != nil && at.name == "" && !at.fieldSlot {
+		return false
+	}
+	// A struct literal, or a sealed variant's constructor (ctorField); a call
+	// through a type's Apply is read by the cases below.
 	if declared, typeParams, _, ctor := callCtx.ctorField(at); ctor {
 		return declared != nil && t.declaredOwnResult(declared, unwrittenTypeParams(typeParams, callCtx.settledTypeParams))
 	}
 	switch {
-	case callCtx.structLiteral && callCtx.structFieldDeclared != nil && callCtx.variant == nil && callCtx.applyMethodMeta != nil:
-		// A literal of a struct with an Apply of its own: a named argument's
-		// slot is its field's (resolveNamedArgExpectedFuncType), a positional
-		// one's only where literalFuncField found it of the field's signature,
-		// retyped or as Apply's parameter already was.
-		if at.name == "" && !at.fieldSlot {
-			return false
-		}
-		i := at.index(callCtx.structFieldNames, func(slot int) int { return slot })
-		if i < 0 || i >= len(callCtx.structFieldDeclared) {
-			return false
-		}
-		return t.declaredOwnResult(callCtx.structFieldDeclared[i], unwrittenTypeParams(callCtx.structTypeParams, callCtx.settledTypeParams))
 	case callCtx.applyMethodMeta != nil && !callCtx.applyViaAlias && len(callCtx.structFieldDeclared) > 0 && !callCtx.structLiteral && at.name == "" &&
 		len(callCtx.applyTypeParams) == 0 && len(callCtx.applyMethodMeta.TypeParams) == 0:
 		// A positional argument of a call going through the non-generic
