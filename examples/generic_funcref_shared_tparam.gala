@@ -3,7 +3,8 @@ package main
 // A generic function passed by reference to a generic method takes its type
 // arguments from the parameter it fills, even where its type parameters
 // share their names with the method's (#1768): bumpIt's B is Each's B only
-// by name, and pairUp's A and B fill Both's B and A.
+// by name, pairUp's A and B fill Both's B and A, and ident's U is Apply's
+// U only through the int it is called with.
 
 struct Counter(var N int)
 
@@ -19,9 +20,13 @@ func bumpIt[B Bumper](b B) = b.Bump()
 
 func pairUp[A any, B any](a A, b B) string = s"$a/$b"
 
+func ident[U any](x U) U = x
+
 struct Runner(n int)
 
 func (r Runner) Each[B any](f func(B), x B) = f(x)
+
+func (r Runner) Apply[U any](f func(int) U) U = f(7)
 
 func (r Runner) Both[A any, B any](f func(B, A) string, b B, a A) string = f(b, a)
 
@@ -40,4 +45,5 @@ func main() {
     Named(2).Each(bumpIt, &c)
     Println(c.N)
     Println(Runner(0).Both(pairUp, 1, "x"))
+    Println(Runner(0).Apply(ident) + 1)
 }
