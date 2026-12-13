@@ -2,9 +2,11 @@ package main
 
 // A generic function passed by reference to a generic method takes its type
 // arguments from the parameter it fills, even where its type parameters
-// share their names with the method's (#1768): bumpIt's B is Each's B only
-// by name, pairUp's A and B fill Both's B and A, and ident's U is Apply's
-// U only through the int it is called with.
+// share their names with the method's (#1768). bumpIt's B is Each's B only by
+// name, on a plain receiver, a generic one (Box) and one whose own type
+// parameter is the B (Named); pairUp's A and B fill Both's B and A; ident's
+// and show's U are int, the type Apply calls them with, whatever Apply's U
+// becomes.
 
 struct Counter(var N int)
 
@@ -22,11 +24,20 @@ func pairUp[A any, B any](a A, b B) string = s"$a/$b"
 
 func ident[U any](x U) U = x
 
+func show[U any](x U) string = s"<$x>"
+
+func zeroOf[U any]() U {
+    var z U
+    z
+}
+
 struct Runner(n int)
 
 func (r Runner) Each[B any](f func(B), x B) = f(x)
 
 func (r Runner) Apply[U any](f func(int) U) U = f(7)
+
+func (r Runner) Make[U any](f func() U) U = f()
 
 func (r Runner) Both[A any, B any](f func(B, A) string, b B, a A) string = f(b, a)
 
@@ -38,6 +49,9 @@ struct Named[B any](v B)
 
 func (n Named[B]) Each[E any](f func(E), x E) = f(x)
 
+// Inside outer, Make's U and zeroOf's U are both outer's U.
+func outer[U any]() U = Runner(0).Make(zeroOf)
+
 func main() {
     var c = Counter(0)
     Runner(0).Each(bumpIt, &c)
@@ -46,4 +60,6 @@ func main() {
     Println(c.N)
     Println(Runner(0).Both(pairUp, 1, "x"))
     Println(Runner(0).Apply(ident) + 1)
+    Println(Runner(0).Apply(show))
+    Println(outer[int]())
 }

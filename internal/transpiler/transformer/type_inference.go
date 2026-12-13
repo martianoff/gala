@@ -566,29 +566,49 @@ func (t *galaASTTransformer) bareGenericFuncRefType(expr ast.Expr, expected tran
 	if fm == nil || len(fm.TypeParams) == 0 {
 		return transpiler.FuncType{}, false
 	}
-	raw := t.funcMetaToRawType(fm)
-	if len(raw.Params) != len(expectedFT.Params) {
+	typeArgs, ok := t.funcRefTypeArgs(fm, expectedFT, foreign)
+	if !ok {
 		return transpiler.FuncType{}, false
 	}
-	inferred := make(map[string]transpiler.Type)
-	t.unifyForInference(raw, expectedFT, fm.TypeParams, inferred)
+	return t.instantiateFuncMetaType(fm, typeArgs), true
+}
 
-	typeArgs := make([]transpiler.Type, 0, len(fm.TypeParams))
-	for _, tp := range fm.TypeParams {
+// funcRefTypeArgs binds the type parameters of fm, a generic GALA function
+// referenced bare, from expected, the function type it fills (see
+// bareGenericFuncRefType), in fm.TypeParams order. They are renamed apart
+// first: expected may name a type parameter of the consumer that shares its
+// name (`bumpIt[B]` filling `Each[B any]`'s `func(B)`), which is another
+// type (#1768).
+func (t *galaASTTransformer) funcRefTypeArgs(fm *transpiler.FunctionMetadata, expectedFT transpiler.FuncType, foreign []string) ([]transpiler.Type, bool) {
+	rename := make(map[string]transpiler.Type, len(fm.TypeParams))
+	fresh := make([]string, len(fm.TypeParams))
+	for i, tp := range fm.TypeParams {
+		fresh[i] = funcRefTypeParamPrefix + itoaInt(i)
+		rename[tp] = transpiler.NamedType{Name: fresh[i]}
+	}
+	raw, isFT := t.substituteInType(t.funcMetaToRawType(fm), rename).(transpiler.FuncType)
+	if !isFT || len(raw.Params) != len(expectedFT.Params) {
+		return nil, false
+	}
+	inferred := make(map[string]transpiler.Type)
+	t.unifyForInference(raw, expectedFT, fresh, inferred)
+
+	typeArgs := make([]transpiler.Type, 0, len(fresh))
+	for _, tp := range fresh {
 		bound, ok := inferred[tp]
 		if !ok || bound == nil || transpiler.IsUnusableOrAny(bound) {
-			return transpiler.FuncType{}, false
+			return nil, false
 		}
 		if len(foreign) > 0 {
 			mentions := make(map[string]bool)
 			t.collectReferencedParams(bound, foreign, mentions)
 			if len(mentions) > 0 {
-				return transpiler.FuncType{}, false
+				return nil, false
 			}
 		}
 		typeArgs = append(typeArgs, bound)
 	}
-	return t.instantiateFuncMetaType(fm, typeArgs), true
+	return typeArgs, true
 }
 
 // substituteConcreteTypes substitutes type parameters in a type with concrete types.

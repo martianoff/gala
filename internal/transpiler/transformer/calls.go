@@ -1169,26 +1169,35 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 			if id, isIdent := expr.(*ast.Ident); isIdent && substitutedParamType != nil && !substitutedParamType.IsNil() {
 				if fm, exists := t.functionByName(id.Name); exists && len(fm.TypeParams) > 0 {
 					if expectedFT, isFT := substitutedParamType.(transpiler.FuncType); isFT {
-						rawFT := t.funcMetaToRawType(fm)
-						combined := append([]string{}, methodMeta.TypeParams...)
-						combined = append(combined, fm.TypeParams...)
-						combinedInferred := make(map[string]transpiler.Type)
-						t.unifyForInference(expectedFT, rawFT, combined, combinedInferred)
-						// If all function-level type params got bound, instantiate.
-						// A binding that names one of the method's own type
-						// params binds nothing the call site can spell: where
-						// the function's type param shares its name
-						// (`bumpIt[B]` passed to `Each[B any]`), it is the
-						// method's B, unbound here (#1768). The reference is
-						// then left to Go's inference.
-						funcTypeArgs := make([]transpiler.Type, 0, len(fm.TypeParams))
-						allBound := true
-						for _, fp := range fm.TypeParams {
-							if v, ok := combinedInferred[fp]; ok && v != nil && !v.IsNil() && !typeMentionsTypeParam(v, methodMeta.TypeParams) {
+						// The function's own type params are bound from the
+						// parameter it fills, renamed apart from the method's,
+						// which may share their names (`bumpIt[B]` filling
+						// `Each[B any]`'s `func(B)`, #1768); the method's are
+						// then bound from the instantiated signature.
+						methodInferred := make(map[string]transpiler.Type)
+						funcTypeArgs, allBound := t.funcRefTypeArgs(fm, expectedFT, methodMeta.TypeParams)
+						if allBound {
+							t.unifyForInference(expectedFT, t.instantiateFuncMetaType(fm, funcTypeArgs), methodMeta.TypeParams, methodInferred)
+						} else {
+							// Where the function's type params bind only to
+							// the method's, unifying both as one set equates
+							// those of a shared name. That stands where the
+							// call site spells each binding: a type param of
+							// the enclosing declaration of that name
+							// (`zeroOf[U]` inside `outer[U any]`), not one
+							// nothing declares there (`bumpIt[B]` in main),
+							// which is left to Go's inference.
+							combined := append(slices.Clone(methodMeta.TypeParams), fm.TypeParams...)
+							t.unifyForInference(expectedFT, t.funcMetaToRawType(fm), combined, methodInferred)
+							funcTypeArgs = funcTypeArgs[:0]
+							allBound = true
+							for _, fp := range fm.TypeParams {
+								v, ok := methodInferred[fp]
+								if !ok || v == nil || v.IsNil() || !t.namesOnlyEnclosingTypeParams(v) {
+									allBound = false
+									break
+								}
 								funcTypeArgs = append(funcTypeArgs, v)
-							} else {
-								allBound = false
-								break
 							}
 						}
 						if allBound {
@@ -1205,7 +1214,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 							}
 							// Commit method-level inferences from the same unification.
 							for _, mtp := range methodMeta.TypeParams {
-								if v, ok := combinedInferred[mtp]; ok && v != nil && !v.IsNil() {
+								if v, ok := methodInferred[mtp]; ok && v != nil && !v.IsNil() {
 									if _, alreadySet := typeSubst[mtp]; !alreadySet {
 										typeSubst[mtp] = v
 									}
