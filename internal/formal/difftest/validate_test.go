@@ -18,6 +18,8 @@ func TestParseValidate(t *testing.T) {
 		wantErr bool
 	}{
 		{name: "validated", stdout: "validated K=20\n", code: 0, want: ValidateRecord{Outcome: Validated, K: 20}},
+		{name: "validated with std", stdout: "validated K=24: init D=15 S=1\n", code: 0,
+			want: ValidateRecord{Outcome: Validated, K: 24, Reason: "init D=15 S=1"}},
 		{name: "rejected at K", stdout: "rejected K=11: func main differs\r\n", code: 1,
 			want: ValidateRecord{Outcome: ValidateRejected, K: 11, Reason: "func main differs"}},
 		{name: "rejected before K", stdout: "rejected: the transpiler's document is not one package\n", code: 1,

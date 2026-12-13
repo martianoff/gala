@@ -43,23 +43,29 @@ theorem inferTArgs_newImm_untyped (defs : TypeDefs) (noCore : Expr → Bool)
 
 
 /-- `Get` as GoCore's method table holds it. -/
-def getMethod : Method := { file := 0, recvName := "i", ptr := false, recvTParams := ["T"], sig := getSig, body := some getBody }
+def getMethod (fi : Nat) : Method := { file := fi, recvName := "i", ptr := false, recvTParams := ["T"], sig := getSig, body := some getBody }
 
-/-- **The standard library of `cx` is `stdExcerpt`'s part** the lowered code reaches:
-    `Immutable`, `NewImmutable` and `Immutable.Get`, declared as there, in a file of no
-    imports. -/
+/-- The file of `p` that declares `Immutable` (`immutable.gen.go`): `0` in the lowering's
+    excerpt, another index in the whole standard library. -/
+def immFile (p : PkgCtx) : Nat :=
+  match p.objs.get? "Immutable" with
+  | some (.type fi _) => fi
+  | _ => 0
+
+/-- **The standard library of `cx` holds `stdExcerpt`'s part** the lowered code reaches:
+    `Immutable`, `NewImmutable` and `Immutable.Get`, declared as there, in one file
+    (`immFile p`). The package may declare more; nothing here says what. -/
 structure StdOK (cx : Ctx) (p : PkgCtx) : Prop where
   pkg : cx.pkgs.get? stdPath = some p
-  imm : p.objs.get? "Immutable" = some (.type 0 immSpec)
-  newImm : p.objs.get? "NewImmutable" = some (.func 0 immTps newImmSig (some newImmBody))
-  get : p.methods.get? "Immutable.Get" = some getMethod
-  imports : p.imports[0]? = some []
+  imm : p.objs.get? "Immutable" = some (.type (immFile p) immSpec)
+  newImm : p.objs.get? "NewImmutable" = some (.func (immFile p) immTps newImmSig (some newImmBody))
+  get : p.methods.get? "Immutable.Get" = some (getMethod (immFile p))
 
 /-- The environment of `std`'s file with `T` bound to `t`. -/
-def immEnv (t : Ty) : Env := { pkg := stdPath, file := 0, tenv := [("T", t)] }
+def immEnv (fi : Nat) (t : Ty) : Env := { pkg := stdPath, file := fi, tenv := [("T", t)] }
 
 theorem evalType_T (cx : Ctx) (n : Nat) (t : Ty) (targs : List Ty) (g : St) :
-    (evalType cx (n + 2) { pkg := stdPath, file := 0, tenv := [("T", t)], targs } (.ident "T")).run.run g =
+    (evalType cx (n + 2) { pkg := stdPath, file := immFile p, tenv := [("T", t)], targs } (.ident "T")).run.run g =
       (.ok t, g) := by
   unfold evalType
   simp only [grun_bind]
@@ -68,7 +74,7 @@ theorem evalType_T (cx : Ctx) (n : Nat) (t : Ty) (targs : List Ty) (g : St) :
   rfl
 /-- `struct { value T }` with `T` bound to `t`. -/
 theorem evalType_immStruct (cx : Ctx) (n : Nat) (t : Ty) (g : St) :
-    (evalType cx (n + 3) { pkg := stdPath, file := 0, tenv := [("T", t)] }
+    (evalType cx (n + 3) { pkg := stdPath, file := immFile p, tenv := [("T", t)] }
       (.structType [.mk ["value"] (.ident "T")])).run.run g = (.ok (.struct_ [("value", t)]), g) := by
   rw [evalType.eq_2]
   simp only [fieldTypes, List.flatMap_cons, List.flatMap_nil, List.map_cons, List.map_nil,
@@ -198,7 +204,7 @@ theorem newImm_body {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (env : En
   rfl
 
 /-- `NewImmutable`'s environment, `T` bound to `t`. -/
-def newImmEnv (t : Ty) : Env := { pkg := stdPath, file := 0, tenv := [("T", t)], targs := [t] }
+def newImmEnv (fi : Nat) (t : Ty) : Env := { pkg := stdPath, file := fi, tenv := [("T", t)], targs := [t] }
 
 /-- **`NewImmutable[t](w)` called**: one step, a new cell holding `w` converted to `t`
     (`w'`), and the result `Immutable[t]{value: w'}`, with no deferred call left. -/
@@ -207,13 +213,13 @@ theorem callBody_newImm {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (t : 
     (hcv : ∀ g', (convert cx (n + 9) t w).run.run g' = (.ok w', g'))
     (hwt : w'.ty = t) (hw : w'.materializeTyped = w') (hp : ∀ what, w' ≠ .poison what)
     (hz : ∀ g', (zero cx (n + 4) t).run.run g' = (.ok z, g')) :
-    (callBody cx (n + 10) (newImmEnv t) newImmSig (some newImmBody) none [w] false).run.run g =
+    (callBody cx (n + 10) (newImmEnv (immFile p) t) newImmSig (some newImmBody) none [w] false).run.run g =
       (.ok [.struct_ (immTy t) [w']],
         { g with steps := k, cells := g.cells.push w', types := g.types.push t }) := by
-  have hT : ∀ g', (evalType cx (n + 9) (newImmEnv t) (.ident "T")).run.run g' = (.ok t, g') :=
-    fun g' => evalType_T' cx (n + 7) (newImmEnv t) t g' (by simp [newImmEnv, Env.lookup]) rfl
-  have hI : ∀ g', (evalType cx (n + 9) (newImmEnv t) (immE (.ident "T"))).run.run g' = (.ok (immTy t), g') :=
-    fun g' => evalType_immE h (n + 5) (newImmEnv t) t g' rfl (by simp [newImmEnv, Env.lookup])
+  have hT : ∀ g', (evalType cx (n + 9) (newImmEnv (immFile p) t) (.ident "T")).run.run g' = (.ok t, g') :=
+    fun g' => evalType_T' cx (n + 7) (newImmEnv (immFile p) t) t g' (by simp [newImmEnv, Env.lookup]) rfl
+  have hI : ∀ g', (evalType cx (n + 9) (newImmEnv (immFile p) t) (immE (.ident "T"))).run.run g' = (.ok (immTy t), g') :=
+    fun g' => evalType_immE h (n + 5) (newImmEnv (immFile p) t) t g' rfl (by simp [newImmEnv, Env.lookup])
       (by simp [newImmEnv, Env.lookup]) rfl
   rw [show n + 10 = (n + 9).succ from rfl, newImmSig, callBody.eq_2]
   simp only [grun_bind, gtick_succ g k hk, Bool.not_false, ite_true, Bool.false_and,
@@ -224,7 +230,7 @@ theorem callBody_newImm {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (t : 
     grun_bind, hT, hI, hcv, allocAs_run, List.mapM_cons, List.mapM_nil, run_pureM, emptyStr_isEmpty,
     Bool.not_true, gtryCatch, gget_run, gmodify_run]
   have hv : ("v" : String) ≠ "_" := by decide
-  have hb := newImm_body h n ((newImmEnv t).push.bind "v" g.cells.size) t
+  have hb := newImm_body h n ((newImmEnv (immFile p) t).push.bind "v" g.cells.size) t
     { g with cells := g.cells.push w', types := g.types.push t, steps := k, defers := [] :: g.defers }
     (env_bind_parts _ _ _).1 (by rw [Env.lookup_bind _ _ _ _ hv, Env.lookup_push]; simp [newImmEnv, Env.lookup])
     (by rw [Env.lookup_bind _ _ _ _ hv, Env.lookup_push]; simp [newImmEnv, Env.lookup])
@@ -242,15 +248,15 @@ theorem callBody_newImm {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (t : 
 def newImmFn (ft : Ty) : Val := .func_ ft (some (.decl stdPath "NewImmutable" []))
 
 /-- `std`'s environment for inferring `NewImmutable`'s type argument. -/
-def stdDEnv : Env := { pkg := stdPath, file := 0 }
+def stdDEnv (fi : Nat) : Env := { pkg := stdPath, file := fi }
 
 /-- **`std.NewImmutable(w)` called** with no type argument written, inference giving `t`:
     `NewImmutable[t]`'s body runs (`callBody_newImm`). -/
 theorem callValue_newImm {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (ft t : Ty) (w : Val) (g : St)
-    (hinf : (inferTArgs (typeDefs cx stdDEnv) (noCoreType cx stdDEnv) immTps newImmSig [] [w] false).run.run g =
+    (hinf : (inferTArgs (typeDefs cx (stdDEnv (immFile p))) (noCoreType cx (stdDEnv (immFile p))) immTps newImmSig [] [w] false).run.run g =
       (.ok [t], g)) :
     (callValue cx (n + 11) (newImmFn ft) [w] false).run.run g =
-      (callBody cx (n + 10) (newImmEnv t) newImmSig (some newImmBody) none [w] false).run.run g := by
+      (callBody cx (n + 10) (newImmEnv (immFile p) t) newImmSig (some newImmBody) none [w] false).run.run g := by
   have h1 := h.pkg; have h2 := h.newImm
   simp only [Std.HashMap.get?_eq_getElem?] at h1 h2
   have hlib : libFuncs.contains "NewImmutable" = false := by decide
@@ -314,9 +320,9 @@ theorem zero_base (cx : Ctx) (n : Nat) (k : Kind) (hb : k.base = true) (g : St) 
     `k`'s type, from the argument's type or an untyped constant's default type. -/
 theorem inferTArgs_newImm_kind (cx : Ctx) {v : Spec.Val} {w : Val} {k : Kind} (hv : VRel v w)
     (hk : valKind v = some k) (g : St) :
-    (inferTArgs (typeDefs cx stdDEnv) (noCoreType cx stdDEnv) immTps newImmSig [] [w] false).run.run g =
+    (inferTArgs (typeDefs cx (stdDEnv (immFile p))) (noCoreType cx (stdDEnv (immFile p))) immTps newImmSig [] [w] false).run.run g =
       (.ok [kindTy k], g) := by
-  have hnc : noCoreType cx stdDEnv (.ident "any") = true := by simp [noCoreType]
+  have hnc : noCoreType cx (stdDEnv (immFile p)) (.ident "any") = true := by simp [noCoreType]
   cases hv <;> simp only [valKind, Option.some.injEq] at hk <;> subst hk
   · exact inferTArgs_newImm_typed _ _ _ rfl g
   · exact inferTArgs_newImm_untyped _ _ hnc _ .int rfl _ rfl (by decide) (by decide) g
@@ -366,7 +372,7 @@ theorem field_imm_get {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (t : Ty
 
 /-- `Get` is in `Immutable[t]`'s method set. -/
 theorem methodSet_imm_get {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (t : Ty) :
-    methodSet cx (immTy t) "Get" = some (stdPath, "Immutable", [t], getMethod) := by
+    methodSet cx (immTy t) "Get" = some (stdPath, "Immutable", [t], (getMethod (immFile p))) := by
   simp only [methodSet, immTy, methodOf]
   rw [show toString "Immutable" ++ toString "." ++ toString "Get" = "Immutable.Get" from rfl]
   have h1 := h.pkg; have h2 := h.get
@@ -399,11 +405,11 @@ theorem get_body {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (env : Env) 
     a new cell for the receiver, and the result `w`. -/
 theorem callMethod_get {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (t : Ty) (w : Val) (g : St)
     (k : Nat) (hk : g.steps = k + 1) (hwt : w.ty = t) (hw : w.materializeTyped = w) (hres : w.results = [w]) :
-    (callMethod cx (n + 13) stdPath [t] getMethod (.struct_ (immTy t) [w]) [] false).run.run g =
+    (callMethod cx (n + 13) stdPath [t] (getMethod (immFile p)) (.struct_ (immTy t) [w]) [] false).run.run g =
       (.ok [w],
         { g with steps := k, cells := g.cells.push (.struct_ (immTy t) [w]), types := g.types.push (immTy t) }) := by
-  have hT : ∀ g', (evalType cx (n + 11) (newImmEnv t) (.ident "T")).run.run g' = (.ok t, g') :=
-    fun g' => evalType_T' cx (n + 9) (newImmEnv t) t g' (by simp [newImmEnv, Env.lookup]) rfl
+  have hT : ∀ g', (evalType cx (n + 11) (newImmEnv (immFile p) t) (.ident "T")).run.run g' = (.ok t, g') :=
+    fun g' => evalType_T' cx (n + 9) (newImmEnv (immFile p) t) t g' (by simp [newImmEnv, Env.lookup]) rfl
   have hcv : ∀ g', (convert cx (n + 11) t w).run.run g' = (.ok w, g') := fun g' => by
     have := convert_same cx (n + 10) w g' hw
     rwa [hwt] at this
@@ -420,7 +426,7 @@ theorem callMethod_get {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (t : T
   simp only [newImmEnv] at hT
   simp only [hT, grun_bind, List.zip_cons_cons, List.zip_nil_right, List.forIn_cons, List.forIn_nil,
     emptyStr_isEmpty, Bool.not_true, Bool.false_eq_true, ite_false, run_pureM]
-  let env1 : Env := ({ pkg := stdPath, file := 0, tenv := [("T", t)], targs := [t] } : Env).push.bind "i" g.cells.size
+  let env1 : Env := ({ pkg := stdPath, file := immFile p, tenv := [("T", t)], targs := [t] } : Env).push.bind "i" g.cells.size
   let g1 : St := { g with cells := g.cells.push (Val.struct_ (immTy t) [w]), types := g.types.push (immTy t), steps := k, defers := [] :: g.defers }
   have hb := get_body h n env1 t w g1 g.cells.size (by rw [Env.lookup_bind _ _ _ _ (by decide)]; simp) (by simp [g1]) hres
   simp only [env1, g1] at hb
@@ -430,7 +436,7 @@ theorem callMethod_get {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (t : T
 
 /-- `Get`'s type, `T` bound to `t`: `func() t`. -/
 theorem evalType_getSig (cx : Ctx) (n : Nat) (t : Ty) (g : St) :
-    (evalType cx (n + 3) { pkg := stdPath, file := 0, tenv := [("T", t)] } (.funcType getSig)).run.run g =
+    (evalType cx (n + 3) { pkg := stdPath, file := immFile p, tenv := [("T", t)] } (.funcType getSig)).run.run g =
       (.ok (.func_ [] [t] false), g) := by
   rw [evalType.eq_def]
   simp only [getSig, fieldTypes, List.flatMap_cons, List.flatMap_nil, List.map_nil,
@@ -446,7 +452,7 @@ def getValue (t : Ty) (cell : Nat) : Val :=
 theorem boundMethod_get {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (t : Ty) (recv : Val) (g : St) :
     (boundMethod cx (n + 4) stdPath "Immutable" "Get" [t] recv).run.run g =
       (.ok (getValue t g.cells.size), { g with cells := g.cells.push recv, types := g.types.push recv.ty }) := by
-  have hm : methodOf cx stdPath "Immutable" "Get" = some getMethod := by
+  have hm : methodOf cx stdPath "Immutable" "Get" = some (getMethod (immFile p)) := by
     have h1 := h.pkg; have h2 := h.get
     simp only [Std.HashMap.get?_eq_getElem?] at h1 h2
     simp only [methodOf]
@@ -474,8 +480,8 @@ theorem selectOn_imm_get {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (t :
 theorem callValue_get {cx : Ctx} {p : PkgCtx} (h : StdOK cx p) (n : Nat) (t : Ty) (w : Val) (g : St)
     (cell : Nat) (hc : g.cells[cell]? = some (.struct_ (immTy t) [w])) :
     (callValue cx (n + 14) (getValue t cell) [] false).run.run g =
-      (callMethod cx (n + 13) stdPath [t] getMethod (.struct_ (immTy t) [w]) [] false).run.run g := by
-  have hm : methodOf cx stdPath "Immutable" "Get" = some getMethod := by
+      (callMethod cx (n + 13) stdPath [t] (getMethod (immFile p)) (.struct_ (immTy t) [w]) [] false).run.run g := by
+  have hm : methodOf cx stdPath "Immutable" "Get" = some (getMethod (immFile p)) := by
     have h1 := h.pkg; have h2 := h.get
     simp only [Std.HashMap.get?_eq_getElem?] at h1 h2
     simp only [methodOf]
