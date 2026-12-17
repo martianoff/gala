@@ -83,6 +83,8 @@ func goResultsReference[T any](x T) int {
     g().V1.Twice() + 1
 }
 
+func equal[T any](x T) bool = mkVal().Equal(mkVal())
+
 func matched[T any](x T) int = mkOpt() match {
     case Some(p) => p(6)
     case _ => 0
@@ -104,5 +106,6 @@ func main() {
     Println(instantiated("a"))
     Println(goResults("a"))
     Println(goResultsReference("a"))
+    Println(equal("a"))
     Println(matched("a"))
 }
