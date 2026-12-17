@@ -5577,7 +5577,7 @@ func qualifiedLitType(cl *ast.CompositeLit) (name string, qualified bool) {
 // When extending call-site behavior, add or modify a single section's helper
 // rather than growing this dispatcher. Each helper is independently testable
 // and carries its own doc comment describing the sub-path it handles.
-func (t *galaASTTransformer) transformCallWithArgsCtx(fun ast.Expr, c callSrc) (ast.Expr, error) {
+func (t *galaASTTransformer) transformCallWithArgsCtx(fun ast.Expr, c callSrc) (lowered ast.Expr, err error) {
 	// Bare Go builtins (append, len, panic, ...) are a hard error: they are the
 	// last symbols that resolve with no import and no GALA declaration. Reject
 	// them here where the call target and the symbol tables are both available.
@@ -5717,6 +5717,13 @@ func (t *galaASTTransformer) transformCallWithArgsCtx(fun ast.Expr, c callSrc) (
 
 	// --- Section 5: Regular function call context gathering ---
 	callCtx := t.collectFunctionCallContext(fun, c.args, pendingExpected, pendingByName)
+	if t.settlesEveryTypeParam(callCtx) {
+		defer func() {
+			if call, isCall := lowered.(*ast.CallExpr); isCall && err == nil {
+				t.markCertainCall(call)
+			}
+		}()
+	}
 	if err := t.checkConstraintInference(c, callCtx); err != nil {
 		return nil, err
 	}
@@ -8068,16 +8075,15 @@ func (t *galaASTTransformer) methodSettledResult(mm *transpiler.MethodMetadata, 
 
 // withReceiverSettled is settled, the method type parameters a call settles,
 // with the receiver's type parameters recvTypeParams settled when the
-// receiver is a name of a certain type (certainName), or a literal whose type
-// writes its type arguments (a companion Apply's `Mk[float64]{}`) — Go types
-// it as the transformer does — and unsettled otherwise, a method type parameter
+// receiver has a certain type (certainExpr) — Go types it as the transformer
+// does — and unsettled otherwise, a method type parameter
 // spelled like one of them included: in the declared types it is the
 // receiver's. settled is not modified.
 func (t *galaASTTransformer) withReceiverSettled(settled map[string]bool, receiver ast.Expr, recvTypeParams []string) map[string]bool {
 	if len(recvTypeParams) == 0 {
 		return settled
 	}
-	certain := t.certainName(receiver) || instantiatedLit(receiver)
+	certain := t.certainExpr(receiver)
 	if len(settled) == 0 && !certain {
 		return settled
 	}
@@ -8122,6 +8128,80 @@ func instantiatedLit(e ast.Expr) bool {
 	}
 	_, typeArgs := splitCallFunTypeArgs(lit.Type)
 	return len(typeArgs) > 0
+}
+
+// settlesEveryTypeParam reports whether callCtx is a call of a generic GALA
+// function that settles each of its type parameters (settledTypeParams).
+func (t *galaASTTransformer) settlesEveryTypeParam(callCtx functionCallContext) bool {
+	fm := callCtx.funcMeta
+	if fm == nil || len(fm.TypeParams) == 0 || fm.ReturnType == nil {
+		return false
+	}
+	for _, tp := range fm.TypeParams {
+		if !callCtx.settledTypeParams[tp] {
+			return false
+		}
+	}
+	return true
+}
+
+// markCertainCall records call, a lowered call of a generic GALA function
+// that settles every type argument (certainCalls).
+func (t *galaASTTransformer) markCertainCall(call *ast.CallExpr) {
+	if t.certainCalls == nil {
+		t.certainCalls = make(map[*ast.CallExpr]bool)
+	}
+	t.certainCalls[call] = true
+}
+
+// certainExpr reports whether e, a lowered expression, has a type Go gives it
+// as the transformer does: a name of a certain type (certainName), a literal
+// whose type writes its type arguments (instantiatedLit), a call of a
+// non-generic GALA function whose result names no type parameter (`mk()`),
+// a call of a generic one that settles every type argument (certainCalls),
+// or a call of a GALA method with no type parameters of its own on a
+// receiver of a certain type (`Mk[float64]{}.Apply(0.5)`, or the free
+// function a generic type's method lowers to, `Box_Self[float64](b)`). Any
+// other generic call's result is not: Go may infer its type arguments
+// otherwise.
+func (t *galaASTTransformer) certainExpr(e ast.Expr) bool {
+	e = ast.Unparen(e)
+	if t.certainName(e) || instantiatedLit(e) {
+		return true
+	}
+	call, ok := e.(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	if t.certainCalls[call] {
+		return true
+	}
+	if mm := t.genericMethodCalls[call]; mm != nil {
+		return len(mm.TypeParams) == 0 && len(call.Args) > 0 && t.certainExpr(call.Args[0])
+	}
+	switch fun := ast.Unparen(call.Fun).(type) {
+	case *ast.Ident:
+		if t.bindingScope(fun.Name) != nil {
+			return false
+		}
+		fm := t.getFunction(fun.Name)
+		return fm != nil && len(fm.TypeParams) == 0 && fm.ReturnType != nil && !t.hasTypeParams(fm.ReturnType)
+	case *ast.SelectorExpr:
+		if !t.certainExpr(fun.X) {
+			return false
+		}
+		recvType := t.getExprTypeName(fun.X)
+		if ptr, isPtr := recvType.(transpiler.PointerType); isPtr {
+			recvType = ptr.Elem
+		}
+		typeMeta, _ := t.getTypeMetaResolved(recvType.BaseName())
+		if typeMeta == nil {
+			return false
+		}
+		mm := typeMeta.Methods[fun.Sel.Name]
+		return mm != nil && !mm.GoDeclared && len(mm.TypeParams) == 0
+	}
+	return false
 }
 
 // certainName reports whether e, a lowered expression, reads a binding

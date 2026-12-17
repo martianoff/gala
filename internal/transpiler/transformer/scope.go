@@ -149,7 +149,8 @@ func (t *galaASTTransformer) addVar(name string, typeName transpiler.Type) {
 // markCertainType records that name, just bound in the current scope, has a
 // type the transformer knows as Go does: a parameter's declared type naming
 // no type parameter, or a val's or var's written type or the type of its
-// literal or non-generic call initializer (certainInitType). A type an
+// literal or non-generic call initializer (certainInitType), or of a lowered
+// initializer of a certain type (certainExpr). A type an
 // untyped constant's binding gave may differ from Go's (`fold(Limit, ...)`
 // typed int where Go infers float64), so only such a name settles a type
 // parameter it binds (certainTypeParams).

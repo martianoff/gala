@@ -65,6 +65,10 @@ type galaASTTransformer struct {
 	// took it (takesBoxAddress). One left untaken in the lowered file
 	// reached no such slot.
 	boxAddresses map[ast.Node]*boxAddressState
+	// certainCalls holds each lowered call of a generic GALA function whose
+	// every type argument the call settles (settledTypeParams): Go types its
+	// result as the transformer does (certainExpr).
+	certainCalls map[*ast.CallExpr]bool
 	// inoutWrapper is the Go-visible wrapper lowerFuncDecl made for the
 	// function it lowered, emitted before it (splitInoutBody).
 	inoutWrapper *ast.FuncDecl
@@ -464,6 +468,7 @@ func (t *galaASTTransformer) transform(richAST *transpiler.RichAST, collectLSPMe
 	t.inoutNames, t.inoutTypesSeen = collectInoutNames(richAST)
 	t.inoutLends, t.inoutApproved, t.inoutWrapper = false, nil, nil
 	t.boxAddresses = nil
+	t.certainCalls = nil
 	t.localBindings = nil
 	t.patternDefineTypes = nil
 	t.patternReads = nil

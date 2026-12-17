@@ -94,3 +94,44 @@ func main() {
 		})
 	}
 }
+
+// TestPlaceholderMethodDefaultReceiverExpr pins that a placeholder lambda that
+// is the default of a generic type's method takes the method's declared
+// result when the receiver is an expression Go types as the transformer does
+// (certainExpr, #1538): a val or var inferred from a construction, a
+// non-generic function's result, a generic call that settles every type
+// argument, or a method call on such a receiver. A generic call whose type
+// argument only an untyped constant binds is not: Go may infer it otherwise.
+func TestPlaceholderMethodDefaultReceiverExpr(t *testing.T) {
+	const header = `package main
+
+struct Box[T any](V T)
+
+func (b Box[T]) Ap(f func(int) T = if (_ > 0) 1 else 0) T = f(1)
+
+func (b Box[T]) Self() Box[T] = b
+
+func made() Box[float64] = Box(2.5)
+
+func boxed[T any](v T) Box[T] = Box(v)
+
+func main() {
+    `
+	tests := []struct{ name, body, want string }{
+		{"an inferred val", "val b = Box(2.5)\n    Println(b.Ap())", "func(__p0 int) float64"},
+		{"an inferred var", "var c = Box(2.5)\n    c = Box(0.5)\n    Println(c.Ap())", "func(__p0 int) float64"},
+		{"a val of a val", "val b = Box(2.5)\n    val a = b\n    Println(a.Ap())", "func(__p0 int) float64"},
+		{"a non-generic call", "Println(made().Ap())", "func(__p0 int) float64"},
+		{"a method call on one", "Println(made().Self().Ap())", "func(__p0 int) float64"},
+		{"a settled generic call", "val x = 2.5\n    Println(boxed(x).Ap())", "func(__p0 int) float64"},
+		{"a written generic call", "Println(boxed[float64](2).Ap())", "func(__p0 int) float64"},
+		{"a constant's generic call", "Println(boxed(2.5).Ap())", "func(__p0 int) int"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out, err := transpileForVoidPlaceholder(t, header+tt.body+"\n}\n")
+			require.NoError(t, err)
+			assert.Contains(t, out, tt.want)
+		})
+	}
+}

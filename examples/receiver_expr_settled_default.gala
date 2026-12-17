@@ -1,0 +1,37 @@
+package main
+
+// A placeholder lambda that is the default of a generic type's method takes
+// the method's declared result when the receiver's type is known as Go knows
+// it: a val or var inferred from a construction, a call of a non-generic
+// function, a generic call whose type arguments are all settled, or a method
+// call on such a receiver (#1538).
+
+struct Box[T any](V T)
+
+func (b Box[T]) Ap(f func(int) T = if (_ > 0) 1 else 0) T = f(1)
+
+func (b Box[T]) Self() Box[T] = b
+
+struct Mk[T any](Z T, G func(int) T)
+
+func (m Mk[T]) Apply(z T, g func(int) T = if (_ > 0) 3 else 0) Mk[T] = Mk(Z = z, G = g)
+
+func (m Mk[T]) M(f func(int) T = if (_ > 0) 1 else 0) T = f(1)
+
+func made() Box[float64] = Box(2.5)
+
+func boxed[T any](v T) Box[T] = Box(v)
+
+func main() {
+    val b = Box(2.5)
+    var c = Box(1.5)
+    c = Box(0.5)
+    Println(b.Ap() / 4, c.Ap() / 8)
+    Println(made().Ap() / 4, made().Self().Ap() / 8)
+    val m = Mk(0.5)
+    Println(m.M() / 4, Mk(0.25).M() / 2)
+    val x = 2.5
+    Println(boxed(x).Ap() / 4, boxed[float64](2).Ap() / 8)
+    val alias = b
+    Println(alias.Ap() / 2, Box(3).Ap() / 2)
+}
