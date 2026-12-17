@@ -111,7 +111,7 @@ var accumulatedStateFields = []string{
 	"inoutLends",
 	"inoutApproved",
 	"boxAddresses",
-	"certainCalls",
+	"genericCalls",
 	"inoutWrapper",
 	"localBindings",
 	"genericMethods",
