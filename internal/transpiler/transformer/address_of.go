@@ -85,12 +85,9 @@ func (t *galaASTTransformer) receiverAddressHint(name string, fixed fixedBinding
 // var written Immutable[T]. A val bound to a box var's box (`val y = w`) is
 // no place, so nil.
 func (t *galaASTTransformer) boxVarPlace(e ast.Expr) ast.Expr {
-	if box := t.importedBoxVar(e); box != nil {
-		return box
-	}
 	box, ok := t.asBox(e).(*ast.Ident)
 	if !ok || !t.isBoxVar(box.Name) {
-		return nil
+		return t.importedBoxVar(e)
 	}
 	if b, ok := t.lookupBinding("", box.Name); ok && b.isVal {
 		return nil
@@ -207,10 +204,17 @@ func (t *galaASTTransformer) takesBoxAddress(addr *ast.UnaryExpr, typ transpiler
 	if !t.fitsBoxAddress(addr, typ) {
 		return false
 	}
-	if st := t.boxAddresses[addr]; st != nil {
+	t.takeBoxAddress(addr)
+	return true
+}
+
+// takeBoxAddress marks expr, when it is a box var's address, taken, so
+// checkStrayBoxAddresses leaves it: for a use that reads the box itself
+// (`(&w).Get()`), which any box address fits.
+func (t *galaASTTransformer) takeBoxAddress(expr ast.Expr) {
+	if st := t.boxAddresses[ast.Unparen(expr)]; st != nil {
 		st.taken = true
 	}
-	return true
 }
 
 // isBoxAddress reports whether expr is a box var's address (boxAddress).
@@ -232,12 +236,7 @@ func (t *galaASTTransformer) fitsBoxAddress(expr ast.Expr, typ transpiler.Type) 
 	if typ == nil {
 		return false
 	}
-	view, _ := t.pointerView(typ, nil)
-	ptr, ok := view.(transpiler.PointerType)
-	if !ok {
-		return false
-	}
-	elem, ok := t.immutableElemType(ptr.Elem)
+	elem, ok := t.boxPointerElem(typ)
 	if !ok {
 		return false
 	}
@@ -248,6 +247,17 @@ func (t *galaASTTransformer) fitsBoxAddress(expr ast.Expr, typ transpiler.Type) 
 	return t.boxElemFits(t.boxVarElem(addr.X), elem)
 }
 
+// boxPointerElem is the element type T of typ when typ spells a pointer to a
+// box: `*Immutable[T]`, also through Ptr or a named pointer type.
+func (t *galaASTTransformer) boxPointerElem(typ transpiler.Type) (transpiler.Type, bool) {
+	view, _ := t.pointerView(typ, nil)
+	ptr, ok := view.(transpiler.PointerType)
+	if !ok {
+		return nil, false
+	}
+	return t.immutableElemType(ptr.Elem)
+}
+
 // importedBoxVar is e, a lowered read (`lib.W.Get()`) or place (`lib.W`), as
 // the selector of the box var of another package it reads: a package-level
 // var written `Immutable[T]`. Any other e is nil.
@@ -255,18 +265,7 @@ func (t *galaASTTransformer) importedBoxVar(e ast.Expr) ast.Expr {
 	if get := immutableGetReceiver(e); get != nil {
 		e = get.X
 	}
-	sel, ok := e.(*ast.SelectorExpr)
-	if !ok {
-		return nil
-	}
-	pkg, ok := sel.X.(*ast.Ident)
-	if !ok || t.shadowingScope(pkg.Name) != nil {
-		return nil
-	}
-	if pv := t.importedPackageVal(pkg.Name, sel.Sel.Name); pv != nil && !pv.IsVal && pv.Boxed {
-		return sel
-	}
-	return nil
+	return t.importedBoxed(e, false)
 }
 
 // boxVarElem is the element type T of box, a box var (`w`, or `lib.W` of

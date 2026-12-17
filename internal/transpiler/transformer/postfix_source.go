@@ -233,7 +233,7 @@ func (t *galaASTTransformer) lowerSuffix(base ast.Expr, p postfixSrc, suffixes [
 		// A box var's address (`(&w).Get()`) is a `*Immutable[T]`: the box's
 		// own methods take it.
 		if t.isBoxAddress(base) && t.typeHasMethod(withStdPrefix(transpiler.TypeImmutable), s.ident()) {
-			t.settleBoxAddress(base, t.getExprTypeName(base))
+			t.takeBoxAddress(base)
 		}
 		return t.lowerMember(base, memberSrc{suffixSrc: s, called: next == "(", instantiated: next == "[", slot: slotType(s.ident())})
 	}

@@ -233,8 +233,7 @@ func (t *galaASTTransformer) isBoxOf(e ast.Expr, elem transpiler.Type) bool {
 	if inner, ok := t.immutableElemType(typ); ok {
 		typ = inner
 	}
-	same, known := t.identicalTypes(typ, elem)
-	return same && known
+	return t.boxElemFits(typ, elem)
 }
 
 // boxElemFits reports whether a box of element type have fills a slot whose
@@ -901,7 +900,14 @@ func (t *galaASTTransformer) importedValBox(e ast.Expr) ast.Expr {
 	if get == nil {
 		return nil
 	}
-	sel, ok := get.X.(*ast.SelectorExpr)
+	return t.importedBoxed(get.X, true)
+}
+
+// importedBoxed is e, a selector `pkg.Name`, when pkg.Name is a package-level
+// val (isVal) or var of another GALA package that holds a box: a box var, or
+// a val that is a box var's box (#1701). nil otherwise.
+func (t *galaASTTransformer) importedBoxed(e ast.Expr, isVal bool) ast.Expr {
+	sel, ok := e.(*ast.SelectorExpr)
 	if !ok {
 		return nil
 	}
@@ -909,7 +915,7 @@ func (t *galaASTTransformer) importedValBox(e ast.Expr) ast.Expr {
 	if !ok {
 		return nil
 	}
-	if pv := t.importedPackageVal(pkg.Name, sel.Sel.Name); pv != nil && pv.IsVal && pv.Boxed {
+	if pv := t.importedPackageVal(pkg.Name, sel.Sel.Name); pv != nil && pv.IsVal == isVal && pv.Boxed {
 		return sel
 	}
 	return nil

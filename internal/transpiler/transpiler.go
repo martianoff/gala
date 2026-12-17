@@ -708,12 +708,13 @@ func IsImmutableType(typ Type) bool {
 	if IsUnusable(typ) {
 		return false
 	}
-	// A pointer's or a slice's base name is its element's behind a `*` or
-	// `[]` (`*std.Immutable`, `[]*std.Immutable`); neither is a box.
-	base := typ.BaseName()
-	if strings.HasPrefix(base, "*") || strings.HasPrefix(base, "[") {
+	switch typ.(type) {
+	case PointerType, ArrayType:
+		// Their base name is their element's behind a `*` or `[]`
+		// (`*std.Immutable`); neither is a box.
 		return false
 	}
+	base := typ.BaseName()
 	return base == TypeImmutable || strings.HasSuffix(base, "."+TypeImmutable)
 }
 
