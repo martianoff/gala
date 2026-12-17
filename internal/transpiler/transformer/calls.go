@@ -9536,21 +9536,19 @@ func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotI
 		// type parameter to the thunk's type (#1737): `G(two(), two())` for
 		// `struct G[T any](A T, B T)` with `Apply(f func() T)` is a G[int].
 		// Until something binds the field's type parameters, the argument's
-		// own type does where Apply takes a thunk (no slot); a parameter
-		// that takes arguments still types a lambda (`Wrap((x) => x * 2)`
-		// with `Apply(f func(int) T)`). Once something binds them, a field
-		// that holds no function is the slot.
+		// own type does where Apply takes a thunk (retype to no slot); a
+		// parameter that takes arguments still types a lambda (`Wrap((x) =>
+		// x * 2)` with `Apply(f func(int) T)`). Once something binds them, a
+		// field that holds no function is the slot.
 		declared, _ = transpiler.UnwrapSendable(declared)
-		if applyFt != nil && t.resolveTranspilerTypeAsFuncType(declared) == nil {
-			if !t.boundCtorField(callCtx, declared) {
-				if len(applyFt.Params) > 0 {
-					return nil, false, false
-				}
-				return nil, true, false
-			}
-			if t.holdsNoFunc(field) {
-				return field, true, false
-			}
+		if applyFt == nil || t.resolveTranspilerTypeAsFuncType(declared) != nil {
+			return nil, false, false
+		}
+		if !callCtx.boundCtorField(declared) {
+			return nil, len(applyFt.Params) == 0, false
+		}
+		if t.holdsNoFunc(field) {
+			return field, true, false
 		}
 		return nil, false, false
 	}
@@ -9568,21 +9566,6 @@ func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotI
 		return nil, false, true
 	}
 	return field, true, true
-}
-
-// boundCtorField reports whether every type parameter of the struct that
-// declared, a literal field's declared type, names is bound by the call's
-// arguments (structTypeSubst), so the field's slot is a type they give it.
-func (t *galaASTTransformer) boundCtorField(callCtx functionCallContext, declared transpiler.Type) bool {
-	for _, tp := range callCtx.structTypeParams {
-		if !typeMentionsTypeParam(declared, []string{tp}) {
-			continue
-		}
-		if bound, ok := callCtx.structTypeSubst[tp]; !ok || transpiler.ContainsUnusable(bound) {
-			return false
-		}
-	}
-	return true
 }
 
 // holdsNoFunc reports whether a value of typ is known to be no function, so
@@ -9679,6 +9662,20 @@ func (c functionCallContext) unboundStructTypeParams() []string {
 		}
 	}
 	return unbound
+}
+
+// boundCtorField reports whether every type parameter of the constructed
+// struct that declared, a literal field's declared type, names is bound to a
+// usable type (structTypeSubst), so the field's slot is a type the bindings
+// give it.
+func (c functionCallContext) boundCtorField(declared transpiler.Type) bool {
+	var open []string
+	for _, tp := range c.structTypeParams {
+		if bound, ok := c.structTypeSubst[tp]; !ok || transpiler.ContainsUnusable(bound) {
+			open = append(open, tp)
+		}
+	}
+	return !typeMentionsTypeParam(declared, open)
 }
 
 // untypedLambdaTypeParams is those of placeholders, the type parameters of
