@@ -406,6 +406,14 @@ gala_exec_test(
     expected = "type_param_field_default_const.out",
 )
 
+# A method called on a value typed by an alias of an instantiated generic
+# struct takes the alias target's type arguments into its result (#1790).
+gala_exec_test(
+    name = "alias_receiver_method_result",
+    src = "alias_receiver_method_result.gala",
+    expected = "alias_receiver_method_result.out",
+)
+
 # A generic struct's default that constructs another generic struct whose
 # own default Go cannot write for every T builds: the outer struct's Go
 # constructor takes the field as a parameter (#1728).

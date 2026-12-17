@@ -367,10 +367,19 @@ func (t *galaASTTransformer) resolveMethodCallTypeWithParams(
 
 	// Determine the receiver's concrete generic type params for substitution.
 	// Use pre-resolved params if provided, otherwise extract from the receiver
-	// argument — through the pointer for a pointer receiver (`*Array[Row]`).
+	// argument — through the pointer for a pointer receiver (`*Array[Row]`),
+	// and through an alias to the type that declares the method: a receiver
+	// typed `type FBox Box[float64]` has Box's type arguments. Only a type
+	// that is typeMeta's own lines its arguments up with typeMeta.TypeParams;
+	// any other (a type parameter's constraint) keeps the receiver as written.
 	receiverGenericParams := preResolvedGenericParams
 	if len(receiverGenericParams) == 0 && receiverArgIndex >= 0 && receiverArgIndex < len(args) {
-		receiverGenericParams = t.getReceiverTypeArgTypes(t.getExprTypeNameManual(args[receiverArgIndex]))
+		recv := t.getExprTypeNameManual(args[receiverArgIndex])
+		owner := t.methodReceiverType(recv, methodName)
+		if owner.BaseName() != recv.BaseName() && t.getTypeMeta(stripTypeNameDecorations(owner.BaseName())) == typeMeta {
+			recv = owner
+		}
+		receiverGenericParams = t.getReceiverTypeArgTypes(recv)
 	}
 
 	// Alpha-rename the method's own type params to fresh sentinel names BEFORE
