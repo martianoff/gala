@@ -417,7 +417,8 @@ func copyNodeSlice[T any](src []Ptr[arrayNode[T]]) []Ptr[arrayNode[T]] {
 }
 
 // Helper to get value at index from tree. A loop rather than recursion: this is
-// the descent behind every Get, so it avoids a call per level.
+// the descent behind every Get, so it avoids a call per level. It repeats
+// leafFor's loop rather than calling it, to keep Get's path as short as it was.
 func getFromNode[T any](root Ptr[arrayNode[T]], index int, depth int) T {
     var node = root
     var level = depth
@@ -426,6 +427,17 @@ func getFromNode[T any](root Ptr[arrayNode[T]], index int, depth int) T {
         level--
     }
     node.values[index & branchingMask]
+}
+
+// leafFor returns the leaf of the tree under root that holds index.
+func leafFor[T any](root Ptr[arrayNode[T]], index int, depth int) Ptr[arrayNode[T]] {
+    var node = root
+    var level = depth
+    for !node.isLeaf {
+        node = node.children[(index >> (branchingBits * (level - 1))) & branchingMask]
+        level--
+    }
+    node
 }
 
 // Get returns the element at the given index. O(log32 n) = effectively constant.
@@ -669,35 +681,11 @@ func (a Array[T]) Init() Array[T] {
     return a.Take(a.length - 1)
 }
 
-// Take returns the first n elements. Uses arrayBuilder.
-func (a Array[T]) Take(n int) Array[T] {
-    if n <= 0 {
-        return EmptyArray[T]()
-    }
-    if n >= a.length {
-        return a
-    }
-    var builder = newArrayBuilder[T]()
-    for i := 0; i < n; i++ {
-        builder.Add(a.Get(i))
-    }
-    return builder.Result()
-}
+// Take returns the first n elements. O(n).
+func (a Array[T]) Take(n int) Array[T] = a.Slice(0, n)
 
-// Drop returns all elements except the first n. Uses arrayBuilder.
-func (a Array[T]) Drop(n int) Array[T] {
-    if n <= 0 {
-        return a
-    }
-    if n >= a.length {
-        return EmptyArray[T]()
-    }
-    var builder = newArrayBuilder[T]()
-    for i := n; i < a.length; i++ {
-        builder.Add(a.Get(i))
-    }
-    return builder.Result()
-}
+// Drop returns all elements except the first n. O(length - n).
+func (a Array[T]) Drop(n int) Array[T] = a.Slice(n, a.length)
 
 // TakeWhile returns the longest prefix of elements that satisfy the predicate.
 // Uses arrayBuilder.
@@ -722,18 +710,44 @@ func (a Array[T]) DropWhile(p func(T) bool) Array[T] {
     return a.Drop(start)
 }
 
-// Slice returns a subarray from start (inclusive) to end (exclusive).
-func (a Array[T]) Slice(var start int, var end int) Array[T] {
-    if start < 0 {
-        start = 0
+// Slice returns a subarray from start (inclusive) to end (exclusive). A start
+// below 0 counts as 0 and an end past the length as the length. The whole
+// array is returned as is; otherwise only the elements in the range are
+// copied, so the cost is O(end - start) whatever the array's length.
+func (a Array[T]) Slice(start int, end int) Array[T] {
+    val from = if (start < 0) 0 else start
+    val until = if (end > a.length) a.length else end
+    if from == 0 && until == a.length {
+        return a
     }
-    if end > a.length {
-        end = a.length
-    }
-    if start >= end {
+    if from >= until {
         return EmptyArray[T]()
     }
-    return a.Drop(start).Take(end - start)
+    return arrayFromOwnedSlice(a.copyRange(from, until))
+}
+
+// copyRange copies the elements at indices [from, until) into a new slice, a
+// leaf at a time: one descent per leaf rather than one per element. Requires
+// 0 <= from < until <= a.length.
+func (a Array[T]) copyRange(from int, until int) []T {
+    val prefix = a.prefixElems()
+    val prefixLen = prefix.Size()
+    var out = go_interop.SliceWithCapacity[T](until - from)
+    if from < prefixLen {
+        val prefixEnd = if (until < prefixLen) until else prefixLen
+        out = go_interop.SliceAppendAll(out, go_interop.Slice(prefix, from, prefixEnd))
+    }
+    // The rest comes from the tree, whose indices start after the prefix.
+    var i = if (from > prefixLen) from - prefixLen else 0
+    val treeEnd = until - prefixLen
+    for i < treeEnd {
+        val values = leafFor(a.root.Get(), i, a.depth).values
+        val lo = i & branchingMask
+        val hi = if (lo + treeEnd - i < values.Size()) lo + treeEnd - i else values.Size()
+        out = go_interop.SliceAppendAll(out, go_interop.Slice(values, lo, hi))
+        i += hi - lo
+    }
+    return out
 }
 
 // Contains checks if the array contains the given element. O(n).

@@ -5,7 +5,10 @@ package collection_immutable
 //
 //	bazel run //collection_immutable:collections_bench -- -test.bench=. -test.benchmem -test.run='^$'
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+)
 
 const benchSize = 10000
 
@@ -206,6 +209,32 @@ func BenchmarkArrayContains(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		sinkBool = a.Contains(benchSize - 1)
+	}
+}
+
+// BenchmarkArrayGrouped: Grouped's cost grows linearly with the length, so
+// ns/op at 2,000,000 elements is about 20 times that at 100,000.
+func BenchmarkArrayGrouped(b *testing.B) {
+	for _, n := range []int{100_000, 2_000_000} {
+		b.Run(fmt.Sprint(n), func(b *testing.B) {
+			a := ArrayTabulate(n, func(i int) int { return i })
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				sinkInt = Array_Grouped(a, 16).Size()
+			}
+		})
+	}
+}
+
+// BenchmarkArraySlice: a short Slice near the start of a long Array costs the
+// same as one near its end.
+func BenchmarkArraySlice(b *testing.B) {
+	a := ArrayTabulate(1_000_000, func(i int) int { return i })
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		sinkInt = a.Slice(1000, 1016).Size()
 	}
 }
 
