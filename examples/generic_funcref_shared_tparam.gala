@@ -39,11 +39,15 @@ func (r Runner) Apply[U any](f func(int) U) U = f(7)
 
 func (r Runner) Make[U any](f func() U) U = f()
 
+func (r Runner) Make2[U any](f func() U, g func() U) U = g()
+
 func (r Runner) Both[A any, B any](f func(B, A) string, b B, a A) string = f(b, a)
 
 struct Box[T any](v T)
 
 func (b Box[T]) Each[B any](f func(B), x B) = f(x)
+
+func (b Box[T]) Pair[B any](f func(T, B) string, x B) string = f(b.v, x)
 
 struct Named[B any](v B)
 
@@ -52,10 +56,20 @@ func (n Named[B]) Each[E any](f func(E), x E) = f(x)
 // Inside outer, Make's U and zeroOf's U are both outer's U.
 func outer[U any]() U = Runner(0).Make(zeroOf)
 
+// So are Make2's U and both zeroOf's.
+func outer2[U any]() U = Runner(0).Make2(zeroOf, zeroOf)
+
+// Inside paired, Pair's slot is func(B, int): paired's B, Box's T,
+// and Pair's own B, which 1 binds.
+func paired[B any](bx Box[B]) string = bx.Pair(pairUp, 1)
+
 func printIt[B any](x B) = Println(x)
 
 // Inside inner, Each's B is int, from 5, not inner's B.
 func inner[B any](b B) = Runner(0).Each(printIt, 5)
+
+// Inside echoIt, Each's B is echoIt's B, from b.
+func echoIt[B any](b B) = Runner(0).Each(printIt, b)
 
 func main() {
     var c = Counter(0)
@@ -68,4 +82,7 @@ func main() {
     Println(Runner(0).Apply(show))
     Println(outer[int]())
     inner("s")
+    Println(outer2[int]())
+    Println(paired(Box("p")))
+    echoIt("e")
 }
