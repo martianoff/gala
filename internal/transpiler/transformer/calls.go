@@ -9859,17 +9859,38 @@ func (t *galaASTTransformer) structCtorTypeSubst(
 //
 // field is the slot's literal field (literalField), nil for none.
 func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotIdx int, field, expected transpiler.Type) (_ transpiler.Type, retype, fieldSlot bool) {
-	if field == nil || callCtx.applyMethodMeta == nil || typeMentionsTypeParam(callCtx.structFieldDeclared[slotIdx], unwrittenTypeParams(callCtx.structTypeParams, callCtx.settledTypeParams)) {
+	if field == nil || callCtx.applyMethodMeta == nil {
+		return nil, false, false
+	}
+	applyFt := t.resolveTranspilerTypeAsFuncType(expected)
+	field, _ = transpiler.UnwrapSendable(field)
+	if declared := callCtx.structFieldDeclared[slotIdx]; typeMentionsTypeParam(declared, unwrittenTypeParams(callCtx.structTypeParams, callCtx.settledTypeParams)) {
 		// A field naming a type parameter of the struct the call does not
 		// write is as the call binds it, which may be an untyped constant's
 		// binding (`G(1, (x) => 2.5)` binds T to int) or none (`func(T) T`):
 		// Apply's parameter types it, as before. One it writes is as written
-		// (`Mk[float64](...)`).
+		// (`Mk[float64](...)`). But a field of no function where Apply takes
+		// one is never a thunk wrapping the argument, which would bind the
+		// type parameter to the thunk's type (#1737): `G(two(), two())` for
+		// `struct G[T any](A T, B T)` with `Apply(f func() T)` is a G[int].
+		// Until something binds the field's type parameters, the argument's
+		// own type does where Apply takes a thunk (retype to no slot); a
+		// parameter that takes arguments still types a lambda (`Wrap((x) =>
+		// x * 2)` with `Apply(f func(int) T)`). Once something binds them, a
+		// field that holds no function is the slot.
+		declared, _ = transpiler.UnwrapSendable(declared)
+		if applyFt == nil || t.resolveTranspilerTypeAsFuncType(declared) != nil {
+			return nil, false, false
+		}
+		if !callCtx.boundCtorField(declared) {
+			return nil, len(applyFt.Params) == 0, false
+		}
+		if t.holdsNoFunc(field) {
+			return field, true, false
+		}
 		return nil, false, false
 	}
-	field, _ = transpiler.UnwrapSendable(field)
 	fieldFt := t.resolveTranspilerTypeAsFuncType(field)
-	applyFt := t.resolveTranspilerTypeAsFuncType(expected)
 	if fieldFt == nil && applyFt != nil && t.holdsNoFunc(field) {
 		// A field that holds no function where Apply takes one (a thunk,
 		// `Apply(f func() int)`): the argument is the field's value, not a
@@ -9889,12 +9910,17 @@ func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotI
 // an argument for a field of it is never a thunk: a basic type, an interface
 // with methods (`error`), which no function has, an array, map, channel,
 // pointer or struct type, a Go struct or named type over anything but a
-// function (`time.Duration`), or a GALA struct or sealed type, through any
-// alias. `any`, an empty interface, and a type this file cannot see through
-// (a Go function type without type information) may hold one.
+// function (`time.Duration`), a GALA struct or sealed type, through any
+// alias, or a type parameter of the enclosing declaration, which no function
+// value is assignable to. `any`, an empty interface, and a type this file
+// cannot see through (a Go function type without type information) may hold
+// one.
 func (t *galaASTTransformer) holdsNoFunc(typ transpiler.Type) bool {
 	if transpiler.IsUnusableOrAny(typ) {
 		return false
+	}
+	if t.isActiveTypeParam(typ.String()) {
+		return true
 	}
 	typ = t.followAliasChain(typ)
 	if methods, isInterface := t.interfaceMethodNames(typ); isInterface {
@@ -9974,6 +10000,20 @@ func (c functionCallContext) unboundStructTypeParams() []string {
 		}
 	}
 	return unbound
+}
+
+// boundCtorField reports whether every type parameter of the constructed
+// struct that declared, a literal field's declared type, names is bound to a
+// usable type (structTypeSubst), so the field's slot is a type the bindings
+// give it.
+func (c functionCallContext) boundCtorField(declared transpiler.Type) bool {
+	var open []string
+	for _, tp := range c.structTypeParams {
+		if bound, ok := c.structTypeSubst[tp]; !ok || transpiler.ContainsUnusable(bound) {
+			open = append(open, tp)
+		}
+	}
+	return !typeMentionsTypeParam(declared, open)
 }
 
 // untypedLambdaTypeParams is those of placeholders, the type parameters of
