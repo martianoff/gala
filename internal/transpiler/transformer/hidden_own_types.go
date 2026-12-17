@@ -36,30 +36,20 @@ func (t *galaASTTransformer) qualifyHiddenOwnNames(typ transpiler.Type, declKey 
 	return t.qualifyHiddenOwnNamesExcept(typ, own...)
 }
 
-// qualifyHiddenSignatureType is typ, a type in the signature of one of this
-// package's functions or methods, declared in package pkg, spelled as
-// qualifyHiddenOwnNames spells a field's type: the signature is spelled at
-// package scope too (`func mk() *T` read inside `call[T any]`). own are the
-// type parameters of the function and of a method's receiver type, which
-// are their names, not the package's. Another package's signature is kept.
-func (t *galaASTTransformer) qualifyHiddenSignatureType(typ transpiler.Type, pkg string, own ...[]string) transpiler.Type {
-	if typ == nil || len(t.activeTypeParams) == 0 || pkg != t.packageName {
-		return typ
-	}
-	return t.qualifyHiddenOwnNamesExcept(typ, slices.Concat(own...)...)
-}
-
-// hiddenSignatureFunc is fMeta, one of this package's functions called by a
-// bare name, as a call here reads it: a copy whose parameter and result
-// types are spelled as qualifyHiddenSignatureType spells them, so a value
-// of the package's type passed to it or returned by it is the type its
-// slots name. fMeta itself where a type parameter in scope hides none of
-// the names they spell.
+// hiddenSignatureFunc is fMeta, one of this package's functions named by a
+// bare name, as code here reads it. Its signature is spelled at package
+// scope, where a type parameter here does not reach (`func mk() *T` read
+// inside `call[T any]`): it is a copy whose parameter and result types are
+// spelled as qualifyHiddenOwnNames spells a field's type, so a value of the
+// package's type passed to it or returned by it is the type its slots name.
+// The function's own type parameters keep their names. fMeta itself where a
+// type parameter in scope hides none of the names they spell, and for
+// another package's function.
 func (t *galaASTTransformer) hiddenSignatureFunc(fMeta *transpiler.FunctionMetadata) *transpiler.FunctionMetadata {
 	if fMeta == nil || len(t.activeTypeParams) == 0 || fMeta.Package != t.packageName {
 		return fMeta
 	}
-	params, result, changed := t.hiddenSignature(fMeta.ParamTypes, fMeta.ReturnType, fMeta.Package, fMeta.TypeParams)
+	params, result, changed := t.hiddenSignature(fMeta.ParamTypes, fMeta.ReturnType, fMeta.TypeParams)
 	if !changed {
 		return fMeta
 	}
@@ -68,12 +58,13 @@ func (t *galaASTTransformer) hiddenSignatureFunc(fMeta *transpiler.FunctionMetad
 	return &spelled
 }
 
-// hiddenSignatureMethod is hiddenSignatureFunc for m, a method of typeMeta.
+// hiddenSignatureMethod is hiddenSignatureFunc for m, a method of typeMeta,
+// whose receiver's type parameters keep their names too.
 func (t *galaASTTransformer) hiddenSignatureMethod(typeMeta *transpiler.TypeMetadata, m *transpiler.MethodMetadata) *transpiler.MethodMetadata {
 	if m == nil || typeMeta == nil || len(t.activeTypeParams) == 0 || typeMeta.Package != t.packageName {
 		return m
 	}
-	params, result, changed := t.hiddenSignature(m.ParamTypes, m.ReturnType, typeMeta.Package, typeMeta.TypeParams, m.TypeParams)
+	params, result, changed := t.hiddenSignature(m.ParamTypes, m.ReturnType, slices.Concat(typeMeta.TypeParams, m.TypeParams))
 	if !changed {
 		return m
 	}
@@ -82,12 +73,16 @@ func (t *galaASTTransformer) hiddenSignatureMethod(typeMeta *transpiler.TypeMeta
 	return &spelled
 }
 
-// hiddenSignature is params and result spelled by qualifyHiddenSignatureType,
-// and whether that changed any of them.
-func (t *galaASTTransformer) hiddenSignature(params []transpiler.Type, result transpiler.Type, pkg string, own ...[]string) ([]transpiler.Type, transpiler.Type, bool) {
+// hiddenSignature is params and result spelled by qualifyHiddenOwnNamesExcept
+// past the signature's own type parameters own, and whether that changed any
+// of them.
+func (t *galaASTTransformer) hiddenSignature(params []transpiler.Type, result transpiler.Type, own []string) ([]transpiler.Type, transpiler.Type, bool) {
 	spell := func(typ transpiler.Type) (transpiler.Type, bool) {
-		spelled := t.qualifyHiddenSignatureType(typ, pkg, own...)
-		return spelled, spelled != nil && typ != nil && spelled.String() != typ.String()
+		if typ == nil {
+			return nil, false
+		}
+		spelled := t.qualifyHiddenOwnNamesExcept(typ, own...)
+		return spelled, spelled.String() != typ.String()
 	}
 	out := make([]transpiler.Type, len(params))
 	changed := false

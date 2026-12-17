@@ -182,7 +182,7 @@ func (t *galaASTTransformer) getExprTypeNameManualUncached(expr ast.Expr) transp
 		}
 		// Check if this is a reference to a known GALA function (e.g., passing getAnswer as func() int).
 		if fm, ok := t.functionByName(e.Name); ok && len(fm.TypeParams) == 0 {
-			return t.funcMetaToRawType(fm)
+			return t.funcMetaToRawType(t.hiddenSignatureFunc(fm))
 		}
 		return t.goFuncValueType(e.Name, nil)
 	case *ast.IndexExpr:
@@ -190,7 +190,7 @@ func (t *galaASTTransformer) getExprTypeNameManualUncached(expr ast.Expr) transp
 		// Resolve to the substituted FuncType so callers can unify against it.
 		if id, ok := e.X.(*ast.Ident); ok {
 			if fm, exists := t.functionByName(id.Name); exists && len(fm.TypeParams) == 1 {
-				return t.instantiateFuncMetaType(fm, []transpiler.Type{t.astTypeToTranspilerType(e.Index)})
+				return t.instantiateFuncMetaType(t.hiddenSignatureFunc(fm), []transpiler.Type{t.astTypeToTranspilerType(e.Index)})
 			}
 			if sig := t.lookupGoIdentSignature(id.Name); sig != nil && len(sig.TypeParams) == 1 {
 				return t.goFuncValueType(id.Name, []transpiler.Type{t.astTypeToTranspilerType(e.Index)})
@@ -358,11 +358,12 @@ func (t *galaASTTransformer) resolveMethodCallTypeWithParams(
 	// A method declared with no result records VoidType; a nil result is one
 	// that could not be resolved. Callers test `!result.IsNil()`, which panics
 	// on a bare nil.
+	// Its signature is spelled at package scope, as a call here reads it.
+	methodMeta = t.hiddenSignatureMethod(typeMeta, methodMeta)
 	result := methodMeta.ReturnType
 	if result == nil {
 		return transpiler.NilType{}
 	}
-	result = t.qualifyHiddenSignatureType(result, typeMeta.Package, typeMeta.TypeParams, methodMeta.TypeParams)
 
 	// Determine the receiver's concrete generic type params for substitution.
 	// Use pre-resolved params if provided, otherwise extract from the receiver

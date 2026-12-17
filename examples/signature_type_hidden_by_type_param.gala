@@ -62,6 +62,11 @@ func getter() func() *T = mk
 
 func resultOfResult[T any](x T) int = getter()()(8)
 
+func reference[T any](x T) int {
+    val g = mk
+    g()(9)
+}
+
 func matched[T any](x T) int = mkOpt() match {
     case Some(p) => p(6)
     case _ => 0
@@ -79,5 +84,6 @@ func main() {
     Println(spreadField(Many(R = all()), "a"))
     Println(throughGeneric("a"))
     Println(resultOfResult("a"))
+    Println(reference("a"))
     Println(matched("a"))
 }
