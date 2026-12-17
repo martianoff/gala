@@ -43,3 +43,7 @@ OptN(Some(2), 3)
 2
 11
 4
+AnyBox(2, 1)
+AnyBox(2, 2)
+Twin(2, 2)
+Twin(2, 2)
