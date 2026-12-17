@@ -566,7 +566,7 @@ func (t *galaASTTransformer) bareGenericFuncRefType(expr ast.Expr, expected tran
 	if fm == nil || len(fm.TypeParams) == 0 {
 		return transpiler.FuncType{}, false
 	}
-	typeArgs, ok := t.funcRefTypeArgs(fm, expectedFT, foreign)
+	typeArgs, ok := t.funcRefTypeArgs(fm, expectedFT, foreign, false)
 	if !ok {
 		return transpiler.FuncType{}, false
 	}
@@ -578,8 +578,10 @@ func (t *galaASTTransformer) bareGenericFuncRefType(expr ast.Expr, expected tran
 // bareGenericFuncRefType), in fm.TypeParams order. They are renamed apart
 // first: expected may name a type parameter of the consumer that shares its
 // name (`bumpIt[B]` filling `Each[B any]`'s `func(B)`), which is another
-// type (#1768).
-func (t *galaASTTransformer) funcRefTypeArgs(fm *transpiler.FunctionMetadata, expectedFT transpiler.FuncType, foreign []string) ([]transpiler.Type, bool) {
+// type (#1768). A binding naming one of foreign fails, and one to `any`
+// unless anyOK: where expected is a parameter's own type, an `any` there is
+// the program's (`show[any]` filling an `Array[any]`'s `Map`).
+func (t *galaASTTransformer) funcRefTypeArgs(fm *transpiler.FunctionMetadata, expectedFT transpiler.FuncType, foreign []string, anyOK bool) ([]transpiler.Type, bool) {
 	fresh := make([]string, len(fm.TypeParams))
 	freshTypes := make([]transpiler.Type, len(fm.TypeParams))
 	for i := range fm.TypeParams {
@@ -596,7 +598,7 @@ func (t *galaASTTransformer) funcRefTypeArgs(fm *transpiler.FunctionMetadata, ex
 	typeArgs := make([]transpiler.Type, 0, len(fresh))
 	for _, tp := range fresh {
 		bound, ok := inferred[tp]
-		if !ok || bound == nil || transpiler.IsUnusableOrAny(bound) {
+		if !ok || bound == nil || transpiler.IsUnusable(bound) || (!anyOK && transpiler.IsUnusableOrAny(bound)) {
 			return nil, false
 		}
 		if len(foreign) > 0 {

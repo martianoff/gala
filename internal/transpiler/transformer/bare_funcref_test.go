@@ -67,6 +67,30 @@ func main() {
 				"Array[U]",        // unresolved type param should not leak
 			},
 		},
+		{
+			// Over an Array[any], show's U is the program's `any`, and Map's
+			// U is string from show[any]'s result, so the lambda after it
+			// takes a string (#1768). Without show's instance, Map's U was
+			// show's U by name (show[string]), or unbound.
+			name: "Map over Array[any] with bare reference instantiated at any",
+			input: `package main
+
+import . "martianoff/gala/collection_immutable"
+
+func show[U any](x U) string = s"<$x>"
+
+func main() {
+    Println(ArrayOf[any](1, "a").Map(show).Map((s) => s + "!"))
+}`,
+			mustContain: []string{
+				"show[any]",
+				"func(s string) string",
+			},
+			mustNotHave: []string{
+				"show[string]",
+				"__mtp",
+			},
+		},
 	}
 
 	for _, tt := range tests {

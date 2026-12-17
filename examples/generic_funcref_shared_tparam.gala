@@ -43,6 +43,12 @@ func (r Runner) Make2[U any](f func() U, g func() U) U = g()
 
 func (r Runner) Both[A any, B any](f func(B, A) string, b B, a A) string = f(b, a)
 
+func (r Runner) Name[A any, B any](f func(B, A) string) string = "named"
+
+func (r Runner) Fold[T any](z T, f func(T), step func(T) T) = f(step(z))
+
+func (r Runner) Feed[B any](f func(B), g func() B) = f(g())
+
 struct Box[T any](v T)
 
 func (b Box[T]) Each[B any](f func(B), x B) = f(x)
@@ -71,6 +77,12 @@ func inner[B any](b B) = Runner(0).Each(printIt, 5)
 // Inside echoIt, Each's B is echoIt's B, from b.
 func echoIt[B any](b B) = Runner(0).Each(printIt, b)
 
+// Inside crossed, pairUp's A and B are crossed's B and A.
+func crossed[A any, B any]() string = Runner(0).Name(pairUp)
+
+// Inside fed, Feed's B is int, from the lambda, not fed's B.
+func fed[B any](b B) = Runner(0).Feed(printIt, () => 3)
+
 func main() {
     var c = Counter(0)
     Runner(0).Each(bumpIt, &c)
@@ -85,4 +97,7 @@ func main() {
     Println(outer2[int]())
     Println(paired(Box("p")))
     echoIt("e")
+    Println(crossed[int, string]())
+    Runner(0).Fold(1, printIt, _ * 2.5)
+    fed("f")
 }
