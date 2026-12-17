@@ -373,6 +373,15 @@ gala_exec_test(
     expected = "placeholder_slot_type_args.out",
 )
 
+# A placeholder default of a generic method's parameter takes the declared
+# result once the receiver's type is settled: by the slot a struct's own
+# Apply fills, a written or inferred type argument, or the receiver (#1538).
+gala_exec_test(
+    name = "apply_default_slot_type_args",
+    src = "apply_default_slot_type_args.gala",
+    expected = "apply_default_slot_type_args.out",
+)
+
 # A generic struct's or case's default of a type built from T that Go
 # cannot write for every T (a constant inside another value, a value of a type
 # of its own) builds: its Go constructor takes the field as a parameter.

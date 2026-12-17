@@ -2975,6 +2975,9 @@ func (t *galaASTTransformer) tryTransformCompanionApplyOrStructCtor(
 	// ones are: they settle a case's field defaults (`val s GM[float64] =
 	// GOnly()`).
 	var slotGiven map[string]transpiler.Type
+	// Whether inference instantiated fun with every type argument: Go then
+	// takes them as the transformer does, so they settle the defaults.
+	inferredAll := false
 	if len(typeArgs) < len(typeMeta.TypeParams) && !(viaAlias && len(typeArgs) > 0) {
 		inferredMap := t.writtenTypeArgs(typeMeta.TypeParams, typeArgs)
 		// The type of the slot the construction fills, matched against what
@@ -3040,6 +3043,7 @@ func (t *galaASTTransformer) tryTransformCompanionApplyOrStructCtor(
 		case missing == nil:
 			fun = instantiated
 			_, typeArgs = splitCallFunTypeArgs(fun)
+			inferredAll = true
 		case variant.parent != nil && (partialList || !viaAlias):
 			return true, nil, t.uninferredVariantError(variant, "(...)", inferredMap, missing, line, col)
 		case partialList:
@@ -3111,7 +3115,11 @@ func (t *galaASTTransformer) tryTransformCompanionApplyOrStructCtor(
 		var filled []ast.Expr
 		var err error
 		if variant.parent != nil {
-			filled, err = t.variantApplyArgs(fun, origTypeName, methodMeta, methodMeta.ParamNames, args, nil, withSettledKeys(maps.Clone(settled), slotGiven), line, col)
+			caseSettled := withSettledKeys(maps.Clone(settled), slotGiven)
+			if inferredAll {
+				caseSettled = withSettled(caseSettled, typeMeta.TypeParams)
+			}
+			filled, err = t.variantApplyArgs(fun, origTypeName, methodMeta, methodMeta.ParamNames, args, nil, caseSettled, line, col)
 		} else {
 			filled, err = t.fillDefaultArgsMethod(&ast.CompositeLit{Type: fun}, args, methodMeta, t.astTypeToTranspilerType(fun), nil, line, col)
 		}
@@ -8060,15 +8068,16 @@ func (t *galaASTTransformer) methodSettledResult(mm *transpiler.MethodMetadata, 
 
 // withReceiverSettled is settled, the method type parameters a call settles,
 // with the receiver's type parameters recvTypeParams settled when the
-// receiver is a name of a certain type (certainName) — Go types it as the
-// transformer does — and unsettled otherwise, a method type parameter
+// receiver is a name of a certain type (certainName), or a literal whose type
+// writes its type arguments (a companion Apply's `Mk[float64]{}`) — Go types
+// it as the transformer does — and unsettled otherwise, a method type parameter
 // spelled like one of them included: in the declared types it is the
 // receiver's. settled is not modified.
 func (t *galaASTTransformer) withReceiverSettled(settled map[string]bool, receiver ast.Expr, recvTypeParams []string) map[string]bool {
 	if len(recvTypeParams) == 0 {
 		return settled
 	}
-	certain := t.certainName(receiver)
+	certain := t.certainName(receiver) || instantiatedLit(receiver)
 	if len(settled) == 0 && !certain {
 		return settled
 	}
@@ -8102,6 +8111,17 @@ func withSettledKeys(settled map[string]bool, bound map[string]transpiler.Type) 
 		settled[tp] = true
 	}
 	return settled
+}
+
+// instantiatedLit reports whether e is a composite literal whose type writes
+// its type arguments (`Mk[float64]{}`): Go types it as written.
+func instantiatedLit(e ast.Expr) bool {
+	lit, ok := ast.Unparen(e).(*ast.CompositeLit)
+	if !ok {
+		return false
+	}
+	_, typeArgs := splitCallFunTypeArgs(lit.Type)
+	return len(typeArgs) > 0
 }
 
 // certainName reports whether e, a lowered expression, reads a binding

@@ -1,0 +1,44 @@
+package main
+
+// A placeholder lambda that is the default of a generic method's parameter
+// takes the parameter's declared result once the call's receiver type is
+// settled: by the slot a struct's own Apply fills, by a written or an
+// inferred type argument, or by the receiver's (#1538). A sealed case's field
+// default does the same once its type argument is inferred.
+
+struct Mk[T any](Z T, G func(int) T)
+
+func (m Mk[T]) Apply(z T, g func(int) T = if (_ > 0) 3 else 0) Mk[T] = Mk(Z = z, G = g)
+
+type MkA[T any] Mk[T]
+
+struct Box[T any](V T)
+
+func (b Box[T]) Ap(f func(int) T = if (_ > 0) 1 else 0) T = f(1)
+
+sealed type Gen[T any] {
+    case Lit(Z T, G func(int) T = if (_ > 0) 1 else 0)
+    case Other(V T)
+}
+
+func scale(g Gen[float64]) float64 = g match {
+    case Lit(z, f) => f(1) / 4 + z
+    case Other(v) => v
+}
+
+func half(m Mk[float64]) float64 = m.G(1) / 2
+
+func made() Mk[float64] = Mk(0.25)
+
+func main() {
+    val m Mk[float64] = Mk(0.5)
+    Println(m.G(3) / 4)
+    Println(half(Mk(0.5)), made().G(-1) + made().Z)
+    // A typed val, not a constant, binds T by inference.
+    val x = 1.5
+    Println(Mk[float64](0.5).G(2) / 2, Mk(x).G(1) / 2, Mk(0.5).G(1) / 4)
+    val a MkA[float64] = MkA(0.5)
+    Println(a.G(1) / 2)
+    Println(Box(2.5).Ap() / 4, Box[float64](2).Ap() / 8, Mk(1).G(1) / 2)
+    Println(Box(2.5).Ap(if (_ > 0) 3 else 0) / 4, scale(Lit(x)), scale(Lit(0.5)))
+}
