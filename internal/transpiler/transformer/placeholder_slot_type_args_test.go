@@ -49,3 +49,41 @@ func main() {
 		})
 	}
 }
+
+// TestPlaceholderMethodDefaultReceiverSettled pins that a placeholder lambda
+// that is the default of a generic method's parameter takes the parameter's
+// declared result when the call's receiver is a literal whose type writes its
+// type arguments (#1538): a struct's own Apply, whose receiver the slot, a
+// written or an inferred type argument instantiates, or a construction's
+// method. Go types the literal as written.
+func TestPlaceholderMethodDefaultReceiverSettled(t *testing.T) {
+	const header = `package main
+
+struct Mk[T any](Z T, G func(int) T)
+
+func (m Mk[T]) Apply(z T, g func(int) T = if (_ > 0) 3 else 0) Mk[T] = Mk(Z = z, G = g)
+
+type MkA[T any] Mk[T]
+
+struct Box[T any](V T)
+
+func (b Box[T]) Ap(f func(int) T = if (_ > 0) 1 else 0) T = f(1)
+
+func main() {
+    `
+	tests := []struct{ name, body, want string }{
+		{"Apply, the slot's type argument", "val m Mk[float64] = Mk(0.5)\n    Println(m)", "func(__p0 int) float64"},
+		{"Apply, written", "Println(Mk[float64](0.5))", "func(__p0 int) float64"},
+		{"Apply, inferred", "val x = 1.5\n    Println(Mk(x))", "func(__p0 int) float64"},
+		{"Apply, an alias's slot", "val m MkA[float64] = MkA(0.5)\n    Println(m)", "func(__p0 int) float64"},
+		{"a construction's method", "Println(Box(2.5).Ap())", "func(__p0 int) float64"},
+		{"Apply, int", "Println(Mk(1))", "func(__p0 int) int"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out, err := transpileForVoidPlaceholder(t, header+tt.body+"\n}\n")
+			require.NoError(t, err)
+			assert.Contains(t, out, tt.want)
+		})
+	}
+}

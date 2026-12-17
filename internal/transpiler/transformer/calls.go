@@ -8055,15 +8055,16 @@ func (t *galaASTTransformer) methodSettledResult(mm *transpiler.MethodMetadata, 
 
 // withReceiverSettled is settled, the method type parameters a call settles,
 // with the receiver's type parameters recvTypeParams settled when the
-// receiver is a name of a certain type (certainName) — Go types it as the
-// transformer does — and unsettled otherwise, a method type parameter
+// receiver is a name of a certain type (certainName), or a literal whose type
+// writes its type arguments (a companion Apply's `Mk[float64]{}`) — Go types
+// it as the transformer does — and unsettled otherwise, a method type parameter
 // spelled like one of them included: in the declared types it is the
 // receiver's. settled is not modified.
 func (t *galaASTTransformer) withReceiverSettled(settled map[string]bool, receiver ast.Expr, recvTypeParams []string) map[string]bool {
 	if len(recvTypeParams) == 0 {
 		return settled
 	}
-	certain := t.certainName(receiver)
+	certain := t.certainName(receiver) || instantiatedLit(receiver)
 	if len(settled) == 0 && !certain {
 		return settled
 	}
@@ -8097,6 +8098,20 @@ func withSettledKeys(settled map[string]bool, bound map[string]transpiler.Type) 
 		settled[tp] = true
 	}
 	return settled
+}
+
+// instantiatedLit reports whether e is a composite literal whose type writes
+// its type arguments (`Mk[float64]{}`): Go types it as written.
+func instantiatedLit(e ast.Expr) bool {
+	lit, ok := ast.Unparen(e).(*ast.CompositeLit)
+	if !ok {
+		return false
+	}
+	switch lit.Type.(type) {
+	case *ast.IndexExpr, *ast.IndexListExpr:
+		return true
+	}
+	return false
 }
 
 // certainName reports whether e, a lowered expression, reads a binding
