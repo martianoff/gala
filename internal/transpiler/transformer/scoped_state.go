@@ -65,6 +65,7 @@ func (t *galaASTTransformer) scopedStateChecks() []struct {
 		{"calleeTypeParams", len(t.calleeTypeParams) != 0},
 		{"hoistedPre", len(t.hoistedPre) != 0},
 		{"localDeclaration", t.localDeclaration},
+		{"ownArgTrial", t.ownArgTrial},
 		{"signatureDots", t.signatureDots != nil},
 		{"equalOwner", t.equalOwner != nil},
 		{"typeNameDepth", t.typeNameDepth != 0},
@@ -236,6 +237,7 @@ func (t *galaASTTransformer) captureScopedState() func() {
 	goCtor := t.goCtor
 	interpolation, frames := t.interpolationScope, t.callFrames
 	matchPos, localDecl, hoistedPre := t.matchInStatementPos, t.localDeclaration, t.hoistedPre
+	ownArgTrial := t.ownArgTrial
 	dots, owner, nameDepth, probes := t.signatureDots, t.equalOwner, t.typeNameDepth, t.mismatchProbes
 	calleeTypeParams, mismatchTypes := t.calleeTypeParams, slices.Clone(t.mismatchTypes)
 	return func() {
@@ -254,6 +256,7 @@ func (t *galaASTTransformer) captureScopedState() func() {
 		t.goCtor = goCtor
 		t.interpolationScope, t.callFrames = interpolation, frames
 		t.matchInStatementPos, t.localDeclaration, t.hoistedPre = matchPos, localDecl, hoistedPre
+		t.ownArgTrial = ownArgTrial
 		t.signatureDots, t.equalOwner, t.typeNameDepth, t.mismatchProbes = dots, owner, nameDepth, probes
 		t.calleeTypeParams, t.mismatchTypes = calleeTypeParams, mismatchTypes
 	}
@@ -271,6 +274,7 @@ func (t *galaASTTransformer) restoreScopedState(s scopedStateSnapshot) {
 	t.interpolationScope = nil
 	t.callFrames = nil
 	t.matchInStatementPos, t.localDeclaration, t.hoistedPre = false, false, nil
+	t.ownArgTrial = false
 	t.signatureDots, t.equalOwner, t.typeNameDepth = nil, nil, 0
 	t.mismatchProbes, t.mismatchTypes = 0, nil
 }

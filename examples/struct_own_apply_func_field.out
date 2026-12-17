@@ -47,3 +47,5 @@ AnyBox(2, 1)
 AnyBox(2, 2)
 Twin(2, 2)
 Twin(2, 2)
+Option[int] true
+int Option[float64]

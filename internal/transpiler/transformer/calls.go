@@ -3285,6 +3285,10 @@ func (t *galaASTTransformer) transformFunctionArgs(
 		field, retype, fieldSlot, valueOnly := t.literalFuncField(callCtx, slotIdx, litField, expectedType)
 		if retype {
 			expectedType = field
+		} else if valueOnly {
+			if own, ok := t.ownArgType(v); ok {
+				expectedType = own
+			}
 		}
 		switch {
 		case v.spread && goSig != nil:
@@ -9964,6 +9968,36 @@ func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotI
 		return nil, false, true, false
 	}
 	return field, true, true, false
+}
+
+// ownArgType is the type of v, the argument of a value-only field
+// (valueUnderThunk), when it has one of its own, as a trial lowering with no
+// expected type shows (`Some(1)` is an Option[int], `id(1)` an int): v
+// lowers against it, as in a literal of a struct with no Apply, rather than
+// Apply's thunk instantiating it at the thunk's result (#1776). A lambda, a
+// value only a slot types (`None()`), a function however written (a
+// parenthesized lambda), and one whose type the trial left open (a type
+// parameter nothing binds, or a bare `any`, the type of what it could not
+// infer) keep the thunk's slot. An `any` inside a type a value gave
+// (`Tuple(1, y)`, y: any, is a Tuple[int, any]) and a type parameter of the
+// enclosing declaration are types of their own. An argument nested in the
+// trial keeps its thunk's slot without a trial of its own: a literal's type
+// does not depend on the value its `any` field holds, and a trial at each
+// level of nested literals would cost 2^depth lowerings.
+func (t *galaASTTransformer) ownArgType(v argValue) (transpiler.Type, bool) {
+	if t.ownArgTrial || v.lambda.ok() || !v.expr.ok() {
+		return nil, false
+	}
+	typ := func() transpiler.Type {
+		t.ownArgTrial = true
+		defer func() { t.ownArgTrial = false }()
+		return t.trialArgType(v.expr)
+	}()
+	if transpiler.ContainsUnusable(typ) || typ.IsAny() || t.mentionsUnboundTypeParam(typ) ||
+		t.resolveTranspilerTypeAsFuncType(typ) != nil {
+		return nil, false
+	}
+	return typ, true
 }
 
 // valueUnderThunk reports whether field, a literal's field that holds no
