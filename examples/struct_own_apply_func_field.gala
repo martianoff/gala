@@ -164,6 +164,22 @@ struct AnyBox(V Anything, N int)
 
 func (b AnyBox) Apply(f func() int) AnyBox = AnyBox(f(), f())
 
+// A value that types itself keeps its own type there, as without an Apply,
+// whatever the thunk returns (#1776); one only a slot types (`None()`)
+// takes the thunk's result.
+struct AnyOpt(V Anything, N int)
+
+func (o AnyOpt) Apply(f func() Option[float64]) AnyOpt = AnyOpt(f(), 1)
+
+func same[T any](x T) T = x
+
+func optKind(v Anything) string = v match {
+    case _: Option[int] => "Option[int]"
+    case _: Option[float64] => "Option[float64]"
+    case _: int => "int"
+    case _ => "other"
+}
+
 // An Apply parameter that takes arguments still types a lambda there.
 struct Ms2[T any](G Sendable[func(int) T], N int)
 
@@ -231,4 +247,6 @@ func main() {
     Println(Twin[Anything](two(), two()))
     val ta Twin[Anything] = Twin(two(), two())
     Println(ta)
+    Println(optKind(AnyOpt(Some(1), 1).V), AnyOpt(Some(1), 1).V == Some(1))
+    Println(optKind(AnyOpt(same(1), 1).V), optKind(AnyOpt(None(), 1).V))
 }

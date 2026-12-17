@@ -3285,6 +3285,8 @@ func (t *galaASTTransformer) transformFunctionArgs(
 		field, retype, fieldSlot, valueOnly := t.literalFuncField(callCtx, slotIdx, litField, expectedType)
 		if retype {
 			expectedType = field
+		} else if valueOnly && t.typesItself(v) {
+			expectedType = litField
 		}
 		switch {
 		case v.spread && goSig != nil:
@@ -9964,6 +9966,21 @@ func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotI
 		return nil, false, true, false
 	}
 	return field, true, true, false
+}
+
+// typesItself reports whether v, the argument of a value-only field
+// (valueUnderThunk), has a type of its own, as a trial lowering with no
+// expected type shows (`Some(1)` is an Option[int], `id(1)` an int): the
+// field's own slot then takes it as a literal of a struct with no Apply
+// does, rather than Apply's thunk instantiating it at the thunk's result
+// (#1776). A lambda, or a value only a slot types (`None()`), keeps the
+// thunk's slot.
+func (t *galaASTTransformer) typesItself(v argValue) bool {
+	if v.lambda.ok() || !v.expr.ok() {
+		return false
+	}
+	typ := t.trialArgType(v.expr)
+	return typ != nil && !transpiler.ContainsUnusable(typ) && !t.hasTypeParams(typ)
 }
 
 // valueUnderThunk reports whether field, a literal's field that holds no
