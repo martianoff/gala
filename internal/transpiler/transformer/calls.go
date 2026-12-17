@@ -3285,8 +3285,10 @@ func (t *galaASTTransformer) transformFunctionArgs(
 		field, retype, fieldSlot, valueOnly := t.literalFuncField(callCtx, slotIdx, litField, expectedType)
 		if retype {
 			expectedType = field
-		} else if valueOnly && t.typesItself(v) {
-			expectedType = litField
+		} else if valueOnly {
+			if own, ok := t.ownArgType(v); ok {
+				expectedType = own
+			}
 		}
 		switch {
 		case v.spread && goSig != nil:
@@ -9968,19 +9970,24 @@ func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotI
 	return field, true, true, false
 }
 
-// typesItself reports whether v, the argument of a value-only field
-// (valueUnderThunk), has a type of its own, as a trial lowering with no
-// expected type shows (`Some(1)` is an Option[int], `id(1)` an int): the
-// field's own slot then takes it as a literal of a struct with no Apply
-// does, rather than Apply's thunk instantiating it at the thunk's result
-// (#1776). A lambda, or a value only a slot types (`None()`), keeps the
-// thunk's slot.
-func (t *galaASTTransformer) typesItself(v argValue) bool {
+// ownArgType is the type of v, the argument of a value-only field
+// (valueUnderThunk), when it has one of its own, as a trial lowering with no
+// expected type shows (`Some(1)` is an Option[int], `id(1)` an int): v
+// lowers against it, as in a literal of a struct with no Apply, rather than
+// Apply's thunk instantiating it at the thunk's result (#1776). A lambda, a
+// value only a slot types (`None()`), and one whose type the trial left open
+// (a type parameter nothing binds, or an `any` fill) keep the thunk's slot.
+// A type parameter of the enclosing declaration is a type of its own.
+func (t *galaASTTransformer) ownArgType(v argValue) (transpiler.Type, bool) {
 	if v.lambda.ok() || !v.expr.ok() {
-		return false
+		return nil, false
 	}
 	typ := t.trialArgType(v.expr)
-	return typ != nil && !transpiler.ContainsUnusable(typ) && !t.hasTypeParams(typ)
+	if typ == nil || transpiler.ContainsUnusable(typ) || t.mentionsUnboundTypeParam(typ) ||
+		typeNameMatches(typ, func(name string) bool { return name == "any" }) {
+		return nil, false
+	}
+	return typ, true
 }
 
 // valueUnderThunk reports whether field, a literal's field that holds no
