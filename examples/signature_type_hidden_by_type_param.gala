@@ -1,0 +1,111 @@
+package main
+
+import . "martianoff/gala/go_interop"
+
+// A function's type parameter `T` hides the package's type `T` inside it.
+// A function or method declared at package scope whose result names the
+// package's `T` still returns the package's `T` there: calling the result,
+// calling its methods, binding it, and passing it to the package's functions
+// work as they do outside.
+
+struct T(V int)
+
+func (n *T) Apply(x int) int = n.V + x
+
+func (n *T) Twice() int = n.V * 2
+
+var shared = T(V = 10)
+
+func mk() *T = &shared
+
+func mkVal() T = shared
+
+func mkOpt() Option[*T] = Some(&shared)
+
+struct Holder(H int)
+
+func (h Holder) Get() *T = &shared
+
+func callResult[T any](x T) int = mk()(1)
+
+func callValue[T any](x T) int = mkVal()(2)
+
+func methodOfResult[T any](x T) int = mk().Twice()
+
+func callMethodResult[T any](h Holder, x T) int = h.Get()(3)
+
+func methodOfMethodResult[T any](h Holder, x T) int = h.Get().Twice() + h.H
+
+func bound[T any](x T) int {
+    val p = mk()
+    var q = mk()
+    p(4) + q(5)
+}
+
+func optional[T any](x T) int = mkOpt().Get().Twice()
+
+func all() []*T = SliceOf(&shared, &shared)
+
+func count(ns ...*T) int = ns.Size()
+
+struct Many(R []*T)
+
+func spreadResult[T any](x T) int = count(all()...)
+
+func spreadField[T any](m Many, x T) int = count(m.R...)
+
+func same[U any](u U) U = u
+
+func throughGeneric[T any](x T) int = same(mk())(7)
+
+func getter() func() *T = mk
+
+func resultOfResult[T any](x T) int = getter()()(8)
+
+func reference[T any](x T) int {
+    val g = mk
+    g()(9)
+}
+
+func pick[A any, B any](a A, b B) *T = &shared
+
+func instantiated[T any](x T) int {
+    val g = pick[int, string]
+    g(1, "s")(10)
+}
+
+func withCount() (*T, int) = (&shared, 1)
+
+func goResults[T any](x T) int = withCount().V1(11)
+
+func goResultsReference[T any](x T) int {
+    val g = withCount
+    g().V1.Twice() + 1
+}
+
+func equal[T any](x T) bool = mkVal().Equal(mkVal())
+
+func matched[T any](x T) int = mkOpt() match {
+    case Some(p) => p(6)
+    case _ => 0
+}
+
+func main() {
+    Println(callResult("a"))
+    Println(callValue("a"))
+    Println(methodOfResult("a"))
+    Println(callMethodResult(Holder(1), "a"))
+    Println(methodOfMethodResult(Holder(1), "a"))
+    Println(bound("a"))
+    Println(optional("a"))
+    Println(spreadResult("a"))
+    Println(spreadField(Many(R = all()), "a"))
+    Println(throughGeneric("a"))
+    Println(resultOfResult("a"))
+    Println(reference("a"))
+    Println(instantiated("a"))
+    Println(goResults("a"))
+    Println(goResultsReference("a"))
+    Println(equal("a"))
+    Println(matched("a"))
+}

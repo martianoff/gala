@@ -466,7 +466,7 @@ func (t *galaASTTransformer) inferCallSelectorType(e *ast.CallExpr, sel *ast.Sel
 			pkgName := entry.PkgName
 			fullName := pkgName + "." + sel.Sel.Name
 			if fMeta := t.importedFunction(entry, sel.Sel.Name); fMeta != nil {
-				return t.functionCallResultType(e, fMeta, typeArgs)
+				return t.functionCallResultType(e, fMeta, typeArgs, false)
 			}
 			// Check Go type info (stdlib, local Go files, third-party): by the
 			// import's path where it is recorded under it, else by the
@@ -632,14 +632,19 @@ func (t *galaASTTransformer) funcValueCallResult(fnType transpiler.Type) (transp
 // functionCallResultType is the type of e, a call of the GALA function fMeta:
 // its declared result with the type arguments substituted, explicit ones
 // (typeArgs) or ones inferred from the arguments. A function declared with no
-// result has the result VoidType, so its call is void.
-func (t *galaASTTransformer) functionCallResultType(e *ast.CallExpr, fMeta *transpiler.FunctionMetadata, typeArgs []transpiler.Type) transpiler.Type {
+// result has the result VoidType, so its call is void. own reports a call by
+// a bare name, whose result is spelled at this package's scope
+// (hiddenSignatureFunc); a call through an import's qualifier is not.
+func (t *galaASTTransformer) functionCallResultType(e *ast.CallExpr, fMeta *transpiler.FunctionMetadata, typeArgs []transpiler.Type, own bool) transpiler.Type {
+	if own {
+		fMeta = t.hiddenSignatureFunc(fMeta)
+	}
 	retType := fMeta.ReturnType
 	if len(typeArgs) > 0 && len(fMeta.TypeParams) > 0 {
-		retType = t.substituteConcreteTypes(fMeta.ReturnType, fMeta.TypeParams, typeArgs)
+		retType = t.substituteConcreteTypes(retType, fMeta.TypeParams, typeArgs)
 	} else if len(fMeta.TypeParams) > 0 {
 		if inferred := t.inferFuncTypeParamsFromArgs(fMeta, e.Args, e.Ellipsis != token.NoPos); len(inferred) > 0 {
-			retType = t.substituteConcreteTypes(fMeta.ReturnType, fMeta.TypeParams, inferred)
+			retType = t.substituteConcreteTypes(retType, fMeta.TypeParams, inferred)
 		}
 	}
 	if retType == nil {
@@ -721,7 +726,7 @@ func (t *galaASTTransformer) inferCallIdentType(e *ast.CallExpr, id *ast.Ident, 
 		return transpiler.BasicType{Name: id.Name}
 	}
 	if fMeta := t.getFunction(id.Name); fMeta != nil {
-		return t.functionCallResultType(e, fMeta, typeArgs)
+		return t.functionCallResultType(e, fMeta, typeArgs, true)
 	}
 
 	// Handle calling a variable of function type (e.g., thunk() where thunk is func() Stream[T])

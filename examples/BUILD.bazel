@@ -250,6 +250,15 @@ gala_exec_test(
     expected = "field_type_hidden_by_type_param.out",
 )
 
+# A package function's or method's signature of the package's type T, read
+# inside a function whose type parameter T hides the name (#1544).
+gala_exec_test(
+    name = "signature_type_hidden_by_type_param",
+    src = "signature_type_hidden_by_type_param.gala",
+    expected = "signature_type_hidden_by_type_param.out",
+    deps = ["//go_interop"],
+)
+
 # A val field read through an alias of a pointer to the struct is unwrapped
 # (#1714).
 gala_exec_test(
