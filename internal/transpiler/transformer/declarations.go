@@ -360,8 +360,8 @@ func (t *galaASTTransformer) lowerValDecl(d bindingDecl) (ast.Decl, error) {
 		var typeName transpiler.Type = transpiler.NilType{}
 		if annotType != nil {
 			typeName = annotType
-		} else if inits.types != nil {
-			typeName = inits.types[i]
+		} else if inits.exprs != nil {
+			typeName = t.initType(inits, i)
 			if t.isImmutableType(typeName) {
 				if gen, ok := typeName.(transpiler.GenericType); ok && len(gen.Params) > 0 {
 					typeName = gen.Params[0]
@@ -781,8 +781,8 @@ func (t *galaASTTransformer) lowerVarDecl(d bindingDecl) (ast.Decl, error) {
 			typeExpr, _ := t.lowerType(d.typ)
 			typeName = t.astTypeToTranspilerType(typeExpr)
 			t.isImmutableType(typeName) // This will panic if recursive
-		} else if inits.types != nil {
-			typeName = inits.types[i]
+		} else if inits.exprs != nil {
+			typeName = t.initType(inits, i)
 		} else if i < len(callReturns) && callReturns[i] != nil {
 			typeName = callReturns[i]
 		}

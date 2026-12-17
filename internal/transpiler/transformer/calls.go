@@ -8221,13 +8221,15 @@ func (t *galaASTTransformer) certainBinding(annot transpiler.Type, init exprSrc,
 }
 
 // declInits are the lowered initializers of the names a val or var
-// declaration with no written type binds, one per name (exprs), with their
-// types (getExprTypeName) and, when it binds several, whether each is
-// certain (certainExpr), all asked before any name binds: an initializer
-// reads the bindings the declaration shadows (`val a, b = mk(), a`). A sole
-// name's certainty is asked as it binds, when it is needed. Zero for a
-// declaration with a written type, whose type stands for both, or without
-// one initializer per name.
+// declaration with no written type binds, one per name (exprs). In a local
+// one, their types (getExprTypeName) and, when it binds several, whether
+// each is certain (certainExpr) are asked before any name binds: an
+// initializer reads the bindings the declaration shadows (`val a, b = mk(),
+// a`). A sole name's certainty is asked as it binds, when it is needed. At
+// package level an initializer reads the declaration's own names, so each
+// is typed as its name binds (initType). Zero for a declaration with a
+// written type, whose type stands for both, or without one initializer per
+// name.
 type declInits struct {
 	exprs   []ast.Expr
 	types   []transpiler.Type
@@ -8240,17 +8242,29 @@ func (t *galaASTTransformer) newDeclInits(lowered []ast.Expr, n int, annotated b
 	if annotated || len(lowered) != n {
 		return declInits{}
 	}
-	d := declInits{exprs: lowered, types: make([]transpiler.Type, n)}
+	d := declInits{exprs: lowered}
+	if t.valsAreBoxed() {
+		return d
+	}
+	d.types = make([]transpiler.Type, n)
 	for i, e := range lowered {
 		d.types[i] = t.getExprTypeName(e)
 	}
-	if n > 1 && !t.valsAreBoxed() {
+	if n > 1 {
 		d.certain = make([]bool, n)
 		for i, e := range lowered {
 			d.certain[i] = t.certainExpr(e)
 		}
 	}
 	return d
+}
+
+// initType is the type of initializer i of d (getExprTypeName).
+func (t *galaASTTransformer) initType(d declInits, i int) transpiler.Type {
+	if d.types != nil {
+		return d.types[i]
+	}
+	return t.getExprTypeName(d.exprs[i])
 }
 
 // certainInit reports whether initializer i of d has a certain type
@@ -8267,11 +8281,11 @@ func (t *galaASTTransformer) certainInit(d declInits, i int) bool {
 	return t.certainExpr(d.exprs[i])
 }
 
-// certainType reports whether typ is a resolved type naming none of the
-// enclosing declaration's type parameters, the only kind a binding or
-// result can have certainly.
+// certainType reports whether typ is a resolved type naming no type
+// parameter, of the enclosing declaration or one left unbound (a callee's
+// or receiver's), the only kind a binding or result can have certainly.
 func (t *galaASTTransformer) certainType(typ transpiler.Type) bool {
-	return !transpiler.ContainsUnusable(typ) && !t.hasTypeParams(typ)
+	return !transpiler.ContainsUnusable(typ) && !t.hasTypeParams(typ) && !t.mentionsUnboundTypeParam(typ)
 }
 
 // certainName reports whether e, a lowered expression, reads a binding
