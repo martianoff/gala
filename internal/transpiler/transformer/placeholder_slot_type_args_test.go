@@ -69,6 +69,11 @@ struct Box[T any](V T)
 
 func (b Box[T]) Ap(f func(int) T = if (_ > 0) 1 else 0) T = f(1)
 
+sealed type Gen[T any] {
+    case Lit(Z T, G func(int) T = if (_ > 0) 1 else 0)
+    case Other(V T)
+}
+
 func main() {
     `
 	tests := []struct{ name, body, want string }{
@@ -77,6 +82,8 @@ func main() {
 		{"Apply, inferred", "val x = 1.5\n    Println(Mk(x))", "func(__p0 int) float64"},
 		{"Apply, an alias's slot", "val m MkA[float64] = MkA(0.5)\n    Println(m)", "func(__p0 int) float64"},
 		{"a construction's method", "Println(Box(2.5).Ap())", "func(__p0 int) float64"},
+		{"a construction's method, passed", "Println(Box(2.5).Ap(if (_ > 0) 1 else 0))", "func(__p0 int) float64"},
+		{"a case's default, inferred", "val x = 1.5\n    Println(Lit(x))", "func(__p0 int) float64"},
 		{"Apply, int", "Println(Mk(1))", "func(__p0 int) int"},
 	}
 	for _, tt := range tests {

@@ -2975,6 +2975,9 @@ func (t *galaASTTransformer) tryTransformCompanionApplyOrStructCtor(
 	// ones are: they settle a case's field defaults (`val s GM[float64] =
 	// GOnly()`).
 	var slotGiven map[string]transpiler.Type
+	// Whether inference instantiated fun with every type argument: Go then
+	// takes them as the transformer does, so they settle the defaults.
+	inferredAll := false
 	if len(typeArgs) < len(typeMeta.TypeParams) && !(viaAlias && len(typeArgs) > 0) {
 		inferredMap := t.writtenTypeArgs(typeMeta.TypeParams, typeArgs)
 		// The type of the slot the construction fills, matched against what
@@ -3040,6 +3043,7 @@ func (t *galaASTTransformer) tryTransformCompanionApplyOrStructCtor(
 		case missing == nil:
 			fun = instantiated
 			_, typeArgs = splitCallFunTypeArgs(fun)
+			inferredAll = true
 		case variant.parent != nil && (partialList || !viaAlias):
 			return true, nil, t.uninferredVariantError(variant, "(...)", inferredMap, missing, line, col)
 		case partialList:
@@ -3111,7 +3115,11 @@ func (t *galaASTTransformer) tryTransformCompanionApplyOrStructCtor(
 		var filled []ast.Expr
 		var err error
 		if variant.parent != nil {
-			filled, err = t.variantApplyArgs(fun, origTypeName, methodMeta, methodMeta.ParamNames, args, nil, withSettledKeys(maps.Clone(settled), slotGiven), line, col)
+			caseSettled := withSettledKeys(maps.Clone(settled), slotGiven)
+			if inferredAll {
+				caseSettled = withSettled(caseSettled, typeMeta.TypeParams)
+			}
+			filled, err = t.variantApplyArgs(fun, origTypeName, methodMeta, methodMeta.ParamNames, args, nil, caseSettled, line, col)
 		} else {
 			filled, err = t.fillDefaultArgsMethod(&ast.CompositeLit{Type: fun}, args, methodMeta, t.astTypeToTranspilerType(fun), nil, line, col)
 		}
@@ -8107,11 +8115,8 @@ func instantiatedLit(e ast.Expr) bool {
 	if !ok {
 		return false
 	}
-	switch lit.Type.(type) {
-	case *ast.IndexExpr, *ast.IndexListExpr:
-		return true
-	}
-	return false
+	_, typeArgs := splitCallFunTypeArgs(lit.Type)
+	return len(typeArgs) > 0
 }
 
 // certainName reports whether e, a lowered expression, reads a binding
