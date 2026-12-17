@@ -1,13 +1,17 @@
 package main
 
 // A placeholder lambda that is the default of a generic type's method takes
-// the method's declared result when the receiver is a generic call whose
-// type arguments its arguments bind as Go binds them: untyped constants,
-// widened as Go widens them, or a lambda, whose types are written (#1791).
+// the method's declared result when Go types the receiver as GALA does: a
+// generic call whose type arguments its arguments bind as Go binds them
+// (untyped constants, widened as Go widens them, or a lambda, whose types are
+// written), a call of a function value of a known type, or a pointer to, or
+// through, a receiver of a known type (#1791).
 
 struct Box[T any](V T)
 
 func (b Box[T]) Ap(f func(int) T = if (_ > 0) 1 else 0) T = f(1)
+
+func (b Box[T]) Self() Box[T] = b
 
 func (b Box[T]) Map[U any](f func(T) U) Box[U] = Box(f(b.V))
 
@@ -29,6 +33,13 @@ func main() {
     // A generic method's result, its own type argument bound by a lambda.
     val b = Box(2.5)
     Println(b.Map((v) => v * 2).Ap() / 4, b.Map((v) => v > 1).V)
+    // A method value's result, and a pointer receiver.
+    val self = b.Self
+    var w = Box(1.5)
+    val p = &w
+    Println(self().Ap() / 4, p.Ap() / 4, p.Self().Ap() / 8)
     // int controls: an int stays an int.
-    Println(boxed(3).Ap() / 2, b.Map((v) => 3).Ap() / 2)
+    var n = Box(3)
+    val q = &n
+    Println(boxed(3).Ap() / 2, b.Map((v) => 3).Ap() / 2, q.Ap() / 2)
 }

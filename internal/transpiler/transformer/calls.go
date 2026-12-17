@@ -8192,15 +8192,27 @@ func (t *galaASTTransformer) argsBindAsGo(params []transpiler.Type, args []ast.E
 // certain type (`Mk[float64]{}.Apply(0.5)`, or the free function a generic
 // type's method lowers to, `Box_Self[float64](b)`), whose own type
 // parameters, if any, its arguments bind as Go does (argsBindAsGo,
-// `Box_Map(b, func(v float64) float64 {...})`). Any other generic call's
-// result is not: Go may infer its type arguments otherwise.
+// `Box_Map(b, func(v float64) float64 {...})`); a call of a function
+// literal or of a value of a certain function type, whose result is as its
+// type writes; or a pointer to, or through, a value of a certain type (`&b`,
+// `*p`). Any other generic call's result is not: Go may infer its type
+// arguments otherwise.
 func (t *galaASTTransformer) certainExpr(e ast.Expr) bool {
 	e = ast.Unparen(e)
 	if t.certainName(e) || instantiatedLit(e) {
 		return true
 	}
-	call, ok := e.(*ast.CallExpr)
-	if !ok {
+	var call *ast.CallExpr
+	switch v := e.(type) {
+	case *ast.UnaryExpr:
+		// `&b`: a pointer to a value of a certain type.
+		return v.Op == token.AND && t.certainExpr(v.X)
+	case *ast.StarExpr:
+		// `*p`: the value a pointer of a certain type points to.
+		return t.certainExpr(v.X)
+	case *ast.CallExpr:
+		call = v
+	default:
 		return false
 	}
 	if t.certainCalls[call] {
@@ -8211,9 +8223,18 @@ func (t *galaASTTransformer) certainExpr(e ast.Expr) bool {
 	recvChecked := false
 	callee, _ := splitCallFunTypeArgs(ast.Unparen(call.Fun))
 	switch fun := callee.(type) {
+	case *ast.FuncLit:
+		// Called where it is written (an IIFE): its result is as written.
+		return t.certainFuncResultType(t.astTypeToTranspilerType(fun.Type))
 	case *ast.Ident:
 		if t.bindingScope(fun.Name) != nil {
-			return false // a value of function type
+			// A value of function type: of a certain type itself, its
+			// result is as its type writes.
+			if !t.certainName(fun) {
+				return false
+			}
+			typ, _, _ := t.scopeLookup(fun.Name)
+			return t.certainFuncResultType(typ)
 		}
 	case *ast.SelectorExpr:
 		if !t.isImportIdent(fun.X) {
@@ -8247,6 +8268,16 @@ func (t *galaASTTransformer) methodArgsBindAsGo(call *ast.CallExpr, m *transpile
 		}
 	}
 	return true
+}
+
+// certainFuncResultType reports whether typ is a function type whose one
+// result is of a certain type (certainType).
+func (t *galaASTTransformer) certainFuncResultType(typ transpiler.Type) bool {
+	if typ == nil {
+		return false
+	}
+	ft := t.resolveTranspilerTypeAsFuncType(typ)
+	return ft != nil && len(ft.Results) == 1 && t.certainType(ft.Results[0])
 }
 
 // certainFuncResult reports whether fn, a GALA function's metadata (nil for
