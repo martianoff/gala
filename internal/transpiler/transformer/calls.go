@@ -985,10 +985,10 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 	// leaves bare, typed once the other arguments bound the method's type
 	// parameters (#1768).
 	var bareFuncRefs []int
-	// Whether a lambda, or a placeholder one, is an argument: lowered after
-	// the others, it may still bind or rebind their type parameters
-	// (lowerLambdaOverWeakConst).
-	var lambdaArg bool
+	// The parameters a lambda, or a placeholder one, fills: lowered after
+	// the others, it may still bind or rebind the type parameters they
+	// name (lowerLambdaOverWeakConst).
+	var lambdaSlots []transpiler.Type
 	preTransformed := make(map[int]ast.Expr)
 	// Where each untyped constant argument the pre-pass lowered, bare or
 	// as a by-name thunk, is written: checked against its parameter once
@@ -1097,7 +1097,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 			// identifiers that only make sense once rewritten as a lambda,
 			// which happens later in transformArgument.
 			if isLambdaArg(v) || countPlaceholders(v.expr) > 0 {
-				lambdaArg = true
+				lambdaSlots = append(lambdaSlots, t.substituteConcreteTypes(methodMeta.ParamTypes[pi], typeMeta.TypeParams, recvTypeArgTypes))
 				continue
 			}
 			substitutedParamType := t.substituteConcreteTypes(methodMeta.ParamTypes[pi], typeMeta.TypeParams, recvTypeArgTypes)
@@ -1381,20 +1381,20 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 	// its parameter as the other arguments bound it (`bumpIt` filling
 	// `Each`'s `func(B)` beside `&c`), and gives the method's still unbound
 	// ones theirs from its instance.
-	// A binding only constants made is left out where a lambda
-	// (lambdaArg) may rebind it: the reference would keep the constant's
-	// type. Where nothing else binds a type parameter it fills, it stands as
+	// A binding only constants made is left out where a lambda's parameter
+	// names it, as the lambda may rebind it: the reference would keep the
+	// constant's type. Where nothing else binds a type parameter it fills, it stands as
 	// the enclosing declaration's (enclosingFuncRef), but not one a constant
 	// binds, nor one another parameter names (boundElsewhere): an argument
 	// there, a lambda, one the pre-pass could not type, or a default, may
 	// bind it, and Go infers the reference from it.
-	dropWeak := len(weakConst) > 0 && lambdaArg
-	funcRefBindings := func() typeSubstMap {
-		if dropWeak {
-			return withoutKeys(typeSubst, weakConst)
+	rebindable := make(map[string]transpiler.Type)
+	for tp, typ := range weakConst {
+		if slices.ContainsFunc(lambdaSlots, func(slot transpiler.Type) bool { return typeMentionsTypeParam(slot, []string{tp}) }) {
+			rebindable[tp] = typ
 		}
-		return typeSubst
 	}
+	funcRefBindings := func() typeSubstMap { return withoutKeys(typeSubst, rebindable) }
 	weakNames := slices.Collect(maps.Keys(weakConst))
 	// The parameters the deferred references fill, which bind nothing the
 	// fallback may not.

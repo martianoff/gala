@@ -61,6 +61,8 @@ func (r Runner) ChainBy[A any, B any, T any](
     h func(T) T,
 ) = g(f(a))
 
+func (r Runner) Zap[T any, U any](z T, f func(T) U, g func(U) string) string = g(f(z))
+
 func tw[X any, Y any](x X, y Y) = Println(s"$x $y")
 
 struct P[T any, U any](t T, u U)
@@ -118,6 +120,10 @@ func chained[B any](s string) = Runner(0).Chain(printIt, show, s)
 // So is ChainBy's, beside a constant a lambda may rebind.
 func chainedBy[B any](s string) = Runner(0).ChainBy(s, show, printIt, 1, (x) => x + 1)
 
+// Zap's T is int, from 1: the lambda fills func(U) string, which cannot
+// rebind it.
+func zapped() string = Runner(0).Zap(1, show, (s) => s + "!")
+
 func main() {
     var c = Counter(0)
     Runner(0).Each(bumpIt, &c)
@@ -140,4 +146,5 @@ func main() {
     Println(counted("s"))
     chained[int]("c")
     chainedBy[int]("d")
+    Println(zapped())
 }
