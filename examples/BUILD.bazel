@@ -129,6 +129,8 @@ filegroup(
         "type_alias_lib_match/types.gala",
         "type_alias_lib_match_test.gala",
         "use_cross_file_unwrap_lib.gala",
+        "var_immutable_address_uses/lib/lib.gala",
+        "var_immutable_address_uses/main.gala",
         "wrapper_method_lambda/main.gala",
     ],
     visibility = ["//visibility:public"],
@@ -2664,6 +2666,22 @@ gala_exec_test(
     name = "var_immutable_address",
     src = "var_immutable_address.gala",
     expected = "var_immutable_address.out",
+)
+
+# The address of a box var where no parameter takes it: a box method, a
+# comparison, a function value, and a box var of another package.
+gala_library(
+    name = "var_immutable_address_uses_lib",
+    srcs = ["var_immutable_address_uses/lib/lib.gala"],
+    importpath = "martianoff/gala/examples/var_immutable_address_uses/lib",
+    visibility = ["//visibility:public"],
+)
+
+gala_exec_test(
+    name = "var_immutable_address_uses",
+    srcs = ["var_immutable_address_uses/main.gala"],
+    expected = "var_immutable_address_uses/main.out",
+    gala_deps = [":var_immutable_address_uses_lib"],
 )
 
 # Mutable tuple destructuring: var (a, b) = tuple, then reassign a and b

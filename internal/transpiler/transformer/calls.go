@@ -3293,6 +3293,14 @@ func (t *galaASTTransformer) transformFunctionArgs(
 		case transpiler.IsUnusable(expectedType) && !v.spread:
 			expectedType = t.goParamSlot(goSig, slotIdx, v.expr)
 		}
+		// A value of function type whose parameter spells a box
+		// (`*Immutable[T]`), such as a lambda or a partial function, takes a
+		// box var's address there (boxAddressForSlot).
+		if transpiler.IsUnusable(expectedType) && !v.spread && len(callCtx.goFuncParamTypes) > 0 {
+			if param := t.funcValueBoxParam(fun, callCtx.goFuncParamTypes, slotIdx); param != nil && isAddressSrc(v.expr) {
+				expectedType = param
+			}
+		}
 		if genericGo && (t.readsGenericGoSlot(v, expectedType) || !v.spread && t.readsGenericGoSlot(v, goSigParamType(goSig, slotIdx))) {
 			// The arguments lowered so far, each at its parameter, bind the
 			// type parameters: those passed by name too.
@@ -8080,6 +8088,40 @@ func (t *galaASTTransformer) goNamedFuncSignature(name string) (*transpiler.Func
 		}
 	}
 	return nil, false
+}
+
+// funcValueBoxParam is the parameter slotIdx of fun, a value of function type
+// with parameter types params, when it spells a box (`*Immutable[T]`, also
+// through Ptr or a named pointer type, or the element of a variadic one):
+// a box var's address given there is checked against it
+// (boxAddressForSlot). nil otherwise.
+func (t *galaASTTransformer) funcValueBoxParam(fun ast.Expr, params []transpiler.Type, slotIdx int) transpiler.Type {
+	var param transpiler.Type
+	if slotIdx < len(params) {
+		param = params[slotIdx]
+	}
+	// An argument at or past the last parameter may fill a variadic one.
+	if isVariadicParam(len(params), true, slotIdx) {
+		if ft := t.calleeFuncType(fun); ft != nil && ft.Variadic {
+			param = params[len(params)-1]
+			if arr, ok := param.(transpiler.ArrayType); ok && !arr.Fixed {
+				param = arr.Elem
+			}
+		}
+	}
+	if param == nil {
+		return nil
+	}
+	if _, box := t.boxPointerElem(param); !box {
+		return nil
+	}
+	return param
+}
+
+// isAddressSrc reports whether e, an argument as written, is `&x`: only such
+// an argument may lower to a box var's address.
+func isAddressSrc(e exprSrc) bool {
+	return e.ok() && strings.HasPrefix(strings.TrimLeft(e.text(), "( "), "&")
 }
 
 // calleeFuncType returns the function type of the value a call's callee reads

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
+	"go/types"
 	"strings"
 
 	"martianoff/gala/galaerr"
@@ -83,10 +84,10 @@ func (t *galaASTTransformer) receiverAddressHint(name string, fixed fixedBinding
 // boxVarPlace is the box var e, a lowered expression, reads as a place: a
 // var written Immutable[T]. A val bound to a box var's box (`val y = w`) is
 // no place, so nil.
-func (t *galaASTTransformer) boxVarPlace(e ast.Expr) *ast.Ident {
+func (t *galaASTTransformer) boxVarPlace(e ast.Expr) ast.Expr {
 	box, ok := t.asBox(e).(*ast.Ident)
 	if !ok || !t.isBoxVar(box.Name) {
-		return nil
+		return t.importedBoxVar(e)
 	}
 	if b, ok := t.lookupBinding("", box.Name); ok && b.isVal {
 		return nil
@@ -99,10 +100,13 @@ func (t *galaASTTransformer) boxVarPlace(e ast.Expr) *ast.Ident {
 // nil. A path through a pointer (`w.n` for an Immutable[*P]) reaches the
 // pointee, which has an address, so nil; so does one through a type not
 // resolved, which may be a pointer.
-func (t *galaASTTransformer) boxVarRoot(operand ast.Expr) *ast.Ident {
+func (t *galaASTTransformer) boxVarRoot(operand ast.Expr) ast.Expr {
 	for {
 		operand = ast.Unparen(operand)
 		if box, ok := t.asBox(operand).(*ast.Ident); ok && t.isBoxVar(box.Name) {
+			return box
+		}
+		if box := t.importedBoxVar(operand); box != nil {
 			return box
 		}
 		var x ast.Expr
@@ -135,12 +139,12 @@ type boxAddressState struct {
 // boxAddress is `&box`, the address of the box var box's own box, written
 // at at: typed `*Immutable[T]`, and held in boxAddresses until a slot that
 // spells that box takes it (takesBoxAddress).
-func (t *galaASTTransformer) boxAddress(box *ast.Ident, at srcNode) ast.Expr {
+func (t *galaASTTransformer) boxAddress(box ast.Expr, at srcNode) ast.Expr {
 	addr := &ast.UnaryExpr{Op: token.AND, X: box}
 	t.markOperand(addr, operandBoxAddress)
 	t.exprTypeCache[addr] = transpiler.PointerType{Elem: transpiler.GenericType{
 		Base:   transpiler.NamedType{Package: registry.StdPackageName, Name: transpiler.TypeImmutable},
-		Params: []transpiler.Type{t.boxElem(box.Name)},
+		Params: []transpiler.Type{t.boxVarElem(box)},
 	}, NonNull: true}
 	if t.boxAddresses == nil {
 		t.boxAddresses = make(map[ast.Node]*boxAddressState)
@@ -200,10 +204,17 @@ func (t *galaASTTransformer) takesBoxAddress(addr *ast.UnaryExpr, typ transpiler
 	if !t.fitsBoxAddress(addr, typ) {
 		return false
 	}
-	if st := t.boxAddresses[addr]; st != nil {
+	t.takeBoxAddress(addr)
+	return true
+}
+
+// takeBoxAddress marks expr, when it is a box var's address, taken, so
+// checkStrayBoxAddresses leaves it: for a use that reads the box itself
+// (`(&w).Get()`), which any box address fits.
+func (t *galaASTTransformer) takeBoxAddress(expr ast.Expr) {
+	if st := t.boxAddresses[ast.Unparen(expr)]; st != nil {
 		st.taken = true
 	}
-	return true
 }
 
 // isBoxAddress reports whether expr is a box var's address (boxAddress).
@@ -225,14 +236,55 @@ func (t *galaASTTransformer) fitsBoxAddress(expr ast.Expr, typ transpiler.Type) 
 	if typ == nil {
 		return false
 	}
-	view, _ := t.pointerView(typ, nil)
-	ptr, ok := view.(transpiler.PointerType)
+	elem, ok := t.boxPointerElem(typ)
 	if !ok {
 		return false
 	}
-	elem, ok := t.immutableElemType(ptr.Elem)
-	box, isIdent := addr.X.(*ast.Ident)
-	return ok && isIdent && t.isBoxOf(box, elem)
+	if box, isIdent := addr.X.(*ast.Ident); isIdent {
+		return t.isBoxOf(box, elem)
+	}
+	// A box var of another package (`lib.W`), compared as isBoxOf compares.
+	return t.boxElemFits(t.boxVarElem(addr.X), elem)
+}
+
+// boxPointerElem is the element type T of typ when typ spells a pointer to a
+// box: `*Immutable[T]`, also through Ptr or a named pointer type.
+func (t *galaASTTransformer) boxPointerElem(typ transpiler.Type) (transpiler.Type, bool) {
+	view, _ := t.pointerView(typ, nil)
+	ptr, ok := view.(transpiler.PointerType)
+	if !ok {
+		return nil, false
+	}
+	return t.immutableElemType(ptr.Elem)
+}
+
+// importedBoxVar is e, a lowered read (`lib.W.Get()`) or place (`lib.W`), as
+// the selector of the box var of another package it reads: a package-level
+// var written `Immutable[T]`. Any other e is nil.
+func (t *galaASTTransformer) importedBoxVar(e ast.Expr) ast.Expr {
+	if get := immutableGetReceiver(e); get != nil {
+		e = get.X
+	}
+	return t.importedBoxed(e, false)
+}
+
+// boxVarElem is the element type T of box, a box var (`w`, or `lib.W` of
+// another package) written `Immutable[T]`.
+func (t *galaASTTransformer) boxVarElem(box ast.Expr) transpiler.Type {
+	if id, ok := box.(*ast.Ident); ok {
+		return t.boxElem(id.Name)
+	}
+	if sel, ok := box.(*ast.SelectorExpr); ok {
+		if pkg, ok := sel.X.(*ast.Ident); ok {
+			if pv := t.importedPackageVal(pkg.Name, sel.Sel.Name); pv != nil {
+				if elem, ok := t.immutableElemType(pv.Type); ok {
+					return elem
+				}
+				return pv.Type
+			}
+		}
+	}
+	return transpiler.NilType{}
 }
 
 // settleBoxAddress lets a typed slot other than a parameter (a typed val, a
@@ -246,7 +298,7 @@ func (t *galaASTTransformer) settleBoxAddress(expr ast.Expr, typ transpiler.Type
 
 // boxAddressError is the GALA-E0076 of `&box`, written at at, filling a
 // parameter that does not take the box.
-func (t *galaASTTransformer) boxAddressError(at srcNode, box *ast.Ident) error {
+func (t *galaASTTransformer) boxAddressError(at srcNode, box ast.Expr) error {
 	why, hint := t.boxVarAddressReason(box)
 	text := at.sourceText()
 	line, col := at.start()
@@ -258,13 +310,17 @@ func (t *galaASTTransformer) boxAddressError(at srcNode, box *ast.Ident) error {
 // boxVarAddressReason is why `&w`, or `&w.n`, of the box var box has no
 // address, and the hint: its value is held in an immutable box, so a var of
 // the plain type is what has one.
-func (t *galaASTTransformer) boxVarAddressReason(box *ast.Ident) (why, hint string) {
+func (t *galaASTTransformer) boxVarAddressReason(box ast.Expr) (why, hint string) {
 	elem := "T"
-	if typ := t.boxElem(box.Name); !transpiler.IsUnusable(typ) {
+	if typ := t.boxVarElem(box); !transpiler.IsUnusable(typ) {
 		elem = displayType(typ)
 	}
-	why = fmt.Sprintf("%s holds its value immutably, in an Immutable[%s], which has no addressable %s", box.Name, elem, elem)
-	return why, addressHint(box.Name, fmt.Sprintf("declare it `var %s %s`", box.Name, elem))
+	name := types.ExprString(box)
+	why = fmt.Sprintf("%s holds its value immutably, in an Immutable[%s], which has no addressable %s", name, elem, elem)
+	if id, ok := box.(*ast.Ident); ok {
+		return why, addressHint(name, fmt.Sprintf("declare it `var %s %s`", id.Name, elem))
+	}
+	return why, addressHint(name, fmt.Sprintf("copy it into a local `var x %s`", elem))
 }
 
 // addressHint is the hint for the address of the immutable binding name: how

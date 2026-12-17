@@ -332,7 +332,12 @@ import (
 // v72: a Go interface records the default constant types that satisfy it
 // (GoTypeData.SatisfiedByDefaults), so a generic tail call bound only by a
 // constant calls the instantiation Go infers. A v71 payload lacks them.
-const CacheVersion = "v72"
+//
+// v73: a package-level var or val of a slice or pointer type whose element
+// is Immutable (`[]Immutable[int]`) is no box (PackageValMetadata.Boxed),
+// as transpiler.IsImmutableType no longer reads it as one. A v72 payload
+// marks it.
+const CacheVersion = "v73"
 
 // CompilerVersion is set by the CLI to include the compiler version and git commit
 // in the cache directory path. When the transpiler binary is upgraded, the cache path

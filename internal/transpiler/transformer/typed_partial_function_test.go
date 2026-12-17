@@ -23,6 +23,11 @@ func TestTypedPartialFunction(t *testing.T) {
 		want []string
 	}{
 		{
+			name: "pointer type pattern keeps the generic type's arguments",
+			body: "func main() {\n    val pf = { case p: *Option[int] => p.GetOrElse(0) }\n    var o = Some(1)\n    Println(pf(&o))\n}",
+			want: []string{"std.Some[int]{}.Apply(p.GetOrElse(0))"},
+		},
+		{
 			name: "val of a basic parameter type",
 			body: "func main() {\n    val pf func(int) Option[int] = { case 1 => 10 case 2 => 20 }\n    Println(pf(2).GetOrElse(-1))\n}",
 			want: []string{"func(_pf_arg int) std.Option[int] {"},
