@@ -39,6 +39,12 @@ A comparison with `nil` is not this error. A type GALA does not know is left
 to the Go compiler, and so are two Go slices compared directly: Go reports
 `slice can only be compared to nil`.
 
+A field's or parameter's default that generic code leaves out is checked
+too: `P[T](z)` in `func mk[T any]` leaves out `Eq func(T, T) bool = (a, b)
+=> a == b` of `struct P[T any]`. The default is valid where the type argument
+is comparable, so the error is reported at the construction or call that
+leaves it out, and passing the value there fixes it.
+
 **Minimal repro.**
 
 ```gala

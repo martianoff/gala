@@ -23,6 +23,12 @@ A type built from `T` is identical to no type that does not name `T`, so an
 `Option[int]` is no `Option[T]` either. An untyped constant there is
 GALA-E0091's.
 
+A field's or parameter's default that generic code leaves out is such a slot
+too: `P[T](z)` in `func mk[T any]` leaves out `Y T = someInt()` of `struct
+P[T any]`. The default is valid where the type argument is `int`, so the
+error is reported at the construction or call that leaves it out, and passing
+the value there fixes it.
+
 **Minimal repro.**
 
 ```gala

@@ -462,6 +462,7 @@ go_test(
         "untyped_shift_order_test.go",
         "unused_imports_test.go",
         "use_binding_test.go",
+        "use_site_default_test.go",
         "user_get_method_test.go",
         "val_local_plain_test.go",
         "val_param_test.go",

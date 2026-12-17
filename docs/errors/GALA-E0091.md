@@ -15,6 +15,12 @@ not fit when it is:
 - a number or string where a type parameter is expected whose constraint allows
   a type that cannot hold it (`1` for a `T any`, `"s"` for a `T cmp.Ordered`).
 
+A field's or parameter's default that generic code leaves out is such a slot
+too: `P[T](z)` in `func mk[T any]` leaves out `Y T = 1` of `struct P[T
+any]`. The default is valid where the type argument is known (`P[float64](z)`),
+so the error is reported at the construction or call that leaves it out, and
+passing the value there fixes it.
+
 **Minimal repro.**
 
 ```gala

@@ -324,8 +324,8 @@ func (t *galaASTTransformer) newImmutableFor(value ast.Expr, target transpiler.T
 // a predeclared numeric type, a GALA type declared over one (`type Millis int64`), or a Go named numeric type (`time.Duration`). That is
 // exactly the set of values whose type Go would have taken from the
 // destination but takes from the argument once the NewImmutable wrapper
-// intervenes. A typed expression, a non-numeric slot, or a type parameter with
-// no concrete instantiation keeps the inferred form.
+// intervenes. A typed expression or a non-numeric slot keeps the inferred
+// form.
 func (t *galaASTTransformer) immutableTypeArg(value ast.Expr, target transpiler.Type) ast.Expr {
 	if target == nil || transpiler.IsUnusable(target) {
 		return nil
@@ -334,11 +334,13 @@ func (t *galaASTTransformer) immutableTypeArg(value ast.Expr, target transpiler.
 		return t.typeToExpr(target)
 	}
 	// An untyped constant of any kind — `""`, `false`, `0`, an untyped bool —
-	// takes an opaque slot's type, as a Go assignment would: its default type
-	// (string, bool, int) is never the opaque type itself. A logical operator
-	// over operands of the opaque type already has that type, so naming it
-	// changes nothing there.
-	if isUntypedConst(value) && t.opaqueMeta(target) != nil {
+	// takes an opaque slot's type, or that of a type parameter in scope (`Y
+	// T = 1` constructed as a `Q[T]` in `func mk[T int64]`, which T's
+	// constraint lets it be, else GALA-E0091), as a Go assignment would: its
+	// default type (string, bool, int) is never that type itself. A logical
+	// operator over operands of the opaque type already has that type, so
+	// naming it changes nothing there.
+	if isUntypedConst(value) && (t.opaqueMeta(target) != nil || t.emitsTypeParam(target)) {
 		return t.typeToExpr(target)
 	}
 	// A function value of an unnamed function type (a lambda, a declared

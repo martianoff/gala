@@ -81,7 +81,8 @@ func (t *galaASTTransformer) typeParamConstMisfit(expr ast.Expr, typ transpiler.
 		return ""
 	}
 	// Code read in another declaration's scope (a parameter's default, see
-	// onlyTypeParams) binds the names without their constraints: unknown.
+	// onlyTypeParams) binds its own names without their constraints:
+	// unknown. The use site's names it carries keep theirs.
 	c, known := t.typeParamConstraints[param.Name]
 	if !known {
 		return ""

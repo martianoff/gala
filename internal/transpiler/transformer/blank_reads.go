@@ -34,9 +34,7 @@ func (t *galaASTTransformer) recordBlankRead(ident *ast.Ident, at srcNode) {
 		case d.src.Pos.Line > 0 && d.src.file != "":
 			read.file = d.src.file
 		default:
-			for d.outer != nil {
-				d = d.outer
-			}
+			d = d.root()
 			read.at = srcRange{line: d.useLine, col: d.useCol, stopLine: -1}
 		}
 	}

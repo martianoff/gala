@@ -584,7 +584,7 @@ func (t *galaASTTransformer) goCtorDefault(defaultOf func(int) (ast.Expr, error)
 		val, err = defaultOf(i)
 		return val, false, err
 	}
-	restore, undo := t.captureScopedState(), t.snapshotTrialLowering()
+	reset := t.trialCheckpoint()
 	lowering := &goCtorLowering{constraints: constraints}
 	prev := t.goCtor
 	t.goCtor = lowering
@@ -593,9 +593,17 @@ func (t *galaASTTransformer) goCtorDefault(defaultOf func(int) (ast.Expr, error)
 	if err == nil {
 		return val, lowering.untypable, nil
 	}
-	restore()
-	undo()
-	if val, err = defaultOf(i); err != nil {
+	reset()
+	// Nor do the type parameters the default carries keep them (see
+	// transformDefaultExpr). It is still a Go constructor's default: what
+	// Go cannot write for every type argument is noted, not reported at a
+	// construction there is none of.
+	constrained := t.typeParamConstraints
+	t.typeParamConstraints = map[string]transpiler.Type{}
+	t.goCtor = &goCtorLowering{}
+	val, err = defaultOf(i)
+	t.goCtor, t.typeParamConstraints = prev, constrained
+	if err != nil {
 		return nil, false, err
 	}
 	return val, true, nil

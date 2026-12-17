@@ -1,0 +1,25 @@
+package main
+
+// A field default that is an untyped constant, left out by a construction
+// in generic code whose type parameter's constraint holds it (#1717):
+// `Q[T](z)` in `func mk[T int64]` fills `Y T = 1` as a T, not as the
+// constant's default type int, which go build rejected.
+
+struct Q[T int64](Z T, Y T = 1)
+
+struct W[S string](Z S, Y S = "w")
+
+struct P[T any](Z T, Y T = 1)
+
+func mkQ[T int64](z T) Q[T] = Q[T](z)
+
+func mkW[S string](z S) W[S] = W[S](z)
+
+func mkP[T any](z T) P[T] = P[T](z, z)
+
+func main() {
+    Println(mkQ(int64(2)).Y + 1)
+    Println(mkW("a").Y + "!")
+    Println(mkP(2.5).Y)
+    Println(P(2.5).Y / 2)
+}

@@ -18,6 +18,9 @@ func (t *galaASTTransformer) checkTypedTypeParamSlot(expr ast.Expr, typ transpil
 	if len(t.activeTypeParams) == 0 {
 		return nil
 	}
+	if t.unconstrainedCarried(typ) {
+		return nil
+	}
 	if t.loweringGoCtorDefault() {
 		if t.typedIntoTypeParam(expr, typ) != nil {
 			t.goCtor.untypable = true
