@@ -215,6 +215,22 @@ func (t *galaASTTransformer) galaCalleeResult(call *ast.CallExpr) (transpiler.Ty
 	return nil, false
 }
 
+// galaFunc is the GALA function call names (nil for none) when its callee
+// is a function's name, bare or package-qualified (isFunc): no receiver's
+// type is asked.
+func (t *galaASTTransformer) galaFunc(call *ast.CallExpr) (fn *transpiler.FunctionMetadata, isFunc bool) {
+	fun, _ := splitCallFunTypeArgs(call.Fun)
+	switch f := fun.(type) {
+	case *ast.Ident:
+		return t.getFunction(f.Name), true
+	case *ast.SelectorExpr:
+		if t.isImportIdent(f.X) {
+			return t.getFunction(f.X.(*ast.Ident).Name + "." + f.Sel.Name), true
+		}
+	}
+	return nil, false
+}
+
 // galaCallee is the GALA function (fn) or method (m) call names, with the
 // receiver a method is called on; all nil for any other callee.
 func (t *galaASTTransformer) galaCallee(call *ast.CallExpr) (fn *transpiler.FunctionMetadata, m *transpiler.MethodMetadata, recv ast.Expr) {
@@ -225,14 +241,11 @@ func (t *galaASTTransformer) galaCallee(call *ast.CallExpr) (fn *transpiler.Func
 		}
 		return nil, m, recv
 	}
+	if fn, isFunc := t.galaFunc(call); isFunc {
+		return fn, nil, nil
+	}
 	fun, _ := splitCallFunTypeArgs(call.Fun)
-	switch f := fun.(type) {
-	case *ast.Ident:
-		return t.getFunction(f.Name), nil, nil
-	case *ast.SelectorExpr:
-		if id, ok := f.X.(*ast.Ident); ok && t.galaPackage(id.Name) {
-			return t.getFunction(id.Name + "." + f.Sel.Name), nil, nil
-		}
+	if f, isSel := fun.(*ast.SelectorExpr); isSel {
 		_, key := t.resolveReceiverTypeAndLookupKey(f.X, f.Sel.Name)
 		if meta := t.getTypeMeta(key); meta != nil {
 			// A Go type's metadata, synthesized from Go, holds Go methods.

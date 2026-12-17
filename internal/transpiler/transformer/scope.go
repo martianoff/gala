@@ -168,7 +168,7 @@ func (t *galaASTTransformer) markCertainType(name string) {
 // type declared, certain when that type names no type parameter and the
 // parameter is not variadic.
 func (t *galaASTTransformer) markCertainParam(name string, declared transpiler.Type, variadic bool) {
-	if !variadic && declared != nil && !declared.IsNil() && !transpiler.ContainsUnusable(declared) && !t.hasTypeParams(declared) {
+	if !variadic && t.certainType(declared) {
 		t.markCertainType(name)
 	}
 }
