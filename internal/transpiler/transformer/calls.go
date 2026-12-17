@@ -985,6 +985,10 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 	// leaves bare, typed once the other arguments bound the method's type
 	// parameters (#1768).
 	var bareFuncRefs []int
+	// The parameters a lambda, or a placeholder one, fills: lowered after
+	// the others, it may still bind or rebind their type parameters
+	// (lowerLambdaOverWeakConst).
+	var lambdaParams []int
 	preTransformed := make(map[int]ast.Expr)
 	// Where each untyped constant argument the pre-pass lowered, bare or
 	// as a by-name thunk, is written: checked against its parameter once
@@ -1083,10 +1087,8 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 			// Also skip placeholder-lambda expressions (L4): they contain `_`
 			// identifiers that only make sense once rewritten as a lambda,
 			// which happens later in transformArgument.
-			if isLambdaArg(v) {
-				continue
-			}
-			if countPlaceholders(v.expr) > 0 {
+			if isLambdaArg(v) || countPlaceholders(v.expr) > 0 {
+				lambdaParams = append(lambdaParams, pi)
 				continue
 			}
 			substitutedParamType := t.substituteConcreteTypes(methodMeta.ParamTypes[pi], typeMeta.TypeParams, recvTypeArgTypes)
@@ -1385,31 +1387,18 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 	// its parameter as the other arguments bound it (`bumpIt` filling
 	// `Each`'s `func(B)` beside `&c`), and gives the method's still unbound
 	// ones theirs from its instance.
-	// The parameters a lambda, or a placeholder one, fills: lowered after
-	// this, it may still bind or rebind their type parameters
-	// (lowerLambdaOverWeakConst). A binding only constants made is left out
-	// where one may rebind it: the reference would keep the constant's
+	// A binding only constants made is left out where a lambda
+	// (lambdaParams) may rebind it: the reference would keep the constant's
 	// type. Where nothing else binds a type parameter it fills, it stands as
 	// the enclosing declaration's (enclosingFuncRef), but not one a constant
-	// or such a parameter binds.
-	var lambdaParams []int
-	if len(bareFuncRefs) > 0 {
-		for k, a := range slots {
-			if !a.ok() {
-				continue
-			}
-			if v, err := t.argContent(a); err == nil && (isLambdaArg(v) || countPlaceholders(v.expr) > 0) {
-				if pk := methodParamIndex(methodMeta, k); pk >= 0 {
-					lambdaParams = append(lambdaParams, pk)
-				}
-			}
-		}
-	}
+	// or a lambda binds (lambdaBinds).
 	funcRefBindings := typeSubst
-	if len(weakConst) > 0 && len(lambdaParams) > 0 {
+	if len(weakConst) > 0 && len(lambdaParams) > 0 && len(bareFuncRefs) > 0 {
 		funcRefBindings = withoutKeys(typeSubst, weakConst)
 	}
 	weakNames := slices.Collect(maps.Keys(weakConst))
+	// lambdaBinds reports whether a lambda filling a parameter other than
+	// pi names a type parameter slot leaves unbound.
 	lambdaBinds := func(pi int, slot transpiler.Type) bool {
 		named := slices.DeleteFunc(unboundTypeParams(methodMeta.TypeParams, funcRefBindings), func(tp string) bool {
 			return !typeMentionsTypeParam(slot, []string{tp})

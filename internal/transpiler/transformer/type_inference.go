@@ -598,7 +598,7 @@ func (t *galaASTTransformer) funcRefTypeArgs(fm *transpiler.FunctionMetadata, ex
 	typeArgs := make([]transpiler.Type, 0, len(fresh))
 	for _, tp := range fresh {
 		bound, ok := inferred[tp]
-		if !ok || bound == nil || transpiler.IsUnusable(bound) || (!anyOK && transpiler.IsUnusableOrAny(bound)) {
+		if !ok || transpiler.IsUnusable(bound) || (!anyOK && bound.IsAny()) {
 			return nil, false
 		}
 		if len(foreign) > 0 {
