@@ -9919,13 +9919,14 @@ func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotI
 
 // valueUnderThunk reports whether field, a literal's field that holds no
 // function known to holdsNoFunc, may hold any value (`any`, an empty
-// interface) where Apply's parameter at the slot, applyFt, is a thunk. The
-// slot stays Apply's, which types a lambda, a generic call or a generic
-// function reference there as before, but a plain value is the field's
-// value: wrapped as the thunk it would store a function (`Box(two(), 1)`
-// printing `Box(<fn>, 1)`, #1775).
+// interface) where Apply's parameter at the slot, applyFt, is a thunk of
+// one result. The slot stays Apply's, which types a lambda, a generic call
+// or a generic function reference there as before, but a plain value is the
+// field's value: wrapped as the thunk it would store a function
+// (`Box(two(), 1)` printing `Box(<fn>, 1)`, #1775). A thunk of no result or
+// of Go's several lowers its argument as the thunk's body, which is no value.
 func (t *galaASTTransformer) valueUnderThunk(field transpiler.Type, applyFt transpiler.FuncType) bool {
-	return len(applyFt.Params) == 0 && t.isInterfaceType(field)
+	return len(applyFt.Params) == 0 && len(applyFt.Results) == 1 && t.isInterfaceType(field)
 }
 
 // holdsNoFunc reports whether a value of typ is known to be no function, so
