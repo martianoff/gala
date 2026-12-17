@@ -231,7 +231,7 @@ func (t *galaASTTransformer) getExprTypeNameManualUncached(expr ast.Expr) transp
 				return out
 			}
 			if fm, exists := t.functionByName(id.Name); exists && len(fm.TypeParams) == len(e.Indices) {
-				return t.instantiateFuncMetaType(fm, typeArgs())
+				return t.instantiateFuncMetaType(t.hiddenSignatureFunc(fm), typeArgs())
 			}
 			if sig := t.lookupGoIdentSignature(id.Name); sig != nil && len(sig.TypeParams) == len(e.Indices) {
 				return t.goFuncValueType(id.Name, typeArgs())

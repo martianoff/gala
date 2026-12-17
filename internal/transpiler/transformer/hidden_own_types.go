@@ -49,12 +49,12 @@ func (t *galaASTTransformer) hiddenSignatureFunc(fMeta *transpiler.FunctionMetad
 	if fMeta == nil || len(t.activeTypeParams) == 0 || fMeta.Package != t.packageName {
 		return fMeta
 	}
-	params, result, changed := t.hiddenSignature(fMeta.ParamTypes, fMeta.ReturnType, fMeta.TypeParams)
+	params, result, goResults, changed := t.hiddenSignature(fMeta.ParamTypes, fMeta.ReturnType, fMeta.GoResults, fMeta.TypeParams)
 	if !changed {
 		return fMeta
 	}
 	spelled := *fMeta
-	spelled.ParamTypes, spelled.ReturnType = params, result
+	spelled.ParamTypes, spelled.ReturnType, spelled.GoResults = params, result, goResults
 	return &spelled
 }
 
@@ -64,19 +64,19 @@ func (t *galaASTTransformer) hiddenSignatureMethod(typeMeta *transpiler.TypeMeta
 	if m == nil || typeMeta == nil || len(t.activeTypeParams) == 0 || typeMeta.Package != t.packageName {
 		return m
 	}
-	params, result, changed := t.hiddenSignature(m.ParamTypes, m.ReturnType, slices.Concat(typeMeta.TypeParams, m.TypeParams))
+	params, result, goResults, changed := t.hiddenSignature(m.ParamTypes, m.ReturnType, m.GoResults, slices.Concat(typeMeta.TypeParams, m.TypeParams))
 	if !changed {
 		return m
 	}
 	spelled := *m
-	spelled.ParamTypes, spelled.ReturnType = params, result
+	spelled.ParamTypes, spelled.ReturnType, spelled.GoResults = params, result, goResults
 	return &spelled
 }
 
-// hiddenSignature is params and result spelled by qualifyHiddenOwnNamesExcept
-// past the signature's own type parameters own, and whether that changed any
-// of them.
-func (t *galaASTTransformer) hiddenSignature(params []transpiler.Type, result transpiler.Type, own []string) ([]transpiler.Type, transpiler.Type, bool) {
+// hiddenSignature is params, result and goResults (the Go result list, nil
+// for none) spelled by qualifyHiddenOwnNamesExcept past the signature's own
+// type parameters own, and whether that changed any of them.
+func (t *galaASTTransformer) hiddenSignature(params []transpiler.Type, result transpiler.Type, goResults []transpiler.Type, own []string) ([]transpiler.Type, transpiler.Type, []transpiler.Type, bool) {
 	spell := func(typ transpiler.Type) (transpiler.Type, bool) {
 		if typ == nil {
 			return nil, false
@@ -84,15 +84,22 @@ func (t *galaASTTransformer) hiddenSignature(params []transpiler.Type, result tr
 		spelled := t.qualifyHiddenOwnNamesExcept(typ, own...)
 		return spelled, spelled.String() != typ.String()
 	}
-	out := make([]transpiler.Type, len(params))
 	changed := false
-	for i, p := range params {
-		var c bool
-		out[i], c = spell(p)
-		changed = changed || c
+	spellAll := func(types []transpiler.Type) []transpiler.Type {
+		if types == nil {
+			return nil
+		}
+		out := make([]transpiler.Type, len(types))
+		for i, typ := range types {
+			var c bool
+			out[i], c = spell(typ)
+			changed = changed || c
+		}
+		return out
 	}
+	spelledParams, spelledGoResults := spellAll(params), spellAll(goResults)
 	spelledResult, c := spell(result)
-	return out, spelledResult, changed || c
+	return spelledParams, spelledResult, spelledGoResults, changed || c
 }
 
 // qualifyHiddenOwnNamesExcept is qualifyHiddenOwnNames for typ, whose

@@ -67,6 +67,22 @@ func reference[T any](x T) int {
     g()(9)
 }
 
+func pick[A any, B any](a A, b B) *T = &shared
+
+func instantiated[T any](x T) int {
+    val g = pick[int, string]
+    g(1, "s")(10)
+}
+
+func withCount() (*T, int) = (&shared, 1)
+
+func goResults[T any](x T) int = withCount().V1(11)
+
+func goResultsReference[T any](x T) int {
+    val g = withCount
+    g().V1.Twice() + 1
+}
+
 func matched[T any](x T) int = mkOpt() match {
     case Some(p) => p(6)
     case _ => 0
@@ -85,5 +101,8 @@ func main() {
     Println(throughGeneric("a"))
     Println(resultOfResult("a"))
     Println(reference("a"))
+    Println(instantiated("a"))
+    Println(goResults("a"))
+    Println(goResultsReference("a"))
     Println(matched("a"))
 }

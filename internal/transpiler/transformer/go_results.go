@@ -260,7 +260,7 @@ func (t *galaASTTransformer) declaredGoResultsSignature(call *ast.CallExpr) *tra
 			}
 			return nil
 		}
-		if fm := t.getFunction(f.Name); fm != nil {
+		if fm := t.hiddenSignatureFunc(t.getFunction(f.Name)); fm != nil {
 			if fm.GoResults != nil {
 				return goResultsSignature(fm.ParamTypes, fm.ParamNames, fm.Variadic, fm.GoResults, fm.TypeParams)
 			}
@@ -275,7 +275,7 @@ func (t *galaASTTransformer) declaredGoResultsSignature(call *ast.CallExpr) *tra
 		}
 		recvType, key := t.resolveReceiverTypeAndLookupKey(f.X, f.Sel.Name)
 		if meta := t.getTypeMeta(key); meta != nil {
-			if m := meta.Methods[f.Sel.Name]; m != nil {
+			if m := t.hiddenSignatureMethod(meta, meta.Methods[f.Sel.Name]); m != nil {
 				if m.GoResults != nil {
 					// The receiver's type arguments in place of its
 					// type's parameters (`T` of a `Box[int]`).
