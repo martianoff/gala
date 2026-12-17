@@ -988,6 +988,17 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 	// type arguments are not all known.
 	var bareFuncRefs []int
 	var funcRefForeign []string
+	// commitFuncRefBindings adds to typeSubst the method's type parameters
+	// a function reference's signature bound and nothing bound before.
+	commitFuncRefBindings := func(bound map[string]transpiler.Type) {
+		for _, mtp := range methodMeta.TypeParams {
+			if v, ok := bound[mtp]; ok && v != nil && !v.IsNil() {
+				if _, alreadySet := typeSubst[mtp]; !alreadySet {
+					typeSubst[mtp] = v
+				}
+			}
+		}
+	}
 	if methodMeta != nil && typeMeta != nil {
 		funcRefForeign = methodMeta.TypeParams
 		if len(recvTypeArgTypes) < len(typeMeta.TypeParams) {
@@ -1220,14 +1231,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 								expr = withTypeArgs(id, typeArgExprs)
 							}
 						}
-						// Commit method-level inferences from the same unification.
-						for _, mtp := range methodMeta.TypeParams {
-							if v, ok := methodInferred[mtp]; ok && v != nil && !v.IsNil() {
-								if _, alreadySet := typeSubst[mtp]; !alreadySet {
-									typeSubst[mtp] = v
-								}
-							}
-						}
+						commitFuncRefBindings(methodInferred)
 					}
 				}
 			}
@@ -1370,11 +1374,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 		preTransformed[i] = inst
 		bound := make(map[string]transpiler.Type)
 		t.unifyForInference(slotType, instFT, methodMeta.TypeParams, bound)
-		for tp, typ := range bound {
-			if _, alreadySet := typeSubst[tp]; !alreadySet && typ != nil && !typ.IsNil() {
-				typeSubst[tp] = typ
-			}
-		}
+		commitFuncRefBindings(bound)
 	}
 	// The method's type parameters nothing but unannotated lambda
 	// parameters takes, as for a generic function (untypedLambdaTypeParams):
@@ -6851,14 +6851,12 @@ func (t *galaASTTransformer) instantiateFuncRef(id *ast.Ident, expected transpil
 // boundElsewhere reports whether typ names a type parameter of methodMeta that
 // a parameter other than the pi-th also names, which an argument there binds.
 func boundElsewhere(methodMeta *transpiler.MethodMetadata, pi int, typ transpiler.Type) bool {
+	named := slices.DeleteFunc(slices.Clone(methodMeta.TypeParams), func(mtp string) bool {
+		return !typeMentionsTypeParam(typ, []string{mtp})
+	})
 	for k, pt := range methodMeta.ParamTypes {
-		if k == pi {
-			continue
-		}
-		for _, mtp := range methodMeta.TypeParams {
-			if typeMentionsTypeParam(typ, []string{mtp}) && typeMentionsTypeParam(pt, []string{mtp}) {
-				return true
-			}
+		if k != pi && typeMentionsTypeParam(pt, named) {
+			return true
 		}
 	}
 	return false
