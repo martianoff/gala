@@ -33,7 +33,7 @@ func (t *galaASTTransformer) qualifyHiddenOwnNames(typ transpiler.Type, declKey 
 	if meta := t.typeMetas[declKey]; meta != nil {
 		own = meta.TypeParams
 	}
-	return t.qualifyHiddenOwnNamesExcept(typ, own...)
+	return t.spellHidden(typ, t.hiddenOwnSubst(own))
 }
 
 // hiddenSignatureFunc is fMeta, one of this package's functions named by a
@@ -43,18 +43,18 @@ func (t *galaASTTransformer) qualifyHiddenOwnNames(typ transpiler.Type, declKey 
 // spelled as qualifyHiddenOwnNames spells a field's type, so a value of the
 // package's type passed to it or returned by it is the type its slots name.
 // The function's own type parameters keep their names. fMeta itself where a
-// type parameter in scope hides none of the names they spell, and for
+// type parameter in scope hides none of the package's types, and for
 // another package's function.
 func (t *galaASTTransformer) hiddenSignatureFunc(fMeta *transpiler.FunctionMetadata) *transpiler.FunctionMetadata {
 	if fMeta == nil || len(t.activeTypeParams) == 0 || fMeta.Package != t.packageName {
 		return fMeta
 	}
-	params, result, goResults, changed := t.hiddenSignature(fMeta.ParamTypes, fMeta.ReturnType, fMeta.GoResults, fMeta.TypeParams)
-	if !changed {
+	subst := t.hiddenOwnSubst(fMeta.TypeParams)
+	if len(subst) == 0 {
 		return fMeta
 	}
 	spelled := *fMeta
-	spelled.ParamTypes, spelled.ReturnType, spelled.GoResults = params, result, goResults
+	spelled.ParamTypes, spelled.ReturnType, spelled.GoResults = t.spellHiddenSignature(fMeta.ParamTypes, fMeta.ReturnType, fMeta.GoResults, subst)
 	return &spelled
 }
 
@@ -64,64 +64,57 @@ func (t *galaASTTransformer) hiddenSignatureMethod(typeMeta *transpiler.TypeMeta
 	if m == nil || typeMeta == nil || len(t.activeTypeParams) == 0 || typeMeta.Package != t.packageName {
 		return m
 	}
-	params, result, goResults, changed := t.hiddenSignature(m.ParamTypes, m.ReturnType, m.GoResults, slices.Concat(typeMeta.TypeParams, m.TypeParams))
-	if !changed {
+	subst := t.hiddenOwnSubst(typeMeta.TypeParams, m.TypeParams)
+	if len(subst) == 0 {
 		return m
 	}
 	spelled := *m
-	spelled.ParamTypes, spelled.ReturnType, spelled.GoResults = params, result, goResults
+	spelled.ParamTypes, spelled.ReturnType, spelled.GoResults = t.spellHiddenSignature(m.ParamTypes, m.ReturnType, m.GoResults, subst)
 	return &spelled
 }
 
-// hiddenSignature is params, result and goResults (the Go result list, nil
-// for none) spelled by qualifyHiddenOwnNamesExcept past the signature's own
-// type parameters own, and whether that changed any of them.
-func (t *galaASTTransformer) hiddenSignature(params []transpiler.Type, result transpiler.Type, goResults []transpiler.Type, own []string) ([]transpiler.Type, transpiler.Type, []transpiler.Type, bool) {
-	spell := func(typ transpiler.Type) (transpiler.Type, bool) {
-		if typ == nil {
-			return nil, false
-		}
-		spelled := t.qualifyHiddenOwnNamesExcept(typ, own...)
-		return spelled, spelled.String() != typ.String()
-	}
-	changed := false
+// spellHiddenSignature is params, result and goResults (the Go result list,
+// nil for none) spelled by spellHidden.
+func (t *galaASTTransformer) spellHiddenSignature(params []transpiler.Type, result transpiler.Type, goResults []transpiler.Type, subst typeSubstMap) ([]transpiler.Type, transpiler.Type, []transpiler.Type) {
 	spellAll := func(types []transpiler.Type) []transpiler.Type {
 		if types == nil {
 			return nil
 		}
 		out := make([]transpiler.Type, len(types))
 		for i, typ := range types {
-			var c bool
-			out[i], c = spell(typ)
-			changed = changed || c
+			out[i] = t.spellHidden(typ, subst)
 		}
 		return out
 	}
-	spelledParams, spelledGoResults := spellAll(params), spellAll(goResults)
-	spelledResult, c := spell(result)
-	return spelledParams, spelledResult, spelledGoResults, changed || c
+	return spellAll(params), t.spellHidden(result, subst), spellAll(goResults)
 }
 
-// qualifyHiddenOwnNamesExcept is qualifyHiddenOwnNames for typ, whose
-// declaration's own type parameters are own.
-func (t *galaASTTransformer) qualifyHiddenOwnNamesExcept(typ transpiler.Type, own ...string) transpiler.Type {
-	subst := typeSubstMap{}
+// hiddenOwnSubst maps each type parameter in scope that hides one of this
+// package's types to the package's spelling of that type. A type parameter
+// of the declaration being read (one of own's) is its own name, not the
+// package's.
+func (t *galaASTTransformer) hiddenOwnSubst(own ...[]string) typeSubstMap {
+	var subst typeSubstMap
 	for name := range t.activeTypeParams {
-		if !slices.Contains(own, name) && t.declaresOwnType(name) {
-			subst[name] = transpiler.NamedType{Package: t.packageName, Name: name}
+		if slices.ContainsFunc(own, func(names []string) bool { return slices.Contains(names, name) }) || !t.declaresOwnType(name) {
+			continue
 		}
+		if subst == nil {
+			subst = typeSubstMap{}
+		}
+		subst[name] = transpiler.NamedType{Package: t.packageName, Name: name}
 	}
-	if len(subst) == 0 {
+	return subst
+}
+
+// spellHidden is typ with each bare name subst maps spelled as it maps it. A
+// qualified name is kept: another package's (`other.T`) is that package's
+// type, and this package's is the spelling already.
+func (t *galaASTTransformer) spellHidden(typ transpiler.Type, subst typeSubstMap) transpiler.Type {
+	if typ == nil || len(subst) == 0 {
 		return typ
 	}
-	// A name another package qualifies (`other.T`) is that package's type.
-	return t.substituteInTypeDepth(typ, subst, 0, t.ownQualifier)
-}
-
-// ownQualifier reports whether v, a package-qualified name, is spelled with
-// this package's own name and path.
-func (t *galaASTTransformer) ownQualifier(v transpiler.NamedType) bool {
-	return v.Package == t.packageName && t.isOwnPath(v.ImportPath)
+	return t.substituteGoTypeParams(typ, subst)
 }
 
 // declaresOwnType reports whether this package declares a type of the bare
