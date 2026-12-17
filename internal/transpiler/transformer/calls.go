@@ -5717,15 +5717,16 @@ func (t *galaASTTransformer) transformCallWithArgsCtx(fun ast.Expr, c callSrc) (
 
 	// --- Section 5: Regular function call context gathering ---
 	callCtx := t.collectFunctionCallContext(fun, c.args, pendingExpected, pendingByName)
-	if t.settlesEveryTypeParam(callCtx) {
+	if fm := callCtx.funcMeta; fm != nil && len(fm.TypeParams) > 0 && fm.ReturnType != nil {
 		defer func() {
 			call, isCall := lowered.(*ast.CallExpr)
 			if !isCall || err != nil {
 				return
 			}
 			// Only the call of funcMeta itself, not one on its result
-			// (`.Get()`) or another wrapping it.
-			if fn, isFunc := t.galaFunc(call); isFunc && fn == callCtx.funcMeta {
+			// (`.Get()`) or another wrapping it, asked once its arguments
+			// are lowered, as Go reads them.
+			if fn, isFunc := t.galaFunc(call); isFunc && fn == fm && t.settlesEveryTypeParam(callCtx, call) {
 				if t.certainCalls == nil {
 					t.certainCalls = make(map[*ast.CallExpr]bool)
 				}
@@ -8139,20 +8140,47 @@ func instantiatedLit(e ast.Expr) bool {
 	return len(typeArgs) > 0
 }
 
-// settlesEveryTypeParam reports whether callCtx is a call of a generic GALA
-// function that settles each of its type parameters (settledTypeParams) to
-// a certain type (certainType): a caller's T is not the callee's.
-func (t *galaASTTransformer) settlesEveryTypeParam(callCtx functionCallContext) bool {
+// settlesEveryTypeParam reports whether call, the lowered call of callCtx's
+// generic GALA function, binds each of its type parameters to a certain type
+// (certainType) as Go binds it: one the call settles (settledTypeParams), or
+// one only arguments Go reads as the transformer does bind (argsBindAsGo). A
+// caller's T is not the callee's.
+func (t *galaASTTransformer) settlesEveryTypeParam(callCtx functionCallContext, call *ast.CallExpr) bool {
 	fm := callCtx.funcMeta
-	if fm == nil || len(fm.TypeParams) == 0 || fm.ReturnType == nil {
-		return false
-	}
 	for _, tp := range fm.TypeParams {
-		if !callCtx.settledTypeParams[tp] || !t.certainType(callCtx.inferredTypeSubst[tp]) {
+		if !callCtx.settledTypeParams[tp] && !t.argsBindAsGo(fm.ParamTypes, call.Args, fm.Variadic, tp) {
+			return false
+		}
+		if !t.certainType(callCtx.inferredTypeSubst[tp]) {
 			return false
 		}
 	}
 	return true
+}
+
+// argsBindAsGo reports whether args, the lowered arguments of a call filling
+// params, bind the type parameter tp, and bind it only through arguments
+// whose types Go reads as the transformer does: an untyped constant (whose
+// default type both widen alike, widenConstBinding) or a value of a certain
+// type (certainExpr) filling a bare tp, or a function literal, whose
+// lowering writes its types. A variadic callee's are not asked.
+func (t *galaASTTransformer) argsBindAsGo(params []transpiler.Type, args []ast.Expr, variadic bool, tp string) bool {
+	if variadic || len(args) != len(params) {
+		return false
+	}
+	bound := false
+	for i, p := range params {
+		if !typeMentionsTypeParam(p, []string{tp}) {
+			continue
+		}
+		arg := ast.Unparen(args[i])
+		_, isLit := arg.(*ast.FuncLit)
+		if !isLit && (p.String() != tp || !t.isUntypedConstArg(arg) && !t.certainExpr(arg)) {
+			return false
+		}
+		bound = true
+	}
+	return bound
 }
 
 // certainExpr reports whether e, a lowered expression, has a type Go gives it
@@ -8160,11 +8188,12 @@ func (t *galaASTTransformer) settlesEveryTypeParam(callCtx functionCallContext) 
 // whose type writes its type arguments (instantiatedLit), a call of a
 // non-generic GALA function whose result names no type parameter (`mk()`),
 // a call of a generic one that settles every type argument (certainCalls),
-// or a call of a GALA method with no type parameters of its own and a
-// resolved result on a receiver of a certain type
-// (`Mk[float64]{}.Apply(0.5)`, or the free function a generic type's method
-// lowers to, `Box_Self[float64](b)`). Any other generic call's result is
-// not: Go may infer its type arguments otherwise.
+// or a call of a GALA method with a resolved result on a receiver of a
+// certain type (`Mk[float64]{}.Apply(0.5)`, or the free function a generic
+// type's method lowers to, `Box_Self[float64](b)`), whose own type
+// parameters, if any, its arguments bind as Go does (argsBindAsGo,
+// `Box_Map(b, func(v float64) float64 {...})`). Any other generic call's
+// result is not: Go may infer its type arguments otherwise.
 func (t *galaASTTransformer) certainExpr(e ast.Expr) bool {
 	e = ast.Unparen(e)
 	if t.certainName(e) || instantiatedLit(e) {
@@ -8196,9 +8225,28 @@ func (t *galaASTTransformer) certainExpr(e ast.Expr) bool {
 	}
 	fn, m, recv := t.galaCallee(call)
 	if m != nil {
-		return len(m.TypeParams) == 0 && !transpiler.ContainsUnusable(m.ReturnType) && recv != nil && (recvChecked || t.certainExpr(recv))
+		return !transpiler.ContainsUnusable(m.ReturnType) && recv != nil && (recvChecked || t.certainExpr(recv)) && t.methodArgsBindAsGo(call, m)
 	}
 	return t.certainFuncResult(fn)
+}
+
+// methodArgsBindAsGo reports whether call, of the GALA method m, binds each
+// of m's own type parameters as Go does (argsBindAsGo): only the free
+// function a generic type's method lowers to, whose arguments follow its
+// receiver, has any, written in no type argument.
+func (t *galaASTTransformer) methodArgsBindAsGo(call *ast.CallExpr, m *transpiler.MethodMetadata) bool {
+	if len(m.TypeParams) == 0 {
+		return true
+	}
+	if _, written := splitCallFunTypeArgs(call.Fun); len(written) > 0 || t.genericMethodCalls[call] != m || len(call.Args) == 0 {
+		return false
+	}
+	for _, tp := range m.TypeParams {
+		if !t.argsBindAsGo(m.ParamTypes, call.Args[1:], m.Variadic, tp) {
+			return false
+		}
+	}
+	return true
 }
 
 // certainFuncResult reports whether fn, a GALA function's metadata (nil for

@@ -1,0 +1,34 @@
+package main
+
+// A placeholder lambda that is the default of a generic type's method takes
+// the method's declared result when the receiver is a generic call whose
+// type arguments its arguments bind as Go binds them: untyped constants,
+// widened as Go widens them, or a lambda, whose types are written (#1791).
+
+struct Box[T any](V T)
+
+func (b Box[T]) Ap(f func(int) T = if (_ > 0) 1 else 0) T = f(1)
+
+func (b Box[T]) Map[U any](f func(T) U) Box[U] = Box(f(b.V))
+
+func boxed[T any](v T) Box[T] = Box(v)
+
+func pick[T any](a T, b T) Box[T] = Box(b)
+
+func fold[T any](z T, f func(int) T) Box[T] = Box(f(2))
+
+func toFloat(n int) float64 = 0.5
+
+func main() {
+    // Bound by constants alone: 2.5's float64, the wider of 1 and 2.5.
+    Println(boxed(2.5).Ap() / 4, pick(1, 2.5).Ap() / 8)
+    val c = boxed(1.5)
+    Println(c.Ap() / 4)
+    // A lambda rebinds the constant's binding, as Go infers it.
+    Println(fold(0, (n) => toFloat(n)).Ap() / 4)
+    // A generic method's result, its own type argument bound by a lambda.
+    val b = Box(2.5)
+    Println(b.Map((v) => v * 2).Ap() / 4, b.Map((v) => v > 1).V)
+    // int controls: an int stays an int.
+    Println(boxed(3).Ap() / 2, b.Map((v) => 3).Ap() / 2)
+}
