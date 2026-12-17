@@ -382,6 +382,13 @@ gala_exec_test(
     expected = "apply_default_slot_type_args.out",
 )
 
+# A receiver Go types as GALA does settles a method's placeholder default (#1538).
+gala_exec_test(
+    name = "receiver_expr_settled_default",
+    src = "receiver_expr_settled_default.gala",
+    expected = "receiver_expr_settled_default.out",
+)
+
 # A generic struct's or case's default of a type built from T that Go
 # cannot write for every T (a constant inside another value, a value of a type
 # of its own) builds: its Go constructor takes the field as a parameter.

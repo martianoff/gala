@@ -149,7 +149,8 @@ func (t *galaASTTransformer) addVar(name string, typeName transpiler.Type) {
 // markCertainType records that name, just bound in the current scope, has a
 // type the transformer knows as Go does: a parameter's declared type naming
 // no type parameter, or a val's or var's written type or the type of its
-// literal or non-generic call initializer (certainInitType). A type an
+// literal or non-generic call initializer (certainInitType), or of a lowered
+// initializer of a certain type (certainExpr). A type an
 // untyped constant's binding gave may differ from Go's (`fold(Limit, ...)`
 // typed int where Go infers float64), so only such a name settles a type
 // parameter it binds (certainTypeParams).
@@ -167,7 +168,7 @@ func (t *galaASTTransformer) markCertainType(name string) {
 // type declared, certain when that type names no type parameter and the
 // parameter is not variadic.
 func (t *galaASTTransformer) markCertainParam(name string, declared transpiler.Type, variadic bool) {
-	if !variadic && declared != nil && !declared.IsNil() && !transpiler.ContainsUnusable(declared) && !t.hasTypeParams(declared) {
+	if !variadic && t.certainType(declared) {
 		t.markCertainType(name)
 	}
 }
@@ -346,7 +347,7 @@ func (t *galaASTTransformer) boxUpdate(box *ast.Ident, op token.Token, y ast.Exp
 // literal (its default type) or of a call of a non-generic GALA function.
 func (t *galaASTTransformer) certainInitType(annot transpiler.Type, init exprSrc) bool {
 	if annot != nil {
-		return !annot.IsNil() && !transpiler.ContainsUnusable(annot) && !t.hasTypeParams(annot)
+		return t.certainType(annot)
 	}
 	if !init.ok() {
 		return false
@@ -366,8 +367,7 @@ func (t *galaASTTransformer) certainInitType(annot transpiler.Type, init exprSrc
 	if name == "" || t.bindingScope(name) != nil {
 		return false
 	}
-	fm := t.getFunction(name)
-	return fm != nil && len(fm.TypeParams) == 0 && fm.ReturnType != nil && !t.hasTypeParams(fm.ReturnType)
+	return t.certainFuncResult(t.getFunction(name))
 }
 
 // initializerOf is the initializer of name i of n a declaration binds from
