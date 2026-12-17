@@ -4305,6 +4305,9 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 			ctx.untypedLambdaTypeParams = t.untypedLambdaTypeParams(ctx.funcMeta, callArgs, ctx.inferredTypeSubst, ctx.placeholderTypeParams, fromSlot, false)
 			ctx.untypedPlaceholderTypeParams = t.untypedLambdaTypeParams(ctx.funcMeta, callArgs, ctx.inferredTypeSubst, ctx.placeholderTypeParams, fromSlot, true)
 			ctx.typeArgPlaceholders = len(ctx.placeholderTypeParams) > 0
+			if ctx.typeArgPlaceholders {
+				t.placeholderFills++
+			}
 			ctx.settledTypeParams = withSettled(ctx.settledTypeParams, t.certainTypeParams(ctx.funcMeta, callArgs, ctx.inferredTypeSubst, ctx.weakTypeParams))
 		}
 	}
@@ -4345,6 +4348,9 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 							Variadic:             ctx.applyMethodMeta.Variadic,
 						}, args, ctx.applyTypeSubst, fromSlot)
 						ctx.typeArgPlaceholders = len(placeholders) > 0
+						if ctx.typeArgPlaceholders {
+							t.placeholderFills++
+						}
 					}
 				}
 			}
@@ -9976,15 +9982,21 @@ func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotI
 // lowers against it, as in a literal of a struct with no Apply, rather than
 // Apply's thunk instantiating it at the thunk's result (#1776). A lambda, a
 // value only a slot types (`None()`), and one whose type the trial left open
-// (a type parameter nothing binds, or an `any` fill) keep the thunk's slot.
-// A type parameter of the enclosing declaration is a type of its own.
+// (a type parameter nothing binds, or a placeholder some call in it filled)
+// keep the thunk's slot; a written `any` (`Some(a)`, a: any) is a type of its
+// own, as is a type parameter of the enclosing declaration. An argument
+// nested in the trial keeps its thunk's slot without a trial of its own: a
+// literal's type does not depend on the value its `any` field holds, and a
+// trial at each level of nested literals would cost 2^depth lowerings.
 func (t *galaASTTransformer) ownArgType(v argValue) (transpiler.Type, bool) {
-	if v.lambda.ok() || !v.expr.ok() {
+	if t.ownArgTrial || v.lambda.ok() || !v.expr.ok() {
 		return nil, false
 	}
+	fills := t.placeholderFills
+	t.ownArgTrial = true
 	typ := t.trialArgType(v.expr)
-	if typ == nil || transpiler.ContainsUnusable(typ) || t.mentionsUnboundTypeParam(typ) ||
-		typeNameMatches(typ, func(name string) bool { return name == "any" }) {
+	t.ownArgTrial = false
+	if typ == nil || transpiler.ContainsUnusable(typ) || t.mentionsUnboundTypeParam(typ) || t.placeholderFills != fills {
 		return nil, false
 	}
 	return typ, true

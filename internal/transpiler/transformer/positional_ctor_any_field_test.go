@@ -1,6 +1,7 @@
 package transformer_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -49,6 +50,8 @@ func TestPositionalCtorAnyFieldThunkApplyTakesValue(t *testing.T) {
 		{"lambda typed by the thunk", "OptBox(() => None(), 1)", "OptBox{V: std.NewImmutable[any](func() std.Option[int] {"},
 		{"generic call typed by the thunk", "OptBox(None(), 1)", "OptBox{V: std.NewImmutable[any](std.None[int]{}.Apply()), N: std.NewImmutable(1)}"},
 		{"value of its own type", "OptBox(Some(1), 1)", "OptBox{V: std.NewImmutable[any](std.Some[int]{}.Apply(1)), N: std.NewImmutable(1)}"},
+		{"written any is a type of its own", "OptBox(Some[any](two()), 1)", "OptBox{V: std.NewImmutable[any](std.Some[any]{}.Apply(two())), N: std.NewImmutable(1)}"},
+		{"nested literal", "Box(Box(two(), 1), 1)", "Box{V: std.NewImmutable[any](Box{V: std.NewImmutable[any](two()), N: std.NewImmutable(1)}), N: std.NewImmutable(1)}"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -57,4 +60,21 @@ func TestPositionalCtorAnyFieldThunkApplyTakesValue(t *testing.T) {
 			assert.Contains(t, got, tt.want)
 		})
 	}
+}
+
+// TestPositionalCtorAnyFieldNestedTrialOnce pins that literals nested in a
+// literal's `any` field under a thunk Apply are each tried once, not once per
+// enclosing level: a trial at every level cost 2^depth lowerings, so this
+// depth did not finish.
+func TestPositionalCtorAnyFieldNestedTrialOnce(t *testing.T) {
+	trans := newAliasExpectedTranspiler()
+	const depth = 30
+	expr := "1"
+	for range depth {
+		expr = "Box(" + expr + ", 1)"
+	}
+	src := "package main\n\nstruct Box(V any, N int)\n\nfunc (b Box) Apply(f func() int) Box = b\n\nfunc main() {\n    Println(\"\", " + expr + ")\n}\n"
+	got, err := trans.Transpile(src, "")
+	require.NoError(t, err)
+	assert.Contains(t, got, strings.Repeat("Box{V: std.NewImmutable[any](", depth)+"1)")
 }
