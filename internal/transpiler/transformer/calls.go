@@ -8173,7 +8173,8 @@ func (t *galaASTTransformer) certainExpr(e ast.Expr) bool {
 	// A method's receiver is asked first, so no receiver of another type
 	// has its method looked up (galaCallee), nor its type asked.
 	recvChecked := false
-	switch fun := ast.Unparen(call.Fun).(type) {
+	callee, _ := splitCallFunTypeArgs(ast.Unparen(call.Fun))
+	switch fun := callee.(type) {
 	case *ast.Ident:
 		if t.bindingScope(fun.Name) != nil {
 			return false // a value of function type
@@ -8203,12 +8204,14 @@ func (t *galaASTTransformer) certainFuncResult(fn *transpiler.FunctionMetadata) 
 // certainBinding reports whether name i of n a val or var declaration binds
 // has a certain type (markCertainType): annot naming no type parameter, or,
 // with none, an initializer, as written (init) or lowered (lowered, one per
-// name), of a certain type, which a box read's never is (boxed).
+// name), of a certain type, which a box read's never is (boxed). A
+// package-level one goes by the written initializer alone, as every other
+// file of the package binds it (registerPackageVal).
 func (t *galaASTTransformer) certainBinding(annot transpiler.Type, init exprSrc, lowered []ast.Expr, i, n int, boxed bool) bool {
 	if t.certainInitType(annot, init) {
 		return true
 	}
-	return annot == nil && !boxed && len(lowered) == n && t.certainExpr(lowered[i])
+	return annot == nil && !boxed && !t.valsAreBoxed() && len(lowered) == n && t.certainExpr(lowered[i])
 }
 
 // certainName reports whether e, a lowered expression, reads a binding
