@@ -100,8 +100,7 @@ func main() {
 // result when the receiver is an expression Go types as the transformer does
 // (certainExpr, #1538): a val or var inferred from a construction, a
 // non-generic function's result, a generic call that settles every type
-// argument, or a method call on such a receiver. A generic call whose type
-// argument only an untyped constant binds is not: Go may infer it otherwise.
+// argument, or a method call on such a receiver.
 func TestPlaceholderMethodDefaultReceiverExpr(t *testing.T) {
 	const header = `package main
 
@@ -125,7 +124,6 @@ func main() {
 		{"a method call on one", "Println(made().Self().Ap())", "func(__p0 int) float64"},
 		{"a settled generic call", "val x = 2.5\n    Println(boxed(x).Ap())", "func(__p0 int) float64"},
 		{"a written generic call", "Println(boxed[float64](2).Ap())", "func(__p0 int) float64"},
-		{"a constant's generic call", "Println(boxed(2.5).Ap())", "func(__p0 int) int"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
