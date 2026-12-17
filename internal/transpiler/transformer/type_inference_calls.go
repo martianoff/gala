@@ -634,12 +634,12 @@ func (t *galaASTTransformer) funcValueCallResult(fnType transpiler.Type) (transp
 // (typeArgs) or ones inferred from the arguments. A function declared with no
 // result has the result VoidType, so its call is void.
 func (t *galaASTTransformer) functionCallResultType(e *ast.CallExpr, fMeta *transpiler.FunctionMetadata, typeArgs []transpiler.Type) transpiler.Type {
-	retType := fMeta.ReturnType
+	retType := t.qualifyHiddenSignatureType(fMeta.ReturnType, fMeta.Package, fMeta.TypeParams)
 	if len(typeArgs) > 0 && len(fMeta.TypeParams) > 0 {
-		retType = t.substituteConcreteTypes(fMeta.ReturnType, fMeta.TypeParams, typeArgs)
+		retType = t.substituteConcreteTypes(retType, fMeta.TypeParams, typeArgs)
 	} else if len(fMeta.TypeParams) > 0 {
 		if inferred := t.inferFuncTypeParamsFromArgs(fMeta, e.Args, e.Ellipsis != token.NoPos); len(inferred) > 0 {
-			retType = t.substituteConcreteTypes(fMeta.ReturnType, fMeta.TypeParams, inferred)
+			retType = t.substituteConcreteTypes(retType, fMeta.TypeParams, inferred)
 		}
 	}
 	if retType == nil {

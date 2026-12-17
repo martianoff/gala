@@ -11,7 +11,8 @@ import (
 // generic declaration (`struct T(...)`, `func call[T any](b Box, x T)`).
 // Inside that declaration the bare name is the type parameter; a type a
 // package-scope declaration spells with the name, a struct field's for one
-// (`struct Box(R *T)`), still names the package's type. Such a type, read
+// (`struct Box(R *T)`) or a function's result (`func mk() *T`), still names
+// the package's type. Such a type, read
 // inside the declaration, is spelled with this package's name
 // (`NamedType{Package: <package>, Name: "T"}`): resolveTypeName finds the
 // package's type by it, while the bare name stays the type parameter.
@@ -32,6 +33,25 @@ func (t *galaASTTransformer) qualifyHiddenOwnNames(typ transpiler.Type, declKey 
 	if meta := t.typeMetas[declKey]; meta != nil {
 		own = meta.TypeParams
 	}
+	return t.qualifyHiddenOwnNamesExcept(typ, own...)
+}
+
+// qualifyHiddenSignatureType is typ, a type in the signature of one of this
+// package's functions or methods, declared in package pkg, spelled as
+// qualifyHiddenOwnNames spells a field's type: the signature is spelled at
+// package scope too (`func mk() *T` read inside `call[T any]`). own are the
+// type parameters of the function and of a method's receiver type, which
+// are their names, not the package's. Another package's signature is kept.
+func (t *galaASTTransformer) qualifyHiddenSignatureType(typ transpiler.Type, pkg string, own ...[]string) transpiler.Type {
+	if typ == nil || len(t.activeTypeParams) == 0 || pkg != t.packageName {
+		return typ
+	}
+	return t.qualifyHiddenOwnNamesExcept(typ, slices.Concat(own...)...)
+}
+
+// qualifyHiddenOwnNamesExcept is qualifyHiddenOwnNames for typ, whose
+// declaration's own type parameters are own.
+func (t *galaASTTransformer) qualifyHiddenOwnNamesExcept(typ transpiler.Type, own ...string) transpiler.Type {
 	subst := typeSubstMap{}
 	for name := range t.activeTypeParams {
 		if !slices.Contains(own, name) && t.declaresOwnType(name) {

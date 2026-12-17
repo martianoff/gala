@@ -24,11 +24,15 @@ struct RefBox(R Ref)
 struct GenBox[U any](R *T, u U)
 
 func with[A any](a A, f func(A) int) int = f(a)
+
+func pass(n *T) *T = n
+func (b PtrBox) Inner() *T = b.R
 `
 
 // TestHiddenOwnTypeLookups pins that a value of the package's type `T`, read
 // through a package-scope declaration inside a function whose type
-// parameter `T` hides the name, is looked up as the package's type: its
+// parameter `T` hides the name (a field, an alias, a function's or method's
+// result), is looked up as the package's type: its
 // Apply, its methods and its fields. These used to read the type parameter,
 // and either failed go build or gave GALA-E0044.
 //
@@ -46,7 +50,12 @@ func TestHiddenOwnTypeLookups(t *testing.T) {
 		{"method through a field", "func call[T any](b PtrBox, x T) int = b.R.Twice()", "b.R.Get().Twice()"},
 		{"field through a field", "func call[T any](b ValBox, x T) int = b.R.V", "b.R.Get().V.Get()"},
 		{"Apply through a struct pattern's binding", "func call[T any](b PtrBox, x T) int = b match {\n    case PtrBox(r) => r(3)\n    case _ => 0\n}", ".Apply(3)"},
-		{"val bound to it", "func call[T any](b ValBox, x T) int {\n    val r = b.R\n    r.V + 1\n}", "var r = b.R.Get()"},	}
+		{"val bound to it", "func call[T any](b ValBox, x T) int {\n    val r = b.R\n    r.V + 1\n}", "var r = b.R.Get()"},
+		{"Apply through a function's result", "func call[T any](b PtrBox, x T) int = pass(b.R)(3)", "pass(b.R.Get()).Apply(3)"},
+		{"method through a function's result", "func call[T any](b PtrBox, x T) int = pass(b.R).Twice()", "pass(b.R.Get()).Twice()"},
+		{"Apply through a method's result", "func call[T any](b PtrBox, x T) int = b.Inner()(3)", "b.Inner().Apply(3)"},
+		{"method through a method's result", "func call[T any](b PtrBox, x T) int = b.Inner().Twice()", "b.Inner().Twice()"},
+	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := trans.Transpile(hiddenOwnTypeDecls+tt.input+"\n", "")

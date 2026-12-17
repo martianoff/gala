@@ -362,6 +362,7 @@ func (t *galaASTTransformer) resolveMethodCallTypeWithParams(
 	if result == nil {
 		return transpiler.NilType{}
 	}
+	result = t.qualifyHiddenSignatureType(result, typeMeta.Package, typeMeta.TypeParams, methodMeta.TypeParams)
 
 	// Determine the receiver's concrete generic type params for substitution.
 	// Use pre-resolved params if provided, otherwise extract from the receiver
