@@ -1,0 +1,68 @@
+package main
+
+import "math"
+
+// A struct literal calls no Apply the struct has: a lambda filling a field
+// rebinds a type parameter only an untyped constant bound, as in a struct
+// with none.
+
+struct TwinF[T any](A T, F func(T) T)
+
+func (w TwinF[T]) Apply(a T) TwinF[T] = TwinF(a, (x) => x)
+
+struct Two[T any](A T, F func(T) T, G func(T) T)
+
+func (w Two[T]) Apply(a T) Two[T] = Two(a, (x) => x, (x) => x)
+
+// Apply's second parameter is not the literal's field.
+struct Pick[T any](A T, F func(T) T)
+
+func (p Pick[T]) Apply(a T, g func(int) int) Pick[T] = Pick(a, (x) => x)
+
+func inc(n int) int = n + 1
+
+// A partial type-argument list, and an Apply typing a later slot itself.
+struct Tagged[A any, T any](S A, N T, F func(T) T, G func(T) T)
+
+func (p Tagged[A, T]) Apply(s A, n T) Tagged[A, T] = Tagged(s, n, (x) => x, (x) => x)
+
+struct Shown[T any](A T, F func(T) T, H func(T) string)
+
+func (q Shown[T]) Apply(a T, f func(T) int, h func(T) string) Shown[T] = Shown(a, (x) => x, h)
+
+// An Apply that takes a thunk: the literal's lambda field is still a field.
+struct LazyF[T any](A T, F func(T) T)
+
+func (w LazyF[T]) Apply(f func() T) LazyF[T] = LazyF(f(), (x) => x)
+
+func main() {
+    // The lambda rebinds T from the constant's int to float64.
+    val scaled = TwinF(1, (x) => x * 2.5)
+    Println(scaled.F(scaled.A))
+    val converted = TwinF(1, (x) => float64(x) * 2.5)
+    Println(converted.F(converted.A))
+    val named = TwinF(A = 1, F = (x) => float64(x) / 4)
+    Println(named.F(named.A))
+    val root = TwinF(4, (x) => math.Sqrt(x))
+    Println(root.F(root.A))
+    // A whole-number constant keeps T an int, as with no Apply.
+    val whole = TwinF(3, (x) => x * 2)
+    Println(whole.F(whole.A))
+    // A later lambda rebinds T after an earlier one took the constant's.
+    val two = Two(1, (u) => u, (n) => n * 2.5)
+    Println(two.G(two.F(two.A)))
+    // A field whose Apply parameter differs.
+    val picked = Pick(1, inc)
+    val pickedScaled = Pick(1, (x) => x * 2.5)
+    Println(picked.F(picked.A), pickedScaled.F(pickedScaled.A))
+    val tagged = Tagged[string]("s", 1, (x) => x * 2.5, (y) => y)
+    Println(tagged.S, tagged.G(tagged.F(tagged.N)))
+    val shown = Shown(1, (x) => x * 2.5, (y) => s"<$y>")
+    Println(shown.H(shown.F(shown.A)))
+    val lazyScaled = LazyF(1, (x) => x * 2.5)
+    val lazyWhole = LazyF(3, (x) => x * 2)
+    Println(lazyScaled.F(lazyScaled.A), lazyWhole.F(lazyWhole.A), LazyF(() => 4).A)
+    // Apply itself.
+    val viaApply = TwinF(5)
+    Println(viaApply.F(viaApply.A))
+}

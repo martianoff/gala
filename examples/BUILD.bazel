@@ -258,6 +258,15 @@ gala_exec_test(
     expected = "val_field_through_pointer_alias.out",
 )
 
+# A literal of a struct with a companion Apply is typed by its fields: a
+# lambda rebinds a type parameter only an untyped constant bound
+# (#1758).
+gala_exec_test(
+    name = "literal_with_apply_lambda_rebind",
+    src = "literal_with_apply_lambda_rebind.gala",
+    expected = "literal_with_apply_lambda_rebind.out",
+)
+
 # A generic call in Try's by-name slot is typed by the Try the slot names,
 # in a plain function as in a generic one (#1719).
 gala_exec_test(
