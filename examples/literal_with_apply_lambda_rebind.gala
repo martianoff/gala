@@ -30,6 +30,11 @@ struct Shown[T any](A T, F func(T) T, H func(T) string)
 
 func (q Shown[T]) Apply(a T, f func(T) int, h func(T) string) Shown[T] = Shown(a, (x) => x, h)
 
+// An Apply that takes a thunk: the literal's lambda field is still a field.
+struct LazyF[T any](A T, F func(T) T)
+
+func (w LazyF[T]) Apply(f func() T) LazyF[T] = LazyF(f(), (x) => x)
+
 func main() {
     // The lambda rebinds T from the constant's int to float64.
     val scaled = TwinF(1, (x) => x * 2.5)
@@ -54,6 +59,9 @@ func main() {
     Println(tagged.S, tagged.G(tagged.F(tagged.N)))
     val shown = Shown(1, (x) => x * 2.5, (y) => s"<$y>")
     Println(shown.H(shown.F(shown.A)))
+    val lazyScaled = LazyF(1, (x) => x * 2.5)
+    val lazyWhole = LazyF(3, (x) => x * 2)
+    Println(lazyScaled.F(lazyScaled.A), lazyWhole.F(lazyWhole.A), LazyF(() => 4).A)
     // Apply itself.
     val viaApply = TwinF(5)
     Println(viaApply.F(viaApply.A))
