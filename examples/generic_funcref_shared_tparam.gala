@@ -53,7 +53,13 @@ func (r Runner) Pair2[A any, B any](f func() A, b B) string = s"${f()} $b"
 
 func (r Runner) Chain[A any, B any](g func(B), f func(A) B, a A) = g(f(a))
 
-func (r Runner) ChainBy[A any, B any, T any](a A, f func(A) B, g func(B), z T, h func(T) T) = g(f(a))
+func (r Runner) ChainBy[A any, B any, T any](
+    a A,
+    f func(A) B,
+    g func(B),
+    z T,
+    h func(T) T,
+) = g(f(a))
 
 func tw[X any, Y any](x X, y Y) = Println(s"$x $y")
 
