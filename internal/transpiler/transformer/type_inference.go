@@ -375,7 +375,8 @@ func (t *galaASTTransformer) resolveMethodCallTypeWithParams(
 	receiverGenericParams := preResolvedGenericParams
 	if len(receiverGenericParams) == 0 && receiverArgIndex >= 0 && receiverArgIndex < len(args) {
 		recv := t.getExprTypeNameManual(args[receiverArgIndex])
-		if owner := t.methodReceiverType(recv, methodName); t.getTypeMeta(strings.TrimPrefix(owner.BaseName(), "*")) == typeMeta {
+		owner := t.methodReceiverType(recv, methodName)
+		if owner.BaseName() != recv.BaseName() && t.getTypeMeta(stripTypeNameDecorations(owner.BaseName())) == typeMeta {
 			recv = owner
 		}
 		receiverGenericParams = t.getReceiverTypeArgTypes(recv)
