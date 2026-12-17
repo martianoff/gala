@@ -1376,10 +1376,6 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 			}
 		}
 		t.inferMethodFromConstraints(methodMeta, methodMeta.TypeParams, typeMeta.TypeParams, recvTypeArgTypes, typeSubst)
-		// One they do not determine either would reach a lambda as `any`.
-		if err := t.checkMethodConstraintInference(c, typeMeta.Name, methodMeta, typeMeta.TypeParams, recvTypeArgTypes, typeSubst); err != nil {
-			return true, nil, err
-		}
 	}
 	// A generic function reference left bare takes its type arguments from
 	// its parameter as the other arguments bound it (`bumpIt` filling
@@ -1392,9 +1388,12 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 	// binds, nor one another parameter names (boundElsewhere): an argument
 	// there, a lambda, one the pre-pass could not type, or a default, may
 	// bind it, and Go infers the reference from it.
-	funcRefBindings := typeSubst
-	if len(weakConst) > 0 && lambdaArg && len(bareFuncRefs) > 0 {
-		funcRefBindings = withoutKeys(typeSubst, weakConst)
+	dropWeak := len(weakConst) > 0 && lambdaArg
+	funcRefBindings := func() typeSubstMap {
+		if dropWeak {
+			return withoutKeys(typeSubst, weakConst)
+		}
+		return typeSubst
 	}
 	weakNames := slices.Collect(maps.Keys(weakConst))
 	// The parameters the deferred references fill, which bind nothing the
@@ -1407,7 +1406,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 	// than one a deferred reference fills, names a type parameter slot
 	// leaves unbound.
 	boundElsewhere := func(pi int, slot transpiler.Type) bool {
-		named := slices.DeleteFunc(unboundTypeParams(methodMeta.TypeParams, funcRefBindings), func(tp string) bool {
+		named := slices.DeleteFunc(unboundTypeParams(methodMeta.TypeParams, funcRefBindings()), func(tp string) bool {
 			return !typeMentionsTypeParam(slot, []string{tp})
 		})
 		for pk, pt := range methodMeta.ParamTypes {
@@ -1417,24 +1416,51 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 		}
 		return false
 	}
-	for _, i := range bareFuncRefs {
+	// instantiate types the reference argument i from its slot as the
+	// bindings stand, or, with fallback, as the enclosing declaration's
+	// where that is all that can type it, and reports whether it did.
+	instantiate := func(i int, fallback bool) bool {
 		pi := methodParamIndex(methodMeta, i)
 		id, _ := preTransformed[i].(*ast.Ident)
 		if pi < 0 || id == nil {
-			continue
+			return false
 		}
-		slot, foreign := funcRefSlot(pi, funcRefBindings)
-		if inst, instFT, ok := t.instantiateFuncRef(id, slot, foreign); ok {
+		slot, foreign := funcRefSlot(pi, funcRefBindings())
+		inst, instFT, ok := t.instantiateFuncRef(id, slot, foreign)
+		if !ok && fallback && !typeMentionsTypeParam(slot, weakNames) && !boundElsewhere(pi, slot) {
+			inst, instFT, ok = enclosingFuncRef(id, slot)
+		}
+		if ok {
 			preTransformed[i] = inst
 			commitFuncRefBindings(slot, instFT)
-			continue
 		}
-		if typeMentionsTypeParam(slot, weakNames) || boundElsewhere(pi, slot) {
-			continue
+		return ok
+	}
+	// Each reference the others' bindings type is typed before any falls
+	// back: one may bind what another's slot names (`show[string]` binds
+	// Q2's B before `printIt` takes it as the enclosing B).
+	pending := slices.Clone(bareFuncRefs)
+	for typed := true; typed; {
+		typed = false
+		pending = slices.DeleteFunc(pending, func(i int) bool {
+			done := instantiate(i, false)
+			typed = typed || done
+			return done
+		})
+	}
+	for _, i := range pending {
+		instantiate(i, true)
+	}
+	// A binding a reference's instance makes has its constraints' say, as
+	// the arguments' had above, before a type parameter they leave unbound
+	// is reported: one they do not determine either would reach a lambda
+	// as `any`.
+	if methodMeta != nil && typeMeta != nil && len(methodMeta.TypeParams) > 0 {
+		if len(pending) < len(bareFuncRefs) {
+			t.inferMethodFromConstraints(methodMeta, methodMeta.TypeParams, typeMeta.TypeParams, recvTypeArgTypes, typeSubst)
 		}
-		if inst, instFT, ok := enclosingFuncRef(id, slot); ok {
-			preTransformed[i] = inst
-			commitFuncRefBindings(slot, instFT)
+		if err := t.checkMethodConstraintInference(c, typeMeta.Name, methodMeta, typeMeta.TypeParams, recvTypeArgTypes, typeSubst); err != nil {
+			return true, nil, err
 		}
 	}
 	// The method's type parameters nothing but unannotated lambda

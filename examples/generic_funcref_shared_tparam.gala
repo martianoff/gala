@@ -51,6 +51,10 @@ func (r Runner) Feed[B any](f func(B), g func() B) = f(g())
 
 func (r Runner) Pair2[A any, B any](f func() A, b B) string = s"${f()} $b"
 
+func (r Runner) Chain[A any, B any](g func(B), f func(A) B, a A) = g(f(a))
+
+func (r Runner) ChainBy[A any, B any, T any](a A, f func(A) B, g func(B), z T, h func(T) T) = g(f(a))
+
 func tw[X any, Y any](x X, y Y) = Println(s"$x $y")
 
 struct P[T any, U any](t T, u U)
@@ -101,6 +105,13 @@ func written[A any]() string = Runner(0).Pair2[int](zeroOf, "x")
 // Inside counted, Make's U is int, the result counted gives, not counted's U.
 func counted[U any](u U) int = Runner(0).Make(zeroOf)
 
+// Inside chained, Chain's B is string, from show's instance, though printIt
+// comes first, not chained's B.
+func chained[B any](s string) = Runner(0).Chain(printIt, show, s)
+
+// So is ChainBy's, beside a constant a lambda may rebind.
+func chainedBy[B any](s string) = Runner(0).ChainBy(s, show, printIt, 1, (x) => x + 1)
+
 func main() {
     var c = Counter(0)
     Runner(0).Each(bumpIt, &c)
@@ -121,4 +132,6 @@ func main() {
     viaP(P("a", 2))
     Println(written[string]())
     Println(counted("s"))
+    chained[int]("c")
+    chainedBy[int]("d")
 }
