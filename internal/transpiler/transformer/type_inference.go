@@ -580,14 +580,14 @@ func (t *galaASTTransformer) bareGenericFuncRefType(expr ast.Expr, expected tran
 // name (`bumpIt[B]` filling `Each[B any]`'s `func(B)`), which is another
 // type (#1768).
 func (t *galaASTTransformer) funcRefTypeArgs(fm *transpiler.FunctionMetadata, expectedFT transpiler.FuncType, foreign []string) ([]transpiler.Type, bool) {
-	rename := make(map[string]transpiler.Type, len(fm.TypeParams))
 	fresh := make([]string, len(fm.TypeParams))
-	for i, tp := range fm.TypeParams {
+	freshTypes := make([]transpiler.Type, len(fm.TypeParams))
+	for i := range fm.TypeParams {
 		fresh[i] = funcRefTypeParamPrefix + itoaInt(i)
-		rename[tp] = transpiler.NamedType{Name: fresh[i]}
+		freshTypes[i] = transpiler.NamedType{Name: fresh[i]}
 	}
-	raw, isFT := t.substituteInType(t.funcMetaToRawType(fm), rename).(transpiler.FuncType)
-	if !isFT || len(raw.Params) != len(expectedFT.Params) {
+	raw := t.instantiateFuncMetaType(fm, freshTypes)
+	if len(raw.Params) != len(expectedFT.Params) {
 		return nil, false
 	}
 	inferred := make(map[string]transpiler.Type)

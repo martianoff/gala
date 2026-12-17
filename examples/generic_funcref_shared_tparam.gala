@@ -52,6 +52,11 @@ func (n Named[B]) Each[E any](f func(E), x E) = f(x)
 // Inside outer, Make's U and zeroOf's U are both outer's U.
 func outer[U any]() U = Runner(0).Make(zeroOf)
 
+func printIt[B any](x B) = Println(x)
+
+// Inside inner, Each's B is int, from 5, not inner's B.
+func inner[B any](b B) = Runner(0).Each(printIt, 5)
+
 func main() {
     var c = Counter(0)
     Runner(0).Each(bumpIt, &c)
@@ -62,4 +67,5 @@ func main() {
     Println(Runner(0).Apply(ident) + 1)
     Println(Runner(0).Apply(show))
     Println(outer[int]())
+    inner("s")
 }

@@ -981,6 +981,19 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 		at   srcNode
 	}
 	var funcRefs []funcRefArg
+	// The arguments that are a generic function reference the pre-pass
+	// leaves bare, typed once the other arguments bound the method's type
+	// parameters (#1768), and the type parameters no type argument of
+	// theirs may name: the method's own, and the receiver's own where its
+	// type arguments are not all known.
+	var bareFuncRefs []int
+	var funcRefForeign []string
+	if methodMeta != nil && typeMeta != nil {
+		funcRefForeign = methodMeta.TypeParams
+		if len(recvTypeArgTypes) < len(typeMeta.TypeParams) {
+			funcRefForeign = append(slices.Clone(funcRefForeign), typeMeta.TypeParams...)
+		}
+	}
 	preTransformed := make(map[int]ast.Expr)
 	// Where each untyped constant argument the pre-pass lowered, bare or
 	// as a by-name thunk, is written: checked against its parameter once
@@ -1160,12 +1173,12 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 			// Special case: bare reference to a generic GALA function. Without
 			// instantiation, Go cannot infer the function's own type params at
 			// the call site (and the method's result type-param U is also left
-			// unresolved). Unify the function's raw signature against the
-			// expected param type to bind both: method-level type params (e.g.
-			// Map's U) AND the function's own type params (e.g. tickerAdvance's
-			// T). If the function's params are fully bound, rewrite the AST to
-			// an explicit instantiation `funcName[A, B, ...]` so Go gets a
-			// concrete signature.
+			// unresolved). Bind the function's own type params (e.g.
+			// tickerAdvance's T) from the expected param type, then the
+			// method-level ones (e.g. Map's U) from the instantiated
+			// signature. If the function's params are fully bound, rewrite
+			// the AST to an explicit instantiation `funcName[A, B, ...]` so Go
+			// gets a concrete signature.
 			if id, isIdent := expr.(*ast.Ident); isIdent && substitutedParamType != nil && !substitutedParamType.IsNil() {
 				if fm, exists := t.functionByName(id.Name); exists && len(fm.TypeParams) > 0 {
 					if expectedFT, isFT := substitutedParamType.(transpiler.FuncType); isFT {
@@ -1175,49 +1188,43 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 						// `Each[B any]`'s `func(B)`, #1768); the method's are
 						// then bound from the instantiated signature.
 						methodInferred := make(map[string]transpiler.Type)
-						funcTypeArgs, allBound := t.funcRefTypeArgs(fm, expectedFT, methodMeta.TypeParams)
-						if allBound {
-							t.unifyForInference(expectedFT, t.instantiateFuncMetaType(fm, funcTypeArgs), methodMeta.TypeParams, methodInferred)
+						if inst, instFT, ok := t.instantiateFuncRef(id, expectedFT, funcRefForeign); ok {
+							expr = inst
+							t.unifyForInference(expectedFT, instFT, methodMeta.TypeParams, methodInferred)
 						} else {
 							// Where the function's type params bind only to
 							// the method's, unifying both as one set equates
 							// those of a shared name. That stands where the
-							// call site spells each binding: a type param of
-							// the enclosing declaration of that name
-							// (`zeroOf[U]` inside `outer[U any]`), not one
-							// nothing declares there (`bumpIt[B]` in main),
-							// which is left to Go's inference.
+							// call site spells each binding, a type param of
+							// the enclosing declaration of that name, and this
+							// parameter is the only one naming the method's
+							// type params it binds: `zeroOf[U]` filling
+							// `Make[U any](f func() U)` inside `outer[U any]`.
+							// Otherwise (`bumpIt[B]` in main, or another
+							// argument binding Each's B) the reference waits
+							// for the other arguments (bareFuncRefs).
 							combined := append(slices.Clone(methodMeta.TypeParams), fm.TypeParams...)
 							t.unifyForInference(expectedFT, t.funcMetaToRawType(fm), combined, methodInferred)
-							funcTypeArgs = funcTypeArgs[:0]
-							allBound = true
+							typeArgExprs := make([]ast.Expr, 0, len(fm.TypeParams))
 							for _, fp := range fm.TypeParams {
 								v, ok := methodInferred[fp]
-								if !ok || v == nil || v.IsNil() || !t.namesOnlyEnclosingTypeParams(v) {
-									allBound = false
+								if !ok || v == nil || v.IsNil() || !t.namesOnlyEnclosingTypeParams(v) || boundElsewhere(methodMeta, pi, v) {
+									typeArgExprs = nil
 									break
 								}
-								funcTypeArgs = append(funcTypeArgs, v)
+								typeArgExprs = append(typeArgExprs, t.typeToExpr(v))
+							}
+							if typeArgExprs == nil {
+								clear(methodInferred)
+							} else {
+								expr = withTypeArgs(id, typeArgExprs)
 							}
 						}
-						if allBound {
-							// Rewrite the AST to attach the inferred type args
-							// to the function reference.
-							var typeArgExprs []ast.Expr
-							for _, ta := range funcTypeArgs {
-								typeArgExprs = append(typeArgExprs, t.typeToExpr(ta))
-							}
-							if len(typeArgExprs) == 1 {
-								expr = &ast.IndexExpr{X: id, Index: typeArgExprs[0]}
-							} else {
-								expr = &ast.IndexListExpr{X: id, Indices: typeArgExprs}
-							}
-							// Commit method-level inferences from the same unification.
-							for _, mtp := range methodMeta.TypeParams {
-								if v, ok := methodInferred[mtp]; ok && v != nil && !v.IsNil() {
-									if _, alreadySet := typeSubst[mtp]; !alreadySet {
-										typeSubst[mtp] = v
-									}
+						// Commit method-level inferences from the same unification.
+						for _, mtp := range methodMeta.TypeParams {
+							if v, ok := methodInferred[mtp]; ok && v != nil && !v.IsNil() {
+								if _, alreadySet := typeSubst[mtp]; !alreadySet {
+									typeSubst[mtp] = v
 								}
 							}
 						}
@@ -1238,6 +1245,11 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 				}
 			}
 			preTransformed[i] = expr
+			// Its type is the instance the other arguments make it.
+			if id, bare := expr.(*ast.Ident); bare && t.isGenericFuncRef(id) {
+				bareFuncRefs = append(bareFuncRefs, i)
+				continue
+			}
 			untyped := t.isUntypedConstArg(expr)
 			thunk := !untyped && t.constThunkArg(expr) != nil
 			if !v.spread && (untyped || thunk) {
@@ -1338,6 +1350,30 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 		// One they do not determine either would reach a lambda as `any`.
 		if err := t.checkMethodConstraintInference(c, typeMeta.Name, methodMeta, typeMeta.TypeParams, recvTypeArgTypes, typeSubst); err != nil {
 			return true, nil, err
+		}
+	}
+	// A generic function reference left bare takes its type arguments from
+	// its parameter as the other arguments bound it (`bumpIt` filling
+	// `Each`'s `func(B)` beside `&c`), and gives the method's still unbound
+	// ones theirs from its instance.
+	for _, i := range bareFuncRefs {
+		pi := methodParamIndex(methodMeta, i)
+		id, _ := preTransformed[i].(*ast.Ident)
+		if pi < 0 || id == nil {
+			continue
+		}
+		slotType := t.substituteInType(t.substituteConcreteTypes(methodMeta.ParamTypes[pi], typeMeta.TypeParams, recvTypeArgTypes), typeSubst)
+		inst, instFT, ok := t.instantiateFuncRef(id, slotType, funcRefForeign)
+		if !ok {
+			continue
+		}
+		preTransformed[i] = inst
+		bound := make(map[string]transpiler.Type)
+		t.unifyForInference(slotType, instFT, methodMeta.TypeParams, bound)
+		for tp, typ := range bound {
+			if _, alreadySet := typeSubst[tp]; !alreadySet && typ != nil && !typ.IsNil() {
+				typeSubst[tp] = typ
+			}
 		}
 	}
 	// The method's type parameters nothing but unannotated lambda
@@ -6789,6 +6825,43 @@ func (t *galaASTTransformer) unloadedGoPackageCall(expr ast.Expr) (callee, path 
 func (t *galaASTTransformer) callSiteName(qualified string) string {
 	pkgQualifier, bareName := splitPackageQualifier(qualified)
 	return t.callSiteQualifier(pkgQualifier) + bareName
+}
+
+// instantiateFuncRef is id, a bare reference to a generic GALA function, with
+// the type arguments expected, the function type it fills, binds
+// (funcRefTypeArgs), and its signature with them, where each is one the call
+// site can spell.
+func (t *galaASTTransformer) instantiateFuncRef(id *ast.Ident, expected transpiler.Type, foreign []string) (ast.Expr, transpiler.FuncType, bool) {
+	expectedFT, isFT := expected.(transpiler.FuncType)
+	fm, exists := t.functionByName(id.Name)
+	if !isFT || !exists || len(fm.TypeParams) == 0 {
+		return nil, transpiler.FuncType{}, false
+	}
+	typeArgs, ok := t.funcRefTypeArgs(fm, expectedFT, foreign)
+	if !ok || slices.ContainsFunc(typeArgs, func(ta transpiler.Type) bool { return !t.namesOnlyEnclosingTypeParams(ta) }) {
+		return nil, transpiler.FuncType{}, false
+	}
+	typeArgExprs := make([]ast.Expr, len(typeArgs))
+	for k, ta := range typeArgs {
+		typeArgExprs[k] = t.typeToExpr(ta)
+	}
+	return withTypeArgs(id, typeArgExprs), t.instantiateFuncMetaType(fm, typeArgs), true
+}
+
+// boundElsewhere reports whether typ names a type parameter of methodMeta that
+// a parameter other than the pi-th also names, which an argument there binds.
+func boundElsewhere(methodMeta *transpiler.MethodMetadata, pi int, typ transpiler.Type) bool {
+	for k, pt := range methodMeta.ParamTypes {
+		if k == pi {
+			continue
+		}
+		for _, mtp := range methodMeta.TypeParams {
+			if typeMentionsTypeParam(typ, []string{mtp}) && typeMentionsTypeParam(pt, []string{mtp}) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // withTypeArgs instantiates base with typeArgs (none leaves it as is).
