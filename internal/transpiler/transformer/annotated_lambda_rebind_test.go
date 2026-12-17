@@ -21,6 +21,7 @@ func each[B any](x B, g func(B) B) B = g(x)
 
 struct TwinF[T any](A T, F func(T) T)
 
+// Uses the import in the rows that call no FoldLeft.
 func sizeOf(xs Array[int]) int = xs.Size()
 `
 

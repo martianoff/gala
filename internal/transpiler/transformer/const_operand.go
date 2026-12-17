@@ -232,8 +232,9 @@ func (t *galaASTTransformer) countFieldArgMismatches(typedFun ast.Expr, typePara
 // mix too. Go then infers the same type argument from the lambda (the
 // constant argument binds last, see constantsLast). With none, the lambda is
 // lowered with the default type, and GALA-E0091 or Go reports the operation.
-// A lambda that mixes none but whose body gives the type parameter another
-// type of its own (weakConstBodyBindings, `fold(0, (n) => toFloat(n))` for
+// A lambda that mixes none but whose written parameter types or body give
+// the type parameter another type of its own (weakConstLambdaBindings,
+// `each(5, (x float64) => x)`, or `fold(0, (n) => toFloat(n))` for
 // `func fold[U any](zero U, f func(int) U) U`) takes that type, as Go infers
 // it from the lambda.
 func (t *galaASTTransformer) lowerLambdaOverWeakConst(param transpiler.Type, weak map[string]transpiler.Type, typeSubst typeSubstMap, lower func() (ast.Expr, error)) (ast.Expr, error) {
@@ -282,10 +283,11 @@ func (t *galaASTTransformer) lowerLambdaOverWeakConst(param transpiler.Type, wea
 	}
 	expr, clean, err := try()
 	if clean {
-		// The lambda's body may give a type parameter its result names
-		// another type of its own (`(n) => toFloat(n)` filling `func(int)
-		// U`), which Go binds over the constant's.
-		if rebind := t.weakConstBodyBindings(expr, *ft, tps, typeSubst); len(rebind) > 0 {
+		// The lambda's written parameter types or body may give a type
+		// parameter another type of its own (`(x float64) => x` filling
+		// `func(B) B`, `(n) => toFloat(n)` filling `func(int) U`), which Go
+		// binds over the constant's.
+		if rebind := t.weakConstLambdaBindings(expr, *ft, tps, typeSubst); len(rebind) > 0 {
 			maps.Copy(typeSubst, rebind)
 			if probe, ok, _ := try(); ok {
 				for tp := range rebind {
@@ -321,7 +323,7 @@ func (t *galaASTTransformer) lowerLambdaOverWeakConst(param transpiler.Type, wea
 				// lowering's may (`(x) => toFloat(2) + x` filling `func(V)
 				// U`: V float64 makes the body, and so U, float64).
 				others := slices.DeleteFunc(slices.Clone(tps), func(o string) bool { return o == tp })
-				if rebind := t.weakConstBodyBindings(probe, *ft, others, typeSubst); len(rebind) > 0 {
+				if rebind := t.weakConstLambdaBindings(probe, *ft, others, typeSubst); len(rebind) > 0 {
 					was := make(typeSubstMap, len(rebind))
 					for o := range rebind {
 						was[o] = typeSubst[o]
@@ -351,21 +353,24 @@ func (t *galaASTTransformer) lowerLambdaOverWeakConst(param transpiler.Type, wea
 	return expr, err
 }
 
-// weakConstBodyBindings is what lit, a lowered lambda filling a function of
-// type ft, binds those of tps to, where that differs from typeSubst's
+// weakConstLambdaBindings is what lit, a lowered lambda filling a function
+// of type ft, binds those of tps to, where that differs from typeSubst's
 // binding: first through the types its parameters are written with
 // (`(x float64) => x` filling `func(B) B`), then, for those ft's one result
 // names, through its body, from each value it returns that has a type of
 // its own (`toFloat(n)`, not an untyped constant, which takes the result's
 // type) and is no value of the bound type. The first to bind one wins. Nil
 // when lit is no function literal.
-func (t *galaASTTransformer) weakConstBodyBindings(lit ast.Expr, ft transpiler.FuncType, tps []string, typeSubst typeSubstMap) map[string]transpiler.Type {
+func (t *galaASTTransformer) weakConstLambdaBindings(lit ast.Expr, ft transpiler.FuncType, tps []string, typeSubst typeSubstMap) map[string]transpiler.Type {
 	fn, ok := ast.Unparen(lit).(*ast.FuncLit)
 	if !ok || fn.Body == nil {
 		return nil
 	}
 	var out map[string]transpiler.Type
 	bind := func(slot, typ transpiler.Type) {
+		if transpiler.ContainsUnusable(typ) || typ.IsAny() || t.mentionsUnboundTypeParam(typ) {
+			return
+		}
 		bound := make(map[string]transpiler.Type)
 		t.unifyGoParam(slot, typ, tps, bound)
 		for tp, b := range bound {
@@ -384,8 +389,8 @@ func (t *galaASTTransformer) weakConstBodyBindings(lit ast.Expr, ft transpiler.F
 	// nothing new.
 	if actual, ok := t.lambdaActualFuncType(fn).(transpiler.FuncType); ok && len(actual.Params) == len(ft.Params) {
 		for i, p := range ft.Params {
-			if typ := actual.Params[i]; !transpiler.ContainsUnusable(typ) && !t.mentionsUnboundTypeParam(typ) {
-				bind(p, typ)
+			if typeMentionsTypeParam(p, tps) {
+				bind(p, actual.Params[i])
 			}
 		}
 	}
@@ -400,11 +405,7 @@ func (t *galaASTTransformer) weakConstBodyBindings(lit ast.Expr, ft transpiler.F
 			if len(n.Results) != 1 || t.isUntypedConstArg(n.Results[0]) {
 				return true
 			}
-			typ := t.probeExprType(n.Results[0])
-			if transpiler.ContainsUnusable(typ) || typ.IsAny() || t.mentionsUnboundTypeParam(typ) {
-				return true
-			}
-			bind(ft.Results[0], typ)
+			bind(ft.Results[0], t.probeExprType(n.Results[0]))
 		}
 		return true
 	})
