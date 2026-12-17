@@ -1072,6 +1072,11 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 		}
 		return withTypeArgs(id, typeArgExprs), inferred
 	}
+	// isLambdaArg reports whether v is a lambda (an argument or an
+	// expression) or a partial application: its type is the slot's.
+	isLambdaArg := func(v argValue) bool {
+		return v.lambda.ok() || t.lambdaIn(v.expr).ok() || t.barePartial(v.expr).ok()
+	}
 	if methodMeta != nil && typeMeta != nil && len(methodMeta.TypeParams) > 0 && len(typeArgs) < len(methodMeta.TypeParams) {
 		for i, arg := range slots {
 			pi := methodParamIndex(methodMeta, i)
@@ -1089,7 +1094,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 			// Also skip placeholder-lambda expressions (L4): they contain `_`
 			// identifiers that only make sense once rewritten as a lambda,
 			// which happens later in transformArgument.
-			if v.lambda.ok() || t.lambdaIn(v.expr).ok() || t.barePartial(v.expr).ok() {
+			if isLambdaArg(v) {
 				continue
 			}
 			if countPlaceholders(v.expr) > 0 {
@@ -1402,7 +1407,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 			return false
 		}
 		v, err := t.argContent(a)
-		return err == nil && (v.lambda.ok() || t.lambdaIn(v.expr).ok() || t.barePartial(v.expr).ok())
+		return err == nil && isLambdaArg(v)
 	}) {
 		funcRefBindings = withoutKeys(typeSubst, weakConst)
 	}
