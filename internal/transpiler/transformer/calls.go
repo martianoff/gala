@@ -5719,7 +5719,12 @@ func (t *galaASTTransformer) transformCallWithArgsCtx(fun ast.Expr, c callSrc) (
 	callCtx := t.collectFunctionCallContext(fun, c.args, pendingExpected, pendingByName)
 	if t.settlesEveryTypeParam(callCtx) {
 		defer func() {
-			if call, isCall := lowered.(*ast.CallExpr); isCall && err == nil {
+			call, isCall := lowered.(*ast.CallExpr)
+			if !isCall || err != nil {
+				return
+			}
+			// Only the call of funcMeta itself, not a call wrapping it.
+			if fn, _, _ := t.galaCallee(call); fn == callCtx.funcMeta {
 				if t.certainCalls == nil {
 					t.certainCalls = make(map[*ast.CallExpr]bool)
 				}
@@ -8134,14 +8139,15 @@ func instantiatedLit(e ast.Expr) bool {
 }
 
 // settlesEveryTypeParam reports whether callCtx is a call of a generic GALA
-// function that settles each of its type parameters (settledTypeParams).
+// function that settles each of its type parameters (settledTypeParams) to
+// a certain type (certainType): a caller's T is not the callee's.
 func (t *galaASTTransformer) settlesEveryTypeParam(callCtx functionCallContext) bool {
 	fm := callCtx.funcMeta
 	if fm == nil || len(fm.TypeParams) == 0 || fm.ReturnType == nil {
 		return false
 	}
 	for _, tp := range fm.TypeParams {
-		if !callCtx.settledTypeParams[tp] {
+		if !callCtx.settledTypeParams[tp] || !t.certainType(callCtx.inferredTypeSubst[tp]) {
 			return false
 		}
 	}
@@ -8180,7 +8186,7 @@ func (t *galaASTTransformer) certainExpr(e ast.Expr) bool {
 			return false // a value of function type
 		}
 	case *ast.SelectorExpr:
-		if pkg, isIdent := fun.X.(*ast.Ident); !isIdent || !t.isPackageQualifier(pkg.Name) {
+		if pkg, isIdent := fun.X.(*ast.Ident); !isIdent || !t.galaPackage(pkg.Name) {
 			if !t.certainExpr(fun.X) {
 				return false
 			}
@@ -8201,17 +8207,55 @@ func (t *galaASTTransformer) certainFuncResult(fn *transpiler.FunctionMetadata) 
 	return fn != nil && len(fn.TypeParams) == 0 && fn.ReturnType != nil && !t.hasTypeParams(fn.ReturnType)
 }
 
-// certainBinding reports whether name i of n a val or var declaration binds
-// has a certain type (markCertainType): annot naming no type parameter, or,
-// with none, an initializer, as written (init) or lowered (lowered, one per
-// name), of a certain type, which a box read's never is (boxed). A
-// package-level one goes by the written initializer alone, as every other
-// file of the package binds it (registerPackageVal).
-func (t *galaASTTransformer) certainBinding(annot transpiler.Type, init exprSrc, lowered []ast.Expr, i, n int, boxed bool) bool {
+// certainBinding reports whether a name a val or var declaration binds to
+// typ has a certain type (markCertainType): annot naming no type parameter,
+// or, with none, an initializer of a certain type, as written (init) or
+// lowered (loweredCertain, see initTypes), which a box read's never is
+// (boxed). Through the lowered one, typ must be certain too (certainType).
+func (t *galaASTTransformer) certainBinding(annot transpiler.Type, init exprSrc, typ transpiler.Type, loweredCertain, boxed bool) bool {
 	if t.certainInitType(annot, init) {
 		return true
 	}
-	return annot == nil && !boxed && !t.valsAreBoxed() && len(lowered) == n && t.certainExpr(lowered[i])
+	return annot == nil && !boxed && loweredCertain && t.certainType(typ)
+}
+
+// initTypes is the type (getExprTypeName) of each of lowered, the
+// initializers of the n names a declaration binds, and whether it is
+// certain (certainExpr), asked before any of the names binds: an
+// initializer reads the bindings the declaration shadows (`val a, b = mk(),
+// a`). Both nil when the declaration is annotated (annotated), its type
+// standing for both, or there is not one initializer per name; certain is
+// nil at package level too, where a val goes by its written initializer
+// alone, as every other file of the package binds it (registerPackageVal).
+func (t *galaASTTransformer) initTypes(lowered []ast.Expr, n int, annotated bool) (types []transpiler.Type, certain []bool) {
+	if annotated || len(lowered) != n {
+		return nil, nil
+	}
+	types = make([]transpiler.Type, n)
+	for i, e := range lowered {
+		types[i] = t.getExprTypeName(e)
+	}
+	if t.valsAreBoxed() {
+		return types, nil
+	}
+	certain = make([]bool, n)
+	for i, e := range lowered {
+		certain[i] = t.certainExpr(e)
+	}
+	return types, certain
+}
+
+// certainType reports whether typ is a resolved type naming none of the
+// enclosing declaration's type parameters, the only kind a binding or
+// result can have certainly.
+func (t *galaASTTransformer) certainType(typ transpiler.Type) bool {
+	return typ != nil && !typ.IsNil() && !transpiler.ContainsUnusable(typ) && !t.hasTypeParams(typ)
+}
+
+// galaPackage reports whether name, a selector's qualifier, names an
+// imported package rather than a binding that shadows one.
+func (t *galaASTTransformer) galaPackage(name string) bool {
+	return t.bindingScope(name) == nil && t.importManager.IsPackage(name)
 }
 
 // certainName reports whether e, a lowered expression, reads a binding

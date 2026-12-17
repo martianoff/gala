@@ -352,6 +352,7 @@ func (t *galaASTTransformer) lowerValDecl(d bindingDecl) (ast.Decl, error) {
 		return &ast.GenDecl{Tok: token.VAR, Specs: specs}, nil
 	}
 
+	rhsTypes, certainInit := t.initTypes(rhsExprs, len(namesCtx), annotType != nil)
 	var idents []*ast.Ident
 	var wrappedValues []ast.Expr
 	for i, id := range namesCtx {
@@ -360,7 +361,7 @@ func (t *galaASTTransformer) lowerValDecl(d bindingDecl) (ast.Decl, error) {
 		if annotType != nil {
 			typeName = annotType
 		} else if len(rhsExprs) == len(namesCtx) {
-			typeName = t.getExprTypeName(rhsExprs[i])
+			typeName = rhsTypes[i]
 			if t.isImmutableType(typeName) {
 				if gen, ok := typeName.(transpiler.GenericType); ok && len(gen.Params) > 0 {
 					typeName = gen.Params[0]
@@ -380,7 +381,7 @@ func (t *galaASTTransformer) lowerValDecl(d bindingDecl) (ast.Decl, error) {
 		// that box too, rather than a box of it (#1701): bound as every
 		// file binds it (registerPackageVal).
 		packageBox := annotType == nil && t.valsAreBoxed() && t.isBoxedPackageVal(name)
-		certain := t.certainBinding(annotType, initializerOf(t.exprsOf(d.exprs), i, len(namesCtx)), rhsExprs, i, len(namesCtx), boxRead || packageBox)
+		certain := t.certainBinding(annotType, initializerOf(t.exprsOf(d.exprs), i, len(namesCtx)), typeName, certainInit != nil && certainInit[i], boxRead || packageBox)
 		if packageBox {
 			t.addVal(name, typeName)
 		} else {
@@ -770,6 +771,7 @@ func (t *galaASTTransformer) lowerVarDecl(d bindingDecl) (ast.Decl, error) {
 		callReturns = t.multiValueTypes(t.rawGoCall(t.unwrapImmutable(rhsExprs[0])))
 	}
 
+	rhsTypes, certainInit := t.initTypes(rhsExprs, len(namesCtx), d.typ.ok())
 	var idents []*ast.Ident
 	for i, id := range namesCtx {
 		name := id.text
@@ -780,7 +782,7 @@ func (t *galaASTTransformer) lowerVarDecl(d bindingDecl) (ast.Decl, error) {
 			typeName = t.astTypeToTranspilerType(typeExpr)
 			t.isImmutableType(typeName) // This will panic if recursive
 		} else if len(rhsExprs) == len(namesCtx) {
-			typeName = t.getExprTypeName(rhsExprs[i])
+			typeName = rhsTypes[i]
 		} else if i < len(callReturns) && callReturns[i] != nil {
 			typeName = callReturns[i]
 		}
@@ -806,7 +808,7 @@ func (t *galaASTTransformer) lowerVarDecl(d bindingDecl) (ast.Decl, error) {
 		if d.typ.ok() {
 			annot = typeName
 		}
-		certain := t.certainBinding(annot, initializerOf(t.exprsOf(d.exprs), i, len(namesCtx)), rhsExprs, i, len(namesCtx), boxVar)
+		certain := t.certainBinding(annot, initializerOf(t.exprsOf(d.exprs), i, len(namesCtx)), typeName, certainInit != nil && certainInit[i], boxVar)
 		t.addVar(name, typeName)
 		t.markMutable(name) // genuine `var` declaration: reassignable
 		if certain {

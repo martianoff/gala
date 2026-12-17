@@ -347,7 +347,7 @@ func (t *galaASTTransformer) boxUpdate(box *ast.Ident, op token.Token, y ast.Exp
 // literal (its default type) or of a call of a non-generic GALA function.
 func (t *galaASTTransformer) certainInitType(annot transpiler.Type, init exprSrc) bool {
 	if annot != nil {
-		return !annot.IsNil() && !transpiler.ContainsUnusable(annot) && !t.hasTypeParams(annot)
+		return t.certainType(annot)
 	}
 	if !init.ok() {
 		return false

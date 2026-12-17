@@ -134,3 +134,28 @@ func main() {
 		})
 	}
 }
+
+// An initializer that reads a binding its own declaration shadows is
+// judged by the binding Go reads, the outer one: here a Box[int].
+func TestPlaceholderMethodDefaultShadowedInit(t *testing.T) {
+	const src = `package main
+
+struct Box[T any](V T)
+
+func (b Box[T]) Ap(f func(int) T = if (_ > 0) 1 else 0) T = f(1)
+
+func made() Box[float64] = Box(2.5)
+
+func main() {
+    val i = Box(2)
+    if i.V > 0 {
+        val i, j = made(), i
+        Println(i.Ap(), j.Ap())
+    }
+}
+`
+	out, err := transpileForVoidPlaceholder(t, src)
+	require.NoError(t, err)
+	assert.Contains(t, out, "j.Ap(func(__p0 int) int")
+	assert.NotContains(t, out, "j.Ap(func(__p0 int) float64")
+}

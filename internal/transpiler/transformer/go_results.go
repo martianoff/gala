@@ -230,7 +230,7 @@ func (t *galaASTTransformer) galaCallee(call *ast.CallExpr) (fn *transpiler.Func
 	case *ast.Ident:
 		return t.getFunction(f.Name), nil, nil
 	case *ast.SelectorExpr:
-		if id, ok := f.X.(*ast.Ident); ok && t.importManager.IsPackage(id.Name) {
+		if id, ok := f.X.(*ast.Ident); ok && t.galaPackage(id.Name) {
 			return t.getFunction(id.Name + "." + f.Sel.Name), nil, nil
 		}
 		_, key := t.resolveReceiverTypeAndLookupKey(f.X, f.Sel.Name)
