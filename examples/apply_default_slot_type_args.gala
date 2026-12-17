@@ -23,9 +23,9 @@ func main() {
     val m Mk[float64] = Mk(0.5)
     Println(m.G(3) / 4)
     Println(half(Mk(0.5)), made().G(-1) + made().Z)
-    val w = Mk[float64](0.5)
+    // A typed val, not a constant, binds T by inference.
     val x = 1.5
-    Println(w.G(2) / 2, Mk(x).G(1) / 2, Mk(0.5).G(1) / 4)
+    Println(Mk[float64](0.5).G(2) / 2, Mk(x).G(1) / 2, Mk(0.5).G(1) / 4)
     val a MkA[float64] = MkA(0.5)
     Println(a.G(1) / 2)
     Println(Box(2.5).Ap() / 4, Box[float64](2).Ap() / 8, Mk(1).G(1) / 2)
