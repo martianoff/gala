@@ -3601,12 +3601,19 @@ func (t *galaASTTransformer) snapshotArgLowering() func() {
 // callCtx constructs afresh, after a lambda rebound rebound, type parameters
 // only untyped constants bound: the struct's field slots, and the sealed
 // parent's bindings, which a written type argument keeps apart from its
-// Apply's.
+// Apply's. The rebinding is in the bindings ctorField types the slots with:
+// Apply's for a sealed variant, the struct's for a struct literal, whose
+// Apply's (inferred from its parameters under a partial type-argument list)
+// take it in turn.
 func (t *galaASTTransformer) rebindCtorFieldSlots(callCtx functionCallContext, rebound []string) {
 	if callCtx.structTypeSubst != nil && callCtx.applyTypeSubst != nil {
+		from, to := callCtx.applyTypeSubst, callCtx.structTypeSubst
+		if callCtx.literalField() {
+			from, to = to, from
+		}
 		for _, tp := range rebound {
-			if typ, ok := callCtx.applyTypeSubst[tp]; ok && slices.Contains(callCtx.structTypeParams, tp) {
-				callCtx.structTypeSubst[tp] = typ
+			if typ, ok := from[tp]; ok && slices.Contains(callCtx.structTypeParams, tp) {
+				to[tp] = typ
 			}
 		}
 	}
@@ -7677,6 +7684,12 @@ func (t *galaASTTransformer) declaresAnyResult(s slot) bool {
 	return spellsAny
 }
 
+// literalField reports whether c is a struct literal (no sealed variant)
+// whose slots are typed as its fields declare.
+func (c functionCallContext) literalField() bool {
+	return c.structLiteral && c.structFieldDeclared != nil && c.variant == nil
+}
+
 // ctorField is the field at fills of the construction callCtx makes, as
 // declared, with the type parameters it is written over and the bindings the
 // call's slots are typed with. A struct literal's field is as the struct
@@ -7687,7 +7700,7 @@ func (t *galaASTTransformer) declaresAnyResult(s slot) bool {
 // call is neither; declared is nil when at fills no field.
 func (c functionCallContext) ctorField(at argPlace) (declared transpiler.Type, typeParams []string, subst typeSubstMap, ctor bool) {
 	switch {
-	case c.structLiteral && c.structFieldDeclared != nil && c.variant == nil:
+	case c.literalField():
 		if i := at.index(c.structFieldNames, func(slot int) int { return slot }); i >= 0 && i < len(c.structFieldDeclared) {
 			declared = c.structFieldDeclared[i]
 		}
@@ -7717,7 +7730,7 @@ func (t *galaASTTransformer) settledFuncResult(callCtx functionCallContext, para
 	// slot is its field's (resolveNamedArgExpectedFuncType), a positional
 	// one's only where literalFuncField found it of the field's signature,
 	// retyped or as Apply's parameter already was.
-	if callCtx.structLiteral && callCtx.structFieldDeclared != nil && callCtx.variant == nil && callCtx.applyMethodMeta != nil && at.name == "" && !at.fieldSlot {
+	if callCtx.literalField() && callCtx.applyMethodMeta != nil && at.name == "" && !at.fieldSlot {
 		return false
 	}
 	// A struct literal, or a sealed variant's constructor (ctorField); a call
