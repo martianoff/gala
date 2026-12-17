@@ -985,10 +985,6 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 	// leaves bare, typed once the other arguments bound the method's type
 	// parameters (#1768).
 	var bareFuncRefs []int
-	// The parameters a lambda, or a placeholder one, fills: lowered after
-	// the others, it may still bind or rebind the type parameters they
-	// name (lowerLambdaOverWeakConst).
-	var lambdaSlots []transpiler.Type
 	preTransformed := make(map[int]ast.Expr)
 	// Where each untyped constant argument the pre-pass lowered, bare or
 	// as a by-name thunk, is written: checked against its parameter once
@@ -1097,7 +1093,6 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 			// identifiers that only make sense once rewritten as a lambda,
 			// which happens later in transformArgument.
 			if isLambdaArg(v) || countPlaceholders(v.expr) > 0 {
-				lambdaSlots = append(lambdaSlots, t.substituteConcreteTypes(methodMeta.ParamTypes[pi], typeMeta.TypeParams, recvTypeArgTypes))
 				continue
 			}
 			substitutedParamType := t.substituteConcreteTypes(methodMeta.ParamTypes[pi], typeMeta.TypeParams, recvTypeArgTypes)
@@ -1381,17 +1376,30 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 	// its parameter as the other arguments bound it (`bumpIt` filling
 	// `Each`'s `func(B)` beside `&c`), and gives the method's still unbound
 	// ones theirs from its instance.
-	// A binding only constants made is left out where a lambda's parameter
-	// names it, as the lambda may rebind it: the reference would keep the
-	// constant's type. Where nothing else binds a type parameter it fills, it stands as
-	// the enclosing declaration's (enclosingFuncRef), but not one a constant
+	// A binding only constants made is left out where the parameter of an
+	// argument the pre-pass did not lower names it: that argument, a lambda
+	// (lowerLambdaOverWeakConst) or one the pre-pass could not type, may
+	// rebind it, and the reference would keep the constant's type. The
+	// parameter is read as its shape (recvArgsOwn), so a receiver's type
+	// argument named like a method's type parameter names nothing. Where
+	// nothing else binds a type parameter it fills, it stands as the
+	// enclosing declaration's (enclosingFuncRef), but not one a constant
 	// binds, nor one another parameter names (boundElsewhere): an argument
 	// there, a lambda, one the pre-pass could not type, or a default, may
 	// bind it, and Go infers the reference from it.
 	rebindable := make(map[string]transpiler.Type)
-	for tp, typ := range weakConst {
-		if slices.ContainsFunc(lambdaSlots, func(slot transpiler.Type) bool { return typeMentionsTypeParam(slot, []string{tp}) }) {
-			rebindable[tp] = typ
+	if len(weakConst) > 0 {
+		for i := range slots {
+			pi := methodParamIndex(methodMeta, i)
+			if _, lowered := preTransformed[i]; lowered || pi < 0 {
+				continue
+			}
+			param := t.substituteConcreteTypes(methodMeta.ParamTypes[pi], typeMeta.TypeParams, recvArgsOwn)
+			for tp, typ := range weakConst {
+				if typeMentionsTypeParam(param, []string{tp}) {
+					rebindable[tp] = typ
+				}
+			}
 		}
 	}
 	funcRefBindings := func() typeSubstMap { return withoutKeys(typeSubst, rebindable) }
