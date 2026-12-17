@@ -49,6 +49,14 @@ func (r Runner) Fold[T any](z T, f func(T), step func(T) T) = f(step(z))
 
 func (r Runner) Feed[B any](f func(B), g func() B) = f(g())
 
+func (r Runner) Pair2[A any, B any](f func() A, b B) string = s"${f()} $b"
+
+func tw[X any, Y any](x X, y Y) = Println(s"$x $y")
+
+struct P[T any, U any](t T, u U)
+
+func (p P[T, U]) Run[B any](f func(T, B), x B) = f(p.t, x)
+
 struct Box[T any](v T)
 
 func (b Box[T]) Each[B any](f func(B), x B) = f(x)
@@ -83,6 +91,16 @@ func crossed[A any, B any]() string = Runner(0).Name(pairUp)
 // Inside fed, Feed's B is int, from the lambda, not fed's B.
 func fed[B any](b B) = Runner(0).Feed(printIt, () => 3)
 
+// Inside viaP, Run's slot is func(U, B): viaP's U, the receiver's T, and
+// Run's B, which 1 binds; the receiver's own U is int.
+func viaP[U any](p P[U, int]) = p.Run(tw, 1)
+
+// Inside written, Pair2's A is int, as written, not written's A.
+func written[A any]() string = Runner(0).Pair2[int](zeroOf, "x")
+
+// Inside counted, Make's U is int, the result counted gives, not counted's U.
+func counted[U any](u U) int = Runner(0).Make(zeroOf)
+
 func main() {
     var c = Counter(0)
     Runner(0).Each(bumpIt, &c)
@@ -100,4 +118,7 @@ func main() {
     Println(crossed[int, string]())
     Runner(0).Fold(1, printIt, _ * 2.5)
     fed("f")
+    viaP(P("a", 2))
+    Println(written[string]())
+    Println(counted("s"))
 }

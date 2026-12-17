@@ -1009,9 +1009,12 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 	// fills, with the receiver's type arguments and bindings in, and the
 	// names no type argument of the reference may name: the method's type
 	// parameters bindings leave unbound, as the slot spells them, and the
-	// receiver's own where its type arguments are not all known. Where the
-	// receiver respells the method's type parameters (recvRespelled), they
-	// are renamed apart, so the caller's `B` is not taken for the method's.
+	// receiver's own where its type arguments are not all known. Only the
+	// method's own bindings go in: the receiver's are in already, and may
+	// name the caller's type parameters (`T` is `U` in `P[U, int]`, whose
+	// own `U` is int). Where the receiver respells the method's type
+	// parameters (recvRespelled), they are renamed apart, so the caller's
+	// `B` is not taken for the method's.
 	funcRefSlot := func(pi int, bindings typeSubstMap) (transpiler.Type, []string) {
 		var slot transpiler.Type
 		var foreign []string
@@ -1019,7 +1022,13 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 			rename, bound, unbound := renameTypeParamsApart(methodMeta.TypeParams, bindings)
 			slot, foreign = t.substituteTranspilerTypeParams(paramApart(pi, rename), bound), unbound
 		} else {
-			slot = t.substituteInType(t.substituteConcreteTypes(methodMeta.ParamTypes[pi], typeMeta.TypeParams, recvTypeArgTypes), bindings)
+			own := make(typeSubstMap, len(methodMeta.TypeParams))
+			for _, tp := range methodMeta.TypeParams {
+				if typ, ok := bindings[tp]; ok {
+					own[tp] = typ
+				}
+			}
+			slot = t.substituteInType(t.substituteConcreteTypes(methodMeta.ParamTypes[pi], typeMeta.TypeParams, recvTypeArgTypes), own)
 			foreign = unboundTypeParams(methodMeta.TypeParams, bindings)
 		}
 		if len(recvTypeArgTypes) < len(typeMeta.TypeParams) {
@@ -1246,16 +1255,12 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 						// which may share their names (`bumpIt[B]` filling
 						// `Each[B any]`'s `func(B)`, #1768); the method's are
 						// then bound from the instantiated signature. One
-						// that binds only to the method's stands as the
-						// enclosing declaration's where this parameter is
-						// the only one naming them (enclosingFuncRef);
-						// otherwise (`bumpIt[B]` in main, or another argument
-						// binding Each's B) the reference waits for the
-						// other arguments (bareFuncRefs).
+						// that binds only to the method's (`bumpIt[B]` in
+						// main, or `zeroOf[U]` filling `Make[U any]`'s
+						// `func() U`) waits for the other arguments, the
+						// call's written type arguments and its expected
+						// result (bareFuncRefs).
 						if inst, instFT, ok := t.instantiateFuncRef(id, expectedFT, foreign); ok {
-							expr = inst
-							commitFuncRefBindings(expectedFT, instFT)
-						} else if inst, instFT, ok := enclosingFuncRef(id, expectedFT); ok && !boundElsewhere(methodMeta, pi, instFT) {
 							expr = inst
 							commitFuncRefBindings(expectedFT, instFT)
 						}
@@ -1391,21 +1396,33 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 	// (lambdaParams) may rebind it: the reference would keep the constant's
 	// type. Where nothing else binds a type parameter it fills, it stands as
 	// the enclosing declaration's (enclosingFuncRef), but not one a constant
-	// or a lambda binds (lambdaBinds).
+	// binds, nor one another parameter names (boundElsewhere): an argument
+	// there, a lambda, one the pre-pass could not type, or a default, may
+	// bind it, and Go infers the reference from it.
 	funcRefBindings := typeSubst
 	if len(weakConst) > 0 && len(lambdaParams) > 0 && len(bareFuncRefs) > 0 {
 		funcRefBindings = withoutKeys(typeSubst, weakConst)
 	}
 	weakNames := slices.Collect(maps.Keys(weakConst))
-	// lambdaBinds reports whether a lambda filling a parameter other than
-	// pi names a type parameter slot leaves unbound.
-	lambdaBinds := func(pi int, slot transpiler.Type) bool {
+	// The parameters the deferred references fill, which bind nothing the
+	// fallback may not.
+	funcRefParams := make(map[int]bool, len(bareFuncRefs))
+	for _, i := range bareFuncRefs {
+		funcRefParams[methodParamIndex(methodMeta, i)] = true
+	}
+	// boundElsewhere reports whether a parameter other than pi, and other
+	// than one a deferred reference fills, names a type parameter slot
+	// leaves unbound.
+	boundElsewhere := func(pi int, slot transpiler.Type) bool {
 		named := slices.DeleteFunc(unboundTypeParams(methodMeta.TypeParams, funcRefBindings), func(tp string) bool {
 			return !typeMentionsTypeParam(slot, []string{tp})
 		})
-		return slices.ContainsFunc(lambdaParams, func(pk int) bool {
-			return pk != pi && typeMentionsTypeParam(methodMeta.ParamTypes[pk], named)
-		})
+		for pk, pt := range methodMeta.ParamTypes {
+			if pk != pi && !funcRefParams[pk] && typeMentionsTypeParam(pt, named) {
+				return true
+			}
+		}
+		return false
 	}
 	for _, i := range bareFuncRefs {
 		pi := methodParamIndex(methodMeta, i)
@@ -1419,7 +1436,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 			commitFuncRefBindings(slot, instFT)
 			continue
 		}
-		if typeMentionsTypeParam(slot, weakNames) || lambdaBinds(pi, slot) {
+		if typeMentionsTypeParam(slot, weakNames) || boundElsewhere(pi, slot) {
 			continue
 		}
 		if inst, instFT, ok := enclosingFuncRef(id, slot); ok {
@@ -6897,20 +6914,6 @@ func (t *galaASTTransformer) instantiateFuncRef(id *ast.Ident, expected transpil
 		typeArgExprs[k] = t.typeToExpr(ta)
 	}
 	return withTypeArgs(id, typeArgExprs), t.instantiateFuncMetaType(fm, typeArgs), true
-}
-
-// boundElsewhere reports whether typ names a type parameter of methodMeta that
-// a parameter other than the pi-th also names, which an argument there binds.
-func boundElsewhere(methodMeta *transpiler.MethodMetadata, pi int, typ transpiler.Type) bool {
-	named := slices.DeleteFunc(slices.Clone(methodMeta.TypeParams), func(mtp string) bool {
-		return !typeMentionsTypeParam(typ, []string{mtp})
-	})
-	for k, pt := range methodMeta.ParamTypes {
-		if k != pi && typeMentionsTypeParam(pt, named) {
-			return true
-		}
-	}
-	return false
 }
 
 // withTypeArgs instantiates base with typeArgs (none leaves it as is).

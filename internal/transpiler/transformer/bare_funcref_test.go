@@ -91,6 +91,30 @@ func main() {
 				"__mtp",
 			},
 		},
+		{
+			// Each's B is bound by x, an `any` the pre-pass cannot type, not
+			// by h's B of the same name: printIt is left for Go to infer.
+			name: "bare reference beside an argument of type any in a same-named generic caller",
+			input: `package main
+
+func printIt[B any](x B) = Println(x)
+
+struct Runner(n int)
+
+func (r Runner) Each[B any](f func(B), x B) = f(x)
+
+func h[B any](x any) = Runner(0).Each(printIt, x)
+
+func main() {
+    h[int]("v")
+}`,
+			mustContain: []string{
+				"Runner_Each(Runner{n: std.NewImmutable(0)}, printIt, x)",
+			},
+			mustNotHave: []string{
+				"printIt[B]",
+			},
+		},
 	}
 
 	for _, tt := range tests {
