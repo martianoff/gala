@@ -1,9 +1,12 @@
 package main
 
+import . "martianoff/gala/go_interop"
+
 // A function's type parameter `T` hides the package's type `T` inside it.
 // A function or method declared at package scope whose result names the
 // package's `T` still returns the package's `T` there: calling the result,
-// calling its methods, and binding it work as they do outside.
+// calling its methods, binding it, and passing it to the package's functions
+// work as they do outside.
 
 struct T(V int)
 
@@ -41,6 +44,24 @@ func bound[T any](x T) int {
 
 func optional[T any](x T) int = mkOpt().Get().Twice()
 
+func all() []*T = SliceOf(&shared, &shared)
+
+func count(ns ...*T) int = ns.Size()
+
+struct Many(R []*T)
+
+func spreadResult[T any](x T) int = count(all()...)
+
+func spreadField[T any](m Many, x T) int = count(m.R...)
+
+func same[U any](u U) U = u
+
+func throughGeneric[T any](x T) int = same(mk())(7)
+
+func getter() func() *T = mk
+
+func resultOfResult[T any](x T) int = getter()()(8)
+
 func matched[T any](x T) int = mkOpt() match {
     case Some(p) => p(6)
     case _ => 0
@@ -54,5 +75,9 @@ func main() {
     Println(methodOfMethodResult(Holder(1), "a"))
     Println(bound("a"))
     Println(optional("a"))
+    Println(spreadResult("a"))
+    Println(spreadField(Many(R = all()), "a"))
+    Println(throughGeneric("a"))
+    Println(resultOfResult("a"))
     Println(matched("a"))
 }

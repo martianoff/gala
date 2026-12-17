@@ -16,7 +16,7 @@ name as one of the package's own types (`func call[T any]` in a package that
 declares `struct T`). Inside the declaration, the code reads a value of the
 package's type through something declared at package scope, such as a
 struct field (`struct Box(R T)`), an alias (`type Ref *T`), or a function's
-or method's result (`func mk() *T`). The generated Go would then have to
+or method's signature (`func mk() *T`). The generated Go would then have to
 write that type: as a lambda's parameter, or as a type argument GALA infers
 (`Some(b.R)`).
 

@@ -1334,24 +1334,29 @@ func (t *galaASTTransformer) unifyForInference(pattern, concrete transpiler.Type
 
 // substituteInType recursively substitutes type parameters in a type
 func (t *galaASTTransformer) substituteInType(typ transpiler.Type, paramMap map[string]transpiler.Type) transpiler.Type {
-	return t.substituteInTypeDepth(typ, paramMap, 0, true)
+	return t.substituteInTypeDepth(typ, paramMap, 0, anyQualifier)
 }
 
 // substituteGoTypeParams is substituteInType for a Go signature, where a type
 // parameter is never package-qualified: `testing.T` in
 // `func (b Box[T]) Run(f func(*testing.T))` is not the receiver's T.
 func (t *galaASTTransformer) substituteGoTypeParams(typ transpiler.Type, paramMap map[string]transpiler.Type) transpiler.Type {
-	return t.substituteInTypeDepth(typ, paramMap, 0, false)
+	return t.substituteInTypeDepth(typ, paramMap, 0, nil)
 }
 
+// anyQualifier is substituteInTypeDepth's qualified for every package-qualified
+// name.
+func anyQualifier(transpiler.NamedType) bool { return true }
+
 // substituteInTypeDepth is the depth-tracked implementation of substituteInType.
-// qualifiedToo also substitutes a package-qualified NamedType whose bare name
-// is a key of paramMap.
+// qualified, when not nil, reports whether a package-qualified NamedType
+// whose bare name is a key of paramMap is substituted too (anyQualifier for
+// every one).
 // It guards against pathological cycles (e.g., a type map that maps T -> Foo[T])
 // by bailing out past maxTypeSubstDepth levels and returning the un-substituted
 // subterm. A runtime-visible panic would mask the root cause; the defensive
 // return surfaces via failed type checks in the caller.
-func (t *galaASTTransformer) substituteInTypeDepth(typ transpiler.Type, paramMap map[string]transpiler.Type, depth int, qualifiedToo bool) transpiler.Type {
+func (t *galaASTTransformer) substituteInTypeDepth(typ transpiler.Type, paramMap map[string]transpiler.Type, depth int, qualified func(transpiler.NamedType) bool) transpiler.Type {
 	if transpiler.IsUnusable(typ) {
 		return typ
 	}
@@ -1371,16 +1376,16 @@ func (t *galaASTTransformer) substituteInTypeDepth(typ transpiler.Type, paramMap
 		}
 		return v
 	case transpiler.NamedType:
-		if concrete, ok := paramMap[v.Name]; ok && (qualifiedToo || v.Package == "") {
+		if concrete, ok := paramMap[v.Name]; ok && (v.Package == "" || qualified != nil && qualified(v)) {
 			return concrete
 		}
 		return v
 	case transpiler.GenericType:
 		newParams := make([]transpiler.Type, len(v.Params))
 		for i, param := range v.Params {
-			newParams[i] = t.substituteInTypeDepth(param, paramMap, depth, qualifiedToo)
+			newParams[i] = t.substituteInTypeDepth(param, paramMap, depth, qualified)
 		}
-		newBase := t.substituteInTypeDepth(v.Base, paramMap, depth, qualifiedToo)
+		newBase := t.substituteInTypeDepth(v.Base, paramMap, depth, qualified)
 		if namedBase, ok := newBase.(transpiler.NamedType); ok {
 			return transpiler.GenericType{
 				Base:   namedBase,
@@ -1392,29 +1397,29 @@ func (t *galaASTTransformer) substituteInTypeDepth(typ transpiler.Type, paramMap
 			Params: newParams,
 		}
 	case transpiler.ArrayType:
-		v.Elem = t.substituteInTypeDepth(v.Elem, paramMap, depth, qualifiedToo)
+		v.Elem = t.substituteInTypeDepth(v.Elem, paramMap, depth, qualified)
 		return v
 	case transpiler.ChanType:
-		return transpiler.ChanType{Elem: t.substituteInTypeDepth(v.Elem, paramMap, depth, qualifiedToo), Dir: v.Dir}
+		return transpiler.ChanType{Elem: t.substituteInTypeDepth(v.Elem, paramMap, depth, qualified), Dir: v.Dir}
 	case transpiler.StructType, transpiler.InterfaceType:
 		return transpiler.MapMembers(v, func(f transpiler.Type) transpiler.Type {
-			return t.substituteInTypeDepth(f, paramMap, depth, qualifiedToo)
+			return t.substituteInTypeDepth(f, paramMap, depth, qualified)
 		})
 	case transpiler.PointerType:
-		return transpiler.PointerType{Elem: t.substituteInTypeDepth(v.Elem, paramMap, depth, qualifiedToo), NonNull: v.NonNull}
+		return transpiler.PointerType{Elem: t.substituteInTypeDepth(v.Elem, paramMap, depth, qualified), NonNull: v.NonNull}
 	case transpiler.MapType:
 		return transpiler.MapType{
-			Key:  t.substituteInTypeDepth(v.Key, paramMap, depth, qualifiedToo),
-			Elem: t.substituteInTypeDepth(v.Elem, paramMap, depth, qualifiedToo),
+			Key:  t.substituteInTypeDepth(v.Key, paramMap, depth, qualified),
+			Elem: t.substituteInTypeDepth(v.Elem, paramMap, depth, qualified),
 		}
 	case transpiler.FuncType:
 		newParams := make([]transpiler.Type, len(v.Params))
 		for i, p := range v.Params {
-			newParams[i] = t.substituteInTypeDepth(p, paramMap, depth, qualifiedToo)
+			newParams[i] = t.substituteInTypeDepth(p, paramMap, depth, qualified)
 		}
 		newResults := make([]transpiler.Type, len(v.Results))
 		for i, r := range v.Results {
-			newResults[i] = t.substituteInTypeDepth(r, paramMap, depth, qualifiedToo)
+			newResults[i] = t.substituteInTypeDepth(r, paramMap, depth, qualified)
 		}
 		return transpiler.FuncType{Params: newParams, Results: newResults, Inout: v.Inout, Variadic: v.Variadic}
 	default:

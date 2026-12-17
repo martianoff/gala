@@ -11,11 +11,11 @@ import (
 // generic declaration (`struct T(...)`, `func call[T any](b Box, x T)`).
 // Inside that declaration the bare name is the type parameter; a type a
 // package-scope declaration spells with the name, a struct field's for one
-// (`struct Box(R *T)`) or a function's result (`func mk() *T`), still names
-// the package's type. Such a type, read
-// inside the declaration, is spelled with this package's name
-// (`NamedType{Package: <package>, Name: "T"}`): resolveTypeName finds the
-// package's type by it, while the bare name stays the type parameter.
+// (`struct Box(R *T)`) or a function's signature (`func mk() *T`), still
+// names the package's type. Such a type, read inside the declaration, is
+// spelled with this package's name (`NamedType{Package: <package>, Name:
+// "T"}`): resolveTypeName finds the package's type by it, while the bare name
+// stays the type parameter.
 
 // qualifyHiddenOwnNames is typ, a type the package-scope declaration of
 // this package's type declKey spells (a struct's field, an alias's target),
@@ -49,6 +49,57 @@ func (t *galaASTTransformer) qualifyHiddenSignatureType(typ transpiler.Type, pkg
 	return t.qualifyHiddenOwnNamesExcept(typ, slices.Concat(own...)...)
 }
 
+// hiddenSignatureFunc is fMeta, one of this package's functions called by a
+// bare name, as a call here reads it: a copy whose parameter and result
+// types are spelled as qualifyHiddenSignatureType spells them, so a value
+// of the package's type passed to it or returned by it is the type its
+// slots name. fMeta itself where a type parameter in scope hides none of
+// the names they spell.
+func (t *galaASTTransformer) hiddenSignatureFunc(fMeta *transpiler.FunctionMetadata) *transpiler.FunctionMetadata {
+	if fMeta == nil || len(t.activeTypeParams) == 0 || fMeta.Package != t.packageName {
+		return fMeta
+	}
+	params, result, changed := t.hiddenSignature(fMeta.ParamTypes, fMeta.ReturnType, fMeta.Package, fMeta.TypeParams)
+	if !changed {
+		return fMeta
+	}
+	spelled := *fMeta
+	spelled.ParamTypes, spelled.ReturnType = params, result
+	return &spelled
+}
+
+// hiddenSignatureMethod is hiddenSignatureFunc for m, a method of typeMeta.
+func (t *galaASTTransformer) hiddenSignatureMethod(typeMeta *transpiler.TypeMetadata, m *transpiler.MethodMetadata) *transpiler.MethodMetadata {
+	if m == nil || typeMeta == nil || len(t.activeTypeParams) == 0 || typeMeta.Package != t.packageName {
+		return m
+	}
+	params, result, changed := t.hiddenSignature(m.ParamTypes, m.ReturnType, typeMeta.Package, typeMeta.TypeParams, m.TypeParams)
+	if !changed {
+		return m
+	}
+	spelled := *m
+	spelled.ParamTypes, spelled.ReturnType = params, result
+	return &spelled
+}
+
+// hiddenSignature is params and result spelled by qualifyHiddenSignatureType,
+// and whether that changed any of them.
+func (t *galaASTTransformer) hiddenSignature(params []transpiler.Type, result transpiler.Type, pkg string, own ...[]string) ([]transpiler.Type, transpiler.Type, bool) {
+	spell := func(typ transpiler.Type) (transpiler.Type, bool) {
+		spelled := t.qualifyHiddenSignatureType(typ, pkg, own...)
+		return spelled, spelled != nil && typ != nil && spelled.String() != typ.String()
+	}
+	out := make([]transpiler.Type, len(params))
+	changed := false
+	for i, p := range params {
+		var c bool
+		out[i], c = spell(p)
+		changed = changed || c
+	}
+	spelledResult, c := spell(result)
+	return out, spelledResult, changed || c
+}
+
 // qualifyHiddenOwnNamesExcept is qualifyHiddenOwnNames for typ, whose
 // declaration's own type parameters are own.
 func (t *galaASTTransformer) qualifyHiddenOwnNamesExcept(typ transpiler.Type, own ...string) transpiler.Type {
@@ -61,7 +112,14 @@ func (t *galaASTTransformer) qualifyHiddenOwnNamesExcept(typ transpiler.Type, ow
 	if len(subst) == 0 {
 		return typ
 	}
-	return t.substituteTranspilerTypeParams(typ, subst)
+	// A name another package qualifies (`other.T`) is that package's type.
+	return t.substituteInTypeDepth(typ, subst, 0, t.ownQualifier)
+}
+
+// ownQualifier reports whether v, a package-qualified name, is spelled with
+// this package's own name and path.
+func (t *galaASTTransformer) ownQualifier(v transpiler.NamedType) bool {
+	return v.Package == t.packageName && t.isOwnPath(v.ImportPath)
 }
 
 // declaresOwnType reports whether this package declares a type of the bare

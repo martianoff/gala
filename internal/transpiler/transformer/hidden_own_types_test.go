@@ -27,6 +27,8 @@ func with[A any](a A, f func(A) int) int = f(a)
 
 func pass(n *T) *T = n
 func (b PtrBox) Inner() *T = b.R
+func each(n *T, g func(*T) int) int = g(n)
+func (b PtrBox) Each(g func(*T) int) int = g(b.R)
 `
 
 // TestHiddenOwnTypeLookups pins that a value of the package's type `T`, read
@@ -55,6 +57,7 @@ func TestHiddenOwnTypeLookups(t *testing.T) {
 		{"method through a function's result", "func call[T any](b PtrBox, x T) int = pass(b.R).Twice()", "pass(b.R.Get()).Twice()"},
 		{"Apply through a method's result", "func call[T any](b PtrBox, x T) int = b.Inner()(3)", "b.Inner().Apply(3)"},
 		{"method through a method's result", "func call[T any](b PtrBox, x T) int = b.Inner().Twice()", "b.Inner().Twice()"},
+		{"a function's result passed to its parameter", "func call[T any](b PtrBox, x T) int = pass(pass(b.R))(3)", "pass(pass(b.R.Get())).Apply(3)"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -74,6 +77,10 @@ func TestHiddenOwnTypeWritten(t *testing.T) {
 	for name, input := range map[string]string{
 		"lambda parameter":       "func call[T any](b ValBox, x T) int = with(b.R, (v) => v.V + 1)",
 		"inferred type argument": "func call[T any](b ValBox, x T) int = Some(b.R).Map((v) => v.V).GetOrElse(0)",
+		// The slot's type is spelled in a package function's or method's
+		// signature (#1782).
+		"lambda typed by a function's parameter": "func call[T any](b PtrBox, x T) int = each(b.R, (p) => p.Twice())",
+		"lambda typed by a method's parameter":   "func call[T any](b PtrBox, x T) int = b.Each((p) => p.Twice())",
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := trans.Transpile(hiddenOwnTypeDecls+input+"\n", "")
