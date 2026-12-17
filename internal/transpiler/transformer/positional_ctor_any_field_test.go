@@ -42,7 +42,8 @@ func TestPositionalCtorAnyFieldThunkApplyTakesValue(t *testing.T) {
 	const decls = "package main\n\nstruct Box(V any, N int)\n\nfunc (b Box) Apply(f func() int) Box = Box(f(), f())\n\n" +
 		"struct Tw[T any](A T, B T)\n\nfunc (w Tw[T]) Apply(f func() T) Tw[T] = Tw(f(), f())\n\nfunc two() int = 2\n\n" +
 		"struct OptBox(V any, N int)\n\nfunc (b OptBox) Apply(f func() Option[int]) OptBox = OptBox(f(), 1)\n\n" +
-		"struct FBox(V any, N int)\n\nfunc (b FBox) Apply(f func() Option[float64]) FBox = b\n\n"
+		"struct FBox(V any, N int)\n\nfunc (b FBox) Apply(f func() Option[float64]) FBox = b\n\n" +
+		"struct TBox(V any, N int)\n\nfunc (b TBox) Apply(f func() Tuple[float64, any]) TBox = b\n\nval y any = \"s\"\n\n"
 	tests := []struct {
 		name, expr, want string
 	}{
@@ -53,6 +54,7 @@ func TestPositionalCtorAnyFieldThunkApplyTakesValue(t *testing.T) {
 		{"value of its own type", "OptBox(Some(1), 1)", "OptBox{V: std.NewImmutable[any](std.Some[int]{}.Apply(1)), N: std.NewImmutable(1)}"},
 		{"written any type argument", "OptBox(Some[any](two()), 1)", "OptBox{V: std.NewImmutable[any](std.Some[any]{}.Apply(two())), N: std.NewImmutable(1)}"},
 		{"parenthesized lambda typed by the thunk", "FBox((() => Some(1)), 1)", "FBox{V: std.NewImmutable[any]((func() std.Option[float64] {"},
+		{"any inside a value's own type", "TBox(Tuple(1, y), 1)", "TBox{V: std.NewImmutable[any](std.Tuple[int, any]{"},
 		{"nested literal", "Box(Box(two(), 1), 1)", "Box{V: std.NewImmutable[any](Box{V: std.NewImmutable[any](two()), N: std.NewImmutable(1)}), N: std.NewImmutable(1)}"},
 	}
 	for _, tt := range tests {

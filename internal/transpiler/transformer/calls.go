@@ -9977,12 +9977,13 @@ func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotI
 // Apply's thunk instantiating it at the thunk's result (#1776). A lambda, a
 // value only a slot types (`None()`), a function however written (a
 // parenthesized lambda), and one whose type the trial left open (a type
-// parameter nothing binds, or `any`, a fill or a type it could not infer)
-// keep the thunk's slot. A type parameter of the enclosing declaration is a
-// type of its own. An argument nested in the trial keeps its thunk's slot
-// without a trial of its own: a literal's type does not depend on the value
-// its `any` field holds, and a trial at each level of nested literals would
-// cost 2^depth lowerings.
+// parameter nothing binds, or a bare `any`, the type of what it could not
+// infer) keep the thunk's slot. An `any` inside a type a value gave
+// (`Tuple(1, y)`, y: any, is a Tuple[int, any]) and a type parameter of the
+// enclosing declaration are types of their own. An argument nested in the
+// trial keeps its thunk's slot without a trial of its own: a literal's type
+// does not depend on the value its `any` field holds, and a trial at each
+// level of nested literals would cost 2^depth lowerings.
 func (t *galaASTTransformer) ownArgType(v argValue) (transpiler.Type, bool) {
 	if t.ownArgTrial || v.lambda.ok() || !v.expr.ok() {
 		return nil, false
@@ -9993,8 +9994,7 @@ func (t *galaASTTransformer) ownArgType(v argValue) (transpiler.Type, bool) {
 		return t.trialArgType(v.expr)
 	}()
 	if typ == nil || transpiler.ContainsUnusable(typ) || t.mentionsUnboundTypeParam(typ) ||
-		t.resolveTranspilerTypeAsFuncType(typ) != nil ||
-		typeNameMatches(typ, func(name string) bool { return name == "any" }) {
+		t.resolveTranspilerTypeAsFuncType(typ) != nil || typ.IsAny() {
 		return nil, false
 	}
 	return typ, true
