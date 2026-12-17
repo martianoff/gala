@@ -760,7 +760,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 	typeMeta, resolvedName := t.getTypeMetaResolved(lookupBaseName)
 	var methodMeta *transpiler.MethodMetadata
 	if typeMeta != nil {
-		methodMeta = typeMeta.Methods[method]
+		methodMeta = t.hiddenSignatureMethod(typeMeta, typeMeta.Methods[method])
 		// Update lookupBaseName to the resolved name for later use.
 		lookupBaseName = resolvedName
 	}
@@ -2378,7 +2378,7 @@ func (t *galaASTTransformer) transformRegularMethodCall(
 	// lambda arguments.
 	typeMeta := t.getTypeMeta(lookupBaseName)
 	if typeMeta != nil {
-		methodMeta = typeMeta.Methods[method]
+		methodMeta = t.hiddenSignatureMethod(typeMeta, typeMeta.Methods[method])
 		if methodMeta == nil {
 			methodMeta = t.synthesizedEqualMeta(typeMeta, method)
 		}
@@ -4355,6 +4355,11 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 	// (enables void lambda detection and type-param inference).
 	if funcName := t.extractFuncName(fun); funcName != "" {
 		ctx.funcMeta = t.getFunction(funcName)
+		// A bare name calls one of this package's functions, whose signature
+		// is spelled at package scope.
+		if !strings.Contains(funcName, ".") {
+			ctx.funcMeta = t.hiddenSignatureFunc(ctx.funcMeta)
+		}
 	}
 
 	// A bare name bound in scope is that binding, as for getFunction: not a Go

@@ -15,9 +15,10 @@ last_modified_at: 2026-12-12
 name as one of the package's own types (`func call[T any]` in a package that
 declares `struct T`). Inside the declaration, the code reads a value of the
 package's type through something declared at package scope, such as a
-struct field (`struct Box(R T)`) or an alias (`type Ref *T`). The generated
-Go would then have to write that type: as a lambda's parameter, or as a
-type argument GALA infers (`Some(b.R)`).
+struct field (`struct Box(R T)`), an alias (`type Ref *T`), or a function's
+or method's signature (`func mk() *T`). The generated Go would then have to
+write that type: as a lambda's parameter, or as a type argument GALA infers
+(`Some(b.R)`).
 
 Inside the declaration, Go reads the bare name `T` as the type parameter,
 and it has no other way to name the package's `T` there. Calling the value,
