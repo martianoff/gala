@@ -1379,7 +1379,8 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 	// A binding only constants made is left out where the parameter of an
 	// argument the pre-pass did not lower names it: that argument, a lambda
 	// (lowerLambdaOverWeakConst) or one the pre-pass could not type, may
-	// rebind it, and the reference would keep the constant's type. The
+	// rebind it (a by-name one it set aside, or a default, binds only what
+	// is still unset), and the reference would keep the constant's type. The
 	// parameter is read as its shape (recvArgsOwn), so a receiver's type
 	// argument named like a method's type parameter names nothing. Where
 	// nothing else binds a type parameter it fills, it stands as the
@@ -1389,9 +1390,9 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 	// bind it, and Go infers the reference from it.
 	rebindable := make(map[string]transpiler.Type)
 	if len(weakConst) > 0 {
-		for i := range slots {
+		for i, arg := range slots {
 			pi := methodParamIndex(methodMeta, i)
-			if _, lowered := preTransformed[i]; lowered || pi < 0 {
+			if _, lowered := preTransformed[i]; lowered || pi < 0 || !arg.ok() || deferred[i] {
 				continue
 			}
 			param := t.substituteConcreteTypes(methodMeta.ParamTypes[pi], typeMeta.TypeParams, recvArgsOwn)

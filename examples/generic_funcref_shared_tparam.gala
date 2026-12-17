@@ -63,6 +63,10 @@ func (r Runner) ChainBy[A any, B any, T any](
 
 func (r Runner) Zap[T any, U any](z T, f func(T) U, g func(U) string) string = g(f(z))
 
+func (r Runner) ZapBy[T any, U any](d func() T, z T, f func(T) U, g func(U) string) string = g(f(z))
+
+func (r Runner) ZapOr[T any, U any](z T, f func(T) U, g func(U) string, d T = z) string = g(f(d))
+
 func tw[X any, Y any](x X, y Y) = Println(s"$x $y")
 
 struct P[T any, U any](t T, u U)
@@ -124,6 +128,12 @@ func chainedBy[B any](s string) = Runner(0).ChainBy(s, show, printIt, 1, (x) => 
 // rebind it.
 func zapped() string = Runner(0).Zap(1, show, (s) => s + "!")
 
+// So is ZapBy's, beside a by-name argument lowered once T is known, and
+// ZapOr's, beside a default.
+func zappedBy() string = Runner(0).ZapBy(zeroOf(), 2, show, (s) => s + "?")
+
+func zappedOr() string = Runner(0).ZapOr(3, show, (s) => s + ".")
+
 func main() {
     var c = Counter(0)
     Runner(0).Each(bumpIt, &c)
@@ -147,4 +157,6 @@ func main() {
     chained[int]("c")
     chainedBy[int]("d")
     Println(zapped())
+    Println(zappedBy())
+    Println(zappedOr())
 }
