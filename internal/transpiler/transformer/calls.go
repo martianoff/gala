@@ -3282,7 +3282,7 @@ func (t *galaASTTransformer) transformFunctionArgs(
 			return nil, cerr
 		}
 		expectedType := t.expectedArgType(funcCallCtx, slotIdx, v.spread)
-		field, retype, fieldSlot := t.literalFuncField(callCtx, slotIdx, litField, expectedType, v)
+		field, retype, fieldSlot := t.literalFuncField(callCtx, slotIdx, litField, expectedType)
 		if retype {
 			expectedType = field
 		}
@@ -3324,7 +3324,7 @@ func (t *galaASTTransformer) transformFunctionArgs(
 			thunkSlot = callCtx.applyMethodMeta.ParamTypes[0]
 		}
 		tryThunk := !literal && isTryThunkArg(funcCallCtx, len(args), slotIdx, v.spread, thunkSlot)
-		expr, aerr := t.lowerFunctionArg(v, expectedType, callCtx, funcParamIndex(callCtx.funcMeta, slotIdx), argPlace{slot: slotIdx, name: argName, fieldSlot: fieldSlot}, tryThunk)
+		expr, aerr := t.lowerFunctionArg(v, expectedType, callCtx, funcParamIndex(callCtx.funcMeta, slotIdx), argPlace{slot: slotIdx, name: argName, fieldSlot: fieldSlot, valueOnly: literal && !retype && t.thunkOverValueField(litField, expectedType)}, tryThunk)
 		if aerr != nil {
 			return nil, aerr
 		}
@@ -3726,7 +3726,7 @@ func (t *galaASTTransformer) lowerFunctionArg(
 			}
 		}
 	}
-	s := slot{typ: expected, open: callCtx.typeArgPlaceholders, tryThunk: tryThunk}
+	s := slot{typ: expected, open: callCtx.typeArgPlaceholders, tryThunk: tryThunk, valueOnly: at.valueOnly}
 	if callCtx.funcMeta != nil && paramIdx >= 0 && paramIdx < len(callCtx.funcMeta.ParamTypes) {
 		s.declared = callCtx.funcMeta.ParamTypes[paramIdx]
 		s.declaredResults = t.declaredThunkResults(s.declared, callCtx)
@@ -7788,6 +7788,10 @@ type argPlace struct {
 	slot      int
 	name      string
 	fieldSlot bool
+	// valueOnly: the argument fills a literal's field that may hold any
+	// value where Apply takes a thunk (thunkOverValueField): a plain value
+	// there is the field's value, never wrapped as the thunk.
+	valueOnly bool
 }
 
 // index is the parameter or field the argument fills: the one of its name
@@ -8253,6 +8257,9 @@ func (t *galaASTTransformer) transformArgument(e exprSrc, s slot, strict bool) (
 	// The thunk's body is led by e's line marker. A value of the parameter's
 	// own named function type is passed as itself.
 	if t.ofDeclaredFuncType(expr, s, expectedType) {
+		return expr, nil
+	}
+	if s.valueOnly {
 		return expr, nil
 	}
 	if wrapped, ok := t.wrapExprAsThunkIfNeeded(expr, expectedType, s.tryThunk, s.enclosingTypeParams && !s.open, t.exprMark(e), byName); ok {
@@ -9858,7 +9865,7 @@ func (t *galaASTTransformer) structCtorTypeSubst(
 // typed by its field already (resolveNamedArgExpectedFuncType).
 //
 // field is the slot's literal field (literalField), nil for none.
-func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotIdx int, field, expected transpiler.Type, v argValue) (_ transpiler.Type, retype, fieldSlot bool) {
+func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotIdx int, field, expected transpiler.Type) (_ transpiler.Type, retype, fieldSlot bool) {
 	if field == nil || callCtx.applyMethodMeta == nil {
 		return nil, false, false
 	}
@@ -9877,8 +9884,7 @@ func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotI
 		// own type does where Apply takes a thunk (retype to no slot); a
 		// parameter that takes arguments still types a lambda (`Wrap((x) =>
 		// x * 2)` with `Apply(f func(int) T)`). Once something binds them, a
-		// field that holds no function, or an interface where Apply takes a
-		// thunk (valueField), is the slot.
+		// field that holds no function is the slot.
 		declared, _ = transpiler.UnwrapSendable(declared)
 		if applyFt == nil || t.resolveTranspilerTypeAsFuncType(declared) != nil {
 			return nil, false, false
@@ -9886,13 +9892,13 @@ func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotI
 		if !callCtx.boundCtorField(declared) {
 			return nil, len(applyFt.Params) == 0, false
 		}
-		if t.valueField(field, *applyFt, v) {
+		if t.holdsNoFunc(field) {
 			return field, true, false
 		}
 		return nil, false, false
 	}
 	fieldFt := t.resolveTranspilerTypeAsFuncType(field)
-	if fieldFt == nil && applyFt != nil && t.valueField(field, *applyFt, v) {
+	if fieldFt == nil && applyFt != nil && t.holdsNoFunc(field) {
 		// A field that holds no function where Apply takes one (a thunk,
 		// `Apply(f func() int)`): the argument is the field's value, not a
 		// function to wrap it in (#1733).
@@ -9907,21 +9913,19 @@ func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotI
 	return field, true, true
 }
 
-// valueField reports whether a literal's field of no function type, where
-// Apply's parameter applyFt is a function, takes v, the argument, as its
-// value rather than Apply's parameter as its slot: a field that holds no
-// function (holdsNoFunc), or an interface (`any`) where Apply takes a thunk
-// and v is a plain value. The thunk's slot would only wrap that value
-// (`Box(two(), 1)` storing a func() int in an `any` field, #1775). A lambda
-// there (`Box(() => None(), 1)`), or a generic function it instantiates
-// (`Box(zero, 1)`), is still typed by Apply's parameter, and so is one where
-// Apply's parameter takes arguments.
-func (t *galaASTTransformer) valueField(field transpiler.Type, applyFt transpiler.FuncType, v argValue) bool {
-	if t.holdsNoFunc(field) {
-		return true
+// thunkOverValueField reports whether field, a literal's field, may hold any
+// value (`any`, an empty interface) where Apply's parameter at the slot,
+// expected, is a thunk. The slot stays Apply's, which types a lambda, a
+// generic call or a generic function reference there as before, but a plain
+// value is the field's value: wrapped as the thunk it would store a function
+// (`Box(two(), 1)` printing `Box(<fn>, 1)`, #1775).
+func (t *galaASTTransformer) thunkOverValueField(field, expected transpiler.Type) bool {
+	if field == nil {
+		return false
 	}
-	return len(applyFt.Params) == 0 && t.isInterfaceType(field) && !v.lambda.ok() &&
-		!t.needsExpectedType(v.expr) && !t.namesNullaryGenericFunc(v.expr)
+	field, _ = transpiler.UnwrapSendable(field)
+	ft := t.resolveTranspilerTypeAsFuncType(expected)
+	return ft != nil && len(ft.Params) == 0 && t.isInterfaceType(field) && !t.holdsNoFunc(field)
 }
 
 // holdsNoFunc reports whether a value of typ is known to be no function, so

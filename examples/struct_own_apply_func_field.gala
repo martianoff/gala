@@ -227,6 +227,7 @@ func main() {
     val fs = Twin(two, two)
     Println(fs.A() + fs.B())
     Println(AnyBox(two(), 1))
+    Println(AnyBox(if (two() > 1) two() else 3, 2))
     Println(Twin[Anything](two(), two()))
     val ta Twin[Anything] = Twin(two(), two())
     Println(ta)
