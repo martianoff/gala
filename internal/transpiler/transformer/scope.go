@@ -367,8 +367,7 @@ func (t *galaASTTransformer) certainInitType(annot transpiler.Type, init exprSrc
 	if name == "" || t.bindingScope(name) != nil {
 		return false
 	}
-	fm := t.getFunction(name)
-	return fm != nil && len(fm.TypeParams) == 0 && fm.ReturnType != nil && !t.hasTypeParams(fm.ReturnType)
+	return t.certainFuncResult(t.getFunction(name))
 }
 
 // initializerOf is the initializer of name i of n a declaration binds from

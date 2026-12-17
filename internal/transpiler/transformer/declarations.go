@@ -380,8 +380,7 @@ func (t *galaASTTransformer) lowerValDecl(d bindingDecl) (ast.Decl, error) {
 		// that box too, rather than a box of it (#1701): bound as every
 		// file binds it (registerPackageVal).
 		packageBox := annotType == nil && t.valsAreBoxed() && t.isBoxedPackageVal(name)
-		certain := t.certainInitType(annotType, initializerOf(t.exprsOf(d.exprs), i, len(namesCtx))) ||
-			annotType == nil && !boxRead && !packageBox && len(rhsExprs) == len(namesCtx) && t.certainExpr(rhsExprs[i])
+		certain := t.certainBinding(annotType, initializerOf(t.exprsOf(d.exprs), i, len(namesCtx)), rhsExprs, i, len(namesCtx), boxRead || packageBox)
 		if packageBox {
 			t.addVal(name, typeName)
 		} else {
@@ -807,8 +806,7 @@ func (t *galaASTTransformer) lowerVarDecl(d bindingDecl) (ast.Decl, error) {
 		if d.typ.ok() {
 			annot = typeName
 		}
-		certain := t.certainInitType(annot, initializerOf(t.exprsOf(d.exprs), i, len(namesCtx))) ||
-			annot == nil && !boxVar && len(rhsExprs) == len(namesCtx) && t.certainExpr(rhsExprs[i])
+		certain := t.certainBinding(annot, initializerOf(t.exprsOf(d.exprs), i, len(namesCtx)), rhsExprs, i, len(namesCtx), boxVar)
 		t.addVar(name, typeName)
 		t.markMutable(name) // genuine `var` declaration: reassignable
 		if certain {

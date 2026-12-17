@@ -382,10 +382,7 @@ gala_exec_test(
     expected = "apply_default_slot_type_args.out",
 )
 
-# A placeholder default of a generic type's method takes the declared result
-# when the receiver's type is known as Go knows it: an inferred val or var, a
-# non-generic call's result, a settled generic call, or a method call on one
-# (#1538).
+# A receiver Go types as GALA does settles a method's placeholder default (#1538).
 gala_exec_test(
     name = "receiver_expr_settled_default",
     src = "receiver_expr_settled_default.gala",

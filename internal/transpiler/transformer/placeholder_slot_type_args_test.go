@@ -116,20 +116,21 @@ func boxed[T any](v T) Box[T] = Box(v)
 
 func main() {
     `
-	tests := []struct{ name, body, want string }{
-		{"an inferred val", "val b = Box(2.5)\n    Println(b.Ap())", "func(__p0 int) float64"},
-		{"an inferred var", "var c = Box(2.5)\n    c = Box(0.5)\n    Println(c.Ap())", "func(__p0 int) float64"},
-		{"a val of a val", "val b = Box(2.5)\n    val a = b\n    Println(a.Ap())", "func(__p0 int) float64"},
-		{"a non-generic call", "Println(made().Ap())", "func(__p0 int) float64"},
-		{"a method call on one", "Println(made().Self().Ap())", "func(__p0 int) float64"},
-		{"a settled generic call", "val x = 2.5\n    Println(boxed(x).Ap())", "func(__p0 int) float64"},
-		{"a written generic call", "Println(boxed[float64](2).Ap())", "func(__p0 int) float64"},
+	const want = "func(__p0 int) float64"
+	tests := []struct{ name, body string }{
+		{"an inferred val", "val b = Box(2.5)\n    Println(b.Ap())"},
+		{"an inferred var", "var c = Box(2.5)\n    c = Box(0.5)\n    Println(c.Ap())"},
+		{"a val of a val", "val b = Box(2.5)\n    val a = b\n    Println(a.Ap())"},
+		{"a non-generic call", "Println(made().Ap())"},
+		{"a method call on one", "Println(made().Self().Ap())"},
+		{"a settled generic call", "val x = 2.5\n    Println(boxed(x).Ap())"},
+		{"a written generic call", "Println(boxed[float64](2).Ap())"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			out, err := transpileForVoidPlaceholder(t, header+tt.body+"\n}\n")
 			require.NoError(t, err)
-			assert.Contains(t, out, tt.want)
+			assert.Contains(t, out, want)
 		})
 	}
 }

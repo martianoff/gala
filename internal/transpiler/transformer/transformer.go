@@ -67,7 +67,8 @@ type galaASTTransformer struct {
 	boxAddresses map[ast.Node]*boxAddressState
 	// certainCalls holds each lowered call of a generic GALA function whose
 	// every type argument the call settles (settledTypeParams): Go types its
-	// result as the transformer does (certainExpr).
+	// result as the transformer does (certainExpr). Keyed by the call node
+	// transformCallWithArgsCtx returns, which is the one emitted.
 	certainCalls map[*ast.CallExpr]bool
 	// inoutWrapper is the Go-visible wrapper lowerFuncDecl made for the
 	// function it lowered, emitted before it (splitInoutBody).

@@ -5720,7 +5720,10 @@ func (t *galaASTTransformer) transformCallWithArgsCtx(fun ast.Expr, c callSrc) (
 	if t.settlesEveryTypeParam(callCtx) {
 		defer func() {
 			if call, isCall := lowered.(*ast.CallExpr); isCall && err == nil {
-				t.markCertainCall(call)
+				if t.certainCalls == nil {
+					t.certainCalls = make(map[*ast.CallExpr]bool)
+				}
+				t.certainCalls[call] = true
 			}
 		}()
 	}
@@ -8076,9 +8079,9 @@ func (t *galaASTTransformer) methodSettledResult(mm *transpiler.MethodMetadata, 
 // withReceiverSettled is settled, the method type parameters a call settles,
 // with the receiver's type parameters recvTypeParams settled when the
 // receiver has a certain type (certainExpr) — Go types it as the transformer
-// does — and unsettled otherwise, a method type parameter
-// spelled like one of them included: in the declared types it is the
-// receiver's. settled is not modified.
+// does — and unsettled otherwise, a method type parameter spelled like one
+// of them included: in the declared types it is the receiver's. settled is
+// not modified.
 func (t *galaASTTransformer) withReceiverSettled(settled map[string]bool, receiver ast.Expr, recvTypeParams []string) map[string]bool {
 	if len(recvTypeParams) == 0 {
 		return settled
@@ -8145,15 +8148,6 @@ func (t *galaASTTransformer) settlesEveryTypeParam(callCtx functionCallContext) 
 	return true
 }
 
-// markCertainCall records call, a lowered call of a generic GALA function
-// that settles every type argument (certainCalls).
-func (t *galaASTTransformer) markCertainCall(call *ast.CallExpr) {
-	if t.certainCalls == nil {
-		t.certainCalls = make(map[*ast.CallExpr]bool)
-	}
-	t.certainCalls[call] = true
-}
-
 // certainExpr reports whether e, a lowered expression, has a type Go gives it
 // as the transformer does: a name of a certain type (certainName), a literal
 // whose type writes its type arguments (instantiatedLit), a call of a
@@ -8176,32 +8170,45 @@ func (t *galaASTTransformer) certainExpr(e ast.Expr) bool {
 	if t.certainCalls[call] {
 		return true
 	}
-	if mm := t.genericMethodCalls[call]; mm != nil {
-		return len(mm.TypeParams) == 0 && len(call.Args) > 0 && t.certainExpr(call.Args[0])
-	}
+	// A method's receiver is asked first, so no receiver of another type
+	// has its method looked up (galaCallee), nor its type asked.
+	recvChecked := false
 	switch fun := ast.Unparen(call.Fun).(type) {
 	case *ast.Ident:
 		if t.bindingScope(fun.Name) != nil {
-			return false
+			return false // a value of function type
 		}
-		fm := t.getFunction(fun.Name)
-		return fm != nil && len(fm.TypeParams) == 0 && fm.ReturnType != nil && !t.hasTypeParams(fm.ReturnType)
 	case *ast.SelectorExpr:
-		if !t.certainExpr(fun.X) {
-			return false
+		if pkg, isIdent := fun.X.(*ast.Ident); !isIdent || !t.isPackageQualifier(pkg.Name) {
+			if !t.certainExpr(fun.X) {
+				return false
+			}
+			recvChecked = true
 		}
-		recvType := t.getExprTypeName(fun.X)
-		if ptr, isPtr := recvType.(transpiler.PointerType); isPtr {
-			recvType = ptr.Elem
-		}
-		typeMeta, _ := t.getTypeMetaResolved(recvType.BaseName())
-		if typeMeta == nil {
-			return false
-		}
-		mm := typeMeta.Methods[fun.Sel.Name]
-		return mm != nil && !mm.GoDeclared && len(mm.TypeParams) == 0
 	}
-	return false
+	fn, m, recv := t.galaCallee(call)
+	if m != nil {
+		return len(m.TypeParams) == 0 && recv != nil && (recvChecked || t.certainExpr(recv))
+	}
+	return t.certainFuncResult(fn)
+}
+
+// certainFuncResult reports whether fn, a GALA function's metadata (nil for
+// none), is not generic and has a result naming no type parameter: Go types
+// a call of it as the transformer does.
+func (t *galaASTTransformer) certainFuncResult(fn *transpiler.FunctionMetadata) bool {
+	return fn != nil && len(fn.TypeParams) == 0 && fn.ReturnType != nil && !t.hasTypeParams(fn.ReturnType)
+}
+
+// certainBinding reports whether name i of n a val or var declaration binds
+// has a certain type (markCertainType): annot naming no type parameter, or,
+// with none, an initializer, as written (init) or lowered (lowered, one per
+// name), of a certain type, which a box read's never is (boxed).
+func (t *galaASTTransformer) certainBinding(annot transpiler.Type, init exprSrc, lowered []ast.Expr, i, n int, boxed bool) bool {
+	if t.certainInitType(annot, init) {
+		return true
+	}
+	return annot == nil && !boxed && len(lowered) == n && t.certainExpr(lowered[i])
 }
 
 // certainName reports whether e, a lowered expression, reads a binding
