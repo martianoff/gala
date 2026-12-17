@@ -9993,8 +9993,8 @@ func (t *galaASTTransformer) ownArgType(v argValue) (transpiler.Type, bool) {
 		defer func() { t.ownArgTrial = false }()
 		return t.trialArgType(v.expr)
 	}()
-	if typ == nil || transpiler.ContainsUnusable(typ) || t.mentionsUnboundTypeParam(typ) ||
-		t.resolveTranspilerTypeAsFuncType(typ) != nil || typ.IsAny() {
+	if transpiler.ContainsUnusable(typ) || typ.IsAny() || t.mentionsUnboundTypeParam(typ) ||
+		t.resolveTranspilerTypeAsFuncType(typ) != nil {
 		return nil, false
 	}
 	return typ, true

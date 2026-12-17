@@ -66,11 +66,11 @@ func TestPositionalCtorAnyFieldThunkApplyTakesValue(t *testing.T) {
 	}
 }
 
-// TestPositionalCtorAnyFieldNestedTrialOnce pins that literals nested in a
-// literal's `any` field under a thunk Apply are each tried once, not once per
-// enclosing level: a trial at every level cost 2^depth lowerings, so this
-// depth did not finish.
-func TestPositionalCtorAnyFieldNestedTrialOnce(t *testing.T) {
+// TestPositionalCtorAnyFieldNestedTrial pins that a literal nested in a
+// literal's `any` field under a thunk Apply runs no trial of its own inside
+// an enclosing one: a trial inside every enclosing trial cost 2^depth
+// lowerings, so this depth did not finish.
+func TestPositionalCtorAnyFieldNestedTrial(t *testing.T) {
 	trans := newAliasExpectedTranspiler()
 	const depth = 30
 	expr := "1"
