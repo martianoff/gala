@@ -1405,8 +1405,8 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 	// boundElsewhere reports whether a parameter other than pi, and other
 	// than one a deferred reference fills, names a type parameter slot
 	// leaves unbound.
-	boundElsewhere := func(pi int, slot transpiler.Type) bool {
-		named := slices.DeleteFunc(unboundTypeParams(methodMeta.TypeParams, funcRefBindings()), func(tp string) bool {
+	boundElsewhere := func(pi int, slot transpiler.Type, bindings typeSubstMap) bool {
+		named := slices.DeleteFunc(unboundTypeParams(methodMeta.TypeParams, bindings), func(tp string) bool {
 			return !typeMentionsTypeParam(slot, []string{tp})
 		})
 		for pk, pt := range methodMeta.ParamTypes {
@@ -1425,9 +1425,10 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 		if pi < 0 || id == nil {
 			return false
 		}
-		slot, foreign := funcRefSlot(pi, funcRefBindings())
+		bindings := funcRefBindings()
+		slot, foreign := funcRefSlot(pi, bindings)
 		inst, instFT, ok := t.instantiateFuncRef(id, slot, foreign)
-		if !ok && fallback && !typeMentionsTypeParam(slot, weakNames) && !boundElsewhere(pi, slot) {
+		if !ok && fallback && !typeMentionsTypeParam(slot, weakNames) && !boundElsewhere(pi, slot, bindings) {
 			inst, instFT, ok = enclosingFuncRef(id, slot)
 		}
 		if ok {
@@ -1438,7 +1439,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 	}
 	// Each reference the others' bindings type is typed before any falls
 	// back: one may bind what another's slot names (`show[string]` binds
-	// Q2's B before `printIt` takes it as the enclosing B).
+	// Chain's B before `printIt` takes it as the enclosing B).
 	pending := slices.Clone(bareFuncRefs)
 	for typed := true; typed; {
 		typed = false
