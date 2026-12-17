@@ -566,29 +566,51 @@ func (t *galaASTTransformer) bareGenericFuncRefType(expr ast.Expr, expected tran
 	if fm == nil || len(fm.TypeParams) == 0 {
 		return transpiler.FuncType{}, false
 	}
-	raw := t.funcMetaToRawType(fm)
-	if len(raw.Params) != len(expectedFT.Params) {
+	typeArgs, ok := t.funcRefTypeArgs(fm, expectedFT, foreign, false)
+	if !ok {
 		return transpiler.FuncType{}, false
 	}
-	inferred := make(map[string]transpiler.Type)
-	t.unifyForInference(raw, expectedFT, fm.TypeParams, inferred)
+	return t.instantiateFuncMetaType(fm, typeArgs), true
+}
 
-	typeArgs := make([]transpiler.Type, 0, len(fm.TypeParams))
-	for _, tp := range fm.TypeParams {
+// funcRefTypeArgs binds the type parameters of fm, a generic GALA function
+// referenced bare, from expected, the function type it fills (see
+// bareGenericFuncRefType), in fm.TypeParams order. They are renamed apart
+// first: expected may name a type parameter of the consumer that shares its
+// name (`bumpIt[B]` filling `Each[B any]`'s `func(B)`), which is another
+// type (#1768). A binding naming one of foreign fails, and one to `any`
+// unless anyOK: where expected is a parameter's own type, an `any` there is
+// the program's (`show[any]` filling an `Array[any]`'s `Map`).
+func (t *galaASTTransformer) funcRefTypeArgs(fm *transpiler.FunctionMetadata, expectedFT transpiler.FuncType, foreign []string, anyOK bool) ([]transpiler.Type, bool) {
+	fresh := make([]string, len(fm.TypeParams))
+	freshTypes := make([]transpiler.Type, len(fm.TypeParams))
+	for i := range fm.TypeParams {
+		fresh[i] = funcRefTypeParamPrefix + itoaInt(i)
+		freshTypes[i] = transpiler.NamedType{Name: fresh[i]}
+	}
+	raw := t.instantiateFuncMetaType(fm, freshTypes)
+	if len(raw.Params) != len(expectedFT.Params) {
+		return nil, false
+	}
+	inferred := make(map[string]transpiler.Type)
+	t.unifyForInference(raw, expectedFT, fresh, inferred)
+
+	typeArgs := make([]transpiler.Type, 0, len(fresh))
+	for _, tp := range fresh {
 		bound, ok := inferred[tp]
-		if !ok || bound == nil || transpiler.IsUnusableOrAny(bound) {
-			return transpiler.FuncType{}, false
+		if !ok || transpiler.IsUnusable(bound) || (!anyOK && bound.IsAny()) {
+			return nil, false
 		}
 		if len(foreign) > 0 {
 			mentions := make(map[string]bool)
 			t.collectReferencedParams(bound, foreign, mentions)
 			if len(mentions) > 0 {
-				return transpiler.FuncType{}, false
+				return nil, false
 			}
 		}
 		typeArgs = append(typeArgs, bound)
 	}
-	return t.instantiateFuncMetaType(fm, typeArgs), true
+	return typeArgs, true
 }
 
 // substituteConcreteTypes substitutes type parameters in a type with concrete types.

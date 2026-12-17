@@ -67,6 +67,54 @@ func main() {
 				"Array[U]",        // unresolved type param should not leak
 			},
 		},
+		{
+			// Over an Array[any], show's U is the program's `any`, and Map's
+			// U is string from show[any]'s result, so the lambda after it
+			// takes a string (#1768). Without show's instance, Map's U was
+			// show's U by name (show[string]), or unbound.
+			name: "Map over Array[any] with bare reference instantiated at any",
+			input: `package main
+
+import . "martianoff/gala/collection_immutable"
+
+func show[U any](x U) string = s"<$x>"
+
+func main() {
+    Println(ArrayOf[any](1, "a").Map(show).Map((s) => s + "!"))
+}`,
+			mustContain: []string{
+				"show[any]",
+				"func(s string) string",
+			},
+			mustNotHave: []string{
+				"show[string]",
+				"__mtp",
+			},
+		},
+		{
+			// Each's B is bound by x, an `any` the pre-pass cannot type, not
+			// by h's B of the same name: printIt is left for Go to infer.
+			name: "bare reference beside an argument of type any in a same-named generic caller",
+			input: `package main
+
+func printIt[B any](x B) = Println(x)
+
+struct Runner(n int)
+
+func (r Runner) Each[B any](f func(B), x B) = f(x)
+
+func h[B any](x any) = Runner(0).Each(printIt, x)
+
+func main() {
+    h[int]("v")
+}`,
+			mustContain: []string{
+				"Runner_Each(Runner{n: std.NewImmutable(0)}, printIt, x)",
+			},
+			mustNotHave: []string{
+				"printIt[B]",
+			},
+		},
 	}
 
 	for _, tt := range tests {

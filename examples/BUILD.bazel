@@ -882,6 +882,15 @@ gala_exec_test(
     deps = ["//collection_immutable"],
 )
 
+# #1768: a generic function reference whose type parameters share their
+# names with the generic method's it is passed to takes its type arguments
+# from the parameter it fills, not the method's unbound names.
+gala_exec_test(
+    name = "generic_funcref_shared_tparam",
+    src = "generic_funcref_shared_tparam.gala",
+    expected = "generic_funcref_shared_tparam.out",
+)
+
 # Regression: bare reference to a function in ANOTHER package passed to a
 # generic method (Array.Map) whose result feeds a second generic method. The
 # cross-package function's signature must be resolved so Map's type parameter

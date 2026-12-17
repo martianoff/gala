@@ -1,0 +1,162 @@
+package main
+
+// A generic function passed by reference to a generic method takes its type
+// arguments from the parameter it fills, even where its type parameters
+// share their names with the method's (#1768). bumpIt's B is Each's B only by
+// name, on a plain receiver, a generic one (Box) and one whose own type
+// parameter is the B (Named); pairUp's A and B fill Both's B and A; ident's
+// and show's U are int, the type Apply calls them with, whatever Apply's U
+// becomes.
+
+struct Counter(var N int)
+
+func (c Ptr[Counter]) Bump() {
+    c.N = c.N + 1
+}
+
+type Bumper interface {
+    Bump()
+}
+
+func bumpIt[B Bumper](b B) = b.Bump()
+
+func pairUp[A any, B any](a A, b B) string = s"$a/$b"
+
+func ident[U any](x U) U = x
+
+func show[U any](x U) string = s"<$x>"
+
+func zeroOf[U any]() U {
+    var z U
+    z
+}
+
+struct Runner(n int)
+
+func (r Runner) Each[B any](f func(B), x B) = f(x)
+
+func (r Runner) Apply[U any](f func(int) U) U = f(7)
+
+func (r Runner) Make[U any](f func() U) U = f()
+
+func (r Runner) Make2[U any](f func() U, g func() U) U = g()
+
+func (r Runner) Both[A any, B any](f func(B, A) string, b B, a A) string = f(b, a)
+
+func (r Runner) Name[A any, B any](f func(B, A) string) string = "named"
+
+func (r Runner) Fold[T any](z T, f func(T), step func(T) T) = f(step(z))
+
+func (r Runner) Feed[B any](f func(B), g func() B) = f(g())
+
+func (r Runner) Pair2[A any, B any](f func() A, b B) string = s"${f()} $b"
+
+func (r Runner) Chain[A any, B any](g func(B), f func(A) B, a A) = g(f(a))
+
+func (r Runner) ChainBy[A any, B any, T any](
+    a A,
+    f func(A) B,
+    g func(B),
+    z T,
+    h func(T) T,
+) = g(f(a))
+
+func (r Runner) Zap[T any, U any](z T, f func(T) U, g func(U) string) string = g(f(z))
+
+func (r Runner) ZapBy[T any, U any](d func() T, z T, f func(T) U, g func(U) string) string = g(f(z))
+
+func (r Runner) ZapOr[T any, U any](z T, f func(T) U, g func(U) string, d T = z) string = g(f(d))
+
+func tw[X any, Y any](x X, y Y) = Println(s"$x $y")
+
+struct P[T any, U any](t T, u U)
+
+func (p P[T, U]) Run[B any](f func(T, B), x B) = f(p.t, x)
+
+struct Box[T any](v T)
+
+func (b Box[T]) Each[B any](f func(B), x B) = f(x)
+
+func (b Box[T]) Pair[B any](f func(T, B) string, x B) string = f(b.v, x)
+
+struct Named[B any](v B)
+
+func (n Named[B]) Each[E any](f func(E), x E) = f(x)
+
+// Inside outer, Make's U and zeroOf's U are both outer's U.
+func outer[U any]() U = Runner(0).Make(zeroOf)
+
+// So are Make2's U and both zeroOf's.
+func outer2[U any]() U = Runner(0).Make2(zeroOf, zeroOf)
+
+// Inside paired, Pair's slot is func(B, int): paired's B, Box's T,
+// and Pair's own B, which 1 binds.
+func paired[B any](bx Box[B]) string = bx.Pair(pairUp, 1)
+
+func printIt[B any](x B) = Println(x)
+
+// Inside inner, Each's B is int, from 5, not inner's B.
+func inner[B any](b B) = Runner(0).Each(printIt, 5)
+
+// Inside echoIt, Each's B is echoIt's B, from b.
+func echoIt[B any](b B) = Runner(0).Each(printIt, b)
+
+// Inside crossed, pairUp's A and B are crossed's B and A.
+func crossed[A any, B any]() string = Runner(0).Name(pairUp)
+
+// Inside fed, Feed's B is int, from the lambda, not fed's B.
+func fed[B any](b B) = Runner(0).Feed(printIt, () => 3)
+
+// Inside viaP, Run's slot is func(U, B): viaP's U, the receiver's T, and
+// Run's B, which 1 binds; the receiver's own U is int.
+func viaP[U any](p P[U, int]) = p.Run(tw, 1)
+
+// Inside written, Pair2's A is int, as written, not written's A.
+func written[A any]() string = Runner(0).Pair2[int](zeroOf, "x")
+
+// Inside counted, Make's U is int, the result counted gives, not counted's U.
+func counted[U any](u U) int = Runner(0).Make(zeroOf)
+
+// Inside chained, Chain's B is string, from show's instance, though printIt
+// comes first, not chained's B.
+func chained[B any](s string) = Runner(0).Chain(printIt, show, s)
+
+// So is ChainBy's, beside a constant a lambda may rebind.
+func chainedBy[B any](s string) = Runner(0).ChainBy(s, show, printIt, 1, (x) => x + 1)
+
+// Zap's T is int, from 1: the lambda fills func(U) string, which cannot
+// rebind it.
+func zapped() string = Runner(0).Zap(1, show, (s) => s + "!")
+
+// So is ZapBy's, beside a by-name argument lowered once T is known, and
+// ZapOr's, beside a default.
+func zappedBy() string = Runner(0).ZapBy(zeroOf(), 2, show, (s) => s + "?")
+
+func zappedOr() string = Runner(0).ZapOr(3, show, (s) => s + ".")
+
+func main() {
+    var c = Counter(0)
+    Runner(0).Each(bumpIt, &c)
+    Box(1).Each(bumpIt, &c)
+    Named(2).Each(bumpIt, &c)
+    Println(c.N)
+    Println(Runner(0).Both(pairUp, 1, "x"))
+    Println(Runner(0).Apply(ident) + 1)
+    Println(Runner(0).Apply(show))
+    Println(outer[int]())
+    inner("s")
+    Println(outer2[int]())
+    Println(paired(Box("p")))
+    echoIt("e")
+    Println(crossed[int, string]())
+    Runner(0).Fold(1, printIt, _ * 2.5)
+    fed("f")
+    viaP(P("a", 2))
+    Println(written[string]())
+    Println(counted("s"))
+    chained[int]("c")
+    chainedBy[int]("d")
+    Println(zapped())
+    Println(zappedBy())
+    Println(zappedOr())
+}
