@@ -31,18 +31,20 @@ func TestPositionalCtorAnyFieldKeepsApplyParam(t *testing.T) {
 }
 
 // TestPositionalCtorAnyFieldThunkApplyTakesValue pins that a full positional
-// literal's `any` field, where the companion Apply takes a thunk, takes the
-// argument as its value: a thunk types no lambda parameter, so Apply's slot
-// would only wrap the argument and store a function (#1775).
+// literal's `any` field, where the companion Apply takes a thunk, takes a
+// plain argument as its value: Apply's slot would only wrap it and store a
+// function (#1775). A lambda there is still typed by Apply's thunk.
 func TestPositionalCtorAnyFieldThunkApplyTakesValue(t *testing.T) {
 	trans := newAliasExpectedTranspiler()
 	const decls = "package main\n\nstruct Box(V any, N int)\n\nfunc (b Box) Apply(f func() int) Box = Box(f(), f())\n\n" +
-		"struct Tw[T any](A T, B T)\n\nfunc (w Tw[T]) Apply(f func() T) Tw[T] = Tw(f(), f())\n\nfunc two() int = 2\n\n"
+		"struct Tw[T any](A T, B T)\n\nfunc (w Tw[T]) Apply(f func() T) Tw[T] = Tw(f(), f())\n\nfunc two() int = 2\n\n" +
+		"struct OptBox(V any, N int)\n\nfunc (b OptBox) Apply(f func() Option[int]) OptBox = OptBox(f(), 1)\n\n"
 	tests := []struct {
 		name, expr, want string
 	}{
 		{"struct", "Box(two(), 1)", "Box{V: std.NewImmutable[any](two()), N: std.NewImmutable(1)}"},
 		{"written type argument", "Tw[any](two(), two())", "Tw[any]{A: std.NewImmutable[any](two()), B: std.NewImmutable[any](two())}"},
+		{"lambda typed by the thunk", "OptBox(() => None(), 1)", "OptBox{V: std.NewImmutable[any](func() std.Option[int] {"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
