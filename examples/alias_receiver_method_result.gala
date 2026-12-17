@@ -38,4 +38,7 @@ func main() {
     Println(g().Self().V + 1)
     Println(flipped().Self().Left((k) => 1.5) / 4)
     Println(flipped().Self().R)
+    var b FBox = Box(1.5)
+    val p = &b
+    Println(p.Self().Map(_ * 2).V)
 }
