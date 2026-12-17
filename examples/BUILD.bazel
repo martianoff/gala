@@ -267,6 +267,15 @@ gala_exec_test(
     expected = "literal_with_apply_lambda_rebind.out",
 )
 
+# A lambda whose parameter is written with a type rebinds a type parameter
+# only an untyped constant bound (#1777).
+gala_exec_test(
+    name = "annotated_lambda_rebind",
+    src = "annotated_lambda_rebind.gala",
+    expected = "annotated_lambda_rebind.out",
+    deps = ["//collection_immutable"],
+)
+
 # A generic call in Try's by-name slot is typed by the Try the slot names,
 # in a plain function as in a generic one (#1719).
 gala_exec_test(

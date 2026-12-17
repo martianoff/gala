@@ -352,17 +352,46 @@ func (t *galaASTTransformer) lowerLambdaOverWeakConst(param transpiler.Type, wea
 }
 
 // weakConstBodyBindings is what lit, a lowered lambda filling a function of
-// type ft, binds those of tps that ft's one result names to through its body,
-// where that differs from typeSubst's binding: from each value it returns
-// that has a type of its own (`toFloat(n)`, not an untyped constant, which
-// takes the result's type) and is no value of the bound type. The first
-// value to bind one wins. Nil when lit is no function literal.
+// type ft, binds those of tps to, where that differs from typeSubst's
+// binding: first through the types its parameters are written with
+// (`(x float64) => x` filling `func(B) B`), then, for those ft's one result
+// names, through its body, from each value it returns that has a type of
+// its own (`toFloat(n)`, not an untyped constant, which takes the result's
+// type) and is no value of the bound type. The first to bind one wins. Nil
+// when lit is no function literal.
 func (t *galaASTTransformer) weakConstBodyBindings(lit ast.Expr, ft transpiler.FuncType, tps []string, typeSubst typeSubstMap) map[string]transpiler.Type {
 	fn, ok := ast.Unparen(lit).(*ast.FuncLit)
-	if !ok || fn.Body == nil || len(ft.Results) != 1 {
+	if !ok || fn.Body == nil {
 		return nil
 	}
 	var out map[string]transpiler.Type
+	bind := func(slot, typ transpiler.Type) {
+		bound := make(map[string]transpiler.Type)
+		t.unifyGoParam(slot, typ, tps, bound)
+		for tp, b := range bound {
+			_, seen := out[tp]
+			was, ok := typeSubst[tp]
+			if seen || !ok || transpiler.IsUnusableOrAny(b) || t.followAliasChain(b).String() == t.followAliasChain(was).String() {
+				continue
+			}
+			if out == nil {
+				out = make(map[string]transpiler.Type)
+			}
+			out[tp] = b
+		}
+	}
+	// A parameter lowered with no written type takes the slot's, so binds
+	// nothing new.
+	if actual, ok := t.lambdaActualFuncType(fn).(transpiler.FuncType); ok && len(actual.Params) == len(ft.Params) {
+		for i, p := range ft.Params {
+			if typ := actual.Params[i]; !transpiler.ContainsUnusable(typ) && !t.mentionsUnboundTypeParam(typ) {
+				bind(p, typ)
+			}
+		}
+	}
+	if len(ft.Results) != 1 {
+		return out
+	}
 	ast.Inspect(fn.Body, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.FuncLit:
@@ -375,19 +404,7 @@ func (t *galaASTTransformer) weakConstBodyBindings(lit ast.Expr, ft transpiler.F
 			if transpiler.ContainsUnusable(typ) || typ.IsAny() || t.mentionsUnboundTypeParam(typ) {
 				return true
 			}
-			bound := make(map[string]transpiler.Type)
-			t.unifyGoParam(ft.Results[0], typ, tps, bound)
-			for tp, b := range bound {
-				_, seen := out[tp]
-				was, ok := typeSubst[tp]
-				if seen || !ok || transpiler.IsUnusableOrAny(b) || t.followAliasChain(b).String() == t.followAliasChain(was).String() {
-					continue
-				}
-				if out == nil {
-					out = make(map[string]transpiler.Type)
-				}
-				out[tp] = b
-			}
+			bind(ft.Results[0], typ)
 		}
 		return true
 	})

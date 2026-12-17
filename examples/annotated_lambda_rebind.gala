@@ -1,0 +1,36 @@
+package main
+
+import . "martianoff/gala/collection_immutable"
+
+// A lambda whose parameter is written with a type rebinds a type parameter
+// only an untyped constant bound, as Go infers it from the lambda: the
+// constant takes the written type.
+
+struct Runner(n int)
+
+func (r Runner) Each4[B any](x B, g func(B) B) B = g(x)
+
+func (r Runner) Pair[A any, B any](a A, b B, g func(A, B) B) B = g(a, b)
+
+func (r Runner) Show[B any](x B, g func(B) string) string = g(x)
+
+func each[B any](x B, g func(B) B) B = g(x)
+
+struct TwinF[T any](A T, F func(T) T)
+
+func main() {
+    // A generic method.
+    Println(Runner(0).Each4(5, (x float64) => x / 2))
+    Println(Runner(0).Each4(5, (x int64) => x))
+    Println(Runner(0).Pair("a", 1, (s string, n float64) => n / 4))
+    Println(Runner(0).Show(7, (x float64) => s"${x / 2}"))
+    // A generic function, and a struct literal.
+    Println(each(3, (x float32) => x / 2))
+    val tf = TwinF(1, (x float64) => x)
+    Println(tf.F(tf.A) / 4)
+    // A lambda whose first parameter is written and whose second is not.
+    val xs = ArrayOf(1, 2, 3)
+    Println(xs.FoldLeft(0, (acc float64, x) => acc) + 0.5)
+    // The written type is the constant's default: nothing changes.
+    Println(Runner(0).Each4(5, (x int) => x))
+}
