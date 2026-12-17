@@ -6,16 +6,22 @@ import . "martianoff/gala/collection_immutable"
 // only an untyped constant bound, as Go infers it from the lambda: the
 // constant takes the written type.
 
+// Runner carries the generic methods called below.
 struct Runner(n int)
 
+// Each4 applies g to x.
 func (r Runner) Each4[B any](x B, g func(B) B) B = g(x)
 
+// Pair applies g to a and b.
 func (r Runner) Pair[A any, B any](a A, b B, g func(A, B) B) B = g(a, b)
 
+// Show renders x with g.
 func (r Runner) Show[B any](x B, g func(B) string) string = g(x)
 
+// each applies g to x.
 func each[B any](x B, g func(B) B) B = g(x)
 
+// TwinF holds a value and a function over its type.
 struct TwinF[T any](A T, F func(T) T)
 
 func main() {
@@ -29,8 +35,7 @@ func main() {
     val tf = TwinF(1, (x float64) => x)
     Println(tf.F(tf.A) / 4)
     // A lambda whose first parameter is written and whose second is not.
-    val xs = ArrayOf(1, 2, 3)
-    Println(xs.FoldLeft(0, (acc float64, x) => acc) + 0.5)
+    Println(ArrayOf(1, 2, 3).FoldLeft(0, (acc float64, x) => acc) + 0.5)
     // The written type is the constant's default: nothing changes.
     Println(Runner(0).Each4(5, (x int) => x))
 }
