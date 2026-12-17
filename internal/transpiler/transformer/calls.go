@@ -9877,7 +9877,8 @@ func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotI
 		// own type does where Apply takes a thunk (retype to no slot); a
 		// parameter that takes arguments still types a lambda (`Wrap((x) =>
 		// x * 2)` with `Apply(f func(int) T)`). Once something binds them, a
-		// field that holds no function is the slot.
+		// field that holds no function, or an interface where Apply takes a
+		// thunk (valueField), is the slot.
 		declared, _ = transpiler.UnwrapSendable(declared)
 		if applyFt == nil || t.resolveTranspilerTypeAsFuncType(declared) != nil {
 			return nil, false, false
@@ -9885,13 +9886,13 @@ func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotI
 		if !callCtx.boundCtorField(declared) {
 			return nil, len(applyFt.Params) == 0, false
 		}
-		if t.holdsNoFunc(field) {
+		if t.valueField(field, *applyFt) {
 			return field, true, false
 		}
 		return nil, false, false
 	}
 	fieldFt := t.resolveTranspilerTypeAsFuncType(field)
-	if fieldFt == nil && applyFt != nil && t.holdsNoFunc(field) {
+	if fieldFt == nil && applyFt != nil && t.valueField(field, *applyFt) {
 		// A field that holds no function where Apply takes one (a thunk,
 		// `Apply(f func() int)`): the argument is the field's value, not a
 		// function to wrap it in (#1733).
@@ -9904,6 +9905,17 @@ func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotI
 		return nil, false, true
 	}
 	return field, true, true
+}
+
+// valueField reports whether a literal's field of no function type, where
+// Apply's parameter applyFt is a function, takes the argument as its value
+// rather than Apply's parameter as its slot: a field that holds no function
+// (holdsNoFunc), or an interface (`any`) where Apply takes a thunk. A thunk
+// types no lambda parameter, so its slot would only wrap a plain argument
+// (`Box(two(), 1)` storing a func() int in an `any` field, #1775); a
+// parameter that takes arguments still types a lambda for an `any` field.
+func (t *galaASTTransformer) valueField(field transpiler.Type, applyFt transpiler.FuncType) bool {
+	return t.holdsNoFunc(field) || len(applyFt.Params) == 0 && t.isInterfaceType(field)
 }
 
 // holdsNoFunc reports whether a value of typ is known to be no function, so

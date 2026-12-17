@@ -155,6 +155,15 @@ struct TwinF[T any](A T, F func(T) T)
 
 func (w TwinF[T]) Apply(f func() T) TwinF[T] = TwinF(f(), (x) => x)
 
+// A field that may hold any value, where Apply takes a thunk, takes the
+// argument as its value (#1775): the thunk types no lambda parameter, so
+// wrapping the argument would only store a function.
+type Anything interface {}
+
+struct AnyBox(V Anything, N int)
+
+func (b AnyBox) Apply(f func() int) AnyBox = AnyBox(f(), f())
+
 // An Apply parameter that takes arguments still types a lambda there.
 struct Ms2[T any](G Sendable[func(int) T], N int)
 
@@ -217,4 +226,8 @@ func main() {
     Println(ls.A() + ls.B())
     val fs = Twin(two, two)
     Println(fs.A() + fs.B())
+    Println(AnyBox(two(), 1))
+    Println(Twin[Anything](two(), two()))
+    val ta Twin[Anything] = Twin(two(), two())
+    Println(ta)
 }
