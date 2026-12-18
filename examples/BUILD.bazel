@@ -1810,6 +1810,12 @@ gala_exec_test(
 )
 
 gala_exec_test(
+    name = "sendable_field_read",
+    src = "sendable_field_read.gala",
+    expected = "sendable_field_read.out",
+)
+
+gala_exec_test(
     name = "method_value_variadic_func_type",
     src = "method_value_variadic_func_type.gala",
     expected = "method_value_variadic_func_type.out",

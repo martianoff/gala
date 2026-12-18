@@ -12,7 +12,9 @@ import (
 // inferSelectorExprType infers the type of a selector expression (e.g., x.Field, pkg.Name).
 // Extracted from getExprTypeNameManualUncached for readability.
 func (t *galaASTTransformer) inferSelectorExprType(e *ast.SelectorExpr) transpiler.Type {
-	xType := t.getExprTypeNameManual(e.X)
+	// A value of a `Sendable[F]` type (a pattern's binding of such a field)
+	// is an F (fieldValueType).
+	xType := fieldValueType(t.getExprTypeNameManual(e.X))
 	// A field read through an alias of a pointer (`type Ref *T`) is a field
 	// of T, and one read through an alias of a generic instance a field of
 	// that instance: `FPair[string]` for `type FPair[B any]
@@ -42,10 +44,10 @@ func (t *galaASTTransformer) inferSelectorExprType(e *ast.SelectorExpr) transpil
 			}
 			if genType, ok := underlyingType.(transpiler.GenericType); ok {
 				if typeMeta := t.getTypeMeta(resolvedTypeName); typeMeta != nil && len(typeMeta.TypeParams) > 0 {
-					return t.substituteConcreteTypes(fType, typeMeta.TypeParams, genType.Params)
+					fType = t.substituteConcreteTypes(fType, typeMeta.TypeParams, genType.Params)
 				}
 			}
-			return fType
+			return fieldValueType(fType)
 		}
 	}
 	// A field of an anonymous Go struct, directly or through a pointer.
@@ -869,4 +871,21 @@ func (t *galaASTTransformer) inferGetMethodType(e *ast.CallExpr, sel *ast.Select
 	// general method-call path types all of them; guessing the receiver's own
 	// type here would type `b.Get()` as `b`.
 	return transpiler.NilType{}
+}
+
+// fieldValueType is fType, a struct field's declared type, as a read of the
+// field types it: a `Sendable[F]` field, bare or in the Immutable a `val`
+// field is, holds an F (Sendable is a marker for the boundary its literal
+// crosses, and F is what Go stores), so its fields and methods are F's
+// (`p.At.X` for `At Sendable[Point]`, #1807).
+func fieldValueType(fType transpiler.Type) transpiler.Type {
+	if inner, ok := transpiler.UnwrapSendable(fType); ok {
+		return inner
+	}
+	if g, ok := fType.(transpiler.GenericType); ok && len(g.Params) == 1 && transpiler.IsImmutableType(g) {
+		if inner, ok := transpiler.UnwrapSendable(g.Params[0]); ok {
+			return transpiler.GenericType{Base: g.Base, Params: []transpiler.Type{inner}}
+		}
+	}
+	return fType
 }
