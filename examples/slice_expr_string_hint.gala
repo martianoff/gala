@@ -1,0 +1,18 @@
+package main
+
+import (
+    "martianoff/gala/go_interop"
+    "martianoff/gala/strings"
+)
+
+// The forms GALA-E0128's hint names for a string `s[a:b]`, `s[a:]` and
+// `s[:b]` compile and cut where Go's slice expression would.
+func main() {
+    val s = "héllo, world"
+    Println(strings.S(s).Substring(1, 4).String())
+    Println(strings.S(s).Drop(7).String())
+    Println(strings.S(s).Take(5).String())
+    Println(go_interop.ByteSubstring(s, 3, 6))
+    Println(go_interop.ByteSubstring(s, 8, s.ByteSize()))
+    Println(go_interop.ByteSubstring(s, 0, 6))
+}

@@ -7151,3 +7151,14 @@ gala_exec_test(
     expected = "gala_dot_go_field_test.out",
     deps = [":gala_dot_go_field_holder"],
 )
+
+# The string forms GALA-E0128's hint suggests compile and cut as `s[a:b]` does
+gala_exec_test(
+    name = "slice_expr_string_hint",
+    src = "slice_expr_string_hint.gala",
+    expected = "slice_expr_string_hint.out",
+    deps = [
+        "//go_interop",
+        "//strings",
+    ],
+)

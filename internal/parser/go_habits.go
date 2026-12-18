@@ -973,27 +973,63 @@ func (s *habitScanner) sliceExpr(i int) {
 		hiEnd = colons[1] - 1
 	}
 	hi := s.src(colons[0]+1, hiEnd)
-	var method, interop string
+	// The parser does not know the operand's type, so the hint names the form
+	// for each: a GALA collection, a Go slice, and a string, cut at character
+	// positions by strings.Str or at byte offsets by go_interop.ByteSubstring.
+	sub := short(subject)
+	var method, interop, bytes string
 	switch {
 	case lo != "" && hi != "":
 		method = fmt.Sprintf(".Slice(%s, %s)", lo, hi)
 		interop = fmt.Sprintf("go_interop.Slice(%s, %s, %s)", subject, lo, hi)
+		bytes = fmt.Sprintf("go_interop.ByteSubstring(%s, %s, %s)", sub, lo, hi)
 	case lo != "":
 		method = fmt.Sprintf(".Drop(%s)", lo)
 		interop = fmt.Sprintf("go_interop.SliceDrop(%s, %s)", subject, lo)
+		// The end is the operand's size, which names it twice: only a path
+		// of names reads the same value both times.
+		if s.isPath(from, i-1) {
+			bytes = fmt.Sprintf("go_interop.ByteSubstring(%s, %s, %s.ByteSize())", sub, lo, sub)
+		}
 	case hi != "":
 		method = fmt.Sprintf(".Take(%s)", hi)
 		interop = fmt.Sprintf("go_interop.SliceTake(%s, %s)", subject, hi)
+		bytes = fmt.Sprintf("go_interop.ByteSubstring(%s, 0, %s)", sub, hi)
 	}
 	text := s.src(i, end)
-	msg := fmt.Sprintf("Go slice expression `%s%s`: GALA has no slice syntax", short(subject), short(text))
-	hint := fmt.Sprintf("write `%s` itself: a slice of the whole is the value", short(subject))
+	msg := fmt.Sprintf("Go slice expression `%s%s`: GALA has no slice syntax", sub, short(text))
+	hint := fmt.Sprintf("write `%s` itself: a slice of the whole is the value", sub)
 	if method != "" {
-		hint = fmt.Sprintf("call a method instead; here, `%s%s` on an `Array` or a `List`, `%s` on a Go slice", short(subject), method, short(interop))
+		hint = fmt.Sprintf("call a method instead; here, `%s%s` on an `Array` or a `List`, `%s` on a Go slice", sub, method, short(interop))
+		if len(colons) == 1 { // a string takes no capacity, `s[i:j:k]`
+			chars := method
+			if lo != "" && hi != "" {
+				chars = fmt.Sprintf(".Substring(%s, %s)", lo, hi)
+			}
+			hint += fmt.Sprintf("; on a `string`, `strings.S(%s)%s` at character positions", sub, chars)
+			if bytes != "" {
+				hint += fmt.Sprintf(" or `%s` at byte offsets", bytes)
+			}
+		}
 	}
 	if h := s.add(galaerr.CodeGoSliceExpr, from, end, end, msg, hint); h != nil {
 		h.cut = [2]int{i, end} // the operand stays
 	}
+}
+
+// isPath reports whether the tokens from to to are a name or a path of names,
+// `s` or `cfg.name`: an operand that reads the same value each time it is
+// written.
+func (s *habitScanner) isPath(from, to int) bool {
+	if from > to || (to-from)%2 != 0 {
+		return false
+	}
+	for k := from; k <= to; k += 2 {
+		if !s.isIdent(k) || k < to && s.text(k+1) != "." {
+			return false
+		}
+	}
+	return true
 }
 
 // declaresTypeParams reports whether the `[` at i opens the type parameters

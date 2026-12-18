@@ -26,7 +26,7 @@ error[GALA-E0128]: Go slice expression `xs[:2]`: GALA has no slice syntax
 7 |     Println(xs[:2])
   |             ^^^^^^ call a method instead
   |
-  = hint: call a method instead; here, `xs.Take(2)` on an `Array` or a `List`, `go_interop.SliceTake(xs, 2)` on a Go slice
+  = hint: call a method instead; here, `xs.Take(2)` on an `Array` or a `List`, `go_interop.SliceTake(xs, 2)` on a Go slice; on a `string`, `strings.S(xs).Take(2)` at character positions or `go_interop.ByteSubstring(xs, 0, 2)` at byte offsets
 ```
 
 **Fix.** Call a method. On a GALA `Array` or `List`, `s[i:j]` is
@@ -46,7 +46,12 @@ func main() {
 }
 ```
 
-The hint spells both, with the operand and bounds written. Prefer GALA's
+On a `string`, cut at character positions with `strings.Str`:
+`strings.S(s).Substring(i, j)`, `.Drop(i)` and `.Take(j)` (add `.String()`
+for a plain `string`). Offsets that come from Go are bytes, not characters:
+cut at them with `go_interop.ByteSubstring(s, i, j)`, which is Go's `s[i:j]`.
+
+The hint spells each, with the operand and bounds written. Prefer GALA's
 collections in GALA code, and keep Go slices for the boundary with Go
 ([Go interop](../GO_INTEROP.MD)).
 

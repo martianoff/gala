@@ -199,6 +199,37 @@ func TestGoHabitsAreCoded(t *testing.T) {
 			hint: "`go_interop.SliceTake(s, 2)`",
 		},
 		{
+			name:  "slice_expression_string",
+			input: "package main\n\nfunc main() {\n    val s = \"hello\"\n    Println(s[1:3])\n}\n",
+			code:  galaerr.CodeGoSliceExpr, line: 5, col: 12,
+			hint: "on a `string`, `strings.S(s).Substring(1, 3)` at character positions or `go_interop.ByteSubstring(s, 1, 3)` at byte offsets",
+		},
+		{
+			name:  "slice_expression_string_from",
+			input: "package main\n\nfunc main() {\n    val s = \"hello\"\n    Println(s[1:])\n}\n",
+			code:  galaerr.CodeGoSliceExpr, line: 5, col: 12,
+			hint: "`strings.S(s).Drop(1)` at character positions or `go_interop.ByteSubstring(s, 1, s.ByteSize())` at byte offsets",
+		},
+		{
+			name:  "slice_expression_string_from_long_name",
+			input: "package main\n\nfunc main() {\n    val greeting = \"hello\"\n    Println(greeting[1:])\n}\n",
+			code:  galaerr.CodeGoSliceExpr, line: 5, col: 12,
+			hint: "`go_interop.ByteSubstring(greeting, 1, greeting.ByteSize())` at byte offsets",
+		},
+		{
+			// The operand's size would call it a second time.
+			name:  "slice_expression_string_from_call",
+			input: "package main\n\nfunc next() string = \"hello\"\n\nfunc main() {\n    Println(next()[1:])\n}\n",
+			code:  galaerr.CodeGoSliceExpr, line: 6, col: 12,
+			hint: "on a `string`, `strings.S(next()).Drop(1)` at character positions",
+		},
+		{
+			name:  "slice_expression_string_to",
+			input: "package main\n\nfunc main() {\n    val s = \"hello\"\n    Println(s[:2])\n}\n",
+			code:  galaerr.CodeGoSliceExpr, line: 5, col: 12,
+			hint: "`strings.S(s).Take(2)` at character positions or `go_interop.ByteSubstring(s, 0, 2)` at byte offsets",
+		},
+		{
 			name:  "make_slice",
 			input: "package main\n\nfunc main() {\n    val s = make([]int, 3)\n    Println(s)\n}\n",
 			code:  galaerr.CodeForbiddenGoBuiltin, line: 4, col: 12,

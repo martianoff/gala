@@ -1896,7 +1896,7 @@ Go forms GALA has no syntax for are each a coded error whose hint spells the GAL
 | `interface{}`, an inline interface, `[16]byte` | `any`; a declared interface; a slice or an `Array` | [GALA-E0125](/docs/errors/gala-e0125/) |
 | embedded field `Base`, embedded interface `io.Reader` | a named field `Base Base`; the interface's methods | [GALA-E0126](/docs/errors/gala-e0126/) |
 | `~int \| ~float64` constraints | `cmp.Ordered`, or a constraint in a `.go` file | [GALA-E0127](/docs/errors/gala-e0127/) |
-| `s[i:j]`, `s[i:]`, `s[:j]` | `.Slice(i, j)`, `.Drop(i)`, `.Take(j)`; `go_interop.Slice` / `SliceDrop` / `SliceTake` | [GALA-E0128](/docs/errors/gala-e0128/) |
+| `s[i:j]`, `s[i:]`, `s[:j]` | `.Slice(i, j)`, `.Drop(i)`, `.Take(j)`; `go_interop.Slice` / `SliceDrop` / `SliceTake`; on a string, `strings.S(s).Substring(i, j)` or `go_interop.ByteSubstring(s, i, j)` | [GALA-E0128](/docs/errors/gala-e0128/) |
 | `outer:`, `break outer`, `continue outer` | a flag `var`, or a function and `return` | [GALA-E0129](/docs/errors/gala-e0129/) |
 | `func f() (n int, err error)` | `func f() (int, error)` | [GALA-E0130](/docs/errors/gala-e0130/) |
 | `[K, V any]` | `[K any, V any]` | [GALA-E0131](/docs/errors/gala-e0131/) |

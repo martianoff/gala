@@ -4874,7 +4874,7 @@ GALA form for the code written:
 | `interface{}`, an inline interface, `[16]byte` | `any`; a declared interface; a slice or an `Array` | [GALA-E0125](errors/GALA-E0125.md) |
 | embedded field `Base`, embedded interface `io.Reader` | a named field `Base Base`; the interface's methods | [GALA-E0126](errors/GALA-E0126.md) |
 | `~int \| ~float64` constraints | `cmp.Ordered`, or a constraint in a `.go` file | [GALA-E0127](errors/GALA-E0127.md) |
-| `s[i:j]`, `s[i:]`, `s[:j]` | `.Slice(i, j)`, `.Drop(i)`, `.Take(j)`; `go_interop.Slice` / `SliceDrop` / `SliceTake` | [GALA-E0128](errors/GALA-E0128.md) |
+| `s[i:j]`, `s[i:]`, `s[:j]` | `.Slice(i, j)`, `.Drop(i)`, `.Take(j)`; `go_interop.Slice` / `SliceDrop` / `SliceTake`; on a string, `strings.S(s).Substring(i, j)` or `go_interop.ByteSubstring(s, i, j)` | [GALA-E0128](errors/GALA-E0128.md) |
 | `outer:`, `break outer`, `continue outer` | a flag `var`, or a function and `return` | [GALA-E0129](errors/GALA-E0129.md) |
 | `func f() (n int, err error)` | `func f() (int, error)` | [GALA-E0130](errors/GALA-E0130.md) |
 | `[K, V any]` | `[K any, V any]` | [GALA-E0131](errors/GALA-E0131.md) |
