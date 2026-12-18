@@ -7120,7 +7120,8 @@ func unwrapToBaseIdent(expr ast.Expr) *ast.Ident {
 
 // goStructTypeData returns the Go type info of the Go struct a call target
 // names (`Bag`, `pkg.Bag`, `pkg.Box[int]`): a type the package's own
-// hand-written .go files declare, or one an imported Go package does. It
+// hand-written .go files declare, or one an imported Go package does, also
+// through a non-generic Go alias of a struct instance. It
 // returns nil for anything else, including a type the Go type info does not
 // describe.
 func (t *galaASTTransformer) goStructTypeData(fun ast.Expr) *transpiler.GoTypeData {
@@ -7128,7 +7129,17 @@ func (t *galaASTTransformer) goStructTypeData(fun ast.Expr) *transpiler.GoTypeDa
 	if t.goTypeInfo == nil || qualifiedName == "" {
 		return nil
 	}
-	if td := t.goTypeInfo.GetTypeData(t.goTypeKey(qualifiedName)); td != nil && td.Kind == "struct" {
+	td := t.goTypeInfo.GetTypeData(t.goTypeKey(qualifiedName))
+	if td == nil {
+		return nil
+	}
+	if td.Kind == "struct" {
+		return td
+	}
+	// A non-generic Go alias of a generic struct instance (`IntFnBox =
+	// FnBox[int]`): its record carries the instance's fields with the type
+	// arguments in place, so a lambda for a field is typed from it.
+	if td.Kind == "alias" && len(td.TypeParams) == 0 && len(td.FieldOrder) > 0 {
 		return td
 	}
 	return nil

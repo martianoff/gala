@@ -32,6 +32,19 @@ type NodeAlias = Node
 func TakeS(f func(*Box[struct{}]) int) int { return f(&Box[struct{}]{}) }
 
 func TakeR(f func(*Box[struct{ R interface{ M() } }]) int) int { return 0 }
+
+type Inc = func(int) int
+
+type Handler = func(*Box[int]) error
+
+type Relay = Handler
+
+type FnBox[T any] struct {
+	F    func(T) T
+	Name string
+}
+
+type IntFnBox = FnBox[int]
 `
 
 // A Go alias of a struct, generic instance or not, is constructed
@@ -40,7 +53,9 @@ func TakeR(f func(*Box[struct{ R interface{ M() } }]) int) int { return 0 }
 // struct, or any value through an alias of a pointer, is converted as Go
 // reads the call. A lambda whose Go parameter type holds an anonymous struct
 // is GALA-E0090, which GALA cannot write, rather than Go written with the
-// instance's type arguments dropped (`*lib.Box`). All #1456.
+// instance's type arguments dropped (`*lib.Box`). A lambda in a slot of a Go
+// alias of a function type, or for a field of a struct built through an
+// alias of a generic instance, is typed from the alias's target. All #1456.
 func TestGoAliasStructCalls(t *testing.T) {
 	cases := []struct {
 		name, decls, body string
@@ -78,6 +93,21 @@ func TestGoAliasStructCalls(t *testing.T) {
 			name:    "an anonymous struct holding an interface literal",
 			body:    "Println(lib.TakeR((b) => 1))",
 			wantErr: []string{"GALA-E0090"},
+		},
+		{
+			// A lambda in a slot of a Go alias of a function type takes its
+			// parameter types from the alias's target, generic instances
+			// with their type arguments.
+			name: "a lambda typed through a Go alias of a function type",
+			body: "val inc lib.Inc = (x) => x + 1\n    val h lib.Handler = (b) => nil\n    val r lib.Relay = (b) => nil\n    Println(inc(1), h(&lib.Box[int](V = 1)) == nil, r(&lib.Box[int](V = 2)) == nil)",
+			want: []string{"func(x int) int", "func(b *lib.Box[int]) error"},
+		},
+		{
+			// A field of a struct built through a Go alias of a generic
+			// struct instance types its lambda from the instance.
+			name: "a lambda for a field of a struct built through an alias",
+			body: "val fb = lib.IntFnBox(F = (x) => x + 2, Name = \"fb\")\n    Println(fb.F(1), fb.Name)",
+			want: []string{"lib.IntFnBox{", "F: func(x int) int"},
 		},
 	}
 	for _, tc := range cases {

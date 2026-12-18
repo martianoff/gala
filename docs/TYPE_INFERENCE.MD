@@ -569,7 +569,11 @@ a parameter typed `Conv[int, string]`, or converted with
 function (`{ case … }`) and a by-name argument for a zero-argument alias
 (`type Thunk[T any] func() T`) are typed the same way. A generic alias with no
 type arguments names no function type, so a lambda converted with a bare
-`Conv(…)` gets none.
+`Conv(…)` gets none. A Go package's alias of a function type types a lambda the same way:
+with `type Handler = func(*Box[int]) error`, `val h lib.Handler = (b) => …`
+takes `b` as a `*lib.Box[int]`, and so does a lambda for a field of a struct
+built through a Go alias of a generic instance (`lib.IntFnBox(F = (x) => …)`
+for `type IntFnBox = FnBox[int]`).
 
 A generic alias is substituted one hop at a time (`aliasTarget`): its
 arguments replace its parameters in the target, and the result is followed

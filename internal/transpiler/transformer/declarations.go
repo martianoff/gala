@@ -1355,25 +1355,46 @@ func (t *galaASTTransformer) resolveTranspilerTypeAsFuncType(tp transpiler.Type)
 	}
 
 	// Try resolving via type alias, through a chain of them
-	// (`type A func(int) int; type B A`).
+	// (`type A func(int) int; type B A`), and a Go alias's chain after it.
 	end := t.followAliasChain(tp)
 	if ft, ok := end.(transpiler.FuncType); ok {
 		return &ft
+	}
+	if target := t.goAliasEnd(end); target != nil {
+		if ft, ok := target.(transpiler.FuncType); ok {
+			return &ft
+		}
+		end = target
 	}
 
 	return t.goNamedFuncTypeOf(end)
 }
 
+// goAliasEnd is the type typ names when it is a Go alias, through further
+// Go aliases (`type H = func(*Box[int]) error`, recorded as Go spells it);
+// nil when typ is no Go alias or its target is not recorded.
+func (t *galaASTTransformer) goAliasEnd(typ transpiler.Type) transpiler.Type {
+	if t.goTypeInfo == nil {
+		return nil
+	}
+	target, _ := t.goAliasTarget(typ)
+	return target
+}
+
 // aliasedFuncType is resolveTranspilerTypeAsFuncType without Go named function
-// types: the function type tp is, directly or through GALA aliases (which are
-// Go aliases, so a slot of one has that function type), or nil. A Go named
+// types: the function type tp is, directly or through GALA or Go aliases (a
+// GALA alias is a Go alias, so a slot of one has that function type), or nil. A Go named
 // function type is a distinct type whose slot only a function literal fills
 // by its signature.
 func (t *galaASTTransformer) aliasedFuncType(tp transpiler.Type) *transpiler.FuncType {
 	if transpiler.IsUnusable(tp) {
 		return nil
 	}
-	if ft, ok := t.followAliasChain(tp).(transpiler.FuncType); ok {
+	end := t.followAliasChain(tp)
+	if target := t.goAliasEnd(end); target != nil {
+		end = target
+	}
+	if ft, ok := end.(transpiler.FuncType); ok {
 		return &ft
 	}
 	return nil

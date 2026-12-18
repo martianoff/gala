@@ -5606,6 +5606,15 @@ gala_exec_test(
     deps = ["//examples/go_alias_exact_bridge"],
 )
 
+# A lambda typed through a Go alias of a function type, or for a field of a
+# struct built through a Go alias of a generic struct instance (#1456).
+gala_exec_test(
+    name = "go_alias_func_slot",
+    src = "go_alias_func_slot/main.gala",
+    expected = "go_alias_func_slot/main.out",
+    deps = ["//examples/go_alias_exact_bridge"],
+)
+
 # A lambda passed to a function of the package's own .go file is spelled with
 # the generic instances and array lengths its unexported types name (#1456).
 gala_library(
