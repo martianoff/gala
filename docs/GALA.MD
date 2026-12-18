@@ -6709,7 +6709,7 @@ import "github.com/google/uuid"
 - [Subprocess](SUBPROCESS.MD) - Spawn and drive external child processes with a goroutine-safe `Process` handle.
 - [Stream](STREAM.MD) - Lazy, potentially infinite sequences.
 - [Strings](STRINGS.MD) - Free functions over `string`, the immutable `Str` wrapper, and `StringBuilder` — all in one package.
-- [Time Utils](TIME_UTILS.MD) - Duration and Instant types for immutable time handling.
+- [Time Utils](TIME_UTILS.MD) - Duration, Instant and TimeOfDay types for immutable time handling.
 - [Immutable Collections](IMMUTABLE_COLLECTIONS.MD) - Array, List, HashMap, HashSet, TreeSet.
 - [Mutable Collections](MUTABLE_COLLECTIONS.MD) - Mutable collection types.
 - [`bind` / `also` notation](BIND_NOTATION.MD) - Monadic binding notation: flat, named, in-scope bindings over `Try`/`Option`/`Either`/`Future`/`Validated` — and any user-defined monad — that lower to `FlatMap`/`Zip`, with an applicative independence axis (`also`). OCaml `let*`/`and*` semantics without the `*`.

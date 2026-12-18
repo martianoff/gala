@@ -2324,7 +2324,7 @@ gala mod tidy
 - [Code Examples](/docs/examples/) - More examples of GALA code
 - [Streams](/docs/streams/) - Lazy, potentially infinite sequences
 - [Strings](/docs/strings/) - Free functions over `string`, `Str` wrapper, and `StringBuilder`
-- [Time Utilities](/docs/time-utils/) - Duration and Instant types
+- [Time Utilities](/docs/time-utils/) - Duration, Instant and TimeOfDay types
 - [Immutable Collections](/docs/immutable-collections/) - Array, List, HashMap, HashSet, TreeSet, TreeMap
 - [Mutable Collections](/docs/mutable-collections/) - Mutable collection types
 - [Why GALA?](/docs/why-gala/) - Features, trade-offs, and honest assessment

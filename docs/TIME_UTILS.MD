@@ -110,7 +110,7 @@ years -292277022399 to 292277024627, every time whose calendar Go computes:
 conversions, parsing, truncation and `Plus`/`Minus` are exact, and a result outside
 that range panics.
 `Parse` gives `None` for a layout without a year, such as `time.Kitchen`, which Go would
-read as year 0. The `int64` counts — `UnixNanos()` (about 1677-09-21 to 2262-04-11 UTC),
+read as year 0; parse it with `ParseTimeOfDay` (see [Time of Day](#time-of-day)). The `int64` counts — `UnixNanos()` (about 1677-09-21 to 2262-04-11 UTC),
 `UnixMillis()`, and a `Duration` (about ±292 years, as from `Between`, `Since`, `Until` or
 the `Duration` constructors and arithmetic) — panic when the count does not fit, rather
 than wrap.
@@ -206,6 +206,47 @@ inNY match {
     case _ => fmt.Println("Invalid timezone")
 }
 ```
+
+## Time of Day
+
+`TimeOfDay` is a time of day on a 24-hour clock with no date and no time zone: hour,
+minute, second and nanosecond. `Parse` gives `None` for a layout without a year;
+`ParseTimeOfDay` reads such a layout, such as `time.Kitchen`, `time.TimeOnly`,
+`time.Stamp` or `"15:04"`, as a time of day. Times of day compare by their clock
+reading, and `On` puts one on a date as an `Instant`.
+
+```gala
+// Parsing and constructing
+val opening = ParseTimeOfDay(time.Kitchen, "9:30AM")  // Option[TimeOfDay]
+val closing = ParseTimeOfDay("15:04", "17:45")        // Option[TimeOfDay]
+val noon = TimeOfDayOf(12, 0)                          // Option[TimeOfDay]: None out of range
+val precise = TimeOfDayOf(23, 59, 59, 999999999)
+val start = Midnight()
+
+// Accessors and formatting
+val t = opening.Get()
+t.Hour()                   // 9
+t.Minute()                 // 30
+t.String()                 // "09:30:00" (with a fraction when there is one)
+t.Format(time.Kitchen)     // "9:30AM"
+t.SinceMidnight()          // Duration of 9h30m
+
+// Comparison
+t.IsBefore(closing.Get())  // true
+t.Compare(closing.Get())   // -1
+t.Max(closing.Get())       // 17:45:00
+
+// On a date, and back
+val day = ParseISO("2024-06-15T22:10:00Z").Get()
+t.On(day)                  // 2024-06-15T09:30:00Z: the time of day on day's UTC date
+day.TimeOfDay()            // 22:10:00, in UTC
+```
+
+A layout with date or zone elements parses too: the time of day is the clock reading
+written in the value, and the rest is dropped. A layout with no hour (no `15`, `3` or
+`03` element), such as `time.DateOnly`, gives `None`, as Go would read every value as
+midnight. `TimeOfDay` implements `Ordered`
+(`Compare`), so it can key a `TreeMap` or sort.
 
 ## Timer Utilities
 
@@ -376,6 +417,26 @@ func main() {
 | `TruncateToDay()` | `Instant` | Truncate to day |
 | `SinceNow()` | `Duration` | Duration since the instant (negative if it is in the future) |
 | `UntilNow()` | `Duration` | Duration until the instant (negative if it is in the past) |
+| `TimeOfDay()` | `TimeOfDay` | Time of day, in UTC |
+
+### TimeOfDay Methods
+
+| Method | Return Type | Description |
+|--------|-------------|-------------|
+| `Hour()` | `int` | Get hour (0-23) |
+| `Minute()` | `int` | Get minute (0-59) |
+| `Second()` | `int` | Get second (0-59) |
+| `Nanosecond()` | `int` | Get nanosecond (0-999999999) |
+| `SinceMidnight()` | `Duration` | Duration from midnight |
+| `On(date)` | `Instant` | This time of day on `date`'s UTC date; panics outside the Instant range |
+| `Format(layout)` | `string` | Format with layout; date elements read January 1 of year 0 |
+| `String()` | `string` | `15:04:05`, with a fraction of a second when there is one |
+| `Compare(other)` | `int` | Compare (-1, 0, 1) |
+| `Equals(other)` | `bool` | Check equality |
+| `IsBefore(other)` | `bool` | Check if earlier in the day |
+| `IsAfter(other)` | `bool` | Check if later in the day |
+| `Min(other)` | `TimeOfDay` | Earlier time of day |
+| `Max(other)` | `TimeOfDay` | Later time of day |
 
 ### Constructor Functions
 
@@ -401,5 +462,8 @@ func main() {
 | `ParseISO(value)` | `Option[Instant]` | Parse ISO 8601 |
 | `ParseRFC3339(value)` | `Option[Instant]` | Parse RFC 3339 |
 | `ParseRFC3339Nano(value)` | `Option[Instant]` | Parse RFC 3339 with nanos |
+| `TimeOfDayOf(h, m, s, ns)` | `Option[TimeOfDay]` | Time of day from clock fields (`s`, `ns` default to 0); `None` out of range |
+| `Midnight()` | `TimeOfDay` | 00:00 |
+| `ParseTimeOfDay(layout, value)` | `Option[TimeOfDay]` | Parse a time of day, also with a date-less layout |
 | `Sleep(d)` | - | Sleep for duration |
 | `After(d)` | `Instant` | Instant after duration |

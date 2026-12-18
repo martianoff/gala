@@ -1,0 +1,21 @@
+package main
+
+import (
+    "time"
+    . "martianoff/gala/time_utils"
+)
+
+// Parse lets a date-less layout through as None; ParseTimeOfDay reads it as a
+// time of day, which orders, formats and goes on a date as an Instant.
+func main() {
+    val opening = ParseTimeOfDay(time.Kitchen, "9:30AM")
+    val closing = ParseTimeOfDay("15:04", "17:45")
+    Println(Parse(time.Kitchen, "9:30AM").IsDefined())
+    Println(opening.Map(_.String()).GetOrElse("?"))
+    Println(closing.Map(_.Format(time.Kitchen)).GetOrElse("?"))
+    Println(ParseTimeOfDay(time.TimeOnly, "25:00:00").IsDefined())
+    Println(opening.Exists((o) => closing.Exists(_.IsAfter(o))))
+    val day = ParseISO("2024-06-15T00:00:00Z").Get()
+    Println(opening.Map(_.On(day).FormatISO()).GetOrElse("?"))
+    Println(day.Plus(Hours(30)).TimeOfDay())
+}
