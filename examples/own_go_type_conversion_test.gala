@@ -8,4 +8,6 @@ import "martianoff/gala/examples/own_go_type_conversion/lib"
 func main() {
     Println(lib.Tags())
     Println(lib.Widen(lib.Bounds{From: 2, To: 9}))
+    Println(lib.Boxed())
+    Println(lib.Defaults.Count(100))
 }

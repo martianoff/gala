@@ -13,3 +13,12 @@ func Tags() int = Tagged(go_interop.SliceOf("a", "b", "c")).Count(10)
 
 // Widen converts a Bounds to a Span, a struct of the same layout.
 func Widen(b Bounds) int = Span(b).Width()
+
+// Doubled is twice the box's value.
+func (b Box) Doubled() int = b.V * 2
+
+// Boxed builds a Box from an int: no struct converts from one.
+func Boxed() int = Box(21).Doubled()
+
+// Defaults is a package value of the converted type.
+val Defaults = Tagged(go_interop.SliceOf("x", "y"))

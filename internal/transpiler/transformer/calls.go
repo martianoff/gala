@@ -2861,6 +2861,11 @@ func (t *galaASTTransformer) tryTransformCompanionApplyOrStructCtor(
 		return false, nil, nil
 	}
 	if t.ownGoTypeConversion(typeName, typeMeta, len(args), spread) {
+		// An own Go alias of a struct builds the struct from a value no
+		// struct converts from, as it does without the metadata.
+		if lit, ok, err := t.goAliasStructLiteral(fun, args, spread, line, col); ok || err != nil {
+			return ok, lit, err
+		}
 		return true, &ast.CallExpr{Fun: fun, Args: args}, nil
 	}
 	// Update typeName to resolved name for subsequent lookups.
