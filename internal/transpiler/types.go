@@ -51,12 +51,12 @@ func HasResult(t Type) bool {
 func ContainsUnusable(t Type) bool { return containsType(t, IsUnusable) }
 
 // ContainsHiddenStruct reports whether t is, or holds anywhere inside it, an
-// anonymous Go struct type (StructType) with an unexported field, which only
-// the package that declares it can write (HasUnexportedField).
+// anonymous Go struct type (StructType) the generated Go cannot write
+// (StructType.Hidden).
 func ContainsHiddenStruct(t Type) bool {
 	return containsType(t, func(t Type) bool {
 		st, ok := t.(StructType)
-		return ok && st.HasUnexportedField()
+		return ok && st.Hidden()
 	})
 }
 
@@ -426,16 +426,23 @@ type StructField struct {
 // StructType represents an anonymous Go struct type, `struct{}` or
 // `struct{X int}`. GALA code has no syntax for one; it reaches GALA from Go
 // APIs, most often as the element of a signal channel (`chan struct{}`).
-// The generated Go writes it, tags kept, unless a field is unexported
-// (HasUnexportedField).
+// The generated Go writes it, tags kept, unless it is Hidden.
 type StructType struct {
 	Fields []StructField
+	// Inexact is set when a field's type is not recorded as Go has it: the
+	// field or its type is unexported, or its type has no exact form in the
+	// type model (unsafe.Pointer, an interface with an unexported method).
+	Inexact bool
 }
 
-// HasUnexportedField reports whether a field of t, an embedded one by its
-// type's name, is unexported: such a struct type can be written only in the
-// package that declares it.
-func (t StructType) HasUnexportedField() bool {
+// Hidden reports whether the generated Go cannot write t: a field of it, an
+// embedded one by its type's name, is unexported, which only the package
+// that declares it can write, or a field's type is not recorded as Go has it
+// (Inexact).
+func (t StructType) Hidden() bool {
+	if t.Inexact {
+		return true
+	}
 	for _, f := range t.Fields {
 		if !token.IsExported(f.Name) {
 			return true
@@ -473,7 +480,7 @@ func (t StructType) MapFields(f func(Type) Type) StructType {
 		fd.Type = f(fd.Type)
 		fields[i] = fd
 	}
-	return StructType{Fields: fields}
+	return StructType{Fields: fields, Inexact: t.Inexact}
 }
 
 // spellStruct is t as go/types prints it, `struct{X int; Y string "tag"}`,

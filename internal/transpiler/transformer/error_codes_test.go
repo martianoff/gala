@@ -2584,7 +2584,7 @@ func main() {
 // the generated Go needs its type (#1456): a type argument, a received
 // value's, a lambda's result or parameter, a var holding a branching value
 // and a method's inferred type argument. One with an unexported field is
-// GALA-E0090 (TestAnonymousStructHiddenField).
+// GALA-E0090 (TestGoAliasStructCalls).
 func TestAnonymousStructTypesWritten(t *testing.T) {
 	p := transpiler.NewAntlrGalaParser()
 	a := analyzer.NewGalaAnalyzer(p, getStdSearchPath())

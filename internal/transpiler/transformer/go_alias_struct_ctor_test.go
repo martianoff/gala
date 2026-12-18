@@ -39,6 +39,10 @@ type state struct{}
 
 func TakeE(f func(*Box[struct{ state }]) int) int { return 0 }
 
+func TakeF(f func(*Box[struct{ S *state }]) int) int { return 0 }
+
+func TakeI(f func(*Box[struct{ R interface{ m() } }]) int) int { return 0 }
+
 type Inc = func(int) int
 
 type Handler = func(*Box[int]) error
@@ -104,7 +108,17 @@ func TestGoAliasStructCalls(t *testing.T) {
 		{
 			name:    "an anonymous struct with an unexported field",
 			body:    "Println(Some(lib.Hidden()).IsDefined())",
-			wantErr: []string{"GALA-E0090", "with an unexported field"},
+			wantErr: []string{"GALA-E0090", "with an unexported field or field type"},
+		},
+		{
+			name:    "an anonymous struct with a field of an unexported type",
+			body:    "Println(lib.TakeF((b) => 1))",
+			wantErr: []string{"GALA-E0090"},
+		},
+		{
+			name:    "an anonymous struct with a field of an interface with an unexported method",
+			body:    "Println(lib.TakeI((b) => 1))",
+			wantErr: []string{"GALA-E0090"},
 		},
 		{
 			name:    "an anonymous struct embedding an unexported type",

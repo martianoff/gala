@@ -350,9 +350,10 @@ import (
 // signature, field or variable names it (#1509). A v75 payload holds the
 // internal target, which GALA code cannot write.
 //
-// v77: a Go type holding an anonymous struct is recorded exactly even when a
-// field of the struct is unexported, as the generated Go now writes such
-// structs when it can (#1456). A v76 payload holds the lossy spelling.
+// v77: a Go type exact apart from the anonymous structs it holds is recorded
+// exactly, and a StructType records whether its fields are (Inexact), as the
+// generated Go now writes such structs when it can (#1456). A v76 payload
+// holds the lossy spelling and lacks the flag.
 const CacheVersion = "v77"
 
 // CompilerVersion is set by the CLI to include the compiler version and git commit

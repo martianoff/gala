@@ -15,20 +15,22 @@ const anonymousStructTypeHint = "pass the value only between Go calls, where Go 
 
 // anonymousStructTypeMessage is the GALA-E0090 message for typ, a type that
 // is or holds an anonymous Go struct type with an unexported field
-// (transpiler.StructType.HasUnexportedField).
+// (transpiler.StructType.Hidden).
 //
 // Such a type comes only from Go: GALA has no syntax for it. It is typed, so
 // a value of it can pass through, be received from or have its fields read,
 // and the generated Go writes it wherever it has to (a type argument, a var,
 // field or parameter type, a result type) when all its fields are exported.
-// Go lets no other package write one with an unexported field, so there
-// typeToExpr raises GALA-E0090 instead.
+// Go lets no other package write one with an unexported field or field type,
+// and a field type the type model does not record exactly (unsafe.Pointer,
+// an interface with an unexported method) would be written as another type,
+// so there typeToExpr raises GALA-E0090 instead.
 func (t *galaASTTransformer) anonymousStructTypeMessage(typ transpiler.Type) string {
 	what := "holds"
 	if _, ok := typ.(transpiler.StructType); ok {
 		what = "is"
 	}
-	return fmt.Sprintf("type `%s` %s an anonymous Go struct type with an unexported field, which only its own package can write", t.diagTypeName(typ), what)
+	return fmt.Sprintf("type `%s` %s an anonymous Go struct type with an unexported field or field type, which GALA cannot write", t.diagTypeName(typ), what)
 }
 
 // embeddedFieldName is the name Go gives an embedded field of type typ: the

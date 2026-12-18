@@ -2449,10 +2449,11 @@ func declaresMethod(named *types.Named, fn *types.Func) bool {
 // package variables, struct fields, and function parameters and results. A
 // defined type's underlying type keeps type literals too (definedUnderlying).
 //
-// A type holding an anonymous struct is spelled exactly, even when a field
-// of the struct is unexported, so a lambda over one (`func(*Box[struct{}])
-// int`) is written with it, or is GALA-E0090 where Go would not let it be
-// written, rather than Go with the instance's type arguments dropped (#1456).
+// A type exact apart from the anonymous structs it holds is spelled exactly,
+// even when a struct is not (StructType.Inexact), so a lambda over one
+// (`func(*Box[struct{}]) int`) is written with it, or is GALA-E0090 where
+// the struct cannot be written, rather than Go with the instance's type
+// arguments dropped (#1456).
 func spelledGoType(t types.Type) transpiler.Type { return spelledGoTypeIn(t, nil) }
 
 // ownPackage is pkg when it is the package being compiled (own), whose Go
@@ -2467,7 +2468,7 @@ func ownPackage(pkg *types.Package, own bool) *types.Package {
 // spelledGoTypeIn is spelledGoType for Go written in package home (see
 // spellsExactlyIn): the package's own unexported types spell exactly there.
 func spelledGoTypeIn(t types.Type, home *types.Package) transpiler.Type {
-	if (spellsExactlyIn(t, home) || holdsTypeLiteral(t, true)) && !holdsTypeLiteral(t, false) {
+	if spellsExactlyBesideStructs(t, home) && !holdsTypeLiteral(t, false) {
 		return convertGoType(t, true)
 	}
 	return goTypeToTranspilerType(t)
@@ -2910,7 +2911,7 @@ func convertGoType(t types.Type, exact bool) transpiler.Type {
 		// length) when the model spells it as Go has it; otherwise it is
 		// typed as the same type is outside a struct, so reading the field
 		// never yields a type that names a different Go type.
-		var st transpiler.StructType
+		st := transpiler.StructType{Inexact: !spellsExactly(t)}
 		for i := 0; i < t.NumFields(); i++ {
 			f := t.Field(i)
 			st.Fields = append(st.Fields, transpiler.StructField{
@@ -2936,9 +2937,10 @@ func convertGoType(t types.Type, exact bool) transpiler.Type {
 // the same type), so it does when the target does and every package the
 // target names is one GALA code can import, which an internal package of
 // another module tree is not (`os.FileMode` is `fs.FileMode`; an alias of
-// an internal package's type is not spelled).
-func aliasSpellsExactly(target types.Type, home *types.Package) bool {
-	return spellsExactlyIn(target, home) && importableFrom(target, home)
+// an internal package's type is not spelled). anyStruct is as for
+// spellsExactlyWith.
+func aliasSpellsExactly(target types.Type, home *types.Package, anyStruct bool) bool {
+	return spellsExactlyWith(target, home, anyStruct) && importableFrom(target, home)
 }
 
 // spelledAsAlias reports whether the Go alias t is written by its own name
@@ -3062,42 +3064,55 @@ func spellsExactly(t types.Type) bool { return spellsExactlyIn(t, nil) }
 // spellsExactlyIn is spellsExactly for Go written in package home, which
 // spells its own unexported names (nil: any other package).
 func spellsExactlyIn(t types.Type, home *types.Package) bool {
+	return spellsExactlyWith(t, home, false)
+}
+
+// spellsExactlyBesideStructs is spellsExactlyIn with every anonymous struct
+// counted as spelled: whether a type is exact apart from the anonymous
+// structs it holds, whose own exactness StructType.Inexact records.
+func spellsExactlyBesideStructs(t types.Type, home *types.Package) bool {
+	return spellsExactlyWith(t, home, true)
+}
+
+// spellsExactlyWith is spellsExactlyIn, with anyStruct counting every
+// anonymous struct as spelled (spellsExactlyBesideStructs).
+func spellsExactlyWith(t types.Type, home *types.Package, anyStruct bool) bool {
 	switch t := t.(type) {
 	case *types.Basic:
 		return t.Kind() != types.Invalid && t.Kind() != types.UnsafePointer && t.Info()&types.IsUntyped == 0
 	case *types.TypeParam:
 		return true
 	case *types.Alias:
-		return aliasSpellsExactly(aliasedType(t), home) || spelledAsAlias(t)
+		return aliasSpellsExactly(aliasedType(t), home, anyStruct) || spelledAsAlias(t)
 	case *types.Named:
 		obj := t.Obj()
 		if obj.IsAlias() {
-			return aliasSpellsExactly(types.Unalias(t), home)
+			return aliasSpellsExactly(types.Unalias(t), home, anyStruct)
 		}
 		if obj.Pkg() != nil && !obj.Exported() && obj.Pkg() != home {
 			return false
 		}
 		for i := 0; i < t.TypeArgs().Len(); i++ {
-			if !spellsExactlyIn(t.TypeArgs().At(i), home) {
+			if !spellsExactlyWith(t.TypeArgs().At(i), home, anyStruct) {
 				return false
 			}
 		}
 		return true
 	case *types.Pointer:
-		return spellsExactlyIn(t.Elem(), home)
+		return spellsExactlyWith(t.Elem(), home, anyStruct)
 	case *types.Slice:
-		return spellsExactlyIn(t.Elem(), home)
+		return spellsExactlyWith(t.Elem(), home, anyStruct)
 	case *types.Array:
-		return spellsExactlyIn(t.Elem(), home)
+		return spellsExactlyWith(t.Elem(), home, anyStruct)
 	case *types.Map:
-		return spellsExactlyIn(t.Key(), home) && spellsExactlyIn(t.Elem(), home)
+		return spellsExactlyWith(t.Key(), home, anyStruct) && spellsExactlyWith(t.Elem(), home, anyStruct)
 	case *types.Chan:
-		return spellsExactlyIn(t.Elem(), home)
+		return spellsExactlyWith(t.Elem(), home, anyStruct)
 	case *types.Signature:
-		return spellsExactlyIn(t.Params(), home) && spellsExactlyIn(t.Results(), home)
+		return spellsExactlyWith(t.Params(), home, anyStruct) && spellsExactlyWith(t.Results(), home, anyStruct)
 	case *types.Tuple:
 		for i := 0; i < t.Len(); i++ {
-			if !spellsExactlyIn(t.At(i).Type(), home) {
+			if !spellsExactlyWith(t.At(i).Type(), home, anyStruct) {
 				return false
 			}
 		}
@@ -3107,14 +3122,17 @@ func spellsExactlyIn(t types.Type, home *types.Package) bool {
 			return false
 		}
 		for i := 0; i < t.NumMethods(); i++ {
-			if m := t.Method(i); !m.Exported() && m.Pkg() != home || !spellsExactlyIn(m.Type(), home) {
+			if m := t.Method(i); !m.Exported() && m.Pkg() != home || !spellsExactlyWith(m.Type(), home, anyStruct) {
 				return false
 			}
 		}
 		return true
 	case *types.Struct:
+		if anyStruct {
+			return true
+		}
 		for i := 0; i < t.NumFields(); i++ {
-			if f := t.Field(i); !f.Exported() && f.Pkg() != home || !spellsExactlyIn(f.Type(), home) {
+			if f := t.Field(i); !f.Exported() && f.Pkg() != home || !spellsExactlyWith(f.Type(), home, anyStruct) {
 				return false
 			}
 		}

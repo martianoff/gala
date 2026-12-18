@@ -23,7 +23,9 @@ out. That happens wherever GALA spells a type:
 
 Go lets only the package that declares such a type write it, so the
 generated Go, in another package, cannot. An embedded field of an unexported
-type counts as unexported too. An anonymous struct whose fields are all
+type counts as unexported too, and so does a field whose type GALA cannot
+write as Go declares it: an unexported type, `unsafe.Pointer`, or an
+interface with an unexported method. An anonymous struct whose fields are all
 exported, such as the `struct{}` of a signal channel (`<-chan struct{}` from
 `ctx.Done()`) or `struct{ X int "json:\"x\"" }`, is written as Go declares
 it, tags kept, so `Some(ctx.Done())` compiles.
@@ -57,7 +59,7 @@ func main() {
 **Error output.**
 
 ```
-error[GALA-E0090]: type `struct{hits int}` is an anonymous Go struct type with an unexported field, which only its own package can write
+error[GALA-E0090]: type `struct{hits int}` is an anonymous Go struct type with an unexported field or field type, which GALA cannot write
   --> main.gala:6:18
   |
 6 |     val s = Some(lib.Stats())
