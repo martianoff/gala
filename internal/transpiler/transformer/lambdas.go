@@ -1774,8 +1774,6 @@ func (t *galaASTTransformer) tryRewriteAsPlaceholderLambda(
 	// below), so it does not widen the type.
 	typed := paramTypes[:min(placeholderCount, len(ft.Params))]
 	scopeType := placeholderScopeType(typed)
-	var body, bodyResultType ast.Expr
-	var takes *placeholderTakes
 	// A callback with no results, or a known one, never writes the body's
 	// type, so it is not inferred: inferring spells it, which fails
 	// (GALA-E0143) for a type the generated Go may not name, as the explicit
@@ -1786,14 +1784,38 @@ func (t *galaASTTransformer) tryRewriteAsPlaceholderLambda(
 	if knownResult {
 		want.known = ft.Results[0]
 	}
-	var err error
-	if scopeType.IsAny() && slices.ContainsFunc(typed, func(p transpiler.Type) bool { return !p.IsAny() }) {
-		body, bodyResultType, takes, err = t.lowerMixedPlaceholderBody(e, scopeType, paramTypes, len(ft.Params), want)
-	} else {
-		body, bodyResultType, takes, err = t.lowerPlaceholderBody(e, scopeType, nil, want)
+	mixed := scopeType.IsAny() && slices.ContainsFunc(typed, func(p transpiler.Type) bool { return !p.IsAny() })
+	lowerBody := func(want placeholderResult) (ast.Expr, ast.Expr, *placeholderTakes, error) {
+		if mixed {
+			return t.lowerMixedPlaceholderBody(e, scopeType, paramTypes, len(ft.Params), want)
+		}
+		return t.lowerPlaceholderBody(e, scopeType, nil, want)
 	}
+	// A body of untyped constants alone (`if (_ > 0) 1 else 0`) has no type
+	// of its own: its constants take the result the slot gives, though only
+	// a constant bound it (constBoundResult), as a constant argument filling
+	// the same type parameter does. Go then infers the call from the
+	// literal's written result, as from that argument. Should the constants
+	// not fit it (GALA-E0091), the body keeps its own type.
+	constBound := want.infer && len(ft.Results) == 1 && t.constBoundResult(s, ft.Results[0])
+	var undo func()
+	if constBound {
+		undo = t.snapshotTrialLowering()
+	}
+	body, bodyResultType, takes, err := lowerBody(want)
 	if err != nil {
 		return nil, false, err
+	}
+	if constBound && t.yieldsOnlyUntypedConsts(body) {
+		undo()
+		if constBody, _, constTakes, constErr := lowerBody(placeholderResult{known: ft.Results[0]}); constErr == nil {
+			body, bodyResultType, takes, knownResult = constBody, nil, constTakes, true
+		} else {
+			undo()
+			if body, bodyResultType, takes, err = lowerBody(want); err != nil {
+				return nil, false, err
+			}
+		}
 	}
 	line, col := e.at().start()
 

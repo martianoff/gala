@@ -8494,6 +8494,48 @@ func (t *galaASTTransformer) knownPlaceholderResult(s slot, r transpiler.Type) b
 	return t.declaresAnyResult(s) || transpiler.FirstType(r, transpiler.IsUnusableOrAny) == nil
 }
 
+// constBoundResult reports whether r, the one result of the function slot s,
+// is one knownPlaceholderResult leaves to the body only because an untyped
+// constant alone may have bound it: known, were the slot's result settled.
+func (t *galaASTTransformer) constBoundResult(s slot, r transpiler.Type) bool {
+	if s.settledResult {
+		return false
+	}
+	s.settledResult = true
+	return t.knownPlaceholderResult(s, r)
+}
+
+// yieldsOnlyUntypedConsts reports whether e, a lowered value, is made of
+// untyped constants alone: one (isUntypedConstArg), or an if, match or block
+// lowered to a function literal called in place, each value it returns one
+// such.
+func (t *galaASTTransformer) yieldsOnlyUntypedConsts(e ast.Expr) bool {
+	e = ast.Unparen(e)
+	if t.isUntypedConstArg(e) {
+		return true
+	}
+	call, isCall := e.(*ast.CallExpr)
+	if !isCall || len(call.Args) != 0 {
+		return false
+	}
+	lit, isLit := ast.Unparen(call.Fun).(*ast.FuncLit)
+	if !isLit || lit.Body == nil {
+		return false
+	}
+	returns, only := 0, true
+	ast.Inspect(lit.Body, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.ReturnStmt:
+			returns++
+			only = only && len(n.Results) == 1 && t.yieldsOnlyUntypedConsts(n.Results[0])
+		}
+		return only
+	})
+	return only && returns > 0
+}
+
 // goTypeKey returns the Go type info key of a type named as written: a bare
 // name the package's own .go files declare, or `qualifier.Name` of an import.
 func (t *galaASTTransformer) goTypeKey(name string) string {
