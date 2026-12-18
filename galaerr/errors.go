@@ -1267,6 +1267,12 @@ const (
 	// Go assigns a type parameter no value of a named type, and a type built
 	// from one is identical to no type that does not name it.
 	CodeTypedValueForTypeParam ErrorCode = "GALA-E0149"
+
+	// E0150: a `var` written with the type `Immutable[T]`, or an alias of
+	// it: a local or package-level var (`var x Immutable[int]`) or a var
+	// field (`struct Cell(var Stored Immutable[int])`). A var can change and
+	// an Immutable[T] cannot; immutability is spelled with `val`.
+	CodeImmutableVar ErrorCode = "GALA-E0150"
 )
 
 // InternalTransformerPanicHint is the hint attached to every GALA-E0017.

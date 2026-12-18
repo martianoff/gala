@@ -6,10 +6,7 @@
 - a function, method or lambda parameter not declared `var`;
 - a receiver;
 - an immutable field (`n` in `struct Obj(n int)`);
-- a field reached through a `val` (`&o.n` where `o` is a `val`);
-- a `var` written `Immutable[T]` (`var w Immutable[int]`), a field of one, or a `var` copied from one
-  (`var x = w`): it is typed `T`, but
-  its value is held in an immutable box, which has no addressable `T`.
+- a field reached through a `val` (`&o.n` where `o` is a `val`).
 
 `&x` is a `*T`, and a `*T` can write, so a pointer to any of these would be a
 way to change it. Only something that can change has an address: a `var`, a
@@ -79,8 +76,7 @@ func main() {
 }
 ```
 
-For a `var` written `Immutable[T]`, or copied from one, declare it with the plain type
-(`var w int`, `var x int = w`). For a parameter, declare it `var n`. For a receiver, declare the method on a
+For a parameter, declare it `var n`. For a receiver, declare the method on a
 pointer receiver (`func (c *Counter) ...`), which is already a pointer. For an
 immutable field, declare the field `var`.
 

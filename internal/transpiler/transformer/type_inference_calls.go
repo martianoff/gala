@@ -88,10 +88,9 @@ func (t *galaASTTransformer) inferSelectorExprType(e *ast.SelectorExpr) transpil
 			qualName := pkgName + "." + e.Sel.Name
 			// An imported package-level binding: a var is T, a val the
 			// std.Immutable[T] it lowers to — even with T unknown, so the
-			// unwrap still happens. A val that is the box of a box var
-			// (#1701) is that box, as the box var is.
+			// unwrap still happens.
 			if pv := t.importedPackageVal(x.Name, e.Sel.Name); pv != nil {
-				if !pv.IsVal || pv.Boxed {
+				if !pv.IsVal {
 					return pv.Type
 				}
 				return transpiler.GenericType{
@@ -801,12 +800,6 @@ func (t *galaASTTransformer) inferGetMethodType(e *ast.CallExpr, sel *ast.Select
 	var isVal bool
 	var isImmutableFieldAccess bool
 	if id, ok := sel.X.(*ast.Ident); ok {
-		// A var written Immutable[T] is the box, typed as the T it holds.
-		if t.isBoxVar(id.Name) && len(e.Args) == 0 {
-			if typ := t.getType(id.Name); !transpiler.IsUnusable(typ) && !t.isImmutableType(typ) {
-				return typ
-			}
-		}
 		if t.isBoxedVal(id.Name) {
 			isVal = true
 			// For vals, the stored type is already the inner type (e.g., Array[int] not Immutable[Array[int]])

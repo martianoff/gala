@@ -6,10 +6,8 @@ import "testing"
 // not wrapped a second time, so it is the same field as one declared T: its
 // value is a T, wrapped once, however it is supplied (positionally, by name,
 // as a Copy override or as the field's default), and reading it yields a T.
-// A var field declared Immutable[T] stores its value as is, so the value is
-// the Immutable[T] itself.
 func TestShorthandImmutableTypedField(t *testing.T) {
-	const prelude = "package main\n\nstruct Box(X Immutable[int])\n\nstruct Wide(X Immutable[int64])\n\nstruct VBox(var X Immutable[int])\n\nstruct GBox[T any](X Immutable[T], Y T)\n\nstruct DBox(X Immutable[int64] = 5)\n\n"
+	const prelude = "package main\n\nstruct Box(X Immutable[int])\n\nstruct Wide(X Immutable[int64])\n\nstruct GBox[T any](X Immutable[T], Y T)\n\nstruct DBox(X Immutable[int64] = 5)\n\n"
 	tests := []struct {
 		name     string
 		body     string
@@ -44,16 +42,6 @@ func TestShorthandImmutableTypedField(t *testing.T) {
 			name:     "field default",
 			body:     "func main() { Println(DBox().X) }\n",
 			contains: []string{"DBox{X: std.NewImmutable[int64](5)}"},
-		},
-		{
-			name:     "var field, named argument",
-			body:     "func main() { Println(VBox(X = 8).X) }\n",
-			contains: []string{"VBox{X: std.NewImmutable[int](8)}"},
-		},
-		{
-			name:     "var field, positional argument",
-			body:     "func main() { Println(VBox(9).X) }\n",
-			contains: []string{"VBox{X: std.NewImmutable[int](9)}"},
 		},
 		{
 			name:     "generic struct, named arguments, explicit type argument",

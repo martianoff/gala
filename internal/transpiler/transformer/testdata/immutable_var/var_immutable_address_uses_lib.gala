@@ -1,0 +1,8 @@
+package lib
+
+// Formerly examples/var_immutable_address_uses/lib/lib.gala, which declared vars
+// written Immutable[T]. Such a var is now GALA-E0150, so the file is a
+// compile-fail check (immutable_var_test.go).
+
+// A box var read from another package.
+var Shared Immutable[int] = NewImmutable(4)

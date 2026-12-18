@@ -1443,8 +1443,7 @@ func (a *galaAnalyzer) analyzeFile(docs galaparser.Docs, handle *galaparser.Nati
 
 	// 2b. Record this file's package-level val/var declarations so cross-file
 	// references unwrap their std.Immutable[T] wrapper correctly.
-	a.extractPackageValsNative(nf, pkgName, richAST, docs, absFilePath, decls)
-	decls.markBoxedRefs(richAST)
+	a.extractPackageValsNative(nf, pkgName, richAST, docs, absFilePath)
 
 	// 2c. A struct field and a method of one name, which Go cannot hold.
 	if err := a.fieldNamedLikeMethodError(richAST, pkgName, filePath); err != nil {
@@ -1586,7 +1585,7 @@ func (a *galaAnalyzer) inferPackageValTypes(richAST *transpiler.RichAST, files [
 				if pv := richAST.PackageVals[name]; pv != nil && pv.Type.IsNil() {
 					typed := *pv
 					typed.Type = inferred.Type
-					typed.Certain = inferred.Certain && !pv.Boxed
+					typed.Certain = inferred.Certain
 					richAST.PackageVals[name] = &typed
 					progress = true
 				}
@@ -3638,41 +3637,6 @@ type packageDecls struct {
 	// keywordlessFields holds the shorthand fields declared without `val` or
 	// `var`, for markStoredAsDeclared once every alias is known.
 	keywordlessFields []shorthandField
-	// boxRefs holds the package-level vals and vars initialized by a bare
-	// reference to another binding of the package, for markBoxedRefs once
-	// every file's are recorded.
-	boxRefs []packageValRef
-}
-
-// packageValRef is a package-level val or var, name, whose initializer is a
-// bare reference to the binding op names (`var copied = total`).
-type packageValRef struct {
-	name string
-	op   packageValOperand
-}
-
-// markBoxedRefs marks as a box each val or var of d.boxRefs whose
-// initializer reads a box var (#1686, #1701): its Go var is that box, as a
-// var written Immutable[T]'s is, rather than a box of the box. The box var
-// may be declared after the binding, in the same file or another, and may
-// itself be such a binding, so this runs once all are recorded, until
-// nothing changes. A binding whose type was not known yet takes the box
-// var's.
-func (d *packageDecls) markBoxedRefs(richAST *transpiler.RichAST) {
-	for changed := true; changed; {
-		changed = false
-		for _, ref := range d.boxRefs {
-			pv, src := richAST.PackageVals[ref.name], packageValRefMeta(ref.op, richAST)
-			if pv == nil || pv.Boxed || src == nil || !src.Boxed {
-				continue
-			}
-			pv.Boxed, pv.Certain = true, false
-			if transpiler.IsUnusable(pv.Type) {
-				pv.Type = src.Type
-			}
-			changed = true
-		}
-	}
 }
 
 // shorthandField is the field at index of the shorthand struct meta

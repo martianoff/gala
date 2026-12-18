@@ -1,0 +1,36 @@
+package main
+
+import . "martianoff/gala/collection_immutable"
+
+// A call on an Immutable[T] value named like one of the box's own methods
+// (Get, GetAny) that passes arguments is T's method when T has one: the
+// box's methods take none. `a.Get(0)` on an Immutable[Array[int]] is
+// `a.Get().Get(0)`; `a.Get()` is still the box's, and gives the Array.
+
+struct Shelf(names Array[string])
+
+func (s Shelf) Get(i int) string = s.names.Get(i)
+
+struct Stock(val Items Immutable[Array[int]])
+
+func firstOf(a Immutable[Array[int]]) int = a.Get(0)
+
+func lookup(m Immutable[HashMap[string, int]], key string) Option[int] = m.Get(key)
+
+func shelfAt(s Immutable[Shelf], i int) string = s.Get(i)
+
+func wrapped() Immutable[Array[int]] = NewImmutable(ArrayOf(7, 8, 9))
+
+func whole(o Immutable[Option[int]]) Option[int] = o.Get()
+
+func main() {
+    Println(firstOf(NewImmutable(ArrayOf(1, 2))))
+    Println(lookup(NewImmutable(HashMapOf(("a", 1), ("b", 2))), "b"))
+    Println(shelfAt(NewImmutable(Shelf(ArrayOf("x", "y"))), 1))
+    Println(wrapped().Get(2))
+    Println(wrapped().Get())
+    Println(whole(NewImmutable(Some(4))))
+    val stock = Stock(NewImmutable(ArrayOf(5, 6)))
+    Println(stock.Items.Get(1))
+    Println(ArrayOf(NewImmutable(ArrayOf(10, 11))).Head().Get(1))
+}

@@ -2,11 +2,9 @@ package main
 
 // A field declared Immutable[T] takes a T however its value is supplied:
 // positionally, by name, as a Copy override or as its default. The value is
-// wrapped once. A var field declared Immutable[T] takes the Immutable[T].
+// wrapped once.
 
 struct Counter(Label string, Hits Immutable[int64] = 1)
-
-struct Cell(var Stored Immutable[int])
 
 struct Holder[T any](Inner Immutable[T], Spare T)
 
@@ -19,8 +17,6 @@ func main() {
     Println(s"${named.Label} ${named.Hits}")
     Println(s"${defaulted.Label} ${defaulted.Hits}")
     Println(s"${copied.Label} ${copied.Hits}")
-
-    Println(Cell(5).Stored.Get() + Cell(Stored = 6).Stored.Get())
 
     val inferred = Holder(Inner = "in", Spare = "spare")
     val explicit = Holder[int](Inner = 7, Spare = 8)

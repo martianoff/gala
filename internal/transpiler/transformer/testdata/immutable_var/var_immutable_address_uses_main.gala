@@ -1,6 +1,9 @@
 package main
 
-import "martianoff/gala/examples/var_immutable_address_uses/lib"
+// Formerly examples/var_immutable_address_uses/main.gala, which declared vars
+// written Immutable[T]. Such a var is now GALA-E0150, so the file is a
+// compile-fail check (immutable_var_test.go). The import of its lib package,
+// removed with it, and the reads of that package are left out.
 
 // The address of a var written Immutable[T] is the box's own wherever the
 // box is spelled: a box method called on it, a comparison with a
@@ -13,20 +16,14 @@ func same(p *Immutable[int], q *Immutable[int]) bool = p == q
 
 func peekAny[T any](p *Immutable[T]) T = (*p).Get()
 
-// Inside a function generic over its own T, a callee's T is still the callee's.
-func inGeneric[T any](label T) string = s"${label} ${peekAny(&lib.Shared)}"
-
 func main() {
     var w Immutable[int] = NewImmutable(1)
     var other Immutable[int] = NewImmutable(1)
-    Println((&w).Get(), (&lib.Shared).Get())
     val q *Immutable[int] = &w
     Println(&w == q, &w != q, &w == &other, same(&w, &w))
     val read = (p *Immutable[int]) => (*p).Get() + 10
     val pick = { case p: *Immutable[int] => (*p).Get() + 20 }
     Println(read(&w), pick(&w))
     w = NewImmutable(2)
-    Println(peek(&lib.Shared), (*q).Get(), read(&lib.Shared))
     val count = (ps ...*Immutable[int]) => ps.Size()
-    Println(count(&w, &lib.Shared), inGeneric("in"))
 }

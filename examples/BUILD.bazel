@@ -113,9 +113,6 @@ filegroup(
         "newimmutable_nil.gala",
         "package_tuple_destructure/main.gala",
         "package_tuple_destructure/values.gala",
-        "package_val_box_var/lib/lib.gala",
-        "package_val_box_var/main.gala",
-        "package_val_box_var/vals.gala",
         "package_val_receiver_default/main.gala",
         "package_val_receiver_default/vals.gala",
         "sealed_done_state_pkg/state/helpers.gala",
@@ -131,8 +128,6 @@ filegroup(
         "type_alias_lib_match/types.gala",
         "type_alias_lib_match_test.gala",
         "use_cross_file_unwrap_lib.gala",
-        "var_immutable_address_uses/lib/lib.gala",
-        "var_immutable_address_uses/main.gala",
         "wrapper_method_lambda/main.gala",
     ],
     visibility = ["//visibility:public"],
@@ -2728,60 +2723,6 @@ gala_exec_test(
     name = "tuple_destructuring",
     src = "tuple_destructuring.gala",
     expected = "tuple_destructuring.out",
-)
-
-# A package-level val that reads a box var is that box, read the same from
-# its own file, another file of the package and another package (#1701).
-gala_library(
-    name = "package_val_box_var_lib",
-    srcs = ["package_val_box_var/lib/lib.gala"],
-    importpath = "martianoff/gala/examples/package_val_box_var/lib",
-    visibility = ["//visibility:public"],
-)
-
-gala_exec_test(
-    name = "package_val_box_var",
-    srcs = [
-        "package_val_box_var/main.gala",
-        "package_val_box_var/vals.gala",
-    ],
-    expected = "package_val_box_var/main.out",
-    gala_deps = [":package_val_box_var_lib"],
-)
-
-# A var written `Immutable[T]` holds the box itself (#1660).
-gala_exec_test(
-    name = "var_immutable_type",
-    src = "var_immutable_type.gala",
-    expected = "var_immutable_type.out",
-)
-
-gala_exec_test(
-    name = "var_immutable_read",
-    src = "var_immutable_read.gala",
-    expected = "var_immutable_read.out",
-)
-
-gala_exec_test(
-    name = "var_immutable_address",
-    src = "var_immutable_address.gala",
-    expected = "var_immutable_address.out",
-)
-
-# The address of a box var where no parameter takes it: a box method, a
-# comparison, a function value, and a box var of another package.
-gala_library(
-    name = "var_immutable_address_uses_lib",
-    srcs = ["var_immutable_address_uses/lib/lib.gala"],
-    importpath = "martianoff/gala/examples/var_immutable_address_uses/lib",
-    visibility = ["//visibility:public"],
-)
-
-gala_exec_test(
-    name = "var_immutable_address_uses",
-    srcs = ["var_immutable_address_uses/main.gala"],
-    expected = "var_immutable_address_uses/main.out",
-    gala_deps = [":var_immutable_address_uses_lib"],
 )
 
 # Mutable tuple destructuring: var (a, b) = tuple, then reassign a and b
@@ -6324,6 +6265,23 @@ gala_exec_test(
     name = "immutable_typed_field_ctor",
     src = "immutable_typed_field_ctor.gala",
     expected = "immutable_typed_field_ctor.out",
+)
+
+# A call with arguments on an Immutable[T] value, named like one of the box's
+# own methods (Get), is T's method: `a.Get(0)` is `a.Get().Get(0)` (#1749).
+gala_exec_test(
+    name = "immutable_get_routing",
+    src = "immutable_get_routing.gala",
+    expected = "immutable_get_routing.out",
+    deps = ["//collection_immutable"],
+)
+
+# A field that can be written and whose type is Immutable[T] takes the box it
+# is assigned, not the value in it.
+gala_exec_test(
+    name = "immutable_field_assign",
+    src = "immutable_field_assign.gala",
+    expected = "immutable_field_assign.out",
 )
 
 # A generic struct constructor or companion Apply given only its leading type

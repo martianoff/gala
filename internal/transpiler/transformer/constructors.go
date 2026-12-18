@@ -46,10 +46,7 @@ func (t *galaASTTransformer) lowerIdentifier(name string, at srcNode) (ast.Expr,
 				return nil, err
 			}
 		}
-		// A boxed val, and a var written Immutable[T] (markBoxVar), is read
-		// as the value in its box; a slot that takes the box takes it back
-		// (asBox).
-		if _, boxed := t.valKind(name); boxed || s.boxVars[name] {
+		if t.isBoxedVal(name) {
 			t.markSourceRef(ident)
 			return &ast.CallExpr{
 				Fun: &ast.SelectorExpr{
@@ -293,13 +290,7 @@ func (t *galaASTTransformer) wrapImmutableFieldValueTypes(value ast.Expr, fieldT
 // (`std.NewImmutable[func(int) int](nil)`).
 //
 // target may be nil or unresolved, in which case the inferred form is kept.
-//
-// A var written Immutable[T] (markBoxVar) is the box already: one for a slot
-// of its element type is taken as it is.
 func (t *galaASTTransformer) newImmutableFor(value ast.Expr, target transpiler.Type) ast.Expr {
-	if t.isBoxOf(value, target) {
-		return t.asBox(value)
-	}
 	if typeArg := t.immutableTypeArg(value, target); typeArg != nil {
 		return &ast.CallExpr{
 			Fun:  &ast.IndexExpr{X: t.stdIdent(transpiler.FuncNewImmutable), Index: typeArg},

@@ -137,19 +137,15 @@ func (t *galaASTTransformer) lowerIncDec(d incDecDecl) (ast.Stmt, error) {
 	if err != nil {
 		return nil, err
 	}
-	tok, op := token.INC, token.ADD
-	if d.dec {
-		tok, op = token.DEC, token.SUB
-	}
-	// A var written Immutable[T] is the box: its value is stepped and boxed
-	// again. Its read (`w.Get()`) is not a path through a val.
-	if name := d.expr.bareIdent(); name != "" && t.isBoxVar(name) {
-		return t.boxUpdate(ast.NewIdent(name), op, &ast.BasicLit{Kind: token.INT, Value: "1"}), nil
-	}
 	if err := t.immutableFieldWriteError(d.expr.at(), expr, "increment/decrement"); err != nil {
 		return nil, err
 	}
 	expr = t.sealPlainValPath(expr)
+
+	tok := token.INC
+	if d.dec {
+		tok = token.DEC
+	}
 
 	return &ast.IncDecStmt{
 		X:   expr,
@@ -254,11 +250,6 @@ func (t *galaASTTransformer) lowerAssignment(d assignDecl) (ast.Stmt, error) {
 		if err != nil {
 			return nil, err
 		}
-		if name := target.bareIdent(); name != "" && t.isBoxVar(name) {
-			// A var written Immutable[T] is read as its value; the box is
-			// what is assigned to.
-			e = t.asBox(e)
-		}
 		lhsExprs[i] = e
 	}
 	discard := len(targets) == 1 && discards[0]
@@ -297,16 +288,16 @@ func (t *galaASTTransformer) lowerAssignment(d assignDecl) (ast.Stmt, error) {
 			if err := t.checkAssignFill(rhs, t.getExprTypeName(lhsExprs[i]), values[i].at()); err != nil {
 				return nil, err
 			}
-			t.settleBoxAddress(rhs, t.getExprTypeName(lhsExprs[i]))
 		}
 	}
 
-	// A var written `Immutable[T]` takes the box as it is (#1660), in a
-	// tuple assignment too (`a, n = NewImmutable(3), 4`).
+	// A field that can be written and holds an Immutable[T] (`h.Item` of a
+	// `var Item T` with T an Immutable[int], or a Go struct's field of that
+	// type) takes the box as it is, in a tuple assignment too.
 	unwrappedRhs := make([]ast.Expr, len(rhsExprs))
 	for i, r := range rhsExprs {
-		if d.op == "=" && len(rhsExprs) == len(targets) && !discards[i] && t.assignsBox(targets[i], lhsExprs[i]) {
-			unwrappedRhs[i] = t.boxFor(targets[i].bareIdent(), r)
+		if d.op == "=" && len(rhsExprs) == len(lhsExprs) && !discards[i] && t.assignsBoxField(lhsExprs[i]) {
+			unwrappedRhs[i] = r
 			continue
 		}
 		unwrappedRhs[i] = t.unwrapImmutable(r)
@@ -344,12 +335,6 @@ func (t *galaASTTransformer) lowerAssignment(d assignDecl) (ast.Stmt, error) {
 	default:
 		return nil, semanticErrorAtStart(d.at, fmt.Sprintf("unknown assignment operator: %s", op))
 	}
-	// A compound assignment to a var written Immutable[T] computes from the
-	// value in its box and boxes the result again.
-	if box, ok := lhsExprs[0].(*ast.Ident); ok && tok != token.ASSIGN && len(lhsExprs) == 1 && len(unwrappedRhs) == 1 && t.isBoxVar(box.Name) {
-		// ADD_ASSIGN through QUO_ASSIGN follow ADD through QUO in order.
-		return t.boxUpdate(box, tok-token.ADD_ASSIGN+token.ADD, unwrappedRhs[0]), nil
-	}
 
 	return &ast.AssignStmt{
 		Lhs: lhsExprs,
@@ -358,13 +343,10 @@ func (t *galaASTTransformer) lowerAssignment(d assignDecl) (ast.Stmt, error) {
 	}, nil
 }
 
-// assignsBox reports whether target, lowered to lowered, is a var written
-// Immutable[T], whose Go var is the box: one named directly (markBoxVar), or
-// a selected `var` of that type that is no immutable field (`s.u`).
-func (t *galaASTTransformer) assignsBox(target exprSrc, lowered ast.Expr) bool {
-	if name := target.bareIdent(); name != "" {
-		return t.isBoxVar(name)
-	}
+// assignsBoxField reports whether lowered, an assignment target, is a field
+// that can be written and whose type is Immutable[T]: the target takes the
+// box itself, not the value in it.
+func (t *galaASTTransformer) assignsBoxField(lowered ast.Expr) bool {
 	sel, ok := lowered.(*ast.SelectorExpr)
 	if !ok {
 		return false
@@ -398,10 +380,6 @@ func (t *galaASTTransformer) lowerShortVarDecl(d shortVarDecl, mutable bool) (as
 	rhs := make([]ast.Expr, 0)
 	for i, idCtx := range idsCtx {
 		name := idCtx.text
-		// A name that reads the box of a box var (`y := w`) is that box in Go
-		// (#1686). Asked before the name is bound, which may shadow it
-		// (`w := w`). A for loop's counter is left as it is.
-		boxRead := !mutable && t.readsBox(rhsExprs[i])
 		typeName := t.getExprTypeName(rhsExprs[i])
 		if qName := t.lookupTypeName(typeName.String()); !qName.IsNil() {
 			typeName = qName
@@ -412,19 +390,9 @@ func (t *galaASTTransformer) lowerShortVarDecl(d shortVarDecl, mutable bool) (as
 		} else {
 			t.addVal(name, typeName)
 		}
-		if boxRead {
-			t.markBoxVar(name)
-		}
 		lhs = append(lhs, ast.NewIdent(name))
 
-		var val ast.Expr
-		if boxRead {
-			// The read is the value in the box (`w.Get()`); the name holds
-			// the box itself.
-			val = t.asBox(rhsExprs[i])
-		} else {
-			val = t.unwrapImmutable(rhsExprs[i])
-		}
+		val := t.unwrapImmutable(rhsExprs[i])
 		t.bindGoResult(name, val)
 
 		if t.isNoneCall(val) {

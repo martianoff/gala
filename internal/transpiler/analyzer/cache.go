@@ -341,7 +341,10 @@ import (
 // v74: a package-level binding records whether Go types it as its recorded
 // type in every file (PackageValMetadata.Certain), so another file reads it
 // as certain, as its own file does. A v73 payload lacks the field.
-const CacheVersion = "v74"
+//
+// v75: PackageValMetadata.Boxed is gone, with the vars written Immutable[T]
+// it marked (GALA-E0150). A v74 payload holds the field.
+const CacheVersion = "v75"
 
 // CompilerVersion is set by the CLI to include the compiler version and git commit
 // in the cache directory path. When the transpiler binary is upgraded, the cache path

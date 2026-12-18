@@ -4,7 +4,7 @@ title: "GALA Compiler Error Codes — Complete Reference (GALA-E0001 to GALA-E00
 description: "Every GALA compile-time error code explained: what it means, the code that triggers it, the exact compiler message, and how to fix it. Searchable reference for GALA-E0001 through GALA-E0048."
 keywords: "gala error codes, gala compiler errors, gala-e0001, gala-e0038, gala-e0039, gala-e0040, gala-e0041, gala semantic error, gala transpiler error, gala compile error reference, golang transpiler error codes"
 permalink: /docs/errors/
-last_modified_at: 2026-11-20
+last_modified_at: 2026-12-17
 ---
 
 <p class="breadcrumb"><a href="/">Home</a> / <a href="/docs/">Docs</a> / Error Codes</p>
@@ -196,6 +196,7 @@ Same code, same message; the column is zero-based in the terse form. See [Compil
 | [GALA-E0147](/docs/errors/gala-e0147/) | A member of the pattern's type read through a wildcard typed pattern's name on an `any` or type-parameter subject | Pattern matching |
 | [GALA-E0148](/docs/errors/gala-e0148/) | A package type a generated lambda parameter or type argument would write where a type parameter of the same name hides it | Type inference |
 | [GALA-E0149](/docs/errors/gala-e0149/) | A value of a concrete type where a type parameter, or a type built from one, is expected | Type inference |
+| [GALA-E0150](/docs/errors/gala-e0150/) | A `var` written `Immutable[T]`, or an alias of it: a local or package-level `var`, or a `var` field | Immutability |
 
 Every code the compiler can emit now has a page. Codes are never renumbered and never change meaning, so a code you find in an old build log still means the same thing here.
 
@@ -241,7 +242,7 @@ Everyday type mismatches transpile cleanly and surface from the **Go compiler** 
 
 **Control flow** — [E0015](/docs/errors/gala-e0015/) bare `return` in a match whose value is used · [E0059](/docs/errors/gala-e0059/) `break` or `continue` that cannot reach its loop (outside a loop, in a lambda, or in a match or if-expression whose value is used) · [E0069](/docs/errors/gala-e0069/) a `return` that would leave only a match or if-expression whose value is used.
 
-**Immutability and concurrency safety** — [E0001](/docs/errors/gala-e0001/), [E0037](/docs/errors/gala-e0037/), [E0053](/docs/errors/gala-e0053/) pointer method or print on a copy of a lock or builder · [E0110](/docs/errors/gala-e0110/) a pointer method that changes its receiver, called on a `val` · [E0076](/docs/errors/gala-e0076/) the address of a `val`, a parameter or a receiver. See [Immutability](/features/immutability/) and [Concurrency Safety](/features/concurrency-safety/).
+**Immutability and concurrency safety** — [E0001](/docs/errors/gala-e0001/), [E0037](/docs/errors/gala-e0037/), [E0053](/docs/errors/gala-e0053/) pointer method or print on a copy of a lock or builder · [E0110](/docs/errors/gala-e0110/) a pointer method that changes its receiver, called on a `val` · [E0076](/docs/errors/gala-e0076/) the address of a `val`, a parameter or a receiver · [E0150](/docs/errors/gala-e0150/) a `var` written `Immutable[T]`. See [Immutability](/features/immutability/) and [Concurrency Safety](/features/concurrency-safety/).
 
 **Ownership (`inout`)** — [E0111](/docs/errors/gala-e0111/) an `inout` argument that is not `&` of a mutable place · [E0112](/docs/errors/gala-e0112/) one call lending a place twice · [E0113](/docs/errors/gala-e0113/) an `inout` place that escapes its call · [E0114](/docs/errors/gala-e0114/) an `inout`-receiver method called on a value that is not a place · [E0115](/docs/errors/gala-e0115/) an `inout` place used inside `Try` · [E0116](/docs/errors/gala-e0116/) an `inout` interface method implemented without an `inout` receiver. See [`inout` parameters](/docs/language-reference/#inout-parameters).
 

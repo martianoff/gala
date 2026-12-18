@@ -373,35 +373,16 @@ func (t *galaASTTransformer) lowerValDecl(d bindingDecl) (ast.Decl, error) {
 			typeName = qName
 		}
 
-		// A local val that reads the box of a box var (`val y = w`) is that box
-		// in Go, so it is a box var too (#1686). Asked before the val is
-		// bound, which may shadow the box var it reads (`val w = w`).
-		boxRead := annotType == nil && !t.valsAreBoxed() && i < len(rhsExprs) && t.readsBox(rhsExprs[i])
-		// A package-level val the analyzer marked as reading a box var is
-		// that box too, rather than a box of it (#1701): bound as every
-		// file binds it (registerPackageVal).
-		packageBox := annotType == nil && t.valsAreBoxed() && t.isBoxedPackageVal(name)
-		certain := t.certainBinding(annotType, initializerOf(t.exprsOf(d.exprs), i, len(namesCtx)), typeName, inits, i, boxRead || packageBox) ||
-			!packageBox && t.packageValCertain(name, typeName)
-		if packageBox {
-			t.addVal(name, typeName)
-		} else {
-			t.addDeclaredVal(name, typeName)
-		}
+		certain := t.certainBinding(annotType, initializerOf(t.exprsOf(d.exprs), i, len(namesCtx)), typeName, inits, i) ||
+			t.packageValCertain(name, typeName)
+		t.addDeclaredVal(name, typeName)
 		if certain {
 			t.markCertainType(name)
-		}
-		if boxRead || packageBox {
-			t.markBoxVar(name)
 		}
 		idents = append(idents, t.declaredName(d, "val", id))
 
 		var val ast.Expr
 		switch {
-		case boxRead || packageBox:
-			// The read is the value in the box (`w.Get()`); the val holds
-			// the box itself.
-			val = t.asBox(rhsExprs[i])
 		case i < len(rhsExprs):
 			val = t.unwrapImmutable(rhsExprs[i])
 		default:
@@ -414,11 +395,7 @@ func (t *galaASTTransformer) lowerValDecl(d bindingDecl) (ast.Decl, error) {
 			return nil, t.semanticErrorIn(d.at.rng(), "variable assigned to None() must have an explicit type")
 		}
 
-		if packageBox {
-			wrappedValues = append(wrappedValues, val)
-		} else {
-			wrappedValues = append(wrappedValues, t.valInitializer(declType, val))
-		}
+		wrappedValues = append(wrappedValues, t.valInitializer(declType, val))
 	}
 
 	return &ast.GenDecl{
@@ -724,6 +701,29 @@ func spanErrorAt(code galaerr.ErrorCode, from, to srcRange, msg, hint string) er
 	return err
 }
 
+// immutableVarError is GALA-E0150 for a var, or a var field (what), named
+// name and written typ, which lowers to written: an Immutable[T] or an alias
+// of it. A var can change and an Immutable[T] cannot, so immutability is
+// spelled with `val`. nil for any other type, and for none (written nil).
+func (t *galaASTTransformer) immutableVarError(written transpiler.Type, typ typeSrc, what, name string) error {
+	if written == nil {
+		return nil
+	}
+	elemType, ok := t.immutableElemType(t.followAliasChain(written))
+	if !ok {
+		return nil
+	}
+	elem := displayType(elemType)
+	r := typ.at().rng()
+	msg := fmt.Sprintf("%s %s cannot be written %s: a var can change, and an Immutable[%s] cannot", what, name, oneLine(typ.sourceText()), elem)
+	keep := "it `val " // a field is immutable without a keyword
+	if what != "var" {
+		keep = "the field `"
+	}
+	return spanErrorAt(galaerr.CodeImmutableVar, r, r, msg,
+		fmt.Sprintf("declare %[1]s%[2]s %[3]s`, or `var %[2]s %[3]s` to change it", keep, name, elem))
+}
+
 // lowerVarDecl lowers a var declaration.
 func (t *galaASTTransformer) lowerVarDecl(d bindingDecl) (ast.Decl, error) {
 	// Handle tuple pattern: var (a, b) = tuple
@@ -739,14 +739,23 @@ func (t *galaASTTransformer) lowerVarDecl(d bindingDecl) (ast.Decl, error) {
 			return nil, err
 		}
 	}
+	var writtenType transpiler.Type
+	if d.typ.ok() {
+		if typeExpr, terr := t.lowerType(d.typ); terr == nil {
+			writtenType = t.astTypeToTranspilerType(typeExpr)
+		}
+	}
+	if len(namesCtx) > 0 {
+		if err := t.immutableVarError(writtenType, d.typ, "var", namesCtx[0].text); err != nil {
+			return nil, err
+		}
+	}
 
 	// As in lowerValDecl, an explicit type is the initializer's expected
 	// type.
 	var declaredType transpiler.Type
-	if d.typ.ok() && len(namesCtx) == 1 {
-		if typeExpr, terr := t.lowerType(d.typ); terr == nil {
-			declaredType = t.astTypeToTranspilerType(typeExpr)
-		}
+	if len(namesCtx) == 1 {
+		declaredType = writtenType
 	}
 
 	rhsExprs := make([]ast.Expr, 0)
@@ -755,14 +764,6 @@ func (t *galaASTTransformer) lowerVarDecl(d bindingDecl) (ast.Decl, error) {
 		rhsExprs, err = t.lowerDeclarationInitializers(t.exprsOf(d.exprs), len(namesCtx), declaredType)
 		if err != nil {
 			return nil, err
-		}
-		// Each of several values fills a var of the written type.
-		if d.typ.ok() && len(namesCtx) > 1 && len(rhsExprs) == len(namesCtx) {
-			if typeExpr, terr := t.lowerType(d.typ); terr == nil {
-				for _, r := range rhsExprs {
-					t.settleBoxAddress(r, t.astTypeToTranspilerType(typeExpr))
-				}
-			}
 		}
 	}
 
@@ -778,23 +779,15 @@ func (t *galaASTTransformer) lowerVarDecl(d bindingDecl) (ast.Decl, error) {
 		name := id.text
 		var typeName transpiler.Type = transpiler.NilType{}
 		if d.typ.ok() {
-			// Try to get type name from transformed type
-			typeExpr, _ := t.lowerType(d.typ)
-			typeName = t.astTypeToTranspilerType(typeExpr)
-			t.isImmutableType(typeName) // This will panic if recursive
+			if writtenType != nil {
+				typeName = writtenType
+			}
 		} else if inits.exprs != nil {
 			typeName = t.initType(inits, i)
 		} else if i < len(callReturns) && callReturns[i] != nil {
 			typeName = callReturns[i]
 		}
 
-		// A var written `Immutable[T]` holds the box itself, as its Go var
-		// does: its initializer and assignments keep it (#1660). Its scope
-		// type stays T, as every read of it has been lowered.
-		// So does one inferred from such a var (`var x = w`), whose Go var
-		// the box initializes.
-		boxVar := d.typ.ok() && t.isImmutableType(typeName) ||
-			!d.typ.ok() && len(rhsExprs) == len(namesCtx) && t.isBoxVarRead(rhsExprs[i])
 		if t.isImmutableType(typeName) {
 			if gen, ok := typeName.(transpiler.GenericType); ok && len(gen.Params) > 0 {
 				typeName = gen.Params[0]
@@ -809,15 +802,12 @@ func (t *galaASTTransformer) lowerVarDecl(d bindingDecl) (ast.Decl, error) {
 		if d.typ.ok() {
 			annot = typeName
 		}
-		certain := t.certainBinding(annot, initializerOf(t.exprsOf(d.exprs), i, len(namesCtx)), typeName, inits, i, boxVar) ||
-			!boxVar && t.packageValCertain(name, typeName)
+		certain := t.certainBinding(annot, initializerOf(t.exprsOf(d.exprs), i, len(namesCtx)), typeName, inits, i) ||
+			t.packageValCertain(name, typeName)
 		t.addVar(name, typeName)
 		t.markMutable(name) // genuine `var` declaration: reassignable
 		if certain {
 			t.markCertainType(name)
-		}
-		if boxVar {
-			t.markBoxVar(name)
 		}
 		if len(rhsExprs) == len(namesCtx) {
 			t.bindGoResult(name, rhsExprs[i])
@@ -838,14 +828,9 @@ func (t *galaASTTransformer) lowerVarDecl(d bindingDecl) (ast.Decl, error) {
 			}
 		}
 
-		// A var written `Immutable[T]` takes the box as it is.
 		unwrappedRhs := make([]ast.Expr, len(rhsExprs))
 		for i, r := range rhsExprs {
-			if name := namesCtx[min(i, len(namesCtx)-1)].text; !t.isBoxVar(name) {
-				unwrappedRhs[i] = t.unwrapImmutable(r)
-			} else {
-				unwrappedRhs[i] = t.boxFor(name, r)
-			}
+			unwrappedRhs[i] = t.unwrapImmutable(r)
 			if len(rhsExprs) == 1 && len(namesCtx) > 1 {
 				// `var a, err = goCall()` takes the results one by one.
 				unwrappedRhs[i] = t.rawGoCall(unwrappedRhs[i])
@@ -1544,6 +1529,11 @@ func (t *galaASTTransformer) lowerShorthandDecl(d shorthandDecl) ([]ast.Decl, er
 			return nil, err
 		}
 		paramType := field.Type
+		if param.isVar {
+			if err := t.immutableVarError(t.astTypeToTranspilerType(paramType), param.typ, "var field", param.name); err != nil {
+				return nil, err
+			}
+		}
 
 		if isVal {
 			// A field declared Immutable[T] with no keyword, or an alias of
@@ -2142,6 +2132,11 @@ func (t *galaASTTransformer) lowerStructField(f structFieldDecl) (*ast.Field, er
 	typ, err := t.lowerType(f.typ)
 	if err != nil {
 		return nil, err
+	}
+	if f.isVar {
+		if err := t.immutableVarError(t.astTypeToTranspilerType(typ), f.typ, "var field", name); err != nil {
+			return nil, err
+		}
 	}
 	t.isImmutableType(t.astTypeToTranspilerType(typ))
 

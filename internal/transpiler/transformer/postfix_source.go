@@ -23,12 +23,14 @@ import (
 // declarations_native.go).
 
 // memberSrc is a member access suffix `.name`; called says the suffix after
-// it is a call, which makes the member a method called, and instantiated
-// that it is type arguments (`b.Map[int]`). slot is the type of the slot the
-// member fills when it is the value (see consumesSlotType), nil otherwise.
+// it is a call, which makes the member a method called with args arguments,
+// and instantiated that it is type arguments (`b.Map[int]`). slot is the
+// type of the slot the member fills when it is the value (see
+// consumesSlotType), nil otherwise.
 type memberSrc struct {
 	suffixSrc
 	called       bool
+	args         int
 	instantiated bool
 	slot         transpiler.Type
 }
@@ -218,24 +220,11 @@ func (t *galaASTTransformer) lowerSuffix(base ast.Expr, p postfixSrc, suffixes [
 		if err != nil {
 			return nil, err
 		}
-		// A var written Immutable[T] is read as the value in its box, but
-		// the box's own methods are the box's (`w.Get()`).
-		if i == 0 && immutableGetReceiver(base) != nil && t.isBoxVarRead(base) && t.typeHasMethod(withStdPrefix(transpiler.TypeImmutable), s.ident()) {
-			base = t.asBox(base)
+		m := memberSrc{suffixSrc: s, called: next == "(", instantiated: next == "[", slot: slotType(s.ident())}
+		if m.called {
+			m.args = len(suffixes[i+1].args().list)
 		}
-		// So are those of an imported val that is the box of a box var
-		// (#1701), read by the suffix before (`lib.Pinned.Get()`).
-		if i == 1 && t.typeHasMethod(withStdPrefix(transpiler.TypeImmutable), s.ident()) {
-			if box := t.importedValBox(base); box != nil {
-				base = box
-			}
-		}
-		// A box var's address (`(&w).Get()`) is a `*Immutable[T]`: the box's
-		// own methods take it.
-		if t.isBoxAddress(base) && t.typeHasMethod(withStdPrefix(transpiler.TypeImmutable), s.ident()) {
-			t.takeBoxAddress(base)
-		}
-		return t.lowerMember(base, memberSrc{suffixSrc: s, called: next == "(", instantiated: next == "[", slot: slotType(s.ident())})
+		return t.lowerMember(base, m)
 	}
 	if s.childCount() >= 2 {
 		switch s.opener() {

@@ -4,7 +4,7 @@ title: "GALA Language Reference - Complete Specification"
 description: "Complete GALA language specification. Variables, functions, structs, sealed types, pattern matching, generics, lambdas, interfaces, control flow, and standard library types — the full reference for the Go alternative language."
 keywords: "gala language reference, gala specification, gala syntax, gala language guide, go alternative language reference, gala documentation"
 permalink: /docs/language-reference/
-last_modified_at: 2026-11-16
+last_modified_at: 2026-12-17
 ---
 
 <p class="breadcrumb"><a href="/">Home</a> / <a href="/docs/">Docs</a> / Language Reference</p>
@@ -1960,13 +1960,22 @@ colors.Hits = colors.Hits + 1        // OK: a var
 Go's reflection-based encoders and `fmt` see an immutable value as the value it holds, not the `std.Immutable[T]` wrapper: `encoding/json` and YAML libraries using the `MarshalYAML`/`UnmarshalYAML` convention (`gopkg.in/yaml.v2`, `v3`) encode and decode it as a `T`, and `%v` prints the value. The keys are the field names: GALA has no struct tags ([GALA-E0085](/docs/errors/gala-e0085/)), so other keys come from `Codec[T]` in the `json` and `yaml` packages. A `json.Decoder`'s `DisallowUnknownFields` and `UseNumber` do not reach inside the field. Encoders and `fmt` only look inside exported fields: a lower-case field is skipped by encoders, and in a block-form struct printed by `%v` as its wrapper. A shorthand struct prints every field by its value ([How Values Print](#how-values-print)).
 
 ### Struct Fields Declared `Immutable[T]`
-A shorthand struct field declared `Immutable[T]` is the same field as one declared `T`: it takes a `T` (positionally, by name, as a `Copy` override or as its default), wrapped once, and reads as a `T`. So is one declared with an alias of `Immutable[T]` (`type Count Immutable[int]`), wherever the alias is declared. A `var` field, an explicit `val` field or a block-form field declared `Immutable[T]` holds the `Immutable[T]` it names.
+A shorthand struct field declared `Immutable[T]` is the same field as one declared `T`: it takes a `T` (positionally, by name, as a `Copy` override or as its default), wrapped once, and reads as a `T`. So is one declared with an alias of `Immutable[T]` (`type Count Immutable[int]`), wherever the alias is declared. An explicit `val` field or a block-form field declared `Immutable[T]` holds the `Immutable[T]` it names.
+
+A `var` cannot be written `Immutable[T]` or an alias of it: not a local or package-level `var` (`var total Immutable[int]`), and not a `var` field. A `var` can change and an `Immutable[T]` cannot, so it is [GALA-E0150](/docs/errors/gala-e0150/): declare it `val total int`, or `var total int` to change it.
 
 ```gala
 struct Counter(Label string, Hits Immutable[int64] = 1)
 
 val c = Counter(Hits = 3, Label = "named")
 Println(c.Hits + 1)              // 4: Hits reads as an int64
+```
+
+A value whose type is still `Immutable[T]` (a parameter, a result, an explicit `val` field) reads a member of `T` through the box: `a.Size()` is `a.Get().Size()`. The box's own `Get()` and `GetAny()` take no argument, so a call of one of those names with arguments is `T`'s method when `T` has one: on an `Immutable[Array[int]]`, `a.Get(0)` is `a.Get().Get(0)`. `a.Get()` is always the box's; `a.GetAny()` is `T`'s when `T` has a `GetAny`.
+
+```gala
+func firstOf(a Immutable[Array[int]]) int = a.Get(0)   // the Array's Get
+func whole(a Immutable[Array[int]]) Array[int] = a.Get() // the box's Get
 ```
 
 ### Pointer Types and Immutability

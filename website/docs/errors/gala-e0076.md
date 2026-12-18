@@ -4,7 +4,7 @@ title: "GALA-E0076 — Address of an Immutable Value"
 description: "GALA-E0076 fires when &x takes the address of a val, a parameter, a receiver or an immutable field. Pass the value itself, or declare it var where a *T is needed."
 keywords: "gala-e0076, gala address of val, gala cannot take the address, gala pointer to val, gala val vs var pointer, gala pointer receiver"
 permalink: /docs/errors/gala-e0076/
-last_modified_at: 2026-10-12
+last_modified_at: 2026-12-17
 ---
 
 <p class="breadcrumb"><a href="/">Home</a> / <a href="/docs/">Docs</a> / <a href="/docs/errors/">Error Codes</a> / GALA-E0076</p>
@@ -17,10 +17,7 @@ last_modified_at: 2026-10-12
 - a function, method or lambda parameter not declared `var`;
 - a receiver;
 - an immutable field (`n` in `struct Obj(n int)`);
-- a field reached through a `val` (`&o.n` where `o` is a `val`);
-- a `var` written `Immutable[T]` (`var w Immutable[int]`), a field of one, or a `var` copied from one
-  (`var x = w`): it is typed `T`, but
-  its value is held in an immutable box, which has no addressable `T`.
+- a field reached through a `val` (`&o.n` where `o` is a `val`).
 
 `&x` is a `*T`, and a `*T` can write, so a pointer to any of these would be a
 way to change it. Only something that can change has an address: a `var`, a
@@ -90,8 +87,7 @@ func main() {
 }
 ```
 
-For a `var` written `Immutable[T]`, or copied from one, declare it with the plain type
-(`var w int`, `var x int = w`). For a parameter, declare it `var n`. For a receiver, declare the method on a
+For a parameter, declare it `var n`. For a receiver, declare the method on a
 pointer receiver (`func (c *Counter) ...`), which is already a pointer. For an
 immutable field, declare the field `var`.
 

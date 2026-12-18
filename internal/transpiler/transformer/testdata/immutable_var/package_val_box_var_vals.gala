@@ -1,5 +1,9 @@
 package main
 
+// Formerly examples/package_val_box_var/vals.gala, which declared vars
+// written Immutable[T]. Such a var is now GALA-E0150, so the file is a
+// compile-fail check (immutable_var_test.go).
+
 // A box var and the package-level bindings that read it, read from another
 // file of the package.
 var late Immutable[int] = NewImmutable(2)

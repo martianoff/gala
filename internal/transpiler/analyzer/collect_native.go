@@ -952,11 +952,7 @@ func (a *galaAnalyzer) fileTypeAliasesNative(nf nativeFile, pkgName string) map[
 // understands); otherwise it is left as NilType. The unwrap itself only needs
 // the val/var classification, so an unknown type still produces correct code
 // — it merely yields weaker downstream type inference for that identifier.
-//
-// A val or var initialized by a bare reference to another binding of the
-// package is queued on decls, to be marked as a box once every file of the
-// package is recorded (see packageDecls.markBoxedRefs).
-func (a *galaAnalyzer) extractPackageValsNative(nf nativeFile, pkgName string, richAST *transpiler.RichAST, docs galaparser.Docs, absFilePath string, decls *packageDecls) {
+func (a *galaAnalyzer) extractPackageValsNative(nf nativeFile, pkgName string, richAST *transpiler.RichAST, docs galaparser.Docs, absFilePath string) {
 	for _, decl := range nf.vals {
 		var (
 			idList   native.IdentifierListNode
@@ -1017,9 +1013,6 @@ func (a *galaAnalyzer) extractPackageValsNative(nf nativeFile, pkgName string, r
 				if a.onInferInit != nil {
 					a.onInferInit(exprs[i], valType)
 				}
-				if ref != nil && !ref.qualified() {
-					decls.boxRefs = append(decls.boxRefs, packageValRef{name: name, op: *ref})
-				}
 				if ref == nil {
 					certain = true
 				} else if src := packageValRefMeta(*ref, richAST); src != nil {
@@ -1027,7 +1020,6 @@ func (a *galaAnalyzer) extractPackageValsNative(nf nativeFile, pkgName string, r
 				}
 			}
 			valType = knownType(valType)
-			boxed := !isVal && typeCtx.Ok() && transpiler.IsImmutableType(valType)
 			if richAST.PackageVals == nil {
 				richAST.PackageVals = make(map[string]*transpiler.PackageValMetadata)
 			}
@@ -1035,8 +1027,7 @@ func (a *galaAnalyzer) extractPackageValsNative(nf nativeFile, pkgName string, r
 				Name:      name,
 				Type:      valType,
 				IsVal:     isVal,
-				Boxed:     boxed,
-				Certain:   certain && !boxed && !transpiler.ContainsUnusable(valType),
+				Certain:   certain && !transpiler.ContainsUnusable(valType),
 				Doc:       doc,
 				Pos:       nativePos(idCtx.GalaNodeRef),
 				DefinedIn: absFilePath,
