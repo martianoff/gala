@@ -1,0 +1,25 @@
+package main
+
+// GALA-E0067 for `x.Make(zero())` suggests annotating the binding with
+// `Pair[U, int]`: the `U` is the type argument the receiver `Box[U]` passes,
+// which only looks like Make's own type parameter. The annotation compiles.
+struct Pair[A any, B any](a A, b B)
+
+struct Box[T any](v T)
+
+func (b Box[T]) Make[U any](d func() U) Pair[T, U] = Pair(b.v, d())
+
+func zero[A any]() A {
+    var z A
+    z
+}
+
+func f[U any](x Box[U]) string {
+    val p Pair[U, int] = x.Make(zero())
+    s"${p.a} ${p.b}"
+}
+
+func main() {
+    Println(f(Box("a")))
+    Println(f(Box(2.5)))
+}

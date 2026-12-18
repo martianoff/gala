@@ -302,3 +302,41 @@ func zero[V any]() V {
 		})
 	}
 }
+
+// TestByNameGenericCallUninferredHintKeepsReceiverArgs pins that GALA-E0067's
+// suggested annotation names the type arguments the receiver passes, also
+// when one is spelled like the method's own type parameter: under a `Box[U]`
+// receiver, `Make[U]`'s `Pair[T, U]` is `Pair[U, int]`, not `Pair[int, int]`.
+func TestByNameGenericCallUninferredHintKeepsReceiverArgs(t *testing.T) {
+	const decls = `package main
+
+struct Pair[A any, B any](a A, b B)
+
+struct Box[T any](v T)
+
+func (b Box[T]) Make[U any](d func() U) Pair[T, U] = Pair(b.v, d())
+
+func zero[A any]() A {
+    var z A
+    z
+}
+
+`
+	tests := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{name: "receiver argument spelled like the method's", src: "func f[U any](x Box[U]) = Println(x.Make(zero()).a)", want: "`val x Pair[U, int] = x.Make(...)`"},
+		{name: "receiver argument spelled apart", src: "func f[W any](x Box[W]) = Println(x.Make(zero()).a)", want: "`val x Pair[W, int] = x.Make(...)`"},
+		{name: "concrete receiver", src: "func f(x Box[string]) = Println(x.Make(zero()).a)", want: "`val x Pair[string, int] = x.Make(...)`"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := newThunkSugarTranspiler().Transpile(decls+tt.src+"\n\nfunc main() {\n    f(Box(\"a\"))\n}\n", "")
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "GALA-E0067")
+			assert.Contains(t, err.Error(), tt.want)
+		})
+	}
+}

@@ -1883,10 +1883,8 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 	// (one only the result mentions) is spelled out first instead, from the
 	// slot the call fills, or reported (resultOnlyMethodTypeArgs).
 	if methodMeta != nil && typeMeta != nil {
-		yields := func() transpiler.Type {
-			return t.substituteConcreteTypes(methodMeta.ReturnType, typeMeta.TypeParams, recvTypeArgTypes)
-		}
-		if typeArgs, err = t.resultOnlyMethodTypeArgs(c, methodMeta, typeArgs, typeSubst, slotTyped, yields, mArgs); err != nil {
+		recv := receiverTypeArgs{params: typeMeta.TypeParams, types: recvTypeArgTypes}
+		if typeArgs, err = t.resultOnlyMethodTypeArgs(c, methodMeta, typeArgs, typeSubst, slotTyped, recv, mArgs); err != nil {
 			return true, nil, err
 		}
 		// A constant the pre-pass lowered with no slot, bare or as a
@@ -2307,12 +2305,12 @@ func (t *galaASTTransformer) recordGenericGoResultCall(call *ast.CallExpr, recvT
 // bound from the slot over an untyped constant argument, which Go would give
 // the constant's default type (`0` for a `U` in an `Option[int64]` slot).
 // typeSubst holds those its arguments and the slot the call fills bound (see
-// tryTransformGenericMethodAsFunction); yields gives its result type on this
-// receiver, for the hint. One left open is GALA-E0067 at the call's anchor
+// tryTransformGenericMethodAsFunction); recv is what the receiver passes for
+// its type's parameters, for the hint. One left open is GALA-E0067 at the call's anchor
 // (callSrc.anchor), as for a generic function (see
 // injectFuncPhantomTypeArgs). typeArgs is returned as is when nothing needs
 // spelling: Go infers every type argument from the arguments.
-func (t *galaASTTransformer) resultOnlyMethodTypeArgs(c callSrc, methodMeta *transpiler.MethodMetadata, typeArgs []ast.Expr, typeSubst typeSubstMap, slotTyped map[string]bool, yields func() transpiler.Type, args []ast.Expr) ([]ast.Expr, error) {
+func (t *galaASTTransformer) resultOnlyMethodTypeArgs(c callSrc, methodMeta *transpiler.MethodMetadata, typeArgs []ast.Expr, typeSubst typeSubstMap, slotTyped map[string]bool, recv receiverTypeArgs, args []ast.Expr) ([]ast.Expr, error) {
 	argBound, phantom := t.phantomTypeParams(methodMeta.TypeParams, inferringParamTypes(methodMeta.ParamTypes, methodMeta.Variadic, args))
 	// The call spells a prefix of the type arguments, up to the last phantom
 	// or slot-typed one; Go infers the rest from the arguments and the
@@ -2348,7 +2346,7 @@ func (t *galaASTTransformer) resultOnlyMethodTypeArgs(c callSrc, methodMeta *tra
 	if err := t.unknownArgTypeError(line, col, name, missing, args, always); err != nil {
 		return nil, err
 	}
-	return nil, t.uninferredTypeArgErrorNamed(line, col, name, valueYields(yields()), methodMeta.TypeParams, resolved, missing)
+	return nil, t.uninferredTypeArgErrorNamed(line, col, name, valueYields(methodMeta.ReturnType), methodMeta.TypeParams, resolved, missing, recv)
 }
 
 // transformRegularMethodCall handles Section 4 of the call dispatcher: method
@@ -6747,12 +6745,24 @@ func (t *galaASTTransformer) slotTypeArgUsable(p transpiler.Type) bool {
 // isUninferredTypeArgError).
 func (t *galaASTTransformer) uninferredTypeArgError(line, col int, base ast.Expr, yields transpiler.Type, typeParams []string, inferred map[string]transpiler.Type, missing []string) error {
 	_, qualified := extractTypeNameFromExpr(base)
-	return t.uninferredTypeArgErrorNamed(line, col, t.callSiteName(qualified), yields, typeParams, inferred, missing)
+	return t.uninferredTypeArgErrorNamed(line, col, t.callSiteName(qualified), yields, typeParams, inferred, missing, receiverTypeArgs{})
+}
+
+// receiverTypeArgs is the type parameters of a method's receiver type and the
+// type arguments a call's receiver passes for them (`U` for the `T` of a
+// `Box[U]`). A method's result names the receiver's type parameters beside
+// its own, which are substituted together: one after the other, a receiver
+// type argument spelled like a method type parameter would be taken for it.
+type receiverTypeArgs struct {
+	params []string
+	types  []transpiler.Type
 }
 
 // uninferredTypeArgErrorNamed is uninferredTypeArgError for a callee spelled
-// name at the call site.
-func (t *galaASTTransformer) uninferredTypeArgErrorNamed(line, col int, name string, yields transpiler.Type, typeParams []string, inferred map[string]transpiler.Type, missing []string) error {
+// name at the call site. For a method, yields is its declared result and recv
+// what the call's receiver passes for its type's parameters; else recv is
+// empty.
+func (t *galaASTTransformer) uninferredTypeArgErrorNamed(line, col int, name string, yields transpiler.Type, typeParams []string, inferred map[string]transpiler.Type, missing []string, recv receiverTypeArgs) error {
 	args := t.hintTypeArgTypes(typeParams, inferred)
 	typeArgs := joinDisplayTypes(args)
 	what, valueType := "generic struct "+name+" from its fields", name+"["+typeArgs+"]"
@@ -6761,7 +6771,7 @@ func (t *galaASTTransformer) uninferredTypeArgErrorNamed(line, col int, name str
 		// An annotation binds the missing ones only through the type the
 		// value has.
 		if typeMentionsTypeParam(yields, missing) {
-			valueType = displayType(t.reachedAs(t.substituteConcreteTypes(yields, typeParams, args)))
+			valueType = displayType(t.reachedAs(t.substituteConcreteTypes(yields, slices.Concat(recv.params, typeParams), slices.Concat(recv.types, args))))
 		}
 	}
 	return galaerr.NewCodedSemanticError(galaerr.CodeUninferredTypeArgument, line, col, fmt.Sprintf(
@@ -11466,8 +11476,8 @@ func (t *galaASTTransformer) checkSlotTypedByNameCalls(c callSrc, methodMeta *tr
 		return nil
 	}
 	line, col := c.anchor().start()
-	yields := t.substituteConcreteTypes(methodMeta.ReturnType, typeMeta.TypeParams, recvTypeArgTypes)
-	return t.uninferredTypeArgErrorNamed(line, col, c.methodCallName(methodMeta.Name), valueYields(yields), methodMeta.TypeParams, resolved, unresolved)
+	recv := receiverTypeArgs{params: typeMeta.TypeParams, types: recvTypeArgTypes}
+	return t.uninferredTypeArgErrorNamed(line, col, c.methodCallName(methodMeta.Name), valueYields(methodMeta.ReturnType), methodMeta.TypeParams, resolved, unresolved, recv)
 }
 
 // slotTypedByNameResult is the result R of param, a by-name parameter
