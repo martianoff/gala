@@ -10,12 +10,12 @@ func total(o *lib.Options) int = o.N + o.Double()
 
 func main() {
     val o = Some(lib.NewOptions(5))
-    Println(o.Get().N)
+    Println(o.Map((p) => p.N).GetOrElse(0))
     Println(o.Map((p) => p.Double()).GetOrElse(0))
     Println(lib.Apply((p) => p.N + 1))
     Println(total(lib.NewOptions(2)))
     val h = lib.Hold()
     Println(h.Opt.N)
-    Println(Some(lib.Top()).Get() + 1)
+    Println(Some(lib.Top()).Map((l) => l + 1).GetOrElse(0))
     Println(Some(h.Levels).IsDefined())
 }
