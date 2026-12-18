@@ -183,6 +183,14 @@ gala_exec_test(
     expected = "by_name_untyped_const.out",
 )
 
+# An untyped constant passed by name types a lambda over its type parameter,
+# as the constant passed bare does (#1433).
+gala_exec_test(
+    name = "by_name_const_lambda",
+    src = "by_name_const_lambda.gala",
+    expected = "by_name_const_lambda.out",
+)
+
 gala_exec_test(
     name = "by_name_generic_call",
     src = "by_name_generic_call.gala",
