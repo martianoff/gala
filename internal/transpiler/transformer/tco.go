@@ -40,6 +40,14 @@ type tailCtx struct {
 	generic *transpiler.FunctionMetadata
 }
 
+// typeParams is the function's own type parameters, nil when it has none.
+func (tc *tailCtx) typeParams() []string {
+	if tc.generic == nil {
+		return nil
+	}
+	return tc.generic.TypeParams
+}
+
 // tailResultSlot is the slot a terminal branch fills: the declared return
 // type, as for transformExpressionBodiedFunction.
 func (t *galaASTTransformer) tailResultSlot(tc *tailCtx) slot {
@@ -129,14 +137,11 @@ func (t *galaASTTransformer) tryTransformSelfTailRecursion(
 	// The function's own type parameters, which a self-call may write as its
 	// type arguments (`desc[T](n - 1, v)`).
 	var generic *transpiler.FunctionMetadata
+	var typeParams []string
 	if funcType.TypeParams != nil {
 		if fm, ok := t.functionByName(funcName); ok && len(fm.TypeParams) > 0 {
-			generic = fm
+			generic, typeParams = fm, fm.TypeParams
 		}
-	}
-	var typeParams []string
-	if generic != nil {
-		typeParams = generic.TypeParams
 	}
 
 	// Cheap syntactic gate: only pay for the full branch lowering when a tail
@@ -235,16 +240,7 @@ func selfCall(e exprSrc, funcName string, typeParams []string) (callPat, bool) {
 // each written as its bare name, in order.
 func ownTypeArgs(call callPat, typeParams []string) bool {
 	args := call.typeArgs.typeArgs()
-	if len(args) == 0 || len(args) != len(typeParams) {
-		return false
-	}
-	for i, a := range args {
-		p := a.solePostfix()
-		if !p.alone() || p.primaryIdent() != typeParams[i] {
-			return false
-		}
-	}
-	return true
+	return len(args) > 0 && slices.EqualFunc(args, typeParams, func(a exprSrc, tp string) bool { return a.bareIdent() == tp })
 }
 
 // instantiatesAnother reports whether call, a self-call of the generic
@@ -494,11 +490,7 @@ func (t *galaASTTransformer) buildTailCallStep(
 ) ([]ast.Stmt, bool, error) {
 	// The call target must be exactly the enclosing function's (un-mangled)
 	// name, with no type arguments or its own (self[T](...)).
-	var typeParams []string
-	if tc.generic != nil {
-		typeParams = tc.generic.TypeParams
-	}
-	call, ok := selfCall(e, tc.funcName, typeParams)
+	call, ok := selfCall(e, tc.funcName, tc.typeParams())
 	if !ok {
 		return nil, false, nil
 	}
