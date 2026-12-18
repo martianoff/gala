@@ -8508,32 +8508,13 @@ func (t *galaASTTransformer) constBoundResult(s slot, r transpiler.Type) bool {
 // yieldsOnlyUntypedConsts reports whether e, a lowered value, is made of
 // untyped constants alone: one (isUntypedConstArg), or an if, match or block
 // lowered to a function literal called in place, each value it returns one
-// such.
+// such (iifeReturns).
 func (t *galaASTTransformer) yieldsOnlyUntypedConsts(e ast.Expr) bool {
-	e = ast.Unparen(e)
-	if t.isUntypedConstArg(e) {
+	if t.isUntypedConstArg(ast.Unparen(e)) {
 		return true
 	}
-	call, isCall := e.(*ast.CallExpr)
-	if !isCall || len(call.Args) != 0 {
-		return false
-	}
-	lit, isLit := ast.Unparen(call.Fun).(*ast.FuncLit)
-	if !isLit || lit.Body == nil {
-		return false
-	}
-	returns, only := 0, true
-	ast.Inspect(lit.Body, func(n ast.Node) bool {
-		switch n := n.(type) {
-		case *ast.FuncLit:
-			return false
-		case *ast.ReturnStmt:
-			returns++
-			only = only && len(n.Results) == 1 && t.yieldsOnlyUntypedConsts(n.Results[0])
-		}
-		return only
-	})
-	return only && returns > 0
+	lit, _ := iifeReturns(e, t.yieldsOnlyUntypedConsts)
+	return lit != nil
 }
 
 // goTypeKey returns the Go type info key of a type named as written: a bare

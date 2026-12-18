@@ -1806,7 +1806,7 @@ func (t *galaASTTransformer) tryRewriteAsPlaceholderLambda(
 	if err != nil {
 		return nil, false, err
 	}
-	if constBound && t.yieldsOnlyUntypedConsts(body) {
+	if constBound && t.yieldsOnlyUntypedConsts(body) && !t.sameUnaliased(t.astTypeToTranspilerType(bodyResultType), ft.Results[0]) {
 		undo()
 		if constBody, _, constTakes, constErr := lowerBody(placeholderResult{known: ft.Results[0]}); constErr == nil {
 			body, bodyResultType, takes, knownResult = constBody, nil, constTakes, true

@@ -391,14 +391,16 @@ gala_exec_test(
     expected = "receiver_expr_settled_default.out",
 )
 
-# A generic call whose type arguments constants or lambdas bind settles a
-# method's placeholder default on its result (#1791).
+# A placeholder lambda of untyped constants takes the type a constant argument
+# binds its result to (#1791).
 gala_exec_test(
     name = "constant_placeholder_binding",
     src = "constant_placeholder_binding.gala",
     expected = "constant_placeholder_binding.out",
 )
 
+# A generic call whose type arguments constants or lambdas bind settles a
+# method's placeholder default on its result (#1791).
 gala_exec_test(
     name = "constant_bound_receiver_default",
     src = "constant_bound_receiver_default.gala",
