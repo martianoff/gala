@@ -1,0 +1,26 @@
+package main
+
+// A pattern on a `Sendable[F]` field matches the F it holds, so a match that
+// covers F covers the field (#1825).
+
+struct Point(X int, Y int)
+
+struct Wrap(P Sendable[Point])
+
+sealed type Shape {
+    case Dot(At Sendable[Point])
+    case Box(Lo Sendable[Point], Hi Point)
+    case Framed(W Wrap)
+}
+
+func area(s Shape) int = s match {
+    case Dot(Point(x, y)) => x * y
+    case Box(Point(a, b), Point(c, d)) => (c - a) * (d - b)
+    case Framed(Wrap(Point(x, y))) => x + y
+}
+
+func main() {
+    Println(area(Dot(Point(5, 5))))
+    Println(area(Box(Point(1, 1), Point(3, 4))))
+    Println(area(Framed(Wrap(Point(2, 3)))))
+}

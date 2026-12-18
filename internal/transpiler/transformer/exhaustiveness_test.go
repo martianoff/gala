@@ -47,6 +47,18 @@ type AnyShape Shape
 type Scored Tuple[int, bool]
 
 struct Switches(On bool, Off bool)
+
+sealed type Sent {
+    case Dot(At Sendable[Point])
+    case Pick(M Sendable[Mark])
+    case Framed(W Wrap)
+}
+
+struct Wrap(P Sendable[Point])
+
+sealed type Held[T any] {
+    case Keep(V Sendable[T])
+}
 `
 	cases := []struct {
 		name    string
@@ -187,6 +199,38 @@ struct Switches(On bool, Off bool)
 			subject:     "Option[Switches]",
 			arms:        "case Some(Switches(true, _)) => 1\n    case None() => 3",
 			wantMissing: "Some(...)",
+		},
+		{
+			name:    "Sendable field matched by its value's pattern",
+			subject: "Sent",
+			arms:    "case Dot(Point(x, y)) => x * y\n    case Pick(_) => 0\n    case Framed(_) => 1",
+		},
+		{
+			name:    "Sendable field of a sealed type, every variant",
+			subject: "Sent",
+			arms:    "case Dot(_) => 0\n    case Pick(At(_)) => 1\n    case Pick(Nowhere()) => 2\n    case Framed(_) => 3",
+		},
+		{
+			name:        "Sendable field of a sealed type left partial",
+			subject:     "Sent",
+			arms:        "case Dot(_) => 0\n    case Pick(At(_)) => 1\n    case Framed(_) => 3",
+			wantMissing: "Pick(...)",
+		},
+		{
+			name:    "generic Sendable field, every variant of its argument",
+			subject: "Held[Mark]",
+			arms:    "case Keep(At(_)) => 1\n    case Keep(Nowhere()) => 2",
+		},
+		{
+			name:        "generic Sendable field left partial",
+			subject:     "Held[Mark]",
+			arms:        "case Keep(At(_)) => 1",
+			wantMissing: "Keep(...)",
+		},
+		{
+			name:    "struct field held as Sendable",
+			subject: "Sent",
+			arms:    "case Dot(_) => 0\n    case Pick(_) => 1\n    case Framed(Wrap(Point(x, y))) => x + y",
 		},
 		{
 			name:    "guarded case backed by an unguarded one",

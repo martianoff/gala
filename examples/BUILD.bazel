@@ -1834,6 +1834,13 @@ gala_exec_test(
     expected = "sendable_field_read.out",
 )
 
+# A pattern on a Sendable[F] field covers the F it holds (#1825).
+gala_exec_test(
+    name = "sendable_field_exhaustive",
+    src = "sendable_field_exhaustive.gala",
+    expected = "sendable_field_exhaustive.out",
+)
+
 gala_exec_test(
     name = "method_value_variadic_func_type",
     src = "method_value_variadic_func_type.gala",
