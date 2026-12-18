@@ -451,7 +451,19 @@ func (t StructType) Hidden() bool {
 	return false
 }
 
-func (t StructType) String() string { return spellStruct(t, Type.String) }
+// String marks an Inexact struct (inexactStructMark), so the flag survives
+// ParseType; DisplayType leaves the mark out.
+func (t StructType) String() string {
+	s := spellStruct(t, Type.String)
+	if t.Inexact {
+		s = "struct{" + inexactStructMark + strings.TrimPrefix(s, "struct{")
+	}
+	return s
+}
+
+// inexactStructMark opens the body of an Inexact StructType's String, a Go
+// comment so the spelling still reads as Go.
+const inexactStructMark = "/*inexact*/"
 func (t StructType) IsNil() bool    { return false }
 func (t StructType) IsAny() bool    { return false }
 func (t StructType) IsVoid() bool   { return false }
@@ -505,6 +517,7 @@ func spellStruct(t StructType, name func(Type) string) string {
 // them belongs to the tag of a nested struct's field.
 func parseStruct(body string) StructType {
 	var st StructType
+	body, st.Inexact = strings.CutPrefix(body, inexactStructMark)
 	for _, part := range splitTopLevelOn(body, ';') {
 		var f StructField
 		if q := topLevelQuote(part); q != -1 {

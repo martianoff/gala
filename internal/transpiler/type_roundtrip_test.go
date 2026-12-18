@@ -116,6 +116,9 @@ func TestParseTypeRoundTrip(t *testing.T) {
 			{Name: "Inner", Type: GenericType{Base: NamedType{Package: "bridge", Name: "Box"}, Params: []Type{BasicType{Name: "int"}}}},
 			{Name: "Shape", Type: InterfaceType{Methods: []InterfaceMethod{{Name: "Area", Type: FuncType{Results: []Type{BasicType{Name: "int"}}}}}}, Tag: `json:"shape"`},
 		}}},
+		{"inexact struct", StructType{Inexact: true, Fields: []StructField{
+			{Name: "P", Type: NamedType{Package: "unsafe", Name: "Pointer"}},
+		}}},
 		{"map keyed by a generic", MapType{
 			Key:  GenericType{Base: option, Params: []Type{BasicType{Name: "int"}}},
 			Elem: MapType{Key: BasicType{Name: "string"}, Elem: builder},
