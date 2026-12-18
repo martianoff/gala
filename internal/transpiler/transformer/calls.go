@@ -8277,13 +8277,18 @@ func (t *galaASTTransformer) certainExpr(e ast.Expr) bool {
 	return t.certainFuncResult(fn)
 }
 
-// bindsAs reports whether typ, filling param, binds each of tps it binds
-// (unifyGoParam) to the type subst gives it.
+// bindsAs reports whether typ, filling param, binds each of tps param
+// names (unifyGoParam), and to the type subst gives it.
 func (t *galaASTTransformer) bindsAs(param, typ transpiler.Type, tps []string, subst typeSubstMap) bool {
 	bound := make(map[string]transpiler.Type)
 	t.unifyGoParam(param, typ, tps, bound)
-	for tp, b := range bound {
-		if was, ok := subst[tp]; !ok || t.followAliasChain(b).String() != t.followAliasChain(was).String() {
+	for _, tp := range tps {
+		if !typeMentionsTypeParam(param, []string{tp}) {
+			continue
+		}
+		b, binds := bound[tp]
+		was, ok := subst[tp]
+		if !binds || !ok || t.followAliasChain(b).String() != t.followAliasChain(was).String() {
 			return false
 		}
 	}
