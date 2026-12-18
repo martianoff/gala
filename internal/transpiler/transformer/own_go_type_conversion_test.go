@@ -20,7 +20,7 @@ func TestOwnGoTypeConversionInLibrary(t *testing.T) {
 		"func n() int = Tagged(go_interop.SliceOf(\"t\")).Count()\n\n" +
 		"func w(b Bounds) int = Span(b).Width()\n"
 	for _, layout := range []struct{ dir, pkg, main string }{
-		{".", "main", "\nfunc main() {\n    Println(n() + w(Bounds{From: 1, To: 2}))\n}\n"},
+		{".", "main", "\nfunc main() {\n    Println(n() + w(Bounds(From = 1, To = 2)))\n}\n"},
 		{"lib", "lib", ""},
 	} {
 		t.Run(layout.pkg, func(t *testing.T) {
