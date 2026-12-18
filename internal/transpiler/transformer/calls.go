@@ -8379,7 +8379,7 @@ func (t *galaASTTransformer) certainInit(d declInits, i int) bool {
 	case d.exprs == nil:
 		return false
 	case t.valsAreBoxed():
-		return t.valCertain != nil && t.certainExpr(d.exprs[i])
+		return t.inferringPackageVals() && t.certainExpr(d.exprs[i])
 	case d.certain != nil:
 		return d.certain[i]
 	}

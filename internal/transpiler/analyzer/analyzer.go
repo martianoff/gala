@@ -1582,12 +1582,11 @@ func (a *galaAnalyzer) inferPackageValTypes(richAST *transpiler.RichAST, files [
 			view.Native = f.handle
 			view.FilePath = f.path
 			view.Types = maps.Clone(richAST.Types)
-			types, certain := transformer.InferPackageValTypes(&view)
-			for name, typ := range types {
+			for name, inferred := range transformer.InferPackageValTypes(&view) {
 				if pv := richAST.PackageVals[name]; pv != nil && pv.Type.IsNil() {
 					typed := *pv
-					typed.Type = typ
-					typed.Certain = certain[name] && !pv.Boxed
+					typed.Type = inferred.Type
+					typed.Certain = inferred.Certain && !pv.Boxed
 					richAST.PackageVals[name] = &typed
 					progress = true
 				}

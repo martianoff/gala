@@ -937,7 +937,7 @@ func (t *galaASTTransformer) registerPackageVal(name string, meta *transpiler.Pa
 			t.markBoxVar(name)
 		}
 	}
-	if meta.Certain && !meta.Boxed && t.certainType(meta.Type) {
+	if meta.Certain && t.certainType(meta.Type) {
 		t.markCertainType(name)
 	}
 }
@@ -951,7 +951,7 @@ func (t *galaASTTransformer) packageValCertain(name string, typ transpiler.Type)
 		return false
 	}
 	meta := t.richAST.PackageVals[name]
-	return meta != nil && meta.Certain && !meta.Boxed && t.certainType(typ) && t.sameUnaliased(meta.Type, typ)
+	return meta != nil && meta.Certain && t.certainType(meta.Type) && t.sameUnaliased(meta.Type, typ)
 }
 
 // registerDotImportedVals binds the bindings of every dot-imported GALA package

@@ -199,7 +199,6 @@ var accumulatedStateFields = []string{
 	"lspCurrentFunc",
 	"lspLambdaParamHints",
 	"valTypes",
-	"valCertain",
 	"lastLine",
 	"lastCol",
 	"goCtorClaims",
