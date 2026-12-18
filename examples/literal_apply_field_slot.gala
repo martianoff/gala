@@ -1,0 +1,28 @@
+package main
+
+// A struct literal calls no Apply the struct has: a lambda filling a
+// function field is typed by the field, even where Apply's parameter at
+// that position is another function type.
+
+// P holds a value and a function over its type.
+struct P[T any](A T, F func(T) T)
+
+// Apply takes a function of another type than P's field.
+func (p P[T]) Apply(a T, g func(int) float64) P[T] = P(a, (x) => x)
+
+// Q renders its value.
+struct Q[T any](A T, F func(T) string)
+
+// Apply takes a function of another type than Q's field.
+func (q Q[T]) Apply(a T, g func(int) int) Q[T] = Q(a, (x) => s"$x")
+
+func main() {
+    // The lambda rebinds T from the constant's int to float64.
+    val scaled = P(1, (x) => x * 2.5)
+    Println(scaled.F(scaled.A))
+    // A whole-number lambda keeps T an int.
+    val doubled = P(3, (x) => x * 2)
+    Println(doubled.F(doubled.A))
+    val shown = Q(2.5, (x) => s"<$x>")
+    Println(shown.F(shown.A))
+}
