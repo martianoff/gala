@@ -7180,7 +7180,8 @@ gala_exec_test(
 )
 
 # A block body ending in an if-expression with a self tail call is a loop: its
-# leading statements run in each iteration, 100 million levels deep
+# leading statements run in each iteration (100 million levels deep in
+# tco_block_body_deep/)
 gala_exec_test(
     name = "tco_block_body",
     src = "tco_block_body.gala",

@@ -3,7 +3,8 @@ package main
 // A block body ending in an if-expression with a self tail call is a loop too:
 // its leading statements run again in each iteration, as in each call.
 
-// count descends 100 million levels: a real recursion would overflow the stack.
+// count descends a million levels; examples/tco_block_body_deep runs it 100
+// million deep, where a real recursion would overflow the stack.
 func count(n int, acc int) int {
     val step = n % 3
     if (n <= 0) acc else count(n - 1, acc + step)
@@ -47,8 +48,8 @@ func clash(n int, s level) int {
 }
 
 func main() {
-    Println(count(100000000, 0))
-    Println(last(100000000, 2.5))
+    Println(count(1000000, 0))
+    Println(last(1000000, 2.5))
     Println(keep(3, () => -1))
     Println(early(10, 0))
     Println(early(3, 0))

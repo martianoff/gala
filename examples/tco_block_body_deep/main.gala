@@ -1,0 +1,12 @@
+package main
+
+// count's block body ends in a self tail call after a leading statement: it
+// is lowered to a loop, so 100 million levels take no stack.
+func count(n int, acc int) int {
+    val step = n % 3
+    if (n <= 0) acc else count(n - 1, acc + step)
+}
+
+func main() {
+    Println(count(100000000, 0))
+}
