@@ -182,7 +182,7 @@ func (t *galaASTTransformer) getExprTypeNameManualUncached(expr ast.Expr) transp
 		}
 		// Check if this is a reference to a known GALA function (e.g., passing getAnswer as func() int).
 		if fm, ok := t.functionByName(e.Name); ok && len(fm.TypeParams) == 0 {
-			return t.funcMetaToRawType(fm)
+			return t.funcMetaToRawType(t.hiddenSignatureFunc(fm))
 		}
 		return t.goFuncValueType(e.Name, nil)
 	case *ast.IndexExpr:
@@ -190,7 +190,7 @@ func (t *galaASTTransformer) getExprTypeNameManualUncached(expr ast.Expr) transp
 		// Resolve to the substituted FuncType so callers can unify against it.
 		if id, ok := e.X.(*ast.Ident); ok {
 			if fm, exists := t.functionByName(id.Name); exists && len(fm.TypeParams) == 1 {
-				return t.instantiateFuncMetaType(fm, []transpiler.Type{t.astTypeToTranspilerType(e.Index)})
+				return t.instantiateFuncMetaType(t.hiddenSignatureFunc(fm), []transpiler.Type{t.astTypeToTranspilerType(e.Index)})
 			}
 			if sig := t.lookupGoIdentSignature(id.Name); sig != nil && len(sig.TypeParams) == 1 {
 				return t.goFuncValueType(id.Name, []transpiler.Type{t.astTypeToTranspilerType(e.Index)})
@@ -231,7 +231,7 @@ func (t *galaASTTransformer) getExprTypeNameManualUncached(expr ast.Expr) transp
 				return out
 			}
 			if fm, exists := t.functionByName(id.Name); exists && len(fm.TypeParams) == len(e.Indices) {
-				return t.instantiateFuncMetaType(fm, typeArgs())
+				return t.instantiateFuncMetaType(t.hiddenSignatureFunc(fm), typeArgs())
 			}
 			if sig := t.lookupGoIdentSignature(id.Name); sig != nil && len(sig.TypeParams) == len(e.Indices) {
 				return t.goFuncValueType(id.Name, typeArgs())
@@ -358,6 +358,8 @@ func (t *galaASTTransformer) resolveMethodCallTypeWithParams(
 	// A method declared with no result records VoidType; a nil result is one
 	// that could not be resolved. Callers test `!result.IsNil()`, which panics
 	// on a bare nil.
+	// Its signature is spelled at package scope, as a call here reads it.
+	methodMeta = t.hiddenSignatureMethod(typeMeta, methodMeta)
 	result := methodMeta.ReturnType
 	if result == nil {
 		return transpiler.NilType{}
@@ -365,10 +367,19 @@ func (t *galaASTTransformer) resolveMethodCallTypeWithParams(
 
 	// Determine the receiver's concrete generic type params for substitution.
 	// Use pre-resolved params if provided, otherwise extract from the receiver
-	// argument — through the pointer for a pointer receiver (`*Array[Row]`).
+	// argument — through the pointer for a pointer receiver (`*Array[Row]`),
+	// and through an alias to the type that declares the method: a receiver
+	// typed `type FBox Box[float64]` has Box's type arguments. Only a type
+	// that is typeMeta's own lines its arguments up with typeMeta.TypeParams;
+	// any other (a type parameter's constraint) keeps the receiver as written.
 	receiverGenericParams := preResolvedGenericParams
 	if len(receiverGenericParams) == 0 && receiverArgIndex >= 0 && receiverArgIndex < len(args) {
-		receiverGenericParams = t.getReceiverTypeArgTypes(t.getExprTypeNameManual(args[receiverArgIndex]))
+		recv := t.getExprTypeNameManual(args[receiverArgIndex])
+		owner := t.methodReceiverType(recv, methodName)
+		if owner.BaseName() != recv.BaseName() && t.getTypeMeta(stripTypeNameDecorations(owner.BaseName())) == typeMeta {
+			recv = owner
+		}
+		receiverGenericParams = t.getReceiverTypeArgTypes(recv)
 	}
 
 	// Alpha-rename the method's own type params to fresh sentinel names BEFORE

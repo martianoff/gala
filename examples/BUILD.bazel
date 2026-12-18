@@ -250,6 +250,15 @@ gala_exec_test(
     expected = "field_type_hidden_by_type_param.out",
 )
 
+# A package function's or method's signature of the package's type T, read
+# inside a function whose type parameter T hides the name (#1544).
+gala_exec_test(
+    name = "signature_type_hidden_by_type_param",
+    src = "signature_type_hidden_by_type_param.gala",
+    expected = "signature_type_hidden_by_type_param.out",
+    deps = ["//go_interop"],
+)
+
 # A val field read through an alias of a pointer to the struct is unwrapped
 # (#1714).
 gala_exec_test(
@@ -265,6 +274,15 @@ gala_exec_test(
     name = "literal_with_apply_lambda_rebind",
     src = "literal_with_apply_lambda_rebind.gala",
     expected = "literal_with_apply_lambda_rebind.out",
+)
+
+# A lambda whose parameter is written with a type rebinds a type parameter
+# only an untyped constant bound (#1777).
+gala_exec_test(
+    name = "annotated_lambda_rebind",
+    src = "annotated_lambda_rebind.gala",
+    expected = "annotated_lambda_rebind.out",
+    deps = ["//collection_immutable"],
 )
 
 # A generic call in Try's by-name slot is typed by the Try the slot names,
@@ -355,6 +373,22 @@ gala_exec_test(
     expected = "placeholder_slot_type_args.out",
 )
 
+# A placeholder default of a generic method's parameter takes the declared
+# result once the receiver's type is settled: by the slot a struct's own
+# Apply fills, a written or inferred type argument, or the receiver (#1538).
+gala_exec_test(
+    name = "apply_default_slot_type_args",
+    src = "apply_default_slot_type_args.gala",
+    expected = "apply_default_slot_type_args.out",
+)
+
+# A receiver Go types as GALA does settles a method's placeholder default (#1538).
+gala_exec_test(
+    name = "receiver_expr_settled_default",
+    src = "receiver_expr_settled_default.gala",
+    expected = "receiver_expr_settled_default.out",
+)
+
 # A generic struct's or case's default of a type built from T that Go
 # cannot write for every T (a constant inside another value, a value of a type
 # of its own) builds: its Go constructor takes the field as a parameter.
@@ -370,6 +404,14 @@ gala_exec_test(
     name = "type_param_field_default_const",
     src = "type_param_field_default_const.gala",
     expected = "type_param_field_default_const.out",
+)
+
+# A method called on a value typed by an alias of an instantiated generic
+# struct takes the alias target's type arguments into its result (#1790).
+gala_exec_test(
+    name = "alias_receiver_method_result",
+    src = "alias_receiver_method_result.gala",
+    expected = "alias_receiver_method_result.out",
 )
 
 # A generic struct's default that constructs another generic struct whose
@@ -418,6 +460,12 @@ gala_exec_test(
         "//go_interop",
         "//resource",
     ],
+)
+
+gala_exec_test(
+    name = "tco_explicit_type_args",
+    src = "tco_explicit_type_args.gala",
+    expected = "tco_explicit_type_args.out",
 )
 
 gala_exec_test(

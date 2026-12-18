@@ -4,9 +4,10 @@ package main
 // arguments from the parameter it fills, even where its type parameters
 // share their names with the method's (#1768). bumpIt's B is Each's B only by
 // name, on a plain receiver, a generic one (Box) and one whose own type
-// parameter is the B (Named); pairUp's A and B fill Both's B and A; ident's
-// and show's U are int, the type Apply calls them with, whatever Apply's U
-// becomes.
+// parameter is the B (Named), and in visited, where the receiver's B is not
+// Visit's own B, a pointer that may be nil (#1765); pairUp's A and B fill
+// Both's B and A; ident's and show's U are int, the type Apply calls them
+// with, whatever Apply's U becomes.
 
 struct Counter(var N int)
 
@@ -19,6 +20,8 @@ type Bumper interface {
 }
 
 func bumpIt[B Bumper](b B) = b.Bump()
+
+func missing() *Counter = nil
 
 func pairUp[A any, B any](a A, b B) string = s"$a/$b"
 
@@ -79,6 +82,8 @@ func (b Box[T]) Each[B any](f func(B), x B) = f(x)
 
 func (b Box[T]) Pair[B any](f func(T, B) string, x B) string = f(b.v, x)
 
+func (b Box[T]) Visit[B any](f func(T), x B) = f(b.v)
+
 struct Named[B any](v B)
 
 func (n Named[B]) Each[E any](f func(E), x E) = f(x)
@@ -92,6 +97,10 @@ func outer2[U any]() U = Runner(0).Make2(zeroOf, zeroOf)
 // Inside paired, Pair's slot is func(B, int): paired's B, Box's T,
 // and Pair's own B, which 1 binds.
 func paired[B any](bx Box[B]) string = bx.Pair(pairUp, 1)
+
+// Inside visited, Visit's slot is func(B): visited's B, the receiver's T,
+// not Visit's own B, which missing() binds to a pointer that may be nil.
+func visited[B Bumper](bx Box[B]) = bx.Visit(bumpIt, missing())
 
 func printIt[B any](x B) = Println(x)
 
@@ -139,6 +148,7 @@ func main() {
     Runner(0).Each(bumpIt, &c)
     Box(1).Each(bumpIt, &c)
     Named(2).Each(bumpIt, &c)
+    visited(Box(&c))
     Println(c.N)
     Println(Runner(0).Both(pairUp, 1, "x"))
     Println(Runner(0).Apply(ident) + 1)

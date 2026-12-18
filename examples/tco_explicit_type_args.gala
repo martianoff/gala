@@ -1,0 +1,19 @@
+package main
+
+// A self tail call that writes the function's own type parameters as its
+// type arguments, in order, is the same instantiation as one that writes
+// none, and becomes the same loop (#1796): desc and pair run a hundred
+// million levels deep. swap's call writes them swapped, another
+// instantiation, and stays a real call.
+
+func desc[T any](n int, v T) string = if (n == 0) s"$v" else desc[T](n - 1, v)
+
+func pair[A any, B any](n int, a A, b B) string = if (n == 0) s"$a $b" else pair[A, B](n - 1, a, b)
+
+func swap[A any, B any](n int, a A, b B) string = if (n == 0) s"$a $b" else swap[B, A](n - 1, b, a)
+
+func main() {
+    Println(desc(100000000, 7))
+    Println(pair(100000000, "p", 2.5))
+    Println(swap(3, 1, "x"))
+}

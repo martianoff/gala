@@ -1,0 +1,44 @@
+package main
+
+// A method called on a value typed by an alias of an instantiated generic
+// struct gets the alias target's type arguments in its result.
+
+struct Box[T any](V T)
+
+func (b Box[T]) Ap(f func(int) T = if (_ > 0) 1 else 0) T = f(1)
+
+func (b Box[T]) Self() Box[T] = b
+
+func (b Box[T]) Map[U any](f func(T) U) Box[U] = Box(f(b.V))
+
+type FBox Box[float64]
+
+type GBox FBox
+
+struct Pair[A any, B any](L A, R B)
+
+func (p Pair[A, B]) Self() Pair[A, B] = p
+
+func (p Pair[A, B]) Left(f func(int) A) A = f(1)
+
+type Flip[X any, Y any] Pair[Y, X]
+
+func mk() FBox = Box(2.5)
+
+func g() GBox = Box(3.0)
+
+func flipped() Flip[string, float64] = Pair(2.5, "s")
+
+func main() {
+    Println(mk().Self().Ap((k) => 1.5))
+    Println(mk().Self().Ap() / 4)
+    val s = g().Self()
+    Println(s.Ap() / 4)
+    Println(g().Map(_ * 2).Ap((k) => 0.5))
+    Println(g().Self().V + 1)
+    Println(flipped().Self().Left((k) => 1.5) / 4)
+    Println(flipped().Self().R)
+    var b FBox = Box(1.5)
+    val p = &b
+    Println(p.Self().Map(_ * 2).V)
+}
