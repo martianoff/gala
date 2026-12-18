@@ -33,6 +33,7 @@ func main() {
     // A generic method's result, its own type argument bound by a lambda.
     val b = Box(2.5)
     Println(b.Map((v) => v * 2).Ap() / 4, b.Map((v) => v > 1).V)
+    Println(b.Map(_ * 2).Ap() / 4)
     // A method value's result, and a pointer receiver.
     val self = b.Self
     var w = Box(1.5)

@@ -8163,7 +8163,7 @@ func (t *galaASTTransformer) settlesEveryTypeParam(gc genericCall, call *ast.Cal
 	if fm.ReturnType == nil || slices.ContainsFunc(fm.TypeParams, func(tp string) bool { return gc.placeholders[tp] || !t.certainType(gc.subst[tp]) }) {
 		return false
 	}
-	return t.typeParamsBindAsGo(fm.TypeParams, gc.settled, fm.ParamTypes, call.Args, fm.Variadic)
+	return t.typeParamsBindAsGo(fm.TypeParams, gc.settled, gc.subst, fm.ParamTypes, call.Args, fm.Variadic)
 }
 
 // typeParamsBindAsGo reports whether args, the lowered arguments of a call
@@ -8171,9 +8171,10 @@ func (t *galaASTTransformer) settlesEveryTypeParam(gc genericCall, call *ast.Cal
 // through arguments whose types Go reads as the transformer does: an untyped
 // constant, whose default type both widen alike, or a value of a certain type
 // (certainExpr), filling a bare type parameter, or a function literal of a
-// certain type (certainType), whose lowering writes its types. A variadic
+// certain type (certainType), whose lowering writes its types, and, with the
+// transformer's bindings given (subst), as it binds them. A variadic
 // callee's are not asked.
-func (t *galaASTTransformer) typeParamsBindAsGo(tps []string, settled map[string]bool, params []transpiler.Type, args []ast.Expr, variadic bool) bool {
+func (t *galaASTTransformer) typeParamsBindAsGo(tps []string, settled map[string]bool, subst typeSubstMap, params []transpiler.Type, args []ast.Expr, variadic bool) bool {
 	open := slices.DeleteFunc(slices.Clone(tps), func(tp string) bool { return settled[tp] })
 	if len(open) == 0 {
 		return true
@@ -8189,8 +8190,12 @@ func (t *galaASTTransformer) typeParamsBindAsGo(tps []string, settled map[string
 		arg := ast.Unparen(args[i])
 		switch lit, isLit := arg.(*ast.FuncLit); {
 		case isLit:
-			if !t.certainType(t.lambdaActualFuncType(lit)) {
+			written := t.lambdaActualFuncType(lit)
+			if !t.certainType(written) {
 				return false // written with a caller's type parameter
+			}
+			if subst != nil && !t.bindsAs(p, written, open, subst) {
+				return false // Go infers from the literal another type
 			}
 		case !slices.Contains(open, p.String()),
 			!t.isUntypedConstArg(arg) && !t.certainExpr(arg):
@@ -8272,6 +8277,19 @@ func (t *galaASTTransformer) certainExpr(e ast.Expr) bool {
 	return t.certainFuncResult(fn)
 }
 
+// bindsAs reports whether typ, filling param, binds each of tps it binds
+// (unifyGoParam) to the type subst gives it.
+func (t *galaASTTransformer) bindsAs(param, typ transpiler.Type, tps []string, subst typeSubstMap) bool {
+	bound := make(map[string]transpiler.Type)
+	t.unifyGoParam(param, typ, tps, bound)
+	for tp, b := range bound {
+		if was, ok := subst[tp]; !ok || t.followAliasChain(b).String() != t.followAliasChain(was).String() {
+			return false
+		}
+	}
+	return true
+}
+
 // methodArgsBindAsGo reports whether call, of the GALA method m, binds each
 // of m's own type parameters as Go does (typeParamsBindAsGo): only the free
 // function a generic type's method lowers to has any, its arguments
@@ -8283,7 +8301,7 @@ func (t *galaASTTransformer) methodArgsBindAsGo(call *ast.CallExpr, m *transpile
 	if _, written := splitCallFunTypeArgs(call.Fun); len(written) > 0 || t.genericMethodCalls[call] != m || len(call.Args) == 0 {
 		return false
 	}
-	return t.typeParamsBindAsGo(m.TypeParams, nil, m.ParamTypes, call.Args[1:], m.Variadic)
+	return t.typeParamsBindAsGo(m.TypeParams, nil, nil, m.ParamTypes, call.Args[1:], m.Variadic)
 }
 
 // certainFuncTypeResult reports whether typ is a function type whose one
