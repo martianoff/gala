@@ -67,6 +67,7 @@ const (
 	FuncNewEmbeddedFS = "NewEmbeddedFS"
 	FuncCopy          = "Copy"
 	MethodGet        = "Get"
+	MethodGetAny     = "GetAny"
 	// FuncAddrOfCopy gives a pointer-receiver method an addressable copy of a
 	// receiver Go cannot address (a val's Get(), a call result).
 	FuncAddrOfCopy = "AddrOfCopy"
@@ -109,14 +110,11 @@ type PackageValMetadata struct {
 	Name  string
 	Type  Type // declared/inferred element type T (NilType when unknown)
 	IsVal bool // true for `val` (Immutable-wrapped); false for `var` (plain)
-	// Boxed marks a `var` written with the type Immutable[T]: its Go var is
-	// the box, so a value it is given is taken as it is, never unwrapped.
-	Boxed bool
 	// Certain marks a binding Go types as Type in every file that reads it:
 	// one with a written type, or one whose initializer has a type the
 	// transformer knows as Go does (a literal, a call of a non-generic
 	// function or constructor, a generic call whose type arguments bind as
-	// Go binds them, or another such binding). A box is never certain.
+	// Go binds them, or another such binding).
 	Certain bool
 
 	// Documentation and provenance, recorded for the same reason every other

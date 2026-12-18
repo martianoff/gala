@@ -1,5 +1,9 @@
 package main
 
+// Formerly examples/var_immutable_type.gala, which declared vars
+// written Immutable[T]. Such a var is now GALA-E0150, so the file is a
+// compile-fail check (immutable_var_test.go).
+
 // A var written with the type `Immutable[T]` holds the box itself, as its Go
 // var does: its initializer and the values assigned to it are taken as they
 // are, never unwrapped with `.Get()`. Reads of it are as before: returned or

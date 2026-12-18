@@ -1,5 +1,9 @@
 package main
 
+// Formerly examples/var_immutable_read.gala, which declared vars
+// written Immutable[T]. Such a var is now GALA-E0150, so the file is a
+// compile-fail check (immutable_var_test.go).
+
 // A var written `Immutable[T]` is typed T: a read of it where a T is needed
 // is the value in its box, at package level too, and so is a value bound
 // from it. Its compound assignments and increments compute from that value

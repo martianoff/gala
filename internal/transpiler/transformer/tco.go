@@ -685,11 +685,7 @@ func nilPtrAsAny(typ string) ast.Expr {
 func (t *galaASTTransformer) lowerTailArg(e exprSrc, paramType transpiler.Type, hiding []string) (ast.Expr, error) {
 	ft := t.resolveTranspilerTypeAsFuncType(paramType)
 	if ft == nil {
-		arg, err := t.lowerExpr(e)
-		if err != nil {
-			return nil, err
-		}
-		return arg, t.boxAddressForSlot(arg, slot{typ: paramType})
+		return t.lowerExpr(e)
 	}
 	if len(newPlaceholderTakes(e).index) > 0 {
 		return t.transformArgument(e, slot{typ: paramType}, false)

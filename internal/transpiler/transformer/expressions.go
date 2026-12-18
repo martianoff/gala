@@ -16,11 +16,6 @@ import (
 func (t *galaASTTransformer) unaryOperation(op string, at, operand srcNode, expr ast.Expr) (ast.Expr, error) {
 	switch op {
 	case "&":
-		// `&w` of a box var is the box's address, which only a slot spelling
-		// that box takes (boxAddress).
-		if box := t.boxVarPlace(ast.Unparen(expr)); box != nil {
-			return t.boxAddress(box, at), nil
-		}
 		if err := t.immutableAddressError(at, operand, expr); err != nil {
 			return nil, err
 		}
@@ -55,19 +50,7 @@ func (t *galaASTTransformer) binaryOperation(op string, tok token.Token, at srcN
 	if err := t.checkPtrNilComparison(tok, at, left, right); err != nil {
 		return nil, err
 	}
-	// A box var's address compared (`&w == q`) is taken by an operand that
-	// spells the box (`*Immutable[T]`), as a slot of that type takes it.
-	// Only an operand that is one asks the other's type.
-	x, y := t.unwrapImmutable(left), t.unwrapImmutable(right)
-	if tok == token.EQL || tok == token.NEQ {
-		if t.isBoxAddress(left) {
-			t.settleBoxAddress(left, t.getExprTypeName(y))
-		}
-		if t.isBoxAddress(right) {
-			t.settleBoxAddress(right, t.getExprTypeName(x))
-		}
-	}
-	return &ast.BinaryExpr{X: x, Op: tok, Y: y}, nil
+	return &ast.BinaryExpr{X: t.unwrapImmutable(left), Op: tok, Y: t.unwrapImmutable(right)}, nil
 }
 
 func (t *galaASTTransformer) isBinaryOperator(op string) bool {
@@ -841,15 +824,6 @@ func (t *galaASTTransformer) carriesLambda(f exprForm) bool {
 // (consumesSlotType). A lambda body is never lowered against the outer slot:
 // it gets typedSlot(the lambda's result type).
 func (t *galaASTTransformer) lowerAgainst(e exprSrc, s slot, strict bool) (ast.Expr, error) {
-	expr, err := t.lowerAgainstSlot(e, s, strict)
-	if err == nil {
-		t.settleBoxAddress(expr, s.typ)
-	}
-	return expr, err
-}
-
-// lowerAgainstSlot is lowerAgainst before a box var's address is settled.
-func (t *galaASTTransformer) lowerAgainstSlot(e exprSrc, s slot, strict bool) (ast.Expr, error) {
 	untyped := transpiler.IsUnusable(s.typ)
 	// A result value of a Go-results body is checked where it is written:
 	// each branch of an if or match lowered against the slot is one, with a
@@ -989,7 +963,7 @@ func (t *galaASTTransformer) lowerResultAgainst(e exprSrc, s slot, strict bool) 
 	if t.mismatchProbes > 0 {
 		t.probeExprType(expr)
 	}
-	return t.boxForSlot(expr, s.typ), nil
+	return expr, nil
 }
 
 // typeConstAs gives expr, when it is an untyped constant (isUntypedConst),
@@ -1537,10 +1511,6 @@ func (t *galaASTTransformer) unwrapImmutable(expr ast.Expr) ast.Expr {
 		}
 	}
 
-	// A box var's address is the box's place, never read through.
-	if t.isBoxAddress(expr) {
-		return expr
-	}
 	typeObj := t.getExprTypeName(expr)
 	if t.isImmutableType(typeObj) {
 		return &ast.CallExpr{

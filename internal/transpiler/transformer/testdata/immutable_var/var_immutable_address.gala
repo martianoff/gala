@@ -1,5 +1,9 @@
 package main
 
+// Formerly examples/var_immutable_address.gala, which declared vars
+// written Immutable[T]. Such a var is now GALA-E0150, so the file is a
+// compile-fail check (immutable_var_test.go).
+
 // A var written Immutable[T] is typed T, but a slot that spells the box
 // (`*Immutable[T]`, `inout Immutable[T]`) takes its address: the box's own.
 

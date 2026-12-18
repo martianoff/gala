@@ -498,7 +498,6 @@ func (e *encoder) writeStringPackageValMap(m map[string]*transpiler.PackageValMe
 		e.writeBool(true)
 		e.writeType(v.Type)
 		e.writeBool(v.IsVal)
-		e.writeBool(v.Boxed)
 		e.writeBool(v.Certain)
 		e.writeString(v.Doc)
 		e.writeSourcePos(v.Pos)
@@ -1113,7 +1112,6 @@ func (d *decoder) readStringPackageValMap() map[string]*transpiler.PackageValMet
 		v.Name = k
 		v.Type = d.readType()
 		v.IsVal = d.readBool()
-		v.Boxed = d.readBool()
 		v.Certain = d.readBool()
 		v.Doc = d.readString()
 		v.Pos = d.readSourcePos()

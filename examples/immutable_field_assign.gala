@@ -1,0 +1,17 @@
+package main
+
+// A field that can be written and whose type is Immutable[T], here a `var`
+// field of type T with T an Immutable[int], takes the box it is assigned,
+// rather than the value in it.
+
+struct Holder[T any](var Item T)
+
+func main() {
+    var h = Holder[Immutable[int]](NewImmutable(1))
+    h.Item = NewImmutable(2)
+    Println(h.Item.Get())
+    var a = Holder[Immutable[string]](NewImmutable("a"))
+    var b = Holder[Immutable[string]](NewImmutable("b"))
+    a.Item, b.Item = b.Item, NewImmutable("c")
+    Println(a.Item.Get(), b.Item.Get())
+}

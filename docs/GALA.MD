@@ -5058,7 +5058,9 @@ Go's reflection-based encoders and `fmt` see an immutable value as the value it 
 
 ### Struct Fields Declared `Immutable[T]`
 
-A shorthand struct field is a `val` field, stored as a `std.Immutable[T]`. One declared `Immutable[T]` is stored as that `Immutable[T]` rather than wrapped twice, so it is the same field as one declared `T`: it takes a `T` positionally, by name, as a `Copy` override or as its default, and reading it yields a `T`. The same holds for a field declared with an alias of `Immutable[T]` (`type Count Immutable[int]`), wherever the alias is declared. A `var` field declared `Immutable[T]`, one written with an explicit `val`, or a block-form (`type ... struct { }`) field, holds the `Immutable[T]` it names, so its value is that `Immutable[T]`.
+A shorthand struct field is a `val` field, stored as a `std.Immutable[T]`. One declared `Immutable[T]` is stored as that `Immutable[T]` rather than wrapped twice, so it is the same field as one declared `T`: it takes a `T` positionally, by name, as a `Copy` override or as its default, and reading it yields a `T`. The same holds for a field declared with an alias of `Immutable[T]` (`type Count Immutable[int]`), wherever the alias is declared. A field written with an explicit `val`, or a block-form (`type ... struct { }`) field, holds the `Immutable[T]` it names, so its value is that `Immutable[T]`.
+
+A `var` cannot be written `Immutable[T]`, or an alias of it: not a local or package-level `var` (`var total Immutable[int]`), and not a `var` field (`struct Cell(var Stored Immutable[int])`). A `var` can change and an `Immutable[T]` cannot, so the declaration is [GALA-E0150](errors/GALA-E0150.md). Declare it `val total int` to keep it from changing, or `var total int` to change it.
 
 ```gala
 struct Counter(Label string, Hits Immutable[int64] = 1)
@@ -5066,6 +5068,15 @@ struct Counter(Label string, Hits Immutable[int64] = 1)
 val c = Counter(Hits = 3, Label = "named")
 Println(c.Hits + 1)              // 4: Hits reads as an int64
 Println(c.Copy(Hits = 5).Hits)   // 5
+```
+
+#### Calling a Method of the Value Inside
+
+A value whose type is still `Immutable[T]` (a parameter, a result, a field written with an explicit `val`) reads a member of `T` through the box: `a.Size()` on an `Immutable[Array[int]]` is `a.Get().Size()`. The box's own methods, `Get()` and `GetAny()`, take no argument, so a call of one of those names that passes arguments is `T`'s method when `T` has one: `a.Get(0)` is `a.Get().Get(0)`, the array's first element. `a.Get()` is always the box's, and gives the `Array[int]`; `a.GetAny()` is `T`'s when `T` has a `GetAny`. When `T` has no method of that name, the call is the box's, and an argument is [GALA-E0082](errors/GALA-E0082.md).
+
+```gala
+func firstOf(a Immutable[Array[int]]) int = a.Get(0)   // the Array's Get
+func whole(a Immutable[Array[int]]) Array[int] = a.Get() // the box's Get
 ```
 
 ### Pointer Types and Immutability

@@ -2606,6 +2606,20 @@ func main() {
 `)
 			},
 		},
+		{
+			name: "a var written Immutable[T]",
+			code: galaerr.CodeImmutableVar, // GALA-E0150
+			render: func(t *testing.T) string {
+				return renderRepro(t, "main.gala", `package main
+
+func main() {
+    var total Immutable[int] = NewImmutable(0)
+    total = NewImmutable(total.Get() + 1)
+    Println(total)
+}
+`)
+			},
+		},
 		// The GALA-E0038 page also documents the rune-literal shape in prose
 		// (`'\d'`), but quotes no output for it, so there is nothing to pin.
 		// Its numeric forms (`'\x41'`) are not guardable here at all: GALA's

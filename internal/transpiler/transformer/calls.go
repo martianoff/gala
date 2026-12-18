@@ -637,15 +637,6 @@ func (t *galaASTTransformer) lowerCallSuffix(base ast.Expr, c callSrc) (ast.Expr
 // Extracted from transformCallWithArgsCtx as part of A1.
 func (t *galaASTTransformer) resolveReceiverTypeAndLookupKey(receiver ast.Expr, method string) (transpiler.Type, string) {
 	recvType := t.getExprTypeName(receiver)
-	// A var written Immutable[T] reads as T, but the box's own methods are
-	// the box's: `u.Get()` on a `var u Immutable[T]`.
-	if t.isBoxVarRead(receiver) && !t.isImmutableType(recvType) && !transpiler.IsUnusable(recvType) &&
-		t.typeHasMethod(withStdPrefix(transpiler.TypeImmutable), method) {
-		recvType = transpiler.GenericType{
-			Base:   transpiler.NamedType{Package: registry.StdPackageName, Name: transpiler.TypeImmutable},
-			Params: []transpiler.Type{recvType},
-		}
-	}
 	// Normalize through a pointer receiver (`*Array[Row]`): getType never
 	// resolves a `*`-prefixed name, so the pointee is qualified and re-wrapped.
 	ptr, isPtr := recvType.(transpiler.PointerType)
@@ -1734,30 +1725,6 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 		// it is written as lowerArg records the others, so the call
 		// evaluates its arguments in written order (call_order.go).
 		if expr, ok := preTransformed[i]; ok {
-			// A box var's address must fit the parameter as written and as
-			// the other arguments bound it. A receiver spelled like the
-			// method's own type parameters leaves methodParams unset: the
-			// method's parameter as declared is then asked.
-			params := methodParams
-			if params == nil && methodMeta != nil {
-				params = methodMeta.ParamTypes
-			}
-			if pi := methodParamIndex(methodMeta, i); pi >= 0 && pi < len(params) {
-				declared := params[pi]
-				if arr, ok := declared.(transpiler.ArrayType); ok && !arr.Fixed && !v.spread && methodMeta.Variadic && pi == len(params)-1 {
-					declared = arr.Elem
-				}
-				bound := t.expectedArgType(genMethodCtx, i, v.spread)
-				if transpiler.IsUnusable(bound) {
-					bound = declared
-				}
-				if t.isBoxAddress(expr) && !(t.fitsBoxAddress(expr, declared) && t.fitsBoxAddress(expr, bound)) {
-					if err := t.boxAddressForSlot(expr, slot{}); err != nil {
-						return true, nil, err
-					}
-				}
-				t.settleBoxAddress(expr, declared)
-			}
 			t.recordCallArg(v, expr)
 			mArgs = append(mArgs, expr)
 			continue
@@ -3470,14 +3437,6 @@ func (t *galaASTTransformer) transformFunctionArgs(
 			expectedType = spreadArgType(goVariadicElem(goSig, slotIdx))
 		case transpiler.IsUnusable(expectedType) && !v.spread:
 			expectedType = t.goParamSlot(goSig, slotIdx, v.expr)
-		}
-		// A value of function type whose parameter spells a box
-		// (`*Immutable[T]`), such as a lambda or a partial function, takes a
-		// box var's address there (boxAddressForSlot).
-		if transpiler.IsUnusable(expectedType) && !v.spread && len(callCtx.goFuncParamTypes) > 0 {
-			if param := t.funcValueBoxParam(fun, callCtx.goFuncParamTypes, slotIdx); param != nil && isAddressSrc(v.expr) {
-				expectedType = param
-			}
 		}
 		if genericGo && (t.readsGenericGoSlot(v, expectedType) || !v.spread && t.readsGenericGoSlot(v, goSigParamType(goSig, slotIdx))) {
 			// The arguments lowered so far, each at its parameter, bind the
@@ -8366,13 +8325,13 @@ func (t *galaASTTransformer) certainFuncResult(fn *transpiler.FunctionMetadata) 
 // certainBinding reports whether name i a val or var declaration binds to
 // typ has a certain type (markCertainType): annot naming no type parameter,
 // or, with none, an initializer of a certain type, as written (init) or
-// lowered (inits), which a box read's never is (boxed); through the lowered
-// one, typ must be certain too (certainType).
-func (t *galaASTTransformer) certainBinding(annot transpiler.Type, init exprSrc, typ transpiler.Type, inits declInits, i int, boxed bool) bool {
+// lowered (inits); through the lowered one, typ must be certain too
+// (certainType).
+func (t *galaASTTransformer) certainBinding(annot transpiler.Type, init exprSrc, typ transpiler.Type, inits declInits, i int) bool {
 	if t.certainInitType(annot, init) {
 		return true
 	}
-	return annot == nil && !boxed && t.certainType(typ) && t.certainInit(inits, i)
+	return annot == nil && t.certainType(typ) && t.certainInit(inits, i)
 }
 
 // declInits are the lowered initializers of the names a val or var
@@ -8661,40 +8620,6 @@ func (t *galaASTTransformer) goNamedFuncSignature(name string) (*transpiler.Func
 	return nil, false
 }
 
-// funcValueBoxParam is the parameter slotIdx of fun, a value of function type
-// with parameter types params, when it spells a box (`*Immutable[T]`, also
-// through Ptr or a named pointer type, or the element of a variadic one):
-// a box var's address given there is checked against it
-// (boxAddressForSlot). nil otherwise.
-func (t *galaASTTransformer) funcValueBoxParam(fun ast.Expr, params []transpiler.Type, slotIdx int) transpiler.Type {
-	var param transpiler.Type
-	if slotIdx < len(params) {
-		param = params[slotIdx]
-	}
-	// An argument at or past the last parameter may fill a variadic one.
-	if isVariadicParam(len(params), true, slotIdx) {
-		if ft := t.calleeFuncType(fun); ft != nil && ft.Variadic {
-			param = params[len(params)-1]
-			if arr, ok := param.(transpiler.ArrayType); ok && !arr.Fixed {
-				param = arr.Elem
-			}
-		}
-	}
-	if param == nil {
-		return nil
-	}
-	if _, box := t.boxPointerElem(param); !box {
-		return nil
-	}
-	return param
-}
-
-// isAddressSrc reports whether e, an argument as written, is `&x`: only such
-// an argument may lower to a box var's address.
-func isAddressSrc(e exprSrc) bool {
-	return e.ok() && strings.HasPrefix(strings.TrimLeft(e.text(), "( "), "&")
-}
-
 // calleeFuncType returns the function type of the value a call's callee reads
 // when the callee is a value rather than a declared function: a val, var or
 // parameter (the val through its `.Get()` unwrap), or the result of another
@@ -8852,15 +8777,8 @@ func (t *galaASTTransformer) transformArgument(e exprSrc, s slot, strict bool) (
 	// arithmetic, etc.). Without this, Go rejects the bare value against
 	// the Immutable[T] parameter slot — a parameter explicitly typed
 	// `Immutable[T]`, or a type parameter resolved to it from another arg.
-	if err := t.boxAddressForSlot(expr, s); err != nil {
-		return nil, err
-	}
 	if expectedType != nil && !expectedType.IsNil() && t.isImmutableType(expectedType) {
 		expr = t.liftToImmutableForArg(expr, expectedType)
-	} else if s.declared != nil {
-		// A parameter declared `Immutable[U]` whose U is not inferred yet
-		// takes a box var's box as it is.
-		expr = t.boxForSlot(expr, s.declared)
 	}
 
 	// By-name / thunk sugar: when the expected parameter type is a zero-arg
@@ -9630,11 +9548,7 @@ func (t *galaASTTransformer) liftToImmutableForArg(expr ast.Expr, expectedType t
 	if id, ok := expr.(*ast.Ident); ok && id.Name == "nil" {
 		return expr
 	}
-	// If the expression is already Immutable[…], no wrap is needed: a var
-	// written Immutable[T] is the box, though its type reads as T.
-	if box := t.boxForSlot(expr, expectedType); box != expr {
-		return box
-	}
+	// If the expression is already Immutable[…], no wrap is needed.
 	exprType := t.getExprTypeName(expr)
 	if exprType != nil && !exprType.IsNil() && t.isImmutableType(exprType) {
 		return expr

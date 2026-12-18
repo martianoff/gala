@@ -1,4 +1,0 @@
-package lib
-
-// A box var read from another package.
-var Shared Immutable[int] = NewImmutable(4)

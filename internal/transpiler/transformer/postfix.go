@@ -70,6 +70,50 @@ func (t *galaASTTransformer) applyGoCallSuffix(base ast.Expr, c callSrc) (ast.Ex
 	return call, nil
 }
 
+// selectsBoxMember reports whether m, a member of a value of type xType, an
+// Immutable[T], is the box's own rather than one of the T it holds: the
+// box's field, or one of its methods, Get and GetAny, neither of which takes
+// an argument. `a.Get()` is always the box's. Otherwise a member of those
+// names is T's when T has a method of that name, as `a.Get(0)` on an
+// Immutable[Array[int]] is `a.Get().Get(0)`, and the box's when it has none.
+func (t *galaASTTransformer) selectsBoxMember(xType transpiler.Type, m memberSrc) bool {
+	switch name := m.ident(); name {
+	case "value":
+		return true
+	case transpiler.MethodGet, transpiler.MethodGetAny:
+		if name == transpiler.MethodGet && (!m.called || m.args == 0) {
+			return true
+		}
+		elem, ok := t.immutableElemType(xType)
+		return !ok || !t.valueHasMethod(elem, name)
+	}
+	return false
+}
+
+// valueHasMethod reports whether a value of type typ has the method name: a
+// GALA type's (declared in GALA or in a .go file of its package), a Go
+// type's, an interface's, or its constraint's for a type parameter, through
+// an alias or a pointer.
+func (t *galaASTTransformer) valueHasMethod(typ transpiler.Type, name string) bool {
+	recv := t.methodReceiverType(typ, name)
+	if ptr, ok := recv.(transpiler.PointerType); ok {
+		recv = ptr.Elem
+	}
+	if meta, _ := t.getTypeMetaResolved(recv.BaseName()); meta != nil {
+		if _, goDeclared := t.goMethodsOnGalaType(meta)[name]; meta.Methods[name] != nil || goDeclared {
+			return true
+		}
+	}
+	if _, data := t.goTypeDataFor(recv); data != nil && (data.Methods[name] != nil || data.PointerMethods[name]) {
+		return true
+	}
+	if methods, ok := t.methodsOf(recv); ok {
+		_, has := methods(name)
+		return has
+	}
+	return false
+}
+
 // resolveFieldAccess handles member access `base.name` (m) with automatic
 // Immutable unwrapping.
 func (t *galaASTTransformer) resolveFieldAccess(base ast.Expr, m memberSrc) (ast.Expr, error) {
@@ -89,7 +133,7 @@ func (t *galaASTTransformer) resolveFieldAccess(base ast.Expr, m memberSrc) (ast
 	isImmutable := t.isImmutableType(xType)
 
 	// Don't unwrap if we're accessing Immutable's own fields/methods
-	selectsThroughImmutable := !isImmutable || (selName != "Get" && selName != "value")
+	selectsThroughImmutable := !isImmutable || !t.selectsBoxMember(xType, m)
 	if selectsThroughImmutable {
 		base = t.unwrapImmutable(base)
 		// After unwrapping Immutable[T], update xType to T so that

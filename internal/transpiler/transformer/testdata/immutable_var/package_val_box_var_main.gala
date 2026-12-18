@@ -1,13 +1,17 @@
 package main
 
+// Formerly examples/package_val_box_var/main.gala, which declared vars
+// written Immutable[T]. Such a var is now GALA-E0150, so the file is a
+// compile-fail check (immutable_var_test.go). The import of its lib package,
+// removed with it, and the reads of that package and of the bindings its
+// sibling file declares (package_val_box_var_vals.gala) are left out.
+
 // A package-level val that reads a box var (a var written Immutable[T]) is
 // that box, as a local val that reads one is (#1701). It used to be boxed a
 // second time, an Immutable[Immutable[T]] that GALA typed as T in its own file
 // and as Immutable[T] in others, so passing it to an Immutable[T] parameter or
 // field, or reading it from another file or package, failed go build. Its
 // `.Get()` reads the value inside, as before.
-
-import "martianoff/gala/examples/package_val_box_var/lib"
 
 struct Held(v Immutable[int])
 
@@ -25,14 +29,4 @@ func main() {
     Println(Held(p).v, p.Get() + 1)
     show(early)
     Println(early.Get() + 1)
-    show(pinned)
-    show(again)
-    show(fromVal)
-    Println(pinned.Get() + 1, again.Get() + 1)
-    Println(Held(again).v)
-    show(lib.Pinned)
-    show(lib.Again)
-    Println(lib.Pinned.Get() + 1, lib.Again.Get() + 1)
-    Println(Held(lib.Again).v)
-    Println(lib.PinnedOpt.Get().Get() + 1)
 }
