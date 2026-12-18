@@ -19,6 +19,8 @@ func applyC(h func(Counter) Counter, c Counter) Counter = h(c)
 
 struct Op(f func(int) int)
 
+struct Tag(k int)
+
 func twice(n int) int = n * 2
 
 func pickOp(h func(Op) func(int) int, o Op) int = h(o)(5)
@@ -30,4 +32,6 @@ func main() {
     Println(applyC(lift(_.Inc().Inc()), Counter(1)).n)
     Println(ArrayOf(Counter(1), Counter(5)).Map(lift(_.Inc())).Map(_.n))
     Println(pickOp(lift(_.f), Op(twice)))
+    // Inside another placeholder lambda, whose `_` is a Tag.
+    Println(ArrayOf(Tag(1), Tag(2)).Map(_.k + applyC(lift(_.Inc()), Counter(10)).n))
 }

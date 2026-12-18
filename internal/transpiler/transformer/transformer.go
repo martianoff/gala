@@ -186,6 +186,7 @@ type galaASTTransformer struct {
 	errorCalls             map[*ast.CallExpr]loopControlSite             // source position of each call of type error, where GALA-E0101 reports one a void lambda discards (see checkDiscardedError)
 	hoisted                map[*ast.Ident]hoistedValue                   // a match or if-expression lowered as statements, by the placeholder that stands for it until its consumer takes it (see hoisted_value.go)
 	escapeCache            map[native.GalaNodeRef]bool                   // whether a subtree holds control flow that would leave a construct lowered to a function literal (see cachedEscape)
+	chainOwned             map[native.GalaNodeRef]bool                   // whether a `_` member chain argument is its generic call's own placeholder, as judged against the slot the call fills (see chainOwnedByCall)
 	hoistedPre             []ast.Stmt                                    // statements the local declaration being lowered needs before it, set when its initializer is lowered as statements (see hoisted_value.go)
 	localDeclaration       bool                                          // set while lowerStatement lowers a val, var or assignment statement in a function body, whose single value may be lowered as statements (see lowerDeclarationInitializers)
 	ownArgTrial            bool                                          // set while ownArgType's trial lowers an argument, where an argument nested in it keeps its thunk slot (see ownArgType)
@@ -459,6 +460,7 @@ func (t *galaASTTransformer) transform(richAST *transpiler.RichAST, collectLSPMe
 	t.errorCalls = nil
 	t.hoisted = nil
 	t.escapeCache = nil
+	t.chainOwned = nil
 	t.userLoops = nil
 	t.reentry = nil
 	if collectLSPMetadata {
