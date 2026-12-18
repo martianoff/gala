@@ -2796,6 +2796,18 @@ func (t *galaASTTransformer) emitMethodCallWithFullTypes(
 	return &ast.CallExpr{Fun: methodFun, Args: mArgs, Ellipsis: ellipsisPos(hasSpread)}, nil
 }
 
+// ownGoTypeConversion reports whether a call of typeName, whose GALA
+// metadata is meta, with nargs arguments is a Go conversion to a type of the
+// package's own .go files: a bare name of one, called on a single argument
+// that is no spread, whose metadata holds the methods GALA gives it but no
+// fields and no companion Apply. Go has no constructors, so the call converts,
+// as it does in main and test, whose own Go types have no metadata under the
+// package's name for the call to find (#1447).
+func (t *galaASTTransformer) ownGoTypeConversion(typeName string, meta *transpiler.TypeMetadata, nargs int, spread bool) bool {
+	return nargs == 1 && !spread && t.isOwnGoType(typeName) && meta != nil &&
+		len(meta.FieldNames) == 0 && meta.Methods["Apply"] == nil
+}
+
 // tryTransformCompanionApplyOrStructCtor handles Section 10 of the call
 // dispatcher. When the call target is a registered type with either:
 //
@@ -2847,6 +2859,9 @@ func (t *galaASTTransformer) tryTransformCompanionApplyOrStructCtor(
 			return ok, lit, err
 		}
 		return false, nil, nil
+	}
+	if t.ownGoTypeConversion(typeName, typeMeta, len(args), spread) {
+		return true, &ast.CallExpr{Fun: fun, Args: args}, nil
 	}
 	// Update typeName to resolved name for subsequent lookups.
 	typeName = resolvedTypeMeta
