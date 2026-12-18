@@ -9079,18 +9079,19 @@ func (t *galaASTTransformer) wrapExprAsThunkIfNeeded(expr ast.Expr, expectedType
 		return expr, false
 	}
 
+	// Several results: the expression is their one GALA value, spread over
+	// them as a lambda's is (see spreadLambdaGoResults). A `nil` the slot
+	// left untyped (an open one) is the function itself: no Try or Tuple is.
+	if len(ft.Results) > 1 && isNilIdent(ast.Unparen(expr)) {
+		return expr, false
+	}
+
 	// A result naming one of this package's types that a type parameter in
 	// scope hides (`func() *T` read inside `f[T any]`) is one the thunk
 	// would have to write, which Go cannot do here (#1785).
 	t.rejectHiddenOwnTypes(ft.Results...)
 
-	// Several results: the expression is their one GALA value, spread over
-	// them as a lambda's is (see spreadLambdaGoResults). A `nil` the slot
-	// left untyped (an open one) is the function itself: no Try or Tuple is.
 	if len(ft.Results) > 1 {
-		if isNilIdent(ast.Unparen(expr)) {
-			return expr, false
-		}
 		return t.goResultsThunk(expr, exprType, ft.Results, mark, goResults)
 	}
 

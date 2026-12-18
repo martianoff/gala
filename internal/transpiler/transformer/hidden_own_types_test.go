@@ -60,6 +60,7 @@ func TestHiddenOwnTypeLookups(t *testing.T) {
 		{"a function's result passed to its parameter", "func call[T any](b PtrBox, x T) int = pass(pass(b.R))(3)", "pass(pass(b.R.Get())).Apply(3)"},
 		// A function value for a by-name parameter is passed as itself:
 		// nothing writes the type (#1785).
+		{"nil passed for a thunk of several results", "func lazy2(g func() (*T, error)) int = 0\nfunc call[T any](x T) int = lazy2(nil)", "lazy2(nil)"},
 		{"a function value passed for a thunk", "func lazy(g func() *T) int = g().V\nfunc mkp() *T = nil\nfunc call[T any](x T) int = lazy(mkp)", "lazy(mkp)"},
 	}
 	for _, tt := range tests {
