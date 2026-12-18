@@ -193,6 +193,46 @@ func BenchmarkHashSetContains(b *testing.B) {
 	}
 }
 
+func BenchmarkHashSetClearRefill(b *testing.B) {
+	keys := benchKeys()
+	s := fillHashSet(keys)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		s.Clear()
+		for _, k := range keys {
+			s.Add(k)
+		}
+		sinkInt = s.Size()
+	}
+}
+
+func BenchmarkHashMapClearRefill(b *testing.B) {
+	keys := benchKeys()
+	m := fillHashMap(keys)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		m.Clear()
+		for _, k := range keys {
+			m.Put(k, k)
+		}
+		sinkInt = m.Size()
+	}
+}
+
+func BenchmarkHashMapGetOrElseUpdate(b *testing.B) {
+	keys := benchKeys()
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		m := EmptyHashMap[int, int]()
+		for _, k := range keys {
+			m.GetOrElseUpdate(k%(benchSize/2), func() int { return k })
+		}
+		sinkInt = m.Size()
+	}
+}
+
 func BenchmarkTreeMapPut(b *testing.B) {
 	keys := benchKeys()
 	b.ReportAllocs()

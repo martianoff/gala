@@ -13,37 +13,50 @@ import (
 // - Tuple, Option and Either holding values of these kinds (std implements Hashable for them)
 // - Types implementing the std.Hashable interface
 //
+// The entries live in one flat slice, in the order their keys were added, and
+// each bucket chains them by index, so putting a new key allocates nothing
+// beyond the slice's growth when the map rehashes. Iteration visits the
+// entries in the order their keys were added; the order is not part of the
+// contract.
+//
 // Performance characteristics:
 // - Put:      O(1) amortized
 // - Get:      O(1) average
 // - Remove:   O(1) amortized
 // - Contains: O(1) average
 // - Size:     O(1)
-// - Clear:    O(1)
+// - Clear:    O(n); keeps the capacity for the entries put next
 
 // Initial number of buckets
 val hashMapInitialBuckets int = 16
 // Load factor threshold for resizing
 val hashMapLoadFactor float64 = 0.75
 
-// hashMapEntry represents an entry in a bucket.
+// hashMapEntry is an entry of a HashMap with its key's hash. next is the
+// index plus one of the next entry in the same bucket, 0 at the end of the
+// chain, or -1 once the entry was removed.
 type hashMapEntry[K comparable, V any] struct {
-    key      K
+    var key      K
     var value    V
-    hashCode uint32
-    var next OptionPtr[hashMapEntry[K, V]]
+    var hashCode uint32
+    var next     int32
 }
 
 // HashMap represents a mutable hash-based map.
+//
+// buckets[b] is the index plus one of the newest entry in bucket b, or 0 when
+// the bucket is empty. Remove leaves a hole in entries that the next rehash
+// compacts away.
 type HashMap[K comparable, V any] struct {
-    var buckets    []OptionPtr[hashMapEntry[K, V]]
+    var buckets    []int32
+    var entries    []hashMapEntry[K, V]
     var size       int
     var bucketMask uint32
 }
 
 // EmptyHashMap returns a new empty HashMap.
 func EmptyHashMap[K comparable, V any]() Ptr[HashMap[K, V]] {
-    var buckets = go_interop.SliceWithSize[OptionPtr[hashMapEntry[K, V]]](hashMapInitialBuckets)
+    val buckets = go_interop.SliceWithSize[int32](hashMapInitialBuckets)
     return &HashMap[K, V](buckets = buckets, size = 0, bucketMask = uint32(hashMapInitialBuckets - 1))
 }
 
@@ -67,52 +80,84 @@ func (m Ptr[HashMap[K, V]]) Length() int = m.size
 // Returns true if this is a new key, false if updating existing.
 func (m Ptr[HashMap[K, V]]) Put(key K, value V) bool {
     val hashCode = HashKeyOf(key)
+    val i = m.indexOf(key, hashCode)
+    if i >= 0 {
+        m.entries[i].value = value
+        return false
+    }
+    if m.entries.Size() >= entryLimit(m.buckets.Size(), hashMapLoadFactor) {
+        m.rehash()
+    } else if go_interop.SliceCap(m.entries) == 0 {
+        m.entries = go_interop.SliceWithCapacity[hashMapEntry[K, V]](entryLimit(m.buckets.Size(), hashMapLoadFactor))
+    }
     val idx = int(hashCode & m.bucketMask)
-
-    // Check if key already exists
-    var entry = m.buckets[idx]
-    for entry.IsDefined() {
-        val node = entry.Get()
-        if node.hashCode == hashCode && node.key == key {
-            node.value = value
-            return false
-        }
-        entry = node.next
-    }
-
-    // Add new entry at head of bucket
-    m.buckets[idx] = SomePtr(&hashMapEntry[K, V](key = key, value = value, hashCode = hashCode, next = m.buckets[idx]))
+    m.entries = go_interop.SliceAppend(m.entries, hashMapEntry[K, V](key = key, value = value, hashCode = hashCode, next = m.buckets[idx]))
+    m.buckets[idx] = int32(m.entries.Size())
     m.size++
-
-    // Check if resize needed
-    if float64(m.size) > float64(m.buckets.Size()) * hashMapLoadFactor {
-        m.resize()
-    }
-
     return true
 }
 
-// resize doubles the bucket array and rehashes all entries.
-func (m Ptr[HashMap[K, V]]) resize() {
-    var newSize = m.buckets.Size() * 2
-    var newBuckets = go_interop.SliceWithSize[OptionPtr[hashMapEntry[K, V]]](newSize)
-    var newMask = uint32(newSize - 1)
+// indexOf returns the index of key's entry, where key's hash is hashCode, or
+// -1 when the map does not hold key.
+func (m Ptr[HashMap[K, V]]) indexOf(key K, hashCode uint32) int {
+    var e = int(m.buckets[int(hashCode & m.bucketMask)])
+    for e != 0 {
+        val i = e - 1
+        if m.entries[i].hashCode == hashCode && m.entries[i].key == key {
+            return i
+        }
+        e = int(m.entries[i].next)
+    }
+    return -1
+}
 
-    // Rehash all entries
-    for i := 0; i < m.buckets.Size(); i++ {
-        var entry = m.buckets[i]
-        for entry.IsDefined() {
-            val node = entry.Get()
-            var nextEntry = node.next
-            val newIdx = int(node.hashCode & newMask)
-            node.next = newBuckets[newIdx]
-            newBuckets[newIdx] = entry
-            entry = nextEntry
+// rehash makes room for one more entry. When the map is more than half as
+// full as the load factor allows, it doubles the buckets and moves the
+// entries to a new slice sized for them; otherwise it compacts the holes
+// Remove left in place, so a map that keeps removing and putting reuses its
+// slots instead of growing. Either way it keeps the entries' order.
+func (m Ptr[HashMap[K, V]]) rehash() {
+    var bucketCount = m.buckets.Size()
+    for float64(m.size) > float64(bucketCount) * hashMapLoadFactor / 2 {
+        bucketCount = bucketCount * 2
+    }
+    if bucketCount == m.buckets.Size() {
+        m.compact()
+        clearBuckets(m.buckets)
+    } else {
+        var entries = go_interop.SliceWithCapacity[hashMapEntry[K, V]](entryLimit(bucketCount, hashMapLoadFactor))
+        for i := 0; i < m.entries.Size(); i++ {
+            if m.entries[i].next >= 0 {
+                entries = go_interop.SliceAppend(entries, m.entries[i])
+            }
+        }
+        m.entries = entries
+        m.buckets = go_interop.SliceWithSize[int32](bucketCount)
+        m.bucketMask = uint32(bucketCount - 1)
+    }
+    for i := 0; i < m.entries.Size(); i++ {
+        val idx = int(m.entries[i].hashCode & m.bucketMask)
+        m.entries[i].next = m.buckets[idx]
+        m.buckets[idx] = int32(i + 1)
+    }
+}
+
+// compact moves the entries left over the holes Remove left, keeping their
+// order, and shortens entries to them. It does not relink the buckets.
+func (m Ptr[HashMap[K, V]]) compact() {
+    val used = m.entries.Size()
+    var kept = 0
+    for i := 0; i < used; i++ {
+        if m.entries[i].next >= 0 {
+            m.entries[kept] = m.entries[i]
+            kept++
         }
     }
-
-    m.buckets = newBuckets
-    m.bucketMask = newMask
+    var zero hashMapEntry[K, V]
+    for i := kept; i < used; i++ {
+        m.entries[i] = zero
+    }
+    m.entries = go_interop.SliceTo(m.entries, kept)
 }
 
 // PutIfAbsent adds a key-value pair only if key is not present.
@@ -127,9 +172,9 @@ func (m Ptr[HashMap[K, V]]) PutIfAbsent(key K, value V) bool {
 
 // GetOrElseUpdate returns the value for a key, or computes and stores it if absent.
 func (m Ptr[HashMap[K, V]]) GetOrElseUpdate(key K, f func() V) V {
-    val existing = m.Get(key)
-    if existing.IsDefined() {
-        return existing.Get()
+    val i = m.indexOf(key, HashKeyOf(key))
+    if i >= 0 {
+        return m.entries[i].value
     }
     val value = f()
     m.Put(key, value)
@@ -140,18 +185,17 @@ func (m Ptr[HashMap[K, V]]) GetOrElseUpdate(key K, f func() V) V {
 // Returns true if the key existed and was updated.
 func (m Ptr[HashMap[K, V]]) Update(key K, f func(V) V) bool {
     val hashCode = HashKeyOf(key)
-    val idx = int(hashCode & m.bucketMask)
-
-    var entry = m.buckets[idx]
-    for entry.IsDefined() {
-        val node = entry.Get()
-        if node.hashCode == hashCode && node.key == key {
-            node.value = f(node.value)
-            return true
-        }
-        entry = node.next
+    val i = m.indexOf(key, hashCode)
+    if i < 0 {
+        return false
     }
-    return false
+    val value = f(m.entries[i].value)
+    // f may have changed the map and moved the key's entry, so find it again.
+    val j = m.indexOf(key, hashCode)
+    if j >= 0 {
+        m.entries[j].value = value
+    }
+    return true
 }
 
 // Remove removes a key from the map. O(1) amortized.
@@ -159,22 +203,27 @@ func (m Ptr[HashMap[K, V]]) Update(key K, f func(V) V) bool {
 func (m Ptr[HashMap[K, V]]) Remove(key K) bool {
     val hashCode = HashKeyOf(key)
     val idx = int(hashCode & m.bucketMask)
-
-    var prev = EmptyOptionPtr[hashMapEntry[K, V]]()
-    var entry = m.buckets[idx]
-    for entry.IsDefined() {
-        val node = entry.Get()
-        if node.hashCode == hashCode && node.key == key {
-            if prev.IsEmpty() {
-                m.buckets[idx] = node.next
+    var prev = 0
+    var e = int(m.buckets[idx])
+    for e != 0 {
+        val i = e - 1
+        if m.entries[i].hashCode == hashCode && m.entries[i].key == key {
+            if prev == 0 {
+                m.buckets[idx] = m.entries[i].next
             } else {
-                prev.Get().next = node.next
+                m.entries[prev - 1].next = m.entries[i].next
             }
+            var zero hashMapEntry[K, V]
+            m.entries[i] = zero
+            m.entries[i].next = -1
             m.size--
+            if m.size == 0 {
+                m.entries = go_interop.SliceTo(m.entries, 0)
+            }
             return true
         }
-        prev = entry
-        entry = node.next
+        prev = e
+        e = int(m.entries[i].next)
     }
     return false
 }
@@ -186,45 +235,33 @@ func (m Ptr[HashMap[K, V]]) RemoveAllKeys(keys Ptr[Array[K]]) {
     })
 }
 
-// Clear removes all entries. O(n) to clear buckets.
+// Clear removes all entries. O(n): it empties only the buckets that hold
+// entries, and the map keeps its buckets and the capacity of its entries, so
+// refilling it allocates nothing until it grows past its old size.
 func (m Ptr[HashMap[K, V]]) Clear() {
-    m.buckets = go_interop.SliceWithSize[OptionPtr[hashMapEntry[K, V]]](hashMapInitialBuckets)
+    var zero hashMapEntry[K, V]
+    for i := 0; i < m.entries.Size(); i++ {
+        if m.entries[i].next >= 0 {
+            m.buckets[int(m.entries[i].hashCode & m.bucketMask)] = 0
+        }
+        m.entries[i] = zero
+    }
+    m.entries = go_interop.SliceTo(m.entries, 0)
     m.size = 0
-    m.bucketMask = uint32(hashMapInitialBuckets - 1)
 }
 
 // === Query Operations ===
 
 // Contains checks if the map contains the given key. O(1) average.
-func (m Ptr[HashMap[K, V]]) Contains(key K) bool {
-    val hashCode = HashKeyOf(key)
-    val idx = int(hashCode & m.bucketMask)
-
-    var entry = m.buckets[idx]
-    for entry.IsDefined() {
-        val node = entry.Get()
-        if node.hashCode == hashCode && node.key == key {
-            return true
-        }
-        entry = node.next
-    }
-    return false
-}
+func (m Ptr[HashMap[K, V]]) Contains(key K) bool = m.indexOf(key, HashKeyOf(key)) >= 0
 
 // Get returns the value for a key wrapped in Option. O(1) average.
 func (m Ptr[HashMap[K, V]]) Get(key K) Option[V] {
-    val hashCode = HashKeyOf(key)
-    val idx = int(hashCode & m.bucketMask)
-
-    var entry = m.buckets[idx]
-    for entry.IsDefined() {
-        val node = entry.Get()
-        if node.hashCode == hashCode && node.key == key {
-            return Some[V](node.value)
-        }
-        entry = node.next
+    val i = m.indexOf(key, HashKeyOf(key))
+    if i < 0 {
+        return None[V]()
     }
-    return None[V]()
+    return Some[V](m.entries[i].value)
 }
 
 // GetOrElse returns the value for a key, or the default if not found.
@@ -253,14 +290,12 @@ func (m Ptr[HashMap[K, V]]) ContainsAllKeys(keys Ptr[Array[K]]) bool {
 
 // === Iteration ===
 
-// ForEachKV applies a function to each key-value pair for side effects.
+// ForEachKV applies a function to each key-value pair for side effects, in
+// the order the keys were added.
 func (m Ptr[HashMap[K, V]]) ForEachKV(f func(K, V)) {
-    for i := 0; i < m.buckets.Size(); i++ {
-        var entry = m.buckets[i]
-        for entry.IsDefined() {
-            val node = entry.Get()
-            f(node.key, node.value)
-            entry = node.next
+    for i := 0; i < m.entries.Size(); i++ {
+        if m.entries[i].next >= 0 {
+            f(m.entries[i].key, m.entries[i].value)
         }
     }
 }
@@ -358,12 +393,10 @@ func (m Ptr[HashMap[K, V]]) FilterInPlace(p func(K, V) bool) {
 
 // UpdateAll updates all values using a function.
 func (m Ptr[HashMap[K, V]]) UpdateAll(f func(K, V) V) {
-    for i := 0; i < m.buckets.Size(); i++ {
-        var entry = m.buckets[i]
-        for entry.IsDefined() {
-            val node = entry.Get()
-            node.value = f(node.key, node.value)
-            entry = node.next
+    for i := 0; i < m.entries.Size(); i++ {
+        if m.entries[i].next >= 0 {
+            val value = f(m.entries[i].key, m.entries[i].value)
+            m.entries[i].value = value
         }
     }
 }
@@ -384,14 +417,9 @@ func (m Ptr[HashMap[K, V]]) FoldLeftKV[U any](initial U, f func(U, K, V) U) U {
 // Exists returns true if any entry satisfies the predicate.
 // Uses early exit for performance.
 func (m Ptr[HashMap[K, V]]) Exists(p func(K, V) bool) bool {
-    for i := 0; i < m.buckets.Size(); i++ {
-        var entry = m.buckets[i]
-        for entry.IsDefined() {
-            val node = entry.Get()
-            if p(node.key, node.value) {
-                return true
-            }
-            entry = node.next
+    for i := 0; i < m.entries.Size(); i++ {
+        if m.entries[i].next >= 0 && p(m.entries[i].key, m.entries[i].value) {
+            return true
         }
     }
     return false
@@ -400,14 +428,9 @@ func (m Ptr[HashMap[K, V]]) Exists(p func(K, V) bool) bool {
 // ForAll returns true if all entries satisfy the predicate.
 // Uses early exit for performance.
 func (m Ptr[HashMap[K, V]]) ForAll(p func(K, V) bool) bool {
-    for i := 0; i < m.buckets.Size(); i++ {
-        var entry = m.buckets[i]
-        for entry.IsDefined() {
-            val node = entry.Get()
-            if !p(node.key, node.value) {
-                return false
-            }
-            entry = node.next
+    for i := 0; i < m.entries.Size(); i++ {
+        if m.entries[i].next >= 0 && !p(m.entries[i].key, m.entries[i].value) {
+            return false
         }
     }
     return true

@@ -110,6 +110,53 @@ func TestHashMapClear(t T) T {
     return IsTrue(t1, m.IsEmpty())
 }
 
+func TestHashMapClearThenReuse(t T) T {
+    val m = HashMapFromSlice(ArrayTabulate(100, (i) => (i, s"v$i")).ToGoSlice())
+    m.Clear()
+    val t1 = IsFalse(t, m.Contains(5))
+    val t2 = IsTrue(t1, m.Put(7, "a"))
+    val t3 = IsFalse(t2, m.Put(7, "b"))
+    val t4 = Eq(t3, m.Size(), 1)
+    return Eq(t4, m.Get(7), Some("b"))
+}
+
+func TestHashMapRemoveThenPutKeepsEntries(t T) T {
+    val m = HashMapFromSlice(ArrayTabulate(100, (i) => (i, i * 10)).ToGoSlice())
+    m.RemoveAllKeys(ArrayTabulate(50, (i) => 2 * i))
+    m.PutAllEntries(ArrayTabulate(100, (i) => (100 + i, 1000 + i * 10)))
+    val t1 = Eq(t, m.Size(), 150)
+    val t2 = Eq(t1, m.Get(1), Some(10))
+    val t3 = Eq(t2, m.Get(2), None[int]())
+    val t4 = Eq(t3, m.GetOrElseUpdate(150, -1), 1500)
+    return Eq(t4, m.FoldLeftKV(0, (acc, k, v) => acc + v - 10 * k), 0)
+}
+
+func TestHashMapRemoveDuringForEachKV(t T) T {
+    val m = HashMapFromSlice(ArrayTabulate(50, (i) => (i, i)).ToGoSlice())
+    var visited = 0
+    m.ForEachKV((k int, v int) => {
+        visited++
+        if k % 2 == 0 {
+            m.Remove(k)
+        }
+    })
+    val t1 = Eq(t, visited, 50)
+    val t2 = Eq(t1, m.Size(), 25)
+    return IsTrue(t2, m.ForAll((k, v) => k % 2 == 1))
+}
+
+func TestHashMapUpdateWhoseFunctionGrowsTheMap(t T) T {
+    val m = HashMapOf((0, 0))
+    val updated = m.Update(0, (v) => {
+        m.PutAllEntries(ArrayTabulate(100, (i) => (i + 1, i + 1)))
+        v + 42
+    })
+    val t1 = IsTrue(t, updated)
+    val t2 = Eq(t1, m.Size(), 101)
+    val t3 = Eq(t2, m.Get(0), Some(42))
+    return Eq(t3, m.Get(100), Some(100))
+}
+
 // === Integer Keys Tests ===
 
 func TestHashMapIntKeys(t T) T {
