@@ -410,6 +410,7 @@ go_test(
         "sealed_variant_width_test.go",
         "sealed_view_test.go",
         "self_containing_test.go",
+        "sendable_field_read_test.go",
         "sequence_pattern_nested_test.go",
         "shadowed_function_test.go",
         "sibling_syntax_error_test.go",

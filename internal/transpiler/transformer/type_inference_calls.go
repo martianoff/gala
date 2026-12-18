@@ -42,10 +42,10 @@ func (t *galaASTTransformer) inferSelectorExprType(e *ast.SelectorExpr) transpil
 			}
 			if genType, ok := underlyingType.(transpiler.GenericType); ok {
 				if typeMeta := t.getTypeMeta(resolvedTypeName); typeMeta != nil && len(typeMeta.TypeParams) > 0 {
-					return t.substituteConcreteTypes(fType, typeMeta.TypeParams, genType.Params)
+					fType = t.substituteConcreteTypes(fType, typeMeta.TypeParams, genType.Params)
 				}
 			}
-			return fType
+			return fieldValueType(fType)
 		}
 	}
 	// A field of an anonymous Go struct, directly or through a pointer.
@@ -869,4 +869,21 @@ func (t *galaASTTransformer) inferGetMethodType(e *ast.CallExpr, sel *ast.Select
 	// general method-call path types all of them; guessing the receiver's own
 	// type here would type `b.Get()` as `b`.
 	return transpiler.NilType{}
+}
+
+// fieldValueType is fType with the `Sendable` marker dropped, bare or inside
+// the Immutable a `val` field is stored in. A `Sendable[F]` field holds an F:
+// the marker only flags the boundary a struct literal crosses, and Go stores
+// F. So a read of the field has F's fields and methods (`p.At.X` for
+// `At Sendable[Point]`, #1807).
+func fieldValueType(fType transpiler.Type) transpiler.Type {
+	if inner, ok := transpiler.UnwrapSendable(fType); ok {
+		return inner
+	}
+	if g, ok := fType.(transpiler.GenericType); ok && len(g.Params) == 1 && transpiler.IsImmutableType(g) {
+		if inner, ok := transpiler.UnwrapSendable(g.Params[0]); ok {
+			return transpiler.GenericType{Base: g.Base, Params: []transpiler.Type{inner}}
+		}
+	}
+	return fType
 }

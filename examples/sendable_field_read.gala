@@ -1,0 +1,51 @@
+package main
+
+// A `Sendable[S]` field holds an S: its fields read, and its methods and
+// function fields are called, as they are on S itself, through the field or
+// through a pattern's binding of it.
+
+struct Point(X int, Y int)
+
+func (p Point) Sum() int = p.X + p.Y
+
+func (p Point) Shift(dx int = 1) Point = Point(p.X + dx, p.Y)
+
+struct Pinned(At Sendable[Point])
+
+struct Moving(var At Sendable[Point])
+
+struct Boxed[T any](At Sendable[T])
+
+struct Handler(run func() int)
+
+struct Job(A Sendable[Handler])
+
+struct Maybe(O Sendable[Option[Point]])
+
+sealed type Shape {
+    case Dot(At Sendable[Point])
+}
+
+func two() int = 2
+
+func main() {
+    val p = Pinned(Point(3, 6))
+    Println(p.At.X + p.At.Y)
+    Println(p.At.Sum())
+    Println(Moving(Point(1, 2)).At.X * 10)
+    val b = Boxed(Point(4, 5))
+    Println(b.At.Y - b.At.X)
+    Println(Job(Handler(two)).A.run())
+    Println(Maybe(Some(Point(8, 9))).O.Get().Y)
+    Println(Dot(Point(2, 3)).At.Y)
+    val sum = p.At.Sum
+    Println(sum())
+    val s Shape = Dot(Point(5, 5))
+    s match {
+        case Dot(at) => Println(at.X + 1)
+    }
+    val shifted = s match {
+        case Dot(at) => at.Shift().X
+    }
+    Println(shifted)
+}
