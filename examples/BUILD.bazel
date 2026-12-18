@@ -424,6 +424,14 @@ gala_exec_test(
     expected = "type_param_field_default_const.out",
 )
 
+# Copy with overrides on a value typed by an alias sets the fields of the
+# struct the alias names (#1735).
+gala_exec_test(
+    name = "copy_through_alias",
+    src = "copy_through_alias.gala",
+    expected = "copy_through_alias.out",
+)
+
 # A method called on a value typed by an alias of an instantiated generic
 # struct takes the alias target's type arguments into its result (#1790).
 gala_exec_test(

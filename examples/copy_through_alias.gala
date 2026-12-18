@@ -1,0 +1,42 @@
+package main
+
+// Copy with overrides on a value typed by an alias: the overrides set the
+// fields of the struct the alias names, and the copy is a value of the alias.
+
+struct Pair[T any](Left T, Right T)
+
+type IntPair Pair[int]
+
+struct Cfg(Level int)
+
+type MyCfg Cfg
+
+type OurCfg MyCfg
+
+struct Triple[A any, B any](a A, b B, c int)
+
+type FPair[B any] Triple[float64, B]
+
+func raise(c MyCfg) MyCfg = c.Copy(Level = c.Level + 1)
+
+func lower(c OurCfg) OurCfg = c.Copy(Level = c.Level - 1)
+
+func reset(c *MyCfg) MyCfg = c.Copy(Level = 0)
+
+func swap(p IntPair) IntPair = p.Copy(Left = p.Right, Right = p.Left)
+
+func scale(f FPair[string]) FPair[string] = f.Copy(a = f.a * 2)
+
+func mk() FPair[int] = Triple(0.5, 7, 1)
+
+func main() {
+    val c MyCfg = Cfg(1)
+    Println(c.Copy(Level = 2))
+    Println(raise(c).Level)
+    Println(lower(c))
+    var v MyCfg = Cfg(4)
+    Println(reset(&v))
+    Println(swap(Pair(1, 2)))
+    Println(scale(Triple(1.5, "x", 3)))
+    Println(mk().Copy(b = 8, c = 2))
+}
