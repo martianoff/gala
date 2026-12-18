@@ -358,9 +358,10 @@ func (t *galaASTTransformer) lowerLambdaOverWeakConst(param transpiler.Type, wea
 // binding: first through the types its parameters are written with
 // (`(x float64) => x` filling `func(B) B`), then, for those ft's one result
 // names, through its body, from each value it returns that has a type of
-// its own (`toFloat(n)`, not an untyped constant, which takes the result's
-// type) and is no value of the bound type. The first to bind one wins. Nil
-// when lit is no function literal.
+// its own (`toFloat(n)`, or `v` of `(acc, v) => v` filling `func(U, float64)
+// U`, not an untyped constant, which takes the result's type) and is no value
+// of the bound type, as the lowering typed it (lowerResultAgainst). The first
+// to bind one wins. Nil when lit is no function literal.
 func (t *galaASTTransformer) weakConstLambdaBindings(lit ast.Expr, ft transpiler.FuncType, tps []string, typeSubst typeSubstMap) map[string]transpiler.Type {
 	fn, ok := ast.Unparen(lit).(*ast.FuncLit)
 	if !ok || fn.Body == nil {

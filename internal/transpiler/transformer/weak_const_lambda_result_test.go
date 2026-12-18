@@ -34,6 +34,8 @@ func foldAcc[U any](zero U, f func(U, int) U) U = f(zero, 3)
 
 struct Box[T any](V T)
 
+func (b Box[T]) Fold[U any](z U, f func(U, T) U) Box[U] = Box(f(z, b.V))
+
 func foldB[U any](zero U, f func(int) Box[U]) Box[U] = f(2)
 
 struct Acc(N int)
@@ -111,6 +113,11 @@ func toFloat(n int) float64 = float64(n) * 1.5
 		{"nested constant keeps the binding", "foldO(0.5, (n) => Some(1))", "func(n int) std.Option[float64]"},
 		{"constant body keeps the binding", "fold(0.5, (n) => 1)", "func(n int) float64"},
 		{"body of the bound type keeps it", "fold(0, (n) => n * 3)", "func(n int) int"},
+		{"function, a parameter of its own type returned", "fold2(0, (acc, x) => x)", "func(acc float64, x float64) float64"},
+		{"method, a parameter of its own type returned", "Box(2.5).Fold(0, (acc, v) => v).V", "func(acc float64, v float64) float64"},
+		{"method, a local of its own type returned", "Box(2.5).Fold(0, (acc, v) => { val w = v * 2\n w }).V", "func(acc float64, v float64) float64"},
+		{"method, a parameter of the bound type keeps it", "Box(3).Fold(0, (acc, v) => v).V", "func(acc int, v int) int"},
+		{"method, the parameter of the binding returned keeps it", "Box(2.5).Fold(0, (acc, v) => acc).V", "func(acc int, v float64) int"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

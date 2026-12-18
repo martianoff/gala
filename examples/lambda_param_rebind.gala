@@ -1,0 +1,26 @@
+package main
+
+// A lambda returning one of its parameters rebinds a type parameter only an
+// untyped constant bound to that parameter's type, as Go infers it from the
+// lambda: the constant takes the parameter's type.
+
+// Box holds one value.
+struct Box[T any](V T)
+
+// Fold applies f to z and the value, boxing the result.
+func (b Box[T]) Fold[U any](z U, f func(U, T) U) Box[U] = Box(f(z, b.V))
+
+// fold applies f to z and x.
+func fold[U any, T any](x T, z U, f func(U, T) U) U = f(z, x)
+
+func main() {
+    val b = Box(2.5)
+    // A generic method: U takes v's float64.
+    Println(b.Fold(0, (acc, v) => v).V)
+    Println(b.Fold(0, (acc, v) => v * 2).V)
+    // A generic function.
+    Println(fold(2.5, 0, (acc, v) => v) / 2)
+    // An int receiver, and the accumulator returned: U stays int.
+    Println(Box(3).Fold(0, (acc, v) => v).V / 2)
+    Println(b.Fold(7, (acc, v) => acc).V / 2)
+}
