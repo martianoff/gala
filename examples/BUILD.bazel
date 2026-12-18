@@ -286,6 +286,14 @@ gala_exec_test(
     expected = "literal_with_apply_lambda_rebind.out",
 )
 
+# A struct literal's lambda is typed by its field, not by the companion
+# Apply's parameter at that position (#1779).
+gala_exec_test(
+    name = "literal_apply_field_slot",
+    src = "literal_apply_field_slot.gala",
+    expected = "literal_apply_field_slot.out",
+)
+
 # A lambda whose parameter is written with a type rebinds a type parameter
 # only an untyped constant bound (#1777).
 gala_exec_test(

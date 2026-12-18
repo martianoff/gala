@@ -10474,8 +10474,9 @@ func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotI
 	if declared := callCtx.structFieldDeclared[slotIdx]; typeMentionsTypeParam(declared, unwrittenTypeParams(callCtx.structTypeParams, callCtx.settledTypeParams)) {
 		// A field naming a type parameter of the struct the call does not
 		// write is as the call binds it, which may be an untyped constant's
-		// binding (`G(1, (x) => 2.5)` binds T to int) or none (`func(T) T`):
-		// Apply's parameter types it, as before. One it writes is as written
+		// binding (`G(1, (x) => 2.5)` binds T to int) or none (`func(T) T`).
+		// A function field types its argument once the call binds it, else
+		// Apply's parameter does, as before. One it writes is as written
 		// (`Mk[float64](...)`). But a field of no function where Apply takes
 		// one is never a thunk wrapping the argument, which would bind the
 		// type parameter to the thunk's type (#1737): `G(two(), two())` for
@@ -10486,10 +10487,22 @@ func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotI
 		// x * 2)` with `Apply(f func(int) T)`). Once something binds them, a
 		// field that holds no function is the slot.
 		declared, _ = transpiler.UnwrapSendable(declared)
-		if applyFt == nil || t.resolveTranspilerTypeAsFuncType(declared) != nil {
+		if applyFt == nil {
 			return nil, false, false, false
 		}
-		if !callCtx.boundCtorField(declared) {
+		bound := callCtx.boundCtorField(declared)
+		if t.resolveTranspilerTypeAsFuncType(declared) != nil {
+			// A function field the call binds is the slot, as the literal
+			// fills it, not Apply's parameter there: `P(1, (x) => x * 2.5)`
+			// for `F func(T) T` with `Apply(a T, g func(int) float64)` lowers
+			// its lambda against `func(int) int`, which the constant's
+			// binding of T lets it widen (#1779). Unbound, Apply's types it.
+			if !bound {
+				return nil, false, false, false
+			}
+			return t.literalFieldSlot(field, *applyFt)
+		}
+		if !bound {
 			return nil, len(applyFt.Params) == 0, false, false
 		}
 		if t.holdsNoFunc(field) {
@@ -10507,10 +10520,22 @@ func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotI
 	if fieldFt == nil && applyFt != nil {
 		return nil, false, false, t.valueUnderThunk(field, *applyFt)
 	}
-	if fieldFt == nil || applyFt == nil || transpiler.IsUnusable(*fieldFt) {
+	if applyFt == nil {
 		return nil, false, false, false
 	}
-	if same, known := t.identicalTypes(*fieldFt, *applyFt); same && known {
+	return t.literalFieldSlot(field, *applyFt)
+}
+
+// literalFieldSlot is literalFuncField's answer for field, the slot's field,
+// where Apply's parameter is the function type applyFt: the slot as it is
+// when the two are known to be identical Go types, else the field; nothing
+// when field is no usable function type.
+func (t *galaASTTransformer) literalFieldSlot(field transpiler.Type, applyFt transpiler.FuncType) (_ transpiler.Type, retype, fieldSlot, valueOnly bool) {
+	fieldFt := t.resolveTranspilerTypeAsFuncType(field)
+	if fieldFt == nil || transpiler.IsUnusable(*fieldFt) {
+		return nil, false, false, false
+	}
+	if same, known := t.identicalTypes(*fieldFt, applyFt); same && known {
 		return nil, false, true, false
 	}
 	return field, true, true, false
