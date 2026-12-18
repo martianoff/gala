@@ -131,7 +131,7 @@ Most Go statements and expressions work as they are: `for` loops, `if`/`else`, `
 | `map[string]int{"a": 1}` | `HashMapOf(("a", 1))`; `go_interop.MapEmpty` and `MapPut` | [GALA-E0008](errors/GALA-E0008.md) |
 | `[]byte(s)`, `[]rune(s)` | `go_interop.ToBytes(s)`, `ToRunes(s)` | [GALA-E0040](errors/GALA-E0040.md) |
 | `string(b)`, `int(f)`, `float64(n)`, `string(rune(65))` | Same | Works |
-| `s[a:b]`, `s[a:]`, `s[:b]` | `go_interop.Slice(s, a, b)`, `SliceDrop(s, a)`, `SliceTake(s, b)`; on a string, `strings` or a GALA string method | [GALA-E0128](errors/GALA-E0128.md) |
+| `s[a:b]`, `s[a:]`, `s[:b]` | `go_interop.Slice(s, a, b)`, `SliceDrop(s, a)`, `SliceTake(s, b)`; on a string, `strings.S(s).Substring(a, b)` / `.Drop(a)` / `.Take(b)` at character positions, `go_interop.ByteSubstring(s, a, b)` at byte offsets | [GALA-E0128](errors/GALA-E0128.md) |
 | `s[i]`, `m[k]`, `m[k] = v` | Same | Works |
 | `fmt.Sprintf("%d items", n)` | Works; `s"${n} items"` and `f"${x}%.2f"` are the GALA forms | Works |
 | `fmt.Println(a, b)`, `fmt.Print(a)` | `Println(a, b)`, `Print(a)`: built in, no import | Works |

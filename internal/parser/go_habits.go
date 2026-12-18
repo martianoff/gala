@@ -973,23 +973,36 @@ func (s *habitScanner) sliceExpr(i int) {
 		hiEnd = colons[1] - 1
 	}
 	hi := s.src(colons[0]+1, hiEnd)
-	var method, interop string
+	// The parser does not know the operand's type, so the hint names the form
+	// for each: a GALA collection, a Go slice, and a string, cut at character
+	// positions by strings.Str or at byte offsets by go_interop.ByteSubstring.
+	var method, interop, chars, bytes string
 	switch {
 	case lo != "" && hi != "":
 		method = fmt.Sprintf(".Slice(%s, %s)", lo, hi)
 		interop = fmt.Sprintf("go_interop.Slice(%s, %s, %s)", subject, lo, hi)
+		chars = fmt.Sprintf(".Substring(%s, %s)", lo, hi)
+		bytes = fmt.Sprintf("go_interop.ByteSubstring(%s, %s, %s)", subject, lo, hi)
 	case lo != "":
 		method = fmt.Sprintf(".Drop(%s)", lo)
 		interop = fmt.Sprintf("go_interop.SliceDrop(%s, %s)", subject, lo)
+		chars = method
+		bytes = fmt.Sprintf("go_interop.ByteSubstring(%s, %s, %s.ByteSize())", subject, lo, subject)
 	case hi != "":
 		method = fmt.Sprintf(".Take(%s)", hi)
 		interop = fmt.Sprintf("go_interop.SliceTake(%s, %s)", subject, hi)
+		chars = method
+		bytes = fmt.Sprintf("go_interop.ByteSubstring(%s, 0, %s)", subject, hi)
 	}
 	text := s.src(i, end)
 	msg := fmt.Sprintf("Go slice expression `%s%s`: GALA has no slice syntax", short(subject), short(text))
 	hint := fmt.Sprintf("write `%s` itself: a slice of the whole is the value", short(subject))
 	if method != "" {
 		hint = fmt.Sprintf("call a method instead; here, `%s%s` on an `Array` or a `List`, `%s` on a Go slice", short(subject), method, short(interop))
+		if len(colons) == 1 { // a string takes no capacity, `s[i:j:k]`
+			hint += fmt.Sprintf("; on a `string`, `strings.S(%s)%s` at character positions or `%s` at byte offsets",
+				short(subject), chars, short(bytes))
+		}
 	}
 	if h := s.add(galaerr.CodeGoSliceExpr, from, end, end, msg, hint); h != nil {
 		h.cut = [2]int{i, end} // the operand stays

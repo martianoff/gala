@@ -269,6 +269,7 @@ Go slice and map **types** may be written wherever a type is expected (parameter
 | `make([]T, n)` / `make([]T, 0, n)` | `SliceWithSize[T](n)` / `SliceWithCapacity[T](n)` |
 | `append(s, x)` / `append(s, t...)` | `SliceAppend(s, x)` / `SliceAppendAll(s, t)` |
 | `s[a:b]`, `s[:n]`, `s[n:]` | `Slice(s, a, b)`, `SliceTake(s, n)`, `SliceDrop(s, n)` |
+| string `s[a:b]` at byte offsets | `ByteSubstring(s, a, b)`; at character positions, `strings.S(s).Substring(a, b)` |
 | `map[K]V{}` / `make(map[K]V)` | `MapEmpty[K, V]()` |
 | `m[k] = v` / `delete(m, k)` | `MapPut(m, k, v)` / `MapDelete(m, k)` |
 | `v, ok := m[k]` | `OptionFromMap(m, k)` gives `Option[V]` |
