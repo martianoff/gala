@@ -8152,6 +8152,18 @@ func instantiatedLit(e ast.Expr) bool {
 	return len(typeArgs) > 0
 }
 
+// certainLit reports whether e is a composite literal Go types as written:
+// one whose type writes its type arguments (instantiatedLit), or names a
+// type of a certain type (certainType) with none (`H{G: ...}`), as Go
+// infers no composite literal's type arguments.
+func (t *galaASTTransformer) certainLit(e ast.Expr) bool {
+	if instantiatedLit(e) {
+		return true
+	}
+	lit, ok := ast.Unparen(e).(*ast.CompositeLit)
+	return ok && lit.Type != nil && t.certainType(t.getExprTypeName(lit))
+}
+
 // settlesEveryTypeParam reports whether call, the lowered call of the generic
 // GALA function fm whose context lowering its arguments left as callCtx,
 // binds each of its type parameters to a certain type (certainType) as Go
@@ -8160,10 +8172,56 @@ func instantiatedLit(e ast.Expr) bool {
 // callee's, and a placeholder binding is not the type Go infers.
 func (t *galaASTTransformer) settlesEveryTypeParam(fm *transpiler.FunctionMetadata, callCtx *functionCallContext, call *ast.CallExpr) bool {
 	subst := callCtx.inferredTypeSubst
-	if slices.ContainsFunc(fm.TypeParams, func(tp string) bool { return callCtx.placeholderTypeParams[tp] || !t.certainType(subst[tp]) }) {
-		return false
+	var unbound []string
+	for _, tp := range fm.TypeParams {
+		switch b, has := subst[tp]; {
+		case callCtx.placeholderTypeParams[tp]:
+			return false
+		case !has:
+			unbound = append(unbound, tp)
+		case !t.certainType(b):
+			return false
+		}
+	}
+	if len(unbound) > 0 {
+		if subst = t.literalBindings(fm, call, subst, unbound); subst == nil {
+			return false
+		}
 	}
 	return t.typeParamsBindAsGo(fm.TypeParams, callCtx.settledTypeParams, subst, fm.ParamTypes, call.Args, fm.Variadic)
+}
+
+// literalBindings is subst with unbound, the type parameters of fm the
+// transformer leaves to Go to infer (`apply((x int) => 2)` for
+// `apply[T, U](f func(T) U)`), bound as Go binds them from the types the
+// call's function literals write (lambdaActualFuncType): each to a certain
+// type (certainType), and the call's type, as the transformer reads it, the
+// result they make. nil when any is not.
+func (t *galaASTTransformer) literalBindings(fm *transpiler.FunctionMetadata, call *ast.CallExpr, subst typeSubstMap, unbound []string) typeSubstMap {
+	if fm.Variadic || len(call.Args) != len(fm.ParamTypes) {
+		return nil
+	}
+	bound := make(typeSubstMap, len(unbound))
+	for i, p := range fm.ParamTypes {
+		if lit, isLit := ast.Unparen(call.Args[i]).(*ast.FuncLit); isLit && typeMentionsTypeParam(p, unbound) {
+			t.unifyGoParam(p, t.lambdaActualFuncType(lit), unbound, bound)
+		}
+	}
+	out := maps.Clone(subst)
+	if out == nil {
+		out = make(typeSubstMap, len(bound))
+	}
+	for _, tp := range unbound {
+		b, has := bound[tp]
+		if !has || !t.certainType(b) {
+			return nil
+		}
+		out[tp] = b
+	}
+	if !t.sameUnaliased(t.getExprTypeName(call), t.substituteInType(fm.ReturnType, out)) {
+		return nil
+	}
+	return out
 }
 
 // typeParamsBindAsGo reports whether args, the lowered arguments of a call
@@ -8197,9 +8255,12 @@ func (t *galaASTTransformer) typeParamsBindAsGo(tps []string, settled map[string
 			if subst != nil && !t.bindsAs(p, written, open, subst) {
 				return false // Go infers from the literal another type
 			}
-		case !slices.Contains(open, p.String()),
-			!t.isUntypedConstArg(arg) && !t.certainExpr(arg):
+		case !slices.Contains(open, p.String()):
 			return false
+		case !t.isUntypedConstArg(arg):
+			if !t.certainExpr(arg) || subst != nil && !t.sameUnaliased(subst[p.String()], t.getExprTypeName(arg)) {
+				return false // Go binds it to the argument's type
+			}
 		}
 		for _, tp := range open {
 			bound[tp] = bound[tp] || typeMentionsTypeParam(p, []string{tp})
@@ -8225,7 +8286,7 @@ func (t *galaASTTransformer) typeParamsBindAsGo(tps []string, settled map[string
 // arguments otherwise.
 func (t *galaASTTransformer) certainExpr(e ast.Expr) bool {
 	e = ast.Unparen(e)
-	if t.certainName(e) || instantiatedLit(e) {
+	if t.certainName(e) || t.certainLit(e) {
 		return true
 	}
 	var call *ast.CallExpr
@@ -8262,6 +8323,15 @@ func (t *galaASTTransformer) certainExpr(e ast.Expr) bool {
 			typ, _, _ := t.scopeLookup(fun.Name)
 			return t.certainFuncTypeResult(typ)
 		}
+		if conv := (transpiler.BasicType{Name: fun.Name}); len(call.Args) == 1 && fun == callee && isPredeclaredValueType(conv) && !t.isLocalTypeName(fun.Name) {
+			// `int64(1)`: a conversion to a predeclared type is of it.
+			return true
+		}
+	case *ast.CallExpr:
+		// `h.G.Get()()`: a function-typed field of a value of a certain
+		// type, read through its immutable box, is called as its type
+		// writes.
+		return t.certainName(fun) && t.certainFuncTypeResult(t.getExprTypeName(fun))
 	case *ast.SelectorExpr:
 		if !t.isImportIdent(fun.X) {
 			if !t.certainExpr(fun.X) {
