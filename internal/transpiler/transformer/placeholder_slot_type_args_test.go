@@ -159,3 +159,48 @@ func main() {
 	assert.Contains(t, out, "j.Ap(func(__p0 int) int")
 	assert.NotContains(t, out, "j.Ap(func(__p0 int) float64")
 }
+
+// A generic call is a receiver of a certain type when its arguments bind its
+// type arguments as Go binds them: untyped constants, widened alike, or a
+// lambda, whose types its lowering writes. So is a call of a function value
+// of a certain type, and a pointer to, or through, such a receiver.
+func TestPlaceholderMethodDefaultArgsBindAsGo(t *testing.T) {
+	const header = `package main
+
+struct Box[T any](V T)
+
+func (b Box[T]) Ap(f func(int) T = if (_ > 0) 1 else 0) T = f(1)
+
+func (b Box[T]) Map[U any](f func(T) U) Box[U] = Box(f(b.V))
+
+func (b Box[T]) Self() Box[T] = b
+
+func boxed[T any](v T) Box[T] = Box(v)
+
+func pick[T any](a T, b T) Box[T] = Box(b)
+
+func fold[T any](z T, f func(int) T) Box[T] = Box(f(2))
+
+func toFloat(n int) float64 = 0.5
+
+func main() {
+    `
+	tests := []struct{ name, body, want string }{
+		{"a constant", "Println(boxed(2.5).Ap())", "func(__p0 int) float64"},
+		{"the wider of two constants", "Println(pick(1, 2.5).Ap())", "func(__p0 int) float64"},
+		{"a val of a constant-bound call", "val c = boxed(1.5)\n    Println(c.Ap())", "func(__p0 int) float64"},
+		{"a lambda rebinding a constant", "Println(fold(0, (n) => toFloat(n)).Ap())", "func(__p0 int) float64"},
+		{"a generic method's result", "val b = Box(2.5)\n    Println(b.Map((v) => v * 2).Ap())", "func(__p0 int) float64"},
+		{"a method value's result", "val f = Box(2.5).Self\n    Println(f().Ap())", "func(__p0 int) float64"},
+		{"a pointer receiver", "var b = Box(1.5)\n    val p = &b\n    Println(p.Ap())", "func(__p0 int) float64"},
+		{"a method call through a pointer", "var b = Box(1.5)\n    val p = &b\n    Println(p.Self().Ap())", "func(__p0 int) float64"},
+		{"an int constant", "Println(boxed(3).Ap())", "func(__p0 int) int"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out, err := transpileForVoidPlaceholder(t, header+tt.body+"\n}\n")
+			require.NoError(t, err)
+			assert.Contains(t, out, tt.want)
+		})
+	}
+}
