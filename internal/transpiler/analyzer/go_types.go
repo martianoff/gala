@@ -2813,11 +2813,7 @@ func convertGoType(t types.Type, exact bool) transpiler.Type {
 		if obj.IsAlias() {
 			return convertGoType(types.Unalias(t), exact)
 		}
-		named := transpiler.NamedType{
-			Package:    pkg.Name(),
-			Name:       obj.Name(),
-			ImportPath: pkg.Path(),
-		}
+		named := namedTypeOf(obj)
 		if t.TypeArgs().Len() == 0 {
 			return named
 		}
@@ -2840,8 +2836,7 @@ func convertGoType(t types.Type, exact bool) transpiler.Type {
 		// Go 1.22+ explicit alias type — resolve to the underlying aliased
 		// type, unless only the alias's own name can be written (#1509).
 		if spelledAsAlias(t) {
-			pkg := t.Obj().Pkg()
-			return transpiler.NamedType{Package: pkg.Name(), Name: t.Obj().Name(), ImportPath: pkg.Path()}
+			return namedTypeOf(t.Obj())
 		}
 		return convertGoType(aliasedType(t), exact)
 
@@ -2954,7 +2949,7 @@ func aliasSpellsExactly(target types.Type, home *types.Package) bool {
 func spelledAsAlias(t *types.Alias) bool {
 	obj := t.Obj()
 	pkg := obj.Pkg()
-	if pkg == nil || !obj.Exported() || t.TypeParams().Len() > 0 || t.TypeArgs().Len() > 0 || !internalVisible(pkg.Path(), nil) {
+	if pkg == nil || !obj.Exported() || isGenericAlias(t) || !internalVisible(pkg.Path(), nil) {
 		return false
 	}
 	return !importableFrom(types.Unalias(t), nil)
@@ -2965,10 +2960,23 @@ func spelledAsAlias(t *types.Alias) bool {
 // written by its own name (spelledAsAlias, `type cfg = lib.Options`) is still
 // met; the instantiated target of a generic one.
 func aliasedType(t *types.Alias) types.Type {
-	if t.TypeParams().Len() == 0 && t.TypeArgs().Len() == 0 {
-		return t.Rhs()
+	if isGenericAlias(t) {
+		return types.Unalias(t)
 	}
-	return types.Unalias(t)
+	return t.Rhs()
+}
+
+// isGenericAlias reports whether the Go alias t is generic or an instance of
+// a generic alias.
+func isGenericAlias(t *types.Alias) bool {
+	return isGenericGoType(t) || t.TypeArgs().Len() > 0
+}
+
+// namedTypeOf is the type model's name for the Go type obj declares in a
+// package.
+func namedTypeOf(obj *types.TypeName) transpiler.NamedType {
+	pkg := obj.Pkg()
+	return transpiler.NamedType{Package: pkg.Name(), Name: obj.Name(), ImportPath: pkg.Path()}
 }
 
 // importableFrom reports whether every package t names is one Go written in
@@ -2987,12 +2995,14 @@ func importableFrom(t types.Type, home *types.Package) bool {
 		}
 		return true
 	case *types.Alias:
-		// Written by its own name (spelledAsAlias), else as its target, when
-		// its own package never appears.
-		if spelledAsAlias(t) {
-			return internalVisible(t.Obj().Pkg().Path(), home)
+		// Written as its target, when its own package never appears, or
+		// else by its own name (spelledAsAlias). A home that may import the
+		// target may import the alias's package too, so the target is
+		// walked first: most aliases end there.
+		if importableFrom(aliasedType(t), home) {
+			return true
 		}
-		return importableFrom(aliasedType(t), home)
+		return spelledAsAlias(t) && internalVisible(t.Obj().Pkg().Path(), home)
 	case *types.Pointer:
 		return importableFrom(t.Elem(), home)
 	case *types.Slice:
@@ -3056,10 +3066,7 @@ func spellsExactlyIn(t types.Type, home *types.Package) bool {
 	case *types.TypeParam:
 		return true
 	case *types.Alias:
-		if spelledAsAlias(t) {
-			return true
-		}
-		return aliasSpellsExactly(aliasedType(t), home)
+		return aliasSpellsExactly(aliasedType(t), home) || spelledAsAlias(t)
 	case *types.Named:
 		obj := t.Obj()
 		if obj.IsAlias() {
