@@ -97,11 +97,13 @@ func (t *galaASTTransformer) tailResultSlot(tc *tailCtx) slot {
 //
 // This slice deliberately supports only plain functions (no receiver — the
 // caller must guard on that) whose body is an if-expression with
-// single-expression branches. A tail self-call hidden inside a *block* branch
-// (`if (c) { self(...) } else acc`) is not detected. Receiver/generic-method
-// forms, match-form and block-body forms, and mutual recursion are not handled
-// here and fall through to the normal lowering, as does a generic self-call
-// whose arguments infer another instantiation (see instantiatesAnother).
+// single-expression branches; a block body ending in one is
+// tryTransformBlockSelfTailRecursion's. A tail self-call hidden inside a
+// *block* branch (`if (c) { self(...) } else acc`) is not detected.
+// Receiver/generic-method forms, match-form bodies, and mutual recursion are
+// not handled here and fall through to the normal lowering, as does a
+// generic self-call whose arguments infer another instantiation (see
+// instantiatesAnother).
 func (t *galaASTTransformer) tryTransformSelfTailRecursion(
 	body exprSrc,
 	funcName string,
@@ -112,38 +114,7 @@ func (t *galaASTTransformer) tryTransformSelfTailRecursion(
 	if !ifExpr.ok() {
 		return nil, false, nil
 	}
-
-	// Collect parameter names/types. Only simple, non-variadic, single-name
-	// parameters are supported; anything else disables the rewrite.
-	if funcType.Params == nil {
-		return nil, false, nil
-	}
-	paramNames := make([]string, 0, len(funcType.Params.List))
-	paramTypes := make([]ast.Expr, 0, len(funcType.Params.List))
-	for _, f := range funcType.Params.List {
-		if len(f.Names) != 1 {
-			return nil, false, nil
-		}
-		if _, isVariadic := f.Type.(*ast.Ellipsis); isVariadic {
-			return nil, false, nil
-		}
-		paramNames = append(paramNames, f.Names[0].Name)
-		paramTypes = append(paramTypes, f.Type)
-	}
-	if len(paramNames) == 0 {
-		return nil, false, nil
-	}
-
-	// The function's own type parameters, which a self-call may write as its
-	// type arguments (`desc[T](n - 1, v)`).
-	var generic *transpiler.FunctionMetadata
-	var typeParams []string
-	if funcType.TypeParams != nil {
-		if fm, ok := t.functionByName(funcName); ok && len(fm.TypeParams) > 0 {
-			generic, typeParams = fm, fm.TypeParams
-		}
-	}
-
+	tc, ok := t.newTailCtx(funcName, funcType)
 	// Cheap syntactic gate: only pay for the full branch lowering when a tail
 	// self-call actually exists. Without this, every if-expression-bodied plain
 	// function — the common case in a functional language — would have its
@@ -151,24 +122,8 @@ func (t *galaASTTransformer) tryTransformSelfTailRecursion(
 	// no tail call is found, only to be transformed a second time by the normal
 	// lowering fallback. hasTailSelfCall walks the parse tree without
 	// transforming anything.
-	if !t.hasTailSelfCall(ifExpr, funcName, typeParams, len(paramNames)) {
+	if !ok || !t.hasTailSelfCall(ifExpr, funcName, tc.typeParams(), len(tc.paramNames)) {
 		return nil, false, nil
-	}
-
-	var retType ast.Expr
-	if funcType.Results != nil && len(funcType.Results.List) > 0 {
-		retType = funcType.Results.List[0].Type
-	}
-
-	// Terminal branches are lowered against the declared return type, matching
-	// transformExpressionBodiedFunction.
-	tc := &tailCtx{
-		funcName:   funcName,
-		paramNames: paramNames,
-		paramTypes: paramTypes,
-		retType:    retType,
-		carried:    map[string]bool{},
-		generic:    generic,
 	}
 
 	ifStmt, found, err := t.buildTailIfStmt(ifExpr, tc)
@@ -188,6 +143,178 @@ func (t *galaASTTransformer) tryTransformSelfTailRecursion(
 		Body: &ast.BlockStmt{List: t.markExprStmts(body, ifStmt)},
 	}
 	return &ast.BlockStmt{List: t.carryCapturedParams(loop, tc, t.exprMark(body))}, true, nil
+}
+
+// newTailCtx is the tailCtx of the function funcName of type funcType, and
+// false when its parameters rule the rewrite out: none, a variadic one, or a
+// field declaring several names.
+func (t *galaASTTransformer) newTailCtx(funcName string, funcType *ast.FuncType) (*tailCtx, bool) {
+	// Only simple, non-variadic, single-name parameters are supported;
+	// anything else disables the rewrite.
+	if funcType.Params == nil {
+		return nil, false
+	}
+	paramNames := make([]string, 0, len(funcType.Params.List))
+	paramTypes := make([]ast.Expr, 0, len(funcType.Params.List))
+	for _, f := range funcType.Params.List {
+		if len(f.Names) != 1 {
+			return nil, false
+		}
+		if _, isVariadic := f.Type.(*ast.Ellipsis); isVariadic {
+			return nil, false
+		}
+		paramNames = append(paramNames, f.Names[0].Name)
+		paramTypes = append(paramTypes, f.Type)
+	}
+	if len(paramNames) == 0 {
+		return nil, false
+	}
+
+	// The function's own type parameters, which a self-call may write as its
+	// type arguments (`desc[T](n - 1, v)`).
+	var generic *transpiler.FunctionMetadata
+	if funcType.TypeParams != nil {
+		if fm, ok := t.functionByName(funcName); ok && len(fm.TypeParams) > 0 {
+			generic = fm
+		}
+	}
+
+	// Terminal branches are lowered against the declared return type, matching
+	// transformExpressionBodiedFunction.
+	var retType ast.Expr
+	if funcType.Results != nil && len(funcType.Results.List) > 0 {
+		retType = funcType.Results.List[0].Type
+	}
+	return &tailCtx{
+		funcName:   funcName,
+		paramNames: paramNames,
+		paramTypes: paramTypes,
+		retType:    retType,
+		carried:    map[string]bool{},
+		generic:    generic,
+	}, true
+}
+
+// tryTransformBlockSelfTailRecursion is tryTransformSelfTailRecursion for a
+// block body whose trailing statement is an if-expression with a tail
+// self-call, after leading statements:
+//
+//	func f(n int, acc int) int {
+//		val step = n % 3
+//		if (n <= 0) acc else f(n - 1, acc + step)
+//	}
+//
+// becomes a `for {}` loop whose body is the whole block: the leading
+// statements run again in each iteration, as in each call of the recursion,
+// and the trailing if is lowered as the expression body's is. A parameter
+// that something in the leading statements may keep (a closure reading it,
+// its address, a method value over it; see carryCaptured) gets a variable per
+// iteration, as one a condition on the way to a loop step keeps does.
+//
+// It returns (nil, false, nil), for the normal lowering to take over, where the
+// expression body's rewrite would, and for a block with a `bind` or with a
+// leading statement declaring a name the loop step relies on (see
+// shadowsStep): the step would assign that binding instead of the parameter,
+// call it instead of the function, or name it instead of a type.
+func (t *galaASTTransformer) tryTransformBlockSelfTailRecursion(
+	block blockSrc,
+	funcName string,
+	funcType *ast.FuncType,
+) (*ast.BlockStmt, bool, error) {
+	stmts := block.statements()
+	if len(stmts) == 0 {
+		return nil, false, nil
+	}
+	// An `also` only follows a `bind`, so this rules out both.
+	if slices.ContainsFunc(stmts, func(st stmtSrc) bool { return st.kind == stmtBind }) {
+		return nil, false, nil
+	}
+	ifExpr := t.ifIn(stmts[len(stmts)-1].valueExpr())
+	if !ifExpr.ok() {
+		return nil, false, nil
+	}
+	tc, ok := t.newTailCtx(funcName, funcType)
+	if !ok || !t.hasTailSelfCall(ifExpr, funcName, tc.typeParams(), len(tc.paramNames)) {
+		return nil, false, nil
+	}
+
+	// Lowered as lowerBlock lowers the block: the leading statements in its
+	// scope, each discarding its value, and the trailing if as the loop's.
+	// What they record is taken back when the rewrite does not apply, as the
+	// normal lowering lowers them again.
+	undoImports, undo := t.snapshotCodecImports(), t.snapshotTrialLowering()
+	t.pushScope()
+	body, err := walkBlock(t, stmts, func(e blockEnd) ([]ast.Stmt, error) {
+		if shadowsStep(declaredNames(e.lowered), tc) {
+			return nil, nil
+		}
+		ifStmt, found, err := t.buildTailIfStmt(ifExpr, tc)
+		if err != nil || !found {
+			return nil, err
+		}
+		// Each leading statement runs on the way to a loop step: what it
+		// keeps of a parameter must be that iteration's.
+		for _, st := range e.lowered {
+			t.carryCaptured(st, tc, true)
+		}
+		return append(e.marked(), ifStmt), nil
+	})
+	t.popScope()
+	if err != nil {
+		return nil, false, err
+	}
+	if body == nil {
+		undoImports()
+		undo()
+		return nil, false, nil
+	}
+	loop := &ast.ForStmt{Body: &ast.BlockStmt{List: body}}
+	return &ast.BlockStmt{List: t.carryCapturedParams(loop, tc, t.startMark(stmts[0].at))}, true, nil
+}
+
+// shadowsStep reports whether declared, the names a block body's leading
+// statements declare, holds one a loop step of tc refers to: a parameter it
+// assigns, the function its tail call names, a type parameter, or a name in
+// a parameter or result type it writes in its temporaries and conversions.
+func shadowsStep(declared []string, tc *tailCtx) bool {
+	if len(declared) == 0 {
+		return false
+	}
+	hit := func(name string) bool { return slices.Contains(declared, name) }
+	if slices.ContainsFunc(tc.paramNames, hit) || hit(tc.funcName) || slices.ContainsFunc(tc.typeParams(), hit) {
+		return true
+	}
+	if tc.retType != nil && namesAny(tc.retType, declared) {
+		return true
+	}
+	return slices.ContainsFunc(tc.paramTypes, func(typ ast.Expr) bool { return namesAny(typ, declared) })
+}
+
+// declaredNames are the names stmts declare in their own scope: `n := ...`,
+// `var n ...` and `type n ...`.
+func declaredNames(stmts []ast.Stmt) []string {
+	var names []string
+	for _, st := range stmts {
+		switch s := st.(type) {
+		case *ast.AssignStmt:
+			if s.Tok == token.DEFINE {
+				for _, l := range s.Lhs {
+					if id, ok := l.(*ast.Ident); ok {
+						names = append(names, id.Name)
+					}
+				}
+			}
+		case *ast.DeclStmt:
+			if gd, ok := s.Decl.(*ast.GenDecl); ok {
+				for _, spec := range gd.Specs {
+					for _, id := range specNames(spec) {
+						names = append(names, id.Name)
+					}
+				}
+			}
+		}
+	}
+	return names
 }
 
 // hasTailSelfCall reports — without transforming anything — whether the

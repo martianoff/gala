@@ -1114,10 +1114,19 @@ func (t *galaASTTransformer) lowerFuncDecl(d funcDecl) (ast.Decl, error) {
 		// here rather than left to Go's "missing return".
 		var b *ast.BlockStmt
 		var err error
-		if hasResult {
-			b, err = t.lowerBlock(d.block, tailReturn, slot{})
-		} else {
-			b, err = t.lowerBlock(d.block, tailDiscarded, slot{})
+		// The self-tail-call loop of an expression body, for a block ending
+		// in one after its leading statements, which run again in each
+		// iteration (tryTransformBlockSelfTailRecursion).
+		var looped bool
+		if hasResult && d.recv == nil && goResults == nil {
+			b, looped, err = t.tryTransformBlockSelfTailRecursion(d.block, name, funcType)
+		}
+		if err == nil && !looped {
+			tail := tailDiscarded
+			if hasResult {
+				tail = tailReturn
+			}
+			b, err = t.lowerBlock(d.block, tail, slot{})
 		}
 		if err != nil {
 			return nil, err

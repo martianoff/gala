@@ -1,0 +1,58 @@
+package main
+
+// A block body ending in an if-expression with a self tail call is a loop too:
+// its leading statements run again in each iteration, as in each call.
+
+// count descends a million levels; examples/tco_block_body_deep runs it 100
+// million deep, where a real recursion would overflow the stack.
+func count(n int, acc int) int {
+    val step = n % 3
+    if (n <= 0) acc else count(n - 1, acc + step)
+}
+
+// last is generic, with a typed local before the if.
+func last[T any](n int, v T) string {
+    val shown T = v
+    if (n == 0) s"$shown" else last(n - 1, shown)
+}
+
+// keep stores in a leading statement a closure over the parameter n: each
+// iteration's closure reads its own n, as each call's would.
+func keep(n int, f func() int) int {
+    val g = () => n * 10
+    if (n == 0) f() else keep(n - 1, g)
+}
+
+// early leaves from a leading statement, past the loop.
+func early(n int, acc int) int {
+    if n == 5 {
+        return acc * 1000
+    }
+    val next = acc + n
+    if (n <= 0) next else early(n - 1, next)
+}
+
+// shadow's trailing call names its local, not itself: a plain call, no loop.
+func shadow(n int, acc int) int {
+    val shadow = (a int, b int) => a + b
+    if (n <= 0) shadow(acc, 0) else shadow(n - 1, acc)
+}
+
+// clash's local is named like its parameter's type, which a loop step would
+// write: it keeps the plain recursion.
+struct level(n int)
+
+func clash(n int, s level) int {
+    val level = s.n + n
+    if (n <= 0) level else clash(n - 1, s)
+}
+
+func main() {
+    Println(count(1000000, 0))
+    Println(last(1000000, 2.5))
+    Println(keep(3, () => -1))
+    Println(early(10, 0))
+    Println(early(3, 0))
+    Println(shadow(3, 0))
+    Println(clash(3, level(1)))
+}

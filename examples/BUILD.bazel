@@ -7202,3 +7202,12 @@ gala_exec_test(
     src = "uninferred_hint_receiver_args.gala",
     expected = "uninferred_hint_receiver_args.out",
 )
+
+# A block body ending in an if-expression with a self tail call is a loop: its
+# leading statements run in each iteration (100 million levels deep in
+# tco_block_body_deep/)
+gala_exec_test(
+    name = "tco_block_body",
+    src = "tco_block_body.gala",
+    expected = "tco_block_body.out",
+)

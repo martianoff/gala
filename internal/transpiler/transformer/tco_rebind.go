@@ -67,16 +67,17 @@ func (t *galaASTTransformer) carriedRef(name string) *ast.Ident {
 	return id
 }
 
-// carryCaptured adds to tc.carried the parameters that something in e can
-// keep past e's evaluation: a function literal or goroutine reading the
-// parameter, its address (`&n`, as a lowered generic method takes it), or a
-// pointer-receiver method value over it or a field of it (`c.Count`), or a
-// call of one, which take its address where they stand and may keep it.
+// carryCaptured adds to tc.carried the parameters that something in e, an
+// expression or a statement, can keep past e's evaluation: a function
+// literal or goroutine reading the parameter, its address (`&n`, as a
+// lowered generic method takes it), or a pointer-receiver method value over
+// it or a field of it (`c.Count`), or a call of one, which take its address
+// where they stand and may keep it.
 // With unknownBinds, a selector on it whose operand's methods are unknown
 // counts too. A function literal called on the spot (an if-expression or
 // match lowered in the condition) keeps nothing itself; its body is searched
 // in turn.
-func (t *galaASTTransformer) carryCaptured(e ast.Expr, tc *tailCtx, unknownBinds bool) {
+func (t *galaASTTransformer) carryCaptured(e ast.Node, tc *tailCtx, unknownBinds bool) {
 	names := slices.DeleteFunc(slices.Clone(tc.paramNames), func(name string) bool { return name == "_" })
 	// param is the parameter the path e is rooted at, untyped first: a
 	// selector through a pointer roots at the pointee instead, which the
