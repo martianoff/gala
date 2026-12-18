@@ -295,6 +295,9 @@ func (t *galaASTTransformer) typeToExpr(typ transpiler.Type) ast.Expr {
 	return t.spellType(typ)
 }
 
+// unexportedGoTypeHint is the GALA-E0151 hint.
+const unexportedGoTypeHint = "Go code outside the package cannot name it either; ask the library to export the type"
+
 // internalPackageTypeHint is the GALA-E0143 hint: the ways to use the value
 // without writing its type.
 const internalPackageTypeHint = "pass the value only between Go calls (`val o = lib.New()`, `lib.Use(o)`), where Go infers its type; " +
@@ -413,7 +416,16 @@ func (t *galaASTTransformer) spellType(typ transpiler.Type) ast.Expr {
 			// package (e.g. `io/fs` — package name "fs" — referenced from GALA's
 			// own `fs` stdlib package) carries an ImportPath, which
 			// resolveTypeQualifier checks before treating the type as local.
-			return t.resolveTypeQualifier(v)
+			spelled := t.resolveTypeQualifier(v)
+			if _, qualified := spelled.(*ast.SelectorExpr); qualified && v.ImportPath != "" && !token.IsExported(v.Name) {
+				// Another Go package's unexported type, which Go code outside
+				// it cannot write either (GALA-E0151). A GALA package's type
+				// carries no import path; GALA's own rules govern it.
+				panic(galaerr.NewCodedSemanticError(galaerr.CodeUnexportedGoType, t.lastLine, t.lastCol,
+					fmt.Sprintf("type `%s` is not exported by package %q, and the generated Go would have to write it here", t.diagTypeName(v), v.ImportPath),
+					unexportedGoTypeHint))
+			}
+			return spelled
 		}
 		// Check if this is a known std type without package prefix
 		if t.isKnownStdType(v.Name) {

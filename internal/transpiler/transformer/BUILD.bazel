@@ -456,6 +456,7 @@ go_test(
         "typed_partial_function_test.go",
         "typed_value_for_type_param_test.go",
         "unexported_method_cross_pkg_test.go",
+        "unexported_go_type_test.go",
         "unknown_method_test.go",
         "unresolved_corpus_test.go",
         "unresolved_func_field_call_test.go",

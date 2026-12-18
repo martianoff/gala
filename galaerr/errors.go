@@ -1273,6 +1273,14 @@ const (
 	// field (`struct Cell(var Stored Immutable[int])`). A var can change and
 	// an Immutable[T] cannot; immutability is spelled with `val`.
 	CodeImmutableVar ErrorCode = "GALA-E0150"
+
+	// E0151: the generated Go would have to write a type another Go package
+	// does not export (`lib.state`), most often as a lambda's parameter or
+	// result for a Go parameter of a function type naming it
+	// (`func RunS0(h func(*state) error)`). Go code outside that package
+	// cannot name the type either; such code used to pass every GALA check
+	// and fail `go build` with "name state not exported by package lib".
+	CodeUnexportedGoType ErrorCode = "GALA-E0151"
 )
 
 // InternalTransformerPanicHint is the hint attached to every GALA-E0017.

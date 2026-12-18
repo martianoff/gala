@@ -1,0 +1,15 @@
+package main
+
+import "martianoff/gala/examples/go_unexported_alias_bridge"
+
+// A Go library's exported alias of its unexported type (`type State = state`)
+// is written by its name, as Go code outside the library writes it: the
+// lambda's parameter is a *State, and Some holds a func(*State) int (#1822).
+func main() {
+    val err = go_unexported_alias_bridge.Run((s) => {
+        Println(go_unexported_alias_bridge.N(s))
+        nil
+    })
+    Println(err == nil)
+    Println(Some(go_unexported_alias_bridge.N).IsDefined())
+}

@@ -354,7 +354,11 @@ import (
 // exactly, and a StructType records whether its fields are (Inexact), as the
 // generated Go now writes such structs when it can (#1456). A v76 payload
 // holds the lossy spelling and lacks the flag.
-const CacheVersion = "v77"
+//
+// v78: an exported alias of an unexported named type (`type State = state`)
+// is recorded by its own name too (#1822). A v77 payload holds the
+// unexported target.
+const CacheVersion = "v78"
 
 // CompilerVersion is set by the CLI to include the compiler version and git commit
 // in the cache directory path. When the transpiler binary is upgraded, the cache path
