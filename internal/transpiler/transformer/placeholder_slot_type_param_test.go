@@ -46,6 +46,8 @@ func compose[A any, B any](f func(A) B, k func(B) B) func(A) B = (a) => k(f(a))
 
 func same(c Counter) Counter = c
 
+func opAt(o Op) int = o.f(1)
+
 struct SOp(f Sendable[func(int) int])
 
 func pickSOp(h func(SOp) func(int) int, o SOp) int = h(o)(5)
@@ -75,6 +77,7 @@ func main() {
 		{name: "a member of `_` that is no function is the call's", body: `Println(applyC(lift(_.Inc()), Counter(1)).n)`, contains: "applyC(lift(func(__p0 Counter) Counter {\n\t\treturn __p0.Inc()\n\t}), Counter{n: std.NewImmutable(1)})"},
 		{name: "a `bind _` is no placeholder's `_`", body: `Println(afterBind())`, contains: "var g func(Counter) Counter = lift(func(__p0 Counter) Counter {\n\t\t\treturn __p0.Inc()"},
 		{name: "a member of `_` in another placeholder's body", body: `Println(Some(Op(twice)).Map(_.f(1) + applyC(lift(_.Inc()), Counter(10)).n))`, contains: "return __p0.f.Get()(1) + applyC(lift(func(__p0 Counter) Counter {"},
+		{name: "a member of `_` in a body reading `_` as an argument", body: `Println(Some(Op(twice)).Map(opAt(_) + applyC(lift(_.Inc()), Counter(10)).n))`, contains: "return opAt(__p0) + applyC(lift(func(__p0 Counter) Counter {"},
 		{name: "a member of `_` in a mixed placeholder's body", body: `Println(fold1(0, "a", _ + _.Size() + applyC(lift(_.Inc()), Counter(10)).n))`, contains: "utf8.RuneCountInString(__p1) + applyC(lift(func(__p0 Counter) Counter {"},
 		{name: "a member of `_` a nested call takes", body: `Println(applyC(compose(lift(_.Inc()), same), Counter(1)).n)`, contains: "applyC(compose(lift(func(__p0 Counter) Counter {"},
 		{name: "a Sendable function member of `_` is the slot's", body: `Println(pickSOp(lift(_.f), SOp(twice)))`, contains: "pickSOp(func(__p0 SOp) func(int) int {\n\t\treturn lift(__p0.f.Get())"},

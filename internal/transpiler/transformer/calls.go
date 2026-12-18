@@ -10696,7 +10696,9 @@ func (t *galaASTTransformer) untypedLambdaTypeParams(funcMeta *transpiler.Functi
 // (ownPlaceholderLambda, nested as for untypedLambdaTypeParams) is the call's.
 func (t *galaASTTransformer) mayTakeEnclosingPlaceholder(args []callArg, funcMeta *transpiler.FunctionMetadata, nested bool) bool {
 	enclosing, direct := false, true
-	for sc := t.currentScope; sc != nil; sc = sc.parent {
+	// A call owning each of its `_` is lowered where no placeholder lambda
+	// around it takes them (hidePlaceholder).
+	for sc := t.currentScope; sc != nil && !sc.hidesPlaceholder; sc = sc.parent {
 		if p := sc.placeholder; p != nil {
 			enclosing, direct = true, direct && p.direct
 		}
