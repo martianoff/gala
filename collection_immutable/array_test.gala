@@ -253,6 +253,81 @@ func TestArrayGrouped(t T) T {
     return Eq[int](t2, grouped.Get(2).Length(), 1)
 }
 
+// sliceRange is the start and end passed to Slice.
+struct sliceRange(Start int, End int)
+
+// TestArraySliceRanges slices a 100-element array, two elements of which sit
+// in the prepend buffer and the rest in a four-leaf tree.
+func TestArraySliceRanges(t T) T {
+    val arr = ArrayTabulate(98, _ + 2).Prepend(1).Prepend(0)
+    return RunCases(t,
+        (sub, c, want) => Eq(sub, arr.Slice(c.Start, c.End).MkString(","), want),
+        Case(Name = "within the prefix", Input = sliceRange(0, 2), Expected = "0,1"),
+        Case(Name = "across prefix and tree", Input = sliceRange(1, 4), Expected = "1,2,3"),
+        Case(Name = "across a leaf boundary", Input = sliceRange(32, 36), Expected = "32,33,34,35"),
+        Case(Name = "negative start", Input = sliceRange(-3, 2), Expected = "0,1"),
+        Case(Name = "end past the length", Input = sliceRange(97, 200), Expected = "97,98,99"),
+        Case(Name = "start past the length", Input = sliceRange(150, 200), Expected = ""),
+        Case(Name = "empty range", Input = sliceRange(50, 50), Expected = ""),
+        Case(Name = "start after end", Input = sliceRange(60, 40), Expected = ""),
+        Case(Name = "both out of range", Input = sliceRange(-5, 500), Expected = arr.MkString(",")),
+    )
+}
+
+func TestArraySliceWholeArray(t T) T {
+    val arr = ArrayTabulate(100, (i) => i)
+    val t1 = IsTrue(t, arr.Slice(0, 100).Equal(arr))
+    val t2 = IsTrue(t1, arr.Slice(-1, 101).Equal(arr))
+    val t3 = IsTrue(t2, arr.Take(100).Equal(arr))
+    return IsTrue(t3, arr.Drop(0).Equal(arr))
+}
+
+func TestArraySliceEmpty(t T) T {
+    val arr = EmptyArray[int]()
+    val t1 = IsTrue(t, arr.Slice(0, 5).IsEmpty())
+    val t2 = IsTrue(t1, arr.Slice(-1, 1).IsEmpty())
+    val t3 = IsTrue(t2, arr.Take(3).IsEmpty())
+    return IsTrue(t3, arr.Drop(3).IsEmpty())
+}
+
+// TestArraySliceThenGrow: a slice is an independent array; growing it leaves
+// the source unchanged.
+func TestArraySliceThenGrow(t T) T {
+    val arr = ArrayTabulate(70, (i) => i)
+    val sliced = arr.Slice(10, 40)
+    val grown = sliced.Append(-1).Prepend(-2).Updated(5, -3)
+    val t1 = Eq(t, grown.Length(), 32)
+    val t2 = Eq(t1, grown.Get(5), -3)
+    val t3 = Eq(t2, sliced.MkString(","), ArrayTabulate(30, _ + 10).MkString(","))
+    return Eq(t3, arr.Get(14), 14)
+}
+
+func TestArrayGroupedLastPartialGroup(t T) T {
+    val groups = ArrayTabulate(100, (i) => i).Grouped(16)
+    val t1 = Eq(t, groups.Length(), 7)
+    val t2 = Eq(t1, groups.Get(5).MkString(","), ArrayTabulate(16, _ + 80).MkString(","))
+    return Eq(t2, groups.Get(6).MkString(","), "96,97,98,99")
+}
+
+func TestArrayGroupedExact(t T) T {
+    val groups = ArrayTabulate(64, (i) => i).Grouped(32)
+    val t1 = Eq(t, groups.Length(), 2)
+    return Eq(t1, groups.Get(1).Head(), 32)
+}
+
+func TestArrayGroupedEmpty(t T) T = IsTrue(t, EmptyArray[int]().Grouped(3).IsEmpty())
+
+func TestArraySliding(t T) T =
+    Eq(t, ArrayOf(1, 2, 3, 4).Sliding(2).Map(_.MkString(",")).MkString(";"), "1,2;2,3;3,4")
+
+func TestArraySlidingShortArrays(t T) T {
+    val t1 = IsTrue(t, EmptyArray[int]().Sliding(1).IsEmpty())
+    val t2 = IsTrue(t1, ArrayOf(1, 2).Sliding(3).IsEmpty())
+    val one = ArrayOf(1, 2, 3).Sliding(3)
+    val t3 = Eq(t2, one.Length(), 1)
+    return Eq(t3, one.Head().MkString(","), "1,2,3")
+}
+
 func TestArrayAppendAll(t T) T {
     val arr1 = ArrayOf(1, 2)
     val arr2 = ArrayOf(3, 4)

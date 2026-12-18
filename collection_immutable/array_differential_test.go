@@ -276,6 +276,22 @@ func TestArrayOpsDifferential(t *testing.T) {
 					checkArray(p, w("SplitAt.1"), split.V1.Get(), RefTake(ref, k))
 					checkArray(p, w("SplitAt.2"), split.V2.Get(), RefDrop(ref, k))
 				}
+				for _, size := range []int{1, 3, 32, 33} {
+					groups := Array_Grouped(a, size).ToGoSlice()
+					if want := (n + size - 1) / size; len(groups) != want {
+						p.Fatalf("%s: %d groups, want %d", w(fmt.Sprintf("Grouped(%d)", size)), len(groups), want)
+					}
+					for gi, g := range groups {
+						p.EqInts(w(fmt.Sprintf("Grouped(%d)[%d]", size, gi)), g.ToGoSlice(), ref[gi*size:min((gi+1)*size, n)])
+					}
+				}
+				windows := Array_Sliding(a, 3).ToGoSlice()
+				if want := max(n-2, 0); len(windows) != want {
+					p.Fatalf("%s: %d windows, want %d", w("Sliding(3)"), len(windows), want)
+				}
+				for wi, win := range windows {
+					p.EqInts(w(fmt.Sprintf("Sliding(3)[%d]", wi)), win.ToGoSlice(), ref[wi:wi+3])
+				}
 				if n > 0 {
 					checkArray(p, w("Tail"), a.Tail(), ref[1:])
 					checkArray(p, w("Init"), a.Init(), ref[:n-1])
@@ -504,5 +520,26 @@ func TestArraySortStabilityDifferential(t *testing.T) {
 			slices.Sort(wantStrs)
 			EqSlices(p, "Sorted (string)", ArrayFromSlice(strs).Sorted().ToGoSlice(), wantStrs)
 		})
+	}
+}
+
+// TestArraySliceCopiesOnlyTheRange: Slice copies only the elements it returns,
+// so a short slice near the start of a long Array allocates the same as one
+// near its end, and Grouped's allocations grow linearly with the length.
+func TestArraySliceCopiesOnlyTheRange(t *testing.T) {
+	const n = 100_000
+	a := ArrayTabulate(n, func(i int) int { return i })
+	for name, arr := range map[string]Array[int]{"Array": a, "prefixed Array": a.Prepend(-1).Prepend(-2)} {
+		atStart := testing.AllocsPerRun(10, func() { arr.Slice(1, 17) })
+		atEnd := testing.AllocsPerRun(10, func() { arr.Slice(n-17, n-1) })
+		if atStart != atEnd {
+			t.Errorf("%s: Slice(1, 17) makes %v allocs, Slice(%d, %d) %v", name, atStart, n-17, n-1, atEnd)
+		}
+	}
+	single := testing.AllocsPerRun(1, func() { Array_Grouped(a, 16) })
+	double := testing.AllocsPerRun(1, func() { Array_Grouped(a.AppendAll(a), 16) }) -
+		testing.AllocsPerRun(1, func() { a.AppendAll(a) })
+	if double > 2*single+16 {
+		t.Errorf("Grouped(16): %v allocs for %d elements but %v for %d", single, n, double, 2*n)
 	}
 }
