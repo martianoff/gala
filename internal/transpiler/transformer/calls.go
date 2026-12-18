@@ -10201,23 +10201,37 @@ func (t *galaASTTransformer) byNameBindings(typeParams []string, constraints map
 			values = append(values, th)
 		}
 	}
-	free := func(result transpiler.Type) bool {
+	// A thunk binds the type parameters of its result only where nothing
+	// else may: blocked holds none of them, or a lambda alone blocks one,
+	// whose parameter is typed by what the thunks bind (bindable).
+	free := func(result transpiler.Type, bindable func(tp string) bool) bool {
 		named := map[string]bool{}
 		t.collectReferencedParams(result, typeParams, named)
 		for tp := range named {
-			if blocked[tp] {
+			if !bindable(tp) {
 				return false
 			}
 		}
 		return true
 	}
+	unblocked := func(tp string) bool { return !blocked[tp] }
+	lambdaTyped := func(tp string) bool { return !thunkBlocked[tp] && (!blocked[tp] || lambdaBlocked[tp]) }
 	out := maps.Clone(inferred)
+	// A constant binds a type parameter only a lambda may bind otherwise, as
+	// a bare constant does: weakly, its default type (`lazyMap(5, (x) => x *
+	// 2)` binds U int, as `plainMap(5, ...)` does), so the lambda is typed.
+	lambdaConst := map[string]bool{}
 	for _, th := range consts {
-		if !free(th.result) {
+		if !free(th.result, lambdaTyped) {
 			continue
 		}
 		t.unifyGoParam(th.result, t.getExprTypeNameManual(th.expr), typeParams, out)
 		t.widenConstBinding(th.expr, th.result, typeParams, strong, out)
+	}
+	for tp := range out {
+		if _, was := inferred[tp]; !was && lambdaBlocked[tp] {
+			lambdaConst[tp] = true
+		}
 	}
 	strong = maps.Clone(strong)
 	byValue := map[string]transpiler.Type{}
@@ -10239,7 +10253,7 @@ func (t *galaASTTransformer) byNameBindings(typeParams []string, constraints map
 	if coreStep {
 		for i, th := range values {
 			weakSlot := transpiler.FuncType{Results: []transpiler.Type{t.substituteTranspilerTypeParams(th.result, typeSubstMap(out))}}
-			ownTyped[i] = free(th.result) && t.hasOwnLoweredByNameType(th.src, th.expr, weakSlot)
+			ownTyped[i] = free(th.result, unblocked) && t.hasOwnLoweredByNameType(th.src, th.expr, weakSlot)
 		}
 	}
 	for i, th := range values {
@@ -10287,7 +10301,7 @@ func (t *galaASTTransformer) byNameBindings(typeParams []string, constraints map
 					conflict = conflict || !t.sameUnaliased(was, typ)
 					continue
 				}
-				if _, isBound := out[other]; isBound && !valueBound[other] && !thunkBlocked[other] && (!blocked[other] || lambdaBlocked[other]) {
+				if _, isBound := out[other]; isBound && !valueBound[other] && lambdaTyped(other) {
 					tied = append(tied, other)
 				}
 			}
@@ -10301,7 +10315,8 @@ func (t *galaASTTransformer) byNameBindings(typeParams []string, constraints map
 		}
 	}
 	for _, th := range values {
-		if !free(th.result) {
+		// It replaces a constant's binding, a lambda's type too.
+		if !free(th.result, lambdaTyped) {
 			continue
 		}
 		var constOnly []string
@@ -10332,7 +10347,13 @@ func (t *galaASTTransformer) byNameBindings(typeParams []string, constraints map
 		}
 	}
 	if len(inferred) == 0 {
-		if len(out) < len(typeParams) {
+		// Those left unbound only a lambda may bind, when a constant bound
+		// one of them, as Go leaves them to the lambda.
+		leaveToLambda := len(lambdaConst) > 0
+		if slices.ContainsFunc(typeParams, func(tp string) bool {
+			_, bound := out[tp]
+			return !bound && !(leaveToLambda && lambdaBlocked[tp])
+		}) {
 			return inferred
 		}
 		// What a typed value bound is as a bare typed argument's, which
@@ -10345,7 +10366,7 @@ func (t *galaASTTransformer) byNameBindings(typeParams []string, constraints map
 		return out
 	}
 	for tp := range out {
-		if _, ok := inferred[tp]; !ok && !byConstraint[tp] {
+		if _, ok := inferred[tp]; !ok && !byConstraint[tp] && !lambdaConst[tp] {
 			delete(out, tp)
 		}
 	}

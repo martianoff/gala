@@ -1,0 +1,27 @@
+package main
+
+// An untyped constant passed by name binds the type parameter of its
+// `func() U` parameter to its default type, as the constant passed bare
+// does, so a lambda over that type parameter is typed by it.
+
+// lazyMap applies f to the value d computes.
+func lazyMap[U any, V any](d func() U, f func(U) V) V = f(d())
+
+// plainMap applies f to d.
+func plainMap[U any, V any](d U, f func(U) V) V = f(d)
+
+// Box carries a method of the same shape.
+struct Box[T any](V T)
+
+// LazyMap applies f to the value d computes.
+func (b Box[T]) LazyMap[U any, V any](d func() U, f func(U) V) V = f(d())
+
+func main() {
+    // The constant passed bare and by name bind U alike.
+    Println(plainMap(5, (x) => x * 2))
+    Println(lazyMap(5, (x) => x * 2))
+    Println(lazyMap(2.5, (x) => x * 2))
+    Println(lazyMap(7, (x) => s"n=$x"))
+    // A method with type parameters of its own.
+    Println(Box(0).LazyMap(5, (x) => x / 2))
+}

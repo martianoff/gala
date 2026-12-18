@@ -25,6 +25,12 @@ func (b Box[T]) LazyOr[U any](d func() U, dflt U) U = d()
 
 func runS[U any](f Sendable[func() U]) Option[U] = Some(f())
 
+func lazyMap[U any, V any](d func() U, f func(U) V) V = f(d())
+
+func (b Box[T]) LazyMap[U any, V any](d func() U, f func(U) V) V = f(d())
+
+func lazyEither[U any, V any](a func() U, b func() U, f func(U) V) V = f(b())
+
 `
 	tests := []struct {
 		name     string
@@ -66,6 +72,22 @@ func runS[U any](f Sendable[func() U]) Option[U] = Some(f())
 			main: `val m Option[int64] = Box(0).Lazy(5, true)
     Println(m)`,
 			contains: "Box_Lazy[int64, int](Box[int]{V: std.NewImmutable(0)}, func() int64 {\n\t\treturn 5\n\t}, true)",
+		},
+		{
+			name:     "lambda over the constant's type parameter",
+			main:     `Println(lazyMap(5, (x) => x * 2))`,
+			contains: "lazyMap(func() int {\n\t\treturn 5\n\t}, func(x int) int {",
+		},
+		{
+			name: "typed value beside the constant gives U",
+			main: `val x64 int64 = 3
+    Println(lazyEither(5, x64, (x) => x * 2))`,
+			contains: "func(x int64) int64 {",
+		},
+		{
+			name:     "method, lambda over the constant's type parameter",
+			main:     `Println(Box(0).LazyMap(2.5, (x) => x * 2))`,
+			contains: "func(x float64) float64 {",
 		},
 		{
 			name: "typed argument after the constant gives U",
