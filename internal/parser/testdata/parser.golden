@@ -784,7 +784,7 @@ file/examples/doc_verify/gala_md_monads.gala	21f360a959e2b2b4	27cea4ab322cd7e0
 file/examples/doc_verify/gala_md_patterns.gala	c385eee8675d1bc5	4fe510a7ccbcfc34
 file/examples/doc_verify/immutable_collections_md.gala	8ca133f016a342f6	79b57516bb887806
 file/examples/doc_verify/mutable_collections_md.gala	b0da02a2c21f0af9	3dfdfb9da30eeb2d
-file/examples/doc_verify/stream_md_examples.gala	c873cef4f1fc0f4a	dfe5447c875da8fb
+file/examples/doc_verify/stream_md_examples.gala	c873cef4f1fc0f4a	985c5323f392dbd7
 file/examples/doc_verify/strings_md.gala	6245a29aa4007104	92763cd9c5f9e3fa
 file/examples/doc_verify/time_utils_md.gala	fcb20483c82fb6f5	bb98445792310056
 file/examples/either.gala	b51210acad9815e4	810d3987b2fee717
@@ -1009,7 +1009,7 @@ file/examples/multi_file_option/main.gala	16cf583919151d74	76d3f0916ca45d62
 file/examples/multi_file_types/main.gala	c559293c91ddbd2c	0863a7e9ad56f87e
 file/examples/multi_file_types/model.gala	2e652c9c2488b457	960bc78ddb1a5fe7
 file/examples/multi_vars.gala	a0342f80d1c15064	da8afa6a7863bfd9
-file/examples/multifile_lib_regress/bare_variant.gala	c8df1604c0c05e61	bd77effd9c5601aa
+file/examples/multifile_lib_regress/bare_variant.gala	c8df1604c0c05e61	6a666668712164f8
 file/examples/multifile_lib_regress/codec_meta_a.gala	1f5b0c398cf83244	ac5786fcd2c3f71c
 file/examples/multifile_lib_regress/codec_meta_b.gala	ac9a8bdd0c2830ca	962dd6a1a5b08940
 file/examples/multifile_lib_regress/consult_end.gala	6c5342356b945a0c	ede196a5a1b5e4a1

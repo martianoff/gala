@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
 
 	"martianoff/gala/galaerr"
 	"martianoff/gala/internal/parser/native"
@@ -982,31 +983,55 @@ func (s *habitScanner) sliceExpr(i int) {
 		method = fmt.Sprintf(".Slice(%s, %s)", lo, hi)
 		interop = fmt.Sprintf("go_interop.Slice(%s, %s, %s)", subject, lo, hi)
 		chars = fmt.Sprintf(".Substring(%s, %s)", lo, hi)
-		bytes = fmt.Sprintf("go_interop.ByteSubstring(%s, %s, %s)", subject, lo, hi)
+		bytes = fmt.Sprintf("go_interop.ByteSubstring(%s, %s, %s)", short(subject), lo, hi)
 	case lo != "":
 		method = fmt.Sprintf(".Drop(%s)", lo)
 		interop = fmt.Sprintf("go_interop.SliceDrop(%s, %s)", subject, lo)
 		chars = method
-		bytes = fmt.Sprintf("go_interop.ByteSubstring(%s, %s, %s.ByteSize())", subject, lo, subject)
+		// The end is the operand's size, which names it twice: only a name
+		// reads the same value both times.
+		if isDottedName(subject) {
+			bytes = fmt.Sprintf("go_interop.ByteSubstring(%s, %s, %s.ByteSize())", subject, lo, subject)
+		}
 	case hi != "":
 		method = fmt.Sprintf(".Take(%s)", hi)
 		interop = fmt.Sprintf("go_interop.SliceTake(%s, %s)", subject, hi)
 		chars = method
-		bytes = fmt.Sprintf("go_interop.ByteSubstring(%s, 0, %s)", subject, hi)
+		bytes = fmt.Sprintf("go_interop.ByteSubstring(%s, 0, %s)", short(subject), hi)
 	}
 	text := s.src(i, end)
 	msg := fmt.Sprintf("Go slice expression `%s%s`: GALA has no slice syntax", short(subject), short(text))
 	hint := fmt.Sprintf("write `%s` itself: a slice of the whole is the value", short(subject))
 	if method != "" {
 		hint = fmt.Sprintf("call a method instead; here, `%s%s` on an `Array` or a `List`, `%s` on a Go slice", short(subject), method, short(interop))
-		if len(colons) == 1 { // a string takes no capacity, `s[i:j:k]`
+		switch {
+		case len(colons) > 1: // a string takes no capacity, `s[i:j:k]`
+		case bytes == "":
+			hint += fmt.Sprintf("; on a `string`, `strings.S(%s)%s` at character positions", short(subject), chars)
+		default:
 			hint += fmt.Sprintf("; on a `string`, `strings.S(%s)%s` at character positions or `%s` at byte offsets",
-				short(subject), chars, short(bytes))
+				short(subject), chars, bytes)
 		}
 	}
 	if h := s.add(galaerr.CodeGoSliceExpr, from, end, end, msg, hint); h != nil {
 		h.cut = [2]int{i, end} // the operand stays
 	}
+}
+
+// isDottedName reports whether text is a name or a path of names, `s` or
+// `cfg.name`: an operand that reads the same value each time it is written.
+func isDottedName(text string) bool {
+	for _, part := range strings.Split(text, ".") {
+		if part == "" {
+			return false
+		}
+		for k, r := range part {
+			if r != '_' && !unicode.IsLetter(r) && (k == 0 || !unicode.IsDigit(r)) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // declaresTypeParams reports whether the `[` at i opens the type parameters
