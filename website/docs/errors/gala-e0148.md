@@ -17,8 +17,9 @@ declares `struct T`). Inside the declaration, the code reads a value of the
 package's type through something declared at package scope, such as a
 struct field (`struct Box(R T)`), an alias (`type Ref *T`), or a function's
 or method's signature (`func mk() *T`). The generated Go would then have to
-write that type: as a lambda's parameter, or as a type argument GALA infers
-(`Some(b.R)`).
+write that type: as a lambda's parameter, as a type argument GALA infers
+(`Some(b.R)`), or as the result of the thunk a value passed for a by-name
+parameter is wrapped in (`lazy(mk())` for `func lazy(g func() *T)`).
 
 Inside the declaration, Go reads the bare name `T` as the type parameter,
 and it has no other way to name the package's `T` there. Calling the value,

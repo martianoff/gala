@@ -90,6 +90,10 @@ func matched[T any](x T) int = mkOpt() match {
     case _ => 0
 }
 
+func lazy(g func() *T) int = g().V
+
+func thunkOfFunction[T any](x T) int = lazy(mk)
+
 func main() {
     Println(callResult("a"))
     Println(callValue("a"))
@@ -108,4 +112,5 @@ func main() {
     Println(goResultsReference("a"))
     Println(equal("a"))
     Println(matched("a"))
+    Println(thunkOfFunction("a"))
 }
