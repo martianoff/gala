@@ -1,0 +1,9 @@
+load("@rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "go_alias_range_bridge",
+    srcs = ["bridge.go"],
+    importpath = "martianoff/gala/examples/go_alias_range_bridge",
+    visibility = ["//visibility:public"],
+    deps = ["//examples/go_alias_range_bridge/lvl"],
+)

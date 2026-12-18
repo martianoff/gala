@@ -645,12 +645,25 @@ func (a *galaAnalyzer) goSrcDirsFor(dirPath, pkgName string) map[string]string {
 		dirs = make(map[string]string)
 	}
 	for _, path := range galaImports {
-		relPath := strings.TrimPrefix(path, inRepoGalaImportPrefix)
-		if dir, err := a.resolver.ResolvePackagePath(relPath); err == nil && dir != "" {
+		if dir := galaPackageDirIn(a.resolver, path); dir != "" {
 			dirs[path] = dir
 		}
 	}
 	return dirs
+}
+
+// galaPackageDirIn is the directory resolver resolves path, a package of a
+// GALA module (the one being built or one it requires), to; "" for any other
+// package or one it does not resolve.
+func galaPackageDirIn(resolver *module.Resolver, path string) string {
+	if resolver == nil || !strings.HasPrefix(path, inRepoGalaImportPrefix) && !resolver.IsGalaPackage(path) {
+		return ""
+	}
+	dir, err := resolver.ResolvePackagePath(strings.TrimPrefix(path, inRepoGalaImportPrefix))
+	if err != nil {
+		return ""
+	}
+	return dir
 }
 
 // ResolveGoSrcDir maps a Go import path to its on-disk .go source directory

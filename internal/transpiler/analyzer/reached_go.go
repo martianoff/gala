@@ -1,7 +1,9 @@
 package analyzer
 
 import (
+	goparser "go/parser"
 	"go/token"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -28,6 +30,10 @@ type reachedGoInfos struct {
 	mu        sync.Mutex
 	infos     map[string]*reachedGoInfo
 	goSrcDirs map[string]string
+	// dirOf is the source directory of a package of a GALA module (the one
+	// being built included), read when the Go toolchain does not list it: a
+	// module with a gala.mod and no go.mod (#1818). Nil reads none.
+	dirOf func(path string) string
 }
 
 type reachedGoInfo struct {
@@ -54,8 +60,58 @@ func (r *reachedGoInfos) get(path string) *transpiler.GoTypeInfo {
 	}
 	dirs := r.goSrcDirs
 	r.mu.Unlock()
-	entry.once.Do(func() { entry.info, _ = analyzeGoImportIn(dirs, path) })
+	entry.once.Do(func() {
+		entry.info, _ = analyzeGoImportIn(dirs, path)
+		if goTypeInfoNonEmpty(entry.info) {
+			return
+		}
+		if own, added := r.withOwnDirs(dirs, path); added {
+			entry.info, _ = analyzeGoImportIn(own, path)
+		}
+	})
 	return entry.info
+}
+
+// withOwnDirs is dirs with the directories (dirOf) of path and of each
+// package of a GALA module its type check imports, directly or through
+// another, added where neither dirs nor the Go toolchain serves it: lvl's
+// own imports of other packages of the module are read from source too, as
+// goSrcDirsFor wires them. added reports whether it added any. Only a
+// package nothing else serves is read this way.
+func (r *reachedGoInfos) withOwnDirs(dirs map[string]string, path string) (_ map[string]string, added bool) {
+	if r.dirOf == nil {
+		return dirs, false
+	}
+	extra := map[string]string{}
+	var add func(path string)
+	add = func(path string) {
+		if _, done := extra[path]; done {
+			return
+		}
+		if _, wired := ResolveGoSrcDir(dirs, path); wired || goExportServes(path) {
+			return
+		}
+		dir := r.dirOf(path)
+		if dir == "" {
+			return
+		}
+		extra[path] = dir
+		_, imports := packageGoFiles(token.NewFileSet(), dir, "", goparser.ImportsOnly)
+		prefetchGoPackages(imports)
+		for _, imp := range imports {
+			add(imp)
+		}
+	}
+	add(path)
+	if len(extra) == 0 {
+		return dirs, false
+	}
+	out := maps.Clone(dirs)
+	if out == nil {
+		out = make(map[string]string, len(extra))
+	}
+	maps.Copy(out, extra)
+	return out, true
 }
 
 // addReachedGo records in target the Go packages the exported API of pkg, the
@@ -66,7 +122,10 @@ func (a *galaAnalyzer) addReachedGo(target *transpiler.RichAST, path string, pkg
 	// The loader keeps what it needs, not the analyzer: a RichAST outlives
 	// its analysis (the LSP keeps one per document).
 	if a.reachedInfos == nil {
-		a.reachedInfos = &reachedGoInfos{goSrcDirs: a.goSrcDirs}
+		resolver := a.resolver
+		a.reachedInfos = &reachedGoInfos{goSrcDirs: a.goSrcDirs, dirOf: func(path string) string {
+			return galaPackageDirIn(resolver, path)
+		}}
 	}
 	infos := a.reachedInfos
 	for _, importPath := range a.reachedGoPackages(path, pkg) {

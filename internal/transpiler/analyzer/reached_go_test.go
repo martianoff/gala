@@ -1,6 +1,8 @@
 package analyzer
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -123,6 +125,25 @@ func TestReachedGoInfos_Reloads(t *testing.T) {
 	r.get("example.com/dep")
 	assert.NotSame(t, before, entry(), "analyzed again after the source directories changed")
 	assert.NotNil(t, r.goSrcDirs, "with the new directories")
+}
+
+// TestReachedGoInfos_ReadsGalaModulePackageDir pins #1818: a reached Go
+// package of a GALA module that neither the Go toolchain (no go.mod lists it)
+// nor the wired directories serve is read from the directory the analyzer
+// resolves it to, so its types are known; without one it has none.
+func TestReachedGoInfos_ReadsGalaModulePackageDir(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "lvl.go"), []byte("package lvl\n\ntype Level int\n"), 0o600))
+	const path = "example.com/galamodonly/lvl"
+
+	info := (&reachedGoInfos{dirOf: func(string) string { return dir }}).get(path)
+	require.NotNil(t, info)
+	level := info.Types["lvl.Level"]
+	require.NotNil(t, level, "lvl.Level must be recorded from the package's directory")
+	assert.Equal(t, "int", level.Underlying.String())
+
+	none := (&reachedGoInfos{}).get(path)
+	assert.True(t, none == nil || none.Types["lvl.Level"] == nil, "nothing serves the package without its directory")
 }
 
 // TestReachableGo pins that a reached path is a Go package unless it is a GALA
