@@ -6771,7 +6771,10 @@ func (t *galaASTTransformer) uninferredTypeArgErrorNamed(line, col int, name str
 		// An annotation binds the missing ones only through the type the
 		// value has.
 		if typeMentionsTypeParam(yields, missing) {
-			valueType = displayType(t.reachedAs(t.substituteConcreteTypes(yields, slices.Concat(recv.params, typeParams), slices.Concat(recv.types, args))))
+			// A receiver whose type arguments are not all known leaves the
+			// rest as they are written: the lists pair up by position.
+			n := min(len(recv.params), len(recv.types))
+			valueType = displayType(t.reachedAs(t.substituteConcreteTypes(yields, slices.Concat(recv.params[:n], typeParams), slices.Concat(recv.types[:n], args))))
 		}
 	}
 	return galaerr.NewCodedSemanticError(galaerr.CodeUninferredTypeArgument, line, col, fmt.Sprintf(
