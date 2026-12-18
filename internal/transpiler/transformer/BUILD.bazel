@@ -567,6 +567,11 @@ go_test(
         # here constructs its transpiler through the oracle.
         ["*_test.go"],
     ) + glob(
+        # The package's own sources, audited by TestPanicAudit. Without them
+        # a sandboxed run finds nothing to audit.
+        ["*.go"],
+        exclude = ["*_test.go"],
+    ) + glob(
         # The examples that exercised vars written Immutable[T], each
         # rejected as GALA-E0150 (immutable_var_test.go).
         ["testdata/immutable_var/*.gala"],

@@ -22,9 +22,12 @@ import (
 // satisfy one of those two conditions should fail this test, forcing the
 // author to either route through galaerr or document the invariant.
 func TestPanicAudit(t *testing.T) {
+	// The sources are data deps of the test (BUILD.bazel), so a sandboxed
+	// run finds them too. Not finding them fails: an audit that scans
+	// nothing passes without checking anything.
 	dir := findTransformerSourceDir(t)
 	if dir == "" {
-		t.Skip("cannot locate transformer source directory (sandbox without runfile data deps); skipping")
+		t.Fatal("cannot locate the transformer's source directory; stage its .go files as data deps of the test")
 	}
 
 	entries, err := os.ReadDir(dir)
@@ -40,6 +43,7 @@ func TestPanicAudit(t *testing.T) {
 	var violations []violation
 
 	fset := token.NewFileSet()
+	scanned := 0
 	for _, e := range entries {
 		if e.IsDir() {
 			continue
@@ -54,6 +58,7 @@ func TestPanicAudit(t *testing.T) {
 		if err != nil {
 			t.Fatalf("parse %s: %v", path, err)
 		}
+		scanned++
 
 		commentByPrevLine := buildPrecedingCommentMap(fset, file)
 
@@ -79,6 +84,9 @@ func TestPanicAudit(t *testing.T) {
 		})
 	}
 
+	if scanned == 0 {
+		t.Fatalf("no transformer source file found to audit in %s", dir)
+	}
 	if len(violations) == 0 {
 		return
 	}

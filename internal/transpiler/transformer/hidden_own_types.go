@@ -158,16 +158,15 @@ func (t *galaASTTransformer) rejectHiddenOwnTypes(types ...transpiler.Type) {
 			return ok && t.hiddenOwnType(n)
 		})
 		if hidden != nil {
-			panic(t.hiddenOwnTypeError(hidden.(transpiler.NamedType).Name))
+			msg, hint := hiddenOwnTypeMessage(hidden.(transpiler.NamedType).Name)
+			panic(galaerr.NewCodedSemanticError(galaerr.CodeHiddenPackageType, t.lastLine, t.lastCol, msg, hint))
 		}
 	}
 }
 
-// hiddenOwnTypeError is GALA-E0148 at the current position for the
-// package's type name (hiddenOwnType), which the generated Go would have to
-// write.
-func (t *galaASTTransformer) hiddenOwnTypeError(name string) error {
-	return galaerr.NewCodedSemanticError(galaerr.CodeHiddenPackageType, t.lastLine, t.lastCol,
-		fmt.Sprintf("the generated Go would have to write the package's type `%s` here, where the type parameter `%s` hides it", name, name),
-		fmt.Sprintf("rename the type parameter `%s`", name))
+// hiddenOwnTypeMessage is the GALA-E0148 message and hint for the package's
+// type name (hiddenOwnType), which the generated Go would have to write.
+func hiddenOwnTypeMessage(name string) (msg, hint string) {
+	return fmt.Sprintf("the generated Go would have to write the package's type `%s` here, where the type parameter `%s` hides it", name, name),
+		fmt.Sprintf("rename the type parameter `%s`", name)
 }
