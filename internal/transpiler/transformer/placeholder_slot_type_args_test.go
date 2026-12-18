@@ -204,3 +204,41 @@ func main() {
 		})
 	}
 }
+
+// TestPlaceholderConstantBodyTakesConstantBinding checks that a placeholder
+// lambda whose body yields only untyped constants takes the type a constant
+// argument binds its result's type parameter to, as a constant argument
+// would, rather than binding it to its body's `int` (#1791). Go then infers
+// the call from both alike. A body with a type of its own, and a typed
+// argument, keep theirs.
+func TestPlaceholderConstantBodyTakesConstantBinding(t *testing.T) {
+	const header = `package main
+
+struct Wr[T any](Z T, G func(int) T)
+
+func fold[T any](z T, f func(int) T) T = f(2)
+
+func foldFirst[T any](f func(int) T, z T) T = f(2)
+
+func main() {
+    `
+	tests := []struct{ name, body, want string }{
+		{"a function's parameter", "Println(fold(1.5, if (_ > 0) 1 else 0))", "fold(1.5, func(__p0 int) float64"},
+		{"before the constant", "Println(foldFirst(if (_ > 0) 1 else 0, 1.5))", "foldFirst(func(__p0 int) float64"},
+		{"a match", "Println(fold(1.5, _ match { case 0 => 0 case _ => 1 }))", "fold(1.5, func(__p0 int) float64"},
+		{"a struct's named field", "Println(Wr(Z = 1.5, G = if (_ > 0) 1 else 0).Z)", "func(__p0 int) float64"},
+		{"a struct's positional field", "Println(Wr(1.5, if (_ > 0) 1 else 0).Z)", "func(__p0 int) float64"},
+		{"an int constant", "Println(fold(1, if (_ > 0) 1 else 0))", "fold(1, func(__p0 int) int"},
+		{"a typed argument", "Println(fold(int64(1), if (_ > 0) 1 else 0))", "func(__p0 int) int64"},
+		{"a body with a type of its own", "Println(fold(1, _ * 2))", "fold(1, func(__p0 int) int"},
+		{"wider body constants", "Println(fold(1, if (_ > 0) 2.0 else 1.0))", "fold(1, func(__p0 int) float64"},
+		{"rune body constants", "Println(fold(0, if (_ > 0) 'a' else 'b'))", "fold(0, func(__p0 int) rune"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out, err := transpileForVoidPlaceholder(t, header+tt.body+"\n}\n")
+			require.NoError(t, err)
+			assert.Contains(t, out, tt.want)
+		})
+	}
+}

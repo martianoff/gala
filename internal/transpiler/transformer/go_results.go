@@ -589,20 +589,35 @@ func (t *galaASTTransformer) errorBranches(expr ast.Expr) (lit *ast.FuncLit, ret
 	if id, ok := lit.Type.Results.List[0].Type.(*ast.Ident); !ok || id.Name != "error" {
 		return nil, nil
 	}
-	errorOnly := true
+	return iifeReturns(expr, t.isErrorOnlyCall)
+}
+
+// iifeReturns returns the func literal of expr, one called in place (an if,
+// match or block lowered to one, or an applied partial function, which
+// passes its argument), and its own returns (a nested function's are its
+// own), when it has some and each yields one value yield accepts. lit is
+// nil otherwise.
+func iifeReturns(expr ast.Expr, yield func(ast.Expr) bool) (lit *ast.FuncLit, returns []*ast.ReturnStmt) {
+	call, ok := ast.Unparen(expr).(*ast.CallExpr)
+	if !ok {
+		return nil, nil
+	}
+	lit, ok = ast.Unparen(call.Fun).(*ast.FuncLit)
+	if !ok || lit.Body == nil {
+		return nil, nil
+	}
+	all := true
 	ast.Inspect(lit.Body, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.FuncLit:
-			return false // a nested function's returns are its own
+			return false
 		case *ast.ReturnStmt:
-			if len(n.Results) != 1 || !t.isErrorOnlyCall(n.Results[0]) {
-				errorOnly = false
-			}
+			all = all && len(n.Results) == 1 && yield(n.Results[0])
 			returns = append(returns, n)
 		}
-		return errorOnly
+		return all
 	})
-	if !errorOnly || len(returns) == 0 {
+	if !all || len(returns) == 0 {
 		return nil, nil
 	}
 	return lit, returns
