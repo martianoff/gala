@@ -50,13 +50,14 @@ func HasResult(t Type) bool {
 // would let `[]<nothing>` through.
 func ContainsUnusable(t Type) bool { return containsType(t, IsUnusable) }
 
-// ContainsStruct reports whether t is, or holds anywhere inside it, an
-// anonymous Go struct type (StructType), which GALA cannot write.
-func ContainsStruct(t Type) bool { return containsType(t, isStructType) }
-
-func isStructType(t Type) bool {
-	_, ok := t.(StructType)
-	return ok
+// ContainsHiddenStruct reports whether t is, or holds anywhere inside it, an
+// anonymous Go struct type (StructType) with an unexported field, which only
+// the package that declares it can write (HasUnexportedField).
+func ContainsHiddenStruct(t Type) bool {
+	return containsType(t, func(t Type) bool {
+		st, ok := t.(StructType)
+		return ok && st.HasUnexportedField()
+	})
 }
 
 // containsType reports whether match holds for t or for any type inside it.
@@ -423,10 +424,24 @@ type StructField struct {
 }
 
 // StructType represents an anonymous Go struct type, `struct{}` or
-// `struct{X int}`. GALA code cannot spell one; it reaches GALA from Go APIs,
-// most often as the element of a signal channel (`chan struct{}`).
+// `struct{X int}`. GALA code has no syntax for one; it reaches GALA from Go
+// APIs, most often as the element of a signal channel (`chan struct{}`).
+// The generated Go writes it, tags kept, unless a field is unexported
+// (HasUnexportedField).
 type StructType struct {
 	Fields []StructField
+}
+
+// HasUnexportedField reports whether a field of t, an embedded one by its
+// type's name, is unexported: such a struct type can be written only in the
+// package that declares it.
+func (t StructType) HasUnexportedField() bool {
+	for _, f := range t.Fields {
+		if !token.IsExported(f.Name) {
+			return true
+		}
+	}
+	return false
 }
 
 func (t StructType) String() string { return spellStruct(t, Type.String) }

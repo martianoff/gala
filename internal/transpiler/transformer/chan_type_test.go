@@ -45,20 +45,40 @@ func TestNestedChanTypeExpr(t *testing.T) {
 	}
 }
 
-// An anonymous Go struct type is never written in the generated Go: a type
-// that is or holds one is GALA-E0090, however deep the struct sits.
-func TestStructTypeExprRejected(t *testing.T) {
+// An anonymous Go struct type whose fields are all exported is written as
+// Go declares it, tags kept, and reads back as the same type; one with an
+// unexported field, however deep it sits, is GALA-E0090.
+func TestStructTypeExpr(t *testing.T) {
 	tr := NewGalaASTTransformer().(*galaASTTransformer)
 	empty := transpiler.StructType{}
+	tagged := transpiler.StructType{Fields: []transpiler.StructField{
+		{Name: "X", Type: transpiler.BasicType{Name: "int"}, Tag: `json:"x"`},
+		{Name: "Base", Type: transpiler.NamedType{Package: "lib", Name: "Base"}, Embedded: true},
+	}}
 	for _, typ := range []transpiler.Type{
 		empty,
+		tagged,
 		transpiler.ChanType{Elem: empty, Dir: transpiler.ChanRecv},
-		transpiler.GenericType{Base: transpiler.NamedType{Package: "std", Name: "Option"}, Params: []transpiler.Type{empty}},
-		transpiler.FuncType{Results: []transpiler.Type{transpiler.PointerType{Elem: empty}}},
-		transpiler.MapType{Key: transpiler.BasicType{Name: "string"}, Elem: transpiler.ArrayType{Elem: empty}},
-		transpiler.StructType{Fields: []transpiler.StructField{
-			{Name: "X", Type: transpiler.BasicType{Name: "int"}, Tag: `json:"x"`},
-		}},
+		transpiler.GenericType{Base: transpiler.NamedType{Package: "std", Name: "Option"}, Params: []transpiler.Type{tagged}},
+	} {
+		expr := tr.typeToExpr(typ)
+		assert.Equal(t, typ.String(), tr.astTypeToTranspilerType(expr).String())
+	}
+	var buf bytes.Buffer
+	assert.NoError(t, printer.Fprint(&buf, token.NewFileSet(), tr.typeToExpr(tagged)))
+	assert.Contains(t, buf.String(), "X\tint\t`json:\"x\"`")
+	buf.Reset()
+	assert.NoError(t, printer.Fprint(&buf, token.NewFileSet(), tr.typeToExpr(empty)))
+	assert.Equal(t, "struct{}", buf.String())
+
+	hidden := transpiler.StructType{Fields: []transpiler.StructField{{Name: "n", Type: transpiler.BasicType{Name: "int"}}}}
+	embedded := transpiler.StructType{Fields: []transpiler.StructField{{Name: "state", Type: transpiler.NamedType{Package: "lib", Name: "state"}, Embedded: true}}}
+	for _, typ := range []transpiler.Type{
+		hidden,
+		embedded,
+		transpiler.ChanType{Elem: hidden, Dir: transpiler.ChanRecv},
+		transpiler.FuncType{Results: []transpiler.Type{transpiler.PointerType{Elem: hidden}}},
+		transpiler.MapType{Key: transpiler.BasicType{Name: "string"}, Elem: transpiler.ArrayType{Elem: transpiler.StructType{Fields: []transpiler.StructField{{Name: "In", Type: hidden}}}}},
 	} {
 		func() {
 			defer func() {

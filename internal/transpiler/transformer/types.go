@@ -274,12 +274,12 @@ var goChanDir = [...]ast.ChanDir{
 }
 
 // typeToExpr spells typ in the generated Go. A type that is or holds an
-// anonymous Go struct type is GALA-E0090: it has no spelling in GALA, so
-// GALA does not write it in the generated Go either (see
-// anonymousStructTypeMessage). It is raised at the last tracked position.
-// Only call it for a type the generated Go will contain.
+// anonymous Go struct type with an unexported field is GALA-E0090: only its
+// own package can write it (see anonymousStructTypeMessage). It is raised at
+// the last tracked position. Only call it for a type the generated Go will
+// contain.
 func (t *galaASTTransformer) typeToExpr(typ transpiler.Type) ast.Expr {
-	if !typ.IsNil() && transpiler.ContainsStruct(typ) {
+	if !typ.IsNil() && transpiler.ContainsHiddenStruct(typ) {
 		panic(galaerr.NewCodedSemanticError(galaerr.CodeAnonymousStructType, t.lastLine, t.lastCol,
 			t.anonymousStructTypeMessage(typ), anonymousStructTypeHint))
 	}
@@ -469,6 +469,26 @@ func (t *galaASTTransformer) spellType(typ transpiler.Type) ast.Expr {
 			})
 		}
 		return &ast.InterfaceType{Methods: methods}
+	case transpiler.StructType:
+		// As Go declares it: each field by name (an embedded one by its
+		// type alone), its tag kept, since the tag is part of the type. The
+		// empty struct is `struct{}`, which the printer would spread over
+		// two lines.
+		if len(v.Fields) == 0 {
+			return ast.NewIdent(emptyStructSpelling)
+		}
+		fields := &ast.FieldList{}
+		for _, f := range v.Fields {
+			field := &ast.Field{Type: t.spellType(f.Type)}
+			if !f.Embedded {
+				field.Names = []*ast.Ident{ast.NewIdent(f.Name)}
+			}
+			if f.Tag != "" {
+				field.Tag = &ast.BasicLit{Kind: token.STRING, Value: goStringLiteral(f.Tag)}
+			}
+			fields.List = append(fields.List, field)
+		}
+		return &ast.StructType{Fields: fields}
 	case transpiler.FuncType:
 		// Params is never nil: go/ast's FuncType.End reads it when there are
 		// no results, so a nil list panics the printer on `func()`.
@@ -624,6 +644,9 @@ func (t *galaASTTransformer) astTypeToTranspilerType(expr ast.Expr) transpiler.T
 	}
 	switch e := expr.(type) {
 	case *ast.Ident:
+		if e.Name == emptyStructSpelling {
+			return transpiler.StructType{}
+		}
 		// Resolve in the type namespace first (handles dot imports, std types, etc.)
 		if resolved := t.lookupTypeName(e.Name); !resolved.IsNil() {
 			return resolved
@@ -700,6 +723,33 @@ func (t *galaASTTransformer) astTypeToTranspilerType(expr ast.Expr) transpiler.T
 			return transpiler.NilType{}
 		}
 		return it
+	case *ast.StructType:
+		// An anonymous struct as typeToExpr emits it, tags kept.
+		var st transpiler.StructType
+		if e.Fields == nil {
+			return st
+		}
+		for _, f := range e.Fields.List {
+			ft := t.astTypeToTranspilerType(f.Type)
+			if ft.IsNil() {
+				return transpiler.NilType{}
+			}
+			var tag string
+			if f.Tag != nil {
+				var err error
+				if tag, err = strconv.Unquote(f.Tag.Value); err != nil {
+					return transpiler.NilType{}
+				}
+			}
+			if len(f.Names) == 0 {
+				st.Fields = append(st.Fields, transpiler.StructField{Name: embeddedFieldName(ft), Type: ft, Embedded: true, Tag: tag})
+				continue
+			}
+			for _, name := range f.Names {
+				st.Fields = append(st.Fields, transpiler.StructField{Name: name.Name, Type: ft, Tag: tag})
+			}
+		}
+		return st
 	case *ast.MapType:
 		// A Go map is legal in every type position a Go slice is, so it has to
 		// round-trip here for the same reasons. Without this case a declared

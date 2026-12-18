@@ -1,0 +1,24 @@
+package main
+
+import (
+    "context"
+    "encoding/json"
+
+    "martianoff/gala/examples/go_alias_exact_bridge"
+    "martianoff/gala/go_interop"
+)
+
+// An anonymous Go struct type whose fields are all exported, the struct{} of
+// a signal channel above all, is written in the generated Go wherever its
+// type has to be: a type argument, a lambda's parameter, a value held in an
+// Option. Its field tags are part of the type and are kept (#1456).
+
+func main() {
+    val ctx, cancel = context.WithCancel(context.Background())
+    cancel()
+    Println(Some(ctx.Done()).Map((d) => go_interop.IsClosed(d)).GetOrElse(false))
+    Println(go_alias_exact_bridge.TakeEmpty((b) => 5))
+    val p = Some(go_alias_exact_bridge.Point())
+    Println(p.Map((q) => q.X + q.Y).GetOrElse(0))
+    Println(json.Marshal(p.GetOrElse(go_alias_exact_bridge.Point())).Map((bs) => string(bs)).GetOrElse(""))
+}

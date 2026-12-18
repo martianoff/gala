@@ -75,7 +75,7 @@ Most Go statements and expressions work as they are: `for` loops, `if`/`else`, `
 | `interface{}` | `any` | [GALA-E0125](/docs/errors/gala-e0125/) |
 | struct tags, `` Name string `json:"name"` `` | `Codec[T]` keys, or the type in a `.go` file ([below](#struct-tags-a-codec-or-a-go-file)) | [GALA-E0085](/docs/errors/gala-e0085/) |
 | embedded fields, `struct { Base; Name string }` | Name the field (`Base Base`) and call through it, or keep the type in a `.go` file | [GALA-E0126](/docs/errors/gala-e0126/) |
-| `struct { X int }` (anonymous struct type) | A named struct; a Go value of such a type can be used but not named | Parse error; [GALA-E0090](/docs/errors/gala-e0090/) where the generated Go would have to write the type |
+| `struct { X int }` (anonymous struct type) | A named struct; a Go value of such a type can be used, and GALA writes its type in the generated Go | Parse error; [GALA-E0090](/docs/errors/gala-e0090/) where the generated Go would have to write one with an unexported field |
 | `map[string]struct{}` (a set) | `HashSet[string]` from `collection_immutable` | Parse error |
 | `[16]byte` (fixed-size array) | None: a slice, or the type in a `.go` file | [GALA-E0125](/docs/errors/gala-e0125/) |
 | `x.(T)`, `v, ok := x.(T)` | `x match { case v: T => ... case _ => ... }` | [GALA-E0124](/docs/errors/gala-e0124/) |

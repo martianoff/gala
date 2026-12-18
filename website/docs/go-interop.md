@@ -305,7 +305,7 @@ The bare builtins and statement keywords are compile errors ([GALA-E0035](/docs/
 
 ### Signal channels and anonymous struct types
 
-A Go struct type with no name, such as the `struct{}` of a signal channel (`chan struct{}`, or the `<-chan struct{}` that `ctx.Done()` returns), has no GALA spelling. GALA still types such a value: it can be bound with `val`, passed to another Go call and received from (`<-done`), and a returned struct's fields can be read. A use that would make the generated Go write the type is [GALA-E0090](/docs/errors/gala-e0090/): `Some(ctx.Done())`, a collection of such values, a lambda that takes or returns one. The `go_interop` helpers cover signal channels without writing their type:
+A Go struct type with no name, such as the `struct{}` of a signal channel (`chan struct{}`, or the `<-chan struct{}` that `ctx.Done()` returns), has no GALA syntax, but GALA types such a value and the generated Go writes its type wherever it has to, tags kept: `Some(ctx.Done())`, a collection of such values, and a lambda that takes or returns one all compile. The value can also be bound with `val`, passed to another Go call, received from (`<-done`), and a returned struct's fields can be read. Only a struct with an unexported field (`struct{ n int }`) cannot be written outside the package that declares it; a use that would make the generated Go write one is [GALA-E0090](/docs/errors/gala-e0090/). The `go_interop` helpers are a shorter way to work with signal channels:
 
 | Go | GALA (`go_interop`) |
 |----|------|
@@ -313,7 +313,7 @@ A Go struct type with no name, such as the `struct{}` of a signal channel (`chan
 | `<-ch`; a `select` with a `default`; a `select` with `time.After(d)` | `WaitClosed(ch)`, `IsClosed(ch)`, `WaitClosedTimeout(ch, d)`, for any `<-chan struct{}`, a `Signal` included |
 | `<-ctx.Done()` and the same checks | `WaitDone(ctx)`, `IsDone(ctx)`, `WaitDoneTimeout(ctx, d)` |
 
-A `Signal` passes as it is to a Go API that takes a `chan struct{}` or a `<-chan struct{}`, as Go allows. A struct with fields that your own Go code returns can be given a name on the Go side.
+A `Signal` passes as it is to a Go API that takes a `chan struct{}` or a `<-chan struct{}`, as Go allows. A struct with an unexported field that your own Go code returns can be given a name on the Go side.
 
 ---
 

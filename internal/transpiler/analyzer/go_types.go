@@ -2449,9 +2449,10 @@ func declaresMethod(named *types.Named, fn *types.Func) bool {
 // package variables, struct fields, and function parameters and results. A
 // defined type's underlying type keeps type literals too (definedUnderlying).
 //
-// An anonymous struct is spelled exactly, so a lambda that would have to
-// write one (`func(*Box[struct{}]) int`) is GALA-E0090, which GALA cannot
-// write, rather than Go with the instance's type arguments dropped (#1456).
+// A type holding an anonymous struct is spelled exactly, even when a field
+// of the struct is unexported, so a lambda over one (`func(*Box[struct{}])
+// int`) is written with it, or is GALA-E0090 where Go would not let it be
+// written, rather than Go with the instance's type arguments dropped (#1456).
 func spelledGoType(t types.Type) transpiler.Type { return spelledGoTypeIn(t, nil) }
 
 // ownPackage is pkg when it is the package being compiled (own), whose Go
@@ -2466,7 +2467,7 @@ func ownPackage(pkg *types.Package, own bool) *types.Package {
 // spelledGoTypeIn is spelledGoType for Go written in package home (see
 // spellsExactlyIn): the package's own unexported types spell exactly there.
 func spelledGoTypeIn(t types.Type, home *types.Package) transpiler.Type {
-	if spellsExactlyIn(t, home) && !holdsTypeLiteral(t, false) {
+	if (spellsExactlyIn(t, home) || holdsTypeLiteral(t, true)) && !holdsTypeLiteral(t, false) {
 		return convertGoType(t, true)
 	}
 	return goTypeToTranspilerType(t)
@@ -2899,11 +2900,12 @@ func convertGoType(t types.Type, exact bool) transpiler.Type {
 
 	case *types.Struct:
 		// An anonymous struct, such as a signal channel's `struct{}`, keeps
-		// its fields, so a value of it can be typed and its fields read. GALA
-		// never spells it in generated Go: wherever it would have to, the
-		// transformer reports GALA-E0090. So a struct with an unexported
-		// field, or a field Go spells in a way the type model does not
-		// (unsafe.Pointer, a variadic function), is typed too instead of
+		// its fields and their tags, so a value of it can be typed, its
+		// fields read, and the generated Go can write it. One with an
+		// unexported field only its own package can write: wherever GALA
+		// would have to, the transformer reports GALA-E0090. So such a
+		// struct, or one with a field Go spells in a way the type model does
+		// not (unsafe.Pointer, a variadic function), is typed too instead of
 		// being erased to any. A field's type is exact (an array keeps its
 		// length) when the model spells it as Go has it; otherwise it is
 		// typed as the same type is outside a struct, so reading the field

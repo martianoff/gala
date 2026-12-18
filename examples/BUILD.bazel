@@ -5574,6 +5574,18 @@ gala_exec_test(
     deps = ["//examples/go_alias_exact_bridge"],
 )
 
+# An anonymous Go struct type with exported fields, such as a signal channel's
+# struct{}, is written where the generated Go needs its type (#1456).
+gala_exec_test(
+    name = "go_anonymous_struct",
+    src = "go_anonymous_struct/main.gala",
+    expected = "go_anonymous_struct/main.out",
+    deps = [
+        "//examples/go_alias_exact_bridge",
+        "//go_interop",
+    ],
+)
+
 # A lambda passed to a function of the package's own .go file is spelled with
 # the generic instances and array lengths its unexported types name (#1456).
 gala_library(

@@ -71,8 +71,9 @@ neither of which named the GALA type. Each is now this error, whose hint
 names the replacement for the type written.
 
 **Scope.** A declared empty interface, `type Any interface{}`, is valid GALA
-and is not reported. An anonymous struct type is
-[GALA-E0090](/docs/errors/gala-e0090/) where the generated Go would have to spell it.
+and is not reported. An anonymous struct type with an unexported field is
+[GALA-E0090](/docs/errors/gala-e0090/) where the generated Go would have to spell it;
+one whose fields are all exported is spelled.
 
 ---
 
