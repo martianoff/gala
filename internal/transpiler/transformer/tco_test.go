@@ -10,6 +10,7 @@ import (
 	"martianoff/gala/internal/transpiler/transformer"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // TestSelfTailCallOptimization verifies that direct self-tail-recursion in an
@@ -778,6 +779,103 @@ func main() {
 			for _, frag := range tt.mustMiss {
 				assert.False(t, strings.Contains(gen, frag),
 					"expected generated code to NOT contain %q\n--- generated ---\n%s", frag, gen)
+			}
+		})
+	}
+}
+
+// TestBlockBodySelfTailCall pins the self-tail-call loop of a block body that
+// ends in an if-expression after leading statements: the statements run inside
+// the loop, a closure among them over a parameter gets that iteration's
+// variable, and a block the rewrite cannot take keeps the plain lowering.
+func TestBlockBodySelfTailCall(t *testing.T) {
+	p := transpiler.NewAntlrGalaParser()
+	a := analyzer.NewGalaAnalyzer(p, getStdSearchPath())
+	tr := transformer.NewGalaASTTransformer()
+	g := generator.NewGoCodeGenerator()
+	trans := newCheckedTranspiler(p, a, tr, g)
+
+	tests := []struct {
+		name     string
+		input    string
+		mustHave []string
+		mustMiss []string
+	}{
+		{
+			name: "leading statements run in the loop",
+			input: `package main
+
+func g(n int, acc int) int {
+    val step = n % 3
+    if (n <= 0) acc else g(n - 1, acc + step)
+}
+
+func main() {
+    Println(g(10, 0))
+}
+`,
+			mustHave: []string{"for {\n\t\tvar step = n % 3", "n, acc = _tmp_1, _tmp_2", "continue"},
+			mustMiss: []string{"return g("},
+		},
+		{
+			name: "generic, with a typed local",
+			input: `package main
+
+func h[T any](n int, v T) T {
+    val w T = v
+    if (n == 0) w else h(n - 1, w)
+}
+
+func main() {
+    Println(h(3, "x"))
+}
+`,
+			mustHave: []string{"for {", "continue"},
+			mustMiss: []string{"return h("},
+		},
+		{
+			// A closure among the leading statements reads the parameter: it
+			// keeps that iteration's value, not the one a later step assigns.
+			name: "a closure over a parameter in a leading statement",
+			input: `package main
+
+func run(n int, f func() int) int {
+    val g = () => n
+    if (n == 0) f() else run(n - 1, g)
+}
+
+func main() {
+    Println(run(3, () => -1))
+}
+`,
+			mustHave: []string{"for {", "n := _tmp_", "continue"},
+		},
+		{
+			name: "no tail self-call keeps the plain lowering",
+			input: `package main
+
+func k(n int) int {
+    val m = n + 1
+    if (n <= 0) m else k(n - 1) + 1
+}
+
+func main() {
+    Println(k(3))
+}
+`,
+			mustHave: []string{"k(n-1) + 1"},
+			mustMiss: []string{"for {"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out, err := trans.Transpile(tt.input, "")
+			require.NoError(t, err)
+			for _, s := range tt.mustHave {
+				assert.Contains(t, out, s)
+			}
+			for _, s := range tt.mustMiss {
+				assert.NotContains(t, out, s)
 			}
 		})
 	}
