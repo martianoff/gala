@@ -13,7 +13,7 @@ import (
 // TestInternalAliasSpelledByName covers a Go library's exported alias of a
 // type of its internal package (`type Options = opts.Options`): it is typed
 // by its own name, which GALA code can import, and its record keeps the
-// target (#1509). An alias whose target any package can import, an
+// target (#1509), as does an alias of it. An alias whose target any package can import, an
 // unexported one, and one in an internal package itself stay their target.
 func TestInternalAliasSpelledByName(t *testing.T) {
 	opts := types.NewPackage("example.com/lib/internal/opts", "opts")
@@ -36,6 +36,12 @@ func TestInternalAliasSpelledByName(t *testing.T) {
 	assert.Equal(t, transpiler.PointerType{Elem: want}, spelledGoType(types.NewPointer(options)))
 	assert.True(t, spellsExactly(types.NewPointer(options)))
 	assert.True(t, importableFrom(options, nil))
+
+	// An alias of that alias, even an unexported one in another package,
+	// reaches it and is written by its name.
+	cfg := alias(public, "cfg", options)
+	assert.Equal(t, want, goTypeToTranspilerType(cfg))
+	assert.True(t, importableFrom(cfg, nil))
 
 	for _, other := range []*types.Alias{
 		alias(lib, "Plain", plain),

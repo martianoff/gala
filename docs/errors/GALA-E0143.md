@@ -69,9 +69,11 @@ to the library's other functions, and read its fields. Do not put it in a
 GALA container or a lambda's parameter. If the program needs those, the
 library has to give the type a name outside its internal tree: declare it
 in another package, or export an alias of it (`type Options =
-opts.Options`). GALA writes such an alias by its own name, `lib.Options`,
-as Go code outside the library does, so `Some(lib.NewAliased(5))` and a
-lambda over `*lib.Options` compile.
+opts.Options`) and name the alias in its API (`func NewAliased(n int)
+*Options`). GALA writes such an alias by its own name, `lib.Options`, as Go
+code outside the library does, so `Some(lib.NewAliased(5))` and a lambda
+over `*lib.Options` compile. A function that names the internal type
+itself (`func New() *opts.Options`) still gives a value of that type.
 
 **Rationale.** Go rejects the import with "use of internal package
 example.com/app/lib/internal/opts not allowed". Such code used to pass every
