@@ -7170,3 +7170,11 @@ gala_exec_test(
         "//strings",
     ],
 )
+
+# GALA-E0067's suggested annotation keeps a receiver type argument spelled like
+# the method's type parameter, and the annotation compiles
+gala_exec_test(
+    name = "uninferred_hint_receiver_args",
+    src = "uninferred_hint_receiver_args.gala",
+    expected = "uninferred_hint_receiver_args.out",
+)
