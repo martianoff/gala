@@ -8161,7 +8161,7 @@ func (t *galaASTTransformer) certainLit(e ast.Expr) bool {
 		return true
 	}
 	lit, ok := ast.Unparen(e).(*ast.CompositeLit)
-	return ok && lit.Type != nil && t.certainType(t.getExprTypeName(lit))
+	return ok && lit.Type != nil && t.certainType(t.astTypeToTranspilerType(lit.Type))
 }
 
 // settlesEveryTypeParam reports whether call, the lowered call of the generic
@@ -8207,21 +8207,16 @@ func (t *galaASTTransformer) literalBindings(fm *transpiler.FunctionMetadata, ca
 			t.unifyGoParam(p, t.lambdaActualFuncType(lit), unbound, bound)
 		}
 	}
-	out := maps.Clone(subst)
-	if out == nil {
-		out = make(typeSubstMap, len(bound))
-	}
 	for _, tp := range unbound {
-		b, has := bound[tp]
-		if !has || !t.certainType(b) {
+		if b, has := bound[tp]; !has || !t.certainType(b) {
 			return nil
 		}
-		out[tp] = b
 	}
-	if !t.sameUnaliased(t.getExprTypeName(call), t.substituteInType(fm.ReturnType, out)) {
+	maps.Copy(bound, subst)
+	if !t.sameUnaliased(t.getExprTypeName(call), t.substituteInType(fm.ReturnType, bound)) {
 		return nil
 	}
-	return out
+	return bound
 }
 
 // typeParamsBindAsGo reports whether args, the lowered arguments of a call
@@ -8270,8 +8265,9 @@ func (t *galaASTTransformer) typeParamsBindAsGo(tps []string, settled map[string
 }
 
 // certainExpr reports whether e, a lowered expression, has a type Go gives it
-// as the transformer does: a name of a certain type (certainName), a literal
-// whose type writes its type arguments (instantiatedLit), a call of a
+// as the transformer does: a name of a certain type (certainName), a
+// composite literal Go types as written (certainLit), a conversion to a
+// predeclared type (`int64(1)`), a call of a
 // non-generic GALA function whose result names no type parameter (`mk()`),
 // a call of a generic one whose arguments bind every type argument as Go
 // does (certainCalls, settlesEveryTypeParam),
@@ -8280,8 +8276,8 @@ func (t *galaASTTransformer) typeParamsBindAsGo(tps []string, settled map[string
 // type's method lowers to, `Box_Self[float64](b)`), whose own type
 // parameters, if any, its arguments bind as Go does (typeParamsBindAsGo,
 // `Box_Map(b, func(v float64) float64 {...})`); a call of a function
-// literal or of a value of a certain function type, whose result is as its
-// type writes; or a pointer to, or through, a value of a certain type (`&b`,
+// literal or of a value of a certain function type (a name, or any certain
+// value: `h.G.Get()()`), whose result is as its type writes; or a pointer to, or through, a value of a certain type (`&b`,
 // `*p`). Any other generic call's result is not: Go may infer its type
 // arguments otherwise.
 func (t *galaASTTransformer) certainExpr(e ast.Expr) bool {
@@ -8323,15 +8319,14 @@ func (t *galaASTTransformer) certainExpr(e ast.Expr) bool {
 			typ, _, _ := t.scopeLookup(fun.Name)
 			return t.certainFuncTypeResult(typ)
 		}
-		if conv := (transpiler.BasicType{Name: fun.Name}); len(call.Args) == 1 && fun == callee && isPredeclaredValueType(conv) && !t.isLocalTypeName(fun.Name) {
+		if len(call.Args) == 1 && isPredeclaredValueType(transpiler.BasicType{Name: fun.Name}) && !t.isLocalTypeName(fun.Name) {
 			// `int64(1)`: a conversion to a predeclared type is of it.
 			return true
 		}
 	case *ast.CallExpr:
-		// `h.G.Get()()`: a function-typed field of a value of a certain
-		// type, read through its immutable box, is called as its type
-		// writes.
-		return t.certainName(fun) && t.certainFuncTypeResult(t.getExprTypeName(fun))
+		// `h.G.Get()()`: a certain value of function type (here a field
+		// read through its immutable box) is called as its type writes.
+		return t.certainExpr(fun) && t.certainFuncTypeResult(t.getExprTypeName(fun))
 	case *ast.SelectorExpr:
 		if !t.isImportIdent(fun.X) {
 			if !t.certainExpr(fun.X) {
