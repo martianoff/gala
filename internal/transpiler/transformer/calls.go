@@ -10428,18 +10428,19 @@ func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotI
 		if applyFt == nil {
 			return nil, false, false, false
 		}
+		bound := callCtx.boundCtorField(declared)
 		if t.resolveTranspilerTypeAsFuncType(declared) != nil {
 			// A function field the call binds is the slot, as the literal
 			// fills it, not Apply's parameter there: `P(1, (x) => x * 2.5)`
 			// for `F func(T) T` with `Apply(a T, g func(int) float64)` lowers
 			// its lambda against `func(int) int`, which the constant's
 			// binding of T lets it widen (#1779). Unbound, Apply's types it.
-			if !callCtx.boundCtorField(declared) {
+			if !bound {
 				return nil, false, false, false
 			}
 			return t.literalFieldSlot(field, *applyFt)
 		}
-		if !callCtx.boundCtorField(declared) {
+		if !bound {
 			return nil, len(applyFt.Params) == 0, false, false
 		}
 		if t.holdsNoFunc(field) {
@@ -10457,15 +10458,16 @@ func (t *galaASTTransformer) literalFuncField(callCtx functionCallContext, slotI
 	if fieldFt == nil && applyFt != nil {
 		return nil, false, false, t.valueUnderThunk(field, *applyFt)
 	}
-	if fieldFt == nil || applyFt == nil || transpiler.IsUnusable(*fieldFt) {
+	if applyFt == nil {
 		return nil, false, false, false
 	}
 	return t.literalFieldSlot(field, *applyFt)
 }
 
-// literalFieldSlot is literalFuncField's answer for field, a function field
-// where Apply's parameter is applyFt: the slot as it is when the two are
-// the same Go type, else the field.
+// literalFieldSlot is literalFuncField's answer for field, the slot's field,
+// where Apply's parameter is the function type applyFt: the slot as it is
+// when the two are known to be identical Go types, else the field; nothing
+// when field is no usable function type.
 func (t *galaASTTransformer) literalFieldSlot(field transpiler.Type, applyFt transpiler.FuncType) (_ transpiler.Type, retype, fieldSlot, valueOnly bool) {
 	fieldFt := t.resolveTranspilerTypeAsFuncType(field)
 	if fieldFt == nil || transpiler.IsUnusable(*fieldFt) {

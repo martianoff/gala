@@ -49,6 +49,7 @@ func TestLiteralWithApplyLambdaRebind(t *testing.T) {
 		{"partial type arguments, a later lambda", "func f() float64 {\n    val w = Tagged[string](\"s\", 1, (x) => x * 2.5, (y) => y)\n    return w.G(w.F(w.N))\n}", "Tagged[string, float64]{"},
 		{"Apply's parameter of another function type", "func f() float64 {\n    val p = P(1, (x) => x * 2.5)\n    return p.F(p.A)\n}", "P[float64]{A: std.NewImmutable[float64](1), F: std.NewImmutable(func(x float64) float64"},
 		{"Apply's parameter of another function type, whole number", "func f() int {\n    val p = P(3, (x) => x * 2)\n    return p.F(p.A)\n}", "P[int]{A: std.NewImmutable(3), F: std.NewImmutable(func(x int) int"},
+		{"Apply's parameter of another function type, a typed binding", "func f() float64 {\n    val p = P(2.5, (x) => x * 2)\n    return p.F(p.A)\n}", "F: std.NewImmutable(func(x float64) float64"},
 		{"Apply's parameter of another result type", "func f() string {\n    val q = Q(2.5, (x) => s\"<$x>\")\n    return q.F(q.A)\n}", "func(x float64) string"},
 		{"named arguments", "func f() float64 {\n    val w = TwinF(A = 1, F = (x) => float64(x) / 4)\n    return w.F(w.A)\n}", "TwinF[float64]{"},
 	}
