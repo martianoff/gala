@@ -4,9 +4,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 )
@@ -22,17 +20,13 @@ import (
 // satisfy one of those two conditions should fail this test, forcing the
 // author to either route through galaerr or document the invariant.
 func TestPanicAudit(t *testing.T) {
-	// The sources are data deps of the test (BUILD.bazel), so a sandboxed
-	// run finds them too. Not finding them fails: an audit that scans
-	// nothing passes without checking anything.
-	dir := findTransformerSourceDir(t)
-	if dir == "" {
-		t.Fatal("cannot locate the transformer's source directory; stage its .go files as data deps of the test")
-	}
-
-	entries, err := os.ReadDir(dir)
+	// The sources are data deps of the test (BUILD.bazel), staged in its
+	// working directory, as TestOracleCoversEveryTranspiler reads the tests.
+	// Finding none fails: an audit that scans nothing passes without
+	// checking anything.
+	files, err := filepath.Glob("*.go")
 	if err != nil {
-		t.Fatalf("read transformer dir: %v", err)
+		t.Fatalf("list the transformer's sources: %v", err)
 	}
 
 	type violation struct {
@@ -44,19 +38,14 @@ func TestPanicAudit(t *testing.T) {
 
 	fset := token.NewFileSet()
 	scanned := 0
-	for _, e := range entries {
-		if e.IsDir() {
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
 			continue
 		}
-		name := e.Name()
-		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
-			continue
-		}
-		path := filepath.Join(dir, name)
 
-		file, err := parser.ParseFile(fset, path, nil, parser.ParseComments)
+		file, err := parser.ParseFile(fset, name, nil, parser.ParseComments)
 		if err != nil {
-			t.Fatalf("parse %s: %v", path, err)
+			t.Fatalf("parse %s: %v", name, err)
 		}
 		scanned++
 
@@ -85,7 +74,7 @@ func TestPanicAudit(t *testing.T) {
 	}
 
 	if scanned == 0 {
-		t.Fatalf("no transformer source file found to audit in %s", dir)
+		t.Fatal("no transformer source file found to audit; stage the package's .go files as data deps of the test")
 	}
 	if len(violations) == 0 {
 		return
@@ -162,45 +151,4 @@ func exprSummary(call *ast.CallExpr) string {
 		return id.Name
 	}
 	return "<expr>"
-}
-
-// findTransformerSourceDir locates the transformer package's source directory
-// so the audit can read its .go files. Returns "" if the directory cannot be
-// located (e.g. running in a Bazel sandbox without source-file data deps).
-func findTransformerSourceDir(t *testing.T) string {
-	t.Helper()
-
-	// runtime.Caller gives us this test file's path at compile time; under
-	// Bazel that path lives in the sandboxed exec root and the sibling .go
-	// files are co-located, so this works even when source files are not
-	// declared as data deps.
-	if _, file, _, ok := runtime.Caller(0); ok {
-		dir := filepath.Dir(file)
-		if hasTransformerSources(dir) {
-			return dir
-		}
-	}
-
-	// Fallback: walk up from cwd looking for the package.
-	cwd, err := os.Getwd()
-	if err != nil {
-		return ""
-	}
-	dir := cwd
-	for {
-		candidate := filepath.Join(dir, "internal", "transpiler", "transformer")
-		if hasTransformerSources(candidate) {
-			return candidate
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return ""
-		}
-		dir = parent
-	}
-}
-
-func hasTransformerSources(dir string) bool {
-	info, err := os.Stat(filepath.Join(dir, "transformer.go"))
-	return err == nil && !info.IsDir()
 }

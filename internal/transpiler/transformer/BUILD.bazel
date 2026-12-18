@@ -563,14 +563,11 @@ go_test(
         "//std:interfaces.go",
         "//std:types.go",
     ] + glob(
-        # Read by TestOracleCoversEveryTranspiler, which checks every test
-        # here constructs its transpiler through the oracle.
-        ["*_test.go"],
-    ) + glob(
-        # The package's own sources, audited by TestPanicAudit. Without them
-        # a sandboxed run finds nothing to audit.
+        # Read from the working directory: the tests by
+        # TestOracleCoversEveryTranspiler, which checks every test here
+        # constructs its transpiler through the oracle, and the sources by
+        # TestPanicAudit. Without them a sandboxed run reads nothing.
         ["*.go"],
-        exclude = ["*_test.go"],
     ) + glob(
         # The examples that exercised vars written Immutable[T], each
         # rejected as GALA-E0150 (immutable_var_test.go).
