@@ -463,6 +463,12 @@ gala_exec_test(
 )
 
 gala_exec_test(
+    name = "tco_explicit_type_args",
+    src = "tco_explicit_type_args.gala",
+    expected = "tco_explicit_type_args.out",
+)
+
+gala_exec_test(
     name = "tco_factorial",
     src = "tco_factorial.gala",
     expected = "tco_factorial.out",
