@@ -234,7 +234,7 @@ t.SinceMidnight()          // Duration of 9h30m
 // Comparison
 t.IsBefore(closing.Get())  // true
 t.Compare(closing.Get())   // -1
-t.Max(closing.Get())       // 17:45
+t.Max(closing.Get())       // 17:45:00
 
 // On a date, and back
 val day = ParseISO("2024-06-15T22:10:00Z").Get()
