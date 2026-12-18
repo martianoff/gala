@@ -1002,8 +1002,15 @@ func (a *galaAnalyzer) extractPackageValsNative(nf nativeFile, pkgName string, r
 				continue // the blank identifier binds nothing
 			}
 			var valType transpiler.Type = transpiler.NilType{}
+			// Whether Go types the binding as valType: its written type, or
+			// an initializer inferPackageValInitTypeNative types as Go does,
+			// a reference only when the binding it reads is certain. The
+			// transformer's own inference decides the rest
+			// (inferPackageValTypes).
+			certain := false
 			if typeCtx.Ok() {
 				valType = a.resolveTypeWithParams(galaparser.NativeTypeText(typeCtx), pkgName, nil)
+				certain = true
 			} else if len(exprs) == len(names) {
 				var ref *packageValOperand
 				valType, ref = a.inferPackageValInitTypeNative(exprs[i], pkgName, richAST)
@@ -1013,8 +1020,14 @@ func (a *galaAnalyzer) extractPackageValsNative(nf nativeFile, pkgName string, r
 				if ref != nil && !ref.qualified() {
 					decls.boxRefs = append(decls.boxRefs, packageValRef{name: name, op: *ref})
 				}
+				if ref == nil {
+					certain = true
+				} else if src := packageValRefMeta(*ref, richAST); src != nil {
+					certain = src.Certain
+				}
 			}
 			valType = knownType(valType)
+			boxed := !isVal && typeCtx.Ok() && transpiler.IsImmutableType(valType)
 			if richAST.PackageVals == nil {
 				richAST.PackageVals = make(map[string]*transpiler.PackageValMetadata)
 			}
@@ -1022,7 +1035,8 @@ func (a *galaAnalyzer) extractPackageValsNative(nf nativeFile, pkgName string, r
 				Name:      name,
 				Type:      valType,
 				IsVal:     isVal,
-				Boxed:     !isVal && typeCtx.Ok() && transpiler.IsImmutableType(valType),
+				Boxed:     boxed,
+				Certain:   certain && !boxed && !transpiler.ContainsUnusable(valType),
 				Doc:       doc,
 				Pos:       nativePos(idCtx.GalaNodeRef),
 				DefinedIn: absFilePath,

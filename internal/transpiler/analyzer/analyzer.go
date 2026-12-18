@@ -1582,11 +1582,12 @@ func (a *galaAnalyzer) inferPackageValTypes(richAST *transpiler.RichAST, files [
 			view.Native = f.handle
 			view.FilePath = f.path
 			view.Types = maps.Clone(richAST.Types)
-			types := transformer.InferPackageValTypes(&view)
+			types, certain := transformer.InferPackageValTypes(&view)
 			for name, typ := range types {
 				if pv := richAST.PackageVals[name]; pv != nil && pv.Type.IsNil() {
 					typed := *pv
 					typed.Type = typ
+					typed.Certain = certain[name] && !pv.Boxed
 					richAST.PackageVals[name] = &typed
 					progress = true
 				}
@@ -3666,7 +3667,7 @@ func (d *packageDecls) markBoxedRefs(richAST *transpiler.RichAST) {
 			if pv == nil || pv.Boxed || src == nil || !src.Boxed {
 				continue
 			}
-			pv.Boxed = true
+			pv.Boxed, pv.Certain = true, false
 			if transpiler.IsUnusable(pv.Type) {
 				pv.Type = src.Type
 			}

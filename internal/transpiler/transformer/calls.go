@@ -8371,13 +8371,15 @@ func (t *galaASTTransformer) initType(d declInits, i int) transpiler.Type {
 }
 
 // certainInit reports whether initializer i of d has a certain type
-// (certainExpr). Never at package level, where a val goes by its written
-// initializer alone, as every other file of the package binds it
-// (registerPackageVal).
+// (certainExpr). At package level only while the analyzer records the
+// bindings (InferPackageValTypes), which hands its verdict to every file of
+// the package (packageValCertain, registerPackageVal).
 func (t *galaASTTransformer) certainInit(d declInits, i int) bool {
 	switch {
-	case d.exprs == nil || t.valsAreBoxed():
+	case d.exprs == nil:
 		return false
+	case t.valsAreBoxed():
+		return t.valCertain != nil && t.certainExpr(d.exprs[i])
 	case d.certain != nil:
 		return d.certain[i]
 	}

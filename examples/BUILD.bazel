@@ -116,6 +116,8 @@ filegroup(
         "package_val_box_var/lib/lib.gala",
         "package_val_box_var/main.gala",
         "package_val_box_var/vals.gala",
+        "package_val_receiver_default/main.gala",
+        "package_val_receiver_default/vals.gala",
         "sealed_done_state_pkg/state/helpers.gala",
         "sealed_done_state_pkg/state/state.gala",
         "slice_unwrap/main.gala",
@@ -4274,6 +4276,16 @@ gala_exec_test(
     ],
     expected = "slice_unwrap/slice_unwrap.out",
     deps = ["//go_interop"],
+)
+
+# A package-level binding's type is certain in every file of its package (#1791).
+gala_exec_test(
+    name = "package_val_receiver_default",
+    srcs = [
+        "package_val_receiver_default/main.gala",
+        "package_val_receiver_default/vals.gala",
+    ],
+    expected = "package_val_receiver_default/package_val_receiver_default.out",
 )
 
 # FIX-GS-011 verification: cross-file struct field auto-unwrap (multi-file binary)

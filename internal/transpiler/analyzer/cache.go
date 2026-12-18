@@ -337,7 +337,11 @@ import (
 // is Immutable (`[]Immutable[int]`) is no box (PackageValMetadata.Boxed),
 // as transpiler.IsImmutableType no longer reads it as one. A v72 payload
 // marks it.
-const CacheVersion = "v73"
+//
+// v74: a package-level binding records whether Go types it as its recorded
+// type in every file (PackageValMetadata.Certain), so another file reads it
+// as certain, as its own file does. A v73 payload lacks the field.
+const CacheVersion = "v74"
 
 // CompilerVersion is set by the CLI to include the compiler version and git commit
 // in the cache directory path. When the transpiler binary is upgraded, the cache path

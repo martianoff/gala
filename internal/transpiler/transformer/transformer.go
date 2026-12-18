@@ -212,6 +212,9 @@ type galaASTTransformer struct {
 	// runs it in: only the file's package-level val/var declarations are
 	// lowered, and the element type each binding takes is recorded here.
 	valTypes map[string]transpiler.Type
+	// valCertain records, in that mode, the bindings of valTypes Go types
+	// as the transformer does (markCertainType).
+	valCertain map[string]bool
 
 	// onNativeDecl, when set, is told of each top-level declaration the
 	// native walk lowers. It observes and changes nothing;
@@ -350,13 +353,17 @@ func (t *galaASTTransformer) Transform(richAST *transpiler.RichAST) (*token.File
 // unknown or void. richAST is read, not written: the caller passes a copy whose
 // Types map the transform may extend.
 //
+// certain names the bindings of types Go types as the transformer does
+// (PackageValMetadata.Certain).
+//
 // The file is walked as its transform walks it (see newWalkSource), on its
 // native tree; types is empty when it has none.
-func InferPackageValTypes(richAST *transpiler.RichAST) map[string]transpiler.Type {
+func InferPackageValTypes(richAST *transpiler.RichAST) (types map[string]transpiler.Type, certain map[string]bool) {
 	t := NewGalaASTTransformer().(*galaASTTransformer)
 	t.valTypes = make(map[string]transpiler.Type)
+	t.valCertain = make(map[string]bool)
 	_, _, _ = t.transform(richAST, false)
-	return t.valTypes
+	return t.valTypes, t.valCertain
 }
 
 // lowersCleanly lowers one top-level declaration, reporting whether it lowered
@@ -382,7 +389,7 @@ func (t *galaASTTransformer) lowersCleanly(decl native.GalaNodeRef) (ok bool) {
 
 // recordPackageValTypes lowers the package-level val/var declarations among
 // decls and records the type each binding takes in t.valTypes
-// (InferPackageValTypes).
+// (InferPackageValTypes), and whether each is certain in t.valCertain.
 func (t *galaASTTransformer) recordPackageValTypes(decls []native.GalaNodeRef) {
 	for _, decl := range decls {
 		names, ok := bindingNames(decl)
@@ -392,6 +399,7 @@ func (t *galaASTTransformer) recordPackageValTypes(decls []native.GalaNodeRef) {
 		for _, name := range names {
 			if typ, _, bound := t.scopeLookup(name); bound && transpiler.HasResult(typ) {
 				t.valTypes[name] = typ
+				t.valCertain[name] = t.hasCertainType(name)
 			}
 		}
 	}
