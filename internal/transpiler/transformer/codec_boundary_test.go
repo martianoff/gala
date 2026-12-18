@@ -70,33 +70,41 @@ func TestCodec_NoJsonSpecificHardcodingOutsideTypedCodegen(t *testing.T) {
 		return false
 	}
 
-	root := "."
-	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-		if info.IsDir() {
-			return nil
-		}
-		if !strings.HasSuffix(path, ".go") {
-			return nil
-		}
+	// Uses that are not codec dispatch, by file and literal, with how many
+	// times each occurs. A further occurrence in the same file still fails.
+	notCodec := map[string]map[string]int{
+		// io.WriteString in the list of Go calls run for their side effects.
+		"match.go": {`"WriteString"`: 1},
+		// The ReadString method of std.EmbeddedFS, registered by hand (its
+		// key and its name).
+		"transformer.go": {`"ReadString"`: 2},
+	}
+
+	// The sources are data deps of the test (BUILD.bazel), staged in its
+	// working directory. Finding none fails: a check that reads nothing
+	// passes without checking anything.
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatalf("list the transformer's sources: %v", err)
+	}
+	scanned := 0
+	for _, path := range files {
 		if allowed(path) {
-			return nil
+			continue
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {
-			return err
+			t.Fatalf("read %s: %v", path, err)
 		}
+		scanned++
 		content := string(data)
 		for _, needle := range forbidden {
-			if strings.Contains(content, needle) {
+			if strings.Count(content, needle) > notCodec[path][needle] {
 				t.Errorf("%s: contains forbidden JSON-specific method literal %s — move format-specific dispatch into std/json/codec.gala", path, needle)
 			}
 		}
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("walk failed: %v", err)
+	}
+	if scanned == 0 {
+		t.Fatal("no transformer source file found to check; stage the package's .go files as data deps of the test")
 	}
 }

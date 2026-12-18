@@ -566,7 +566,8 @@ go_test(
         # Read from the working directory: the tests by
         # TestOracleCoversEveryTranspiler, which checks every test here
         # constructs its transpiler through the oracle, and the sources by
-        # TestPanicAudit. Without them a sandboxed run reads nothing.
+        # TestPanicAudit and TestCodec_NoJsonSpecificHardcodingOutsideTypedCodegen.
+        # Without them a sandboxed run reads nothing.
         ["*.go"],
     ) + glob(
         # The examples that exercised vars written Immutable[T], each
