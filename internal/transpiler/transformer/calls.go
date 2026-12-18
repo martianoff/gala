@@ -5727,8 +5727,7 @@ func (t *galaASTTransformer) transformCallWithArgsCtx(fun ast.Expr, c callSrc) (
 			// (`.Get()`) or another wrapping it, asked once its arguments
 			// are lowered, as Go reads them, in the scope they were lowered
 			// in.
-			gc := genericCall{fm: fm, settled: callCtx.settledTypeParams, subst: callCtx.inferredTypeSubst, placeholders: callCtx.placeholderTypeParams}
-			if fn, isFunc := t.galaFunc(call); isFunc && fn == fm && t.settlesEveryTypeParam(gc, call) {
+			if fn, isFunc := t.galaFunc(call); isFunc && fn == fm && t.settlesEveryTypeParam(fm, &callCtx, call) {
 				if t.certainCalls == nil {
 					t.certainCalls = make(map[*ast.CallExpr]bool)
 				}
@@ -8142,28 +8141,18 @@ func instantiatedLit(e ast.Expr) bool {
 	return len(typeArgs) > 0
 }
 
-// genericCall is a lowered call of the generic GALA function fm, with the
-// type parameters it settles (settledTypeParams), its bindings, as lowering
-// its arguments left them (inferredTypeSubst), and those it fills with a
-// placeholder Go infers itself (placeholderTypeParams).
-type genericCall struct {
-	fm           *transpiler.FunctionMetadata
-	settled      map[string]bool
-	subst        typeSubstMap
-	placeholders map[string]bool
-}
-
-// settlesEveryTypeParam reports whether call, the lowered call gc records,
+// settlesEveryTypeParam reports whether call, the lowered call of the generic
+// GALA function fm whose context lowering its arguments left as callCtx,
 // binds each of its type parameters to a certain type (certainType) as Go
 // binds it: one the call settles, or one only arguments Go reads as the
 // transformer does bind (typeParamsBindAsGo). A caller's T is not the
 // callee's, and a placeholder binding is not the type Go infers.
-func (t *galaASTTransformer) settlesEveryTypeParam(gc genericCall, call *ast.CallExpr) bool {
-	fm := gc.fm
-	if fm.ReturnType == nil || slices.ContainsFunc(fm.TypeParams, func(tp string) bool { return gc.placeholders[tp] || !t.certainType(gc.subst[tp]) }) {
+func (t *galaASTTransformer) settlesEveryTypeParam(fm *transpiler.FunctionMetadata, callCtx *functionCallContext, call *ast.CallExpr) bool {
+	subst := callCtx.inferredTypeSubst
+	if slices.ContainsFunc(fm.TypeParams, func(tp string) bool { return callCtx.placeholderTypeParams[tp] || !t.certainType(subst[tp]) }) {
 		return false
 	}
-	return t.typeParamsBindAsGo(fm.TypeParams, gc.settled, gc.subst, fm.ParamTypes, call.Args, fm.Variadic)
+	return t.typeParamsBindAsGo(fm.TypeParams, callCtx.settledTypeParams, subst, fm.ParamTypes, call.Args, fm.Variadic)
 }
 
 // typeParamsBindAsGo reports whether args, the lowered arguments of a call
@@ -8286,9 +8275,7 @@ func (t *galaASTTransformer) bindsAs(param, typ transpiler.Type, tps []string, s
 		if !typeMentionsTypeParam(param, []string{tp}) {
 			continue
 		}
-		b, binds := bound[tp]
-		was, ok := subst[tp]
-		if !binds || !ok || t.followAliasChain(b).String() != t.followAliasChain(was).String() {
+		if b, binds := bound[tp]; !binds || !t.sameUnaliased(b, subst[tp]) {
 			return false
 		}
 	}
@@ -10233,7 +10220,7 @@ func (t *galaASTTransformer) byNameBindings(typeParams []string, constraints map
 					continue
 				}
 				if was, isStrong := strong[other]; isStrong {
-					conflict = conflict || t.followAliasChain(was).String() != t.followAliasChain(typ).String()
+					conflict = conflict || !t.sameUnaliased(was, typ)
 					continue
 				}
 				if _, isBound := out[other]; isBound && !valueBound[other] && !thunkBlocked[other] && (!blocked[other] || lambdaBlocked[other]) {

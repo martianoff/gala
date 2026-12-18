@@ -192,7 +192,7 @@ func (t *galaASTTransformer) checkViewAlternatives(pat patExpr, typ, view transp
 // sealed type view. (A variant is not a type; see GALA-E0061.)
 func (t *galaASTTransformer) namesViewType(written, view transpiler.Type) bool {
 	return !transpiler.IsUnusable(written) &&
-		t.followAliasChain(written).String() == t.followAliasChain(view).String()
+		t.sameUnaliased(written, view)
 }
 
 // sealedViewPatternError is GALA-E0079 at the offending pattern.

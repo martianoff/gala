@@ -1251,6 +1251,12 @@ func (t *galaASTTransformer) followAliasChain(typ transpiler.Type) transpiler.Ty
 	return t.walkAliasChain(typ, nil)
 }
 
+// sameUnaliased reports whether a and b name the same type once each is
+// followed to the end of its alias chain (followAliasChain).
+func (t *galaASTTransformer) sameUnaliased(a, b transpiler.Type) bool {
+	return t.followAliasChain(a).String() == t.followAliasChain(b).String()
+}
+
 // walkAliasChain is followAliasChain stopping early at the first type stop
 // accepts (a nil stop never does). The alias lookup runs first, so a type
 // that names no alias costs one map lookup and never reaches stop.
