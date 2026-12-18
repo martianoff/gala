@@ -593,3 +593,70 @@ func f(src *Src) P = src.Get().Copy(N = 9)`,
 		})
 	}
 }
+
+// TestCopyOverridesThroughAlias covers Copy on a value typed by an alias: the
+// alias has no fields of its own, so the overrides are checked against the
+// struct it names, with a generic alias's type arguments substituted. A GALA
+// alias is a Go alias, so the target's literal is a value of the alias type.
+func TestCopyOverridesThroughAlias(t *testing.T) {
+	newTrans := func() *checkedTranspiler {
+		p := transpiler.NewAntlrGalaParser()
+		return newCheckedTranspiler(p, analyzer.NewGalaAnalyzer(p, getStdSearchPath()),
+			transformer.NewGalaASTTransformer(), generator.NewGoCodeGenerator())
+	}
+
+	const decls = `package main
+
+struct Pair[T any](Left T, Right T)
+type IntPair Pair[int]
+struct Cfg(Level int)
+type MyCfg Cfg
+type OurCfg MyCfg
+struct Triple[A any, B any](a A, b B, c int)
+type FPair[B any] Triple[float64, B]
+`
+	tests := []struct {
+		name  string
+		body  string
+		wants []string
+	}{
+		{
+			name:  "alias of a struct",
+			body:  "func f(c MyCfg) MyCfg = c.Copy(Level = 2)",
+			wants: []string{"return Cfg{Level: std.NewImmutable(2)}"},
+		},
+		{
+			name:  "alias of an alias",
+			body:  "func f(c OurCfg) OurCfg = c.Copy(Level = 2)",
+			wants: []string{"return Cfg{Level: std.NewImmutable(2)}"},
+		},
+		{
+			name:  "alias of a generic instance",
+			body:  "func f(p IntPair) IntPair = p.Copy(Left = 3)",
+			wants: []string{"return Pair[int]{Left: std.NewImmutable(3), Right: std.Copy(p.Right)}"},
+		},
+		{
+			name:  "generic alias",
+			body:  "func f(p FPair[string]) FPair[string] = p.Copy(a = 2.5)",
+			wants: []string{"return Triple[float64, string]{a: std.NewImmutable(2.5), b: std.Copy(p.b), c: std.Copy(p.c)}"},
+		},
+		{
+			name:  "pointer to an alias",
+			body:  "func f(c *MyCfg) MyCfg = c.Copy(Level = 2)",
+			wants: []string{"return Cfg{Level: std.NewImmutable(2)}"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := newTrans().Transpile(decls+tt.body, "")
+			require.NoError(t, err)
+			for _, want := range tt.wants {
+				assert.Contains(t, got, want)
+			}
+		})
+	}
+
+	_, err := newTrans().Transpile(decls+"func f(c MyCfg) MyCfg = c.Copy(Size = 2)", "")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "struct MyCfg has no field Size")
+}

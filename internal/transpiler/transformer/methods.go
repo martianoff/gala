@@ -208,7 +208,8 @@ func (t *galaASTTransformer) transformCopyCall(receiver ast.Expr, args argsSrc) 
 	// chained struct-field access (`o.Tab.Copy(...)`, `m.View.Section.Copy(...)`),
 	// `.Get().Copy()` chains for std.Immutable wrappers, and any other expression
 	// the inferencer can resolve to a struct type.
-	typeObj := t.getExprTypeNameManual(receiver)
+	written := t.getExprTypeNameManual(receiver)
+	typeObj, aliased := t.copyReceiverType(written)
 
 	// Strip generic decorations (e.g. "Person[int]" -> "Person") and any pointer
 	// prefix so the name lines up with the structFields map keys.
@@ -239,6 +240,11 @@ func (t *galaASTTransformer) transformCopyCall(receiver ast.Expr, args argsSrc) 
 		return ok
 	}); found {
 		typeName = resolved
+	}
+	// An error names the type as the receiver has it, an alias by its own name.
+	shownName := typeName
+	if aliased {
+		shownName = stripTypeNameDecorations(written.String())
 	}
 	fields, ok := t.structFields[typeName]
 	if !ok {
@@ -284,7 +290,7 @@ func (t *galaASTTransformer) transformCopyCall(receiver ast.Expr, args argsSrc) 
 			return nil, galaerr.NewSemanticErrorAt(argLine, argCol, "Copy overrides must be named: Copy(field = value)")
 		}
 		if (meta == nil || !meta.IsSealed) && !slices.Contains(fields, fieldName) {
-			return nil, galaerr.NewSemanticErrorAt(argLine, argCol, fmt.Sprintf("struct %s has no field %s", typeName, fieldName))
+			return nil, galaerr.NewSemanticErrorAt(argLine, argCol, fmt.Sprintf("struct %s has no field %s", shownName, fieldName))
 		}
 		// Visibility is the GALA name's: a sealed case field stored under a
 		// Go name of its case (`Bx`) is as private as `x`.
@@ -417,6 +423,28 @@ func (t *galaASTTransformer) transformCopyCall(receiver ast.Expr, args argsSrc) 
 		},
 		Args: []ast.Expr{receiver},
 	}, nil
+}
+
+// copyReceiverType is a Copy receiver's type with an alias replaced by the
+// struct it names, its type arguments substituted (`FPair[string]` for `type
+// FPair[B any] Triple[float64, B]` is `Triple[float64, string]`), behind as
+// many pointers as the receiver has, and whether it replaced one. An alias has
+// no fields of its own; a GALA alias is a Go alias, so the target's literal
+// is a value of the alias type.
+func (t *galaASTTransformer) copyReceiverType(typ transpiler.Type) (transpiler.Type, bool) {
+	if ptr, ok := typ.(transpiler.PointerType); ok {
+		elem, aliased := t.copyReceiverType(ptr.Elem)
+		return transpiler.PointerType{Elem: elem}, aliased
+	}
+	target, isAlias := t.unaliased(typ)
+	if !isAlias {
+		return typ, false
+	}
+	if _, ok := target.(transpiler.PointerType); ok {
+		resolved, _ := t.copyReceiverType(target)
+		return resolved, true
+	}
+	return target, true
 }
 
 // isPlainReceiverPath reports whether reading a Copy receiver more than once
