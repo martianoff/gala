@@ -422,7 +422,7 @@ func TestTimeOfDayOf(t T) T {
     val t1 = Eq(t, tod.Hour(), 13)
     val t2 = Eq(t1, tod.Minute(), 45)
     val t3 = Eq(t2, tod.Second(), 30)
-    return Eq(t3, tod.Nanosecond(), 500)
+    Eq(t3, tod.Nanosecond(), 500)
 }
 
 func TestTimeOfDayOfDefaults(t T) T = Eq(t, TimeOfDayOf(9, 5).Get().String(), "09:05:00")
@@ -433,7 +433,7 @@ func TestTimeOfDayOfOutOfRange(t T) T {
     val t3 = IsNone(t2, TimeOfDayOf(12, 60))
     val t4 = IsNone(t3, TimeOfDayOf(12, 0, 60))
     val t5 = IsNone(t4, TimeOfDayOf(12, 0, 0, 1000000000))
-    return IsSome(t5, TimeOfDayOf(23, 59, 59, 999999999))
+    IsSome(t5, TimeOfDayOf(23, 59, 59, 999999999))
 }
 
 // Date-less layouts, which Parse rejects, give a time of day.
@@ -442,13 +442,16 @@ func TestParseTimeOfDayLayouts(t T) T {
     val t2 = Eq(t1, ParseTimeOfDay(time.TimeOnly, "07:08:09").Get().String(), "07:08:09")
     val t3 = Eq(t2, ParseTimeOfDay("15:04", "23:59").Get().String(), "23:59:00")
     val t4 = Eq(t3, ParseTimeOfDay(time.Stamp, "Jan  2 15:04:05").Get().String(), "15:04:05")
-    return Eq(t4, ParseTimeOfDay(time.StampNano, "Feb 28 01:02:03.000000004").Get().Nanosecond(), 4)
+    Eq(t4, ParseTimeOfDay(time.StampNano, "Feb 28 01:02:03.000000004").Get().Nanosecond(), 4)
 }
 
 func TestParseTimeOfDayInvalid(t T) T {
     val t1 = IsNone(t, ParseTimeOfDay(time.Kitchen, "13:04PM"))
     val t2 = IsNone(t1, ParseTimeOfDay("15:04", "24:00"))
-    return IsNone(t2, ParseTimeOfDay(time.TimeOnly, "not a time"))
+    val t3 = IsNone(t2, ParseTimeOfDay(time.TimeOnly, "not a time"))
+    // A layout with no hour would read every value as midnight.
+    val t4 = IsNone(t3, ParseTimeOfDay(time.DateOnly, "2024-06-15"))
+    IsNone(t4, ParseTimeOfDay("", ""))
 }
 
 // A layout with a zone gives the clock reading written, not the UTC one.
@@ -459,12 +462,12 @@ func TestTimeOfDayFormat(t T) T {
     val tod = TimeOfDayOf(15, 4, 5, 120000000).Get()
     val t1 = Eq(t, tod.Format(time.Kitchen), "3:04PM")
     val t2 = Eq(t1, tod.Format("15:04"), "15:04")
-    return Eq(t2, tod.String(), "15:04:05.12")
+    Eq(t2, tod.String(), "15:04:05.12")
 }
 
 func TestTimeOfDayFormatRoundTrips(t T) T {
     val tod = ParseTimeOfDay(time.TimeOnly, "18:30:15").Get()
-    return IsTrue(t, ParseTimeOfDay(time.TimeOnly, tod.Format(time.TimeOnly)).Get().Equals(tod))
+    IsTrue(t, ParseTimeOfDay(time.TimeOnly, tod.Format(time.TimeOnly)).Get().Equals(tod))
 }
 
 func TestTimeOfDayOrdering(t T) T {
@@ -477,7 +480,7 @@ func TestTimeOfDayOrdering(t T) T {
     val t5 = IsTrue(t4, evening.IsAfter(morning))
     val t6 = IsTrue(t5, morning.Min(evening).Equals(morning))
     val t7 = IsTrue(t6, morning.Max(evening).Equals(evening))
-    return IsTrue(t7, Midnight().IsBefore(morning))
+    IsTrue(t7, Midnight().IsBefore(morning))
 }
 
 func TestTimeOfDaySinceMidnight(t T) T = Eq(t, TimeOfDayOf(1, 30).Get().SinceMidnight().ToMinutes(), 90)
@@ -485,16 +488,16 @@ func TestTimeOfDaySinceMidnight(t T) T = Eq(t, TimeOfDayOf(1, 30).Get().SinceMid
 func TestTimeOfDayOn(t T) T {
     val date = ParseISO("2024-06-15T22:10:00Z").Get()
     val at = TimeOfDayOf(7, 45, 30).Get().On(date)
-    return Eq(t, at.FormatISO(), "2024-06-15T07:45:30Z")
+    Eq(t, at.FormatISO(), "2024-06-15T07:45:30Z")
 }
 
 func TestTimeOfDayOnBeforeEpoch(t T) T {
     val date = ParseISO("1969-12-31T23:00:00Z").Get()
     val at = TimeOfDayOf(1, 2, 3, 4).Get().On(date)
-    return Eq(t, at.FormatRFC3339Nano(), "1969-12-31T01:02:03.000000004Z")
+    Eq(t, at.FormatRFC3339Nano(), "1969-12-31T01:02:03.000000004Z")
 }
 
 func TestInstantTimeOfDay(t T) T {
     val t1 = Eq(t, ParseRFC3339Nano("2024-06-15T10:30:45.25Z").Get().TimeOfDay().String(), "10:30:45.25")
-    return Eq(t1, ParseRFC3339Nano("1969-12-31T23:59:59.5Z").Get().TimeOfDay().String(), "23:59:59.5")
+    Eq(t1, ParseRFC3339Nano("1969-12-31T23:59:59.5Z").Get().TimeOfDay().String(), "23:59:59.5")
 }

@@ -469,9 +469,13 @@ func Midnight() TimeOfDay = TimeOfDay(nanos = int64(0))
 // time.Kitchen ("3:04PM"), time.TimeOnly ("15:04:05") or "15:04". It is None
 // when value does not parse. A layout with date or zone elements, such as
 // time.Stamp, parses too: the time of day is the clock reading written in
-// value, and the rest is dropped.
+// value, and the rest is dropped. It is None for a layout with no hour, as a
+// date-only one has none: Go reads its value as midnight, which is not a time
+// of day written. A layout counts as having an hour when its text contains "15"
+// or "3" (the 15, 3 and 03 elements); literal text with one in it counts too.
 func ParseTimeOfDay(layout string, value string) Option[TimeOfDay] =
-    time.Parse(layout, value).ToOption().Map(clockOf)
+    if (strings.Contains(layout, "15") || strings.Contains(layout, "3")) time.Parse(layout, value).ToOption().Map(clockOf)
+    else None()
 
 // clockOf is the clock reading of t, in t's own location.
 func clockOf(t time.Time) TimeOfDay =

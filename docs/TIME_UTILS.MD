@@ -243,7 +243,9 @@ day.TimeOfDay()            // 22:10:00, in UTC
 ```
 
 A layout with date or zone elements parses too: the time of day is the clock reading
-written in the value, and the rest is dropped. `TimeOfDay` implements `Ordered`
+written in the value, and the rest is dropped. A layout with no hour (no `15`, `3` or
+`03` element), such as `time.DateOnly`, gives `None`, as Go would read every value as
+midnight. `TimeOfDay` implements `Ordered`
 (`Compare`), so it can key a `TreeMap` or sort.
 
 ## Timer Utilities
