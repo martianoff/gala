@@ -432,19 +432,25 @@ func (t *galaASTTransformer) transformCopyCall(receiver ast.Expr, args argsSrc) 
 // no fields of its own; a GALA alias is a Go alias, so the target's literal
 // is a value of the alias type.
 func (t *galaASTTransformer) copyReceiverType(typ transpiler.Type) (transpiler.Type, bool) {
-	if ptr, ok := typ.(transpiler.PointerType); ok {
-		elem, aliased := t.copyReceiverType(ptr.Elem)
-		return transpiler.PointerType{Elem: elem}, aliased
+	// The hop bound stops an alias chain that loops back through a pointer
+	// (`type A *B`, `type B A`), which Go rejects anyway.
+	aliased, pointers := false, 0
+	for hop := 0; hop < 64; hop++ {
+		if ptr, ok := typ.(transpiler.PointerType); ok {
+			pointers++
+			typ = ptr.Elem
+			continue
+		}
+		target, isAlias := t.unaliased(typ)
+		if !isAlias {
+			break
+		}
+		aliased, typ = true, target
 	}
-	target, isAlias := t.unaliased(typ)
-	if !isAlias {
-		return typ, false
+	for ; pointers > 0; pointers-- {
+		typ = transpiler.PointerType{Elem: typ}
 	}
-	if _, ok := target.(transpiler.PointerType); ok {
-		resolved, _ := t.copyReceiverType(target)
-		return resolved, true
-	}
-	return target, true
+	return typ, aliased
 }
 
 // isPlainReceiverPath reports whether reading a Copy receiver more than once
