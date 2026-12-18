@@ -2,7 +2,10 @@
 // instance and of a fixed-length array, used in signatures.
 package go_alias_exact_bridge
 
-import "os"
+import (
+	"errors"
+	"os"
+)
 
 // Box holds a value.
 type Box[T any] struct{ V T }
@@ -52,3 +55,23 @@ type Plain struct{ N int }
 
 // PlainAlias is an alias of a non-generic struct.
 type PlainAlias = Plain
+
+// Handler is an alias of a function type over a generic struct instance.
+type Handler = func(*Box[int]) error
+
+// Relay is an alias of the Handler alias.
+type Relay = Handler
+
+// Inc is an alias of a plain function type.
+type Inc = func(int) int
+
+// Run calls h with a box of 1.
+func Run(h Handler) error { return h(&Box[int]{V: 1}) }
+
+// Check accepts a box of a positive value.
+func Check(b *Box[int]) error {
+	if b.V > 0 {
+		return nil
+	}
+	return errors.New("not positive")
+}

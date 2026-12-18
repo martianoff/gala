@@ -1,0 +1,20 @@
+package main
+
+import "martianoff/gala/examples/go_alias_exact_bridge"
+
+// A lambda in a slot whose type is a Go alias of a function type (`Inc =
+// func(int) int`, `Handler = func(*Box[int]) error`, an alias of that
+// alias), or in a field of a struct built through a Go alias of a generic
+// struct instance (`IntFnBox = FnBox[int]`), takes its parameter types from
+// the alias's target (#1456).
+
+func main() {
+    val inc go_alias_exact_bridge.Inc = (x) => x + 1
+    Println(inc(1))
+    val h go_alias_exact_bridge.Handler = (b) => go_alias_exact_bridge.Check(b)
+    Println(go_alias_exact_bridge.Run(h) == nil)
+    val r go_alias_exact_bridge.Relay = (b) => go_alias_exact_bridge.Check(&go_alias_exact_bridge.Box[int](V = -b.V))
+    Println(go_alias_exact_bridge.Run(r) == nil)
+    val fb = go_alias_exact_bridge.IntFnBox(F = (x) => x * 3)
+    Println(go_alias_exact_bridge.Apply(fb, 4))
+}
