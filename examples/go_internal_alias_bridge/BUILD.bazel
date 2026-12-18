@@ -1,0 +1,9 @@
+load("@rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "go_internal_alias_bridge",
+    srcs = ["bridge.go"],
+    importpath = "martianoff/gala/examples/go_internal_alias_bridge",
+    visibility = ["//visibility:public"],
+    deps = ["//examples/go_internal_alias_bridge/internal/opts"],
+)

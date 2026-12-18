@@ -344,7 +344,12 @@ import (
 //
 // v75: PackageValMetadata.Boxed is gone, with the vars written Immutable[T]
 // it marked (GALA-E0150). A v74 payload holds the field.
-const CacheVersion = "v75"
+//
+// v76: a Go library's exported alias of a type of its internal package
+// (`type Options = opts.Options`) is recorded by its own name wherever a
+// signature, field or variable names it (#1509). A v75 payload holds the
+// internal target, which GALA code cannot write.
+const CacheVersion = "v76"
 
 // CompilerVersion is set by the CLI to include the compiler version and git commit
 // in the cache directory path. When the transpiler binary is upgraded, the cache path

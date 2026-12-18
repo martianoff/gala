@@ -1628,7 +1628,13 @@ func extractPackageInfo(pkg *types.Package, info *transpiler.GoTypeInfo, own boo
 				// Resolve to the aliased type for transparent type inference,
 				// exactly when GALA can spell it (`type Gen = func() [4]byte`
 				// keeps the array's length), as a value of it is written.
-				underlying := spelledGoTypeIn(obj.Type(), ownPackage(pkg, own))
+				// An alias written by its own name (spelledAsAlias) records
+				// its target, which it would otherwise name itself as.
+				target := obj.Type()
+				if alias, ok := target.(*types.Alias); ok && spelledAsAlias(alias) {
+					target = types.Unalias(alias)
+				}
+				underlying := spelledGoTypeIn(target, ownPackage(pkg, own))
 				info.TypeAliases[qualName] = underlying
 				// Also create type data so methods can be looked up on the alias
 				// name (e.g. "os.DirEntry").
@@ -2831,7 +2837,12 @@ func convertGoType(t types.Type, exact bool) transpiler.Type {
 		return transpiler.GenericType{Base: named, Params: args}
 
 	case *types.Alias:
-		// Go 1.22+ explicit alias type — resolve to the underlying aliased type
+		// Go 1.22+ explicit alias type — resolve to the underlying aliased
+		// type, unless only the alias's own name can be written (#1509).
+		if spelledAsAlias(t) {
+			pkg := t.Obj().Pkg()
+			return transpiler.NamedType{Package: pkg.Name(), Name: t.Obj().Name(), ImportPath: pkg.Path()}
+		}
 		return convertGoType(types.Unalias(t), exact)
 
 	case *types.Pointer:
@@ -2933,6 +2944,22 @@ func aliasSpellsExactly(target types.Type, home *types.Package) bool {
 	return spellsExactlyIn(target, home) && importableFrom(target, home)
 }
 
+// spelledAsAlias reports whether the Go alias t is written by its own name
+// rather than as its target: an exported, non-generic alias in a package GALA
+// code can import, of a type that names a package GALA code cannot (an
+// internal package's), such as a library's `type Options = opts.Options`
+// over its internal opts package. Go code outside the library writes
+// `lib.Options`, and so does GALA (#1509). Any other alias is the same type
+// as its target, written as that.
+func spelledAsAlias(t *types.Alias) bool {
+	obj := t.Obj()
+	pkg := obj.Pkg()
+	if pkg == nil || !obj.Exported() || t.TypeParams().Len() > 0 || t.TypeArgs().Len() > 0 || !internalVisible(pkg.Path(), nil) {
+		return false
+	}
+	return !importableFrom(types.Unalias(t), nil)
+}
+
 // importableFrom reports whether every package t names is one Go written in
 // package home may import: not an internal package (`a/internal/b`) unless
 // home is inside the tree rooted at its parent (`a/...`).
@@ -2949,7 +2976,11 @@ func importableFrom(t types.Type, home *types.Package) bool {
 		}
 		return true
 	case *types.Alias:
-		// Written as its target: its own package never appears.
+		// Written by its own name (spelledAsAlias), else as its target, when
+		// its own package never appears.
+		if spelledAsAlias(t) {
+			return internalVisible(t.Obj().Pkg().Path(), home)
+		}
 		return importableFrom(types.Unalias(t), home)
 	case *types.Pointer:
 		return importableFrom(t.Elem(), home)
@@ -3014,6 +3045,9 @@ func spellsExactlyIn(t types.Type, home *types.Package) bool {
 	case *types.TypeParam:
 		return true
 	case *types.Alias:
+		if spelledAsAlias(t) {
+			return true
+		}
 		return aliasSpellsExactly(types.Unalias(t), home)
 	case *types.Named:
 		obj := t.Obj()
