@@ -55,6 +55,10 @@ sealed type Sent {
 }
 
 struct Wrap(P Sendable[Point])
+
+sealed type Held[T any] {
+    case Keep(V Sendable[T])
+}
 `
 	cases := []struct {
 		name    string
@@ -211,6 +215,17 @@ struct Wrap(P Sendable[Point])
 			subject:     "Sent",
 			arms:        "case Dot(_) => 0\n    case Pick(At(_)) => 1\n    case Framed(_) => 3",
 			wantMissing: "Pick(...)",
+		},
+		{
+			name:    "generic Sendable field, every variant of its argument",
+			subject: "Held[Mark]",
+			arms:    "case Keep(At(_)) => 1\n    case Keep(Nowhere()) => 2",
+		},
+		{
+			name:        "generic Sendable field left partial",
+			subject:     "Held[Mark]",
+			arms:        "case Keep(At(_)) => 1",
+			wantMissing: "Keep(...)",
 		},
 		{
 			name:    "struct field held as Sendable",
