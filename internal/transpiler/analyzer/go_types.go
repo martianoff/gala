@@ -2468,7 +2468,7 @@ func ownPackage(pkg *types.Package, own bool) *types.Package {
 // spelledGoTypeIn is spelledGoType for Go written in package home (see
 // spellsExactlyIn): the package's own unexported types spell exactly there.
 func spelledGoTypeIn(t types.Type, home *types.Package) transpiler.Type {
-	if spellsExactlyBesideStructs(t, home) && !holdsTypeLiteral(t, false) {
+	if spellsExactlyWith(t, home, true) && !holdsTypeLiteral(t, false) {
 		return convertGoType(t, true)
 	}
 	return goTypeToTranspilerType(t)
@@ -2911,12 +2911,14 @@ func convertGoType(t types.Type, exact bool) transpiler.Type {
 		// length) when the model spells it as Go has it; otherwise it is
 		// typed as the same type is outside a struct, so reading the field
 		// never yields a type that names a different Go type.
-		st := transpiler.StructType{Inexact: !spellsExactly(t)}
+		var st transpiler.StructType
 		for i := 0; i < t.NumFields(); i++ {
 			f := t.Field(i)
+			fieldExact := spellsExactly(f.Type())
+			st.Inexact = st.Inexact || !f.Exported() || !fieldExact
 			st.Fields = append(st.Fields, transpiler.StructField{
 				Name:     f.Name(),
-				Type:     convertGoType(f.Type(), spellsExactly(f.Type())),
+				Type:     convertGoType(f.Type(), fieldExact),
 				Embedded: f.Embedded(),
 				Tag:      t.Tag(i),
 			})
@@ -3067,15 +3069,9 @@ func spellsExactlyIn(t types.Type, home *types.Package) bool {
 	return spellsExactlyWith(t, home, false)
 }
 
-// spellsExactlyBesideStructs is spellsExactlyIn with every anonymous struct
-// counted as spelled: whether a type is exact apart from the anonymous
-// structs it holds, whose own exactness StructType.Inexact records.
-func spellsExactlyBesideStructs(t types.Type, home *types.Package) bool {
-	return spellsExactlyWith(t, home, true)
-}
-
 // spellsExactlyWith is spellsExactlyIn, with anyStruct counting every
-// anonymous struct as spelled (spellsExactlyBesideStructs).
+// anonymous struct as spelled: whether a type is exact apart from the
+// anonymous structs it holds, whose own exactness StructType.Inexact records.
 func spellsExactlyWith(t types.Type, home *types.Package, anyStruct bool) bool {
 	switch t := t.(type) {
 	case *types.Basic:

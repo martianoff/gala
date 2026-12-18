@@ -62,10 +62,11 @@ func TopLevel() [3]int
 		{"Embedded", "struct{R interface{Close() error; Read() int}}"},
 		{"Named", "struct{F func(int) string}"},
 		{"Nested", "struct{A struct{B [1]p.Box[string]}}"},
-		{"Hidden", "struct{x int}"},
-		{"HiddenMethod", "struct{R any}"},
+		// A struct with a field Go spells otherwise is marked Inexact.
+		{"Hidden", "struct{/*inexact*/x int}"},
+		{"HiddenMethod", "struct{/*inexact*/R any}"},
 		{"Variadic", "struct{F func(...int)}"},
-		{"HiddenType", "struct{C []p.cell}"},
+		{"HiddenType", "struct{/*inexact*/C []p.cell}"},
 		{"Aliased", "struct{R p.Reader; A any}"},
 		// Outside an anonymous struct an array stays the slice it has been.
 		{"AnyField", "struct{A any; E error}"},

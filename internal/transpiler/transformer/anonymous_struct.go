@@ -33,16 +33,6 @@ func (t *galaASTTransformer) anonymousStructTypeMessage(typ transpiler.Type) str
 	return fmt.Sprintf("type `%s` %s an anonymous Go struct type with an unexported field or field type, which GALA cannot write", t.diagTypeName(typ), what)
 }
 
-// embeddedFieldName is the name Go gives an embedded field of type typ: the
-// name of the type, without its package, type arguments or pointer.
-func embeddedFieldName(typ transpiler.Type) string {
-	if p, ok := typ.(transpiler.PointerType); ok {
-		typ = p.Elem
-	}
-	_, name := splitPackageQualifier(typ.BaseName())
-	return name
-}
-
 // emptyStructSpelling is how typeToExpr writes the empty struct type.
 const emptyStructSpelling = "struct{}"
 

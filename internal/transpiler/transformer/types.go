@@ -742,7 +742,7 @@ func (t *galaASTTransformer) astTypeToTranspilerType(expr ast.Expr) transpiler.T
 				}
 			}
 			if len(f.Names) == 0 {
-				st.Fields = append(st.Fields, transpiler.StructField{Name: embeddedFieldName(ft), Type: ft, Embedded: true, Tag: tag})
+				st.Fields = append(st.Fields, transpiler.StructField{Name: transpiler.EmbeddedFieldName(ft), Type: ft, Embedded: true, Tag: tag})
 				continue
 			}
 			for _, name := range f.Names {
