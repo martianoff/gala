@@ -4278,6 +4278,10 @@ func (a *galaAnalyzer) packageValCallType(op packageValOperand, args int, pkgNam
 				return transpiler.NamedType{Package: pkg, Name: name}
 			}
 			return a.resolveTypeWithParams(name, pkgName, nil)
+		case pkg == "" && args == 1 && fields == 0 && richAST.OwnGoTypes[name]:
+			// A Go conversion to a type of the package's own .go files that
+			// GALA gives methods (the transformer's ownGoTypeConversion).
+			return a.resolveTypeWithParams(name, pkgName, nil)
 		}
 		return transpiler.NilType{}
 	}

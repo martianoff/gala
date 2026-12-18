@@ -7159,6 +7159,24 @@ gala_exec_test(
     deps = [":inout_lend_receiver"],
 )
 
+# A library's call of a type from its own .go files on one argument, once
+# GALA gives the type a method, is a Go conversion (#1447).
+gala_library(
+    name = "own_go_type_conversion_lib",
+    srcs = ["own_go_type_conversion/lib/lib.gala"],
+    go_srcs = ["own_go_type_conversion/lib/tagged.go"],
+    importpath = "martianoff/gala/examples/own_go_type_conversion/lib",
+    visibility = ["//visibility:public"],
+    deps = ["//go_interop"],
+)
+
+gala_exec_test(
+    name = "own_go_type_conversion_test",
+    src = "own_go_type_conversion_test.gala",
+    expected = "own_go_type_conversion_test.out",
+    deps = [":own_go_type_conversion_lib"],
+)
+
 # #1452: a field type from the .go files of a dot-imported GALA package,
 # written bare, is that package's type, read so from another package.
 gala_library(

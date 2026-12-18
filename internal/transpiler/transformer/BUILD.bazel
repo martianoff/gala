@@ -345,6 +345,7 @@ go_test(
         "opaque_const_branches_test.go",
         "opaque_pattern_test.go",
         "opaque_test.go",
+        "own_go_type_conversion_test.go",
         "option_test.go",
         "oracle_findings_test.go",
         "oracle_test.go",

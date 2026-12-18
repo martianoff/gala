@@ -1,0 +1,13 @@
+package main
+
+import "martianoff/gala/examples/own_go_type_conversion/lib"
+
+// A library's call of a type from its own .go files on one argument, once
+// GALA gives the type a method, is a Go conversion, as it is in main (#1447).
+
+func main() {
+    Println(lib.Tags())
+    Println(lib.Widen(lib.Bounds(From = 2, To = 9)))
+    Println(lib.Boxed())
+    Println(lib.Defaults.Count(100))
+}
