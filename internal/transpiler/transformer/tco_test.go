@@ -866,6 +866,41 @@ func main() {
 			mustHave: []string{"k(n-1) + 1"},
 			mustMiss: []string{"for {"},
 		},
+		{
+			// The trailing call names the local, not the function: no loop.
+			name: "a local named like the function",
+			input: `package main
+
+func g(n int, acc int) int {
+    val g = (a int, b int) => a + b
+    if (n <= 0) g(acc, 0) else g(n - 1, acc)
+}
+
+func main() {
+    Println(g(3, 0))
+}
+`,
+			mustMiss: []string{"for {"},
+		},
+		{
+			// A loop step writes the parameter's type in its temporaries,
+			// where the local would shadow it.
+			name: "a local named like a parameter's type",
+			input: `package main
+
+struct state(n int)
+
+func run(n int, s state) int {
+    val state = s.n + 1
+    if (n <= 0) state else run(n - 1, s)
+}
+
+func main() {
+    Println(run(3, state(1)))
+}
+`,
+			mustMiss: []string{"for {"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -213,8 +213,9 @@ func (t *galaASTTransformer) newTailCtx(funcName string, funcType *ast.FuncType)
 //
 // It returns (nil, false, nil), for the normal lowering to take over, where the
 // expression body's rewrite would, and for a block with a `bind` or with a
-// leading statement declaring a parameter's name, whose binding the loop step
-// would assign instead of the parameter.
+// leading statement declaring a name the loop step relies on (see
+// stepNames): the step would assign that binding instead of the parameter,
+// call it instead of the function, or name it instead of a type.
 func (t *galaASTTransformer) tryTransformBlockSelfTailRecursion(
 	block blockSrc,
 	funcName string,
@@ -245,9 +246,13 @@ func (t *galaASTTransformer) tryTransformBlockSelfTailRecursion(
 	undoImports, undo := t.snapshotCodecImports(), t.snapshotTrialLowering()
 	t.pushScope()
 	var found, redeclares bool
+	reserved := stepNames(tc)
 	body, err := walkBlock(t, stmts, func(e blockEnd) ([]ast.Stmt, error) {
 		for _, st := range e.lowered {
-			redeclares = redeclares || declaresAny(st, tc.paramNames)
+			redeclares = redeclares || declaresAny(st, reserved)
+		}
+		if redeclares {
+			return nil, nil
 		}
 		ifStmt, f, err := t.buildTailIfStmt(ifExpr, tc)
 		if err != nil {
@@ -282,8 +287,30 @@ func (t *galaASTTransformer) tryTransformBlockSelfTailRecursion(
 	return &ast.BlockStmt{List: t.carryCapturedParams(loop, tc, mark)}, true, nil
 }
 
+// stepNames are the names a loop step of tc refers to, which a leading
+// statement of a block body must not declare: the parameters it assigns, the
+// function its tail call names, and every identifier of the parameter and
+// result types it writes in its temporaries and conversions, type parameters
+// and package names included.
+func stepNames(tc *tailCtx) []string {
+	names := append(slices.Clone(tc.paramNames), tc.funcName)
+	names = append(names, tc.typeParams()...)
+	for _, typ := range append(slices.Clone(tc.paramTypes), tc.retType) {
+		if typ == nil {
+			continue
+		}
+		ast.Inspect(typ, func(n ast.Node) bool {
+			if id, ok := n.(*ast.Ident); ok {
+				names = append(names, id.Name)
+			}
+			return true
+		})
+	}
+	return names
+}
+
 // declaresAny reports whether st, a statement of a block, declares one of
-// names in the block's own scope: `n := ...` or `var n ...`.
+// names in the block's own scope: `n := ...`, `var n ...` or `type n ...`.
 func declaresAny(st ast.Stmt, names []string) bool {
 	switch s := st.(type) {
 	case *ast.AssignStmt:
@@ -297,11 +324,16 @@ func declaresAny(st ast.Stmt, names []string) bool {
 	case *ast.DeclStmt:
 		if gd, ok := s.Decl.(*ast.GenDecl); ok {
 			for _, spec := range gd.Specs {
-				if vs, ok := spec.(*ast.ValueSpec); ok {
-					for _, id := range vs.Names {
+				switch sp := spec.(type) {
+				case *ast.ValueSpec:
+					for _, id := range sp.Names {
 						if slices.Contains(names, id.Name) {
 							return true
 						}
+					}
+				case *ast.TypeSpec:
+					if slices.Contains(names, sp.Name.Name) {
+						return true
 					}
 				}
 			}
