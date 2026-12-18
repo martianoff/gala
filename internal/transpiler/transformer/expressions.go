@@ -982,6 +982,13 @@ func (t *galaASTTransformer) lowerResultAgainst(e exprSrc, s slot, strict bool) 
 		t.typeNilAs(expr, s.typ)
 		t.typeConstAs(expr, s.typ)
 	}
+	// Inside a probe, the value is typed while the names it reads are in
+	// scope: the probe asks for its type once the lowering is done
+	// (weakConstLambdaBindings), when a lambda's parameters and locals are
+	// out of scope (`v` of `(acc, v) => v`).
+	if t.mismatchProbes > 0 {
+		t.probeExprType(expr)
+	}
 	return t.boxForSlot(expr, s.typ), nil
 }
 

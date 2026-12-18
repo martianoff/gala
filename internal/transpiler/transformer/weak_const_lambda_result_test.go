@@ -115,6 +115,7 @@ func toFloat(n int) float64 = float64(n) * 1.5
 		{"body of the bound type keeps it", "fold(0, (n) => n * 3)", "func(n int) int"},
 		{"function, a parameter of its own type returned", "fold2(0, (acc, x) => x)", "func(acc float64, x float64) float64"},
 		{"method, a parameter of its own type returned", "Box(2.5).Fold(0, (acc, v) => v).V", "func(acc float64, v float64) float64"},
+		{"method, a local of its own type returned", "Box(2.5).Fold(0, (acc, v) => { val w = v * 2\n w }).V", "func(acc float64, v float64) float64"},
 		{"method, a parameter of the bound type keeps it", "Box(3).Fold(0, (acc, v) => v).V", "func(acc int, v int) int"},
 		{"method, the parameter of the binding returned keeps it", "Box(2.5).Fold(0, (acc, v) => acc).V", "func(acc int, v float64) int"},
 	}
