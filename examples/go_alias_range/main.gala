@@ -1,0 +1,11 @@
+package main
+
+import "martianoff/gala/examples/go_alias_range_bridge"
+
+// `for i := range n` binds i to n's type when that type is written through a
+// Go alias of another package's named integer type (#1818).
+func main() {
+    for i := range go_alias_range_bridge.Top() {
+        Println(Some(i).Get())
+    }
+}
