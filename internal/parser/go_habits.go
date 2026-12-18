@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"unicode"
 
 	"martianoff/gala/galaerr"
 	"martianoff/gala/internal/parser/native"
@@ -977,40 +976,40 @@ func (s *habitScanner) sliceExpr(i int) {
 	// The parser does not know the operand's type, so the hint names the form
 	// for each: a GALA collection, a Go slice, and a string, cut at character
 	// positions by strings.Str or at byte offsets by go_interop.ByteSubstring.
-	var method, interop, chars, bytes string
+	sub := short(subject)
+	var method, interop, bytes string
 	switch {
 	case lo != "" && hi != "":
 		method = fmt.Sprintf(".Slice(%s, %s)", lo, hi)
 		interop = fmt.Sprintf("go_interop.Slice(%s, %s, %s)", subject, lo, hi)
-		chars = fmt.Sprintf(".Substring(%s, %s)", lo, hi)
-		bytes = fmt.Sprintf("go_interop.ByteSubstring(%s, %s, %s)", short(subject), lo, hi)
+		bytes = fmt.Sprintf("go_interop.ByteSubstring(%s, %s, %s)", sub, lo, hi)
 	case lo != "":
 		method = fmt.Sprintf(".Drop(%s)", lo)
 		interop = fmt.Sprintf("go_interop.SliceDrop(%s, %s)", subject, lo)
-		chars = method
-		// The end is the operand's size, which names it twice: only a name
-		// reads the same value both times.
-		if isDottedName(subject) {
-			bytes = fmt.Sprintf("go_interop.ByteSubstring(%s, %s, %s.ByteSize())", subject, lo, subject)
+		// The end is the operand's size, which names it twice: only a path
+		// of names reads the same value both times.
+		if s.isPath(from, i-1) {
+			bytes = fmt.Sprintf("go_interop.ByteSubstring(%s, %s, %s.ByteSize())", sub, lo, sub)
 		}
 	case hi != "":
 		method = fmt.Sprintf(".Take(%s)", hi)
 		interop = fmt.Sprintf("go_interop.SliceTake(%s, %s)", subject, hi)
-		chars = method
-		bytes = fmt.Sprintf("go_interop.ByteSubstring(%s, 0, %s)", short(subject), hi)
+		bytes = fmt.Sprintf("go_interop.ByteSubstring(%s, 0, %s)", sub, hi)
 	}
 	text := s.src(i, end)
-	msg := fmt.Sprintf("Go slice expression `%s%s`: GALA has no slice syntax", short(subject), short(text))
-	hint := fmt.Sprintf("write `%s` itself: a slice of the whole is the value", short(subject))
+	msg := fmt.Sprintf("Go slice expression `%s%s`: GALA has no slice syntax", sub, short(text))
+	hint := fmt.Sprintf("write `%s` itself: a slice of the whole is the value", sub)
 	if method != "" {
-		hint = fmt.Sprintf("call a method instead; here, `%s%s` on an `Array` or a `List`, `%s` on a Go slice", short(subject), method, short(interop))
-		switch {
-		case len(colons) > 1: // a string takes no capacity, `s[i:j:k]`
-		case bytes == "":
-			hint += fmt.Sprintf("; on a `string`, `strings.S(%s)%s` at character positions", short(subject), chars)
-		default:
-			hint += fmt.Sprintf("; on a `string`, `strings.S(%s)%s` at character positions or `%s` at byte offsets",
-				short(subject), chars, bytes)
+		hint = fmt.Sprintf("call a method instead; here, `%s%s` on an `Array` or a `List`, `%s` on a Go slice", sub, method, short(interop))
+		if len(colons) == 1 { // a string takes no capacity, `s[i:j:k]`
+			chars := method
+			if lo != "" && hi != "" {
+				chars = fmt.Sprintf(".Substring(%s, %s)", lo, hi)
+			}
+			hint += fmt.Sprintf("; on a `string`, `strings.S(%s)%s` at character positions", sub, chars)
+			if bytes != "" {
+				hint += fmt.Sprintf(" or `%s` at byte offsets", bytes)
+			}
 		}
 	}
 	if h := s.add(galaerr.CodeGoSliceExpr, from, end, end, msg, hint); h != nil {
@@ -1018,17 +1017,16 @@ func (s *habitScanner) sliceExpr(i int) {
 	}
 }
 
-// isDottedName reports whether text is a name or a path of names, `s` or
-// `cfg.name`: an operand that reads the same value each time it is written.
-func isDottedName(text string) bool {
-	for _, part := range strings.Split(text, ".") {
-		if part == "" {
+// isPath reports whether the tokens from to to are a name or a path of names,
+// `s` or `cfg.name`: an operand that reads the same value each time it is
+// written.
+func (s *habitScanner) isPath(from, to int) bool {
+	if from > to || (to-from)%2 != 0 {
+		return false
+	}
+	for k := from; k <= to; k += 2 {
+		if !s.isIdent(k) || k < to && s.text(k+1) != "." {
 			return false
-		}
-		for k, r := range part {
-			if r != '_' && !unicode.IsLetter(r) && (k == 0 || !unicode.IsDigit(r)) {
-				return false
-			}
 		}
 	}
 	return true
