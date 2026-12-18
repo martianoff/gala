@@ -1795,18 +1795,24 @@ func (t *galaASTTransformer) tryRewriteAsPlaceholderLambda(
 	// of its own: its constants take the result the slot gives, though only
 	// a constant bound it (constBoundResult), as a constant argument filling
 	// the same type parameter does. Go then infers the call from the
-	// literal's written result, as from that argument. Should the constants
-	// not fit it (GALA-E0091), the body keeps its own type.
+	// literal's written result, as from that argument. Constants of a wider
+	// kind, or that do not fit it (GALA-E0091), keep the body its own type.
+	// A discarded lowering is undone whole, as a trial's is (trialArgType).
 	constBound := want.infer && len(ft.Results) == 1 && t.constBoundResult(s, ft.Results[0])
 	var undo func()
 	if constBound {
-		undo = t.snapshotTrialLowering()
+		trial, restore, temps := t.snapshotTrialLowering(), t.captureScopedState(), t.tempVarCount
+		undo = func() {
+			trial()
+			restore()
+			t.tempVarCount = temps
+		}
 	}
 	body, bodyResultType, takes, err := lowerBody(want)
 	if err != nil {
 		return nil, false, err
 	}
-	if constBound && t.yieldsOnlyUntypedConsts(body) && !t.sameUnaliased(t.astTypeToTranspilerType(bodyResultType), ft.Results[0]) {
+	if constBound && t.yieldsOnlyUntypedConsts(body) && t.takesSlotConstResult(t.astTypeToTranspilerType(bodyResultType), ft.Results[0]) {
 		undo()
 		if constBody, _, constTakes, constErr := lowerBody(placeholderResult{known: ft.Results[0]}); constErr == nil {
 			body, bodyResultType, takes, knownResult = constBody, nil, constTakes, true

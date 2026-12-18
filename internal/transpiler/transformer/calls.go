@@ -8505,6 +8505,20 @@ func (t *galaASTTransformer) constBoundResult(s slot, r transpiler.Type) bool {
 	return t.knownPlaceholderResult(s, r)
 }
 
+// takesSlotConstResult reports whether a placeholder body of untyped
+// constants alone, own their default type, takes r, the result of its slot
+// only a constant may have bound (constBoundResult): unless it is r
+// already, or its constants are of a wider kind than r (numericConstRank),
+// which Go binds the type parameter to, as it does the widest of a call's
+// untyped constants (`fold(1, if (_ > 0) 2.0 else 0)` binds float64).
+func (t *galaASTTransformer) takesSlotConstResult(own, r transpiler.Type) bool {
+	if t.sameUnaliased(own, r) {
+		return false
+	}
+	ownRank, rRank := numericConstRank(own.String()), numericConstRank(r.String())
+	return ownRank < 0 || rRank < 0 || ownRank <= rRank
+}
+
 // yieldsOnlyUntypedConsts reports whether e, a lowered value, is made of
 // untyped constants alone: one (isUntypedConstArg), or an if, match or block
 // lowered to a function literal called in place, each value it returns one

@@ -17,6 +17,8 @@ func main() {
     Println(Wr(Z = 1.5, G = if (_ > 0) 1 else 0).Run() / 4, Wr(1.5, if (_ > 0) 1 else 0).Run() / 4)
     Println(fold(1.5, if (_ > 0) 1 else 0) / 4, foldFirst(if (_ > 0) 1 else 0, 1.5) / 4)
     Println(fold(1.5, _ match { case 0 => 0 case _ => 1 }) / 4)
+    // Wider constants in the body make the binding theirs, as in Go.
+    Println(fold(1, if (_ > 0) 2.0 else 1.0) / 4)
     // Controls: an int constant keeps int, a typed value keeps its type, and
     // a body with a type of its own (`_ * 2`) keeps it.
     Println(fold(1, if (_ > 0) 1 else 0) / 2, fold(int64(1), if (_ > 0) 1 else 0) / 2, fold(1, _ * 2) / 3)

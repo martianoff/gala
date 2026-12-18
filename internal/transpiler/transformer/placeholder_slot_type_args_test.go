@@ -231,6 +231,8 @@ func main() {
 		{"an int constant", "Println(fold(1, if (_ > 0) 1 else 0))", "fold(1, func(__p0 int) int"},
 		{"a typed argument", "Println(fold(int64(1), if (_ > 0) 1 else 0))", "func(__p0 int) int64"},
 		{"a body with a type of its own", "Println(fold(1, _ * 2))", "fold(1, func(__p0 int) int"},
+		{"wider body constants", "Println(fold(1, if (_ > 0) 2.0 else 1.0))", "fold(1, func(__p0 int) float64"},
+		{"rune body constants", "Println(fold(0, if (_ > 0) 'a' else 'b'))", "fold(0, func(__p0 int) rune"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
