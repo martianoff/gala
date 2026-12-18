@@ -8800,8 +8800,13 @@ func (t *galaASTTransformer) transformArgument(e exprSrc, s slot, strict bool) (
 	}
 
 	// L4: Try to rewrite as a placeholder lambda if the expected type is a
-	// function type and the expression contains `_` identifiers.
-	if expr, handled, err := t.tryRewriteAsPlaceholderLambda(e, funcSlot, s); err != nil {
+	// function type and the expression contains `_` identifiers. A call
+	// owning each `_` it is written with is none; it is lowered with no `_`
+	// of a placeholder lambda around it in scope.
+	if ft, isFunc := funcSlot.(transpiler.FuncType); isFunc && t.slotOwnsNoPlaceholders(e, ft) {
+		t.hidePlaceholder()
+		defer t.popScope()
+	} else if expr, handled, err := t.tryRewriteAsPlaceholderLambda(e, funcSlot, s); err != nil {
 		return nil, err
 	} else if handled {
 		// The placeholder lambda's body is e, lowered on its own: its one
@@ -10815,7 +10820,9 @@ func (t *galaASTTransformer) untypedLambdaTypeParams(funcMeta *transpiler.Functi
 // (ownPlaceholderLambda, nested as for untypedLambdaTypeParams) is the call's.
 func (t *galaASTTransformer) mayTakeEnclosingPlaceholder(args []callArg, funcMeta *transpiler.FunctionMetadata, nested bool) bool {
 	enclosing, direct := false, true
-	for sc := t.currentScope; sc != nil; sc = sc.parent {
+	// A call owning each of its `_` is lowered where no placeholder lambda
+	// around it takes them (hidePlaceholder).
+	for sc := t.currentScope; sc != nil && !sc.hidesPlaceholder; sc = sc.parent {
 		if p := sc.placeholder; p != nil {
 			enclosing, direct = true, direct && p.direct
 		}
@@ -10903,21 +10910,110 @@ func placeholdersOf(a callArg) int {
 // of the generic GALA function meta, are the call's own whatever slot the
 // call fills: a fills a parameter of a function type over meta's type
 // parameters, of one parameter for each `_`; or a is itself a call owning
-// them (`compose(lift(_ * 2), twice)`). These are left to the trial lowering
-// (tryRewriteAsPlaceholderLambda): a `_` a call in a takes otherwise
-// (`gen(adder(_))`), and a that is `_` or a member of it (`lift(_.f)`), which
-// may be the function itself.
+// them (`compose(lift(_ * 2), twice)`). A `_` a call in a takes otherwise
+// (`gen(adder(_))`) is left to the trial lowering
+// (tryRewriteAsPlaceholderLambda), and so is an a that is `_` or a member of
+// it (`lift(_.f)`) where it may be the function itself (chainOwnedByCall).
 func (t *galaASTTransformer) argOwnsPlaceholders(a callArg, meta *transpiler.FunctionMetadata, n int) bool {
 	pi := funcParamIndex(meta, a.slot)
-	if a.spread || pi < 0 || isPlaceholderChain(a.expr) {
+	if a.spread || pi < 0 {
 		return false
 	}
-	if placeholderInCallArg(a.expr) {
+	chain := isPlaceholderChain(a.expr)
+	if !chain && placeholderInCallArg(a.expr) {
 		return t.callOwnsPlaceholders(a.expr, n)
 	}
 	param, _ := transpiler.UnwrapSendable(meta.ParamTypes[pi])
 	ft := t.resolveTranspilerTypeAsFuncType(param)
-	return ft != nil && len(ft.Params) == n && funcTypeParamsMentionTypeParams(ft.Params, meta.TypeParams)
+	if ft == nil || len(ft.Params) != n || !funcTypeParamsMentionTypeParams(ft.Params, meta.TypeParams) {
+		return false
+	}
+	return !chain || t.chainOwnedByCall(a.expr)
+}
+
+// chainOwnedByCall reports whether e, `_` or a member chain on it filling a
+// function-typed parameter of a generic call, is a placeholder lambda of
+// that call's own rather than the function itself read off the `_` of a
+// placeholder lambda the call is in (`pickOp(lift(_.f), op)`, where `_.f`
+// is a function). It is the call's when no placeholder lambda outside binds
+// `_`, or when the `_` one binds makes e a value of a known type that is no
+// function, which that reading could not pass (`applyC(lift(_.Inc()), c)`,
+// #1731). A call found to own its placeholders against the slot it fills is
+// lowered with no placeholder's `_` in scope (lowerOwnedPlaceholderCall).
+func (t *galaASTTransformer) chainOwnedByCall(e exprSrc) bool {
+	s := t.bindingScope("_")
+	if s == nil || s.placeholder == nil || t.placeholderHidden(s) {
+		return true
+	}
+	outer := s.valTypes["_"]
+	if outer == nil || outer.IsAny() {
+		// A placeholder lambda whose `_` read different types by position
+		// binds `_` as any: no reading of it is ruled out.
+		return false
+	}
+	// A scope of its own, so the trial takes no `_` of the lambda around.
+	typ := func() transpiler.Type {
+		t.bindPlaceholderScope(e, outer)
+		defer t.popScope()
+		return t.trialArgType(e)
+	}()
+	if typ == nil || transpiler.IsUnusable(typ) || typ.IsAny() || t.mentionsUnboundTypeParam(typ) {
+		return false
+	}
+	typ, _ = transpiler.UnwrapSendable(typ)
+	return t.resolveTranspilerTypeAsFuncType(typ) == nil
+}
+
+// callOwnsPlaceholdersAgainst is callOwnsPlaceholders with `_` bound to
+// outer, the type a placeholder lambda e is would give it: whether e's
+// placeholders are its call's own is decided against that reading.
+func (t *galaASTTransformer) callOwnsPlaceholdersAgainst(e exprSrc, count int, outer transpiler.Type) bool {
+	t.bindPlaceholderScope(e, outer)
+	defer t.popScope()
+	return t.callOwnsPlaceholders(e, count)
+}
+
+// slotOwnsNoPlaceholders reports whether e, an argument written with `_`
+// standing in a slot of function type ft, is a call owning each of its `_`
+// judged against the `_` a placeholder lambda e would bind
+// (callOwnsPlaceholdersAgainst): then e is no placeholder lambda of the
+// slot's.
+func (t *galaASTTransformer) slotOwnsNoPlaceholders(e exprSrc, ft transpiler.FuncType) bool {
+	count := len(newPlaceholderTakes(e).index)
+	if count == 0 {
+		return false
+	}
+	return t.callOwnsPlaceholdersAgainst(e, count, placeholderScopeType(ft.Params[:min(count, len(ft.Params))]))
+}
+
+// hidePlaceholder pushes a scope for lowering a call that owns each of its
+// `_`: inside another placeholder lambda's body, that lambda's `_` is not
+// the one the call's own arguments are judged against (chainOwnedByCall).
+// The caller pops it.
+func (t *galaASTTransformer) hidePlaceholder() {
+	t.pushScope()
+	t.currentScope.hidesPlaceholder = true
+}
+
+// placeholderHidden reports whether a scope between the current one and s,
+// the scope binding `_`, hides it (hidePlaceholder).
+func (t *galaASTTransformer) placeholderHidden(s *scope) bool {
+	for c := t.currentScope; c != nil && c != s; c = c.parent {
+		if c.hidesPlaceholder {
+			return true
+		}
+	}
+	return false
+}
+
+// bindPlaceholderScope pushes a scope in which `_` is a placeholder of e
+// typed typ, as in a placeholder lambda's body (lowerPlaceholderBody), for a
+// trial; the caller pops it. It is bound without addVar, which would record
+// it as a local for the LSP.
+func (t *galaASTTransformer) bindPlaceholderScope(e exprSrc, typ transpiler.Type) {
+	t.pushScope()
+	t.currentScope.lambda, t.currentScope.placeholder = true, newPlaceholderTakes(e)
+	t.currentScope.vals["_"], t.currentScope.valTypes["_"] = false, typ
 }
 
 // calledGalaFunc is the unqualified call e is and the GALA function it
