@@ -3972,11 +3972,11 @@ func TestCompletion_ImportedArrayMethods(t *testing.T) {
 	// Verify collection_immutable is resolvable from the project root
 	root := findProjectRoot()
 	if root == "" {
-		t.Skip("project root not found — cannot resolve collection_immutable")
+		t.Fatal("project root not found; the test lists //std:gala_sources in data")
 	}
 	ciDir := filepath.Join(root, "collection_immutable")
 	if _, err := os.Stat(ciDir); os.IsNotExist(err) {
-		t.Skipf("collection_immutable not found at %s", ciDir)
+		t.Fatalf("collection_immutable not found at %s; the test lists it in data", ciDir)
 	}
 
 	uri := openFileOnDisk(t, h, "package main\n\nimport \"martianoff/gala/collection_immutable\"\n\nfunc main() {\n    val arr = collection_immutable.ArrayOf(1, 2, 3)\n    arr.\n    Println(arr)\n}\n")
@@ -4296,7 +4296,7 @@ func TestMultiPackage_StdPackageResolution(t *testing.T) {
 	h := newHarness(t)
 	root := findProjectRoot()
 	if root == "" {
-		t.Skip("project root not found")
+		t.Fatal("project root not found; the test lists //std:gala_sources in data")
 	}
 
 	dir := createTestProject(t, []testProjectFile{
@@ -4376,7 +4376,7 @@ func TestCompletion_DeepChainCustomType(t *testing.T) {
 func TestStdlibExtraction_PackagesAvailable(t *testing.T) {
 	root := findProjectRoot()
 	if root == "" {
-		t.Skip("project root not found")
+		t.Fatal("project root not found; the test lists //std:gala_sources in data")
 	}
 	// Verify that std packages are available via the project root search path
 	h := newHarness(t)

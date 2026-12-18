@@ -48,14 +48,14 @@ func analyzePkgFile(t *testing.T, searchPaths []string, dir, primary string) err
 func TestStdFileIsNotARedefinitionOfItself(t *testing.T) {
 	stdFile, err := bazel.Runfile("std/option.gala")
 	if err != nil {
-		t.Skipf("std sources not staged: %v", err)
+		t.Fatalf("std sources not staged; the test lists //std:gala_sources in data: %v", err)
 	}
 	stdDir := filepath.Dir(stdFile)
 
 	for _, primary := range []string{"option.gala", "immutable.gala", "try.gala"} {
 		t.Run(primary, func(t *testing.T) {
 			if _, err := os.Stat(filepath.Join(stdDir, primary)); err != nil {
-				t.Skipf("%s not staged", primary)
+				t.Fatalf("%s not staged", primary)
 			}
 			if err := analyzePkgFile(t, getStdSearchPath(), stdDir, primary); err != nil {
 				t.Errorf("std file reported as a duplicate of itself: %v", err)

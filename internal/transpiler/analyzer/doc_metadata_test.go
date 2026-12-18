@@ -180,7 +180,7 @@ func TestDocCacheGrowth(t *testing.T) {
 	pkgDir := filepath.Join(root, "collection_immutable")
 	entries, err := os.ReadDir(pkgDir)
 	if err != nil {
-		t.Skipf("collection_immutable not staged: %v", err)
+		t.Fatalf("collection_immutable not staged; the test lists it in data: %v", err)
 	}
 
 	p := parser.NewAntlrGalaParser()
@@ -213,7 +213,7 @@ func TestDocCacheGrowth(t *testing.T) {
 		merged.Merge(rich)
 	}
 	if files == 0 {
-		t.Skip("no analyzable files")
+		t.Fatal("no collection_immutable file analyzed; the measurement would be empty")
 	}
 
 	withDocs, err := encodeCachedRichAST(toCachedRichAST(merged, "d", nil))
@@ -271,7 +271,9 @@ func findRepoRoot(t *testing.T) string {
 		}
 		dir = parent
 	}
-	t.Skip("repo root not found")
+	// The sources are data deps of the test (BUILD.bazel). Not finding them
+	// fails: a test that skips on missing files passes without checking.
+	t.Fatal("repo root not found; stage //collection_immutable:gala_sources as test data")
 	return ""
 }
 
