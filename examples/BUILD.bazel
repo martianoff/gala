@@ -285,6 +285,14 @@ gala_exec_test(
     deps = ["//collection_immutable"],
 )
 
+# A lambda returning one of its parameters rebinds a type parameter only an
+# untyped constant bound, in a generic method as in a generic function (#1799).
+gala_exec_test(
+    name = "lambda_param_rebind",
+    src = "lambda_param_rebind.gala",
+    expected = "lambda_param_rebind.out",
+)
+
 # A generic call in Try's by-name slot is typed by the Try the slot names,
 # in a plain function as in a generic one (#1719).
 gala_exec_test(

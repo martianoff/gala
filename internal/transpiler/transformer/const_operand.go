@@ -358,12 +358,13 @@ func (t *galaASTTransformer) lowerLambdaOverWeakConst(param transpiler.Type, wea
 // binding: first through the types its parameters are written with
 // (`(x float64) => x` filling `func(B) B`), then, for those ft's one result
 // names, through its body, from each value it returns that has a type of
-// its own (`toFloat(n)`, not an untyped constant, which takes the result's
-// type) and is no value of the bound type. The first to bind one wins. Nil
+// its own (`toFloat(n)`, or `v`, a parameter of type float64, not an untyped
+// constant, which takes the result's type) and is no value of the bound
+// type. The first to bind one wins. Nil
 // when lit is no function literal.
 func (t *galaASTTransformer) weakConstLambdaBindings(lit ast.Expr, ft transpiler.FuncType, tps []string, typeSubst typeSubstMap) map[string]transpiler.Type {
 	fn, ok := ast.Unparen(lit).(*ast.FuncLit)
-	if !ok || fn.Body == nil {
+	if !ok || fn.Body == nil || fn.Type == nil || fn.Type.Params == nil {
 		return nil
 	}
 	var out map[string]transpiler.Type
@@ -396,6 +397,18 @@ func (t *galaASTTransformer) weakConstLambdaBindings(lit ast.Expr, ft transpiler
 	}
 	if len(ft.Results) != 1 {
 		return out
+	}
+	// The lowering's scope is gone: its parameters are typed again, as
+	// lowered, so a value read from one has its type (`v` of `(acc, v) =>
+	// v` filling `func(U, float64) U`).
+	t.pushScope()
+	defer t.popScope()
+	for _, field := range fn.Type.Params.List {
+		typ := t.astTypeToTranspilerType(field.Type)
+		for _, name := range field.Names {
+			t.currentScope.vals[name.Name] = true
+			t.currentScope.valTypes[name.Name] = typ
+		}
 	}
 	ast.Inspect(fn.Body, func(n ast.Node) bool {
 		switch n := n.(type) {
