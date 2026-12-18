@@ -2949,16 +2949,22 @@ func aliasSpellsExactly(target types.Type, home *types.Package, anyStruct bool) 
 // rather than as its target: an exported, non-generic alias in a package GALA
 // code can import, of a type that names a package GALA code cannot (an
 // internal package's), such as a library's `type Options = opts.Options`
-// over its internal opts package. Go code outside the library writes
-// `lib.Options`, and so does GALA (#1509). Any other alias is the same type
-// as its target, written as that.
+// over its internal opts package, or of a named type GALA code cannot name
+// (another package's unexported one), such as `type State = state`. Go code
+// outside the library writes `lib.Options` and `lib.State`, and so does GALA
+// (#1509, #1822). Any other alias is the same type as its target, written as
+// that.
 func spelledAsAlias(t *types.Alias) bool {
 	obj := t.Obj()
 	pkg := obj.Pkg()
 	if pkg == nil || !obj.Exported() || isGenericAlias(t) || !internalVisible(pkg.Path(), nil) {
 		return false
 	}
-	return !importableFrom(types.Unalias(t), nil)
+	target := types.Unalias(t)
+	if named, ok := target.(*types.Named); ok && named.Obj().Pkg() != nil && !named.Obj().Exported() {
+		return true
+	}
+	return !importableFrom(target, nil)
 }
 
 // aliasedType is the type the Go alias t stands for, one hop down: the

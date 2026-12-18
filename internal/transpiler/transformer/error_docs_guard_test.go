@@ -2613,6 +2613,13 @@ func main() {
 `)
 			},
 		},
+		{
+			// The unexported type is Go, in a module, so the repro needs
+			// the module on disk.
+			name:   "a lambda for a Go callback over an unexported type",
+			code:   galaerr.CodeUnexportedGoType, // GALA-E0151
+			render: renderUnexportedGoTypeRepro,
+		},
 		// The GALA-E0038 page also documents the rune-literal shape in prose
 		// (`'\d'`), but quotes no output for it, so there is nothing to pin.
 		// Its numeric forms (`'\x41'`) are not guardable here at all: GALA's
@@ -2871,6 +2878,35 @@ import "example.com/app/lib"
 func main() {
     val o = Some(lib.New(5))
     Println(o.IsDefined())
+}
+`
+)
+
+// renderUnexportedGoTypeRepro drives GALA-E0151: main.gala, at the root of
+// module example.com/callbacks, passes a lambda for a callback of
+// example.com/callbacks/lib over lib's unexported type state.
+func renderUnexportedGoTypeRepro(t *testing.T) string {
+	t.Helper()
+	return renderModuleRepro(t, "example.com/callbacks", map[string]string{
+		"lib/lib.go": unexportedTypeLib,
+	}, unexportedTypeMain)
+}
+
+// unexportedTypeLib and unexportedTypeMain are GALA-E0151's repro, as its
+// page quotes them.
+const (
+	unexportedTypeLib = `package lib
+
+type state struct{ n int }
+
+func Handle(h func(*state) error) error { return h(&state{}) }
+`
+	unexportedTypeMain = `package main
+
+import "example.com/callbacks/lib"
+
+func main() {
+    Println(lib.Handle((s) => nil) == nil)
 }
 `
 )

@@ -162,6 +162,7 @@ rather than inventing an example — trust the notice at the top of the page.
 | `GALA-E0148` | A package type a generated lambda parameter or type argument would write where a type parameter of the same name hides it | [GALA-E0148.md](GALA-E0148.md) |
 | `GALA-E0149` | A value of a concrete type where a type parameter, or a type built from one, is expected | [GALA-E0149.md](GALA-E0149.md) |
 | `GALA-E0150` | A `var` written `Immutable[T]`, or an alias of it: a local or package-level `var`, or a `var` field | [GALA-E0150.md](GALA-E0150.md) |
+| `GALA-E0151` | A Go type another package does not export that the generated Go would have to write, such as a lambda's parameter for a callback over it | [GALA-E0151.md](GALA-E0151.md) |
 
 ### Retired codes
 

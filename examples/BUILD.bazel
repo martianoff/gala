@@ -2986,6 +2986,15 @@ gala_exec_test(
     deps = ["//examples/go_alias_range_bridge"],
 )
 
+# A Go library's exported alias of its unexported type is written by its name
+# (#1822).
+gala_exec_test(
+    name = "go_unexported_alias",
+    src = "go_unexported_alias/main.gala",
+    expected = "go_unexported_alias/main.out",
+    deps = ["//examples/go_unexported_alias_bridge"],
+)
+
 # Lambdas passed to Go functions or stored in Go struct fields, and Go
 # function results, whose types name a generic struct instance or a
 # fixed-length array (#1456).
