@@ -8188,7 +8188,13 @@ func (t *galaASTTransformer) settlesEveryTypeParam(fm *transpiler.FunctionMetada
 			return false
 		}
 	}
-	return t.typeParamsBindAsGo(fm.TypeParams, callCtx.settledTypeParams, subst, fm.ParamTypes, call.Args, fm.Variadic)
+	settled := callCtx.settledTypeParams
+	if _, written := splitCallFunTypeArgs(ast.Unparen(call.Fun)); len(written) > 0 {
+		// The lowering writes them (`pick[Shape](c, s)`): Go binds them
+		// as written.
+		settled = withSettled(maps.Clone(settled), fm.TypeParams[:min(len(written), len(fm.TypeParams))])
+	}
+	return t.typeParamsBindAsGo(fm.TypeParams, settled, subst, fm.ParamTypes, call.Args, fm.Variadic)
 }
 
 // literalBindings is subst with unbound, the type parameters of fm the
