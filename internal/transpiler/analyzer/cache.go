@@ -349,7 +349,12 @@ import (
 // (`type Options = opts.Options`) is recorded by its own name wherever a
 // signature, field or variable names it (#1509). A v75 payload holds the
 // internal target, which GALA code cannot write.
-const CacheVersion = "v76"
+//
+// v77: a Go type exact apart from the anonymous structs it holds is recorded
+// exactly, and a StructType records whether its fields are (Inexact), as the
+// generated Go now writes such structs when it can (#1456). A v76 payload
+// holds the lossy spelling and lacks the flag.
+const CacheVersion = "v77"
 
 // CompilerVersion is set by the CLI to include the compiler version and git commit
 // in the cache directory path. When the transpiler binary is upgraded, the cache path

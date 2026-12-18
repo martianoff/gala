@@ -33,6 +33,16 @@ func TakeS(f func(*Box[struct{}]) int) int { return f(&Box[struct{}]{}) }
 
 func TakeR(f func(*Box[struct{ R interface{ M() } }]) int) int { return 0 }
 
+func Hidden() struct{ n int } { return struct{ n int }{1} }
+
+type state struct{}
+
+func TakeE(f func(*Box[struct{ state }]) int) int { return 0 }
+
+func TakeF(f func(*Box[struct{ S *state }]) int) int { return 0 }
+
+func TakeI(f func(*Box[struct{ R interface{ m() } }]) int) int { return 0 }
+
 type Inc = func(int) int
 
 type Handler = func(*Box[int]) error
@@ -52,10 +62,11 @@ type IntFnBox = FnBox[int]
 // `IntBox{V: 4}`, not a conversion of 4, which Go rejects. A value of a
 // struct, or any value through an alias of a pointer, is converted as Go
 // reads the call. A lambda whose Go parameter type holds an anonymous struct
-// is GALA-E0090, which GALA cannot write, rather than Go written with the
-// instance's type arguments dropped (`*lib.Box`). A lambda in a slot of a Go
-// alias of a function type, or for a field of a struct built through an
-// alias of a generic instance, is typed from the alias's target. All #1456.
+// is written with it, unless a field of it is unexported (GALA-E0090); never
+// with the instance's type arguments dropped (`*lib.Box`). A lambda in a
+// slot of a Go alias of a function type, or for a field of a struct built
+// through an alias of a generic instance, is typed from the alias's target.
+// All #1456.
 func TestGoAliasStructCalls(t *testing.T) {
 	cases := []struct {
 		name, decls, body string
@@ -85,13 +96,33 @@ func TestGoAliasStructCalls(t *testing.T) {
 			want:  []string{"lib.PlainAlias(lib.Anon)", "lib.PlainAlias(m)"},
 		},
 		{
-			name:    "an anonymous struct type argument",
-			body:    "Println(lib.TakeS((b) => 1))",
-			wantErr: []string{"GALA-E0090", "holds an anonymous Go struct type"},
+			name: "an anonymous struct type argument",
+			body: "Println(lib.TakeS((b) => 1))",
+			want: []string{"func(b *lib.Box[struct{}]) int"},
 		},
 		{
-			name:    "an anonymous struct holding an interface literal",
-			body:    "Println(lib.TakeR((b) => 1))",
+			name: "an anonymous struct holding an interface literal",
+			body: "Println(lib.TakeR((b) => 1))",
+			want: []string{"func(b *lib.Box[struct {"},
+		},
+		{
+			name:    "an anonymous struct with an unexported field",
+			body:    "Println(Some(lib.Hidden()).IsDefined())",
+			wantErr: []string{"GALA-E0090", "with an unexported field or field type"},
+		},
+		{
+			name:    "an anonymous struct with a field of an unexported type",
+			body:    "Println(lib.TakeF((b) => 1))",
+			wantErr: []string{"GALA-E0090"},
+		},
+		{
+			name:    "an anonymous struct with a field of an interface with an unexported method",
+			body:    "Println(lib.TakeI((b) => 1))",
+			wantErr: []string{"GALA-E0090"},
+		},
+		{
+			name:    "an anonymous struct embedding an unexported type",
+			body:    "Println(lib.TakeE((b) => 1))",
 			wantErr: []string{"GALA-E0090"},
 		},
 		{

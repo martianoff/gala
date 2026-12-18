@@ -1596,6 +1596,12 @@ func (t *galaASTTransformer) exprToTypeString(expr ast.Expr) string {
 			s += " (" + strings.Join(results, ", ") + ")"
 		}
 		return s
+	case *ast.StructType:
+		// An anonymous struct as typeToExpr emits it, spelled as
+		// transpiler.StructType is.
+		if st, ok := t.astTypeToTranspilerType(e).(transpiler.StructType); ok {
+			return st.String()
+		}
 	}
 	return ""
 }

@@ -1139,103 +1139,6 @@ func main() = Println(Tile(2))`,
 			expectContains: "the default value of field Height of Tile reads package-level var Width, which has the same name as field Width",
 		},
 		{
-			// A type argument: Some(x) is std.Some[T], and T here is the
-			// receive-only signal channel ctx.Done() returns.
-			name: "GALA-E0090 anonymous struct type as a type argument",
-			input: `package main
-
-import "context"
-
-func main() {
-    val held = Some(context.Background().Done())
-    Println(held.IsDefined())
-}`,
-			expectCode:     galaerr.CodeAnonymousStructType,
-			expectContains: "error_codes_test.gala:6:20 type `<-chan struct{}` holds an anonymous Go struct type, which GALA cannot write (hint: give the type a name on the Go side; for a signal channel use go_interop.Signal",
-		},
-		{
-			// The value received from a signal channel is a struct{}.
-			name: "GALA-E0090 received struct{} as a type argument",
-			input: `package main
-
-import "martianoff/gala/go_interop"
-
-func main() {
-    val s = go_interop.NewSignal()
-    go_interop.CloseSignal(s)
-    val v = <-s
-    Println(Some(v).IsDefined())
-}`,
-			expectCode:     galaerr.CodeAnonymousStructType,
-			expectContains: "type `struct{}` is an anonymous Go struct type, which GALA cannot write",
-		},
-		{
-			// A lambda's result type is written in its Go func literal.
-			name: "GALA-E0090 anonymous struct type as a lambda result",
-			input: `package main
-
-import "context"
-
-func main() {
-    val ctx = context.Background()
-    val f = () => ctx.Done()
-    Println(f != nil)
-}`,
-			expectCode:     galaerr.CodeAnonymousStructType,
-			expectContains: "type `<-chan struct{}` holds an anonymous Go struct type",
-		},
-		{
-			// A lambda's parameter type is written too: here it is the type
-			// argument inferred for T.
-			name: "GALA-E0090 anonymous struct type as an inferred type argument and lambda parameter",
-			input: `package main
-
-import (
-    "context"
-
-    "martianoff/gala/go_interop"
-)
-
-func check[T any](x T, f func(T) bool) bool = f(x)
-
-func main() {
-    val ctx = context.Background()
-    Println(check(ctx.Done(), (d) => go_interop.IsClosed(d)))
-}`,
-			expectCode:     galaerr.CodeAnonymousStructType,
-			expectContains: "type `<-chan struct{}` holds an anonymous Go struct type",
-		},
-		{
-			// A branching value is held in a declared var before its branches
-			// assign it.
-			name: "GALA-E0090 anonymous struct type as a var type",
-			input: `package main
-
-import "context"
-
-func main() {
-    val a = context.Background()
-    val d = if (a.Err() == nil) a.Done() else a.Done()
-    Println(d != nil)
-}`,
-			expectCode:     galaerr.CodeAnonymousStructType,
-			expectContains: "type `<-chan struct{}` holds an anonymous Go struct type",
-		},
-		{
-			// A method's type argument inferred from a lambda's result.
-			name: "GALA-E0090 anonymous struct type as a Map result",
-			input: `package main
-
-import "context"
-
-func main() {
-    val o = Some(context.Background()).Map((c) => c.Done())
-    Println(o.IsDefined())
-}`,
-			expectCode:     galaerr.CodeAnonymousStructType,
-			expectContains: "type `<-chan struct{}` holds an anonymous Go struct type",
-		},
-		{
 			// A fractional constant times an int used to reach go build
 			// ("1.5 (untyped float constant) truncated to int").
 			name: "GALA-E0091 fractional constant operand of an int",
@@ -2623,9 +2526,9 @@ func main() {
 	assert.Contains(t, out, "&& bool(o)")
 }
 
-// TestAnonymousStructValuesPassThrough is the positive companion to
-// GALA-E0090: a value of an anonymous Go struct type whose type is never
-// written is accepted. That is a val binding, a Go call's result passed to
+// TestAnonymousStructValuesPassThrough: a value of an anonymous Go struct
+// type whose type is never written is accepted, as it is when it is
+// (TestAnonymousStructTypesWritten). That is a val binding, a Go call's result passed to
 // another Go call, a bare or val-bound receive, a local of a block lambda
 // that is not its result, and a go_interop.Signal, which names the channel,
 // in a type argument.
@@ -2674,6 +2577,34 @@ func main() {
 	assert.Contains(t, out, "var done = ctx.Done()")
 	assert.Contains(t, out, "std.Some[go_interop.Signal]")
 	assert.NotContains(t, out, "struct{}")
+}
+
+// TestAnonymousStructTypesWritten: an anonymous Go struct type whose fields
+// are all exported, a signal channel's struct{} above all, is written where
+// the generated Go needs its type (#1456): a type argument, a received
+// value's, a lambda's result or parameter, a var holding a branching value
+// and a method's inferred type argument. One with an unexported field is
+// GALA-E0090 (TestGoAliasStructCalls).
+func TestAnonymousStructTypesWritten(t *testing.T) {
+	p := transpiler.NewAntlrGalaParser()
+	a := analyzer.NewGalaAnalyzer(p, getStdSearchPath())
+	trans := newCheckedTranspiler(p, a, transformer.NewGalaASTTransformer(), generator.NewGoCodeGenerator())
+	for _, tc := range []struct{ name, body, want string }{
+		{"a type argument", "val held = Some(context.Background().Done())\n    Println(held.IsDefined())", "std.Some[<-chan struct{}]"},
+		{"a received struct{} as a type argument", "val s = go_interop.NewSignal()\n    go_interop.CloseSignal(s)\n    val v = <-s\n    Println(Some(v).IsDefined())", "std.Some[struct{}]"},
+		{"a lambda result", "val ctx = context.Background()\n    val f = () => ctx.Done()\n    Println(f != nil)", "func() <-chan struct{}"},
+		{"an inferred type argument and lambda parameter", "val ctx = context.Background()\n    Println(check(ctx.Done(), (d) => go_interop.IsClosed(d)))", "func(d <-chan struct{}) bool"},
+		{"a var type", "val a = context.Background()\n    val d = if (a.Err() == nil) a.Done() else a.Done()\n    Println(d != nil)", "<-chan struct{}"},
+		{"a Map result", "val o = Some(context.Background()).Map((c) => c.Done())\n    Println(o.IsDefined())", "<-chan struct{}"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input := "package main\n\nimport (\n    \"context\"\n\n    \"martianoff/gala/go_interop\"\n)\n\n" +
+				"func check[T any](x T, f func(T) bool) bool = f(x)\n\nfunc main() {\n    " + tc.body + "\n    Println(go_interop.IsDone(context.Background()))\n}\n"
+			out, err := trans.Transpile(input, "")
+			require.NoError(t, err)
+			assert.Contains(t, out, tc.want)
+		})
+	}
 }
 
 // TestT6VariantArityPositive is the positive half of T6 — the same sealed

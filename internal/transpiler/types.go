@@ -50,13 +50,14 @@ func HasResult(t Type) bool {
 // would let `[]<nothing>` through.
 func ContainsUnusable(t Type) bool { return containsType(t, IsUnusable) }
 
-// ContainsStruct reports whether t is, or holds anywhere inside it, an
-// anonymous Go struct type (StructType), which GALA cannot write.
-func ContainsStruct(t Type) bool { return containsType(t, isStructType) }
-
-func isStructType(t Type) bool {
-	_, ok := t.(StructType)
-	return ok
+// ContainsHiddenStruct reports whether t is, or holds anywhere inside it, an
+// anonymous Go struct type (StructType) the generated Go cannot write
+// (StructType.Hidden).
+func ContainsHiddenStruct(t Type) bool {
+	return containsType(t, func(t Type) bool {
+		st, ok := t.(StructType)
+		return ok && st.Hidden()
+	})
 }
 
 // containsType reports whether match holds for t or for any type inside it.
@@ -423,13 +424,46 @@ type StructField struct {
 }
 
 // StructType represents an anonymous Go struct type, `struct{}` or
-// `struct{X int}`. GALA code cannot spell one; it reaches GALA from Go APIs,
-// most often as the element of a signal channel (`chan struct{}`).
+// `struct{X int}`. GALA code has no syntax for one; it reaches GALA from Go
+// APIs, most often as the element of a signal channel (`chan struct{}`).
+// The generated Go writes it, tags kept, unless it is Hidden.
 type StructType struct {
 	Fields []StructField
+	// Inexact is set when a field's type is not recorded as Go has it: the
+	// field or its type is unexported, or its type has no exact form in the
+	// type model (unsafe.Pointer, an interface with an unexported method).
+	Inexact bool
 }
 
-func (t StructType) String() string { return spellStruct(t, Type.String) }
+// Hidden reports whether the generated Go cannot write t: a field of it, an
+// embedded one by its type's name, is unexported, which only the package
+// that declares it can write, or a field's type is not recorded as Go has it
+// (Inexact).
+func (t StructType) Hidden() bool {
+	if t.Inexact {
+		return true
+	}
+	for _, f := range t.Fields {
+		if !token.IsExported(f.Name) {
+			return true
+		}
+	}
+	return false
+}
+
+// String marks an Inexact struct (inexactStructMark), so the flag survives
+// ParseType; DisplayType leaves the mark out.
+func (t StructType) String() string {
+	s := spellStruct(t, Type.String)
+	if t.Inexact {
+		s = "struct{" + inexactStructMark + strings.TrimPrefix(s, "struct{")
+	}
+	return s
+}
+
+// inexactStructMark opens the body of an Inexact StructType's String, a Go
+// comment so the spelling still reads as Go.
+const inexactStructMark = "/*inexact*/"
 func (t StructType) IsNil() bool    { return false }
 func (t StructType) IsAny() bool    { return false }
 func (t StructType) IsVoid() bool   { return false }
@@ -458,7 +492,7 @@ func (t StructType) MapFields(f func(Type) Type) StructType {
 		fd.Type = f(fd.Type)
 		fields[i] = fd
 	}
-	return StructType{Fields: fields}
+	return StructType{Fields: fields, Inexact: t.Inexact}
 }
 
 // spellStruct is t as go/types prints it, `struct{X int; Y string "tag"}`,
@@ -483,6 +517,7 @@ func spellStruct(t StructType, name func(Type) string) string {
 // them belongs to the tag of a nested struct's field.
 func parseStruct(body string) StructType {
 	var st StructType
+	body, st.Inexact = strings.CutPrefix(body, inexactStructMark)
 	for _, part := range splitTopLevelOn(body, ';') {
 		var f StructField
 		if q := topLevelQuote(part); q != -1 {

@@ -1350,19 +1350,12 @@ func main() {
 			},
 		},
 		{
-			name: "anonymous Go struct type written in the generated Go",
+			// The struct is a Go library's, in a module, so the repro needs
+			// the module on disk.
+			name: "anonymous Go struct type with an unexported field written in the generated Go",
 			code: galaerr.CodeAnonymousStructType, // GALA-E0090
 			render: func(t *testing.T) string {
-				return renderRepro(t, "main.gala", `package main
-
-import "context"
-
-func main() {
-    val ctx = context.Background()
-    val done = Some(ctx.Done())
-    Println(done.IsDefined())
-}
-`)
+				return renderModuleRepro(t, "example.com/stats", map[string]string{"lib/lib.go": hiddenStructLib}, hiddenStructMain)
 			},
 		},
 		{
@@ -2810,30 +2803,57 @@ type Number interface{ ~int | ~int64 }
 // example.com/app/lib/internal/opts in Some.
 func renderInternalPackageTypeRepro(t *testing.T) string {
 	t.Helper()
+	return renderModuleRepro(t, "example.com/app", map[string]string{
+		"lib/internal/opts/opts.go": internalTypeOpts,
+		"lib/lib.go":                internalTypeLib,
+	}, internalTypeMain)
+}
+
+// renderModuleRepro renders the error of mainSrc as main.gala at the root of
+// module module, with the Go files files (module-relative paths) on disk
+// beside it. Each repro takes a module of its own: the analysis of one
+// module's packages is kept for the next repro of the same module.
+func renderModuleRepro(t *testing.T, module string, files map[string]string, mainSrc string) string {
+	t.Helper()
 	dir := t.TempDir()
 	write := func(rel, content string) {
 		path := filepath.Join(dir, filepath.FromSlash(rel))
 		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
 		require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
 	}
-	write("go.mod", "module example.com/app\n\ngo 1.23\n")
-	write("lib/internal/opts/opts.go", internalTypeOpts)
-	write("lib/lib.go", internalTypeLib)
+	write("go.mod", "module "+module+"\n\ngo 1.23\n")
+	for rel, content := range files {
+		write(rel, content)
+	}
 	originalWd, err := os.Getwd()
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = os.Chdir(originalWd) })
 	require.NoError(t, os.Chdir(dir))
 	mainPath := filepath.Join(dir, "main.gala")
-	write("main.gala", internalTypeMain)
+	write("main.gala", mainSrc)
 
-	rendered := renderRepro(t, mainPath, internalTypeMain)
+	rendered := renderRepro(t, mainPath, mainSrc)
 	rendered = strings.ReplaceAll(rendered, mainPath, "main.gala")
 	return strings.ReplaceAll(rendered, filepath.ToSlash(mainPath), "main.gala")
 }
 
 // internalTypeOpts, internalTypeLib and internalTypeMain are GALA-E0143's
-// repro, as its page quotes them.
+// repro, as its page quotes them; hiddenStructLib and hiddenStructMain are
+// GALA-E0090's.
 const (
+	hiddenStructLib = `package lib
+
+func Stats() struct{ hits int } { return struct{ hits int }{3} }
+`
+	hiddenStructMain = `package main
+
+import "example.com/stats/lib"
+
+func main() {
+    val s = Some(lib.Stats())
+    Println(s.IsDefined())
+}
+`
 	internalTypeOpts = `package opts
 
 type Options struct{ N int }

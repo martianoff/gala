@@ -284,7 +284,7 @@ A few Go constructs have no GALA syntax. Keep the code that needs them in a `.go
 |----|---------|
 | struct tags, `` Name string `json:"name"` `` | none ([GALA-E0085](errors/GALA-E0085.md)); declare the type in Go, or set keys on a `Codec[T]` |
 | embedded fields, `type T struct { sync.Mutex }` | none; declare the type in Go |
-| anonymous struct types, `struct{ X int }` | GALA can use such a value but never write the type ([GALA-E0090](errors/GALA-E0090.md)) |
+| anonymous struct types, `struct{ X int }` | GALA can use such a value, and writes its type unless a field is unexported ([GALA-E0090](errors/GALA-E0090.md)) |
 | `chan`, `select`, `go`, `defer` | none ([GALA-E0036](errors/GALA-E0036.md)); `Future`, `go_interop.Spawn`, `use` and the [signal helpers](GO_INTEROP.MD#signal-channels-and-anonymous-struct-types) cover most uses |
 | `append`, `make`, `len`, `panic` and the other builtins | `go_interop` helpers and `.Size()` ([GALA-E0035](errors/GALA-E0035.md)) |
 | cgo, `unsafe`, `//go:` directives, code from other generators | Go files; a directive in a `.gala` file is [GALA-E0119](errors/GALA-E0119.md) |

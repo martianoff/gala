@@ -276,6 +276,7 @@ func (e *encoder) writeType(t transpiler.Type) {
 		e.writeType(v.Elem)
 	case transpiler.StructType:
 		e.writeByte(typeTagStruct)
+		e.writeBool(v.Inexact)
 		e.writeUvarint(uint64(len(v.Fields)))
 		for _, f := range v.Fields {
 			e.writeString(f.Name)
@@ -844,7 +845,7 @@ func (d *decoder) readType() transpiler.Type {
 		}
 		return transpiler.ChanType{Elem: d.readType(), Dir: dir}
 	case typeTagStruct:
-		var st transpiler.StructType
+		st := transpiler.StructType{Inexact: d.readBool()}
 		for n := d.readUvarint(); n > 0 && d.err == nil; n-- {
 			f := transpiler.StructField{Name: d.readString(), Embedded: d.readBool(), Tag: d.readString()}
 			f.Type = d.readType()

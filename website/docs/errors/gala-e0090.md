@@ -1,92 +1,82 @@
 ---
 layout: default
-title: "GALA-E0090 — Anonymous Go Struct Type Would Have to Be Written"
-description: "GALA-E0090 fires when the generated Go would have to write an anonymous Go struct type, such as the struct{} of ctx.Done()'s <-chan struct{}, as in Some(ctx.Done()). Use go_interop.Signal and its helpers, or name the type on the Go side."
+title: "GALA-E0090 — Anonymous Go Struct Type with an Unexported Field Would Have to Be Written"
+description: "GALA-E0090 fires when the generated Go would have to write an anonymous Go struct type with an unexported field, which only its own package can write. Anonymous structs with exported fields, such as the struct{} of ctx.Done(), are written as Go declares them."
 keywords: "gala-e0090, gala chan struct{}, gala ctx.Done, gala anonymous struct type, gala signal channel, go_interop.Signal"
 permalink: /docs/errors/gala-e0090/
-last_modified_at: 2026-11-02
+last_modified_at: 2026-12-18
 ---
 
 <p class="breadcrumb"><a href="/">Home</a> / <a href="/docs/">Docs</a> / <a href="/docs/errors/">Error Codes</a> / GALA-E0090</p>
 
-# GALA-E0090 — Anonymous Go struct type would have to be written
+# GALA-E0090 — Anonymous Go struct type with an unexported field would have to be written
 
 **When it fires.** A Go API hands GALA a value whose type is, or holds, an
-anonymous Go struct type, such as the `struct{}` of a signal channel
-(`<-chan struct{}` from `ctx.Done()`), and the generated Go would have to
-write that type out. That happens wherever GALA spells a type:
+anonymous Go struct type with an unexported field, such as
+`struct{ hits int }`, and the generated Go would have to write that type
+out. That happens wherever GALA spells a type:
 
-- a type argument, as in `Some(ctx.Done())` (`std.Some[<-chan struct{}]`)
-  or a collection of such values;
+- a type argument, as in `Some(lib.Stats())`, or a collection of such values;
 - a type GALA infers for a generic call, a method such as `Map`, a lambda's
   parameter or result, or a var it declares to hold a branching value
   (`if`/`match` as an expression).
 
-GALA has no syntax for an anonymous struct type, so it cannot be written in
-GALA source either. A value of one that only passes through is accepted:
-`val done = ctx.Done()`, a Go call's result passed straight to another Go
-call, a receive such as `<-done`, and reading a field of a returned struct.
+Go lets only the package that declares such a type write it, so the
+generated Go, in another package, cannot. An embedded field of an unexported
+type counts as unexported too, and so does a field whose type GALA cannot
+write as Go declares it: an unexported type, `unsafe.Pointer`, or an
+interface with an unexported method. An anonymous struct whose fields are all
+exported, such as the `struct{}` of a signal channel (`<-chan struct{}` from
+`ctx.Done()`) or `struct{ X int "json:\"x\"" }`, is written as Go declares
+it, tags kept, so `Some(ctx.Done())` compiles.
 
-**Minimal repro.**
+A value of a type GALA cannot write is still accepted where its type is never
+written: `val s = lib.Stats()`, a Go call's result passed straight to another
+Go call, and reading an exported field of a returned struct.
 
+**Minimal repro.** A module `example.com/stats` has a Go package `lib`:
+
+```go
+package lib
+
+func Stats() struct{ hits int } { return struct{ hits int }{3} }
+```
+
+`main.gala`, at the module root:
+
+<!-- doc-check: fragment -->
 ```gala
 package main
 
-import "context"
+import "example.com/stats/lib"
 
 func main() {
-    val ctx = context.Background()
-    val done = Some(ctx.Done())
-    Println(done.IsDefined())
+    val s = Some(lib.Stats())
+    Println(s.IsDefined())
 }
 ```
 
 **Error output.**
 
 ```
-error[GALA-E0090]: type `<-chan struct{}` holds an anonymous Go struct type, which GALA cannot write
-  --> main.gala:7:21
+error[GALA-E0090]: type `struct{hits int}` is an anonymous Go struct type with an unexported field or field type, which GALA cannot write
+  --> main.gala:6:18
   |
-7 |     val done = Some(ctx.Done())
-  |                     ^^^ give the type a name on the Go side
+6 |     val s = Some(lib.Stats())
+  |                  ^^^ pass the value only between Go calls, where Go infers its ty…
   |
-  = hint: give the type a name on the Go side; for a signal channel use go_interop.Signal and go_interop.WaitClosed, IsClosed or WaitClosedTimeout; for ctx.Done() use go_interop.WaitDone, IsDone or WaitDoneTimeout
+  = hint: pass the value only between Go calls, where Go infers its type, or read its exported fields; or give the type a name on the Go side
 ```
 
-**Fix.** Keep the value out of positions that write its type, or give the
-type a name:
-
-- for `ctx.Done()`, use the context helpers `go_interop.WaitDone(ctx)`,
-  `go_interop.IsDone(ctx)` and `go_interop.WaitDoneTimeout(ctx, d)`;
-- for any other signal channel, use `go_interop.WaitClosed(ch)`,
-  `go_interop.IsClosed(ch)` and `go_interop.WaitClosedTimeout(ch, d)`, and
-  make your own signal channels with `go_interop.NewSignal()`: a
-  `go_interop.Signal` is a named type, so it fits in an `Option` or a
-  collection, and Go APIs that take a `chan struct{}` or a `<-chan struct{}`
-  accept it;
-- for a struct with fields that your own Go code returns, declare it as a
-  named type on the Go side (`type Result struct { ... }`).
-
-```gala
-package main
-
-import (
-    "context"
-
-    "martianoff/gala/go_interop"
-)
-
-func main() {
-    val ctx = context.Background()
-    Println(go_interop.IsDone(ctx))
-}
-```
+**Fix.** Keep the value where Go infers its type: bind it with `val` and pass
+it to the library's other functions. If the program needs it in a type
+argument or a lambda, the library has to give the type a name on the Go side
+(`type Stats struct{ hits int }`), or export its fields.
 
 **Rationale.** GALA generates concrete Go types and never erases one to
-`any`. An anonymous struct type has no GALA spelling to generate from, and
-one with an unexported field cannot be written outside the package that
-declares it at all, so GALA reports the use instead of writing a type the
-program never named.
+`any`. Go rejects a composite type with an unexported field of another
+package wherever it is written, so GALA reports the use instead of
+generating Go that does not compile.
 
 ---
 

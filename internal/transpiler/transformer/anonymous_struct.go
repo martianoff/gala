@@ -2,30 +2,45 @@ package transformer
 
 import (
 	"fmt"
+	"strconv"
+	"strings"
 
 	"martianoff/gala/internal/transpiler"
 )
 
 // anonymousStructTypeHint is the GALA-E0090 hint: the ways to reach the
 // value without writing its type.
-const anonymousStructTypeHint = "give the type a name on the Go side; " +
-	"for a signal channel use go_interop.Signal and go_interop.WaitClosed, IsClosed or WaitClosedTimeout; " +
-	"for ctx.Done() use go_interop.WaitDone, IsDone or WaitDoneTimeout"
+const anonymousStructTypeHint = "pass the value only between Go calls, where Go infers its type, or read its exported fields; " +
+	"or give the type a name on the Go side"
 
 // anonymousStructTypeMessage is the GALA-E0090 message for typ, a type that
-// is or holds an anonymous Go struct type (transpiler.StructType).
+// is or holds an anonymous Go struct type with an unexported field
+// (transpiler.StructType.Hidden).
 //
 // Such a type comes only from Go: GALA has no syntax for it. It is typed, so
-// a value of it can pass through, be received from or have its fields read.
-// What GALA cannot do is write it, so wherever the generated Go would have to
-// (a type argument, a var, field or parameter type, a result type)
-// typeToExpr raises GALA-E0090 instead. Spelling it would tie the program to
-// a structural type that GALA source cannot name, and one with an unexported
-// field cannot be written outside its own package at all.
+// a value of it can pass through, be received from or have its fields read,
+// and the generated Go writes it wherever it has to (a type argument, a var,
+// field or parameter type, a result type) when all its fields are exported.
+// Go lets no other package write one with an unexported field or field type,
+// and a field type the type model does not record exactly (unsafe.Pointer,
+// an interface with an unexported method) would be written as another type,
+// so there typeToExpr raises GALA-E0090 instead.
 func (t *galaASTTransformer) anonymousStructTypeMessage(typ transpiler.Type) string {
 	what := "holds"
 	if _, ok := typ.(transpiler.StructType); ok {
 		what = "is"
 	}
-	return fmt.Sprintf("type `%s` %s an anonymous Go struct type, which GALA cannot write", t.diagTypeName(typ), what)
+	return fmt.Sprintf("type `%s` %s an anonymous Go struct type with an unexported field or field type, which GALA cannot write", t.diagTypeName(typ), what)
+}
+
+// emptyStructSpelling is how typeToExpr writes the empty struct type.
+const emptyStructSpelling = "struct{}"
+
+// goStringLiteral is s as a Go string literal: raw, as struct tags are
+// usually written, unless s holds a backquote or a carriage return.
+func goStringLiteral(s string) string {
+	if strings.ContainsAny(s, "`\r") {
+		return strconv.Quote(s)
+	}
+	return "`" + s + "`"
 }

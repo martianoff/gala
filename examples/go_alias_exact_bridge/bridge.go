@@ -75,3 +75,17 @@ func Check(b *Box[int]) error {
 	}
 	return errors.New("not positive")
 }
+
+// TakeEmpty calls f with a box of the empty struct.
+func TakeEmpty(f func(*Box[struct{}]) int) int { return f(&Box[struct{}]{}) }
+
+// Point returns an anonymous struct with a tagged field.
+func Point() struct {
+	X int `json:"x"`
+	Y int
+} {
+	return struct {
+		X int `json:"x"`
+		Y int
+	}{1, 2}
+}
