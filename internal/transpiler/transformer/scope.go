@@ -70,6 +70,10 @@ type scope struct {
 	// `_` (see tryRewriteAsPlaceholderLambda), as against a `_` parameter,
 	// and records the `_` it takes.
 	placeholder *placeholderTakes
+	// hidesPlaceholder marks the scope a call owning each of its `_` is
+	// lowered in: a placeholder lambda's `_` bound outside it is not one its
+	// arguments are read off (see chainOwnedByCall).
+	hidesPlaceholder bool
 	// localTypes records the names the type declarations of the block declare
 	// (see scopeLocalTypeName). Allocated on first use.
 	localTypes map[string]bool

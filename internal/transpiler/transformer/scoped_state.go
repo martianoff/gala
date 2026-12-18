@@ -193,7 +193,6 @@ var accumulatedStateFields = []string{
 	"errorCalls",
 	"hoisted",
 	"escapeCache",
-	"chainOwned",
 	"userLoops",
 	"methodReceivers",
 	"lspVarTypes",

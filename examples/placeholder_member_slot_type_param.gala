@@ -15,6 +15,10 @@ func (c Counter) Inc() Counter = Counter(c.n + 1)
 
 func lift[A any](f func(A) A) func(A) A = f
 
+func compose[A any, B any](f func(A) B, k func(B) B) func(A) B = (a) => k(f(a))
+
+func same(c Counter) Counter = c
+
 func applyC(h func(Counter) Counter, c Counter) Counter = h(c)
 
 struct Op(f func(int) int)
@@ -30,6 +34,7 @@ func main() {
     Println(inc(Counter(1)).n)
     Println(applyC(lift(_.Inc()), Counter(1)).n)
     Println(applyC(lift(_.Inc().Inc()), Counter(1)).n)
+    Println(applyC(compose(lift(_.Inc()), same), Counter(1)).n)
     Println(ArrayOf(Counter(1), Counter(5)).Map(lift(_.Inc())).Map(_.n))
     Println(pickOp(lift(_.f), Op(twice)))
     // Inside another placeholder lambda, whose `_` is a Tag.
