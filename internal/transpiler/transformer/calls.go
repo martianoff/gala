@@ -1883,7 +1883,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 	// (one only the result mentions) is spelled out first instead, from the
 	// slot the call fills, or reported (resultOnlyMethodTypeArgs).
 	if methodMeta != nil && typeMeta != nil {
-		recv := receiverTypeArgs{params: typeMeta.TypeParams, types: recvTypeArgTypes}
+		recv := receiverSubst(typeMeta.TypeParams, recvTypeArgTypes)
 		if typeArgs, err = t.resultOnlyMethodTypeArgs(c, methodMeta, typeArgs, typeSubst, slotTyped, recv, mArgs); err != nil {
 			return true, nil, err
 		}
@@ -2310,7 +2310,7 @@ func (t *galaASTTransformer) recordGenericGoResultCall(call *ast.CallExpr, recvT
 // (callSrc.anchor), as for a generic function (see
 // injectFuncPhantomTypeArgs). typeArgs is returned as is when nothing needs
 // spelling: Go infers every type argument from the arguments.
-func (t *galaASTTransformer) resultOnlyMethodTypeArgs(c callSrc, methodMeta *transpiler.MethodMetadata, typeArgs []ast.Expr, typeSubst typeSubstMap, slotTyped map[string]bool, recv receiverTypeArgs, args []ast.Expr) ([]ast.Expr, error) {
+func (t *galaASTTransformer) resultOnlyMethodTypeArgs(c callSrc, methodMeta *transpiler.MethodMetadata, typeArgs []ast.Expr, typeSubst typeSubstMap, slotTyped map[string]bool, recv typeSubstMap, args []ast.Expr) ([]ast.Expr, error) {
 	argBound, phantom := t.phantomTypeParams(methodMeta.TypeParams, inferringParamTypes(methodMeta.ParamTypes, methodMeta.Variadic, args))
 	// The call spells a prefix of the type arguments, up to the last phantom
 	// or slot-typed one; Go infers the rest from the arguments and the
@@ -6745,24 +6745,28 @@ func (t *galaASTTransformer) slotTypeArgUsable(p transpiler.Type) bool {
 // isUninferredTypeArgError).
 func (t *galaASTTransformer) uninferredTypeArgError(line, col int, base ast.Expr, yields transpiler.Type, typeParams []string, inferred map[string]transpiler.Type, missing []string) error {
 	_, qualified := extractTypeNameFromExpr(base)
-	return t.uninferredTypeArgErrorNamed(line, col, t.callSiteName(qualified), yields, typeParams, inferred, missing, receiverTypeArgs{})
+	return t.uninferredTypeArgErrorNamed(line, col, t.callSiteName(qualified), yields, typeParams, inferred, missing, nil)
 }
 
-// receiverTypeArgs is the type parameters of a method's receiver type and the
+// receiverSubst maps the type parameters of a method's receiver type to the
 // type arguments a call's receiver passes for them (`U` for the `T` of a
-// `Box[U]`). A method's result names the receiver's type parameters beside
-// its own, which are substituted together: one after the other, a receiver
-// type argument spelled like a method type parameter would be taken for it.
-type receiverTypeArgs struct {
-	params []string
-	types  []transpiler.Type
+// `Box[U]`); one with no known argument is left out. A method's result names
+// the receiver's type parameters beside its own, which are substituted
+// together: one after the other, a receiver type argument spelled like a
+// method type parameter would be taken for it.
+func receiverSubst(params []string, types []transpiler.Type) typeSubstMap {
+	m := typeSubstMap{}
+	for i, p := range params[:min(len(params), len(types))] {
+		m[p] = types[i]
+	}
+	return m
 }
 
 // uninferredTypeArgErrorNamed is uninferredTypeArgError for a callee spelled
 // name at the call site. For a method, yields is its declared result and recv
 // what the call's receiver passes for its type's parameters; else recv is
 // empty.
-func (t *galaASTTransformer) uninferredTypeArgErrorNamed(line, col int, name string, yields transpiler.Type, typeParams []string, inferred map[string]transpiler.Type, missing []string, recv receiverTypeArgs) error {
+func (t *galaASTTransformer) uninferredTypeArgErrorNamed(line, col int, name string, yields transpiler.Type, typeParams []string, inferred map[string]transpiler.Type, missing []string, recv typeSubstMap) error {
 	args := t.hintTypeArgTypes(typeParams, inferred)
 	typeArgs := joinDisplayTypes(args)
 	what, valueType := "generic struct "+name+" from its fields", name+"["+typeArgs+"]"
@@ -6771,10 +6775,14 @@ func (t *galaASTTransformer) uninferredTypeArgErrorNamed(line, col int, name str
 		// An annotation binds the missing ones only through the type the
 		// value has.
 		if typeMentionsTypeParam(yields, missing) {
-			// A receiver whose type arguments are not all known leaves the
-			// rest as they are written: the lists pair up by position.
-			n := min(len(recv.params), len(recv.types))
-			valueType = displayType(t.reachedAs(t.substituteConcreteTypes(yields, slices.Concat(recv.params[:n], typeParams), slices.Concat(recv.types[:n], args))))
+			subst := maps.Clone(recv)
+			if subst == nil {
+				subst = typeSubstMap{}
+			}
+			for i, tp := range typeParams[:min(len(typeParams), len(args))] {
+				subst[tp] = args[i]
+			}
+			valueType = displayType(t.reachedAs(t.substituteInType(yields, subst)))
 		}
 	}
 	return galaerr.NewCodedSemanticError(galaerr.CodeUninferredTypeArgument, line, col, fmt.Sprintf(
@@ -11479,7 +11487,7 @@ func (t *galaASTTransformer) checkSlotTypedByNameCalls(c callSrc, methodMeta *tr
 		return nil
 	}
 	line, col := c.anchor().start()
-	recv := receiverTypeArgs{params: typeMeta.TypeParams, types: recvTypeArgTypes}
+	recv := receiverSubst(typeMeta.TypeParams, recvTypeArgTypes)
 	return t.uninferredTypeArgErrorNamed(line, col, c.methodCallName(methodMeta.Name), valueYields(methodMeta.ReturnType), methodMeta.TypeParams, resolved, unresolved, recv)
 }
 
