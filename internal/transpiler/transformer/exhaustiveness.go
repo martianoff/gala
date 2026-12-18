@@ -274,8 +274,8 @@ func (c *coverage) typeConstructors(typ transpiler.Type) []covCtor {
 		fields := make([]transpiler.Type, len(names))
 		for i, f := range names {
 			// A field read through the pattern is its value, not the
-			// Immutable that holds it.
-			fields[i] = c.t.substituteConcreteTypes(unwrapGalaType(meta.Fields[f]), meta.TypeParams, args)
+			// Immutable or Sendable that holds it.
+			fields[i] = c.t.substituteConcreteTypes(unwrapGalaType(fieldValueType(meta.Fields[f])), meta.TypeParams, args)
 		}
 		return []covCtor{{name: stripPackagePrefix(typ.BaseName()), fields: fields, structural: true}}
 	}
@@ -286,7 +286,8 @@ func (c *coverage) typeConstructors(typ transpiler.Type) []covCtor {
 	for i, v := range meta.SealedVariants {
 		fields := make([]transpiler.Type, len(v.FieldTypes))
 		for j, ft := range v.FieldTypes {
-			fields[j] = c.t.substituteConcreteTypes(ft, meta.TypeParams, args)
+			// A `Sendable[F]` field's pattern matches the F it holds.
+			fields[j] = c.t.substituteConcreteTypes(fieldValueType(ft), meta.TypeParams, args)
 		}
 		ctors[i] = covCtor{name: v.Name, fields: fields}
 	}
