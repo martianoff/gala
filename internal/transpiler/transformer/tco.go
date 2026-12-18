@@ -214,7 +214,7 @@ func (t *galaASTTransformer) newTailCtx(funcName string, funcType *ast.FuncType)
 // It returns (nil, false, nil), for the normal lowering to take over, where the
 // expression body's rewrite would, and for a block with a `bind` or with a
 // leading statement declaring a name the loop step relies on (see
-// stepNames): the step would assign that binding instead of the parameter,
+// shadowsStep): the step would assign that binding instead of the parameter,
 // call it instead of the function, or name it instead of a type.
 func (t *galaASTTransformer) tryTransformBlockSelfTailRecursion(
 	block blockSrc,
@@ -225,10 +225,9 @@ func (t *galaASTTransformer) tryTransformBlockSelfTailRecursion(
 	if len(stmts) == 0 {
 		return nil, false, nil
 	}
-	for _, st := range stmts {
-		if st.kind == stmtBind || st.kind == stmtAlso {
-			return nil, false, nil
-		}
+	// An `also` only follows a `bind`, so this rules out both.
+	if slices.ContainsFunc(stmts, func(st stmtSrc) bool { return st.kind == stmtBind }) {
+		return nil, false, nil
 	}
 	ifExpr := t.ifIn(stmts[len(stmts)-1].valueExpr())
 	if !ifExpr.ok() {
@@ -245,26 +244,18 @@ func (t *galaASTTransformer) tryTransformBlockSelfTailRecursion(
 	// normal lowering lowers them again.
 	undoImports, undo := t.snapshotCodecImports(), t.snapshotTrialLowering()
 	t.pushScope()
-	var found, redeclares bool
-	reserved := stepNames(tc)
 	body, err := walkBlock(t, stmts, func(e blockEnd) ([]ast.Stmt, error) {
-		for _, st := range e.lowered {
-			redeclares = redeclares || declaresAny(st, reserved)
-		}
-		if redeclares {
+		if shadowsStep(declaredNames(e.lowered), tc) {
 			return nil, nil
 		}
-		ifStmt, f, err := t.buildTailIfStmt(ifExpr, tc)
-		if err != nil {
+		ifStmt, found, err := t.buildTailIfStmt(ifExpr, tc)
+		if err != nil || !found {
 			return nil, err
 		}
-		found = f
-		if found {
-			// Each leading statement runs on the way to a loop step: what it
-			// keeps of a parameter must be that iteration's.
-			for _, st := range e.lowered {
-				t.carryCaptured(st, tc, true)
-			}
+		// Each leading statement runs on the way to a loop step: what it
+		// keeps of a parameter must be that iteration's.
+		for _, st := range e.lowered {
+			t.carryCaptured(st, tc, true)
 		}
 		return append(e.marked(), ifStmt), nil
 	})
@@ -272,74 +263,58 @@ func (t *galaASTTransformer) tryTransformBlockSelfTailRecursion(
 	if err != nil {
 		return nil, false, err
 	}
-	if !found || redeclares {
+	if body == nil {
 		undoImports()
 		undo()
 		return nil, false, nil
 	}
-	var mark ast.Stmt
-	if t.emitLineMarkers() {
-		if line, ok := stmts[0].line(); ok {
-			mark = lineMarkerStmt(line)
-		}
-	}
 	loop := &ast.ForStmt{Body: &ast.BlockStmt{List: body}}
-	return &ast.BlockStmt{List: t.carryCapturedParams(loop, tc, mark)}, true, nil
+	return &ast.BlockStmt{List: t.carryCapturedParams(loop, tc, t.startMark(stmts[0].at))}, true, nil
 }
 
-// stepNames are the names a loop step of tc refers to, which a leading
-// statement of a block body must not declare: the parameters it assigns, the
-// function its tail call names, and every identifier of the parameter and
-// result types it writes in its temporaries and conversions, type parameters
-// and package names included.
-func stepNames(tc *tailCtx) []string {
-	names := append(slices.Clone(tc.paramNames), tc.funcName)
-	names = append(names, tc.typeParams()...)
-	for _, typ := range append(slices.Clone(tc.paramTypes), tc.retType) {
-		if typ == nil {
-			continue
-		}
-		ast.Inspect(typ, func(n ast.Node) bool {
-			if id, ok := n.(*ast.Ident); ok {
-				names = append(names, id.Name)
+// shadowsStep reports whether declared, the names a block body's leading
+// statements declare, holds one a loop step of tc refers to: a parameter it
+// assigns, the function its tail call names, a type parameter, or a name in
+// a parameter or result type it writes in its temporaries and conversions.
+func shadowsStep(declared []string, tc *tailCtx) bool {
+	if len(declared) == 0 {
+		return false
+	}
+	hit := func(name string) bool { return slices.Contains(declared, name) }
+	if slices.ContainsFunc(tc.paramNames, hit) || hit(tc.funcName) || slices.ContainsFunc(tc.typeParams(), hit) {
+		return true
+	}
+	if tc.retType != nil && namesAny(tc.retType, declared) {
+		return true
+	}
+	return slices.ContainsFunc(tc.paramTypes, func(typ ast.Expr) bool { return namesAny(typ, declared) })
+}
+
+// declaredNames are the names stmts declare in their own scope: `n := ...`,
+// `var n ...` and `type n ...`.
+func declaredNames(stmts []ast.Stmt) []string {
+	var names []string
+	for _, st := range stmts {
+		switch s := st.(type) {
+		case *ast.AssignStmt:
+			if s.Tok == token.DEFINE {
+				for _, l := range s.Lhs {
+					if id, ok := l.(*ast.Ident); ok {
+						names = append(names, id.Name)
+					}
+				}
 			}
-			return true
-		})
+		case *ast.DeclStmt:
+			if gd, ok := s.Decl.(*ast.GenDecl); ok {
+				for _, spec := range gd.Specs {
+					for _, id := range specNames(spec) {
+						names = append(names, id.Name)
+					}
+				}
+			}
+		}
 	}
 	return names
-}
-
-// declaresAny reports whether st, a statement of a block, declares one of
-// names in the block's own scope: `n := ...`, `var n ...` or `type n ...`.
-func declaresAny(st ast.Stmt, names []string) bool {
-	switch s := st.(type) {
-	case *ast.AssignStmt:
-		if s.Tok == token.DEFINE {
-			for _, l := range s.Lhs {
-				if id, ok := l.(*ast.Ident); ok && slices.Contains(names, id.Name) {
-					return true
-				}
-			}
-		}
-	case *ast.DeclStmt:
-		if gd, ok := s.Decl.(*ast.GenDecl); ok {
-			for _, spec := range gd.Specs {
-				switch sp := spec.(type) {
-				case *ast.ValueSpec:
-					for _, id := range sp.Names {
-						if slices.Contains(names, id.Name) {
-							return true
-						}
-					}
-				case *ast.TypeSpec:
-					if slices.Contains(names, sp.Name.Name) {
-						return true
-					}
-				}
-			}
-		}
-	}
-	return false
 }
 
 // hasTailSelfCall reports — without transforming anything — whether the
