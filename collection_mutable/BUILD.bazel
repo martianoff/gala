@@ -148,12 +148,13 @@ go_test(
     ],
 )
 
-# Go benchmarks (time and allocations per op). Run with:
+# Go benchmarks (time and allocations per op), and allocation tests. Run with:
 #   bazel run //collection_mutable:collections_bench -- -test.bench=. -test.benchmem -test.run='^$'
 go_test(
     name = "collections_bench",
     srcs = [
         "collections_bench_test.go",
+        "hash_alloc_test.go",
         "key_bench_test.go",
     ],
     embed = [":collection_mutable"],

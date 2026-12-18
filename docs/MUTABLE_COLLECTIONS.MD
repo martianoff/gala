@@ -98,6 +98,7 @@ As in the immutable collections, a method that takes a function (a predicate, a 
 | Size | O(1) | O(1) | Cached |
 | Union | O(m) | O(m log n) | m = size of other set |
 | Intersect | O(min(n,m)) | O(min(n,m) log n) | |
+| Clear | O(n) | O(1) | HashSet keeps its capacity, so refilling it to its old size allocates nothing |
 
 ### Maps
 
@@ -110,6 +111,7 @@ As in the immutable collections, a method that takes a function (a predicate, a 
 | Min/Max Key | O(n) | O(log n) | TreeMap maintains sorted key order |
 | Range | O(n) | O(log n + k) | k = result size |
 | Size | O(1) | O(1) | Cached |
+| Clear | O(n) | O(1) | HashMap keeps its capacity, so refilling it to its old size allocates nothing |
 
 **Legend:**
 - O(1) - Constant time

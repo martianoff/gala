@@ -73,6 +73,41 @@ func TestHashSetClear(t T) T {
     return IsTrue(t, s.IsEmpty())
 }
 
+func TestHashSetClearThenReuse(t T) T {
+    val s = HashSetFromSlice(ArrayTabulate(100, (i) => i).ToGoSlice())
+    s.Clear()
+    val t1 = IsFalse(t, s.Contains(5))
+    val t2 = IsTrue(t1, s.Add(7))
+    val t3 = IsFalse(t2, s.Add(7))
+    val t4 = Eq(t3, s.Size(), 1)
+    return Eq(t4, s.Head(), 7)
+}
+
+func TestHashSetRemoveThenAddKeepsElements(t T) T {
+    val s = HashSetFromSlice(ArrayTabulate(100, (i) => i).ToGoSlice())
+    s.RemoveAll(ArrayTabulate(50, (i) => 2 * i).ToGoSlice())
+    s.AddAll(ArrayTabulate(100, (i) => 100 + i).ToGoSlice())
+    val t1 = Eq(t, s.Size(), 150)
+    val t2 = IsTrue(t1, s.Contains(1))
+    val t3 = IsFalse(t2, s.Contains(2))
+    val t4 = IsTrue(t3, s.Contains(150))
+    return Eq(t4, s.FoldLeft(0, (acc, x) => acc + x), 2500 + 14950)
+}
+
+func TestHashSetRemoveDuringForEach(t T) T {
+    val s = HashSetFromSlice(ArrayTabulate(50, (i) => i).ToGoSlice())
+    var visited = 0
+    s.ForEach((x int) => {
+        visited++
+        if x % 2 == 0 {
+            s.Remove(x)
+        }
+    })
+    val t1 = Eq(t, visited, 50)
+    val t2 = Eq(t1, s.Size(), 25)
+    return IsTrue(t2, s.ForAll((x) => x % 2 == 1))
+}
+
 // === HashSet String Type Tests ===
 
 func TestHashSetStrings(t T) T {

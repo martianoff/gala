@@ -13,35 +13,48 @@ import (
 // - Tuple, Option and Either holding values of these kinds (std implements Hashable for them)
 // - Types implementing the std.Hashable interface
 //
+// The elements live in one flat slice, in the order they were added, and
+// each bucket chains them by index, so adding an element allocates nothing
+// beyond the slice's growth when the set rehashes. Iteration visits the
+// elements in the order they were added; the order is not part of the
+// contract.
+//
 // Performance characteristics:
 // - Add:      O(1) amortized
 // - Remove:   O(1) amortized
 // - Contains: O(1) average
 // - Size:     O(1)
-// - Clear:    O(1)
+// - Clear:    O(n); keeps the capacity for the elements added next
 
 // Initial number of buckets
 val hashSetInitialBuckets int = 16
 // Load factor threshold for resizing
 val hashSetLoadFactor float64 = 0.75
 
-// hashSetEntry represents an entry in a bucket.
+// hashSetEntry is an element of a HashSet with its hash. next is the index
+// plus one of the next element in the same bucket, 0 at the end of the chain,
+// or -1 once the element was removed.
 type hashSetEntry[T comparable] struct {
-    value    T
-    hashCode uint32
-    var next OptionPtr[hashSetEntry[T]]
+    var value    T
+    var hashCode uint32
+    var next     int32
 }
 
 // HashSet represents a mutable hash-based set.
+//
+// buckets[b] is the index plus one of the newest entry in bucket b, or 0 when
+// the bucket is empty. Remove leaves a hole in entries that the next rehash
+// compacts away.
 type HashSet[T comparable] struct {
-    var buckets    []OptionPtr[hashSetEntry[T]]
+    var buckets    []int32
+    var entries    []hashSetEntry[T]
     var size       int
     var bucketMask uint32
 }
 
 // EmptyHashSet returns a new empty HashSet.
 func EmptyHashSet[T comparable]() Ptr[HashSet[T]] {
-    var buckets = go_interop.SliceWithSize[OptionPtr[hashSetEntry[T]]](hashSetInitialBuckets)
+    val buckets = go_interop.SliceWithSize[int32](hashSetInitialBuckets)
     return &HashSet[T](buckets = buckets, size = 0, bucketMask = uint32(hashSetInitialBuckets - 1))
 }
 
@@ -104,51 +117,93 @@ func (s Ptr[HashSet[T]]) Length() int = s.size
 // Returns true if the element was added (not already present).
 func (s Ptr[HashSet[T]]) Add(elem T) bool {
     val hashCode = HashKeyOf(elem)
+    if s.indexOf(elem, hashCode) >= 0 {
+        return false
+    }
+    if s.entries.Size() >= entryLimit(s.buckets.Size(), hashSetLoadFactor) {
+        s.rehash()
+    } else if go_interop.SliceCap(s.entries) == 0 {
+        s.entries = go_interop.SliceWithCapacity[hashSetEntry[T]](entryLimit(s.buckets.Size(), hashSetLoadFactor))
+    }
     val idx = int(hashCode & s.bucketMask)
-
-    // Check if already present
-    var entry = s.buckets[idx]
-    for entry.IsDefined() {
-        val node = entry.Get()
-        if node.hashCode == hashCode && node.value == elem {
-            return false
-        }
-        entry = node.next
-    }
-
-    // Add new entry at head of bucket
-    s.buckets[idx] = SomePtr(&hashSetEntry[T](value = elem, hashCode = hashCode, next = s.buckets[idx]))
+    s.entries = go_interop.SliceAppend(s.entries, hashSetEntry[T](value = elem, hashCode = hashCode, next = s.buckets[idx]))
+    s.buckets[idx] = int32(s.entries.Size())
     s.size++
-
-    // Check if resize needed
-    if float64(s.size) > float64(s.buckets.Size()) * hashSetLoadFactor {
-        s.resize()
-    }
-
     return true
 }
 
-// resize doubles the bucket array and rehashes all entries.
-func (s Ptr[HashSet[T]]) resize() {
-    var newSize = s.buckets.Size() * 2
-    var newBuckets = go_interop.SliceWithSize[OptionPtr[hashSetEntry[T]]](newSize)
-    var newMask = uint32(newSize - 1)
+// indexOf returns the index of elem, whose hash is hashCode, or -1 when the
+// set does not hold it.
+func (s Ptr[HashSet[T]]) indexOf(elem T, hashCode uint32) int {
+    var e = int(s.buckets[int(hashCode & s.bucketMask)])
+    for e != 0 {
+        val i = e - 1
+        if s.entries[i].hashCode == hashCode && s.entries[i].value == elem {
+            return i
+        }
+        e = int(s.entries[i].next)
+    }
+    return -1
+}
 
-    // Rehash all entries
-    for i := 0; i < s.buckets.Size(); i++ {
-        var entry = s.buckets[i]
-        for entry.IsDefined() {
-            val node = entry.Get()
-            var nextEntry = node.next
-            val newIdx = int(node.hashCode & newMask)
-            node.next = newBuckets[newIdx]
-            newBuckets[newIdx] = entry
-            entry = nextEntry
+// entryLimit returns how many entries a hash table with bucketCount buckets
+// holds before it rehashes.
+func entryLimit(bucketCount int, loadFactor float64) int = int(float64(bucketCount) * loadFactor)
+
+// rehash makes room for one more element. When the set is more than half as
+// full as the load factor allows, it doubles the buckets and moves the
+// elements to a new slice sized for them; otherwise it compacts the holes
+// Remove left in place, so a set that keeps removing and adding reuses its
+// slots instead of growing. Either way it keeps the elements' order.
+func (s Ptr[HashSet[T]]) rehash() {
+    var bucketCount = s.buckets.Size()
+    for float64(s.size) > float64(bucketCount) * hashSetLoadFactor / 2 {
+        bucketCount = bucketCount * 2
+    }
+    if bucketCount == s.buckets.Size() {
+        s.compact()
+        clearBuckets(s.buckets)
+    } else {
+        var entries = go_interop.SliceWithCapacity[hashSetEntry[T]](entryLimit(bucketCount, hashSetLoadFactor))
+        for i := 0; i < s.entries.Size(); i++ {
+            if s.entries[i].next >= 0 {
+                entries = go_interop.SliceAppend(entries, s.entries[i])
+            }
+        }
+        s.entries = entries
+        s.buckets = go_interop.SliceWithSize[int32](bucketCount)
+        s.bucketMask = uint32(bucketCount - 1)
+    }
+    for i := 0; i < s.entries.Size(); i++ {
+        val idx = int(s.entries[i].hashCode & s.bucketMask)
+        s.entries[i].next = s.buckets[idx]
+        s.buckets[idx] = int32(i + 1)
+    }
+}
+
+// compact moves the elements left over the holes Remove left, keeping their
+// order, and shortens entries to them. It does not relink the buckets.
+func (s Ptr[HashSet[T]]) compact() {
+    val used = s.entries.Size()
+    var kept = 0
+    for i := 0; i < used; i++ {
+        if s.entries[i].next >= 0 {
+            s.entries[kept] = s.entries[i]
+            kept++
         }
     }
+    var zero hashSetEntry[T]
+    for i := kept; i < used; i++ {
+        s.entries[i] = zero
+    }
+    s.entries = go_interop.SliceTo(s.entries, kept)
+}
 
-    s.buckets = newBuckets
-    s.bucketMask = newMask
+// clearBuckets empties every bucket of a hash table.
+func clearBuckets(buckets []int32) {
+    for i := 0; i < buckets.Size(); i++ {
+        buckets[i] = 0
+    }
 }
 
 // AddAll adds all elements from a slice. O(m) where m = elements.Size().
@@ -170,22 +225,27 @@ func (s Ptr[HashSet[T]]) AddFrom(other Ptr[HashSet[T]]) {
 func (s Ptr[HashSet[T]]) Remove(elem T) bool {
     val hashCode = HashKeyOf(elem)
     val idx = int(hashCode & s.bucketMask)
-
-    var prev = EmptyOptionPtr[hashSetEntry[T]]()
-    var entry = s.buckets[idx]
-    for entry.IsDefined() {
-        val node = entry.Get()
-        if node.hashCode == hashCode && node.value == elem {
-            if prev.IsEmpty() {
-                s.buckets[idx] = node.next
+    var prev = 0
+    var e = int(s.buckets[idx])
+    for e != 0 {
+        val i = e - 1
+        if s.entries[i].hashCode == hashCode && s.entries[i].value == elem {
+            if prev == 0 {
+                s.buckets[idx] = s.entries[i].next
             } else {
-                prev.Get().next = node.next
+                s.entries[prev - 1].next = s.entries[i].next
             }
+            var zero hashSetEntry[T]
+            s.entries[i] = zero
+            s.entries[i].next = -1
             s.size--
+            if s.size == 0 {
+                s.entries = go_interop.SliceTo(s.entries, 0)
+            }
             return true
         }
-        prev = entry
-        entry = node.next
+        prev = e
+        e = int(s.entries[i].next)
     }
     return false
 }
@@ -204,30 +264,25 @@ func (s Ptr[HashSet[T]]) RemoveFrom(other Ptr[HashSet[T]]) {
     })
 }
 
-// Clear removes all elements. O(n) to clear buckets.
+// Clear removes all elements. O(n): it empties only the buckets that hold
+// elements, and the set keeps its buckets and the capacity of its entries, so
+// refilling it allocates nothing until it grows past its old size.
 func (s Ptr[HashSet[T]]) Clear() {
-    s.buckets = go_interop.SliceWithSize[OptionPtr[hashSetEntry[T]]](hashSetInitialBuckets)
+    var zero hashSetEntry[T]
+    for i := 0; i < s.entries.Size(); i++ {
+        if s.entries[i].next >= 0 {
+            s.buckets[int(s.entries[i].hashCode & s.bucketMask)] = 0
+        }
+        s.entries[i] = zero
+    }
+    s.entries = go_interop.SliceTo(s.entries, 0)
     s.size = 0
-    s.bucketMask = uint32(hashSetInitialBuckets - 1)
 }
 
 // === Query Operations ===
 
 // Contains checks if the set contains the given element. O(1) average.
-func (s Ptr[HashSet[T]]) Contains(elem T) bool {
-    val hashCode = HashKeyOf(elem)
-    val idx = int(hashCode & s.bucketMask)
-
-    var entry = s.buckets[idx]
-    for entry.IsDefined() {
-        val node = entry.Get()
-        if node.hashCode == hashCode && node.value == elem {
-            return true
-        }
-        entry = node.next
-    }
-    return false
-}
+func (s Ptr[HashSet[T]]) Contains(elem T) bool = s.indexOf(elem, HashKeyOf(elem)) >= 0
 
 // ContainsAll returns true if the set contains all elements from a slice.
 func (s Ptr[HashSet[T]]) ContainsAll(elements []T) bool {
@@ -337,14 +392,12 @@ func (s Ptr[HashSet[T]]) DiffInPlace(other Ptr[HashSet[T]]) {
 
 // === Iteration ===
 
-// ForEach applies a function to each element for side effects.
+// ForEach applies a function to each element for side effects, in the order
+// the elements were added.
 func (s Ptr[HashSet[T]]) ForEach(f func(T)) {
-    for i := 0; i < s.buckets.Size(); i++ {
-        var entry = s.buckets[i]
-        for entry.IsDefined() {
-            val node = entry.Get()
-            f(node.value)
-            entry = node.next
+    for i := 0; i < s.entries.Size(); i++ {
+        if s.entries[i].next >= 0 {
+            f(s.entries[i].value)
         }
     }
 }
