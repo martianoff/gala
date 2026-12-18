@@ -5730,7 +5730,7 @@ func (t *galaASTTransformer) transformCallWithArgsCtx(fun ast.Expr, c callSrc) (
 				if t.genericCalls == nil {
 					t.genericCalls = make(map[*ast.CallExpr]genericCall)
 				}
-				t.genericCalls[call] = genericCall{fm: fm, settled: callCtx.settledTypeParams, subst: callCtx.inferredTypeSubst}
+				t.genericCalls[call] = genericCall{fm: fm, settled: callCtx.settledTypeParams, subst: callCtx.inferredTypeSubst, placeholders: callCtx.placeholderTypeParams}
 			}
 		}()
 	}
@@ -8141,22 +8141,24 @@ func instantiatedLit(e ast.Expr) bool {
 }
 
 // genericCall is a lowered call of the generic GALA function fm, with the
-// type parameters it settles (settledTypeParams) and its bindings, as
-// lowering its arguments left them (inferredTypeSubst).
+// type parameters it settles (settledTypeParams), its bindings, as lowering
+// its arguments left them (inferredTypeSubst), and those it fills with a
+// placeholder Go infers itself (placeholderTypeParams).
 type genericCall struct {
-	fm      *transpiler.FunctionMetadata
-	settled map[string]bool
-	subst   typeSubstMap
+	fm           *transpiler.FunctionMetadata
+	settled      map[string]bool
+	subst        typeSubstMap
+	placeholders map[string]bool
 }
 
 // settlesEveryTypeParam reports whether call, the lowered call gc records,
 // binds each of its type parameters to a certain type (certainType) as Go
 // binds it: one the call settles, or one only arguments Go reads as the
 // transformer does bind (typeParamsBindAsGo). A caller's T is not the
-// callee's.
+// callee's, and a placeholder binding is not the type Go infers.
 func (t *galaASTTransformer) settlesEveryTypeParam(gc genericCall, call *ast.CallExpr) bool {
 	fm := gc.fm
-	if fm.ReturnType == nil || slices.ContainsFunc(fm.TypeParams, func(tp string) bool { return !t.certainType(gc.subst[tp]) }) {
+	if fm.ReturnType == nil || slices.ContainsFunc(fm.TypeParams, func(tp string) bool { return gc.placeholders[tp] || !t.certainType(gc.subst[tp]) }) {
 		return false
 	}
 	return t.typeParamsBindAsGo(fm.TypeParams, gc.settled, fm.ParamTypes, call.Args, fm.Variadic)
