@@ -444,6 +444,90 @@ func (i Instant) TruncateToDay() Instant {
     return FromGoTime(truncated)
 }
 
+// Time of day
+
+// TimeOfDay is a time of day on a 24-hour clock, with no date and no time
+// zone: hour 0-23, minute and second 0-59, nanosecond 0-999999999. It is held
+// as nanoseconds since midnight, orders by its clock reading (Compare, which
+// makes it an Ordered), and is put on a date as an Instant by On.
+// All operations return new TimeOfDay values (immutable).
+type TimeOfDay struct {
+    nanos int64
+}
+
+// TimeOfDayOf creates a TimeOfDay from its clock fields. It is None when one is
+// out of range: an hour outside 0-23, a minute or second outside 0-59, or a
+// nanosecond outside 0-999999999.
+func TimeOfDayOf(hour int, minute int, second int = 0, nanosecond int = 0) Option[TimeOfDay] =
+    if (hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59 || nanosecond < 0 || nanosecond > 999999999) None()
+    else Some(TimeOfDay(nanos = ((int64(hour) * 60 + int64(minute)) * 60 + int64(second)) * 1000000000 + int64(nanosecond)))
+
+// Midnight returns 00:00, the first time of day.
+func Midnight() TimeOfDay = TimeOfDay(nanos = int64(0))
+
+// ParseTimeOfDay parses a time of day with the given layout, such as
+// time.Kitchen ("3:04PM"), time.TimeOnly ("15:04:05") or "15:04". It is None
+// when value does not parse. A layout with date or zone elements, such as
+// time.Stamp, parses too: the time of day is the clock reading written in
+// value, and the rest is dropped.
+func ParseTimeOfDay(layout string, value string) Option[TimeOfDay] =
+    time.Parse(layout, value).ToOption().Map(clockOf)
+
+// clockOf is the clock reading of t, in t's own location.
+func clockOf(t time.Time) TimeOfDay =
+    TimeOfDay(nanos = int64((t.Hour() * 60 + t.Minute()) * 60 + t.Second()) * 1000000000 + int64(t.Nanosecond()))
+
+// Hour returns the hour (0-23).
+func (t TimeOfDay) Hour() int = int(t.nanos / (3600 * 1000000000))
+
+// Minute returns the minute (0-59).
+func (t TimeOfDay) Minute() int = int(t.nanos / (60 * 1000000000) % 60)
+
+// Second returns the second (0-59).
+func (t TimeOfDay) Second() int = int(t.nanos / 1000000000 % 60)
+
+// Nanosecond returns the nanosecond within the second (0-999999999).
+func (t TimeOfDay) Nanosecond() int = int(t.nanos % 1000000000)
+
+// SinceMidnight returns the Duration from midnight to this time of day.
+func (t TimeOfDay) SinceMidnight() Duration = Nanoseconds(t.nanos)
+
+// On returns the Instant at this time of day, in UTC, on the UTC date of date;
+// date's own time of day is dropped. It panics when the result is outside the
+// times an Instant holds.
+func (t TimeOfDay) On(date Instant) Instant = date.TruncateToDay().Plus(Nanoseconds(t.nanos))
+
+// Format formats the time of day using the given layout. Date elements of the
+// layout read January 1 of year 0, the date Go gives a time of day it parses.
+func (t TimeOfDay) Format(layout string) string =
+    time.Date(0, time.January, 1, t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), time.UTC).Format(layout)
+
+// String returns the time of day as 15:04:05, with the fraction of a second
+// when it has one (15:04:05.5).
+func (t TimeOfDay) String() string = t.Format("15:04:05.999999999")
+
+// Compare compares two times of day.
+// Returns -1 if t < other, 0 if t == other, 1 if t > other.
+func (t TimeOfDay) Compare(other TimeOfDay) int = CompareInt(t.nanos, other.nanos)
+
+// Equals returns true if two times of day are the same.
+func (t TimeOfDay) Equals(other TimeOfDay) bool = t.nanos == other.nanos
+
+// IsBefore returns true if this time of day is earlier in the day than another.
+func (t TimeOfDay) IsBefore(other TimeOfDay) bool = t.nanos < other.nanos
+
+// IsAfter returns true if this time of day is later in the day than another.
+func (t TimeOfDay) IsAfter(other TimeOfDay) bool = t.nanos > other.nanos
+
+// Min returns the earlier of two times of day.
+func (t TimeOfDay) Min(other TimeOfDay) TimeOfDay = if (t.IsAfter(other)) other else t
+
+// Max returns the later of two times of day.
+func (t TimeOfDay) Max(other TimeOfDay) TimeOfDay = if (t.IsBefore(other)) other else t
+
+// TimeOfDay returns the time of day of the Instant, in UTC.
+func (i Instant) TimeOfDay() TimeOfDay = TimeOfDay(nanos = floorMod(i.sec, 86400) * 1000000000 + i.nsec)
+
 // Timer utilities
 
 // Sleep pauses execution for the given duration.

@@ -7211,3 +7211,12 @@ gala_exec_test(
     src = "tco_block_body.gala",
     expected = "tco_block_body.out",
 )
+
+# time_utils.TimeOfDay: a time of day parsed from a date-less layout, ordered,
+# formatted and put on a date
+gala_exec_test(
+    name = "time_of_day",
+    src = "time_of_day.gala",
+    expected = "time_of_day.out",
+    deps = ["//time_utils"],
+)
