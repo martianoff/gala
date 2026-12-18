@@ -16,10 +16,10 @@ collection_mutable/treemap.gala: half-typed declaration	13262f3188edcfe9	e664681
 collection_mutable/treemap.gala: member being typed	21b8a09df1972b3c	2aa079caf793f507
 collection_mutable/treeset.gala: half-typed declaration	f15fb99ec6d60a71	997686bd4ac0efba
 collection_mutable/treeset.gala: unclosed call	5b445f10d04e9850	021a663ee6223874
-concurrent/future.gala: half-typed declaration	621dfa9347a2ab1e	4dfb3afb26d08173
-concurrent/future.gala: member being typed	426677edeebcebed	9d9c701dc00a88d7
-concurrent/future.gala: truncated	60c6dd0681c21584	d3f8d2ed843544f0
-concurrent/future.gala: unclosed call	e566b9efb0c5fd30	53a12cb4538901d3
+concurrent/future.gala: half-typed declaration	621dfa9347a2ab1e	5fc5ce89cecb4b3f
+concurrent/future.gala: member being typed	426677edeebcebed	09169e766c0f4912
+concurrent/future.gala: truncated	60c6dd0681c21584	2630e845f8f1a284
+concurrent/future.gala: unclosed call	e566b9efb0c5fd30	2a7b725a8c077a1d
 examples/fix024_match_arm_return_in_loop.gala: half-typed declaration	abff6295371acc62	cb15a99d92d614fe
 examples/fix024_match_arm_return_in_loop.gala: unclosed call	dbad94e0bad370fb	f925fa36ab529c4d
 examples/for_range_groupby_key_type.gala: half-typed declaration	220d2af3d84160df	3f4bd40ea1591957
