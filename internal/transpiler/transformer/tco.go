@@ -126,6 +126,19 @@ func (t *galaASTTransformer) tryTransformSelfTailRecursion(
 		return nil, false, nil
 	}
 
+	// The function's own type parameters, which a self-call may write as its
+	// type arguments (`desc[T](n - 1, v)`).
+	var generic *transpiler.FunctionMetadata
+	if funcType.TypeParams != nil {
+		if fm, ok := t.functionByName(funcName); ok && len(fm.TypeParams) > 0 {
+			generic = fm
+		}
+	}
+	var typeParams []string
+	if generic != nil {
+		typeParams = generic.TypeParams
+	}
+
 	// Cheap syntactic gate: only pay for the full branch lowering when a tail
 	// self-call actually exists. Without this, every if-expression-bodied plain
 	// function — the common case in a functional language — would have its
@@ -133,7 +146,7 @@ func (t *galaASTTransformer) tryTransformSelfTailRecursion(
 	// no tail call is found, only to be transformed a second time by the normal
 	// lowering fallback. hasTailSelfCall walks the parse tree without
 	// transforming anything.
-	if !t.hasTailSelfCall(ifExpr, funcName, len(paramNames)) {
+	if !t.hasTailSelfCall(ifExpr, funcName, typeParams, len(paramNames)) {
 		return nil, false, nil
 	}
 
@@ -150,11 +163,7 @@ func (t *galaASTTransformer) tryTransformSelfTailRecursion(
 		paramTypes: paramTypes,
 		retType:    retType,
 		carried:    map[string]bool{},
-	}
-	if funcType.TypeParams != nil {
-		if fm, ok := t.functionByName(funcName); ok && len(fm.TypeParams) > 0 {
-			tc.generic = fm
-		}
+		generic:    generic,
 	}
 
 	ifStmt, found, err := t.buildTailIfStmt(ifExpr, tc)
@@ -177,14 +186,15 @@ func (t *galaASTTransformer) tryTransformSelfTailRecursion(
 }
 
 // hasTailSelfCall reports — without transforming anything — whether the
-// if-expression has a call to funcName with arity argc in tail position. It
+// if-expression has a call to funcName with arity argc in tail position,
+// written with no type arguments or with exactly typeParams. It
 // mirrors the tail positions buildTailBranch rewrites (single-expression
 // branches and nested if-expressions; block branches are not considered), so it
 // is a conservative gate: true means "attempt the rewrite," false means "there
 // is definitely no tail self-call to rewrite."
-func (t *galaASTTransformer) hasTailSelfCall(ifExpr ifExprSrc, funcName string, argc int) bool {
+func (t *galaASTTransformer) hasTailSelfCall(ifExpr ifExprSrc, funcName string, typeParams []string, argc int) bool {
 	for _, b := range ifExpr.branches() {
-		if t.branchHasTailSelfCall(b, funcName, argc) {
+		if t.branchHasTailSelfCall(b, funcName, typeParams, argc) {
 			return true
 		}
 	}
@@ -192,28 +202,49 @@ func (t *galaASTTransformer) hasTailSelfCall(ifExpr ifExprSrc, funcName string, 
 }
 
 // branchHasTailSelfCall is the per-branch half of hasTailSelfCall.
-func (t *galaASTTransformer) branchHasTailSelfCall(b ifBranchSrc, funcName string, argc int) bool {
+func (t *galaASTTransformer) branchHasTailSelfCall(b ifBranchSrc, funcName string, typeParams []string, argc int) bool {
 	e := b.expr()
 	if !e.ok() {
 		return false // block branch: not detected in this slice
 	}
 	if nested := t.ifIn(e); nested.ok() {
-		return t.hasTailSelfCall(nested, funcName, argc)
+		return t.hasTailSelfCall(nested, funcName, typeParams, argc)
 	}
-	call, ok := selfCall(e, funcName)
+	call, ok := selfCall(e, funcName, typeParams)
 	return ok && len(call.args.list) == argc
 }
 
 // selfCall is the call e is when it calls funcName by its bare name, with no
-// type arguments, and false when e is anything else. A call with a match on
-// its result (`f(args) match { ... }`) is not one: the match, not the call, is
-// in tail position.
-func selfCall(e exprSrc, funcName string) (callPat, bool) {
+// type arguments or with exactly typeParams, the function's own, in order
+// (`desc[T](n - 1, v)` inside `desc[T]`, the same instantiation), and false
+// when e is anything else. A call with a match on its result
+// (`f(args) match { ... }`) is not one: the match, not the call, is in tail
+// position.
+func selfCall(e exprSrc, funcName string, typeParams []string) (callPat, bool) {
 	call, ok := patExpr{exprSrc: e}.callPattern()
-	if !ok || call.head.hasCases() || call.hasTypeArgList() || call.head.primaryIdent() != funcName {
+	if !ok || call.head.hasCases() || call.head.primaryIdent() != funcName {
+		return callPat{}, false
+	}
+	if call.hasTypeArgList() && !ownTypeArgs(call, typeParams) {
 		return callPat{}, false
 	}
 	return call, true
+}
+
+// ownTypeArgs reports whether call's type arguments are exactly typeParams,
+// each written as its bare name, in order.
+func ownTypeArgs(call callPat, typeParams []string) bool {
+	args := call.typeArgs.typeArgs()
+	if len(args) == 0 || len(args) != len(typeParams) {
+		return false
+	}
+	for i, a := range args {
+		p := a.solePostfix()
+		if !p.alone() || p.primaryIdent() != typeParams[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // instantiatesAnother reports whether call, a self-call of the generic
@@ -242,7 +273,9 @@ func selfCall(e exprSrc, funcName string) (callPat, bool) {
 // loop step, as it builds.
 func (t *galaASTTransformer) instantiatesAnother(call callPat, tc *tailCtx) (another bool, defaults map[string]transpiler.Type) {
 	fm := tc.generic
-	if fm == nil {
+	// Its own type arguments, written, make it this very function: an
+	// untyped constant then fills the type parameter, as in any call of it.
+	if fm == nil || call.hasTypeArgList() {
 		return false, nil
 	}
 	typed := map[string]transpiler.Type{}
@@ -460,9 +493,12 @@ func (t *galaASTTransformer) buildTailCallStep(
 	tc *tailCtx,
 ) ([]ast.Stmt, bool, error) {
 	// The call target must be exactly the enclosing function's (un-mangled)
-	// name. Explicit type arguments (self[T](...)) are not supported in this
-	// slice.
-	call, ok := selfCall(e, tc.funcName)
+	// name, with no type arguments or its own (self[T](...)).
+	var typeParams []string
+	if tc.generic != nil {
+		typeParams = tc.generic.TypeParams
+	}
+	call, ok := selfCall(e, tc.funcName, typeParams)
 	if !ok {
 		return nil, false, nil
 	}
