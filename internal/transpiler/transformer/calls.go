@@ -8521,11 +8521,15 @@ func (t *galaASTTransformer) takesSlotConstResult(own, r transpiler.Type) bool {
 
 // yieldsOnlyUntypedConsts reports whether e, a lowered value, is made of
 // untyped constants alone: one (isUntypedConstArg), or an if, match or block
-// lowered to a function literal called in place, each value it returns one
-// such (iifeReturns).
+// lowered to a function literal called in place with no arguments, each
+// value it returns one such (iifeReturns).
 func (t *galaASTTransformer) yieldsOnlyUntypedConsts(e ast.Expr) bool {
-	if t.isUntypedConstArg(ast.Unparen(e)) {
+	e = ast.Unparen(e)
+	if t.isUntypedConstArg(e) {
 		return true
+	}
+	if call, isCall := e.(*ast.CallExpr); !isCall || len(call.Args) != 0 {
+		return false
 	}
 	lit, _ := iifeReturns(e, t.yieldsOnlyUntypedConsts)
 	return lit != nil

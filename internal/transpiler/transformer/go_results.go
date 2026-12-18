@@ -592,13 +592,14 @@ func (t *galaASTTransformer) errorBranches(expr ast.Expr) (lit *ast.FuncLit, ret
 	return iifeReturns(expr, t.isErrorOnlyCall)
 }
 
-// iifeReturns returns the func literal of expr, one called in place with no
-// arguments (an if, match or block lowered to one), and its own returns (a
-// nested function's are its own), when it has some and each yields one
-// value yield accepts. lit is nil otherwise.
+// iifeReturns returns the func literal of expr, one called in place (an if,
+// match or block lowered to one, or an applied partial function, which
+// passes its argument), and its own returns (a nested function's are its
+// own), when it has some and each yields one value yield accepts. lit is
+// nil otherwise.
 func iifeReturns(expr ast.Expr, yield func(ast.Expr) bool) (lit *ast.FuncLit, returns []*ast.ReturnStmt) {
 	call, ok := ast.Unparen(expr).(*ast.CallExpr)
-	if !ok || len(call.Args) != 0 {
+	if !ok {
 		return nil, nil
 	}
 	lit, ok = ast.Unparen(call.Fun).(*ast.FuncLit)
