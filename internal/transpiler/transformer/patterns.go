@@ -684,7 +684,8 @@ func (t *galaASTTransformer) transformSimpleBindingOrLiteral(pat patExpr, objExp
 			t.currentScope.vals[name] = false // Treat as var to avoid .Get() wrapping
 			// Set the type of the bound variable to the matched type
 			if matchedType != nil && !matchedType.IsNil() {
-				t.currentScope.valTypes[name] = matchedType
+				// A `Sendable[F]` field binds the F it holds (fieldValueType).
+				t.currentScope.valTypes[name] = fieldValueType(matchedType)
 			} else {
 				// Type is unknown, explicitly set to any so type inference works correctly
 				t.currentScope.valTypes[name] = transpiler.BasicType{Name: "any"}
@@ -2174,7 +2175,7 @@ func (t *galaASTTransformer) lowerDirectUnapplyPattern(
 				varName := patternText
 				t.currentScope.vals[varName] = false
 				if elemType != nil && !elemType.IsNil() {
-					t.currentScope.valTypes[varName] = elemType
+					t.currentScope.valTypes[varName] = fieldValueType(elemType)
 				} else {
 					t.currentScope.valTypes[varName] = transpiler.BasicType{Name: "any"}
 				}
@@ -2464,7 +2465,7 @@ func (t *galaASTTransformer) generateVariableUnapplyPattern(
 				varName := patternText
 				t.currentScope.vals[varName] = false
 				if elemType != nil && !elemType.IsNil() {
-					t.currentScope.valTypes[varName] = elemType
+					t.currentScope.valTypes[varName] = fieldValueType(elemType)
 				} else {
 					t.currentScope.valTypes[varName] = transpiler.BasicType{Name: "any"}
 				}

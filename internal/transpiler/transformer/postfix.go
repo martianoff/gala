@@ -171,7 +171,6 @@ func (t *galaASTTransformer) resolveFieldAccess(base ast.Expr, m memberSrc) (ast
 
 // isImmutableField checks if a field access should be auto-unwrapped via .Get().
 func (t *galaASTTransformer) isImmutableField(xType transpiler.Type, selExpr *ast.SelectorExpr, selName string) bool {
-	xType = fieldValueType(xType)
 	// A field read through an alias of a pointer (`type Ref *T`) is a field
 	// of T, as inferSelectorExprType types it.
 	if ptr, isPtr := t.pointerOf(xType); isPtr {

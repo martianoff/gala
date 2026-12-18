@@ -12,9 +12,7 @@ import (
 // inferSelectorExprType infers the type of a selector expression (e.g., x.Field, pkg.Name).
 // Extracted from getExprTypeNameManualUncached for readability.
 func (t *galaASTTransformer) inferSelectorExprType(e *ast.SelectorExpr) transpiler.Type {
-	// A value of a `Sendable[F]` type (a pattern's binding of such a field)
-	// is an F (fieldValueType).
-	xType := fieldValueType(t.getExprTypeNameManual(e.X))
+	xType := t.getExprTypeNameManual(e.X)
 	// A field read through an alias of a pointer (`type Ref *T`) is a field
 	// of T, and one read through an alias of a generic instance a field of
 	// that instance: `FPair[string]` for `type FPair[B any]
@@ -873,11 +871,11 @@ func (t *galaASTTransformer) inferGetMethodType(e *ast.CallExpr, sel *ast.Select
 	return transpiler.NilType{}
 }
 
-// fieldValueType is fType, a struct field's declared type, as a read of the
-// field types it: a `Sendable[F]` field, bare or in the Immutable a `val`
-// field is, holds an F (Sendable is a marker for the boundary its literal
-// crosses, and F is what Go stores), so its fields and methods are F's
-// (`p.At.X` for `At Sendable[Point]`, #1807).
+// fieldValueType is fType with the `Sendable` marker dropped, bare or inside
+// the Immutable a `val` field is stored in. A `Sendable[F]` field holds an F:
+// the marker only flags the boundary a struct literal crosses, and Go stores
+// F. So a read of the field has F's fields and methods (`p.At.X` for
+// `At Sendable[Point]`, #1807).
 func fieldValueType(fType transpiler.Type) transpiler.Type {
 	if inner, ok := transpiler.UnwrapSendable(fType); ok {
 		return inner
