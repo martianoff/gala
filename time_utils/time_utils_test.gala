@@ -487,14 +487,12 @@ func TestTimeOfDaySinceMidnight(t T) T = Eq(t, TimeOfDayOf(1, 30).Get().SinceMid
 
 func TestTimeOfDayOn(t T) T {
     val date = ParseISO("2024-06-15T22:10:00Z").Get()
-    val at = TimeOfDayOf(7, 45, 30).Get().On(date)
-    Eq(t, at.FormatISO(), "2024-06-15T07:45:30Z")
+    Eq(t, TimeOfDayOf(7, 45, 30).Get().On(date).FormatISO(), "2024-06-15T07:45:30Z")
 }
 
 func TestTimeOfDayOnBeforeEpoch(t T) T {
     val date = ParseISO("1969-12-31T23:00:00Z").Get()
-    val at = TimeOfDayOf(1, 2, 3, 4).Get().On(date)
-    Eq(t, at.FormatRFC3339Nano(), "1969-12-31T01:02:03.000000004Z")
+    Eq(t, TimeOfDayOf(1, 2, 3, 4).Get().On(date).FormatRFC3339Nano(), "1969-12-31T01:02:03.000000004Z")
 }
 
 func TestInstantTimeOfDay(t T) T {
