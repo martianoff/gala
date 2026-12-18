@@ -376,7 +376,7 @@ func (t *galaASTTransformer) weakConstLambdaBindings(lit ast.Expr, ft transpiler
 		for tp, b := range bound {
 			_, seen := out[tp]
 			was, ok := typeSubst[tp]
-			if seen || !ok || transpiler.IsUnusableOrAny(b) || t.followAliasChain(b).String() == t.followAliasChain(was).String() {
+			if seen || !ok || transpiler.IsUnusableOrAny(b) || t.sameUnaliased(b, was) {
 				continue
 			}
 			if out == nil {

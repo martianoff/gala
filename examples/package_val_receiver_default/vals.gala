@@ -1,0 +1,33 @@
+package main
+
+// A package-level binding has the type Go gives it in every file of its
+// package, so a placeholder default on a method of that type takes the
+// type's result both here and in main.gala (#1791).
+
+struct Box[T any](V T)
+
+func (b Box[T]) Ap(f func(int) T = if (_ > 0) 1 else 0) T = f(1)
+
+func boxed[T any](v T) Box[T] = Box(v)
+
+func pick[T any](a T, b T) Box[T] = Box(b)
+
+func mk() Box[float64] = Box(0.5)
+
+// A written type, a call of a non-generic function, a reference to another
+// binding.
+val Written Box[float64] = Box(1.5)
+val Made = mk()
+val Copy = Constant
+
+// Type arguments only constants bind, as Go binds them.
+val Constant = Box(2.5)
+val Widened = pick(1, 2.5)
+var Settable = boxed(1.5)
+
+// An int stays an int.
+val IntBox = Box(3)
+
+func sameFile() {
+    Println(Constant.Ap() / 4, Widened.Ap() / 8, Made.Ap() / 4)
+}

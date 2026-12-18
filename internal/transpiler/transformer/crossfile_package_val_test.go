@@ -83,3 +83,85 @@ func main() {
 	assert.Contains(t, result, "errResp(code.Get())", "cross-file val must unwrap with .Get()")
 	assert.Contains(t, result, "mkName(name.Get())", "cross-file val must unwrap with .Get()")
 }
+
+// TestCrossFilePackageValCertain checks that a package-level binding whose
+// type Go gives it as the transformer does is certain in every file of the
+// package: a placeholder default on a method of its type takes the type's
+// declared result from another file, as it does in the declaring one (#1791).
+// A binding whose type is not certain keeps the body's type.
+func TestCrossFilePackageValCertain(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	valsCode := `package main
+
+struct Box[T any](V T)
+
+func (b Box[T]) Ap(f func(int) T = if (_ > 0) 1 else 0) T = f(1)
+
+func pick[T any](a T, b T) Box[T] = Box(b)
+
+func mk() Box[float64] = Box(0.5)
+
+val Written Box[float64] = Box(1.5)
+val Made = mk()
+val Copy = Constant
+val Constant = Box(2.5)
+val Widened = pick(1, 2.5)
+var Settable = pick(1.5, 2)
+val IntBox = Box(3)
+val Mixed = pick(int64(1), 2)
+`
+	valsPath := filepath.Join(tmpDir, "vals.gala")
+	assert.NoError(t, os.WriteFile(valsPath, []byte(valsCode), 0644))
+
+	mainCode := `package main
+
+func main() {
+    Println(Written.Ap(), Made.Ap(), Copy.Ap(), Constant.Ap(), Widened.Ap(), Settable.Ap(), IntBox.Ap(), Mixed.V)
+}
+`
+	mainPath := filepath.Join(tmpDir, "main.gala")
+	assert.NoError(t, os.WriteFile(mainPath, []byte(mainCode), 0644))
+
+	p := transpiler.NewAntlrGalaParser()
+	parsed := p.ParseFile(mainCode)
+	assert.NoError(t, parsed.Err())
+	a := analyzer.NewGalaAnalyzerWithPackageFiles(p, getStdSearchPath(), []string{valsPath})
+	richAST, err := a.AnalyzeParsed(parsed, mainPath)
+	withNative(richAST, parsed)
+	assert.NoError(t, err)
+
+	for _, tt := range []struct {
+		name    string
+		typ     string
+		certain bool
+	}{
+		{"Written", "Box[float64]", true},  // a written type
+		{"Made", "Box[float64]", true},     // a non-generic function's result
+		{"Copy", "Box[float64]", true},     // a certain binding, declared later
+		{"Constant", "Box[float64]", true}, // a type argument a constant binds
+		{"Widened", "Box[float64]", true},  // the wider of two constants
+		{"Settable", "Box[float64]", true}, // a var
+		{"IntBox", "Box[int]", true},
+		{"Mixed", "Box[int64]", false}, // a conversion is not certain
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			pv := richAST.PackageVals[tt.name]
+			if assert.NotNil(t, pv) {
+				assert.Equal(t, tt.typ, pv.Type.String())
+				assert.Equal(t, tt.certain, pv.Certain)
+			}
+		})
+	}
+
+	tr := transformer.NewGalaASTTransformer()
+	fset, file, err := tr.Transform(richAST)
+	assert.NoError(t, err)
+	result, err := generator.NewGoCodeGenerator().Generate(fset, file)
+	assert.NoError(t, err)
+	checkGeneratedGo(t, result)
+	for _, recv := range []string{"Written.Get()", "Made.Get()", "Copy.Get()", "Constant.Get()", "Widened.Get()", "Settable"} {
+		assert.Contains(t, result, recv+".Ap(func(__p0 int) float64", recv)
+	}
+	assert.Contains(t, result, "IntBox.Get().Ap(func(__p0 int) int")
+}

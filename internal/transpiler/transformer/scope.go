@@ -937,6 +937,21 @@ func (t *galaASTTransformer) registerPackageVal(name string, meta *transpiler.Pa
 			t.markBoxVar(name)
 		}
 	}
+	if meta.Certain && t.certainType(meta.Type) {
+		t.markCertainType(name)
+	}
+}
+
+// packageValCertain reports whether name, a package-level binding this file
+// declares with type typ, is one the analyzer marked certain with that type
+// (PackageValMetadata.Certain), as every other file of the package reads it
+// (registerPackageVal).
+func (t *galaASTTransformer) packageValCertain(name string, typ transpiler.Type) bool {
+	if !t.valsAreBoxed() || t.richAST == nil {
+		return false
+	}
+	meta := t.richAST.PackageVals[name]
+	return meta != nil && meta.Certain && t.certainType(meta.Type) && t.sameUnaliased(meta.Type, typ)
 }
 
 // registerDotImportedVals binds the bindings of every dot-imported GALA package

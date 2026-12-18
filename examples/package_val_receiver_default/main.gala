@@ -1,0 +1,9 @@
+package main
+
+func main() {
+    sameFile()
+    Println(Written.Ap() / 4, Made.Ap() / 4, Copy.Ap() / 4)
+    Println(Constant.Ap() / 4, Widened.Ap() / 8, Settable.Ap() / 4)
+    Settable = boxed(0.5)
+    Println(Settable.Ap() / 2, IntBox.Ap() / 2)
+}

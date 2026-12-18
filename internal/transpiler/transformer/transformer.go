@@ -209,9 +209,10 @@ type galaASTTransformer struct {
 	patternReads map[*ast.CallExpr]bool
 
 	// valTypes, when non-nil, puts transform in the mode InferPackageValTypes
-	// runs it in: only the file's package-level val/var declarations are
-	// lowered, and the element type each binding takes is recorded here.
-	valTypes map[string]transpiler.Type
+	// runs it in (inferringPackageVals): only the file's package-level
+	// val/var declarations are lowered, and the element type each binding
+	// takes is recorded here.
+	valTypes map[string]PackageValType
 
 	// onNativeDecl, when set, is told of each top-level declaration the
 	// native walk lowers. It observes and changes nothing;
@@ -351,12 +352,25 @@ func (t *galaASTTransformer) Transform(richAST *transpiler.RichAST) (*token.File
 // Types map the transform may extend.
 //
 // The file is walked as its transform walks it (see newWalkSource), on its
-// native tree; types is empty when it has none.
-func InferPackageValTypes(richAST *transpiler.RichAST) map[string]transpiler.Type {
+// native tree; the result is empty when it has none.
+func InferPackageValTypes(richAST *transpiler.RichAST) map[string]PackageValType {
 	t := NewGalaASTTransformer().(*galaASTTransformer)
-	t.valTypes = make(map[string]transpiler.Type)
+	t.valTypes = make(map[string]PackageValType)
 	_, _, _ = t.transform(richAST, false)
 	return t.valTypes
+}
+
+// PackageValType is the type InferPackageValTypes gives a package-level
+// binding, and whether Go types it so too (PackageValMetadata.Certain).
+type PackageValType struct {
+	Type    transpiler.Type
+	Certain bool
+}
+
+// inferringPackageVals reports whether transform runs in the mode
+// InferPackageValTypes runs it in.
+func (t *galaASTTransformer) inferringPackageVals() bool {
+	return t.valTypes != nil
 }
 
 // lowersCleanly lowers one top-level declaration, reporting whether it lowered
@@ -381,8 +395,8 @@ func (t *galaASTTransformer) lowersCleanly(decl native.GalaNodeRef) (ok bool) {
 }
 
 // recordPackageValTypes lowers the package-level val/var declarations among
-// decls and records the type each binding takes in t.valTypes
-// (InferPackageValTypes).
+// decls and records the type each binding takes, and whether it is certain,
+// in t.valTypes (InferPackageValTypes).
 func (t *galaASTTransformer) recordPackageValTypes(decls []native.GalaNodeRef) {
 	for _, decl := range decls {
 		names, ok := bindingNames(decl)
@@ -391,7 +405,7 @@ func (t *galaASTTransformer) recordPackageValTypes(decls []native.GalaNodeRef) {
 		}
 		for _, name := range names {
 			if typ, _, bound := t.scopeLookup(name); bound && transpiler.HasResult(typ) {
-				t.valTypes[name] = typ
+				t.valTypes[name] = PackageValType{Type: typ, Certain: t.hasCertainType(name)}
 			}
 		}
 	}
@@ -657,7 +671,7 @@ func (t *galaASTTransformer) transform(richAST *transpiler.RichAST, collectLSPMe
 	})
 
 	decls := src.topDecls()
-	if t.valTypes != nil {
+	if t.inferringPackageVals() {
 		t.recordPackageValTypes(decls)
 		return nil, nil, nil
 	}
@@ -1249,6 +1263,12 @@ func (t *galaASTTransformer) bindAllForwardAliases() func() {
 // The hop count bounds a chain that refers back to itself.
 func (t *galaASTTransformer) followAliasChain(typ transpiler.Type) transpiler.Type {
 	return t.walkAliasChain(typ, nil)
+}
+
+// sameUnaliased reports whether a and b name the same type once each is
+// followed to the end of its alias chain (followAliasChain).
+func (t *galaASTTransformer) sameUnaliased(a, b transpiler.Type) bool {
+	return t.followAliasChain(a).String() == t.followAliasChain(b).String()
 }
 
 // walkAliasChain is followAliasChain stopping early at the first type stop

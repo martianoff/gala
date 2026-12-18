@@ -280,7 +280,7 @@ func (t *galaASTTransformer) prepBindEntry(e bindEntry, res *bindResult) (preppe
 		// The FlatMap callback takes exactly the monad's element type, so the
 		// annotation must name it.
 		if !transpiler.IsUnusable(elemType) && t.isSettledType(elemType) &&
-			t.followAliasChain(annotated).String() != t.followAliasChain(elemType).String() {
+			!t.sameUnaliased(annotated, elemType) {
 			return preppedBind{}, t.semanticErrorAtNode(e.at,
 				"`"+e.name+"` is annotated "+annotated.String()+", but "+recvType.String()+" binds a value of type "+elemType.String()+
 					"; annotate it "+elemType.String()+" or drop the annotation")
