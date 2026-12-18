@@ -5547,6 +5547,15 @@ gala_exec_test(
     deps = [":own_go_func_multi_results"],
 )
 
+# A Go library's exported alias of a type of its internal package is written
+# by the alias's own name (#1509).
+gala_exec_test(
+    name = "go_internal_alias",
+    src = "go_internal_alias/main.gala",
+    expected = "go_internal_alias/main.out",
+    deps = ["//examples/go_internal_alias_bridge"],
+)
+
 # Lambdas and results whose Go types are written through Go aliases of a
 # generic struct instance or a fixed-length array (#1456).
 gala_exec_test(

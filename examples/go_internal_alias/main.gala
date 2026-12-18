@@ -1,0 +1,21 @@
+package main
+
+import lib "martianoff/gala/examples/go_internal_alias_bridge"
+
+// A Go library's exported alias of a type of its internal package is
+// written by the alias's name, which GALA code can import, wherever the
+// generated Go writes the type (#1509).
+
+func total(o *lib.Options) int = o.N + o.Double()
+
+func main() {
+    val o = Some(lib.NewOptions(5))
+    Println(o.Map((p) => p.N).GetOrElse(0))
+    Println(o.Map((p) => p.Double()).GetOrElse(0))
+    Println(lib.Apply((p) => p.N + 1))
+    Println(total(lib.NewOptions(2)))
+    val h = lib.Hold()
+    Println(h.Opt.N)
+    Println(Some(lib.Top()).Map((l) => l + 1).GetOrElse(0))
+    Println(Some(h.Levels).IsDefined())
+}
