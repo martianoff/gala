@@ -58,6 +58,9 @@ func TestHiddenOwnTypeLookups(t *testing.T) {
 		{"Apply through a method's result", "func call[T any](b PtrBox, x T) int = b.Inner()(3)", "b.Inner().Apply(3)"},
 		{"method through a method's result", "func call[T any](b PtrBox, x T) int = b.Inner().Twice()", "b.Inner().Twice()"},
 		{"a function's result passed to its parameter", "func call[T any](b PtrBox, x T) int = pass(pass(b.R))(3)", "pass(pass(b.R.Get())).Apply(3)"},
+		// A function value for a by-name parameter is passed as itself:
+		// nothing writes the type (#1785).
+		{"a function value passed for a thunk", "func lazy(g func() *T) int = g().V\nfunc mkp() *T = nil\nfunc call[T any](x T) int = lazy(mkp)", "lazy(mkp)"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -81,6 +84,11 @@ func TestHiddenOwnTypeWritten(t *testing.T) {
 		// signature (#1782).
 		"lambda typed by a function's parameter": "func call[T any](b PtrBox, x T) int = each(b.R, (p) => p.Twice())",
 		"lambda typed by a method's parameter":   "func call[T any](b PtrBox, x T) int = b.Each((p) => p.Twice())",
+		// A value for a by-name parameter is wrapped in a thunk whose result
+		// is the slot's (#1785).
+		"thunk of a function's parameter": "func lazy(g func() *T) int = g().V\nfunc call[T any](b PtrBox, x T) int = lazy(pass(b.R))",
+		"thunk of a method's parameter":   "func (b PtrBox) Lazy(g func() T) int = g().V\nfunc call[T any](b ValBox, p PtrBox, x T) int = p.Lazy(b.R)",
+		"thunk of a generic result":       "func lazy(g func() Option[*T]) int = g().Get().V\nfunc call[T any](b PtrBox, x T) int = lazy(Some(pass(b.R)))",
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := trans.Transpile(hiddenOwnTypeDecls+input+"\n", "")

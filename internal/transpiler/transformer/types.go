@@ -407,8 +407,7 @@ func (t *galaASTTransformer) spellType(typ transpiler.Type) ast.Expr {
 				return t.stdIdent(v.Name)
 			}
 			if t.hiddenOwnType(v) {
-				panic(galaerr.NewCodedSemanticError(galaerr.CodeHiddenPackageType, t.lastLine, t.lastCol,
-					hiddenOwnTypeMessage(v.Name), hiddenOwnTypeHint(v.Name)))
+				panic(t.hiddenOwnTypeError(v.Name))
 			}
 			// A foreign Go package whose *name* collides with the current GALA
 			// package (e.g. `io/fs` — package name "fs" — referenced from GALA's
