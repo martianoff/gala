@@ -1733,7 +1733,7 @@ func (t *galaASTTransformer) tryRewriteAsPlaceholderLambda(
 		return nil, false, nil
 	}
 	placeholderCount := len(newPlaceholderTakes(e).index)
-	if placeholderCount == 0 || t.callOwnsPlaceholders(e, placeholderCount) {
+	if placeholderCount == 0 || t.callOwnsPlaceholdersAgainst(e, placeholderCount, placeholderScopeType(ft.Params[:min(placeholderCount, len(ft.Params))])) {
 		return nil, false, nil
 	}
 	if e.node.Ok() {

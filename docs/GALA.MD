@@ -2699,6 +2699,13 @@ Which `_` the lambda takes:
   the call's slot takes a function (`nums.Map(_ * 2)` inside the expression),
   and the outer lambda's otherwise: `nums.Map(if (isBig(_)) 1 else 0)` is
   `(x) => if (isBig(x)) 1 else 0`.
+- An argument that is `_` or a member of it (`_.f`, `_.Inc()`) filling a
+  generic call's function-typed parameter is that call's own placeholder
+  when the outer lambda's `_` could not make it the function: nothing
+  outside binds `_`, or the outer `_` makes it a value that is no function.
+  `applyC(lift(_.Inc()), c)` is `applyC(lift((x) => x.Inc()), c)`, while
+  `pickOp(lift(_.f), op)` for a function field `f` is
+  `pickOp((o) => lift(o.f), op)`.
 
 The rewrite is gated on the argument's expected type being a function type
 — GALA only rewrites when it can see that a lambda is wanted at the call

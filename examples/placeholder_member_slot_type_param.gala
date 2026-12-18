@@ -1,0 +1,33 @@
+package main
+
+import . "martianoff/gala/collection_immutable"
+
+// A generic call whose argument is a member chain on `_` takes its type
+// parameter from the slot when `_` there can only be the call's own: nothing
+// outside binds it, or the `_` a placeholder of the slot would bind makes the
+// chain a value that is no function. `lift(_.Inc())` filling a
+// `func(Counter) Counter` is `lift((c) => c.Inc())`. Where the chain is a
+// function, `_` stays the slot's: `pickOp(lift(_.f), op)` is
+// `pickOp((o) => lift(o.f), op)`.
+struct Counter(n int)
+
+func (c Counter) Inc() Counter = Counter(c.n + 1)
+
+func lift[A any](f func(A) A) func(A) A = f
+
+func applyC(h func(Counter) Counter, c Counter) Counter = h(c)
+
+struct Op(f func(int) int)
+
+func twice(n int) int = n * 2
+
+func pickOp(h func(Op) func(int) int, o Op) int = h(o)(5)
+
+func main() {
+    val inc func(Counter) Counter = lift(_.Inc())
+    Println(inc(Counter(1)).n)
+    Println(applyC(lift(_.Inc()), Counter(1)).n)
+    Println(applyC(lift(_.Inc().Inc()), Counter(1)).n)
+    Println(ArrayOf(Counter(1), Counter(5)).Map(lift(_.Inc())).Map(_.n))
+    Println(pickOp(lift(_.f), Op(twice)))
+}

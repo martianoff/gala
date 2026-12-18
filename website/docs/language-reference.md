@@ -1324,6 +1324,13 @@ val sizes  = rs.Map(if (_.Lo > 1) nums.Map(_ * 2).Size() else 0)
                                                       // ≡ (r) => if (r.Lo > 1) nums.Map((x) => x * 2).Size() else 0
 ```
 
+An argument that is `_` or a member of it (`_.f`, `_.Inc()`) filling a generic
+call's function-typed parameter is that call's own placeholder when the outer
+lambda's `_` could not make it the function: nothing outside binds `_`, or the
+outer `_` makes it a value that is no function. `applyC(lift(_.Inc()), c)` is
+`applyC(lift((x) => x.Inc()), c)`, while `pickOp(lift(_.f), op)` for a
+function field `f` is `pickOp((o) => lift(o.f), op)`.
+
 A placeholder lambda around a string does not take a `_` inside the string.
 Inside the `${...}` of an `s"..."` or `f"..."` string, a `_` may be read only
 as a placeholder of a lambda written inside that `${...}`; reading a `_` that
