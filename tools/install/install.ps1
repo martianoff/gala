@@ -187,8 +187,11 @@ try {
         Remove-Item -LiteralPath $staged -Force -ErrorAction SilentlyContinue
         if ($aside -and -not (Test-Path -LiteralPath $target)) {
             Move-Item -LiteralPath $aside -Destination $target -ErrorAction SilentlyContinue
+            if (-not (Test-Path -LiteralPath $target)) {
+                throw "gala install: error: cannot replace $target ($reason), and could not put the old gala back: it is now $aside. Rename that file to gala.exe to restore it, then run this again"
+            }
         }
-        throw "gala install: error: cannot replace $target ($reason); check that $InstallDir is writable, or pick another directory with -InstallDir"
+        throw "gala install: error: cannot replace $target ($reason); the old gala.exe is still in place. Check that $InstallDir is writable, or pick another directory with -InstallDir"
     }
     # Only now, with the new gala.exe in place, delete the copies moved aside
     # by this run and earlier ones. A copy that is still running cannot be
