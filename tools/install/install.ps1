@@ -108,6 +108,13 @@ if ($Version -notmatch '^[0-9A-Za-z.+-]+$') {
     throw "gala install: error: '$Version' is not a release version (expected something like 0.101.0)"
 }
 
+# Deletes the gala.exe copies an update moved aside. One that is still
+# running cannot be deleted yet and is left for the next run.
+function Clear-OldGala([string]$Dir) {
+    Get-ChildItem -LiteralPath $Dir -Filter 'gala.exe.*.old' -ErrorAction SilentlyContinue |
+        Remove-Item -Force -ErrorAction SilentlyContinue
+}
+
 # --- download and verify ----------------------------------------------------
 
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("gala-install-" + [Guid]::NewGuid().ToString('N'))
@@ -153,11 +160,27 @@ try {
         throw "gala install: error: cannot create $InstallDir; pick a writable directory with -InstallDir"
     }
     $target = Join-Path $InstallDir 'gala.exe'
+    # Windows cannot overwrite or delete a running program, and an editor's
+    # `gala lsp` keeps gala.exe running. It can rename one, though, so an
+    # existing gala.exe is moved aside first: the running process keeps using
+    # the old file, and the next start of `gala` gets the new one. Old copies
+    # are deleted here, or on a later run if one was still running.
+    Clear-OldGala $InstallDir
+    $aside = $null
     try {
-        Move-Item -Force -Path $binaryFile -Destination $target
+        if (Test-Path -LiteralPath $target) {
+            $aside = Join-Path $InstallDir ("gala.exe.{0}.old" -f [Guid]::NewGuid().ToString('N').Substring(0, 8))
+            Move-Item -LiteralPath $target -Destination $aside
+        }
+        Move-Item -LiteralPath $binaryFile -Destination $target
     } catch {
-        throw "gala install: error: cannot write $target ($($_.Exception.Message)). If gala.exe is running (an editor's language server, for example), close it and run this again"
+        $reason = $_.Exception.Message
+        if ($aside -and -not (Test-Path -LiteralPath $target)) {
+            Move-Item -LiteralPath $aside -Destination $target -ErrorAction SilentlyContinue
+        }
+        throw "gala install: error: cannot write $target ($reason). Check that $InstallDir is writable, or pick another directory with -InstallDir"
     }
+    Clear-OldGala $InstallDir
 } finally {
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $tmp
 }

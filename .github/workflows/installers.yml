@@ -150,6 +150,29 @@ jobs:
           $out = & "$dir\gala.exe" version
           if ("$out" -notmatch "^GALA version $([regex]::Escape($version))") { throw "unexpected 'gala version' output: $out" }
 
+      # An editor's `gala lsp` keeps gala.exe running, and Windows will not
+      # overwrite a running program. Updating must still succeed.
+      - name: Update while gala.exe is running
+        run: |
+          $version = (Get-Content -Raw bucket\gala.json | ConvertFrom-Json).version
+          $dir = "$env:RUNNER_TEMP\gala-running"
+          powershell -NoProfile -ExecutionPolicy Bypass -File tools\install\install.ps1 -Version $version -InstallDir $dir -NoModifyPath
+          if ($LASTEXITCODE -ne 0) { throw "first install failed" }
+          $lsp = Start-Process "$dir\gala.exe" -ArgumentList 'lsp' -PassThru -WindowStyle Hidden
+          Start-Sleep 2
+          if ($lsp.HasExited) { throw "gala lsp did not stay running, so this step tests nothing" }
+          powershell -NoProfile -ExecutionPolicy Bypass -File tools\install\install.ps1 -Version $version -InstallDir $dir -NoModifyPath
+          if ($LASTEXITCODE -ne 0) { throw "install.ps1 could not update a running gala.exe" }
+          $out = & "$dir\gala.exe" version
+          if ("$out" -notmatch "^GALA version $([regex]::Escape($version))") { throw "unexpected 'gala version' output: $out" }
+          Stop-Process -Id $lsp.Id -Force
+          $lsp.WaitForExit()
+          # The next run deletes the copy that was moved aside.
+          powershell -NoProfile -ExecutionPolicy Bypass -File tools\install\install.ps1 -Version $version -InstallDir $dir -NoModifyPath
+          if ($LASTEXITCODE -ne 0) { throw "third install failed" }
+          $left = Get-ChildItem $dir -Filter 'gala.exe.*.old'
+          if ($left) { throw "old copies were not cleaned up: $($left.Name -join ', ')" }
+
       - name: A checksum mismatch installs nothing
         run: |
           # The installer is expected to fail here; its error output must not
