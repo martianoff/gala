@@ -1,4 +1,4 @@
-load("@rules_go//go:def.bzl", "go_library")
+load("@rules_go//go:def.bzl", "go_library", "go_test")
 load("//internal/stdlib:shipped_sources.bzl", "stdlib_shipped_sources")
 
 exports_files(["types.go"])
@@ -13,3 +13,9 @@ go_library(
 
 # Declares :shipped_sources for the stdlib embed completeness test.
 stdlib_shipped_sources()
+
+go_test(
+    name = "go_interop_test",
+    srcs = ["join_test.go"],
+    embed = [":go_interop"],
+)

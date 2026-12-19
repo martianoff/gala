@@ -1118,33 +1118,15 @@ func (a Array[T]) ToList() List[T] {
 }
 
 // String returns a string representation of the array.
-func (a Array[T]) String() string {
-    if a.length == 0 {
-        return "Array()"
-    }
-    var result = "Array("
-    for i := 0; i < a.length; i++ {
-        if i > 0 {
-            result = result + ", "
-        }
-        result = result + s"${a.Get(i)}"
-    }
-    return result + ")"
-}
+func (a Array[T]) String() string = s"Array(${a.MkString(", ")})"
 
 // MkString joins elements into a string with separator.
 func (a Array[T]) MkString(sep string) string {
-    if a.length == 0 {
-        return ""
-    }
-    var result = ""
+    var parts = go_interop.SliceWithCapacity[string](a.length)
     for i := 0; i < a.length; i++ {
-        if i > 0 {
-            result = result + sep
-        }
-        result = result + s"${a.Get(i)}"
+        parts = go_interop.SliceAppend(parts, s"${a.Get(i)}")
     }
-    return result
+    return go_interop.JoinStrings(parts, sep)
 }
 
 // === Sorting ===

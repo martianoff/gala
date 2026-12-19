@@ -4,6 +4,7 @@ import (
     . "martianoff/gala/std"
     . "martianoff/gala/collection_immutable"
     "martianoff/gala/lazy"
+    "martianoff/gala/go_interop"
 )
 
 // Stream is a lazy, potentially infinite sequence.
@@ -548,23 +549,18 @@ func (s Stream[T]) Size() int = s.Count()
 // MkString joins elements into a string with separator.
 // WARNING: Will not terminate for infinite streams!
 func (s Stream[T]) MkString(sep string) string {
-    var result = ""
-    var first = true
+    var parts = go_interop.SliceEmpty[string]()
     var current = s
     for current.NonEmpty() {
         current match {
             case StreamCons(h, tail) => {
-                if !first {
-                    result = result + sep
-                }
-                result = result + s"${h}"
-                first = false
+                parts = go_interop.SliceAppend(parts, s"${h}")
                 current = tail
             }
             case _ => {}
         }
     }
-    return result
+    return go_interop.JoinStrings(parts, sep)
 }
 
 // String returns a string representation.

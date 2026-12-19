@@ -145,6 +145,7 @@ go_test(
         "iterable_impl_test.go",
         "list_differential_test.go",
         "map_set_differential_test.go",
+        "mkstring_test.go",
         "rbtree_invariant_test.go",
     ],
     embed = [":collection_immutable"],

@@ -29,6 +29,7 @@ go_library(
     visibility = ["//visibility:public"],
     deps = [
         "//collection_immutable",
+        "//go_interop",
         "//lazy",
         "//std",
     ],
@@ -47,7 +48,10 @@ gala_test(
 #   bazel run //stream:stream_bench -- -test.bench=. -test.benchmem -test.run='^$'
 go_test(
     name = "stream_bench",
-    srcs = ["stream_bench_test.go"],
+    srcs = [
+        "mkstring_test.go",
+        "stream_bench_test.go",
+    ],
     embed = [":stream"],
     deps = [
         "//collection_immutable",

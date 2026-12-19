@@ -704,41 +704,17 @@ func (l List[T]) ToGoSlice() []T {
 }
 
 // String returns a string representation of the list.
-func (l List[T]) String() string {
-    if l.length == 0 {
-        return "List()"
-    }
-    var result = "List("
-    var current = l
-    var first = true
-    for current.length > 0 {
-        if !first {
-            result = result + ", "
-        }
-        result = result + s"${current.head}"
-        current = *current.tail.Get()
-        first = false
-    }
-    return result + ")"
-}
+func (l List[T]) String() string = s"List(${l.MkString(", ")})"
 
 // MkString joins elements into a string with separator.
 func (l List[T]) MkString(sep string) string {
-    if l.length == 0 {
-        return ""
-    }
-    var result = ""
+    var parts = go_interop.SliceWithCapacity[string](l.length)
     var current = l
-    var first = true
     for current.length > 0 {
-        if !first {
-            result = result + sep
-        }
-        result = result + s"${current.head}"
+        parts = go_interop.SliceAppend(parts, s"${current.head}")
         current = *current.tail.Get()
-        first = false
     }
-    return result
+    return go_interop.JoinStrings(parts, sep)
 }
 
 // ToArray converts the list to an Array.

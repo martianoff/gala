@@ -139,6 +139,7 @@ go_test(
     srcs = [
         "iterable_impl_test.go",
         "map_set_differential_test.go",
+        "mkstring_test.go",
         "seq_differential_test.go",
     ],
     embed = [":collection_mutable"],

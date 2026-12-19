@@ -647,33 +647,15 @@ func (a Ptr[Array[T]]) ToGoSlice() []T {
 }
 
 // String returns a string representation of the array.
-func (a Ptr[Array[T]]) String() string {
-    if a.elements.Size() == 0 {
-        return "Array()"
-    }
-    var result = "Array("
-    for i := 0; i < a.elements.Size(); i++ {
-        if i > 0 {
-            result = result + ", "
-        }
-        result = result + s"${a.elements[i]}"
-    }
-    return result + ")"
-}
+func (a Ptr[Array[T]]) String() string = s"Array(${a.MkString(", ")})"
 
 // MkString joins elements into a string with separator.
 func (a Ptr[Array[T]]) MkString(sep string) string {
-    if a.elements.Size() == 0 {
-        return ""
-    }
-    var result = ""
+    var parts = go_interop.SliceWithCapacity[string](a.elements.Size())
     for i := 0; i < a.elements.Size(); i++ {
-        if i > 0 {
-            result = result + sep
-        }
-        result = result + s"${a.elements[i]}"
+        parts = go_interop.SliceAppend(parts, s"${a.elements[i]}")
     }
-    return result
+    return go_interop.JoinStrings(parts, sep)
 }
 
 // ToList converts the array to a mutable List.
