@@ -130,13 +130,13 @@ func (t *galaASTTransformer) tryTransformSelfTailRecursion(
 	// apply, as the normal lowering lowers the body again.
 	undoImports, undo := t.snapshotCodecImports(), t.snapshotTrialLowering()
 	stmts, found, err := t.buildTailExprBranch(body, tc)
-	if err != nil && !errors.Is(err, errTailFallback) {
+	if err != nil {
 		return nil, false, err
 	}
 	// Defensive: the syntactic gate said a tail self-call exists, but the full
 	// pass can still reject it (e.g. named/spread args, or a match that keeps
-	// the recursion, errTailFallback) — fall back cleanly.
-	if err != nil || !found {
+	// the recursion) — fall back cleanly.
+	if !found {
 		undoImports()
 		undo()
 		return nil, false, nil
@@ -255,9 +255,6 @@ func (t *galaASTTransformer) tryTransformBlockSelfTailRecursion(
 			return nil, nil
 		}
 		last, found, err := t.buildTailExprBranch(tail, tc)
-		if errors.Is(err, errTailFallback) {
-			return nil, nil
-		}
 		if err != nil || !found {
 			return nil, err
 		}
@@ -592,9 +589,13 @@ func (t *galaASTTransformer) buildTailExprBranch(e exprSrc, tc *tailCtx) ([]ast.
 		return []ast.Stmt{ifStmt}, found, nil
 	}
 	// A match with a tail self-call in an arm is lowered by the match
-	// lowering, as statements (buildTailMatch).
+	// lowering, as statements (buildTailMatch). One that keeps the recursion
+	// is a terminal value, below, as before: the other branches still loop.
 	if m := t.bareMatch(e); m.ok() && t.matchHasTailSelfCall(m, tc.funcName, tc.typeParams(), len(tc.paramNames)) {
-		return t.buildTailMatch(e, tc)
+		stmts, found, err := t.buildTailMatch(e, tc)
+		if !errors.Is(err, errTailFallback) {
+			return stmts, found, err
+		}
 	}
 
 	// Direct tail self-call.

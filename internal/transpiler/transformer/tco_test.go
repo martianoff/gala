@@ -1047,6 +1047,23 @@ func main() {
 			mustMiss: []string{"for {"},
 		},
 		{
+			// The match keeps its recursion, the if's other branch still
+			// loops.
+			name: "a match in an if branch that keeps the recursion",
+			input: `package main
+
+func f(n int, acc int) int = if (n > 0) f(n - 1, acc + 1) else Some(acc) match {
+    case Some(n) if n > 100 => f(0, n - 100)
+    case _ => acc
+}
+
+func main() {
+    Println(f(3, 0))
+}
+`,
+			mustHave: []string{"for {", "n, acc = ", "return f(0, n-100)"},
+		},
+		{
 			// The tail call names the binding, not the function.
 			name: "a pattern binding named like the function",
 			input: `package main

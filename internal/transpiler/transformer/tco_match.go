@@ -3,6 +3,7 @@ package transformer
 import (
 	"errors"
 	"go/ast"
+	"maps"
 	"slices"
 
 	galaparser "martianoff/gala/internal/parser"
@@ -50,8 +51,8 @@ type tailLoop struct {
 // value in (slot.hoist): never declared, as each store of it is a `return`.
 const tailLoopTarget = "_tail_loop"
 
-// errTailFallback reports that the trailing match keeps the function's real
-// recursion: the caller lowers the body as before.
+// errTailFallback reports that a match in tail position keeps the function's
+// real recursion: the caller lowers it as a terminal value, as before.
 var errTailFallback = errors.New("self tail call: keep the recursion")
 
 // isTailHoist reports whether s is the slot of a value in tail position of
@@ -109,23 +110,32 @@ func (t *galaASTTransformer) buildTailMatch(m exprSrc, tc *tailCtx) ([]ast.Stmt,
 	outer := t.tailLoop
 	t.tailLoop = &tailLoop{tc: tc, retType: t.astTypeToTranspilerType(tc.retType)}
 	defer func() { t.tailLoop = outer }()
-	first := len(tc.steps)
+	// What the trial records, in the transformer and in tc, is taken back
+	// when the match keeps the recursion.
+	first, carried := len(tc.steps), maps.Clone(tc.carried)
+	undoImports, undo := t.snapshotCodecImports(), t.snapshotTrialLowering()
+	fallback := func() ([]ast.Stmt, bool, error) {
+		undoImports()
+		undo()
+		tc.steps, tc.carried = tc.steps[:first], carried
+		return nil, false, errTailFallback
+	}
 	s := t.tailResultSlot(tc)
 	s.hoist = tailLoopTarget
 	expr, err := t.lowerAgainst(m, s, false)
 	if err != nil {
-		return nil, false, errTailFallback
+		return fallback()
 	}
 	hv, ok := t.takeHoisted(expr)
 	if !ok {
-		return nil, false, errTailFallback
+		return fallback()
 	}
 	steps := tc.steps[first:]
 	if len(steps) == 0 {
 		return hv.stmts, false, nil
 	}
 	if stepInFuncLit(hv.stmts, steps) || shadowsStep(stepScopeNames(hv.stmts, steps), tc) {
-		return nil, false, errTailFallback
+		return fallback()
 	}
 	// The subject, a guard or a binding may keep a parameter: it must be
 	// that iteration's.
