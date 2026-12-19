@@ -1,7 +1,6 @@
 package stream
 
 import (
-    gostrings "strings"
     . "martianoff/gala/std"
     . "martianoff/gala/collection_immutable"
     "martianoff/gala/lazy"
@@ -561,7 +560,7 @@ func (s Stream[T]) MkString(sep string) string {
             case _ => {}
         }
     }
-    return gostrings.Join(parts, sep)
+    return go_interop.JoinStrings(parts, sep)
 }
 
 // String returns a string representation.

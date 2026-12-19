@@ -1,7 +1,6 @@
 package collection_mutable
 
 import (
-    gostrings "strings"
     . "martianoff/gala/std"
     "martianoff/gala/go_interop"
 )
@@ -802,7 +801,7 @@ func (l Ptr[List[T]]) MkString(sep string) string {
         parts = go_interop.SliceAppend(parts, s"${node.value}")
         current = node.next
     }
-    return gostrings.Join(parts, sep)
+    return go_interop.JoinStrings(parts, sep)
 }
 
 // === Sorting ===

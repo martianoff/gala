@@ -1,7 +1,6 @@
 package collection_mutable
 
 import (
-    gostrings "strings"
     . "martianoff/gala/std"
     "martianoff/gala/go_interop"
 )
@@ -656,7 +655,7 @@ func (a Ptr[Array[T]]) MkString(sep string) string {
     for i := 0; i < a.elements.Size(); i++ {
         parts = go_interop.SliceAppend(parts, s"${a.elements[i]}")
     }
-    return gostrings.Join(parts, sep)
+    return go_interop.JoinStrings(parts, sep)
 }
 
 // ToList converts the array to a mutable List.

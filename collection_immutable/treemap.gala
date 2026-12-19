@@ -1,7 +1,6 @@
 package collection_immutable
 
 import (
-    gostrings "strings"
     . "martianoff/gala/std"
     "martianoff/gala/go_interop"
     "martianoff/gala/go_builtins"
@@ -917,7 +916,7 @@ func (m TreeMap[K, V]) MkString(sep string) string {
     m.ForEachKV((k K, v V) => {
         parts = go_interop.SliceAppend(parts, s"$k -> $v")
     })
-    return gostrings.Join(parts, sep)
+    return go_interop.JoinStrings(parts, sep)
 }
 
 // === Element Access ===

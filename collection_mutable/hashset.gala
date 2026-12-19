@@ -1,7 +1,6 @@
 package collection_mutable
 
 import (
-    gostrings "strings"
     . "martianoff/gala/std"
     "martianoff/gala/go_interop"
 )
@@ -606,7 +605,7 @@ func (s Ptr[HashSet[T]]) MkString(sep string) string {
     s.ForEach((elem T) => {
         parts = go_interop.SliceAppend(parts, s"$elem")
     })
-    return gostrings.Join(parts, sep)
+    return go_interop.JoinStrings(parts, sep)
 }
 
 // === Sorting ===

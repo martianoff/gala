@@ -1,7 +1,6 @@
 package collection_immutable
 
 import (
-    gostrings "strings"
     . "martianoff/gala/std"
     "martianoff/gala/go_interop"
     "martianoff/gala/go_builtins"
@@ -1127,7 +1126,7 @@ func (a Array[T]) MkString(sep string) string {
     for i := 0; i < a.length; i++ {
         parts = go_interop.SliceAppend(parts, s"${a.Get(i)}")
     }
-    return gostrings.Join(parts, sep)
+    return go_interop.JoinStrings(parts, sep)
 }
 
 // === Sorting ===

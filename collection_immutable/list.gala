@@ -1,7 +1,6 @@
 package collection_immutable
 
 import (
-    gostrings "strings"
     . "martianoff/gala/std"
     "martianoff/gala/go_interop"
     "martianoff/gala/go_builtins"
@@ -715,7 +714,7 @@ func (l List[T]) MkString(sep string) string {
         parts = go_interop.SliceAppend(parts, s"${current.head}")
         current = *current.tail.Get()
     }
-    return gostrings.Join(parts, sep)
+    return go_interop.JoinStrings(parts, sep)
 }
 
 // ToArray converts the list to an Array.

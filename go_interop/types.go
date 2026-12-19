@@ -135,6 +135,29 @@ func ByteSubstring(s string, from int, to int) string {
 	return s[from:to]
 }
 
+// JoinStrings concatenates parts with sep between each two, like Go's
+// strings.Join, in time linear in the result: it sizes one buffer and copies
+// each part into it once. The collections' MkString uses it. It is written
+// with append and a string conversion only, so GALA's Go semantics model
+// (GoCore), which does not run the strings package, runs it too.
+func JoinStrings(parts []string, sep string) string {
+	if len(parts) == 0 {
+		return ""
+	}
+	n := len(sep) * (len(parts) - 1)
+	for _, p := range parts {
+		n += len(p)
+	}
+	b := make([]byte, 0, n)
+	for i, p := range parts {
+		if i > 0 {
+			b = append(b, sep...)
+		}
+		b = append(b, p...)
+	}
+	return string(b)
+}
+
 // SliceCap returns the capacity of a slice. This is the sanctioned
 // replacement for the bare Go `cap` builtin, which is not part of GALA's
 // surface.

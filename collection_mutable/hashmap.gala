@@ -1,7 +1,6 @@
 package collection_mutable
 
 import (
-    gostrings "strings"
     . "martianoff/gala/std"
     "martianoff/gala/go_interop"
 )
@@ -525,7 +524,7 @@ func (m Ptr[HashMap[K, V]]) MkString(sep string) string {
     m.ForEachKV((k K, v V) => {
         parts = go_interop.SliceAppend(parts, s"$k -> $v")
     })
-    return gostrings.Join(parts, sep)
+    return go_interop.JoinStrings(parts, sep)
 }
 
 // KeySet returns a mutable HashSet of all keys.
