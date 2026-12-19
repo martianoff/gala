@@ -1290,6 +1290,14 @@ const (
 	// pass GALA and fail `go build` with "type float64 of z does not match
 	// inferred type int for T".
 	CodeTypeParamArgsDisagree ErrorCode = "GALA-E0152"
+
+	// E0153: `p.Copy(...)` on a pointer to a struct (`p *Cfg`) is a copy of
+	// the struct, a `Cfg`, as the generated `func (s Cfg) Copy() Cfg` is,
+	// used where the pointer's type (`*Cfg`) is expected: returned from a
+	// function declared to return it, passed or bound as one. Such code used
+	// to pass GALA and fail `go build` with "cannot use ... (value of struct
+	// type Cfg) as *Cfg value".
+	CodeCopyForPointer ErrorCode = "GALA-E0153"
 )
 
 // InternalTransformerPanicHint is the hint attached to every GALA-E0017.

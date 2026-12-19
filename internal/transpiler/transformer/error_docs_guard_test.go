@@ -2637,6 +2637,23 @@ func main() {
 `)
 			},
 		},
+		{
+			name: "a Copy through a pointer used as the pointer",
+			code: galaerr.CodeCopyForPointer, // GALA-E0153
+			render: func(t *testing.T) string {
+				return renderRepro(t, "main.gala", `package main
+
+struct Cfg(Level int)
+
+func bump(r *Cfg) *Cfg = r.Copy(Level = 2)
+
+func main() {
+    var c = Cfg(1)
+    Println(bump(&c).Level)
+}
+`)
+			},
+		},
 		// The GALA-E0038 page also documents the rune-literal shape in prose
 		// (`'\d'`), but quotes no output for it, so there is nothing to pin.
 		// Its numeric forms (`'\x41'`) are not guardable here at all: GALA's

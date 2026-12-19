@@ -115,6 +115,9 @@ func (t *galaASTTransformer) checkAssignFill(expr ast.Expr, typ transpiler.Type,
 	if err := t.checkPointerForValue(expr, typ, at); err != nil {
 		return err
 	}
+	if err := t.checkCopyForPointer(expr, typ, at); err != nil {
+		return err
+	}
 	if err := t.checkTypedTypeParamSlot(expr, typ, at); err != nil {
 		return err
 	}

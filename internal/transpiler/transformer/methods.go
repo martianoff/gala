@@ -202,7 +202,7 @@ func (t *galaASTTransformer) isGalaPackagePath(path string) bool {
 	return false
 }
 
-func (t *galaASTTransformer) transformCopyCall(receiver ast.Expr, args argsSrc) (ast.Expr, error) {
+func (t *galaASTTransformer) transformCopyCall(receiver ast.Expr, args argsSrc) (copied ast.Expr, err error) {
 	// 1. Identify receiver type via the general expression-type inferencer.
 	// This handles all receiver shapes uniformly: bare identifiers (`p.Copy(...)`),
 	// chained struct-field access (`o.Tab.Copy(...)`, `m.View.Section.Copy(...)`),
@@ -210,6 +210,14 @@ func (t *galaASTTransformer) transformCopyCall(receiver ast.Expr, args argsSrc) 
 	// the inferencer can resolve to a struct type.
 	written := t.getExprTypeNameManual(receiver)
 	typeObj, aliased := t.copyReceiverType(written)
+	// Through a pointer, the copy is the struct, not a pointer (GALA-E0153).
+	if _, isPtr := typeObj.(transpiler.PointerType); isPtr {
+		defer func() {
+			if err == nil {
+				t.notePointerCopy(copied)
+			}
+		}()
+	}
 
 	// Strip generic decorations (e.g. "Person[int]" -> "Person") and any pointer
 	// prefix so the name lines up with the structFields map keys.

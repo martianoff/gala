@@ -5057,6 +5057,12 @@ gala_library(
 )
 
 gala_exec_test(
+    name = "copy_pointer_result",
+    src = "copy_pointer_result.gala",
+    expected = "copy_pointer_result.out",
+)
+
+gala_exec_test(
     name = "copy_lambda_override",
     src = "copy_lambda_override.gala",
     expected = "copy_lambda_override.out",
