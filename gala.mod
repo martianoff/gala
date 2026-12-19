@@ -1,3 +1,3 @@
 module martianoff/gala
 
-gala 0.109.0
+gala 0.110.0
