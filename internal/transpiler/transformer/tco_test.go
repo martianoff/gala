@@ -1109,6 +1109,33 @@ func main() {
 			mustMiss: []string{"for {", "continue"},
 		},
 		{
+			// The steps sit two function literals deep: the if's, for its
+			// branch's use, inside the arm's.
+			name: "a use in an arm and in an if in it keeps the recursion",
+			input: `package main
+
+struct Res(name string)
+
+func (r Res) Close() error = nil
+
+func useArm(n int, acc int) int = n match {
+    case 0 => acc
+    case _ => {
+        use r = Res("a")
+        if (n > 5) {
+            use q = Res("b")
+            useArm(n - 1, acc + 1)
+        } else useArm(n - 2, acc + 1)
+    }
+}
+
+func main() {
+    Println(useArm(3, 0))
+}
+`,
+			mustMiss: []string{"for {", "continue"},
+		},
+		{
 			name: "no tail self-call keeps the plain lowering",
 			input: `package main
 

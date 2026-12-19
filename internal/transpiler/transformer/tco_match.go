@@ -7,6 +7,7 @@ import (
 
 	galaparser "martianoff/gala/internal/parser"
 	"martianoff/gala/internal/parser/native"
+	"martianoff/gala/internal/transpiler"
 )
 
 // A match in tail position of a self-tail-recursive function.
@@ -31,17 +32,18 @@ import (
 //		}
 //	}
 //
-// The match stores its value in a variable no code declares (tailLoop.hoist):
+// The match stores its value in a variable no code declares (tailLoopTarget):
 // a store of a value there is the function's `return` of it (tailReturn),
 // and an arm's tail self call is a loop step (tailLoopStep), as is one in an
 // if or match at an arm's tail, which store into the same variable. The
 // subject, the guards and the pattern bindings are evaluated in each
 // iteration, against that iteration's parameters.
 
-// tailLoop is the match lowered as the body of tc's self-tail-call loop.
+// tailLoop is the match lowered as the body of tc's self-tail-call loop, and
+// retType, tc's result type, which each of its loop steps is typed as.
 type tailLoop struct {
-	hoist string
-	tc    *tailCtx
+	tc      *tailCtx
+	retType transpiler.Type
 }
 
 // tailLoopTarget is the variable a match lowered as a loop body stores its
@@ -55,7 +57,7 @@ var errTailFallback = errors.New("self tail call: keep the recursion")
 // isTailHoist reports whether s is the slot of a value in tail position of
 // the match lowered as the active self-tail-call loop.
 func (t *galaASTTransformer) isTailHoist(s slot) bool {
-	return t.tailLoop != nil && s.hoist != "" && s.hoist == t.tailLoop.hoist
+	return t.tailLoop != nil && s.hoist == tailLoopTarget
 }
 
 // tailLoopForm reports whether e, the trailing value of a block filling the
@@ -83,14 +85,14 @@ func (t *galaASTTransformer) tailLoopStep(e exprSrc) (ast.Expr, bool, error) {
 		return nil, false, err
 	}
 	line, col := e.at().start()
-	ph, err := t.hoistedResult(t.tailLoop.hoist, stmts, t.astTypeToTranspilerType(tc.retType), line, col)
+	ph, err := t.hoistedResult(tailLoopTarget, stmts, t.tailLoop.retType, line, col)
 	return ph, err == nil, err
 }
 
 // tailReturn is the store of value in target when target is the active
 // loop's tail slot: the function's `return` of it.
 func (t *galaASTTransformer) tailReturn(target string, value ast.Expr) (ast.Stmt, bool) {
-	if t.tailLoop == nil || target != t.tailLoop.hoist {
+	if t.tailLoop == nil || target != tailLoopTarget {
 		return nil, false
 	}
 	return t.returnOrDiverge(t.wrapWithAssertion(value, t.tailLoop.tc.retType)), true
@@ -105,11 +107,11 @@ func (t *galaASTTransformer) tailReturn(target string, value ast.Expr) (ast.Stmt
 // relies on (shadowsStep), such as a pattern binding named like a parameter.
 func (t *galaASTTransformer) buildTailMatch(m exprSrc, tc *tailCtx) ([]ast.Stmt, bool, error) {
 	outer := t.tailLoop
-	t.tailLoop = &tailLoop{hoist: tailLoopTarget, tc: tc}
+	t.tailLoop = &tailLoop{tc: tc, retType: t.astTypeToTranspilerType(tc.retType)}
 	defer func() { t.tailLoop = outer }()
 	first := len(tc.steps)
 	s := t.tailResultSlot(tc)
-	s.hoist = t.tailLoop.hoist
+	s.hoist = tailLoopTarget
 	expr, err := t.lowerAgainst(m, s, false)
 	if err != nil {
 		return nil, false, errTailFallback
@@ -171,14 +173,17 @@ func (t *galaASTTransformer) matchHasTailSelfCall(m postfixSrc, funcName string,
 }
 
 // stepInFuncLit reports whether one of steps is inside a function literal of
-// stmts, where its `continue` would name no loop.
+// stmts, however deep, where its `continue` would name no loop.
 func stepInFuncLit(stmts []ast.Stmt, steps []*ast.AssignStmt) bool {
 	found := false
 	for _, st := range stmts {
 		ast.Inspect(st, func(n ast.Node) bool {
-			if lit, ok := n.(*ast.FuncLit); ok {
-				found = found || holdsStep(lit.Body, steps)
-				return false
+			if lit, ok := n.(*ast.FuncLit); ok && !found {
+				ast.Inspect(lit.Body, func(m ast.Node) bool {
+					a, ok := m.(*ast.AssignStmt)
+					found = found || ok && slices.Contains(steps, a)
+					return !found
+				})
 			}
 			return !found
 		})
@@ -188,17 +193,10 @@ func stepInFuncLit(stmts []ast.Stmt, steps []*ast.AssignStmt) bool {
 
 // holdsStep reports whether n holds one of steps outside function literals.
 func holdsStep(n ast.Node, steps []*ast.AssignStmt) bool {
-	found := false
-	ast.Inspect(n, func(m ast.Node) bool {
-		switch m := m.(type) {
-		case *ast.FuncLit:
-			return false
-		case *ast.AssignStmt:
-			found = found || slices.Contains(steps, m)
-		}
-		return !found
+	return holdsOutsideFuncLit(n, func(m ast.Node) bool {
+		a, ok := m.(*ast.AssignStmt)
+		return ok && slices.Contains(steps, a)
 	})
-	return found
 }
 
 // stepScopeNames is the names declared, outside function literals, in each

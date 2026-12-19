@@ -130,17 +130,13 @@ func (t *galaASTTransformer) tryTransformSelfTailRecursion(
 	// apply, as the normal lowering lowers the body again.
 	undoImports, undo := t.snapshotCodecImports(), t.snapshotTrialLowering()
 	stmts, found, err := t.buildTailExprBranch(body, tc)
-	if errors.Is(err, errTailFallback) {
-		undoImports()
-		undo()
-		return nil, false, nil
-	}
-	if err != nil {
+	if err != nil && !errors.Is(err, errTailFallback) {
 		return nil, false, err
 	}
 	// Defensive: the syntactic gate said a tail self-call exists, but the full
-	// pass can still reject it (e.g. named/spread args) — fall back cleanly.
-	if !found {
+	// pass can still reject it (e.g. named/spread args, or a match that keeps
+	// the recursion, errTailFallback) — fall back cleanly.
+	if err != nil || !found {
 		undoImports()
 		undo()
 		return nil, false, nil
