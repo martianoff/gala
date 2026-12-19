@@ -83,8 +83,7 @@ func (t *galaASTTransformer) checkConstSlot(expr ast.Expr, typ transpiler.Type, 
 // variadic parameter takes is checked against its element type.
 func (t *galaASTTransformer) checkGenericFuncConstArgs(c callSrc, args []ast.Expr, named map[string]ast.Expr, callCtx functionCallContext) error {
 	fm := callCtx.funcMeta
-	if fm == nil || len(fm.TypeParams) == 0 || callCtx.goSig != nil || len(callCtx.inferredTypeSubst) == 0 ||
-		!slices.ContainsFunc(args, t.isUntypedConstArg) && !slices.ContainsFunc(slices.Collect(maps.Values(named)), t.isUntypedConstArg) {
+	if fm == nil || len(fm.TypeParams) == 0 || callCtx.goSig != nil || len(callCtx.inferredTypeSubst) == 0 || !t.passesUntypedConst(args, named) {
 		return nil
 	}
 	// A type parameter only constants still bind took their unified
@@ -122,6 +121,20 @@ func (t *galaASTTransformer) checkGenericFuncConstArgs(c callSrc, args []ast.Exp
 		}
 	}
 	return nil
+}
+
+// passesUntypedConst reports whether a call passes an untyped constant, by
+// position (args) or by name (named).
+func (t *galaASTTransformer) passesUntypedConst(args []ast.Expr, named map[string]ast.Expr) bool {
+	if slices.ContainsFunc(args, t.isUntypedConstArg) {
+		return true
+	}
+	for _, e := range named {
+		if t.isUntypedConstArg(e) {
+			return true
+		}
+	}
+	return false
 }
 
 // typeParamConstMisfit says why expr, an untyped constant, is no value of
