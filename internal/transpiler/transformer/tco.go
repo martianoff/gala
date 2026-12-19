@@ -110,8 +110,10 @@ func (t *galaASTTransformer) tryTransformSelfTailRecursion(
 	funcName string,
 	funcType *ast.FuncType,
 ) (*ast.BlockStmt, bool, error) {
-	// The body must be a bare if-expression or match.
-	if !t.ifIn(body).ok() && !t.bareMatch(body).ok() {
+	// The body must be a bare if-expression or match. A match of a function
+	// with Go results keeps the plain lowering, which checks each arm's
+	// value as one of them (lowerGoResultsValue).
+	if !t.ifIn(body).ok() && (!t.bareMatch(body).ok() || t.returnSlot.goResults != nil) {
 		return nil, false, nil
 	}
 	tc, ok := t.newTailCtx(funcName, funcType)
@@ -591,7 +593,10 @@ func (t *galaASTTransformer) buildTailExprBranch(e exprSrc, tc *tailCtx) ([]ast.
 	// A match with a tail self-call in an arm is lowered by the match
 	// lowering, as statements (buildTailMatch). One that keeps the recursion
 	// is a terminal value, below, as before: the other branches still loop.
-	if m := t.bareMatch(e); m.ok() && t.matchHasTailSelfCall(m, tc.funcName, tc.typeParams(), len(tc.paramNames)) {
+	// So is one in a function with Go results, whose arm values the plain
+	// lowering checks as such (lowerGoResultsValue).
+	if m := t.bareMatch(e); m.ok() && t.returnSlot.goResults == nil &&
+		t.matchHasTailSelfCall(m, tc.funcName, tc.typeParams(), len(tc.paramNames)) {
 		stmts, found, err := t.buildTailMatch(e, tc)
 		if !errors.Is(err, errTailFallback) {
 			return stmts, found, err

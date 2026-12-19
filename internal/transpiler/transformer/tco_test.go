@@ -1153,6 +1153,24 @@ func main() {
 			mustMiss: []string{"for {", "continue"},
 		},
 		{
+			// Each arm's value is checked as one of the Go results.
+			name: "a function with Go results keeps the plain lowering",
+			input: `package main
+
+import "strconv"
+
+func f(n int) (int, error) = n match {
+    case 0 => strconv.Atoi("1")
+    case _ => f(n - 1)
+}
+
+func main() {
+    Println(f(3))
+}
+`,
+			mustMiss: []string{"for {"},
+		},
+		{
 			name: "no tail self-call keeps the plain lowering",
 			input: `package main
 
