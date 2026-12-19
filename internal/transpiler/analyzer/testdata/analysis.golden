@@ -24,7 +24,7 @@ collection: type parameter on an interface method: main.gala	7a7ff4bb804ecd1b	c9
 collection: type redefined in a sibling: a.gala	f5b0576044f6310e	5789f8e3039e9371
 collection: type redefined in a sibling: b.gala	f5b0576044f6310e	38f1b10b46e735cd
 collection: type redefined: main.gala	2ff80334d3333cba	e1c838cb25e706fb
-corpus/collection_immutable/array.gala	eef1db3c5f7a151a	b6b2787fb8fe7bd4
+corpus/collection_immutable/array.gala	eef1db3c5f7a151a	2e958755309d5d68
 corpus/collection_immutable/hashmap.gala	eef1db3c5f7a151a	0315272e5959d31e
 corpus/collection_immutable/hashset.gala	eef1db3c5f7a151a	7287e1ca0413230b
 corpus/collection_immutable/list.gala	eef1db3c5f7a151a	5ba871efa5a4deb1
@@ -440,7 +440,7 @@ corpus/examples/option_array_byte.gala	47d7cf5c882cfe37	237062ff73eac86c
 corpus/examples/option_complex.gala	47d7cf5c882cfe37	662c507b25b9944c
 corpus/examples/option_exists_forall.gala	47d7cf5c882cfe37	e5625ddd4f5274b9
 corpus/examples/option_orelse_test.gala	47d7cf5c882cfe37	dd07661b9a467693
-corpus/examples/option_ptr.gala	47d7cf5c882cfe37	0868b8ea5987b645
+corpus/examples/option_ptr.gala	47d7cf5c882cfe37	6b4b9aadbcb4f2a0
 corpus/examples/option_when.gala	47d7cf5c882cfe37	c2e84710c4c319eb
 corpus/examples/own_go_func_multi_results/box.gala	7aee945b323b14c6	c474d24b9c3b27b3
 corpus/examples/own_go_func_multi_results_test.gala	47d7cf5c882cfe37	0c292651e2445085
@@ -551,7 +551,7 @@ corpus/examples/tco_match_self_call.gala	47d7cf5c882cfe37	5c3d03c2e693e839
 corpus/examples/trailing_comma_params.gala	47d7cf5c882cfe37	501bd2e6e7aed9d8
 corpus/examples/trailing_if_expression.gala	47d7cf5c882cfe37	fe9c7a702b8c9202
 corpus/examples/trailing_if_values.gala	47d7cf5c882cfe37	f52e6bcb3438092b
-corpus/examples/trailing_nil_result.gala	47d7cf5c882cfe37	ee95064a4fd205f3
+corpus/examples/trailing_nil_result.gala	47d7cf5c882cfe37	9767fc4d87963fb7
 corpus/examples/treemap.gala	47d7cf5c882cfe37	2c46bf534008581e
 corpus/examples/try_basic.gala	47d7cf5c882cfe37	c4386859cfeddff2
 corpus/examples/try_block_lambda_generic_method.gala	47d7cf5c882cfe37	5813a8da27d8193d
@@ -982,4 +982,4 @@ undefined: method signature allowance: a.gala	dc45b72813b797a9	c96146c72d8e0dd6
 undefined: method signature allowance: b.gala	dc45b72813b797a9	cdc276e56970b633
 undefined: types: main.gala	d75eaefed1cb4072	120dbe92b481f107
 undefined: values: main.gala	a0b47bceb45dd4e5	6ba77793f913f4f1
-val inference 0: main.gala	1a22aa340b9ac991	73be99504a3903c9
+val inference 0: main.gala	1a22aa340b9ac991	c9ff3943c4b3d0dd
