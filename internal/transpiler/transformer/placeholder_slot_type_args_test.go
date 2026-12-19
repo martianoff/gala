@@ -250,6 +250,56 @@ func main() {
 	}
 }
 
+// TestPlaceholderMethodDefaultConversionReceivers checks that a receiver
+// converted to a named type, a GALA alias, an opaque type or a Go type, is
+// certain as one converted to a predeclared type is (#1837): a default whose
+// declared result holds a basic type takes it, not its body's
+// `Tuple[T, int]`. A local value that hides the package qualifier makes the
+// call a method call, typed by the method's result.
+func TestPlaceholderMethodDefaultConversionReceivers(t *testing.T) {
+	const header = `package main
+
+import "time"
+
+type Count int
+
+opaque type Millis int64
+
+struct Box[T any](V T)
+
+func (b Box[T]) Pair(f func(T) Tuple[T, int64] = (_, 1)) Tuple[T, int64] = f(b.V)
+
+func one[T any](v T) Box[T] = Box(v)
+
+func pick[T any](a T, b T) Box[T] = Box(b)
+
+struct Clock(N int)
+
+func (c Clock) Duration(n int) int = n + c.N
+
+func ms(n int64) time.Duration = time.Duration(n) * time.Millisecond
+
+func main() {
+    `
+	tests := []struct{ name, body, want string }{
+		{"a GALA alias", "Println(one(Count(2)).Pair())", "func(__p0 Count) std.Tuple[Count, int64]"},
+		{"a GALA alias next to a constant", "Println(pick(1, Count(3)).Pair())", "func(__p0 Count) std.Tuple[Count, int64]"},
+		{"an opaque type", "Println(one(Millis(4)).Pair())", "func(__p0 Millis) std.Tuple[Millis, int64]"},
+		{"a Go type", "Println(one(time.Duration(5)).Pair())", "func(__p0 time.Duration) std.Tuple[time.Duration, int64]"},
+		{"a Go type next to a constant", "Println(pick(time.Month(1), 6).Pair())", "func(__p0 time.Month) std.Tuple[time.Month, int64]"},
+		{"a predeclared type", "Println(one(int64(5)).Pair())", "func(__p0 int64) std.Tuple[int64, int64]"},
+		{"a qualifier a local value hides", "val time = Clock(1)\n    Println(one(time.Duration(5)).Pair())", "func(__p0 int) std.Tuple[int, int64]"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out, err := transpileForVoidPlaceholder(t, header+tt.body+"\n}\n")
+			require.NoError(t, err)
+			assert.Contains(t, out, tt.want)
+			assert.NotContains(t, out, ", int] {")
+		})
+	}
+}
+
 // TestPlaceholderConstantBodyTakesConstantBinding checks that a placeholder
 // lambda whose body yields only untyped constants takes the type a constant
 // argument binds its result's type parameter to, as a constant argument

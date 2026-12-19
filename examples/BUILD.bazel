@@ -434,6 +434,14 @@ gala_exec_test(
     expected = "certain_receiver_default.out",
 )
 
+# A receiver converted to a named type (a GALA alias, an opaque type, a Go
+# type) settles a method's placeholder default as a predeclared one does (#1837).
+gala_exec_test(
+    name = "conversion_receiver_default",
+    src = "conversion_receiver_default.gala",
+    expected = "conversion_receiver_default.out",
+)
+
 # A generic struct's or case's default of a type built from T that Go
 # cannot write for every T (a constant inside another value, a value of a type
 # of its own) builds: its Go constructor takes the field as a parameter.
