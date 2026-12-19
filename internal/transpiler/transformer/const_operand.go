@@ -71,6 +71,50 @@ func (t *galaASTTransformer) checkConstSlot(expr ast.Expr, typ transpiler.Type, 
 	return t.checkConstFits(expr, typ, at, "the type expected here", "the expected type")
 }
 
+// checkGenericFuncConstArgs is checkConstSlot for each untyped constant
+// passed by position to a generic GALA function, against its parameter with
+// the type arguments the whole call bound: a later argument may bind the
+// type parameter the constant filled to a type that cannot hold it, as a
+// lambda does from its result or its written parameter type (`each(300,
+// (x int8) => x)`), which Go then rejects. A generic method's call checks
+// its constants the same way (see transformGenericMethodCall). A parameter
+// naming a type parameter left unbound, or filled by a placeholder Go
+// infers, and the variadic one, are not checked.
+func (t *galaASTTransformer) checkGenericFuncConstArgs(c callSrc, args []ast.Expr, callCtx functionCallContext) error {
+	fm := callCtx.funcMeta
+	if fm == nil || len(fm.TypeParams) == 0 || callCtx.goSig != nil {
+		return nil
+	}
+	subst := maps.Clone(callCtx.inferredTypeSubst)
+	for tp := range callCtx.placeholderTypeParams {
+		delete(subst, tp)
+	}
+	rename, bound, unbound := renameTypeParamsApart(fm.TypeParams, subst)
+	i := 0
+	for _, a := range c.args.list {
+		if name, _ := a.name(); name != "" {
+			continue
+		}
+		if i >= len(args) {
+			break
+		}
+		expr := args[i]
+		pi := funcParamIndex(fm, i)
+		i++
+		if pi < 0 || a.spread() || fm.Variadic && pi == len(fm.ParamTypes)-1 || !t.isUntypedConstArg(expr) {
+			continue
+		}
+		param := t.substituteInType(fm.ParamTypes[pi], rename)
+		if !typeMentionsTypeParam(param, slices.Collect(maps.Keys(bound))) || typeMentionsTypeParam(param, unbound) {
+			continue
+		}
+		if err := t.checkConstSlot(expr, t.followAliasChain(t.substituteTranspilerTypeParams(param, bound)), a.at()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // typeParamConstMisfit says why expr, an untyped constant, is no value of
 // typ, a type parameter of the enclosing declaration whose constraint allows
 // a type that cannot hold it (constConstraintMisfit). "" when typ is no such

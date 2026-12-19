@@ -1825,6 +1825,12 @@ gala_exec_test(
 )
 
 gala_exec_test(
+    name = "generic_func_const_rebind",
+    src = "generic_func_const_rebind.gala",
+    expected = "generic_func_const_rebind.out",
+)
+
+gala_exec_test(
     name = "generic_func_weak_const_by_name",
     src = "generic_func_weak_const_by_name.gala",
     expected = "generic_func_weak_const_by_name.out",

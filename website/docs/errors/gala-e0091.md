@@ -4,7 +4,7 @@ title: "GALA-E0091 — Constant Does Not Fit Its Type"
 description: "GALA-E0091 fires when an untyped constant cannot take the type of the position it fills, such as x * 1.5 for an int x. Convert the other operand or write a constant the type holds."
 keywords: "gala-e0091, gala constant truncated to int, gala untyped constant, gala implicit conversion, gala int times float"
 permalink: /docs/errors/gala-e0091/
-last_modified_at: 2026-11-11
+last_modified_at: 2026-12-18
 ---
 
 <p class="breadcrumb"><a href="/">Home</a> / <a href="/docs/">Docs</a> / <a href="/docs/errors/">Error Codes</a> / GALA-E0091</p>
@@ -31,6 +31,11 @@ too: `P[T](z)` in `func mk[T any]` leaves out `Y T = 1` of `struct P[T
 any]`. The default is valid where the type argument is known (`P[float64](z)`),
 so the error is reported at the construction or call that leaves it out, and
 passing the value there fixes it.
+
+An argument of a generic function or method is such a slot once the call's
+other arguments bind its type: in `each(300, (x int8) => x)` for `func
+each[B any](x B, g func(B) B) B`, the lambda binds `B` to `int8`, which cannot
+hold `300`.
 
 **Minimal repro.**
 

@@ -21,6 +21,11 @@ any]`. The default is valid where the type argument is known (`P[float64](z)`),
 so the error is reported at the construction or call that leaves it out, and
 passing the value there fixes it.
 
+An argument of a generic function or method is such a slot once the call's
+other arguments bind its type: in `each(300, (x int8) => x)` for `func
+each[B any](x B, g func(B) B) B`, the lambda binds `B` to `int8`, which cannot
+hold `300`.
+
 **Minimal repro.**
 
 ```gala
