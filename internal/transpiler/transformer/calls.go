@@ -10045,7 +10045,19 @@ func (t *galaASTTransformer) weakConstTypeParams(funcMeta *transpiler.FunctionMe
 			if param, _ := transpiler.UnwrapSendable(funcMeta.ParamTypes[pi]); !a.spread && t.isPlaceholderLambdaArg(a.expr, param) {
 				return false
 			}
-			return a.spread || funcMeta.ParamTypes[pi].String() != tp
+			if a.spread {
+				return true
+			}
+			if funcMeta.ParamTypes[pi].String() == tp {
+				return false
+			}
+			// An untyped constant passed by name (`func() B`) binds B
+			// as the bare constant does.
+			if ft, ok := thunkFuncType(funcMeta.ParamTypes[pi]); ok && ft.Results[0].String() == tp {
+				expr, err := t.lowerExpr(a.expr)
+				return err != nil || !t.isUntypedConstArg(expr)
+			}
+			return true
 		})
 		if !bindsOtherwise {
 			if weak == nil {
