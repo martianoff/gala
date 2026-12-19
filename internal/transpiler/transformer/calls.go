@@ -5742,6 +5742,9 @@ func (t *galaASTTransformer) transformCallWithArgsCtx(fun ast.Expr, c callSrc) (
 	if err := t.checkPtrCallTypeArgs(fun, c.args, args, namedArgs, callCtx); err != nil {
 		return nil, err
 	}
+	if err := t.checkGenericFuncConstArgs(c, args, namedArgs, callCtx); err != nil {
+		return nil, err
+	}
 	if err := t.checkConstraintTypeArgs(c, callCtx); err != nil {
 		return nil, err
 	}
@@ -8879,6 +8882,17 @@ func (t *galaASTTransformer) transformArgument(e exprSrc, s slot, strict bool) (
 		}
 		if t.inoutTypesSeen {
 			if err := t.checkInoutThunk(expr, s.tryThunk, e.at()); err != nil {
+				return nil, err
+			}
+		}
+		// A constant the thunk returns as a concrete result it cannot hold
+		// (`300` for `func() int8`, B bound by another argument) is
+		// GALA-E0091, as it is passed by value. Checked here, where the
+		// result is known: such a thunk is no constThunkArg, which
+		// checkGenericFuncConstArgs and a generic method's call read
+		// once their type arguments are bound.
+		if thunk, ok := thunkFuncType(expectedType); ok && t.isUntypedConstArg(expr) && t.certainType(thunk.Results[0]) {
+			if err := t.checkConstSlot(expr, t.followAliasChain(thunk.Results[0]), e.at()); err != nil {
 				return nil, err
 			}
 		}

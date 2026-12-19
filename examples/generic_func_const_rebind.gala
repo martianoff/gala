@@ -1,0 +1,25 @@
+package main
+
+// An untyped constant passed to a generic function takes the type the whole
+// call binds its type parameter to, as Go infers it: a lambda's result or its
+// written parameter type may rebind it from the constant's default type. A
+// constant that type cannot hold (`each(300, (x int8) => x)`) is GALA-E0091.
+
+func each[B any](x B, g func(B) B) B = g(x)
+
+func both[T any](a T, b T) T = b
+
+func small(n int) int8 = int8(n)
+
+func main() {
+    // B is int8, from the lambda's result.
+    Println(each(100, (x) => small(1)))
+    // B is int8, from the lambda's written parameter type.
+    Println(each(100, (x int8) => x + 1))
+    // B is float32: 3 is a float32.
+    Println(each(3, (x float32) => x / 2))
+    // B stays int, the constant's default type.
+    Println(each(300, (x) => x * 2))
+    // Mixed constants unify to float64, as in Go.
+    Println(both(1, 2.5))
+}
