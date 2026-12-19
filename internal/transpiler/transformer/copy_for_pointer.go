@@ -8,12 +8,9 @@ import (
 	"martianoff/gala/internal/transpiler"
 )
 
-// notePointerCopy records copied, the lowered `recv.Copy(...)` with field
-// overrides, when recv, the lowered receiver, is a pointer (isPointerCopy).
-func (t *galaASTTransformer) notePointerCopy(recv, copied ast.Expr) {
-	if !t.isPointerRecv(recv) {
-		return
-	}
+// notePointerCopy records copied, a lowered `p.Copy(...)` whose receiver is
+// a pointer (isPointerCopy).
+func (t *galaASTTransformer) notePointerCopy(copied ast.Expr) {
 	if t.ptrCopies == nil {
 		t.ptrCopies = make(map[ast.Expr]bool)
 	}
@@ -29,9 +26,10 @@ func (t *galaASTTransformer) isPointerRecv(recv ast.Expr) bool {
 }
 
 // isPointerCopy reports whether expr is a Copy whose receiver is a pointer:
-// one with field overrides, lowered to a function literal notePointerCopy
-// recorded, or `p.Copy()`, a call of the struct's Copy method Go reaches
-// through the pointer. Either is a copy of the struct, not a pointer.
+// one with field overrides, whose lowering notePointerCopy recorded, or
+// `p.Copy()`, a call of the struct's Copy method Go reaches through the
+// pointer, which does not go through transformCopyCall. Either is a copy of
+// the struct, not a pointer.
 func (t *galaASTTransformer) isPointerCopy(expr ast.Expr) bool {
 	if t.ptrCopies[expr] {
 		return true
@@ -47,18 +45,22 @@ func (t *galaASTTransformer) isPointerCopy(expr ast.Expr) bool {
 // checkCopyForPointer rejects expr, a Copy of the struct a pointer points to
 // (isPointerCopy), filling a slot of type expected, a pointer to that
 // struct (`func bump(r *Cfg) *Cfg = r.Copy(Level = 2)`): the copy is a
-// `Cfg`, which Go does not take for a `*Cfg` (GALA-E0153).
+// `Cfg`, which Go does not take for a `*Cfg` (GALA-E0153). It is the
+// mirror of GALA-E0099 (checkPointerForValue), a pointer where its struct
+// is expected.
 func (t *galaASTTransformer) checkCopyForPointer(expr ast.Expr, expected transpiler.Type, at srcNode) error {
+	if !at.ok() {
+		return nil
+	}
 	ptr, isPtr := t.followAliasChain(expected).(transpiler.PointerType)
-	if !isPtr || !at.ok() || !t.isPointerCopy(ast.Unparen(expr)) {
+	if !isPtr || !t.isPointerCopy(ast.Unparen(expr)) {
 		return nil
 	}
 	valType := t.probeExprType(expr)
 	if _, isPtrVal := t.followAliasChain(valType).(transpiler.PointerType); isPtrVal {
 		return nil
 	}
-	meta := t.valueTypeMeta(ptr.Elem)
-	if meta == nil || t.valueTypeMeta(valType) != meta {
+	if t.pointeeOfSlot(ptr, valType) == nil {
 		return nil
 	}
 	text := at.sourceText()
