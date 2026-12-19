@@ -22,6 +22,12 @@ func both[T any](a T, b T) T = b
 
 func small(n int) int8 = int8(n)
 
+func lazy[B any](x func() B, g func(B) B) B = g(x())
+
+func id8(x int8) int8 = x
+
+func vals[B any](g func(B) B, xs ...B) B = g(xs[0])
+
 `
 	rejected := []struct {
 		name, src, msg string
@@ -37,6 +43,8 @@ func small(n int) int8 = int8(n)
 			"the constant 2.5 cannot be an int"},
 		{"a number into a written string", `func f() { Println(each(5, (x string) => x)) }`,
 			"the constant 5 cannot be a string"},
+		{"a variadic constant", `func f() { Println(vals((x int8) => x, 1, 300)) }`,
+			"the constant 300 cannot be an int8"},
 		{"passed by name", `func f() { Println(each(g = (x int8) => x, x = 300)) }`,
 			"the constant 300 cannot be an int8"},
 	}
@@ -59,6 +67,9 @@ func small(n int) int8 = int8(n)
 		`func f() { Println(both(1, 2.5)) }`,
 		`func f() { Println(each(1, (x) => x * 2.5)) }`,
 		`func f(v float64) float64 = both(1, v)`,
+		`func f() { Println(lazy(100, id8)) }`,
+		`func f() { Println(vals((x int8) => x, 1, 100)) }`,
+		`func f() { Println(vals((x) => x * 2.5, 1, 2)) }`,
 		`func f() int8 = each(g = (x int8) => x, x = 100)`,
 	}
 	for _, src := range accepted {

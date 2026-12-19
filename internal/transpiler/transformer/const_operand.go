@@ -77,19 +77,17 @@ func (t *galaASTTransformer) checkConstSlot(expr ast.Expr, typ transpiler.Type, 
 // type parameter the constant filled to a type that cannot hold it, as a
 // lambda does from its result or its written parameter type (`each(300,
 // (x int8) => x)`), which Go then rejects. A generic method's call checks
-// its constants the same way (see transformGenericMethodCall). A parameter
+// its constants the same way (see tryTransformGenericMethodAsFunction). A parameter
 // naming a type parameter left unbound, or filled by a placeholder Go
-// infers, and the variadic one, are not checked.
+// infers, is not checked; one a variadic parameter takes is checked against
+// its element type.
 func (t *galaASTTransformer) checkGenericFuncConstArgs(c callSrc, args []ast.Expr, callCtx functionCallContext) error {
 	fm := callCtx.funcMeta
-	if fm == nil || len(fm.TypeParams) == 0 || callCtx.goSig != nil {
+	if fm == nil || len(fm.TypeParams) == 0 || callCtx.goSig != nil || len(callCtx.inferredTypeSubst) == 0 || !slices.ContainsFunc(args, t.isUntypedConstArg) {
 		return nil
 	}
-	subst := maps.Clone(callCtx.inferredTypeSubst)
-	for tp := range callCtx.placeholderTypeParams {
-		delete(subst, tp)
-	}
-	rename, bound, unbound := renameTypeParamsApart(fm.TypeParams, subst)
+	rename, bound, unbound := renameTypeParamsApart(fm.TypeParams, boundTypeArgs(callCtx))
+	boundNames := slices.Collect(maps.Keys(bound))
 	i := 0
 	for _, a := range c.args.list {
 		if name, _ := a.name(); name != "" {
@@ -101,11 +99,11 @@ func (t *galaASTTransformer) checkGenericFuncConstArgs(c callSrc, args []ast.Exp
 		expr := args[i]
 		pi := funcParamIndex(fm, i)
 		i++
-		if pi < 0 || a.spread() || fm.Variadic && pi == len(fm.ParamTypes)-1 || !t.isUntypedConstArg(expr) {
+		if pi < 0 || a.spread() || !t.isUntypedConstArg(expr) {
 			continue
 		}
 		param := t.substituteInType(fm.ParamTypes[pi], rename)
-		if !typeMentionsTypeParam(param, slices.Collect(maps.Keys(bound))) || typeMentionsTypeParam(param, unbound) {
+		if !typeMentionsTypeParam(param, boundNames) || typeMentionsTypeParam(param, unbound) {
 			continue
 		}
 		if err := t.checkConstSlot(expr, t.followAliasChain(t.substituteTranspilerTypeParams(param, bound)), a.at()); err != nil {
