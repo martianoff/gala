@@ -1281,6 +1281,15 @@ const (
 	// cannot name the type either; such code used to pass every GALA check
 	// and fail `go build` with "name state not exported by package lib".
 	CodeUnexportedGoType ErrorCode = "GALA-E0151"
+
+	// E0152: two arguments of a generic function call, each of a different
+	// predeclared type (`int`, `float64`, `string`, ...), fill parameters
+	// typed by the same type parameter (`both(Limit, z)` for
+	// `both[T any](a T, b T)`, an int and a float64). Go infers the type
+	// parameter from the first and rejects the other; such calls used to
+	// pass GALA and fail `go build` with "type float64 of z does not match
+	// inferred type int for T".
+	CodeTypeParamArgsDisagree ErrorCode = "GALA-E0152"
 )
 
 // InternalTransformerPanicHint is the hint attached to every GALA-E0017.

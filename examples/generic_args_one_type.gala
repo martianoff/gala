@@ -1,0 +1,20 @@
+package main
+
+// The arguments filling one type parameter must agree on its type: Go infers
+// it from the first typed argument and converts no other. A package val is
+// typed (Limit is an int), and an untyped constant takes the type the call
+// settles on. `both(Limit, z)` with z a float64 is GALA-E0152.
+
+val Limit = 2
+
+func both[T any](a T, b T) T = b
+
+func main() {
+    val z = 1.5
+    // Converted, both are float64.
+    Println(both(float64(Limit), z))
+    // A constant takes Limit's int.
+    Println(both(Limit, 3))
+    // And z's float64.
+    Println(both(z, 2))
+}

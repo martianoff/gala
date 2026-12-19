@@ -793,6 +793,11 @@ A Go package's untyped constant is untyped in Go exactly as a literal is, so
 (`GoTypeInfo.UntypedConstants`). A typed constant such as `time.Second` keeps
 its own type.
 
+A package `val` is no constant: `val Limit = 2` is an `int`, the type of its
+value, wherever it is read. A generic call whose type parameter one argument
+binds to `int` from it and another to `float64` (`both(Limit, z)` for
+`both[T any](a T, b T)`) is GALA-E0152, as Go infers one type for `T`.
+
 A slot counts as numeric when its type is a predeclared numeric type, a GALA
 type declared over one (`type Millis int64`, through alias chains, including
 one declared further down the file), an opaque type over one

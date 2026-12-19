@@ -2620,6 +2620,23 @@ func main() {
 			code:   galaerr.CodeUnexportedGoType, // GALA-E0151
 			render: renderUnexportedGoTypeRepro,
 		},
+		{
+			name: "two arguments giving one type parameter two types",
+			code: galaerr.CodeTypeParamArgsDisagree, // GALA-E0152
+			render: func(t *testing.T) string {
+				return renderRepro(t, "main.gala", `package main
+
+val Limit = 2
+
+func both[T any](a T, b T) T = b
+
+func main() {
+    val z = 1.5
+    Println(both(Limit, z))
+}
+`)
+			},
+		},
 		// The GALA-E0038 page also documents the rune-literal shape in prose
 		// (`'\d'`), but quotes no output for it, so there is nothing to pin.
 		// Its numeric forms (`'\x41'`) are not guardable here at all: GALA's
