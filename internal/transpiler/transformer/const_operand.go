@@ -87,7 +87,13 @@ func (t *galaASTTransformer) checkGenericFuncConstArgs(c callSrc, args []ast.Exp
 		!slices.ContainsFunc(args, t.isUntypedConstArg) && !slices.ContainsFunc(slices.Collect(maps.Values(named)), t.isUntypedConstArg) {
 		return nil
 	}
-	rename, bound, unbound := renameTypeParamsApart(fm.TypeParams, boundTypeArgs(callCtx))
+	// A type parameter only constants still bind took their unified
+	// default type, which holds them all; GALA's guess, not checked.
+	known := boundTypeArgs(callCtx)
+	for tp := range callCtx.weakTypeParams {
+		delete(known, tp)
+	}
+	rename, bound, unbound := renameTypeParamsApart(fm.TypeParams, known)
 	boundNames := slices.Collect(maps.Keys(bound))
 	i := 0
 	for _, a := range c.args.list {

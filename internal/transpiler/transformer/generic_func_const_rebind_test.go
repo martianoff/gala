@@ -26,6 +26,8 @@ func lazy[B any](x func() B, g func(B) B) B = g(x())
 
 func id8(x int8) int8 = x
 
+func run[B any](x Sendable[func() B], g func(B) B) B = g(x())
+
 func vals[B any](g func(B) B, xs ...B) B = g(xs[0])
 
 `
@@ -44,6 +46,8 @@ func vals[B any](g func(B) B, xs ...B) B = g(xs[0])
 		{"a number into a written string", `func f() { Println(each(5, (x string) => x)) }`,
 			"the constant 5 cannot be a string"},
 		{"a by-name constant", `func f() { Println(lazy(300, id8)) }`,
+			"the constant 300 cannot be an int8"},
+		{"a Sendable by-name constant", `func f() { Println(run(300, id8)) }`,
 			"the constant 300 cannot be an int8"},
 		{"a written type argument", `func f() { Println(each[int8](300, (x) => x)) }`,
 			"the constant 300 cannot be an int8"},
@@ -74,6 +78,7 @@ func vals[B any](g func(B) B, xs ...B) B = g(xs[0])
 		`func f() { Println(each(1, (x) => x * 2.5)) }`,
 		`func f(v float64) float64 = both(1, v)`,
 		`func f() { Println(lazy(100, id8)) }`,
+		`func f() { Println(run(100, id8)) }`,
 		`func f() { Println(vals((x int8) => x, 1, 100)) }`,
 		`func f() { Println(vals((x) => x * 2.5, 1, 2)) }`,
 		`func f() int8 = each(g = (x int8) => x, x = 100)`,
