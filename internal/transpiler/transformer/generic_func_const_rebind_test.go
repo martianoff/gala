@@ -12,7 +12,10 @@ import (
 // that cannot hold it (#1784): a lambda's result or its written parameter
 // type rebinds it from the constant's default type. Go rejected the generated
 // code; the generic-method form was already reported. A constant the final
-// type holds, and constants of mixed kinds Go unifies, pass.
+// type holds, and constants of mixed kinds Go unifies, pass. A constant passed
+// by name is rebound as the bare one is (#1834): its thunk returns the type
+// the lambda gives B, where it kept the constant's default type and failed go
+// build.
 func TestGenericFuncConstRebind(t *testing.T) {
 	const header = `package main
 
@@ -53,6 +56,12 @@ func vals[B any](g func(B) B, xs ...B) B = g(xs[0])
 			"the constant 300 cannot be an int8"},
 		{"a variadic constant", `func f() { Println(vals((x int8) => x, 1, 300)) }`,
 			"the constant 300 cannot be an int8"},
+		{"a by-name constant beside a lambda's written parameter type", `func f() { Println(lazy(300, (x int8) => x)) }`,
+			"the constant 300 cannot be an int8"},
+		{"a by-name constant beside a lambda's result", `func f() { Println(lazy(300, (x) => small(1))) }`,
+			"the constant 300 cannot be an int8"},
+		{"a Sendable by-name constant beside a lambda", `func f() { Println(run(300, (x int8) => x)) }`,
+			"the constant 300 cannot be an int8"},
 		{"passed by name before the lambda", `func f() { Println(each(x = 300, g = (x) => small(1))) }`,
 			"the constant 300 cannot be an int8"},
 		{"passed by name", `func f() { Println(each(g = (x int8) => x, x = 300)) }`,
@@ -79,6 +88,13 @@ func vals[B any](g func(B) B, xs ...B) B = g(xs[0])
 		`func f(v float64) float64 = both(1, v)`,
 		`func f() { Println(lazy(100, id8)) }`,
 		`func f() { Println(run(100, id8)) }`,
+		`func f() { Println(lazy(100, (x int8) => x)) }`,
+		`func f() { Println(lazy(100, (x) => small(1))) }`,
+		`func f() int8 = lazy(100, (x int8) => x + 1)`,
+		`func f() { Println(run(100, (x int8) => x)) }`,
+		`func f() { Println(lazy(100, (x) => x + 1)) }`,
+		`func f() { Println(lazy(2.5, (x) => x * 2)) }`,
+		`func f() { Println(lazy(3, (x float32) => x / 2)) }`,
 		`func f() { Println(vals((x int8) => x, 1, 100)) }`,
 		`func f() { Println(vals((x) => x * 2.5, 1, 2)) }`,
 		`func f() int8 = each(g = (x int8) => x, x = 100)`,

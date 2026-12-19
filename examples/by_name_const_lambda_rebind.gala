@@ -1,0 +1,20 @@
+package main
+
+// An untyped constant passed by name takes the type the whole call binds its
+// type parameter to, as a bare constant does: a lambda's written parameter
+// type or its result may rebind it from the constant's default type.
+
+func lazy[B any](x func() B, g func(B) B) B = g(x())
+
+func small(n int) int8 = int8(n)
+
+func main() {
+    // B is int8, from the lambda's written parameter type.
+    Println(lazy(100, (x int8) => x + 1))
+    // B is int8, from the lambda's result.
+    Println(lazy(100, (x) => small(7)))
+    // B is float32: 3 is a float32.
+    Println(lazy(3, (x float32) => x / 2))
+    // B stays int, the constant's default type.
+    Println(lazy(300, (x) => x * 2))
+}
