@@ -5742,7 +5742,7 @@ func (t *galaASTTransformer) transformCallWithArgsCtx(fun ast.Expr, c callSrc) (
 	if err := t.checkPtrCallTypeArgs(fun, c.args, args, namedArgs, callCtx); err != nil {
 		return nil, err
 	}
-	if err := t.checkGenericFuncConstArgs(c, args, callCtx); err != nil {
+	if err := t.checkGenericFuncConstArgs(c, args, namedArgs, callCtx); err != nil {
 		return nil, err
 	}
 	if err := t.checkConstraintTypeArgs(c, callCtx); err != nil {

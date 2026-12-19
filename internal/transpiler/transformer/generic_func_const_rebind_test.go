@@ -49,6 +49,8 @@ func vals[B any](g func(B) B, xs ...B) B = g(xs[0])
 			"the constant 300 cannot be an int8"},
 		{"a variadic constant", `func f() { Println(vals((x int8) => x, 1, 300)) }`,
 			"the constant 300 cannot be an int8"},
+		{"passed by name before the lambda", `func f() { Println(each(x = 300, g = (x) => small(1))) }`,
+			"the constant 300 cannot be an int8"},
 		{"passed by name", `func f() { Println(each(g = (x int8) => x, x = 300)) }`,
 			"the constant 300 cannot be an int8"},
 	}
@@ -75,6 +77,7 @@ func vals[B any](g func(B) B, xs ...B) B = g(xs[0])
 		`func f() { Println(vals((x int8) => x, 1, 100)) }`,
 		`func f() { Println(vals((x) => x * 2.5, 1, 2)) }`,
 		`func f() int8 = each(g = (x int8) => x, x = 100)`,
+		`func f() { Println(each(x = 100, g = (x) => small(1))) }`,
 	}
 	for _, src := range accepted {
 		_, err := newAliasExpectedTranspiler().Transpile(header+src+"\n", "")

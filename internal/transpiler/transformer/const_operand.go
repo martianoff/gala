@@ -72,41 +72,46 @@ func (t *galaASTTransformer) checkConstSlot(expr ast.Expr, typ transpiler.Type, 
 }
 
 // checkGenericFuncConstArgs is checkConstSlot for each untyped constant
-// passed by position to a generic GALA function, against its parameter with
-// the type arguments the whole call bound: a later argument may bind the
-// type parameter the constant filled to a type that cannot hold it, as a
-// lambda does from its result or its written parameter type (`each(300,
-// (x int8) => x)`), which Go then rejects. A generic method's call checks
-// its constants the same way (see tryTransformGenericMethodAsFunction). A parameter
-// naming a type parameter left unbound, or filled by a placeholder Go
-// infers, is not checked; one a variadic parameter takes is checked against
-// its element type.
-func (t *galaASTTransformer) checkGenericFuncConstArgs(c callSrc, args []ast.Expr, callCtx functionCallContext) error {
+// passed to a generic GALA function, by position (args) or by name (named),
+// against its parameter with the type arguments the whole call bound: a
+// later argument may bind the type parameter the constant filled to a type
+// that cannot hold it, as a lambda does from its result or its written
+// parameter type (`each(300, (x int8) => x)`), which Go then rejects. A
+// generic method's call checks its constants the same way (see
+// tryTransformGenericMethodAsFunction). A parameter naming a type parameter
+// left unbound, or filled by a placeholder Go infers, is not checked; one a
+// variadic parameter takes is checked against its element type.
+func (t *galaASTTransformer) checkGenericFuncConstArgs(c callSrc, args []ast.Expr, named map[string]ast.Expr, callCtx functionCallContext) error {
 	fm := callCtx.funcMeta
-	if fm == nil || len(fm.TypeParams) == 0 || callCtx.goSig != nil || len(callCtx.inferredTypeSubst) == 0 || !slices.ContainsFunc(args, t.isUntypedConstArg) {
+	if fm == nil || len(fm.TypeParams) == 0 || callCtx.goSig != nil || len(callCtx.inferredTypeSubst) == 0 ||
+		!slices.ContainsFunc(args, t.isUntypedConstArg) && !slices.ContainsFunc(slices.Collect(maps.Values(named)), t.isUntypedConstArg) {
 		return nil
 	}
 	rename, bound, unbound := renameTypeParamsApart(fm.TypeParams, boundTypeArgs(callCtx))
 	boundNames := slices.Collect(maps.Keys(bound))
 	i := 0
 	for _, a := range c.args.list {
+		var expr ast.Expr
+		pi := -1
 		if name, _ := a.name(); name != "" {
-			continue
+			expr, pi = named[name], slices.Index(fm.ParamNames, name)
+		} else if i < len(args) {
+			expr, pi = args[i], funcParamIndex(fm, i)
+			i++
 		}
-		if i >= len(args) {
-			break
-		}
-		expr := args[i]
-		pi := funcParamIndex(fm, i)
-		i++
-		if pi < 0 || a.spread() || !t.isUntypedConstArg(expr) {
+		if expr == nil || pi < 0 || pi >= len(fm.ParamTypes) || a.spread() || !t.isUntypedConstArg(expr) {
 			continue
 		}
 		param := t.substituteInType(fm.ParamTypes[pi], rename)
 		if !typeMentionsTypeParam(param, boundNames) || typeMentionsTypeParam(param, unbound) {
 			continue
 		}
-		if err := t.checkConstSlot(expr, t.followAliasChain(t.substituteTranspilerTypeParams(param, bound)), a.at()); err != nil {
+		// Where the value is written, after the name a named one has.
+		v, err := t.argContent(a)
+		if err != nil {
+			continue
+		}
+		if err := t.checkConstSlot(expr, t.followAliasChain(t.substituteTranspilerTypeParams(param, bound)), v.at()); err != nil {
 			return err
 		}
 	}
