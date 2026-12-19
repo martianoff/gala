@@ -160,26 +160,39 @@ try {
         throw "gala install: error: cannot create $InstallDir; pick a writable directory with -InstallDir"
     }
     $target = Join-Path $InstallDir 'gala.exe'
+    $id = [Guid]::NewGuid().ToString('N').Substring(0, 8)
+    # Copy the new binary next to the target first: %TEMP% may be on another
+    # drive, and a copy that fails partway must not land at gala.exe. In the
+    # same directory, the moves below are renames.
+    $staged = Join-Path $InstallDir "gala.exe.$id.new"
+    try {
+        Copy-Item -LiteralPath $binaryFile -Destination $staged
+    } catch {
+        Remove-Item -LiteralPath $staged -Force -ErrorAction SilentlyContinue
+        throw "gala install: error: cannot write to $InstallDir ($($_.Exception.Message)); check that it is writable, or pick another directory with -InstallDir"
+    }
     # Windows cannot overwrite or delete a running program, and an editor's
     # `gala lsp` keeps gala.exe running. It can rename one, though, so an
     # existing gala.exe is moved aside first: the running process keeps using
-    # the old file, and the next start of `gala` gets the new one. Old copies
-    # are deleted here, or on a later run if one was still running.
-    Clear-OldGala $InstallDir
+    # the old file, and the next start of `gala` gets the new one.
     $aside = $null
     try {
         if (Test-Path -LiteralPath $target) {
-            $aside = Join-Path $InstallDir ("gala.exe.{0}.old" -f [Guid]::NewGuid().ToString('N').Substring(0, 8))
+            $aside = Join-Path $InstallDir "gala.exe.$id.old"
             Move-Item -LiteralPath $target -Destination $aside
         }
-        Move-Item -LiteralPath $binaryFile -Destination $target
+        Move-Item -LiteralPath $staged -Destination $target
     } catch {
         $reason = $_.Exception.Message
+        Remove-Item -LiteralPath $staged -Force -ErrorAction SilentlyContinue
         if ($aside -and -not (Test-Path -LiteralPath $target)) {
             Move-Item -LiteralPath $aside -Destination $target -ErrorAction SilentlyContinue
         }
-        throw "gala install: error: cannot write $target ($reason). Check that $InstallDir is writable, or pick another directory with -InstallDir"
+        throw "gala install: error: cannot replace $target ($reason); check that $InstallDir is writable, or pick another directory with -InstallDir"
     }
+    # Only now, with the new gala.exe in place, delete the copies moved aside
+    # by this run and earlier ones. A copy that is still running cannot be
+    # deleted yet and is left for a later run.
     Clear-OldGala $InstallDir
 } finally {
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $tmp

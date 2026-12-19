@@ -110,7 +110,7 @@ Install the new release the same way you installed GALA:
 | Pre-built binary | Download the new one from [GitHub Releases](https://github.com/martianoff/gala/releases) and replace the old file |
 | Source checkout | `git pull`, then `bazel build //cmd/gala:gala` |
 
-The installers replace `gala` in place and print the new `gala version`. Add `--version` (or `$env:GALA_VERSION`) to pick a release other than the latest. On Windows the installer can update `gala.exe` while it is running, for example as an editor's language server; the running copy keeps the old version until it restarts.
+The installers replace `gala` in place and print the new `gala version`. Add `--version` (or `$env:GALA_VERSION`) to pick a release other than the latest. On Windows, the one-line installer can update `gala.exe` while it is running, for example as an editor's language server; the running copy keeps the old version until it restarts. Scoop and replacing the file by hand can't, so close anything running `gala.exe` first.
 
 After updating, run `gala version` to check that the new release is the one on your `PATH`, and restart your editor's GALA language server: a running `gala lsp` keeps using the old binary until it restarts. The [release notes](https://github.com/martianoff/gala/releases) list breaking changes and how to migrate. The `gala` line in a project's `gala.mod` records the version the project was last tidied with; `gala mod tidy` sets it to the installed version.
 
