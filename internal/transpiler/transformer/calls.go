@@ -8272,9 +8272,8 @@ func (t *galaASTTransformer) typeParamsBindAsGo(tps []string, settled map[string
 
 // certainExpr reports whether e, a lowered expression, has a type Go gives it
 // as the transformer does: a name of a certain type (certainName), a
-// composite literal Go types as written (certainLit), a conversion to a
-// predeclared type (`int64(1)`) or a named one (`MyInt(1)`,
-// `time.Duration(1)`; convertsToNamedType), a call of a
+// composite literal Go types as written (certainLit), a conversion
+// (`int64(1)`, `MyInt(1)`, `time.Duration(1)`; isConversion), a call of a
 // non-generic GALA function whose result names no type parameter (`mk()`),
 // a call of a generic one whose arguments bind every type argument as Go
 // does (certainCalls, settlesEveryTypeParam),
@@ -8305,7 +8304,7 @@ func (t *galaASTTransformer) certainExpr(e ast.Expr) bool {
 	default:
 		return false
 	}
-	if t.certainCalls[call] || t.convertsToNamedType(call) {
+	if t.certainCalls[call] {
 		return true
 	}
 	// A method's receiver is asked first, so no receiver of another type
@@ -8326,10 +8325,6 @@ func (t *galaASTTransformer) certainExpr(e ast.Expr) bool {
 			typ, _, _ := t.scopeLookup(fun.Name)
 			return t.certainFuncTypeResult(typ)
 		}
-		if len(call.Args) == 1 && isPredeclaredValueType(transpiler.BasicType{Name: fun.Name}) && !t.isLocalTypeName(fun.Name) {
-			// `int64(1)`: a conversion to a predeclared type is of it.
-			return true
-		}
 	case *ast.CallExpr:
 		// `h.G.Get()()`: a certain value of function type (here a field
 		// read through its immutable box) is called as its type writes.
@@ -8346,42 +8341,43 @@ func (t *galaASTTransformer) certainExpr(e ast.Expr) bool {
 	if m != nil {
 		return !transpiler.ContainsUnusable(m.ReturnType) && recv != nil && (recvChecked || t.certainExpr(recv)) && t.methodArgsBindAsGo(call, m)
 	}
+	if fn == nil && t.isConversion(call) {
+		return true
+	}
 	return t.certainFuncResult(fn)
 }
 
-// convertsToNamedType reports whether call, a lowered call, converts its one
-// argument to a named type of a certain type (certainType): a GALA alias
-// (`MyInt(x)` for `type MyInt int`, `units.Meters(x)`), a GALA opaque type
-// (`UserID(x)`; opaqueConversionCallee) or a Go one (`time.Duration(x)`, a
-// type of the package's own .go files; namesGoType), that the transformer
-// types as the conversion writes, as Go does. A bare name a binding, a local
-// type or a type parameter hides, and a qualifier a binding hides
-// (`time.Duration(x)` with a local `time` is a method call), name no such
-// type.
-func (t *galaASTTransformer) convertsToNamedType(call *ast.CallExpr) bool {
-	if len(call.Args) != 1 || call.Ellipsis.IsValid() {
+// isConversion reports whether call, a lowered call no GALA function or
+// method makes, converts its one argument to a type of a certain type
+// (certainType), which Go gives it as written: a predeclared type
+// (`int64(x)`), a GALA alias (`MyInt(x)` for `type MyInt int`,
+// `units.Meters(x)`), a GALA opaque type (`UserID(x)`;
+// opaqueConversionCallee) or a Go one (`time.Duration(x)`, a type of the
+// package's own .go files; namesGoType), one the transformer types as written
+// too. A bare name a binding, a local type or a type parameter hides, and a
+// qualifier a binding hides (`time.Duration(x)` with a local `time` is a
+// method call), name no such type.
+func (t *galaASTTransformer) isConversion(call *ast.CallExpr) bool {
+	if len(call.Args) != 1 {
 		return false
 	}
 	fun := ast.Unparen(call.Fun)
-	var aliasKey string
 	switch base, _ := splitCallFunTypeArgs(fun); b := base.(type) {
 	case *ast.Ident:
 		if t.bindingScope(b.Name) != nil || t.isLocalTypeName(b.Name) || t.isActiveTypeParam(b.Name) {
 			return false
 		}
-		aliasKey = b.Name
+		if isPredeclaredValueType(transpiler.BasicType{Name: b.Name}) {
+			return true
+		}
 	case *ast.SelectorExpr:
-		pkg, isIdent := b.X.(*ast.Ident)
-		if !isIdent || !t.isImportIdent(pkg) {
+		if !t.isImportIdent(b.X) {
 			return false
 		}
-		// Another package's alias is keyed by its package's name.
-		pkgName, _ := t.importManager.ResolveAlias(pkg.Name)
-		aliasKey = pkgName + "." + b.Sel.Name
 	default:
 		return false
 	}
-	if _, isAlias := t.typeAliases[aliasKey]; !isAlias && t.opaqueConversionCallee(fun) == nil && !t.namesGoType(fun) {
+	if _, isAlias := t.typeAliases[t.getBaseTypeName(fun)]; !isAlias && t.opaqueConversionCallee(fun) == nil && !t.namesGoType(fun) {
 		return false
 	}
 	typ := t.astTypeToTranspilerType(fun)
