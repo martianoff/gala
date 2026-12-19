@@ -108,6 +108,13 @@ if ($Version -notmatch '^[0-9A-Za-z.+-]+$') {
     throw "gala install: error: '$Version' is not a release version (expected something like 0.101.0)"
 }
 
+# Deletes the gala.exe copies an update moved aside. One that is still
+# running cannot be deleted yet and is left for the next run.
+function Clear-OldGala([string]$Dir) {
+    Get-ChildItem -LiteralPath $Dir -Filter 'gala.exe.*.old' -ErrorAction SilentlyContinue |
+        Remove-Item -Force -ErrorAction SilentlyContinue
+}
+
 # --- download and verify ----------------------------------------------------
 
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("gala-install-" + [Guid]::NewGuid().ToString('N'))
@@ -153,11 +160,43 @@ try {
         throw "gala install: error: cannot create $InstallDir; pick a writable directory with -InstallDir"
     }
     $target = Join-Path $InstallDir 'gala.exe'
+    $id = [Guid]::NewGuid().ToString('N').Substring(0, 8)
+    # Copy the new binary next to the target first: %TEMP% may be on another
+    # drive, and a copy that fails partway must not land at gala.exe. In the
+    # same directory, the moves below are renames.
+    $staged = Join-Path $InstallDir "gala.exe.$id.new"
     try {
-        Move-Item -Force -Path $binaryFile -Destination $target
+        Copy-Item -LiteralPath $binaryFile -Destination $staged
     } catch {
-        throw "gala install: error: cannot write $target ($($_.Exception.Message)). If gala.exe is running (an editor's language server, for example), close it and run this again"
+        Remove-Item -LiteralPath $staged -Force -ErrorAction SilentlyContinue
+        throw "gala install: error: cannot write to $InstallDir ($($_.Exception.Message)); check that it is writable, or pick another directory with -InstallDir"
     }
+    # Windows cannot overwrite or delete a running program, and an editor's
+    # `gala lsp` keeps gala.exe running. It can rename one, though, so an
+    # existing gala.exe is moved aside first: the running process keeps using
+    # the old file, and the next start of `gala` gets the new one.
+    $aside = $null
+    try {
+        if (Test-Path -LiteralPath $target) {
+            $aside = Join-Path $InstallDir "gala.exe.$id.old"
+            Move-Item -LiteralPath $target -Destination $aside
+        }
+        Move-Item -LiteralPath $staged -Destination $target
+    } catch {
+        $reason = $_.Exception.Message
+        Remove-Item -LiteralPath $staged -Force -ErrorAction SilentlyContinue
+        if ($aside -and -not (Test-Path -LiteralPath $target)) {
+            Move-Item -LiteralPath $aside -Destination $target -ErrorAction SilentlyContinue
+            if (-not (Test-Path -LiteralPath $target)) {
+                throw "gala install: error: cannot replace $target ($reason), and could not put the old gala back: it is now $aside. Rename that file to gala.exe to restore it, then run this again"
+            }
+        }
+        throw "gala install: error: cannot replace $target ($reason); the old gala.exe is still in place. Check that $InstallDir is writable, or pick another directory with -InstallDir"
+    }
+    # Only now, with the new gala.exe in place, delete the copies moved aside
+    # by this run and earlier ones. A copy that is still running cannot be
+    # deleted yet and is left for a later run.
+    Clear-OldGala $InstallDir
 } finally {
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $tmp
 }
