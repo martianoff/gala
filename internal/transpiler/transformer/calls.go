@@ -8885,6 +8885,14 @@ func (t *galaASTTransformer) transformArgument(e exprSrc, s slot, strict bool) (
 				return nil, err
 			}
 		}
+		// A constant the thunk returns as a concrete result it cannot hold
+		// (`300` for `func() int8`, B bound by another argument) is
+		// GALA-E0091, as it is passed by value.
+		if len(ft.Results) == 1 && t.isUntypedConstArg(expr) && t.certainType(ft.Results[0]) {
+			if err := t.checkConstSlot(expr, t.followAliasChain(ft.Results[0]), e.at()); err != nil {
+				return nil, err
+			}
+		}
 		expr = wrapped
 	}
 
