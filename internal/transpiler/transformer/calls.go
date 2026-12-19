@@ -10054,8 +10054,7 @@ func (t *galaASTTransformer) weakConstTypeParams(funcMeta *transpiler.FunctionMe
 			// An untyped constant passed by name (`func() B`) binds B
 			// as the bare constant does.
 			if ft, ok := thunkFuncType(funcMeta.ParamTypes[pi]); ok && ft.Results[0].String() == tp {
-				expr, err := t.lowerExpr(a.expr)
-				return err != nil || !t.isUntypedConstArg(expr)
+				return !a.byNameConst
 			}
 			return true
 		})
@@ -10098,6 +10097,10 @@ type callArg struct {
 	lambda lambdaSrc
 	slot   int
 	spread bool
+	// byNameConst marks an untyped constant passed by name, which binds the
+	// type parameter its thunk returns as the bare constant does (set by
+	// byNameBindings, read by weakConstTypeParams).
+	byNameConst bool
 }
 
 // callArgs classifies a call's arguments. A named argument fills the slot of
@@ -10150,7 +10153,7 @@ func (t *galaASTTransformer) inferTypeArgsFromNonLambdaArgs(typeParams []string,
 	// give (see byNameBindings).
 	lambdaOnly := map[string]bool{}
 	otherBlocked := map[string]bool{}
-	for _, a := range args {
+	for ai, a := range args {
 		pi := paramIndex(a.slot, paramTypes, variadic)
 		if pi >= 0 && (a.lambda.ok() || t.isPlaceholderLambdaArg(a.expr, paramTypes[pi])) {
 			t.collectReferencedParams(paramTypes[pi], typeParams, unseen)
@@ -10181,7 +10184,7 @@ func (t *galaASTTransformer) inferTypeArgsFromNonLambdaArgs(typeParams []string,
 		// alias) is set aside for byNameBindings; a function value is the
 		// function, and unifies as any other argument.
 		if ft := t.aliasedFuncType(unwrapValueMarkers(paramType)); ft != nil && len(ft.Params) == 0 && len(ft.Results) == 1 && t.resolveTranspilerTypeAsFuncType(unwrapValueMarkers(t.getExprTypeNameManual(expr))) == nil {
-			th := byNameThunk{src: a.expr, expr: expr, result: ft.Results[0]}
+			th := byNameThunk{src: a.expr, expr: expr, result: ft.Results[0], arg: &args[ai]}
 			if t.needsExpectedType(a.expr) {
 				// An if or match: only the slot types its value.
 				th.expr = nil
@@ -10243,6 +10246,9 @@ type byNameThunk struct {
 	src    exprSrc
 	expr   ast.Expr
 	result transpiler.Type
+	// arg is the argument the thunk is, marked byNameConst when it is an
+	// untyped constant (byNameBindings).
+	arg *callArg
 }
 
 // byNameBindings adds to inferred, which the other arguments bound (strongly
@@ -10289,6 +10295,7 @@ func (t *galaASTTransformer) byNameBindings(typeParams []string, constraints map
 			t.collectReferencedParams(th.result, typeParams, thunkBlocked)
 		case t.isUntypedConstArg(th.expr):
 			consts = append(consts, th)
+			th.arg.byNameConst = true
 		default:
 			values = append(values, th)
 		}
