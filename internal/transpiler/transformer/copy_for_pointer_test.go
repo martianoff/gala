@@ -34,6 +34,13 @@ func take(p *Cfg) int = p.Level
     val p *Cfg = r.Copy()
     p
 }`, "r.Copy() is a Cfg"},
+		{"a multiple assignment", `func f(r *Cfg) int {
+    var a = r
+    var n = 0
+    a, n = r.Copy(Level = 2), 1
+    a.Level + n
+}`, "r.Copy(Level = 2) is a Cfg"},
+		{"a tail call", `func f(r *Cfg, n int) *Cfg = if (n == 0) r else f(r.Copy(Level = n), n - 1)`, "r.Copy(Level = n) is a Cfg"},
 		{"a generic struct", `func f(b *Box[int]) *Box[int] = b.Copy(V = 1)`, "b.Copy(V = 1) is a Box[int]"},
 	}
 	for _, tc := range rejected {
