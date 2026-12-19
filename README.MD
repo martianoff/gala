@@ -131,6 +131,30 @@ git clone https://github.com/martianoff/gala.git && cd gala
 bazel build //cmd/gala:gala
 ```
 
+#### Updating GALA
+
+Install the new release the same way you installed GALA:
+
+| Installed with | Update with |
+|----------------|-------------|
+| `install.sh` (Linux, macOS) | Run the same `curl … install.sh \| sh` command again |
+| `install.ps1` (Windows) | Run the same `irm … install.ps1 \| iex` command again |
+| Homebrew | `brew upgrade gala` |
+| Scoop | `scoop update gala` |
+| Nix | `nix profile upgrade --all` |
+| A downloaded binary | Download the new one from [Releases](https://github.com/martianoff/gala/releases) and replace the old file |
+| A source checkout | `git pull`, then `bazel build //cmd/gala:gala` |
+
+The installers replace `gala` in place and print the new `gala version`. Add `--version` (or `$env:GALA_VERSION`) to pick a release other than the latest. On Windows, close anything running `gala.exe` first, such as an editor's language server, because Windows can't replace a running program.
+
+After updating:
+
+- Run `gala version` to check that the new release is the one on your `PATH`.
+- Restart your editor's GALA language server (or the editor). A running `gala lsp` keeps using the old binary until it restarts.
+- Read the [release notes](https://github.com/martianoff/gala/releases) for breaking changes and how to migrate.
+- Run `gala doctor` if something looks off. It checks your Go install and gala's caches.
+- The `gala` line in a project's `gala.mod` records the version the project was last tidied with. `gala mod tidy` sets it to the installed version.
+
 ### 2. Create a project
 
 ```bash

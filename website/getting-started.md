@@ -96,6 +96,24 @@ bazel build //cmd/gala:gala
 
 The compiled binary will be at `bazel-bin/cmd/gala/gala_/gala`.
 
+### Updating GALA
+
+Install the new release the same way you installed GALA:
+
+| Installed with | Update with |
+|----------------|-------------|
+| One-line install (Linux, macOS) | Run the same `curl … install.sh \| sh` command again |
+| One-line install (Windows) | Run the same `irm … install.ps1 \| iex` command again |
+| Homebrew | `brew upgrade gala` |
+| Scoop | `scoop update gala` |
+| Nix | `nix profile upgrade --all` |
+| Pre-built binary | Download the new one from [GitHub Releases](https://github.com/martianoff/gala/releases) and replace the old file |
+| Source checkout | `git pull`, then `bazel build //cmd/gala:gala` |
+
+The installers replace `gala` in place and print the new `gala version`. Add `--version` (or `$env:GALA_VERSION`) to pick a release other than the latest. On Windows, close anything running `gala.exe` first, such as an editor's language server, because Windows can't replace a running program.
+
+After updating, run `gala version` to check that the new release is the one on your `PATH`, and restart your editor's GALA language server: a running `gala lsp` keeps using the old binary until it restarts. The [release notes](https://github.com/martianoff/gala/releases) list breaking changes and how to migrate. The `gala` line in a project's `gala.mod` records the version the project was last tidied with; `gala mod tidy` sets it to the installed version.
+
 ### Check your setup
 
 Run `gala doctor` to check your setup: it confirms that Go is installed and recent enough and that gala's caches are healthy, and links each problem to its fix on the [troubleshooting page]({{ '/docs/troubleshooting/' | relative_url }}).
