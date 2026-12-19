@@ -3,6 +3,7 @@ package transformer
 import (
 	"go/ast"
 	"go/token"
+	"slices"
 
 	"martianoff/gala/galaerr"
 	"martianoff/gala/internal/parser/native"
@@ -159,6 +160,9 @@ func (t *galaASTTransformer) storeValue(value ast.Expr, target string, typ trans
 	}
 	if !transpiler.IsUnusableOrAny(typ) {
 		value = t.assertAnyIdent(value, typ)
+	}
+	if ret, ok := t.tailReturn(target, value); ok {
+		return []ast.Stmt{ret}
 	}
 	return []ast.Stmt{assignStmt(target, value)}
 }
@@ -448,22 +452,26 @@ func (r *releaseScope) leave(k int, left ast.Stmt, store ...ast.Stmt) ast.Stmt {
 // holdsDefer reports whether stmts hold a `defer` outside any function
 // literal.
 func holdsDefer(stmts []ast.Stmt) bool {
-	found := false
-	for _, s := range stmts {
-		ast.Inspect(s, func(n ast.Node) bool {
-			switch n.(type) {
-			case *ast.FuncLit:
-				return false
-			case *ast.DeferStmt:
-				found = true
-			}
-			return !found
+	return slices.ContainsFunc(stmts, func(s ast.Stmt) bool {
+		return holdsOutsideFuncLit(s, func(n ast.Node) bool {
+			_, ok := n.(*ast.DeferStmt)
+			return ok
 		})
-		if found {
-			return true
+	})
+}
+
+// holdsOutsideFuncLit reports whether n holds a node that is, by is, outside
+// the function literals in it.
+func holdsOutsideFuncLit(n ast.Node, is func(ast.Node) bool) bool {
+	found := false
+	ast.Inspect(n, func(m ast.Node) bool {
+		if _, lit := m.(*ast.FuncLit); lit || found {
+			return false
 		}
-	}
-	return false
+		found = is(m)
+		return !found
+	})
+	return found
 }
 
 // assignStmt is `name = value`.

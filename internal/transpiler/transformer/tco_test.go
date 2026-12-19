@@ -915,3 +915,288 @@ func main() {
 		})
 	}
 }
+
+// TestMatchTailSelfCall covers a body ending in a match whose arms make a
+// self tail call: it is a `for {}` loop whose body is the match, lowered as
+// statements, each terminal arm a `return` and each tail call a loop step.
+func TestMatchTailSelfCall(t *testing.T) {
+	p := transpiler.NewAntlrGalaParser()
+	a := analyzer.NewGalaAnalyzer(p, getStdSearchPath())
+	tr := transformer.NewGalaASTTransformer()
+	g := generator.NewGoCodeGenerator()
+	trans := newCheckedTranspiler(p, a, tr, g)
+
+	tests := []struct {
+		name     string
+		input    string
+		mustHave []string
+		mustMiss []string
+	}{
+		{
+			name: "an expression body",
+			input: `package main
+
+func count(n int, acc int) int = n match {
+    case 0 => acc
+    case _ => count(n - 1, acc + 1)
+}
+
+func main() {
+    Println(count(10, 0))
+}
+`,
+			mustHave: []string{"for {", "_subj := n", "return acc", "n, acc = _tmp_1, _tmp_2", "continue"},
+			mustMiss: []string{"return count(", "func() int"},
+		},
+		{
+			name: "a block body after a leading statement",
+			input: `package main
+
+func count(n int, acc int) int {
+    val step = 1
+    n match {
+        case 0 => acc
+        case _ => count(n - 1, acc + step)
+    }
+}
+
+func main() {
+    Println(count(10, 0))
+}
+`,
+			mustHave: []string{"for {\n\t\tvar step = 1", "continue"},
+			mustMiss: []string{"return count("},
+		},
+		{
+			// The guard reads the parameter in each iteration, and each
+			// iteration binds the pattern's names afresh.
+			name: "guards and pattern bindings",
+			input: `package main
+
+sealed type Chain {
+    case Link(value int, next Chain)
+    case End()
+}
+
+func total(c Chain, acc int) int = c match {
+    case Link(v, rest) if v > 0 => total(rest, acc + v)
+    case Link(_, rest) => total(rest, acc)
+    case End() => acc
+}
+
+func main() {
+    Println(total(Link(1, End()), 0))
+}
+`,
+			mustHave: []string{"for {", "v := _tmp_v", "c, acc = ", "continue"},
+			mustMiss: []string{"return total("},
+		},
+		{
+			name: "an if in an arm, and a match in an if branch",
+			input: `package main
+
+func parity(n int, even int, odd int) int = if (n <= 0) even * 100 + odd else (n % 2) match {
+    case 0 => parity(n - 1, even + 1, odd)
+    case _ => if (n > 1000) -1 else parity(n - 1, even, odd + 1)
+}
+
+func main() {
+    Println(parity(10, 0, 0))
+}
+`,
+			mustHave: []string{"for {", "n, even, odd = "},
+			mustMiss: []string{"return parity("},
+		},
+		{
+			// A closure in an arm keeps the parameter: it gets a variable
+			// per iteration.
+			name: "a closure over a parameter in an arm",
+			input: `package main
+
+func keep(n int, f func() int) int = n match {
+    case 0 => f()
+    case _ => {
+        val g = () => n
+        keep(n - 1, g)
+    }
+}
+
+func main() {
+    Println(keep(3, () => -1))
+}
+`,
+			mustHave: []string{"for {", "n := _tmp_", "continue"},
+			mustMiss: []string{"return keep("},
+		},
+		{
+			// The step would assign the binding, not the parameter.
+			name: "a pattern binding named like a parameter",
+			input: `package main
+
+func shadow(n int, acc int) int = Some(n - 1) match {
+    case Some(n) if n < 0 => acc
+    case Some(n) => shadow(n, acc + 1)
+    case _ => acc
+}
+
+func main() {
+    Println(shadow(3, 0))
+}
+`,
+			mustHave: []string{"return shadow(n, acc+1)"},
+			mustMiss: []string{"for {"},
+		},
+		{
+			// The match keeps its recursion, the if's other branch still
+			// loops.
+			name: "a match in an if branch that keeps the recursion",
+			input: `package main
+
+func f(n int, acc int) int = if (n > 0) f(n - 1, acc + 1) else Some(acc) match {
+    case Some(n) if n > 100 => f(0, n - 100)
+    case _ => acc
+}
+
+func main() {
+    Println(f(3, 0))
+}
+`,
+			mustHave: []string{"for {", "n, acc = ", "return f(0, n-100)"},
+		},
+		{
+			// The tail call names the binding, not the function.
+			name: "a pattern binding named like the function",
+			input: `package main
+
+func fn(n int, acc int) int = Some((a int) => a) match {
+    case Some(fn) if n > 0 => fn(n - 1)
+    case _ => acc
+}
+
+func main() {
+    Println(fn(5, 0))
+}
+`,
+			mustHave: []string{"return fn(n - 1)"},
+			mustMiss: []string{"for {"},
+		},
+		{
+			// A local in a block arm named like a parameter.
+			name: "a block arm's local named like a parameter",
+			input: `package main
+
+func local(n int, acc int) int = n match {
+    case 0 => acc
+    case _ => {
+        val n = 0
+        local(n, acc + 1)
+    }
+}
+
+func main() {
+    Println(local(5, 0))
+}
+`,
+			mustHave: []string{"return local(n, acc+1)"},
+			mustMiss: []string{"for {"},
+		},
+		{
+			// A use releases its resource at the arm's end, in a function
+			// literal of its own, which no loop step can leave.
+			name: "a use in an arm keeps the recursion",
+			input: `package main
+
+struct Res(name string)
+
+func (r Res) Close() error = nil
+
+func useArm(n int, acc int) int = n match {
+    case 0 => acc
+    case _ => {
+        use r = Res("x")
+        useArm(n - 1, acc + 1)
+    }
+}
+
+func main() {
+    Println(useArm(3, 0))
+}
+`,
+			mustHave: []string{"return useArm(n-1, acc+1)"},
+			mustMiss: []string{"for {", "continue"},
+		},
+		{
+			// The steps sit two function literals deep: the if's, for its
+			// branch's use, inside the arm's.
+			name: "a use in an arm and in an if in it keeps the recursion",
+			input: `package main
+
+struct Res(name string)
+
+func (r Res) Close() error = nil
+
+func useArm(n int, acc int) int = n match {
+    case 0 => acc
+    case _ => {
+        use r = Res("a")
+        if (n > 5) {
+            use q = Res("b")
+            useArm(n - 1, acc + 1)
+        } else useArm(n - 2, acc + 1)
+    }
+}
+
+func main() {
+    Println(useArm(3, 0))
+}
+`,
+			mustMiss: []string{"for {", "continue"},
+		},
+		{
+			// Each arm's value is checked as one of the Go results.
+			name: "a function with Go results keeps the plain lowering",
+			input: `package main
+
+import "strconv"
+
+func f(n int) (int, error) = n match {
+    case 0 => strconv.Atoi("1")
+    case _ => f(n - 1)
+}
+
+func main() {
+    Println(f(3))
+}
+`,
+			mustMiss: []string{"for {"},
+		},
+		{
+			name: "no tail self-call keeps the plain lowering",
+			input: `package main
+
+func k(n int) int = n match {
+    case 0 => 0
+    case _ => k(n - 1) + 1
+}
+
+func main() {
+    Println(k(3))
+}
+`,
+			mustHave: []string{"k(n-1) + 1"},
+			mustMiss: []string{"for {"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out, err := trans.Transpile(tt.input, "")
+			require.NoError(t, err)
+			for _, s := range tt.mustHave {
+				assert.Contains(t, out, s)
+			}
+			for _, s := range tt.mustMiss {
+				assert.NotContains(t, out, s)
+			}
+		})
+	}
+}

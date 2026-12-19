@@ -774,9 +774,11 @@ func (t *galaASTTransformer) lowerBlockTail(b blockSrc, dst []ast.Stmt, st stmtS
 				}
 			}
 		}
-	} else if lastValueExpected.hoist != "" && t.hoistable(value) {
+	} else if lastValueExpected.hoist != "" && (t.hoistable(value) || t.tailLoopForm(value, lastValueExpected)) {
 		// The value of an arm lowered as statements is stored, and so is that
-		// of a match or if-expression at its tail (see hoisted_value.go).
+		// of a match or if-expression at its tail (see hoisted_value.go). In
+		// a self-tail-call loop, so is any such value, and a tail self call
+		// is a loop step (see tco_match.go).
 		var expr ast.Expr
 		if expr, err = t.lowerAgainst(value, lastValueExpected, true); err == nil {
 			stmt = &ast.ExprStmt{X: expr}

@@ -7266,6 +7266,15 @@ gala_exec_test(
     expected = "tco_block_body.out",
 )
 
+# A body ending in a match whose arms make a self tail call is a loop: guards,
+# pattern bindings and nested if/match arms (100 million levels deep in
+# tco_match_tail_deep/)
+gala_exec_test(
+    name = "tco_match_tail",
+    src = "tco_match_tail.gala",
+    expected = "tco_match_tail.out",
+)
+
 # time_utils.TimeOfDay: a time of day parsed from a date-less layout, ordered,
 # formatted and put on a date
 gala_exec_test(

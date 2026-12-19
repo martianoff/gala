@@ -82,6 +82,7 @@ var setScopedFieldNonZero = map[string]func(*galaASTTransformer){
 	"hoistedPre":            func(t *galaASTTransformer) { t.hoistedPre = []ast.Stmt{&ast.EmptyStmt{}} },
 	"localDeclaration":      func(t *galaASTTransformer) { t.localDeclaration = true },
 	"ownArgTrial":           func(t *galaASTTransformer) { t.ownArgTrial = true },
+	"tailLoop":              func(t *galaASTTransformer) { t.tailLoop = &tailLoop{} },
 	"signatureDots":         func(t *galaASTTransformer) { t.signatureDots = []string{"collection_immutable"} },
 	"equalOwner":            func(t *galaASTTransformer) { t.equalOwner = &transpiler.TypeMetadata{Name: "Cell"} },
 	"typeNameDepth":         func(t *galaASTTransformer) { t.typeNameDepth = 1 },

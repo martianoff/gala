@@ -1,0 +1,13 @@
+package main
+
+// count's body is a match whose arm makes a self tail call: it is lowered to
+// a loop, so 100 million levels take no stack.
+func count(n int, acc int) int = n match {
+    case 0 => acc
+    case _ if n % 2 == 0 => count(n - 1, acc + 1)
+    case _ => count(n - 1, acc + 1)
+}
+
+func main() {
+    Println(count(100000000, 0))
+}

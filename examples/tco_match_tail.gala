@@ -1,0 +1,121 @@
+package main
+
+// A function whose body ends in a match whose arms make a self tail call is a
+// loop: the subject, the guards and the pattern bindings are evaluated again
+// in each iteration, as in each call.
+
+// count descends a million levels; examples/tco_match_tail_deep runs it 100
+// million deep, where a real recursion would overflow the stack.
+func count(n int, acc int) int = n match {
+    case 0 => acc
+    case _ => count(n - 1, acc + 1)
+}
+
+// collatz has a guard on each step arm, which reads that iteration's n.
+func collatz(n int, steps int) int = n match {
+    case 1 => steps
+    case _ if n % 2 == 0 => collatz(n / 2, steps + 1)
+    case _ => collatz(3 * n + 1, steps + 1)
+}
+
+sealed type Chain {
+    case Link(value int, next Chain)
+    case End()
+}
+
+// total walks a sealed chain: each iteration binds its own value and next.
+func total(c Chain, acc int) int = c match {
+    case Link(v, rest) => total(rest, acc + v)
+    case End() => acc
+}
+
+sealed type Thunks {
+    case More(f func() int, rest Thunks)
+    case Done()
+}
+
+// seen keeps, in a leading statement of a block arm, a closure over the
+// arm's binding: each closure reads its own iteration's k.
+func seen(n int, fs Thunks) Thunks = Some(n) match {
+    case Some(k) if k == 0 => fs
+    case Some(k) => {
+        val f = () => k * 10
+        seen(k - 1, More(f, fs))
+    }
+    case _ => fs
+}
+
+// shown runs each closure of a chain.
+func shown(fs Thunks, acc string) string = fs match {
+    case More(f, rest) => shown(rest, s"$acc ${f()}")
+    case Done() => acc
+}
+
+// parity makes the tail call from an if in an arm, and from a match in an if
+// branch of the block body.
+func parity(n int, even int, odd int) string {
+    val half = n / 2
+    if (n <= 0) s"$even/$odd/$half" else (n % 2) match {
+        case 0 => parity(n - 1, even + 1, odd)
+        case _ => if (n > 1000000) "too big" else parity(n - 1, even, odd + 1)
+    }
+}
+
+// keep's guard calls a closure over the parameter n, which reads that
+// iteration's n.
+func keep(n int, acc int) int = n match {
+    case _ if (() => n)() == 0 => acc
+    case _ => keep(n - 1, acc + n)
+}
+
+// hold keeps, in a block arm, a closure over the parameter n: it reads the n
+// of the iteration that made it, 1, not the 0 the loop ends on.
+func hold(n int, f func() int) int = n match {
+    case 0 => f()
+    case _ => {
+        val g = () => n
+        hold(n - 1, g)
+    }
+}
+
+// shadow binds a name like its parameter, which a loop step would assign: it
+// keeps the plain recursion.
+func shadow(n int, acc int) int = Some(n - 1) match {
+    case Some(n) if n < 0 => acc
+    case Some(n) => shadow(n, acc + 1)
+    case _ => acc
+}
+
+// drain's if loops in its first branch, while the match in its second keeps
+// its recursion: the binding n hides the parameter.
+func drain(n int, acc int) int = if (n > 0) drain(n - 1, acc + 1) else Some(acc) match {
+    case Some(n) if n > 100 => drain(0, n - 100)
+    case _ => acc
+}
+
+// pick is generic.
+func pick[T any](n int, v T, w T) T = n match {
+    case 0 => v
+    case _ => pick(n - 1, w, v)
+}
+
+// fail panics from one arm and loops from another.
+func fail(n int) int = n match {
+    case 0 => Panic("unreachable")
+    case 1 => 42
+    case _ => fail(n - 1)
+}
+
+func main() {
+    Println(count(1000000, 0))
+    Println(collatz(27, 0))
+    Println(total(Link(1, Link(2, Link(3, End()))), 0))
+    Println(shown(seen(3, Done()), "seen:"))
+    Println(parity(10, 0, 0))
+    Println(keep(3, 0))
+    Println(hold(3, () => -1))
+    Println(shadow(3, 0))
+    Println(drain(1000000, 0))
+    Println(pick(3, "a", "b"))
+    Println(fail(5))
+}

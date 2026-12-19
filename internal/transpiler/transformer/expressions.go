@@ -150,7 +150,8 @@ func (t *galaASTTransformer) lowerIfExpression(e ifExprSrc, s slot) (ast.Expr, e
 	// branches hold a `return`, `break` or `continue`, is lowered as
 	// statements storing its value (see hoisted_value.go): its control flow
 	// acts on the enclosing function or loop.
-	if s.hoist != "" && !t.branchesEscape(branches) {
+	// In a self-tail-call loop it is so in any case (see tco_match.go).
+	if s.hoist != "" && !t.branchesEscape(branches) && !t.isTailHoist(s) {
 		s.hoist = ""
 	}
 	if s.hoist == "" {
@@ -824,6 +825,13 @@ func (t *galaASTTransformer) carriesLambda(f exprForm) bool {
 // (consumesSlotType). A lambda body is never lowered against the outer slot:
 // it gets typedSlot(the lambda's result type).
 func (t *galaASTTransformer) lowerAgainst(e exprSrc, s slot, strict bool) (ast.Expr, error) {
+	// A tail self call in a match lowered as a self-tail-call loop is a loop
+	// step (see tco_match.go).
+	if t.isTailHoist(s) {
+		if step, ok, err := t.tailLoopStep(e); err != nil || ok {
+			return step, err
+		}
+	}
 	untyped := transpiler.IsUnusable(s.typ)
 	// A result value of a Go-results body is checked where it is written:
 	// each branch of an if or match lowered against the slot is one, with a
