@@ -5606,7 +5606,11 @@ func (t *galaASTTransformer) transformCallWithArgsCtx(fun ast.Expr, c callSrc) (
 		if id, ok := sel.X.(*ast.Ident); ok && t.importManager.IsPackage(id.Name) {
 			// Fall through to package-qualified function dispatch.
 		} else {
-			return t.transformCopyCall(sel.X, c.args)
+			copied, err := t.transformCopyCall(sel.X, c.args)
+			if err == nil {
+				t.notePointerCopy(sel.X, copied)
+			}
+			return copied, err
 		}
 	}
 

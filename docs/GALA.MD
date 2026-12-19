@@ -1023,6 +1023,8 @@ val inc = c.Copy(Op = (x) => x + 1) // x is int, taken from the field type
 
 **Note:** Providing an override on non-struct types will result in a compilation error.
 
+On a pointer to a struct (`p *Person`), `p.Copy(...)` copies the struct the pointer points to and is a `Person`, not a `*Person`. Using it where a `*Person` is expected is [GALA-E0153](errors/GALA-E0153.md); for a pointer to the copy, take the address of a `var` holding it.
+
 #### Equal Method
 The `Equal(other)` method compares the struct with another of the same type, deeply comparing all fields.
 

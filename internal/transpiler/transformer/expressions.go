@@ -924,6 +924,10 @@ func (t *galaASTTransformer) lowerAgainst(e exprSrc, s slot, strict bool) (ast.E
 		if err := t.checkPointerForValue(expr, s.typ, e.at()); err != nil {
 			return nil, err
 		}
+		// Nor a Copy of a pointer's struct a slot of the pointer's type.
+		if err := t.checkCopyForPointer(expr, s.typ, e.at()); err != nil {
+			return nil, err
+		}
 		if err := t.checkConstSlot(expr, s.typ, e.at()); err != nil {
 			return nil, err
 		}

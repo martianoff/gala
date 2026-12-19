@@ -160,6 +160,7 @@ var accumulatedStateFields = []string{
 	"goResults",
 	"goResultsByRaw",
 	"constThunks",
+	"ptrCopies",
 	"genericGoResultCalls",
 	"genericMethodCalls",
 	"goIdentSignatures",

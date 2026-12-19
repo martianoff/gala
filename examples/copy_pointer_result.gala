@@ -1,0 +1,19 @@
+package main
+
+struct Cfg(Name string, Level int)
+
+// A copy through a pointer is a Cfg; a pointer to it is the address of a var.
+func bumped(r *Cfg) *Cfg {
+    var c = r.Copy(Level = r.Level + 1)
+    &c
+}
+
+func renamed(r *Cfg) Cfg = r.Copy(Name = "copy")
+
+func main() {
+    var base = Cfg("base", 1)
+    val p = bumped(&base)
+    Println(s"${p.Name} ${p.Level}")
+    Println(renamed(&base).Name)
+    Println(base.Level)
+}
