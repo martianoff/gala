@@ -1,6 +1,7 @@
 package collection_immutable
 
 import (
+    gostrings "strings"
     . "martianoff/gala/std"
     "martianoff/gala/go_interop"
     "martianoff/gala/go_builtins"
@@ -851,37 +852,15 @@ func (s TreeSet[T]) ToHashSet() HashSet[T] {
 }
 
 // String returns a string representation of the set in sorted order.
-func (s TreeSet[T]) String() string {
-    if s.size == 0 {
-        return "TreeSet()"
-    }
-    var result = "TreeSet("
-    var first = true
-    s.ForEach((elem T) => {
-        if !first {
-            result = result + ", "
-        }
-        result = result + s"${elem}"
-        first = false
-    })
-    return result + ")"
-}
+func (s TreeSet[T]) String() string = s"TreeSet(${s.MkString(", ")})"
 
 // MkString joins elements into a string with separator.
 func (s TreeSet[T]) MkString(sep string) string {
-    if s.size == 0 {
-        return ""
-    }
-    var result = ""
-    var first = true
+    var parts = go_interop.SliceWithCapacity[string](s.size)
     s.ForEach((elem T) => {
-        if !first {
-            result = result + sep
-        }
-        result = result + s"${elem}"
-        first = false
+        parts = go_interop.SliceAppend(parts, s"${elem}")
     })
-    return result
+    return gostrings.Join(parts, sep)
 }
 
 // === Sorting ===

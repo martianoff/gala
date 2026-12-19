@@ -1,6 +1,7 @@
 package collection_immutable
 
 import (
+    gostrings "strings"
     . "martianoff/gala/std"
     "martianoff/gala/go_interop"
     "martianoff/gala/go_builtins"
@@ -908,37 +909,15 @@ func (m TreeMap[K, V]) ToHashMap() HashMap[K, V] {
 // === String ===
 
 // String returns a string representation of the map in sorted key order.
-func (m TreeMap[K, V]) String() string {
-    if m.size == 0 {
-        return "TreeMap()"
-    }
-    var result = "TreeMap("
-    var first = true
-    m.ForEachKV((k K, v V) => {
-        if !first {
-            result = result + ", "
-        }
-        result = result + s"$k -> $v"
-        first = false
-    })
-    return result + ")"
-}
+func (m TreeMap[K, V]) String() string = s"TreeMap(${m.MkString(", ")})"
 
 // MkString joins entries into a string with separator.
 func (m TreeMap[K, V]) MkString(sep string) string {
-    if m.size == 0 {
-        return ""
-    }
-    var result = ""
-    var first = true
+    var parts = go_interop.SliceWithCapacity[string](m.size)
     m.ForEachKV((k K, v V) => {
-        if !first {
-            result = result + sep
-        }
-        result = result + s"$k -> $v"
-        first = false
+        parts = go_interop.SliceAppend(parts, s"$k -> $v")
     })
-    return result
+    return gostrings.Join(parts, sep)
 }
 
 // === Element Access ===

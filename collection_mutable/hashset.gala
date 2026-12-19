@@ -1,6 +1,7 @@
 package collection_mutable
 
 import (
+    gostrings "strings"
     . "martianoff/gala/std"
     "martianoff/gala/go_interop"
 )
@@ -597,37 +598,15 @@ func (s Ptr[HashSet[T]]) Clone() Ptr[HashSet[T]] {
 }
 
 // String returns a string representation of the set.
-func (s Ptr[HashSet[T]]) String() string {
-    if s.Size() == 0 {
-        return "HashSet()"
-    }
-    var result = "HashSet("
-    var first = true
-    s.ForEach((elem T) => {
-        if !first {
-            result = result + ", "
-        }
-        result = result + s"$elem"
-        first = false
-    })
-    return result + ")"
-}
+func (s Ptr[HashSet[T]]) String() string = s"HashSet(${s.MkString(", ")})"
 
 // MkString joins elements into a string with separator.
 func (s Ptr[HashSet[T]]) MkString(sep string) string {
-    if s.Size() == 0 {
-        return ""
-    }
-    var result = ""
-    var first = true
+    var parts = go_interop.SliceWithCapacity[string](s.Size())
     s.ForEach((elem T) => {
-        if !first {
-            result = result + sep
-        }
-        result = result + s"$elem"
-        first = false
+        parts = go_interop.SliceAppend(parts, s"$elem")
     })
-    return result
+    return gostrings.Join(parts, sep)
 }
 
 // === Sorting ===

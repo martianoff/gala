@@ -1,6 +1,7 @@
 package collection_mutable
 
 import (
+    gostrings "strings"
     . "martianoff/gala/std"
     "martianoff/gala/go_interop"
 )
@@ -516,37 +517,15 @@ func (m Ptr[HashMap[K, V]]) Clone() Ptr[HashMap[K, V]] {
 }
 
 // String returns a string representation of the map.
-func (m Ptr[HashMap[K, V]]) String() string {
-    if m.Size() == 0 {
-        return "HashMap()"
-    }
-    var result = "HashMap("
-    var first = true
-    m.ForEachKV((k K, v V) => {
-        if !first {
-            result = result + ", "
-        }
-        result = result + s"$k -> $v"
-        first = false
-    })
-    return result + ")"
-}
+func (m Ptr[HashMap[K, V]]) String() string = s"HashMap(${m.MkString(", ")})"
 
 // MkString joins entries into a string with separator.
 func (m Ptr[HashMap[K, V]]) MkString(sep string) string {
-    if m.Size() == 0 {
-        return ""
-    }
-    var result = ""
-    var first = true
+    var parts = go_interop.SliceWithCapacity[string](m.Size())
     m.ForEachKV((k K, v V) => {
-        if !first {
-            result = result + sep
-        }
-        result = result + s"$k -> $v"
-        first = false
+        parts = go_interop.SliceAppend(parts, s"$k -> $v")
     })
-    return result
+    return gostrings.Join(parts, sep)
 }
 
 // KeySet returns a mutable HashSet of all keys.
