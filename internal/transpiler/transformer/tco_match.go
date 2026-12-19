@@ -107,14 +107,16 @@ func (t *galaASTTransformer) tailReturn(target string, value ast.Expr) (ast.Stmt
 // scopeReleases), or a name declared on the way to a step is one the step
 // relies on (shadowsStep), such as a pattern binding named like a parameter.
 func (t *galaASTTransformer) buildTailMatch(m exprSrc, tc *tailCtx) ([]ast.Stmt, bool, error) {
+	// What the trial records, in the transformer and in tc, is taken back
+	// when the match keeps the recursion, and so is the scoped state a
+	// failed lowering may leave set: the match is lowered again.
+	first, carried := len(tc.steps), maps.Clone(tc.carried)
+	undoImports, undo, restore := t.snapshotCodecImports(), t.snapshotTrialLowering(), t.captureScopedState()
 	outer := t.tailLoop
 	t.tailLoop = &tailLoop{tc: tc, retType: t.astTypeToTranspilerType(tc.retType)}
 	defer func() { t.tailLoop = outer }()
-	// What the trial records, in the transformer and in tc, is taken back
-	// when the match keeps the recursion.
-	first, carried := len(tc.steps), maps.Clone(tc.carried)
-	undoImports, undo := t.snapshotCodecImports(), t.snapshotTrialLowering()
 	fallback := func() ([]ast.Stmt, bool, error) {
+		restore()
 		undoImports()
 		undo()
 		tc.steps, tc.carried = tc.steps[:first], carried
