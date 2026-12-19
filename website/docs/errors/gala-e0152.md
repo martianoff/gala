@@ -69,9 +69,11 @@ func main() {
 Or declare the value with the type you mean (`val Limit = 2.0`).
 
 **Rationale.** GALA converts no number implicitly, and neither does Go's
-type inference: a type parameter has one type for the whole call. Such
-calls used to pass GALA and fail `go build` with "type float64 of z does not
-match inferred type int for T" against the generated code.
+type inference: a type parameter has one type for the whole call. Calls of
+this shape used to pass GALA and fail `go build` with "type float64 of z does
+not match inferred type int for T" against the generated code. When the two
+types are not both numbers (a `string` and an `int`), no conversion joins
+them, and the hint says to pass values of one type.
 
 ---
 

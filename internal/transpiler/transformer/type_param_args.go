@@ -63,10 +63,15 @@ func (t *galaASTTransformer) checkTypeParamArgsAgree(fun ast.Expr, c callSrc, ar
 			continue
 		}
 		at, wasText := v.at(), w.at().sourceText()
+		// Only a number converts to another number type.
+		hint := "pass values of one type"
+		if isNumericPrimitive(typ.String()) && isNumericPrimitive(was.typ.String()) {
+			hint = fmt.Sprintf("convert one of them so both are the same type (e.g. `%s(%s)`)", displayType(typ), wasText)
+		}
 		r := at.rng()
 		return spanErrorAt(galaerr.CodeTypeParamArgsDisagree, r, r,
 			fmt.Sprintf("%s is %s, but %s of %s is already %s from %s: Go infers %s from the first and converts no argument to it", at.sourceText(), withArticle(displayType(typ)), tp, fm.Name, withArticle(displayType(was.typ)), wasText, tp),
-			fmt.Sprintf("convert one of them so both are the same type (e.g. `%s(%s)`)", displayType(typ), wasText))
+			hint)
 	}
 	return nil
 }

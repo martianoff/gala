@@ -26,23 +26,23 @@ func someInt() int = 2
 
 `
 	rejected := []struct {
-		name, src, msg string
+		name, src, msg, hint string
 	}{
 		{"a package val and a local val", `func f() {
     val z = 1.5
     Println(both(Limit, z))
-}`, "z is a float64, but T of both is already an int from Limit"},
+}`, "z is a float64, but T of both is already an int from Limit", "e.g. `float64(Limit)`"},
 		{"two locals", `func f() {
     val y = 2
     val z = 1.5
     Println(both(y, z))
-}`, "z is a float64, but T of both is already an int from y"},
+}`, "z is a float64, but T of both is already an int from y", "e.g. `float64(y)`"},
 		{"a call and a parameter", `func f(s string) string = both(someInt(), s)`,
-			"s is a string, but T of both is already an int from someInt()"},
+			"s is a string, but T of both is already an int from someInt()", "hint: pass values of one type"},
 		{"one of two type parameters", `func f(n int64, s string, m int) int64 = pair(n, s, m)`,
-			"m is an int, but A of pair is already an int64 from n"},
+			"m is an int, but A of pair is already an int64 from n", "e.g. `int(n)`"},
 		{"a conversion", `func f(n int) float64 = pair(float64(n), "s", n)`,
-			"n is an int, but A of pair is already a float64 from float64(n)"},
+			"n is an int, but A of pair is already a float64 from float64(n)", "e.g. `int(float64(n))`"},
 	}
 	for _, tc := range rejected {
 		t.Run(tc.name, func(t *testing.T) {
@@ -50,6 +50,7 @@ func someInt() int = 2
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), "GALA-E0152")
 			assert.Contains(t, err.Error(), tc.msg)
+			assert.Contains(t, err.Error(), tc.hint)
 		})
 	}
 
