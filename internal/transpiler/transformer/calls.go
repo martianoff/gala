@@ -5756,6 +5756,9 @@ func (t *galaASTTransformer) transformCallWithArgsCtx(fun ast.Expr, c callSrc) (
 			if err := t.checkEqualReentry(c, fm.Name, fm.TypeParams, fm.TypeParamConstraints, boundTypeArgs(callCtx)); err != nil {
 				return nil, err
 			}
+			if err := t.checkTypeParamArgsAgree(fun, c, args, namedArgs, fm); err != nil {
+				return nil, err
+			}
 		}
 	}
 

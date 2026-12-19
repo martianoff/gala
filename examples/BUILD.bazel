@@ -1825,6 +1825,12 @@ gala_exec_test(
 )
 
 gala_exec_test(
+    name = "generic_args_one_type",
+    src = "generic_args_one_type.gala",
+    expected = "generic_args_one_type.out",
+)
+
+gala_exec_test(
     name = "generic_func_const_rebind",
     src = "generic_func_const_rebind.gala",
     expected = "generic_func_const_rebind.out",
