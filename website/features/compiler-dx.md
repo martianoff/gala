@@ -1,7 +1,7 @@
 ---
 layout: default
 title: "GALA Compiler DX — Framed Diagnostics, GALA Stack Traces, Guaranteed TCO"
-description: "GALA's compiler works for you: Rust/Elm-style framed error diagnostics with a caret and a hint, runtime panics that report .gala source positions instead of generated Go, and guaranteed tail-call optimization for self-recursive if-expression functions."
+description: "GALA's compiler works for you: Rust/Elm-style framed error diagnostics with a caret and a hint, runtime panics that report .gala source positions instead of generated Go, and guaranteed tail-call optimization for self-recursive if and match functions."
 keywords: "gala compiler diagnostics, rust style error messages, golang stack trace source map, transpiler line directives, golang tail call optimization, go tco, gala error codes, compiler developer experience"
 permalink: /features/compiler-dx/
 last_modified_at: 2026-10-03
@@ -142,15 +142,16 @@ The generated Go is the obvious loop: the condition becomes an `if`, the termina
 
 The restrictions are real, and worth knowing before you rely on the transform:
 
-**Rewritten** — a plain function (no receiver) with an **expression body that is an `if`-expression**, whose branches are single expressions (nested `if`-expressions are followed), containing a **genuine direct self-tail-call**: the whole branch value is a call to the enclosing function itself, with positional plain arguments and matching arity.
+**Rewritten** — a plain function (no receiver) whose body is an **`if`-expression or a `match`**, or a **block ending in one** after leading statements, containing a **genuine direct self-tail-call**: the whole value of a branch or arm is a call to the enclosing function itself, with positional plain arguments and matching arity. Nested `if`-expressions and `match`es in branches and arms are followed, and so is the trailing expression of an arm's block. A `match` is evaluated again in each iteration — its subject, its guards and its pattern bindings — so a closure over a binding keeps its own iteration's value.
 
 **Not rewritten**, falling back to ordinary recursion:
 
 | Shape | Why |
 |-------|-----|
 | Methods (anything with a receiver) | only plain functions are handled |
-| `match`-form or block-body functions | those lower through an IIFE, where a `return` would return from the closure |
-| A tail call inside a **block** branch — `if (c) { self(...) } else acc` | block branches are not scanned for tail calls |
+| A tail call only inside a **block** branch of an `if` — `if (c) { self(...) } else acc` | block branches are not scanned for tail calls |
+| A local or pattern binding named like a parameter, the function, or a type the step writes, declared on the way to the tail call | the loop step would name the binding instead |
+| A `match` arm holding a `use` | the arm runs in a function literal of its own, which a loop step cannot leave |
 | Non-tail recursion — `n * factorial(n - 1)` | the call is not the branch value; the multiplication happens after it returns |
 | Mutual recursion (`isEven`/`isOdd`) | only direct self-calls are detected |
 | Explicit type arguments — `self[T](...)` | not supported by the rewrite |

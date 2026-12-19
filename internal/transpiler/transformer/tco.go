@@ -1,6 +1,7 @@
 package transformer
 
 import (
+	"errors"
 	"go/ast"
 	"go/token"
 	"maps"
@@ -13,12 +14,12 @@ import (
 // (ifExprSrc, ifBranchSrc, callPat), before the normal lowering
 // wraps an if-expression body in an IIFE (a `return self(...)` inside that
 // closure would return from the closure, not the function, so a Go-AST
-// post-pass would not see the tail call). match-form and
-// block-form bodies also lower to IIFEs, so extending TCO to them via this
-// approach means a parallel parse-tree matcher per form. Before adding the next
-// form, decide whether to keep parallel matchers or pivot to a shared
-// "expression body in tail-return position lowers to statements, then one
-// Go-AST tail-call pass" so if/match/block are covered uniformly.
+// post-pass would not see the tail call). A block body ending in such an if
+// reuses the matcher after its leading statements; a match is lowered by the
+// match lowering itself, as statements, with its tail self calls made loop
+// steps (tco_match.go). Before adding the next form, decide whether to keep
+// parallel matchers or pivot to a shared "expression body in tail-return
+// position lowers to statements, then one Go-AST tail-call pass".
 
 // tailCtx bundles the values that stay invariant across a single function's
 // tail-recursion rewrite: the (un-mangled) self-call target name, the parameter
@@ -97,11 +98,11 @@ func (t *galaASTTransformer) tailResultSlot(tc *tailCtx) slot {
 //
 // This slice deliberately supports only plain functions (no receiver — the
 // caller must guard on that) whose body is an if-expression with
-// single-expression branches; a block body ending in one is
-// tryTransformBlockSelfTailRecursion's. A tail self-call hidden inside a
-// *block* branch (`if (c) { self(...) } else acc`) is not detected.
-// Receiver/generic-method forms, match-form bodies, and mutual recursion are
-// not handled here and fall through to the normal lowering, as does a
+// single-expression branches, or a match (buildTailMatch); a block body
+// ending in one is tryTransformBlockSelfTailRecursion's. A tail self-call
+// hidden only inside a *block* branch (`if (c) { self(...) } else acc`) is not
+// detected. Receiver/generic-method forms and mutual recursion are not
+// handled here and fall through to the normal lowering, as does a
 // generic self-call whose arguments infer another instantiation (see
 // instantiatesAnother).
 func (t *galaASTTransformer) tryTransformSelfTailRecursion(
@@ -109,9 +110,8 @@ func (t *galaASTTransformer) tryTransformSelfTailRecursion(
 	funcName string,
 	funcType *ast.FuncType,
 ) (*ast.BlockStmt, bool, error) {
-	// The body must be a bare if-expression.
-	ifExpr := t.ifIn(body)
-	if !ifExpr.ok() {
+	// The body must be a bare if-expression or match.
+	if !t.ifIn(body).ok() && !t.bareMatch(body).ok() {
 		return nil, false, nil
 	}
 	tc, ok := t.newTailCtx(funcName, funcType)
@@ -120,19 +120,29 @@ func (t *galaASTTransformer) tryTransformSelfTailRecursion(
 	// function — the common case in a functional language — would have its
 	// condition and terminal branches transformed here and then thrown away when
 	// no tail call is found, only to be transformed a second time by the normal
-	// lowering fallback. hasTailSelfCall walks the parse tree without
+	// lowering fallback. exprHasTailSelfCall walks the parse tree without
 	// transforming anything.
-	if !ok || !t.hasTailSelfCall(ifExpr, funcName, tc.typeParams(), len(tc.paramNames)) {
+	if !ok || !t.exprHasTailSelfCall(body, funcName, tc.typeParams(), len(tc.paramNames)) {
 		return nil, false, nil
 	}
 
-	ifStmt, found, err := t.buildTailIfStmt(ifExpr, tc)
+	// What the trial lowering records is taken back when the rewrite does not
+	// apply, as the normal lowering lowers the body again.
+	undoImports, undo := t.snapshotCodecImports(), t.snapshotTrialLowering()
+	stmts, found, err := t.buildTailExprBranch(body, tc)
+	if errors.Is(err, errTailFallback) {
+		undoImports()
+		undo()
+		return nil, false, nil
+	}
 	if err != nil {
 		return nil, false, err
 	}
 	// Defensive: the syntactic gate said a tail self-call exists, but the full
 	// pass can still reject it (e.g. named/spread args) — fall back cleanly.
 	if !found {
+		undoImports()
+		undo()
 		return nil, false, nil
 	}
 
@@ -140,7 +150,7 @@ func (t *galaASTTransformer) tryTransformSelfTailRecursion(
 	// it is led by the expression's marker: one above `for {` alone would let
 	// the statements inside count on from it.
 	loop := &ast.ForStmt{
-		Body: &ast.BlockStmt{List: t.markExprStmts(body, ifStmt)},
+		Body: &ast.BlockStmt{List: t.markExprStmts(body, stmts...)},
 	}
 	return &ast.BlockStmt{List: t.carryCapturedParams(loop, tc, t.exprMark(body))}, true, nil
 }
@@ -196,8 +206,8 @@ func (t *galaASTTransformer) newTailCtx(funcName string, funcType *ast.FuncType)
 }
 
 // tryTransformBlockSelfTailRecursion is tryTransformSelfTailRecursion for a
-// block body whose trailing statement is an if-expression with a tail
-// self-call, after leading statements:
+// block body whose trailing statement is an if-expression or match with a
+// tail self-call, after leading statements:
 //
 //	func f(n int, acc int) int {
 //		val step = n % 3
@@ -206,7 +216,7 @@ func (t *galaASTTransformer) newTailCtx(funcName string, funcType *ast.FuncType)
 //
 // becomes a `for {}` loop whose body is the whole block: the leading
 // statements run again in each iteration, as in each call of the recursion,
-// and the trailing if is lowered as the expression body's is. A parameter
+// and the trailing if or match is lowered as the expression body's is. A parameter
 // that something in the leading statements may keep (a closure reading it,
 // its address, a method value over it; see carryCaptured) gets a variable per
 // iteration, as one a condition on the way to a loop step keeps does.
@@ -229,12 +239,12 @@ func (t *galaASTTransformer) tryTransformBlockSelfTailRecursion(
 	if slices.ContainsFunc(stmts, func(st stmtSrc) bool { return st.kind == stmtBind }) {
 		return nil, false, nil
 	}
-	ifExpr := t.ifIn(stmts[len(stmts)-1].valueExpr())
-	if !ifExpr.ok() {
+	tail := stmts[len(stmts)-1].valueExpr()
+	if !t.ifIn(tail).ok() && !t.bareMatch(tail).ok() {
 		return nil, false, nil
 	}
 	tc, ok := t.newTailCtx(funcName, funcType)
-	if !ok || !t.hasTailSelfCall(ifExpr, funcName, tc.typeParams(), len(tc.paramNames)) {
+	if !ok || !t.exprHasTailSelfCall(tail, funcName, tc.typeParams(), len(tc.paramNames)) {
 		return nil, false, nil
 	}
 
@@ -248,7 +258,10 @@ func (t *galaASTTransformer) tryTransformBlockSelfTailRecursion(
 		if shadowsStep(declaredNames(e.lowered), tc) {
 			return nil, nil
 		}
-		ifStmt, found, err := t.buildTailIfStmt(ifExpr, tc)
+		last, found, err := t.buildTailExprBranch(tail, tc)
+		if errors.Is(err, errTailFallback) {
+			return nil, nil
+		}
 		if err != nil || !found {
 			return nil, err
 		}
@@ -257,7 +270,7 @@ func (t *galaASTTransformer) tryTransformBlockSelfTailRecursion(
 		for _, st := range e.lowered {
 			t.carryCaptured(st, tc, true)
 		}
-		return append(e.marked(), ifStmt), nil
+		return append(e.marked(), last...), nil
 	})
 	t.popScope()
 	if err != nil {
@@ -321,7 +334,8 @@ func declaredNames(stmts []ast.Stmt) []string {
 // if-expression has a call to funcName with arity argc in tail position,
 // written with no type arguments or with exactly typeParams. It
 // mirrors the tail positions buildTailBranch rewrites (single-expression
-// branches and nested if-expressions; block branches are not considered), so it
+// branches, nested if-expressions and matches, see exprHasTailSelfCall; block
+// branches are not considered), so it
 // is a conservative gate: true means "attempt the rewrite," false means "there
 // is definitely no tail self-call to rewrite."
 func (t *galaASTTransformer) hasTailSelfCall(ifExpr ifExprSrc, funcName string, typeParams []string, argc int) bool {
@@ -339,11 +353,7 @@ func (t *galaASTTransformer) branchHasTailSelfCall(b ifBranchSrc, funcName strin
 	if !e.ok() {
 		return false // block branch: not detected in this slice
 	}
-	if nested := t.ifIn(e); nested.ok() {
-		return t.hasTailSelfCall(nested, funcName, typeParams, argc)
-	}
-	call, ok := selfCall(e, funcName, typeParams)
-	return ok && len(call.args.list) == argc
+	return t.exprHasTailSelfCall(e, funcName, typeParams, argc)
 }
 
 // selfCall is the call e is when it calls funcName by its bare name, with no
@@ -584,6 +594,11 @@ func (t *galaASTTransformer) buildTailExprBranch(e exprSrc, tc *tailCtx) ([]ast.
 			return nil, false, err
 		}
 		return []ast.Stmt{ifStmt}, found, nil
+	}
+	// A match with a tail self-call in an arm is lowered by the match
+	// lowering, as statements (buildTailMatch).
+	if m := t.bareMatch(e); m.ok() && t.matchHasTailSelfCall(m, tc.funcName, tc.typeParams(), len(tc.paramNames)) {
+		return t.buildTailMatch(e, tc)
 	}
 
 	// Direct tail self-call.

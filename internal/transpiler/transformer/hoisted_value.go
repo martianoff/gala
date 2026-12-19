@@ -160,6 +160,9 @@ func (t *galaASTTransformer) storeValue(value ast.Expr, target string, typ trans
 	if !transpiler.IsUnusableOrAny(typ) {
 		value = t.assertAnyIdent(value, typ)
 	}
+	if ret, ok := t.tailReturn(target, value); ok {
+		return []ast.Stmt{ret}
+	}
 	return []ast.Stmt{assignStmt(target, value)}
 }
 

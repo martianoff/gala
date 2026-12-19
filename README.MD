@@ -432,7 +432,7 @@ func sumTo(n int, acc int) int = if (n <= 0) acc else sumTo(n - 1, acc + n)
 Println(sumTo(1000000, 0))   // 500000500000 — no stack overflow
 ```
 
-The guarantee is deliberately narrow: **expression-bodied plain functions** (no receiver) whose body is an **if-expression** with single-expression branches, calling themselves **directly** in tail position. Method receivers, `match`- and block-bodied functions, a tail call hidden inside a block branch, and mutual recursion all fall back to ordinary recursion. Verified in [`examples/tco_deep_sum.gala`](examples/tco_deep_sum.gala) and [`examples/tco_factorial.gala`](examples/tco_factorial.gala).
+The guarantee is deliberately narrow: **plain functions** (no receiver) whose body is an **if-expression** or a **`match`**, or a block ending in one, calling themselves **directly** in tail position. Method receivers, a tail call hidden inside a block branch of an `if`, and mutual recursion all fall back to ordinary recursion. Verified in [`examples/tco_deep_sum.gala`](examples/tco_deep_sum.gala) and [`examples/tco_factorial.gala`](examples/tco_factorial.gala).
 
 **`use` — scoped resource binding** — binds a resource for the rest of the block and guarantees `Close()` on every exit path, normal or panic. Multiple bindings release LIFO.
 

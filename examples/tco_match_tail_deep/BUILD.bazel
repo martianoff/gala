@@ -1,0 +1,12 @@
+load("@rules_gala//gala:defs.bzl", "gala_exec_test")
+
+# A self tail call from a match arm 100 million levels deep, which only a loop
+# survives. It lives in a package of its own, outside examples/'s top level, so
+# the differential run against galaspec (which recurses once per call and has
+# no stack for this depth) does not pick it up; examples/tco_match_tail is its
+# shallow counterpart there.
+gala_exec_test(
+    name = "tco_match_tail_deep",
+    src = "main.gala",
+    expected = "main.out",
+)

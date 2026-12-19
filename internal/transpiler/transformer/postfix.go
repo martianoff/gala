@@ -657,7 +657,8 @@ func (t *galaASTTransformer) buildMatchExpressionFromClauses(subject ast.Expr, p
 	// A match whose value a local declaration stores, and whose arms hold a
 	// `return`, `break` or `continue`, is lowered as statements storing its
 	// value (see hoisted_value.go); its arms store theirs the same way.
-	if s.hoist != "" && (stmtPosition || !t.casesEscape(caseClauses)) {
+	// In a self-tail-call loop it is so in any case (see tco_match.go).
+	if s.hoist != "" && (stmtPosition || !t.casesEscape(caseClauses) && !t.isTailHoist(s)) {
 		s.hoist = ""
 	}
 	hoist := s.hoist

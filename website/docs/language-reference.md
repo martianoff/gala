@@ -423,6 +423,36 @@ func main() {
 
 `&&` and `||` evaluate their right operand only when it decides the result.
 
+### Self Tail Calls
+
+A plain function (no receiver) that calls itself in tail position compiles to a loop,
+so the recursion runs in constant stack space, however deep it goes. The body is an
+`if`-expression or a `match`, or a block that ends in one after leading statements; a
+tail position is a branch or arm value, an `if` or `match` nested there, or the trailing
+expression of an arm's block:
+
+```gala
+func sumTo(n int, acc int) int = if (n <= 0) acc else sumTo(n - 1, acc + n)
+
+func total(xs List[int], acc int) int = xs match {
+    case Cons(x, rest) if x > 0 => total(rest, acc + x)
+    case Cons(_, rest) => total(rest, acc)
+    case _ => acc
+}
+```
+
+Each iteration evaluates the subject, the guards and the pattern bindings again, and
+the arguments of a tail call all read the old parameter values before any parameter is
+reassigned, exactly as the recursion would. A closure that keeps a parameter or a
+binding keeps its own iteration's value.
+
+A tail call stays a real call when its arguments are named or spread, or hold a
+closure; when it is a generic call that infers another instantiation; and when a name
+declared on the way to it (a local, a pattern binding) is one of the parameters, the
+function or a type the step names. Methods, mutual recursion and an arm that holds a
+`use` keep the recursion too, as does a function whose only tail calls are in block
+branches of an `if`.
+
 ### Higher-Order Functions
 Functions are first-class values:
 
