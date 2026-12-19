@@ -1,0 +1,29 @@
+package main
+
+import "time"
+
+// A placeholder default of a generic type's method takes the method's
+// declared result on a receiver converted to a named type, as on one
+// converted to a predeclared type: a GALA alias, an opaque type, or a Go
+// type, bound directly or next to a constant (#1837).
+
+type Count int
+
+opaque type Millis int64
+
+struct Box[T any](V T)
+
+func (b Box[T]) Pair(f func(T) Tuple[T, int64] = (_, 1)) Tuple[T, int64] = f(b.V)
+
+func one[T any](v T) Box[T] = Box(v)
+
+func pick[T any](a T, b T) Box[T] = Box(b)
+
+func main() {
+    // A GALA alias, alone and next to a constant.
+    Println(one(Count(2)).Pair(), pick(1, Count(3)).Pair())
+    // An opaque type.
+    Println(one(Millis(4)).Pair().V2)
+    // Go types.
+    Println(one(time.Duration(5)).Pair(), one(time.Month(6)).Pair())
+}
