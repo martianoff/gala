@@ -110,6 +110,7 @@ val Widened = pick(1, 2.5)
 var Settable = pick(1.5, 2)
 val IntBox = Box(3)
 val Mixed = pick(int64(1), 2)
+val Opened = pick(1, Box(2.5).V)
 `
 	valsPath := filepath.Join(tmpDir, "vals.gala")
 	assert.NoError(t, os.WriteFile(valsPath, []byte(valsCode), 0644))
@@ -117,7 +118,7 @@ val Mixed = pick(int64(1), 2)
 	mainCode := `package main
 
 func main() {
-    Println(Written.Ap(), Made.Ap(), Copy.Ap(), Constant.Ap(), Widened.Ap(), Settable.Ap(), IntBox.Ap(), Mixed.V)
+    Println(Written.Ap(), Made.Ap(), Copy.Ap(), Constant.Ap(), Widened.Ap(), Settable.Ap(), IntBox.Ap(), Mixed.Ap(), Opened.V)
 }
 `
 	mainPath := filepath.Join(tmpDir, "main.gala")
@@ -143,7 +144,8 @@ func main() {
 		{"Widened", "Box[float64]", true},  // the wider of two constants
 		{"Settable", "Box[float64]", true}, // a var
 		{"IntBox", "Box[int]", true},
-		{"Mixed", "Box[int64]", false}, // a conversion is not certain
+		{"Mixed", "Box[int64]", true},     // a conversion binds as Go binds it
+		{"Opened", "Box[float64]", false}, // a field read of a call is not certain
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			pv := richAST.PackageVals[tt.name]
@@ -164,4 +166,5 @@ func main() {
 		assert.Contains(t, result, recv+".Ap(func(__p0 int) float64", recv)
 	}
 	assert.Contains(t, result, "IntBox.Get().Ap(func(__p0 int) int")
+	assert.Contains(t, result, "Mixed.Get().Ap(func(__p0 int) int64")
 }

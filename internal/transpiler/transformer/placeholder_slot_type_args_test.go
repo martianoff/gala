@@ -205,6 +205,51 @@ func main() {
 	}
 }
 
+// TestPlaceholderMethodDefaultCertainReceivers checks that a receiver Go
+// types as the transformer does settles a placeholder default's result even
+// where its constants are of a wider kind (a rune default on an `int`
+// receiver), so only the receiver's type can settle it (#1791): a generic
+// call a conversion binds, one only a lambda binds, and a call of a
+// function-typed field, read in place or through a val.
+func TestPlaceholderMethodDefaultCertainReceivers(t *testing.T) {
+	const header = `package main
+
+struct Box[T any](V T)
+
+func (b Box[T]) Ch(f func(int) T = if (_ > 0) 'a' else 'b') T = f(1)
+
+func pick[T any](a T, b T) Box[T] = Box(b)
+
+func apply[T any, U any](f func(T) U) Box[U] = Box(f(zeroOf[T]()))
+
+func zeroOf[T any]() T {
+    var z T
+    z
+}
+
+struct H(G func() Box[int])
+
+func main() {
+    `
+	tests := []struct{ name, body, want string }{
+		{"a conversion after a constant", "Println(pick(1, int(2)).Ch())", "Ch(func(__p0 int) int {"},
+		{"a conversion before a constant", "Println(pick(int(1), 2).Ch())", "Ch(func(__p0 int) int {"},
+		{"a conversion to int64", "Println(pick(int64(1), 2).Ch())", "Ch(func(__p0 int) int64 {"},
+		{"a binding only a lambda makes", "Println(apply((x int) => 2).Ch())", "Ch(func(__p0 int) int {"},
+		{"a function-typed field's call", "val h = H(() => Box(2))\n    Println(h.G().Ch())", "Ch(func(__p0 int) int {"},
+		{"a function-typed field through a val", "val h = H(() => Box(2))\n    val g = h.G\n    Println(g().Ch())", "Ch(func(__p0 int) int {"},
+		{"constants alone", "Println(pick(1, 2).Ch())", "Ch(func(__p0 int) int {"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out, err := transpileForVoidPlaceholder(t, header+tt.body+"\n}\n")
+			require.NoError(t, err)
+			assert.Contains(t, out, tt.want)
+			assert.NotContains(t, out, "Ch(func(__p0 int) rune")
+		})
+	}
+}
+
 // TestPlaceholderConstantBodyTakesConstantBinding checks that a placeholder
 // lambda whose body yields only untyped constants takes the type a constant
 // argument binds its result's type parameter to, as a constant argument

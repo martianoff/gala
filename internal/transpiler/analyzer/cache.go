@@ -358,7 +358,11 @@ import (
 // v78: an exported alias of an unexported named type (`type State = state`)
 // is recorded by its own name too (#1822). A v77 payload holds the
 // unexported target.
-const CacheVersion = "v78"
+//
+// v79: a binding a conversion, a lambda alone, a non-generic composite
+// literal or a function-typed field's call types is certain
+// (PackageValMetadata.Certain). A v78 payload records it as not.
+const CacheVersion = "v79"
 
 // CompilerVersion is set by the CLI to include the compiler version and git commit
 // in the cache directory path. When the transpiler binary is upgraded, the cache path

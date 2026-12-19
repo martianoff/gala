@@ -1,0 +1,39 @@
+package main
+
+// A placeholder default of a generic type's method takes the method's
+// declared result on a receiver Go types as GALA does, even where its
+// constants are of a wider kind (a rune default on an `int` receiver): a
+// generic call a conversion binds, one only a lambda binds, or a call of a
+// function-typed field, read in place or through a val (#1791).
+
+struct Box[T any](V T)
+
+func (b Box[T]) Ch(f func(int) T = if (_ > 0) 'a' else 'b') T = f(1)
+
+func (b Box[T]) Ap(f func(int) T = if (_ > 0) 1 else 0) T = f(1)
+
+func pick[T any](a T, b T) Box[T] = Box(b)
+
+func apply[T any, U any](f func(T) U) Box[U] = Box(f(zeroOf[T]()))
+
+func zeroOf[T any]() T {
+    var z T
+    z
+}
+
+struct H(G func() Box[int])
+
+struct F(G func() Box[float64])
+
+func main() {
+    // A conversion binds T with a constant.
+    Println(pick(1, int(2)).Ch(), pick(int(1), 2).Ch() + 1, pick(int64(1), 2).Ap() / 2)
+    // A binding only a lambda makes.
+    Println(apply((x int) => 2).Ch(), apply((x int) => 2.5).Ap() / 4)
+    // A function-typed field's call, in place and through a val.
+    val h = H(() => Box(2))
+    val g = h.G
+    Println(h.G().Ch(), g().Ch() + 1)
+    val f = F(() => Box(2.5))
+    Println(f.G().Ap() / 4)
+}

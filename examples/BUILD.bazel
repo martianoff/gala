@@ -426,6 +426,14 @@ gala_exec_test(
     expected = "constant_bound_receiver_default.out",
 )
 
+# A receiver a conversion, a lambda alone or a function-typed field's call
+# types settles a method's placeholder default, whatever its constants (#1791).
+gala_exec_test(
+    name = "certain_receiver_default",
+    src = "certain_receiver_default.gala",
+    expected = "certain_receiver_default.out",
+)
+
 # A generic struct's or case's default of a type built from T that Go
 # cannot write for every T (a constant inside another value, a value of a type
 # of its own) builds: its Go constructor takes the field as a parameter.
