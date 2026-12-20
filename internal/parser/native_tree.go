@@ -60,9 +60,10 @@ func (t *Native) TreeOnly() *Native {
 }
 
 // trimSpare cuts tree's slices to their length where much of them is spare
-// capacity. The lexer and the parser size the token, node and child slices
-// by estimates of the input (and grow them by doubling past them), which
-// overshoot by a fifth to a third. A kept handle outlives its parse (the
+// capacity. galop returns the token, node and child slices at their exact
+// length, but its lexer grows the hidden-token slice by appending, which
+// leaves up to half of it spare, and the error-recovery slices grow the same
+// way. A kept handle outlives its parse (the
 // analyzer's parsed-file cache keeps every file it parsed for the life of a
 // build worker), so the spare is cut where a handle is kept (TreeOnly), not
 // on every parse. The tokens and hidden tokens are the tree's
