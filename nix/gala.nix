@@ -169,23 +169,23 @@ let
   # buildPlatform; building GALA needs it, so a platform galop publishes no
   # binary for cannot build GALA. The version must equal MODULE.bazel's
   # galop.toolchain version (tools/check_repo_policy.sh checks it).
-  galopVersion = "0.3.3";
+  galopVersion = "0.15.0";
   galopAssets = {
     x86_64-linux = {
       name = "galop-linux-amd64";
-      hash = "sha256-7+m/nu3o2drZ80DMJT7t+TD+IuOjvWNIayXTMwQXRiw=";
+      hash = "sha256-vEJSWEemnlXQqLgt+tczgUskotR+fq0/rnEuQc1mX/4=";
     };
     aarch64-linux = {
       name = "galop-linux-arm64";
-      hash = "sha256-v7/bzbWGyYgzNfnlUjSmUy+plEI+uFV8n1NQWj/hCuc=";
+      hash = "sha256-R6P3yCJshW3yspKeFhaVyyTAUAaNrSmSLdwQ9mgr8mo=";
     };
     x86_64-darwin = {
       name = "galop-darwin-amd64";
-      hash = "sha256-4BX8WI24mpGGlU0KRbY0o6DvkakvbKV7lqEBvuuDELw=";
+      hash = "sha256-Z6lh6rXL9hxPNmCkdoa7XnFhQSK5LZVjG7zI3AE3Acg=";
     };
     aarch64-darwin = {
       name = "galop-darwin-arm64";
-      hash = "sha256-3P69AkJN9PguhKkLl5rQq+6FKUTXzf8iYt8TqhfzrYc=";
+      hash = "sha256-bOX3ID/4V0Fcms/j4rMcDCEnx/Y1uUjDeeILpiEgzc0=";
     };
   };
   galopAsset =

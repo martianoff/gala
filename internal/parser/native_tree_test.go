@@ -95,8 +95,10 @@ func TestParseFileNativeConcurrent(t *testing.T) {
 
 // TestTreeOnlyTrims: a parse leaves its native tree's slices as the parser
 // sized them, and TreeOnly, which a holder that keeps the handle calls, cuts
-// the spare capacity off them and keeps the tree. The comments make the token
-// slice, which galop's lexer sizes by the length of the text, mostly spare.
+// the spare capacity off them and keeps the tree. The comments fill the
+// hidden-token slice, which galop's lexer grows by appending, so part of it is
+// spare. (galop returns the token, node and child slices at their exact
+// length.)
 func TestTreeOnlyTrims(t *testing.T) {
 	src := "package main\n\n" + strings.Repeat("// a comment line, which holds no default-channel token\n", 40) +
 		"func f(a int) int = a + 1\n"
@@ -123,8 +125,8 @@ func TestTreeOnlyTrims(t *testing.T) {
 		t.Fatal(err)
 	}
 	dump := dumpNative(tree)
-	if before := untrimmed(tree); !slices.Contains(before, "tokens") {
-		t.Fatalf("the parse's token slice has little spare (untrimmed: %v), so the test checks nothing", before)
+	if before := untrimmed(tree); !slices.Contains(before, "hidden") {
+		t.Fatalf("the parse's hidden-token slice has little spare (untrimmed: %v), so the test checks nothing", before)
 	}
 	if p.Native.TreeOnly() != p.Native {
 		t.Error("TreeOnly gives another handle")
