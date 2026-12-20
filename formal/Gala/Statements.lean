@@ -41,6 +41,8 @@ import Gala.M5.ResolveInst
 import Gala.M6.ValidateInst
 import Gala.M6.FoldInst
 import Gala.M6.InitCheckInst
+import Gala.M6.StdRoute
+import Gala.M6.StdRouteInst
 
 namespace Gala.Statements
 
@@ -1881,5 +1883,57 @@ theorem initCheck_cells : ∀ {q : Program} {d f : Nat} {σ : St}, initCheck q d
       (initRun q d' f').2.cells = σ.cells ∧ (initRun q d' f').2.globals = σ.globals ∧
         (initRun q d' f').2.maps = σ.maps ∧ (initRun q d' f').2.out = "" :=
   Gala.M6.initCheck_cells
+
+open Gala Gala.M5 Gala.M6 GoCore.Full in
+theorem funRel_tr : ∀ {c c' : Ctx}, c'.pkgs.get? "main" = c.pkgs.get? "main" →
+    ∀ {K : Nat} {sg : Sigs} {ds : Spec.Decls}, FunRel K sg ds c "main" →
+      ∀ {ps : PkgCtx}, StdOptOK c' ps → c'.pkgs.get? "fmt" = none → FunRel K sg ds c' "main" :=
+  Gala.M6.funRel_tr
+
+open Gala Gala.M5 Gala.M6 GoCore.Full in
+theorem stdOptOKb_sound : ∀ {c : Ctx}, stdOptOKb c = true → ∃ p, StdOptOK c p :=
+  Gala.M6.stdOptOKb_sound
+
+open Gala Gala.M5 Gala.M6 GoCore.Full in
+theorem mainEqb_sound : ∀ {lq gq : Program}, mainEqb lq gq = true →
+    (buildCtx gq).pkgs.get? "main" = (buildCtx lq).pkgs.get? "main" :=
+  Gala.M6.mainEqb_sound
+
+open Gala Gala.M5 Gala.M6 GoCore.Full in
+theorem buildPkg_names : ∀ (n n' : Std.HashMap String String) (p : Package),
+    (∀ f ∈ p.files, ∀ i ∈ f.imports, importName n i = importName n' i) → buildPkg n p = buildPkg n' p :=
+  Gala.M6.buildPkg_names
+
+open Gala Gala.M5 Gala.M6 GoCore.Full in
+theorem runProgramAt_init : ∀ (q : Program) (d f : Nat),
+    runProgramAt .gc q d f = finish (match initRun q d f with
+      | (.ok (), σ) => (tryCatch (mainCall (buildCtx (Order.gc q)) d) (endH (buildCtx (Order.gc q)) d)).run.run σ
+      | (.error e, σ) => (endH (buildCtx (Order.gc q)) d e).run.run σ) :=
+  Gala.M6.runProgramAt_init
+
+open Gala Gala.M5 Gala.M6 GoCore.Full in
+theorem init_end : ∀ {q : Program} {D S : Nat} {σ : St}, initCheck q D S = some σ → ∀ {d f : Nat}, D ≤ d → S ≤ f →
+    initRun q d f = (.ok (), shift (f - S) σ) ∧ (shift (f - S) σ).out = "" ∧ (shift (f - S) σ).defers = [] ∧
+      Sync (shift (f - S) σ) ∧ f - S ≤ (shift (f - S) σ).steps :=
+  Gala.M6.init_end
+
+open Gala Gala.M5 Gala.M6 GoCore.Full in
+theorem validateStd_correct : ∀ {K D S : Nat}, 11 ≤ K → ∀ {p : Spec.Program} {q : Program},
+    validateStd K D S p q = true → ∀ (n : Nat),
+    ((Spec.run p n).1 = .ok ∨ ∃ c t, (Spec.run p n).1 = .panic c t) →
+    ∀ m, max D ((K + progS (Spec.collect (Spec.foldConstants p)).1) * n + 3 + S) ≤ m →
+      (runProgramAt .gc q m m).2 = (Spec.run p n).2 ∧ ProgOut (Spec.run p n).1 (runProgramAt .gc q m m).1 :=
+  Gala.M6.validateStd_correct
+
+open Gala Gala.M5 Gala.M6 GoCore.Full in
+theorem validateStd_diverge : ∀ {K D S : Nat}, 11 ≤ K → ∀ {p : Spec.Program} {q : Program},
+    validateStd K D S p q = true → (∀ n, (Spec.run p n).1 = .fuel) → ∀ m, (runProgramAt .gc q m m).1 = .fuel :=
+  Gala.M6.validateStd_diverge
+
+open Gala Gala.M5 Gala.M6 GoCore.Full in
+theorem validateStd_of : ∀ {p : Spec.Program} {q lq : Program} {cap K D S : Nat} {σ : St},
+    leastK p cap = some (K, lq) → initReport q = .ok (D, S, σ) → stdRoute lq q = true →
+      validateStd K D S p q = true :=
+  Gala.M6.validateStd_of
 
 end Gala.Statements

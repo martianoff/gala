@@ -1032,10 +1032,10 @@ theorem stdOptOK_buildPkg (cx : Ctx) (names : Std.HashMap String String)
   have hG : (toString "Immutable" ++ toString "." ++ toString "Get") = "Immutable.Get" := rfl
   have hI : (toString "Option" ++ toString "." ++ toString "isSome") = "Option.isSome" := rfl
   have hD : (toString "Option" ++ toString "." ++ toString "IsDefined") = "Option.IsDefined" := rfl
-  refine ⟨⟨h, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+  refine ⟨⟨h, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
     simp [buildPkg, stdExcerptS, stdExcerpt, stdOptFiles, stdOptionDecls, stdImmFile, stdImmutableDecl, stdGetDecl,
       stdNewImmutableDecl, immSpec, recvBase, immE, optSpec, optCaseSpec, tupleSpec, stdOptTagsDecl, optApplyDecl,
-      optMethodDecl, optE, getMethod, someApplyMethod, noneApplyMethod, isSomeMethod, isDefinedMethod, hG, hS, hN, hI, hD,
+      optMethodDecl, optE, immFile, optFile, tupFile, getMethod, someApplyMethod, noneApplyMethod, isSomeMethod, isDefinedMethod, hG, hS, hN, hI, hD,
       Std.HashMap.getElem_insert, Std.HashMap.contains_insert]
 
 /-- The context of a lowered program: its package `main`, and the standard library's
@@ -1068,15 +1068,13 @@ theorem stdOK_buildPkg (cx : Ctx) (names : Std.HashMap String String) (ses : Lis
   · exact { pkg := h
             imm := by
               simp [buildPkg, stdExcerpt, stdImmFile, stdImmutableDecl, stdGetDecl, stdNewImmutableDecl, immSpec, recvBase,
-                immE, Std.HashMap.getElem_insert]
+                immE, immFile, Std.HashMap.getElem_insert]
             newImm := by
-              simp [buildPkg, stdExcerpt, stdImmFile, stdImmutableDecl, stdGetDecl, stdNewImmutableDecl, immSpec, recvBase, immE]
+              simp [buildPkg, stdExcerpt, stdImmFile, stdImmutableDecl, stdGetDecl, stdNewImmutableDecl, immSpec, recvBase, immE, immFile, Std.HashMap.getElem_insert]
             get := by
               simp [buildPkg, stdExcerpt, stdImmFile, stdImmutableDecl, stdGetDecl, stdNewImmutableDecl, immSpec, recvBase,
-                immE, getMethod, show (toString "Immutable" ++ toString "." ++ toString "Get") = "Immutable.Get" from rfl]
-            imports := by
-              simp [buildPkg, stdExcerpt, stdImmFile, stdImmutableDecl, stdGetDecl, stdNewImmutableDecl, immSpec, recvBase,
-                immE] }
+                immE, immFile, Std.HashMap.getElem_insert, getMethod, show (toString "Immutable" ++ toString "." ++ toString "Get") = "Immutable.Get" from rfl]
+ }
   · exact (stdOptOK_buildPkg cx names h).toStdOK
 
 theorem progStructs_mem {ds : Spec.Decls} {S : String} {fs : Fields} (h : structTable ds S = some fs) :
