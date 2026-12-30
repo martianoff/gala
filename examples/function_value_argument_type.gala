@@ -58,8 +58,8 @@ func main() {
     }))
 
     // Values with a type of their own
-    val wide = (x float64, xs any) => s"$x $xs"
-    Println(wide(1, 2))
+    val wide = (x float64, unit string) => s"$x $unit"
+    Println(wide(1, "m"))
     val lazy = (v func() int) => v() + 1
     Println(lazy(4), lazy(() => 5))
 
