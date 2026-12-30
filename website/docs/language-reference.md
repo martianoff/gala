@@ -1048,6 +1048,24 @@ val desc = flag match {
 }
 ```
 
+**Precedence:** `match` binds tighter than every operator, unlike in Scala. Its subject is the operand directly before it, together with that operand's own calls, selectors and indexes. So `a + b match { ... }` means `a + (b match { ... })`, and `!ok match { ... }` means `!(ok match { ... })`. Parenthesize a subject that contains an operator:
+
+```gala
+package main
+
+func main() {
+    val whole = (1 + 2) match {
+        case 3 => 10
+        case _ => 20
+    }
+    val rightOnly = 1 + 2 match { // the subject is 2
+        case 3 => 10
+        case _ => 20
+    }
+    Println(whole, rightOnly) // 10 21
+}
+```
+
 A `match` used as a statement (its value discarded) is side-effect dispatch: its arms need not share a type, and each arm is a statement. An arm may make a call, assign or do nothing, but an arm that is, or in braces ends in, a plain value (a literal, name, operator expression or lambda) is rejected as evaluated but not used.
 
 #### Stable Identifiers (Constants in Patterns)

@@ -1942,6 +1942,24 @@ val desc = flag match {
 }
 ```
 
+**Precedence:** `match` binds tighter than every operator, unlike in Scala. Its subject is the operand directly before it, together with that operand's own calls, selectors and indexes. So `a + b match { ... }` means `a + (b match { ... })`, and `!ok match { ... }` means `!(ok match { ... })`. Parenthesize a subject that contains an operator:
+
+```gala
+package main
+
+func main() {
+    val whole = (1 + 2) match {
+        case 3 => 10
+        case _ => 20
+    }
+    val rightOnly = 1 + 2 match { // the subject is 2
+        case 3 => 10
+        case _ => 20
+    }
+    Println(whole, rightOnly) // 10 21
+}
+```
+
 **Unused variable rule:** All variables extracted in match patterns must be referenced in the branch body or guard expression. Unused variables cause a compiler error. Use `_` to explicitly discard values you don't need:
 
 <!-- doc-check: fragment -->
