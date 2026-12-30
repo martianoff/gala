@@ -57,10 +57,10 @@ type scope struct {
 	// certain records the names whose type the transformer knows as Go does
 	// (see markCertainType). Allocated on first use.
 	certain map[string]bool
-	// written records the names whose type the source writes: a parameter's
-	// or binding's type annotation, or the literal a binding is initialized
-	// with (see markWrittenType). Every one is certain too; a certain name
-	// may be inferred instead. Allocated on first use.
+	// written records the parameters and local bindings whose type the
+	// source writes: an annotation, or the literal a binding is initialized
+	// with (see markWrittenType). A certain name may be inferred instead.
+	// Allocated on first use.
 	written map[string]bool
 	// lambda marks the scope a function literal pushes for its parameters
 	// and body (a lambda, a partial function, a placeholder lambda): a name
@@ -180,9 +180,11 @@ func (t *galaASTTransformer) markCertainParam(name string, declared transpiler.T
 }
 
 // markWrittenType records that the source writes the type of name, just
-// bound in the current scope and marked certain (markCertainType).
+// bound in the current scope. A package-level name is left out: another file,
+// or code above its declaration, binds it from the analyzer's record, which
+// does not say so, and a check must not depend on that order.
 func (t *galaASTTransformer) markWrittenType(name string) {
-	if t.currentScope == nil {
+	if t.currentScope == nil || t.valsAreBoxed() {
 		return
 	}
 	if t.currentScope.written == nil {
@@ -201,6 +203,9 @@ func (t *galaASTTransformer) hasWrittenType(name string) bool {
 // writesInitType reports whether a val or var declared with annot (nil for
 // none) and initialized by init has its type in the source: annot naming no
 // type parameter, or a literal's.
+//
+// A signed or parenthesized literal is one token more, and is found lowered
+// (isLiteralExpr).
 func (t *galaASTTransformer) writesInitType(annot transpiler.Type, init exprSrc) bool {
 	if annot != nil {
 		return t.certainType(annot)

@@ -307,6 +307,9 @@ func (t *galaASTTransformer) lowerValDecl(d bindingDecl) (ast.Decl, error) {
 				typeName = qName
 			}
 			t.addDeclaredVal(name, typeName)
+			if annotType != nil && t.certainType(annotType) {
+				t.markWrittenType(name)
+			}
 		}
 
 		if !t.valsAreBoxed() {
@@ -380,7 +383,7 @@ func (t *galaASTTransformer) lowerValDecl(d bindingDecl) (ast.Decl, error) {
 		if certain {
 			t.markCertainType(name)
 		}
-		if t.writesInitType(annotType, init) {
+		if t.writesInitType(annotType, init) || annotType == nil && i < len(rhsExprs) && isLiteralExpr(rhsExprs[i]) {
 			t.markWrittenType(name)
 		}
 		idents = append(idents, t.declaredName(d, "val", id))
@@ -814,7 +817,7 @@ func (t *galaASTTransformer) lowerVarDecl(d bindingDecl) (ast.Decl, error) {
 		if certain {
 			t.markCertainType(name)
 		}
-		if t.writesInitType(annot, init) {
+		if t.writesInitType(annot, init) || annot == nil && i < len(rhsExprs) && isLiteralExpr(rhsExprs[i]) {
 			t.markWrittenType(name)
 		}
 		if len(rhsExprs) == len(namesCtx) {

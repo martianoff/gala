@@ -87,9 +87,10 @@ the check only fires when the judgement is safe. It says nothing when:
 - the receiver is a slice, map or basic value whose type is not declared as
   written: anything but a literal, a field of a GALA struct declared with
   that kind of type, the result of a Go function declared to return one, or
-  a parameter, `val` or `var` of a basic type its annotation or the literal
-  it is bound to gives (`s string`, `val t = "abc"`). A `val` bound to any
-  other expression is not judged.
+  a parameter, or a local `val` or `var`, of a basic type its annotation or
+  the literal it is bound to gives (`s string`, `val t = "abc"`). A `val`
+  bound to any other expression is not judged, nor is an `inout` parameter or
+  a package-level `val`.
   Inference may give such a value a type Go does not (an untyped constant
   operand's, or a generic result's core type);
 - a type argument of the receiver is missing (inference produced no type for

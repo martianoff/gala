@@ -103,7 +103,10 @@ func TestUnknownMethodOnWrittenBasicType(t *testing.T) {
 		{"a val bound to a rune", "func f() {\n    val c = 'a'\n    Println(c.IsDigit())\n}", "rune has no method IsDigit"},
 		{"an annotated val", "func g() string = \"x\"\n\nfunc f() {\n    val t string = g()\n    Println(t.Reverse())\n}", "string has no method Reverse"},
 		{"an annotated var", "func f() {\n    var t int64 = 1\n    t = 2\n    Println(t.Abs())\n}", "int64 has no method Abs"},
-		{"a package val", "val t = \"abc\"\n\nfunc f() = Println(t.Reverse())", "string has no method Reverse"},
+		{"a val bound to a negative number", "func f() {\n    val n = -1\n    Println(n.Abs())\n}", "int has no method Abs"},
+		{"an annotated val of several results", "import \"path\"\n\nfunc f() {\n    val a, b string = path.Split(\"a/b\")\n    Println(a.Reverse(), b)\n}", "string has no method Reverse"},
+		{"a method only a struct has generated", "func f(n int) string = n.String()", "int has no method String"},
+		{"a predicate only a sealed type has", "func f(s string) bool = s.isEmpty()", "string has no method isEmpty"},
 		{"a captured parameter", "func f(s string) func() string = () => s.Trim()", "string has no method Trim"},
 	}
 	for _, tc := range rejected {
@@ -165,6 +168,7 @@ func (p P) Dbl() int = p.X * 2
 type Q P
 
 func f(q Q) int = q.Dbl()`},
+		{"a function called as a value", `func f(g func(int) int, n int) int = g(n)`},
 		{"an error parameter", `func f(e error) string = e.Error()`},
 	}
 	for _, tc := range accepted {

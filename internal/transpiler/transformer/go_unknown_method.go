@@ -26,7 +26,7 @@ import (
 // (`slices.Clone` of a sort.StringSlice). So only a receiver whose type is
 // declared as written is judged: a literal, a field of a GALA struct declared
 // with that kind of type, the result of a function declared to return one, or
-// a parameter, val or var of a basic type the source writes: its annotation,
+// a parameter, or local val or var, of a basic type the source writes: its annotation,
 // or the literal it is initialized with (hasWrittenType). Any other val is
 // left to Go.
 //
@@ -49,8 +49,9 @@ var (
 // GALA metadata, so a call it does not judge returns before anything is built.
 func (t *galaASTTransformer) unknownGoMethodError(receiver ast.Expr, recvType transpiler.Type, method string, c callSrc) error {
 	// A method the transformer generates (`Apply`, which a value called as
-	// a function lowers to) is not the user's to misspell.
-	if method == "" || isSynthesizedMethodName(method) {
+	// a function lowers to) is not the user's to misspell. The others it
+	// generates (`String`, `Equal`, `is<Case>`) are a struct's.
+	if method == "" || method == "Apply" {
 		return nil
 	}
 	sugar, name, ok := t.certainGoMethodSet(receiver, recvType)
