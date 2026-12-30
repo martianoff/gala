@@ -2,10 +2,12 @@ package coreexport_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"go/constant"
 	"go/token"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -130,6 +132,33 @@ func main() {
         case true => Println("t")
         case _ => Println("f")
     }
+}
+`},
+		// An unbraced `return` arm is exported as the block of that one
+		// statement, which is what it means.
+		{"match_return_arm", `package main
+
+func pick(n int) int {
+    n match {
+        case 1 => return 10
+        case 2 => { return 20 }
+        case _ => Println(n)
+    }
+    n
+}
+
+func report(n int) {
+    n match {
+        case 0 => return
+        case _ => Println(n)
+    }
+    Println("reported")
+}
+
+func main() {
+    Println(pick(1), pick(2), pick(3))
+    report(0)
+    report(4)
 }
 `},
 		{"interpolation", `package main
@@ -293,6 +322,92 @@ func main() {
 			require.Equal(t, string(want), string(got))
 		})
 	}
+}
+
+// TestReturnArmIsItsBracedForm checks that `case X => return v` exports the
+// same Core as `case X => { return v }`, positions aside. Each program writes
+// the arm's return as `<<return v>>`, read once with braces and once without.
+func TestReturnArmIsItsBracedForm(t *testing.T) {
+	braced := strings.NewReplacer("<<", "{ ", ">>", " }")
+	unbraced := strings.NewReplacer("<<", "", ">>", "")
+	tests := []struct{ name, src string }{
+		{"statement position", `func f(n int) int {
+    n match {
+        case 1 => <<return 10>>
+        case _ => Println(n)
+    }
+    n
+}`},
+		{"bare return in a void function", `func f(n int) {
+    n match {
+        case 0 => <<return>>
+        case _ => Println(n)
+    }
+    Println("end")
+}`},
+		{"value position", `func f(o Option[int]) int {
+    val x = o match {
+        case Some(v) => v
+        case None() => <<return -1>>
+    }
+    x + 1
+}`},
+		{"guarded arm", `func f(n int) int {
+    n match {
+        case v if v < 0 => <<return v>>
+        case _ => Println(n)
+    }
+    n
+}`},
+		{"inside a lambda", `func f(o Option[int]) Option[string] = o.Map((n) => {
+    n match {
+        case 1 => <<return "one">>
+        case _ => Println(n)
+    }
+    "end"
+})`},
+		{"nested match", `func f(n int, m int) int {
+    n match {
+        case 1 => m match {
+            case 2 => <<return n + m>>
+            case _ => Println(m)
+        }
+        case _ => Println(n)
+    }
+    0
+}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			core := func(marks *strings.Replacer) any {
+				data, err := exportJSON(coreexport.Source{Path: "a.gala", Text: "package main\n\n" + marks.Replace(tt.src) + "\n"})
+				require.NoError(t, err)
+				var doc any
+				require.NoError(t, json.Unmarshal(data, &doc))
+				require.Contains(t, string(data), `"kind": "return"`)
+				require.NotContains(t, string(data), `"unsupported"`)
+				return withoutPos(doc)
+			}
+			require.Equal(t, core(braced), core(unbraced))
+		})
+	}
+}
+
+// withoutPos is v, a decoded Core document, with every node's position
+// removed.
+func withoutPos(v any) any {
+	switch v := v.(type) {
+	case map[string]any:
+		delete(v, "pos")
+		for k, x := range v {
+			v[k] = withoutPos(x)
+		}
+	case []any:
+		for i, x := range v {
+			v[i] = withoutPos(x)
+		}
+	}
+	return v
 }
 
 // TestHintsAreOptional checks that without a LiteralType the export carries

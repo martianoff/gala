@@ -6478,6 +6478,14 @@ gala_exec_test(
     deps = ["//collection_immutable"],
 )
 
+# An unbraced `case X => return v` arm returns from the enclosing function, as
+# `case X => { return v }` does.
+gala_exec_test(
+    name = "match_arm_unbraced_return",
+    src = "match_arm_unbraced_return.gala",
+    expected = "match_arm_unbraced_return.out",
+)
+
 # A match arm whose block ends in a local the block declares: the arm's value
 # is typed in the block's own scope.
 gala_exec_test(

@@ -968,6 +968,10 @@
             "named": true
           },
           {
+            "type": "return_statement",
+            "named": true
+          },
+          {
             "type": "short_var_declaration",
             "named": true
           }

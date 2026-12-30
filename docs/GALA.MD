@@ -269,28 +269,16 @@ func answer() int = 42      // returns 42
 ```
 
 > **Note:** In a function with a result type, the expression after `=` is implicitly the
-> return value, and `return` statements are not supported. This includes match arms —
-> use expression arms (the value itself), not `return` statements:
+> return value, so it is not written with `return` (`= return 42` is a parse error). In a
+> match there, let each arm be its value:
 >
 > ```gala
-> // CORRECT: expression arms — values are implicit returns
 > func classify(x int) string = x match {
 >     case 0 => "zero"
 >     case _ => "other"
 > }
 >
-> // WRONG: return is not an expression — this causes a parse error
-> // func classify(x int) string = x match {
-> //     case 0 => return "zero"
-> // }
->
-> // If you need return statements, use a block-bodied function:
-> func classify(x int) string {
->     return x match {
->         case 0 => "zero"
->         case _ => "other"
->     }
-> }
+> // `case 0 => return "zero"` means the same here, and the `return` adds nothing.
 > ```
 
 ### Local Functions
@@ -2601,7 +2589,8 @@ for i := 0; i < 6; i++ {
 // Prints 0, 2, 3
 ```
 
-A `return` in such an arm likewise returns from the enclosing function.
+A `return` in such an arm, `case 1 => return x` or `case 1 => { return x }`,
+likewise returns from the enclosing function.
 
 So do `break`, `continue` and `return` in an arm of a `match`, or a branch of
 an if-expression, that a local `val` or `var` is initialized with — one name,

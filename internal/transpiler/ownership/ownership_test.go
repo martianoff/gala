@@ -651,3 +651,35 @@ func TestReasonsArePositioned(t *testing.T) {
 		}
 	}
 }
+
+// TestReturnArm holds an unbraced `return` arm to the braced one: the value
+// it returns escapes, or keeps the result fresh, alike.
+func TestReturnArm(t *testing.T) {
+	const src = `package own
+
+struct counter(var n int)
+
+func leaks(c Ptr[counter], k int) Ptr[counter] {
+    k match {
+        case 1 => <<return c>>
+        case _ => Println(k)
+    }
+    &counter(n = 1)
+}
+func fresh(k int) Ptr[counter] = k match {
+    case 1 => <<return &counter(n = 1)>>
+    case _ => &counter(n = 2)
+}
+`
+	reports := map[string][]ownership.Func{}
+	for form, marks := range map[string]*strings.Replacer{
+		"braced":   strings.NewReplacer("<<", "{ ", ">>", " }"),
+		"unbraced": strings.NewReplacer("<<", "  ", ">>", "  "),
+	} {
+		r, _ := analyze(t, module(t, map[string]string{"own/own.gala": marks.Replace(src)}), "own")
+		require.Equal(t, []bool{false, false}, funcOf(t, r, "leaks").Summary.BorrowedParams, form)
+		require.True(t, funcOf(t, r, "fresh").Summary.ReturnsFresh, form)
+		reports[form] = r.Funcs
+	}
+	require.Equal(t, reports["braced"], reports["unbraced"])
+}

@@ -47,16 +47,21 @@ func (c caseSrc) guard() exprSrc {
 	return exprSrc{}
 }
 
-// bodyBlock is c's block body, the zero blockSrc when its body is a
-// statement.
+// bodyBlock is c's block body, a `return` read as the block of that one
+// statement (`=> return v` is `=> { return v }`), and the zero blockSrc when
+// its body is a simple statement.
 func (c caseSrc) bodyBlock() blockSrc {
+	if r := c.clause().GetBodyReturn(); r.Ok() {
+		return blockSrc{node: r.GalaNodeRef}
+	}
 	if b := c.clause().GetBodyBlock(); b.Ok() {
 		return blockSrc{node: b.GalaNodeRef}
 	}
 	return blockSrc{}
 }
 
-// bodyStmt is c's statement body, and false when its body is a block.
+// bodyStmt is c's simple-statement body, and false when its body is a block
+// or a `return` (see bodyBlock).
 func (c caseSrc) bodyStmt() (simpleSrc, bool) {
 	if s := c.clause().GetBodyStmt(); s.Ok() {
 		return nativeSimple(s.GalaNodeRef), true

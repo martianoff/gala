@@ -504,6 +504,8 @@ func (w walk) walkCaseClause(cc native.CaseClauseNode) {
 	}
 	if block := cc.GetBodyBlock(); block.Ok() {
 		w.walkBlock(block)
+	} else if ret := cc.GetBodyReturn(); ret.Ok() {
+		w.walk(ret.GalaNodeRef)
 	} else if stmt := cc.GetBodyStmt(); stmt.Ok() {
 		w.walk(stmt.GalaNodeRef)
 	}
