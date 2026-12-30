@@ -6635,6 +6635,18 @@ gala_exec_test(
     deps = ["//go_interop"],
 )
 
+# Go's encoding/json encodes and decodes collections and Option as the arrays, objects and values they are
+gala_exec_test(
+    name = "collections_go_json",
+    src = "collections_go_json.gala",
+    expected = "collections_go_json.out",
+    deps = [
+        "//collection_immutable",
+        "//collection_mutable",
+        "//go_interop",
+    ],
+)
+
 # A struct is built from a concrete value going into an interface-typed val field
 gala_exec_test(
     name = "interface_val_field",

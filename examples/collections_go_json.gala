@@ -1,0 +1,80 @@
+package main
+
+import (
+    "encoding/json"
+
+    . "martianoff/gala/collection_immutable"
+    mut "martianoff/gala/collection_mutable"
+    . "martianoff/gala/go_interop"
+)
+
+// Go's encoding/json writes a sequence or a set as an array, a map as an
+// object, and an Option as its value or null, and reads each back.
+struct Order(Id int, Lines Array[string], Meta HashMap[string, int], Hist List[int], Note Option[string])
+
+struct Batch(Orders Array[Order], ByRegion TreeMap[string, Array[int]], Tags HashSet[string], Limits TreeSet[int], Total Option[Array[int]])
+
+struct Queue(Items mut.Array[int], Seen mut.TreeSet[string])
+
+// Sku is a map key written and read as its text.
+struct Sku(Vendor string, Code string)
+
+func (k Sku) Hash() uint32 = HashCombine(HashValue(k.Vendor), HashValue(k.Code))
+
+func (k Sku) MarshalText() ([]byte, error) = Success(ToBytes(s"${k.Vendor}/${k.Code}"))
+
+// Plain has no text form, so it cannot be a JSON object key.
+struct Plain(N int)
+
+func (p Plain) Hash() uint32 = HashValue(p.N)
+
+func encode[T any](v T) string = json.Marshal(v) match {
+    case Success(b)   => ToString(b)
+    case Failure(err) => s"cannot encode: ${err.Error()}"
+}
+
+func main() {
+    // The values at the root and in struct fields.
+    val o = Order(1, ArrayOf("a", "b"), HashMapOf(("k", 1)), ListOf(1, 2), None())
+    val text = encode(o)
+    Println(text)
+    Println(encode(o.Copy(Note = Some(""))))
+    Println(encode(ArrayOf(1, 2)))
+    Println(encode(Some(3)), encode(None[int]()))
+
+    var back Order
+    Println(json.Unmarshal(ToBytes(text), &back), back == o)
+
+    // Fields the document leaves out, or gives as null, are empty.
+    var partial Order
+    Println(json.Unmarshal(ToBytes("{\"Id\":2,\"Lines\":[\"x\"],\"Note\":\"hi\",\"Hist\":null}"), &partial), partial)
+
+    // Nested, and in every other collection.
+    val batch = Batch(ArrayOf(o), TreeMapOf(("west", ArrayOf(1)), ("east", EmptyArray[int]())), HashSetOf("new"), TreeSetOf(30, 4), Some(ArrayOf(9)))
+    val batchText = encode(batch)
+    Println(batchText)
+    var batchBack Batch
+    Println(json.Unmarshal(ToBytes(batchText), &batchBack), batchBack == batch)
+
+    // Empty collections are [] and {}, not null.
+    Println(encode(EmptyArray[int]()), encode(EmptyList[int]()), encode(EmptyHashSet[int]()), encode(EmptyHashMap[string, int]()))
+
+    // Object keys: a HashMap's are sorted by their text, as a Go map's are,
+    // and a TreeMap's keep its order.
+    Println(encode(HashMapOf((10, "x"), (9, "y"), (1, "z"))))
+    Println(encode(TreeMapOf((10, "x"), (9, "y"), (1, "z"))))
+    Println(encode(HashMapOf((Sku("acme", "7"), 1))))
+    Println(encode(HashMapOf((Plain(1), 1))))
+
+    // The mutable collections.
+    Println(encode(mut.ArrayOf("a")), encode(mut.ListOf(1, 2)), encode(mut.HashSetOf(5)), encode(mut.TreeSetOf(2, 1)))
+    Println(encode(mut.HashMapOf(("b", 1), ("a", 2))), encode(mut.TreeMapOf((2, true), (1, false))), encode(mut.EmptyArray[int]()))
+    var queue Queue
+    Println(json.Unmarshal(ToBytes("{\"Items\":[1,2],\"Seen\":[\"b\",\"a\"]}"), &queue), encode(queue))
+    val counts = mut.EmptyHashMap[string, int]()
+    Println(json.Unmarshal(ToBytes("{\"x\":1,\"y\":2,\"x\":3}"), counts), encode(counts))
+
+    // A value of the wrong JSON type is an error.
+    var bad Order
+    Println(FromError(json.Unmarshal(ToBytes("{\"Lines\":\"a\"}"), &bad)).IsFailure(), FromError(json.Unmarshal(ToBytes("{\"Meta\":[1]}"), &bad)).IsFailure())
+}

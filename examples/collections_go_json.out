@@ -1,0 +1,18 @@
+{"Id":1,"Lines":["a","b"],"Meta":{"k":1},"Hist":[1,2],"Note":null}
+{"Id":1,"Lines":["a","b"],"Meta":{"k":1},"Hist":[1,2],"Note":""}
+[1,2]
+3 null
+<nil> true
+<nil> Order(2, Array(x), HashMap(), List(), Some(hi))
+{"Orders":[{"Id":1,"Lines":["a","b"],"Meta":{"k":1},"Hist":[1,2],"Note":null}],"ByRegion":{"east":[],"west":[1]},"Tags":["new"],"Limits":[4,30],"Total":[9]}
+<nil> true
+[] [] [] {}
+{"1":"z","10":"x","9":"y"}
+{"1":"z","9":"y","10":"x"}
+{"acme/7":1}
+cannot encode: json: error calling MarshalJSON for type collection_immutable.HashMap[main.Plain,int]: json: unsupported map key type main.Plain: a key must be a string, an integer or an encoding.TextMarshaler
+["a"] [1,2] [5] [1,2]
+{"a":2,"b":1} {"1":false,"2":true} []
+<nil> {"Items":[1,2],"Seen":["a","b"]}
+<nil> {"x":3,"y":2}
+true true

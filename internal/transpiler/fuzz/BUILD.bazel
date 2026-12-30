@@ -50,6 +50,7 @@ go_test(
         # its .gala is transpiled and joined with its hand-written Go.
         "//std:embedded_fs.go",
         "//std:interfaces.go",
+        "//std:json.go",
         "//std:types.go",
     ] + select({
         # galaspec, for alpha_check_test.go; only under --config=formal, so that

@@ -54,6 +54,7 @@ filegroup(
         "//std:embedded_fs.go",
         "//std:gala_sources",
         "//std:interfaces.go",
+        "//std:json.go",
         "//std:types.go",
     ],
     visibility = ["//internal/formal:__subpackages__"],

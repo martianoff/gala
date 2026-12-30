@@ -568,6 +568,7 @@ go_test(
         "//yaml:codec.go",
         "//std:embedded_fs.go",
         "//std:interfaces.go",
+        "//std:json.go",
         "//std:types.go",
     ] + glob(
         # Read from the working directory: the tests by

@@ -9,6 +9,7 @@ exports_files([
     "hashset.gala",
     "treeset.gala",
     "treemap.gala",
+    "json.go",
 ])
 
 # Filegroup for all GALA source files in collection_mutable
@@ -64,6 +65,7 @@ go_library(
         "array.gen.go",
         "hashmap.gen.go",
         "hashset.gen.go",
+        "json.go",
         "list.gen.go",
         "treemap.gen.go",
         "treeset.gen.go",
@@ -138,6 +140,7 @@ go_test(
     size = "medium",
     srcs = [
         "iterable_impl_test.go",
+        "json_test.go",
         "map_set_differential_test.go",
         "mkstring_test.go",
         "seq_differential_test.go",
