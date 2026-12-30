@@ -1,0 +1,75 @@
+package main
+
+import . "martianoff/gala/collection_immutable"
+
+// A constructor whose type argument only its context gives takes it from the
+// parameter of the function value it is passed to.
+
+struct Cfg(Handler func(Option[int]) int)
+
+struct Hook(var Run func(Option[int]) int)
+
+type Un func(int) int
+
+type Show func(Either[string, int]) string
+
+func g(o Option[int]) int = o.GetOrElse(-1)
+
+func picker(d int) func(Option[int]) int = (o) => o.GetOrElse(d)
+
+func apply[T any](f func(Option[T], T) T, d T) T = f(None(), d)
+
+func main() {
+    Println(g(None()))
+
+    var h func(Option[int]) int = g
+    Println(h(None()))
+
+    val f = (o Option[int]) => o.GetOrElse(-1)
+    Println(f(None()))
+
+    val c = Cfg((o) => o.GetOrElse(-2))
+    Println(c.Handler(None()))
+
+    var hook = Hook((o) => o.GetOrElse(-3))
+    Println(hook.Run(None()))
+    hook.Run = f
+    Println(hook.Run(None()))
+    Println(((o Option[int]) => o.IsDefined())(None()))
+
+    val size = (l List[int]) => l.Size()
+    Println(size(EmptyList()))
+
+    // An alias of a function type, a call's result, a parameter
+    val show Show = (e) => e.Fold((s) => s"left $s", (n) => s"right $n")
+    Println(show(Left("x")), show(Right(2)))
+    Println(picker(7)(None()))
+    Println(apply((o, d) => o.GetOrElse(d), "none"))
+
+    // A later parameter, a tuple, a value chosen by an if or a match
+    val both = (n int, o Option[string]) => s"$n ${o.IsDefined()}"
+    Println(both(1, None()))
+    val pair = (p Tuple[int, Option[int]]) => p.V1 + p.V2.GetOrElse(10)
+    Println(pair((1, None())))
+    Println(f(if (size(EmptyList()) == 0) None() else Some(3)))
+    Println(f(Some(3) match {
+        case Some(n) if n > 5 => Some(n)
+        case _ => None()
+    }))
+
+    // Values with a type of their own
+    val wide = (x float64, unit string) => s"$x $unit"
+    Println(wide(1, "m"))
+    val lazy = (v func() int) => v() + 1
+    Println(lazy(4), lazy(() => 5))
+
+    // `_` is still the element of the Map around the call
+    val fs = ArrayOf[Un]((x) => x + 1, (x) => x * 2)
+    val run = (u Un, x int) => u(x)
+    Println(fs.Map(run(_, 3)))
+
+    // Nor does the parameter's type reject an argument with its own
+    val name = (p Ptr[Hook], o Option[int]) => p.Run(o)
+    val raw *Hook = &hook
+    Println(name(raw, None()))
+}

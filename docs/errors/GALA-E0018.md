@@ -9,6 +9,7 @@ transpiler takes it from the slot the constructor fills before giving up:
    the result value — not one bound to an unannotated `val` in the body.
 2. A local `val`/`var` annotation supplying an expected type.
 3. The type of the parameter the constructor is passed for.
+4. The type of the operand it is compared with by `==` or `!=`.
 
 The type of an enclosing `match` subject is not one: `None()` in an arm of a
 match over an `Option[int]` takes no type from it.

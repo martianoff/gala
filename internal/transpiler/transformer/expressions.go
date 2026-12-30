@@ -892,10 +892,7 @@ func (t *galaASTTransformer) lowerAgainst(e exprSrc, s slot, strict bool) (ast.E
 	// The hint is the type an alias names, not the alias: the constructors and
 	// generic calls that read it match its structure (`Try[Email]` for
 	// `type Checked Try[Email]`) to bind their type arguments.
-	if hint := t.followAliasChain(s.typ); t.consumesSlotType(e, hint) {
-		release := t.expectedArgTypes.pushSlotFor(hint, t.hintKey(e.solePostfix()), s.byName)
-		defer release()
-	}
+	defer t.pushSlotHint(e, s)()
 	expr, err := t.lowerExpr(e)
 	if err != nil {
 		return nil, err
@@ -942,6 +939,16 @@ func (t *galaASTTransformer) lowerAgainst(e exprSrc, s slot, strict bool) (ast.E
 		}
 	}
 	return expr, nil
+}
+
+// pushSlotHint pushes the type of slot s for e, when e is a value that takes
+// it (consumesSlotType), and returns what releases it.
+func (t *galaASTTransformer) pushSlotHint(e exprSrc, s slot) func() {
+	hint := t.followAliasChain(s.typ)
+	if !t.consumesSlotType(e, hint) {
+		return func() {}
+	}
+	return t.expectedArgTypes.pushSlotFor(hint, t.hintKey(e.solePostfix()), s.byName)
 }
 
 // lowerResultAgainst is lowerAgainst for a result value: the value a function

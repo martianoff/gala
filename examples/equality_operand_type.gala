@@ -1,0 +1,59 @@
+package main
+
+import . "martianoff/gala/collection_immutable"
+
+// A constructor whose type argument only its context gives takes it from the
+// other operand of == or !=.
+
+sealed type Slot[T any] {
+    case Vacant
+    case Taken(By T)
+}
+
+struct Seat(Holder Option[string], Tags List[int])
+
+func isNone[T comparable](o Option[T]) bool = o == None()
+
+func find(n int) Option[int] = if (n > 0) Some(n) else None()
+
+func main() {
+    val o = Some(1)
+    val e Either[string, int] = Right(2)
+    Println(o == None())
+    Println(o != None())
+    Println(e == Left("x"))
+    Println(ListOf(1) == EmptyList())
+
+    // On the left
+    Println(None() == o)
+    Println(None() != o)
+    Println(Right(2) == e)
+    Println(EmptyList() == ListOf(1).Filter((x) => x > 1))
+
+    // Calls, fields, vars and type parameters
+    Println(find(0) == None(), find(3) == None(), None() == find(0))
+    val seat = Seat(None(), EmptyList())
+    Println(seat.Holder == None(), seat.Tags != EmptyList())
+    var last Option[int] = None()
+    Println(last == None())
+    last = Some(4)
+    Println(last == None())
+    Println(isNone(o), isNone(None[string]()))
+
+    // Another sealed type, with and without parentheses
+    val s Slot[string] = Taken("ann")
+    Println(s == Vacant(), s != Vacant, Vacant == s)
+
+    // Nested, in parentheses, and a value chosen by an if
+    Println(Some(o) == Some(None()))
+    Println(o == (None()))
+    Println(o == (if (o.IsDefined()) None() else Some(1)))
+
+    // Beside other operators, in a condition and in a lambda
+    Println(o == None() || e != Left("x") && !(o == None()))
+    if (o != None()) {
+        Println("some")
+    }
+    Println(ArrayOf(find(1), find(0), find(2)).Filter((x) => x != None()).Size())
+    Println(o == None() == false)
+}

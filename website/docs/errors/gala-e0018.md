@@ -16,6 +16,7 @@ last_modified_at: 2026-10-02
 1. The result type of the enclosing function or lambda (a lambda's own, never the surrounding function's), when that type is *concrete* (`Box[int]`) and the constructor is the result value — not one bound to an unannotated `val` in the body.
 2. A `val` / `var` type annotation supplying an expected type.
 3. The type of the parameter the constructor is passed for.
+4. The type of the operand it is compared with by `==` or `!=`.
 
 The type of an enclosing `match` subject is not one: `None()` in an arm of a match over an `Option[int]` takes no type from it.
 
