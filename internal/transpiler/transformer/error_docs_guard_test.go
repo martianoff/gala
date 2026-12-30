@@ -2654,6 +2654,21 @@ func main() {
 `)
 			},
 		},
+		{
+			name: "a lambda returning another generic type than its parameter declares",
+			code: galaerr.CodeTypeMismatch, // GALA-E0156
+			render: func(t *testing.T) string {
+				return renderRepro(t, "main.gala", `package main
+
+import . "martianoff/gala/collection_immutable"
+
+func main() {
+    val xs = ArrayOf(1, 2, 3)
+    Println(xs.FlatMap((x) => if (x > 1) Some(x * 10) else None[int]()))
+}
+`)
+			},
+		},
 		// The GALA-E0038 page also documents the rune-literal shape in prose
 		// (`'\d'`), but quotes no output for it, so there is nothing to pin.
 		// Its numeric forms (`'\x41'`) are not guardable here at all: GALA's
