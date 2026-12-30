@@ -1258,11 +1258,12 @@ func (t *galaASTTransformer) generateDirectStructFieldMatch(objExpr ast.Expr, ar
 		// Tested after the assertion and the fields before it (see
 		// siblingChain).
 		nestedCond, nestedStmts, err := t.transformPatternWithType(argPat, elemExpr, fieldType)
+		// Reported ahead of what is wrong with the sub-pattern itself.
+		if meta != nil && !visibleFrom(fieldName, meta, t.packageName) && (err != nil || readsField(nestedCond, nestedStmts, fieldName)) {
+			return nil, nil, unexportedPatternFieldError(meta, fieldName, argPat.at().rng())
+		}
 		if err != nil {
 			return nil, nil, err
-		}
-		if meta != nil && !visibleFrom(fieldName, meta, t.packageName) && readsField(nestedCond, nestedStmts, fieldName) {
-			return nil, nil, unexportedPatternFieldError(meta, fieldName, argPat.at().rng())
 		}
 		if err := chain.add(nestedCond, nestedStmts, "", nil); err != nil {
 			return nil, nil, err

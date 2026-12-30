@@ -39,6 +39,7 @@ func inside(e Email) string = e match {
 		{"a binding", "func f(e shapes.Email) string = e match {\n    case shapes.Email(a, _) => a\n    case _ => \"\"\n}\n", wantAddress},
 		{"a named binding", "func f(e shapes.Email) string = e match {\n    case shapes.Email(address = a) => a\n    case _ => \"\"\n}\n", wantAddress},
 		{"a literal", "func f(e shapes.Email) bool = e match {\n    case shapes.Email(\"a\", _) => true\n    case _ => false\n}\n", wantAddress},
+		{"a literal of another type", "func f(e shapes.Email) bool = e match {\n    case shapes.Email(1, _) => true\n    case _ => false\n}\n", wantAddress},
 		{"an any subject", "func f(e any) string = e match {\n    case shapes.Email(a, _) => a\n    case _ => \"\"\n}\n", wantAddress},
 		{"a nested pattern", "func f(e Option[shapes.Email]) string = e match {\n    case Some(shapes.Email(a, _)) => a\n    case _ => \"\"\n}\n", wantAddress},
 		{"a generic struct", "func f(b shapes.Box[int]) int = b match {\n    case shapes.Box(i, _) => i\n    case _ => 0\n}\n", "field item of shapes.Box is unexported"},
@@ -50,7 +51,7 @@ func inside(e Email) string = e match {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := transpileInModule(t, map[string]string{
+			out, err := transpileInModule(t, map[string]string{
 				"go.mod":             "module example.com/m\n\ngo 1.25\n",
 				"gala.mod":           "module example.com/m\n",
 				"shapes/shapes.gala": shapes,
@@ -58,6 +59,8 @@ func inside(e Email) string = e match {
 			}, "main.gala")
 			if tc.want == "" {
 				require.NoError(t, err)
+				assert.NotContains(t, out, ".address")
+				assert.NotContains(t, out, ".value")
 				return
 			}
 			require.Error(t, err)
