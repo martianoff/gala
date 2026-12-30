@@ -883,8 +883,10 @@ const (
 	// it takes: the type of the other operand of a binary operator (`x * 1.5`
 	// for an `int` x, `b + 300` for a `byte` b) or the type of the slot it
 	// fills (`3` for a `string` parameter or field). GALA follows Go's rules
-	// for untyped constants and converts nothing implicitly; such code used
-	// to reach `go build`, which reported "1.5 (untyped float constant)
+	// for untyped constants and converts nothing implicitly, and rejects,
+	// as Go does, a constant its default type (`val big = 1 << 70`) or the
+	// type it is converted to (`int8(200)`) cannot hold, and a constant zero
+	// divisor (`n / 0`). Such code used to reach `go build`, which reported "1.5 (untyped float constant)
 	// truncated to int" against the generated code.
 	CodeConstantMisfit ErrorCode = "GALA-E0091"
 

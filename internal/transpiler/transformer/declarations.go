@@ -263,6 +263,9 @@ func (t *galaASTTransformer) lowerValDecl(d bindingDecl) (ast.Decl, error) {
 			return nil, t.semanticErrorIn(d.at.rng(), "recursive Immutable wrapping is not allowed")
 		}
 	}
+	if err := t.checkConstInits(rhsExprs, d.exprs, annotType); err != nil {
+		return nil, err
+	}
 
 	// Handle multi-return from a single expression: val data, err = io.ReadAll(r.Body)
 	// In a function the names take the call's results directly:
@@ -763,6 +766,12 @@ func (t *galaASTTransformer) lowerVarDecl(d bindingDecl) (ast.Decl, error) {
 		var err error
 		rhsExprs, err = t.lowerDeclarationInitializers(t.exprsOf(d.exprs), len(namesCtx), declaredType)
 		if err != nil {
+			return nil, err
+		}
+	}
+
+	if !d.typ.ok() || writtenType != nil {
+		if err := t.checkConstInits(rhsExprs, d.exprs, writtenType); err != nil {
 			return nil, err
 		}
 	}

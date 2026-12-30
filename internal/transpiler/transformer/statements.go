@@ -332,6 +332,11 @@ func (t *galaASTTransformer) lowerAssignment(d assignDecl) (ast.Stmt, error) {
 		tok = token.MUL_ASSIGN
 	case "/=":
 		tok = token.QUO_ASSIGN
+		if len(lhsExprs) == 1 && len(unwrappedRhs) == 1 {
+			if err := t.checkConstDivisor(token.QUO, lhsExprs[0], unwrappedRhs[0], d.rhs.at()); err != nil {
+				return nil, err
+			}
+		}
 	default:
 		return nil, semanticErrorAtStart(d.at, fmt.Sprintf("unknown assignment operator: %s", op))
 	}
@@ -363,6 +368,9 @@ func (t *galaASTTransformer) lowerShortVarDecl(d shortVarDecl, mutable bool) (as
 	}
 	rhsExprs, err := t.lowerExprList(d.exprs)
 	if err != nil {
+		return nil, err
+	}
+	if err := t.checkConstInits(rhsExprs, d.exprs, nil); err != nil {
 		return nil, err
 	}
 

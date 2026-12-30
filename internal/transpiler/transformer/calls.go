@@ -624,7 +624,14 @@ func (t *galaASTTransformer) lowerCallSuffix(base ast.Expr, c callSrc) (ast.Expr
 		return &ast.CallExpr{Fun: base, Args: nil}, nil
 	}
 
-	return t.transformCallWithArgsCtx(base, c)
+	call, err := t.transformCallWithArgsCtx(base, c)
+	if err != nil {
+		return nil, err
+	}
+	if err := t.checkConstConversion(call, c); err != nil {
+		return nil, err
+	}
+	return call, nil
 }
 
 // resolveReceiverTypeAndLookupKey normalizes the inferred type of a call
