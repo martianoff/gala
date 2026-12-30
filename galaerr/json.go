@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 )
 
@@ -46,7 +47,26 @@ type Diagnostic struct {
 	EndColumn int `json:"endColumn,omitempty"`
 	// DocsURL is the published page for Code, when there is one.
 	DocsURL string `json:"docsUrl,omitempty"`
+	// Source is SourceGo for an error the Go toolchain reported about the
+	// generated code, and "" for GALA's own diagnostics.
+	Source string `json:"source,omitempty"`
 }
+
+// SourceGo is the Source of an error reported by the Go toolchain.
+const SourceGo = "go"
+
+// GoToolError is a failed `go` command with the errors it printed. Its text
+// is that of Err: the command's output has already gone to the terminal.
+type GoToolError struct {
+	Err         error
+	Diagnostics []Diagnostic
+}
+
+var _ error = (*GoToolError)(nil)
+
+func (e *GoToolError) Error() string { return e.Err.Error() }
+
+func (e *GoToolError) Unwrap() error { return e.Err }
 
 // diagnosticsEnvelope is the top-level shape. Diagnostics are wrapped in an
 // object rather than emitted as a bare array so the schema has somewhere to
@@ -56,10 +76,10 @@ type diagnosticsEnvelope struct {
 }
 
 // Diagnostics flattens err into machine-readable records. A MultiError yields
-// one entry per contained error; a non-GALA error (notably a wrapped `go build`
-// failure) yields a single uncoded, position-less entry carrying its text, so a
-// consumer always gets valid output rather than an empty list for a real
-// failure.
+// one entry per contained error, and a GoToolError the errors the go command
+// printed; any other non-GALA error yields a single uncoded, position-less
+// entry carrying its text, so a consumer always gets valid output rather than
+// an empty list for a real failure.
 func Diagnostics(err error) []Diagnostic {
 	if err == nil {
 		return nil
@@ -72,6 +92,11 @@ func Diagnostics(err error) []Diagnostic {
 			out = append(out, Diagnostics(sub)...)
 		}
 		return out
+	}
+
+	var goErr *GoToolError
+	if errors.As(err, &goErr) && len(goErr.Diagnostics) > 0 {
+		return slices.Clone(goErr.Diagnostics)
 	}
 
 	d, ok := toDiagnostic(err)

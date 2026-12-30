@@ -1272,16 +1272,7 @@ func (b *Builder) generateGoMod() error {
 			fmt.Println("Downloading Go dependencies...")
 		}
 
-		cmd := b.workspaceGoCmd("mod", "tidy")
-
-		if b.verbose {
-			cmd.Stdout = os.Stdout
-			cmd.Stderr = os.Stderr
-		} else {
-			cmd.Stderr = os.Stderr
-		}
-
-		if err := cmd.Run(); err != nil {
+		if err := b.runGoReportingErrors(b.workspaceGoCmd("mod", "tidy")); err != nil {
 			return fmt.Errorf("running go mod tidy: %w", err)
 		}
 	} else if b.verbose {
@@ -1406,16 +1397,7 @@ func (b *Builder) goCompileCheck() error {
 		fmt.Println("Running go build (compile check)...")
 	}
 
-	cmd := b.workspaceGoCmd("build", "./gen/...")
-
-	if b.verbose {
-		cmd.Stdout = os.Stdout
-		cmd.Stderr = os.Stderr
-	} else {
-		cmd.Stderr = os.Stderr
-	}
-
-	return cmd.Run()
+	return b.runGoReportingErrors(b.workspaceGoCmd("build", "./gen/..."))
 }
 
 // goBuild runs `go build` of buildTarget in the workspace and returns the
@@ -1437,15 +1419,10 @@ func (b *Builder) goBuild(outputPath, buildTarget string) (string, error) {
 	cmd := b.workspaceGoCmd("build", "-o", outputPath, buildTarget)
 
 	if b.verbose {
-		cmd.Stdout = os.Stdout
-		cmd.Stderr = os.Stderr
 		fmt.Printf("Running: %s\n", strings.Join(cmd.Args, " "))
-	} else {
-		// Capture stderr for error messages
-		cmd.Stderr = os.Stderr
 	}
 
-	if err := cmd.Run(); err != nil {
+	if err := b.runGoReportingErrors(cmd); err != nil {
 		return "", err
 	}
 
@@ -2439,11 +2416,7 @@ func (b *Builder) transpileToGen(p transpiler.GalaParser, batchAnalyzer *analyze
 	}
 
 	trimPath := b.toolchain().TrimPath
-	// Sources without a gala.mod go by their path in the project directory.
-	lineRoot := b.galaMod.Module.Path
-	if lineRoot == standaloneModulePath {
-		lineRoot = ""
-	}
+	lineRoot := b.lineFileRoot()
 	var embedPatterns []string
 	for _, galaFile := range files {
 		content, err := os.ReadFile(galaFile)
