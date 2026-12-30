@@ -205,6 +205,24 @@ func TestTestReport_ExitAfterSubtest(t *testing.T) {
 	assert.Nil(t, cases[1].Failure)
 }
 
+// Under go test, a process that exits with status 0 inside a test has its
+// package's pass event filed under that test, which did not pass.
+func TestTestReport_ExitUnderGoTest(t *testing.T) {
+	report, stdout, _ := readReport(t, eventStream(
+		`{"Action":"run",`+pkgMain+`,"Test":"TestExits"}`,
+		`{"Action":"output",`+pkgMain+`,"Test":"TestExits","Output":"=== RUN   TestExits\n"}`,
+		`{"Action":"output",`+pkgMain+`,"Test":"TestExits","Output":"about to exit\n"}`,
+		`{"Action":"output",`+pkgMain+`,"Test":"TestExits","Output":"ok  \tgala-build-workspace/gen\t0.1s\n"}`,
+		`{"Action":"pass",`+pkgMain+`,"Test":"TestExits","Elapsed":0.1}`,
+	), false)
+	assert.Equal(t, 1, report.failureCount())
+	assert.Contains(t, stdout, "about to exit\n")
+	suite := decodeJUnit(t, report).Suites[0]
+	assert.Equal(t, "0.100", suite.Time)
+	require.NotNil(t, suite.TestCases[0].Failure)
+	assert.Equal(t, "the test did not finish", suite.TestCases[0].Failure.Message)
+}
+
 // A failure only the report knows of still fails the run.
 func TestFinishTestRun_UnfinishedTest(t *testing.T) {
 	report, _, _ := readReport(t, eventStream(

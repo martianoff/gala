@@ -192,6 +192,21 @@ func (p *packageResult) resolveCutName(ev TestEvent) string {
 	return ev.Test
 }
 
+// fixPackagePass returns ev, or the package's own pass event when that is
+// what ev is. A test process that exits with status 0 in the middle of a test
+// prints no closing PASS, and test2json then gives the package's event the
+// name of that test. A test's own pass always follows its result line.
+func (r *TestReport) fixPackagePass(ev TestEvent) TestEvent {
+	if ev.Action != "pass" || ev.Test == "" {
+		return ev
+	}
+	p := r.pkg(ev.Package)
+	if t, ok := p.byName[p.resolveCutName(ev)]; ok && !t.reported {
+		ev.Test = ""
+	}
+	return ev
+}
+
 // Add records one event.
 func (r *TestReport) Add(ev TestEvent) {
 	switch ev.Action {
@@ -739,6 +754,7 @@ func consumeTestEvents(r io.Reader, report *TestReport, pr *testEventPrinter) er
 			if len(line) == 0 || line[0] != '{' || json.Unmarshal(line, &ev) != nil {
 				fmt.Fprintln(pr.stdout, string(line))
 			} else {
+				ev = report.fixPackagePass(ev)
 				report.Add(ev)
 				pr.print(ev, report)
 			}
