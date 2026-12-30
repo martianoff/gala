@@ -211,11 +211,9 @@ func (t *galaASTTransformer) lowerOperatorsNative(n native.GalaNodeRef) (ast.Exp
 
 // lowerEqualityOperand lowers the operand at child i of n, a chain of `==`
 // and `!=`. One whose type argument only its context gives (`None()`,
-// `Left("x")`, `EmptyList()`) fails on its own (isUninferredTypeArgError),
-// and is lowered again against the type of the operand it is compared with:
-// left, the operands before it, or, for the first one, the next. As between
-// the branches of a match (lowerBranches), only an operand that has no type
-// of its own takes the other's.
+// `Left("x")`, `EmptyList()`) takes the type of the operand it is compared
+// with (lowerOrTypeBy): left, the operands before it, or, for the first one,
+// the next.
 func (t *galaASTTransformer) lowerEqualityOperand(n native.GalaNodeRef, i int, left ast.Expr) (ast.Expr, error) {
 	operand := n.Child(i).Node()
 	e := exprSrc{node: operand}
@@ -225,26 +223,15 @@ func (t *galaASTTransformer) lowerEqualityOperand(n native.GalaNodeRef, i int, l
 	if single && !t.variantNames[name] || !e.solePostfix().ok() {
 		return t.lowerOperatorsNative(operand)
 	}
-	restore := t.captureScopedState()
-	expr, err := t.lowerOperatorsNative(operand)
-	if err == nil || !isUninferredTypeArgError(err) {
-		return expr, err
-	}
-	restore()
-	var typ transpiler.Type
-	if left != nil {
-		typ = t.operandValueType(left)
-	} else {
-		typ = t.trialOperandType(n.Child(i + 2).Node())
-	}
-	if transpiler.IsUnusable(typ) || !t.isSettledType(typ) {
-		return nil, err
-	}
-	expr, againstErr := t.lowerOperandAgainst(e, typ)
-	if againstErr != nil && isUninferredTypeArgError(againstErr) {
-		return nil, err
-	}
-	return expr, againstErr
+	return t.lowerOrTypeBy(
+		func() (ast.Expr, error) { return t.lowerOperatorsNative(operand) },
+		func() transpiler.Type {
+			if left != nil {
+				return t.operandValueType(left)
+			}
+			return t.trialOperandType(n.Child(i + 2).Node())
+		},
+		func(typ transpiler.Type) (ast.Expr, error) { return t.lowerOperandAgainst(e, typ) })
 }
 
 // lowerOperandAgainst lowers e, an operand of a comparison, against typ, as

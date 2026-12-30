@@ -7,6 +7,10 @@ import . "martianoff/gala/collection_immutable"
 
 struct Cfg(Handler func(Option[int]) int)
 
+struct Hook(var Run func(Option[int]) int)
+
+type Un func(int) int
+
 type Show func(Either[string, int]) string
 
 func g(o Option[int]) int = o.GetOrElse(-1)
@@ -26,6 +30,12 @@ func main() {
 
     val c = Cfg((o) => o.GetOrElse(-2))
     Println(c.Handler(None()))
+
+    var hook = Hook((o) => o.GetOrElse(-3))
+    Println(hook.Run(None()))
+    hook.Run = f
+    Println(hook.Run(None()))
+    Println(((o Option[int]) => o.IsDefined())(None()))
 
     val size = (l List[int]) => l.Size()
     Println(size(EmptyList()))
@@ -52,4 +62,14 @@ func main() {
     Println(wide(1, 2))
     val lazy = (v func() int) => v() + 1
     Println(lazy(4), lazy(() => 5))
+
+    // `_` is still the element of the Map around the call
+    val fs = ArrayOf[Un]((x) => x + 1, (x) => x * 2)
+    val run = (u Un, x int) => u(x)
+    Println(fs.Map(run(_, 3)))
+
+    // Nor does the parameter's type reject an argument with its own
+    val name = (p Ptr[Hook], o Option[int]) => p.Run(o)
+    val raw *Hook = &hook
+    Println(name(raw, None()))
 }

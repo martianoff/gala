@@ -2445,7 +2445,22 @@ func (t *galaASTTransformer) emitDirectMethodCall(c callSrc, receiver ast.Expr, 
 		}
 		s := typedSlot(expected)
 		s.settledResult = typed && goSig != nil && len(goSig.TypeParams) == 0
-		expr, err := t.lowerArg(v, s, false)
+		lower := func() (ast.Expr, error) { return t.lowerArg(v, s, false) }
+		var expr ast.Expr
+		var err error
+		if goSig == nil && name == "" && !v.spread {
+			// The "method" may be a `var` field of function type.
+			expr, err = t.lowerOrTypeBy(lower,
+				func() transpiler.Type {
+					return t.valueCalleeParam(&ast.SelectorExpr{X: receiver, Sel: ast.NewIdent(method)}, i)
+				},
+				func(typ transpiler.Type) (ast.Expr, error) {
+					s = typedSlot(typ)
+					return lower()
+				})
+		} else {
+			expr, err = lower()
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -3424,7 +3439,6 @@ func (t *galaASTTransformer) transformFunctionArgs(
 		funcCallCtx.applyTypeParams = callCtx.applyTypeParams
 		funcCallCtx.unboundStructTypeParams = callCtx.unboundStructTypeParams()
 		funcCallCtx.structLiteral = callCtx.structLiteral
-		funcCallCtx.valueCallee = callCtx.valueCallee
 		place := argPlace{slot: slotIdx, name: argName}
 		litField, literal := literalField(callCtx, place, v.spread)
 		if cerr := t.checkSendablePlace(callCtx, funcCallCtx, place, v); cerr != nil {
@@ -3477,7 +3491,17 @@ func (t *galaASTTransformer) transformFunctionArgs(
 			thunkSlot = callCtx.applyMethodMeta.ParamTypes[0]
 		}
 		tryThunk := !literal && isTryThunkArg(funcCallCtx, len(args), slotIdx, v.spread, thunkSlot)
-		expr, aerr := t.lowerFunctionArg(v, expectedType, callCtx, funcParamIndex(callCtx.funcMeta, slotIdx), argPlace{slot: slotIdx, name: argName, fieldSlot: fieldSlot, valueOnly: valueOnly}, tryThunk)
+		lowerAs := func(typ transpiler.Type) (ast.Expr, error) {
+			return t.lowerFunctionArg(v, typ, callCtx, funcParamIndex(callCtx.funcMeta, slotIdx), argPlace{slot: slotIdx, name: argName, fieldSlot: fieldSlot, valueOnly: valueOnly}, tryThunk)
+		}
+		var expr ast.Expr
+		var aerr error
+		if callCtx.funcMeta == nil && callCtx.applyMethodMeta == nil && !v.spread && transpiler.IsUnusable(expectedType) {
+			expr, aerr = t.lowerOrTypeBy(func() (ast.Expr, error) { return lowerAs(expectedType) },
+				func() transpiler.Type { return t.valueCalleeParam(fun, slotIdx) }, lowerAs)
+		} else {
+			expr, aerr = lowerAs(expectedType)
+		}
 		if aerr != nil {
 			return nil, aerr
 		}
@@ -4320,9 +4344,6 @@ type functionCallContext struct {
 	// applyViaAlias: the call names the type with that Apply through a GALA
 	// alias (settledFuncResult).
 	applyViaAlias bool
-	// valueCallee is the callee's type when the callee is a value of function
-	// type (calleeFuncType), nil otherwise.
-	valueCallee *transpiler.FuncType
 	// certainCallee: the call's callee is a value of function type that is
 	// a name of a certain type (certainName), whose parameter types
 	// goFuncParamTypes are as Go types them (settledFuncResult).
@@ -4387,7 +4408,6 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 	if ctx.funcMeta == nil && ctx.goFuncParamTypes == nil {
 		if ft := t.calleeFuncType(fun); ft != nil {
 			ctx.goFuncParamTypes = ft.Params
-			ctx.valueCallee = ft
 			ctx.certainCallee = t.certainName(fun)
 		}
 	}
@@ -8812,6 +8832,52 @@ func (t *galaASTTransformer) calleeFuncType(fun ast.Expr) *transpiler.FuncType {
 		}
 	}
 	return ft
+}
+
+// valueCalleeParam is the type of the parameter argument argIdx of a call of
+// fun fills, when fun is a value of function type: a name, a field, a call's
+// result or a lambda called at once. Nil otherwise.
+func (t *galaASTTransformer) valueCalleeParam(fun ast.Expr, argIdx int) transpiler.Type {
+	ft := t.calleeFuncType(fun)
+	if ft == nil {
+		switch f := ast.Unparen(fun).(type) {
+		case *ast.SelectorExpr:
+			ft = t.resolveTranspilerTypeAsFuncType(t.probeExprType(f))
+		case *ast.FuncLit:
+			ft = t.resolveTranspilerTypeAsFuncType(t.lambdaActualFuncType(f))
+		}
+	}
+	if ft == nil {
+		return nil
+	}
+	if i := paramIndex(argIdx, ft.Params, ft.Variadic); i >= 0 {
+		return ft.Params[i]
+	}
+	return nil
+}
+
+// lowerOrTypeBy is lower's result, unless the value it lowers has a type
+// argument only its context gives (`None()`, `Left("x")`, `EmptyList()`) and
+// so fails on its own (isUninferredTypeArgError): then it is against's, with
+// the type context gives, when that is a settled one. As between the branches
+// of a match (lowerBranches), a value with a type of its own keeps it. The
+// first error is reported when context has no type for it either.
+func (t *galaASTTransformer) lowerOrTypeBy(lower func() (ast.Expr, error), context func() transpiler.Type, against func(transpiler.Type) (ast.Expr, error)) (ast.Expr, error) {
+	restore := t.captureScopedState()
+	expr, err := lower()
+	if err == nil || !isUninferredTypeArgError(err) {
+		return expr, err
+	}
+	restore()
+	typ := context()
+	if transpiler.IsUnusable(typ) || !t.isSettledType(typ) {
+		return nil, err
+	}
+	expr, againstErr := against(typ)
+	if againstErr != nil && isUninferredTypeArgError(againstErr) {
+		return nil, err
+	}
+	return expr, againstErr
 }
 
 // transformArgument lowers e, an expression standing in argument slot s.

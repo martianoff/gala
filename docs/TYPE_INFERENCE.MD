@@ -535,7 +535,7 @@ type** `A`, and — for an `also` group with a `Zip` — the **product tuple** t
 
 A generic sealed type's case constructors (e.g. `NoCmd()` for `sealed type Cmd[T any]`) carry a vestigial type parameter that cannot be inferred from the constructor's own arguments — a zero-field variant has no value of type `T` to pin against. To avoid forcing users to write `NoCmd[Msg]()` everywhere, the transpiler propagates an **expected type** downward from the surrounding context and rewrites the bare reference into an explicit instantiation (`NoCmd[Msg]{}.Apply()`).
 
-Five contexts feed the expected type:
+Six contexts feed the expected type:
 
 | # | Context | Example |
 |---|---------|---------|
@@ -544,6 +544,7 @@ Five contexts feed the expected type:
 | 3 | Function argument expected type | `runCmd(NoCmd())` where `runCmd(c Cmd[Msg])` |
 | 4 | Container element type | `ArrayOf[Cmd[Msg]](NoCmd(), QuitCmd())` |
 | 5 | Match arm with externally-pinned result | `val c Cmd[Msg] = m match { case Tick() => NoCmd() … }` |
+| 6 | The other operand of `==` or `!=` | `cmd == NoCmd()` where `cmd` is a `Cmd[Msg]` |
 
 A zero-field variant written without parentheses (`val c Cmd[int] = NoCmd`) is
 the same construction and takes its type arguments from the same contexts.
