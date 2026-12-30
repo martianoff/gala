@@ -2690,6 +2690,12 @@ func main() {
 			},
 		},
 		{
+			// Needs a second package on disk, as GALA-E0083's repro does.
+			name:   "pattern reading another package's unexported field",
+			code:   galaerr.CodeUnexportedPatternField, // GALA-E0154
+			render: renderUnexportedPatternFieldRepro,
+		},
+		{
 			name: "a lambda returning another generic type than its parameter declares",
 			code: galaerr.CodeTypeMismatch, // GALA-E0156
 			render: func(t *testing.T) string {
@@ -3013,22 +3019,13 @@ func renderReproWithGo(t *testing.T, mainSrc, goSrc string) string {
 // renderUnexportedPredicateRepro drives GALA-E0083: main calls the private
 // is<Variant> predicate of a sealed type declared in a sibling package.
 func renderUnexportedPredicateRepro(t *testing.T) string {
-	t.Helper()
-	searchRoot := t.TempDir()
-	pkgDir := filepath.Join(searchRoot, "shapes")
-	require.NoError(t, os.MkdirAll(pkgDir, 0o755))
-	shapesSrc := `package shapes
+	return renderShapesImportRepro(t, `package shapes
 
 sealed type Shape {
     case Circle(R int)
     case Dot()
 }
-`
-	require.NoError(t, os.WriteFile(filepath.Join(pkgDir, "shapes.gala"), []byte(shapesSrc), 0o600))
-
-	mainDir := filepath.Join(searchRoot, "main")
-	require.NoError(t, os.MkdirAll(mainDir, 0o755))
-	mainSrc := `package main
+`, `package main
 
 import "martianoff/gala/shapes"
 
@@ -3037,7 +3034,44 @@ func round(s shapes.Shape) bool = s.isCircle()
 func main() {
     Println(round(shapes.Dot()))
 }
-`
+`)
+}
+
+// renderUnexportedPatternFieldRepro is the GALA-E0154 page's repro.
+func renderUnexportedPatternFieldRepro(t *testing.T) string {
+	return renderShapesImportRepro(t, `package shapes
+
+struct Email(address string, Verified bool = false)
+
+func ParseEmail(s string) Option[Email] = When(s.Size() > 2, Email(s))
+
+func (e Email) Address() string = e.address
+`, `package main
+
+import "martianoff/gala/shapes"
+
+func show(e shapes.Email) string = e match {
+    case shapes.Email(a, true) => s"$a, verified"
+    case _                     => "not verified"
+}
+
+func main() {
+    Println(shapes.ParseEmail("a@b").Map((e) => show(e)))
+}
+`)
+}
+
+// renderShapesImportRepro renders the diagnostic mainSrc, which imports the
+// package shapes of source shapesSrc, fails with.
+func renderShapesImportRepro(t *testing.T, shapesSrc, mainSrc string) string {
+	t.Helper()
+	searchRoot := t.TempDir()
+	pkgDir := filepath.Join(searchRoot, "shapes")
+	require.NoError(t, os.MkdirAll(pkgDir, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(pkgDir, "shapes.gala"), []byte(shapesSrc), 0o600))
+
+	mainDir := filepath.Join(searchRoot, "main")
+	require.NoError(t, os.MkdirAll(mainDir, 0o755))
 	mainPath := filepath.Join(mainDir, "main.gala")
 	require.NoError(t, os.WriteFile(mainPath, []byte(mainSrc), 0o600))
 
