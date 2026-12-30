@@ -194,7 +194,7 @@ func (t *galaASTTransformer) unknownMethodError(
 	if _, declared := goMethods[method]; declared {
 		return nil
 	}
-	if !t.canJudgeMembers(typeMeta, recvType) {
+	if !t.canJudgeMembers(typeMeta, recvType) || t.isGoTypeWithGalaMethods(typeMeta, recvType) {
 		return nil
 	}
 	// A field holding a function is called the same way a method is; the field
@@ -220,6 +220,26 @@ func (t *galaASTTransformer) unknownMethodError(
 		err = err.WithSpan(col + len([]rune(method)))
 	}
 	return err
+}
+
+// isGoTypeWithGalaMethods reports whether typeMeta describes a type its package
+// declares in hand-written Go and gives methods in GALA. Its metadata then
+// holds those methods only, not the ones declared in Go or promoted from an
+// embedded type, so a method missing from it may exist.
+func (t *galaASTTransformer) isGoTypeWithGalaMethods(typeMeta *transpiler.TypeMetadata, typ transpiler.Type) bool {
+	if declaredInGala(typeMeta) {
+		return false
+	}
+	for _, m := range typeMeta.Methods {
+		if m.GoDeclared {
+			return false // synthesized from the Go type, whole method set and all
+		}
+	}
+	if p, ok := typ.(transpiler.PointerType); ok {
+		typ = p.Elem
+	}
+	_, data := t.goTypeDataFor(receiverBase(typ))
+	return data != nil
 }
 
 // checkMethodVisibility rejects a call of a method another package's GALA type

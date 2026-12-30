@@ -75,9 +75,6 @@ func TestCodec_NoJsonSpecificHardcodingOutsideTypedCodegen(t *testing.T) {
 	notCodec := map[string]map[string]int{
 		// io.WriteString in the list of Go calls run for their side effects.
 		"match.go": {`"WriteString"`: 1},
-		// The ReadString method of std.EmbeddedFS, registered by hand (its
-		// key and its name).
-		"transformer.go": {`"ReadString"`: 2},
 	}
 
 	// The sources are data deps of the test (BUILD.bazel), staged in its

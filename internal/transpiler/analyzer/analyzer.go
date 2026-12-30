@@ -1587,8 +1587,8 @@ func (a *galaAnalyzer) inferPackageValTypes(richAST *transpiler.RichAST, files [
 			if !untyped(f.path) {
 				continue
 			}
-			// The transform may register metadata of its own (EmbeddedFS's
-			// methods) in Types; that belongs to its file's transform, not to
+			// The transform may register metadata of its own (a local
+			// type's, say) in Types; that belongs to its file's transform, not to
 			// this package's record.
 			view := *richAST
 			view.Native = f.handle
@@ -2977,8 +2977,18 @@ func (a *galaAnalyzer) analyzePackage(relPath, importPath string) (_ *transpiler
 	// that Go would interpret as a type conversion. In-repo packages with
 	// .gala source are unaffected because their TypeMetadata is already
 	// populated by the GALA analyzer.
+	//
+	// A prelude type a package with .gala source declares in Go (std's
+	// EmbeddedFS) gets one too: it is named without an import, as the GALA
+	// types of the prelude are, and is resolved through its metadata.
 	if includeGenerated {
-		synthesizeTypeMetadataFromGo(pkgAST, goInfo)
+		synthesizeTypeMetadataFromGo(pkgAST, goInfo, nil)
+	} else {
+		synthesizeTypeMetadataFromGo(pkgAST, goInfo, func(qualName string) bool {
+			name := simpleNameOf(qualName)
+			info, ok := registry.Global.IsPreludeType(name)
+			return ok && info.ImportPath == importPath && qualName == info.Name+"."+name
+		})
 	}
 
 	// A package it imports met an internal error while it loaded: it has
@@ -3396,13 +3406,13 @@ func (a *galaAnalyzer) rehydrateImports(pkgPath string, pkgAST *transpiler.RichA
 // intentionally narrow: a struct type becomes a TypeMetadata so the
 // transformer can find its methods (e.g. Apply) and field names. Types
 // that already have a TypeMetadata entry from a real .gala source are
-// left untouched, so this is a no-op for packages with .gala source.
+// left untouched. only, when not nil, selects the types by their "pkg.Name" key.
 //
 // The synthesized metadata is the minimum required for the call dispatcher's
 // gates (zero-arg Apply, generic Apply detection, struct-literal construction)
 // to recognize the type. Field information is included so downstream callers
 // that build composite literals from positional args still work.
-func synthesizeTypeMetadataFromGo(pkgAST *transpiler.RichAST, goInfo *transpiler.GoTypeInfo) {
+func synthesizeTypeMetadataFromGo(pkgAST *transpiler.RichAST, goInfo *transpiler.GoTypeInfo, only func(qualName string) bool) {
 	if goInfo == nil || len(goInfo.Types) == 0 {
 		return
 	}
@@ -3410,7 +3420,7 @@ func synthesizeTypeMetadataFromGo(pkgAST *transpiler.RichAST, goInfo *transpiler
 		pkgAST.Types = make(map[string]*transpiler.TypeMetadata)
 	}
 	for qualName, td := range goInfo.Types {
-		if td == nil || td.Kind != "struct" {
+		if td == nil || td.Kind != "struct" || only != nil && !only(qualName) {
 			continue
 		}
 		if _, exists := pkgAST.Types[qualName]; exists {

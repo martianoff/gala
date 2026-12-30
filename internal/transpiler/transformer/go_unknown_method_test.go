@@ -7,6 +7,44 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// TestGoMethodsOfTypeWithGalaMethods covers a Go struct that its package also
+// gives methods in GALA: the methods declared in Go, one returning
+// (int, error) included, and one promoted from an embedded GALA struct are
+// found beside those.
+func TestGoMethodsOfTypeWithGalaMethods(t *testing.T) {
+	files, _ := samePackageModule("lib", `package lib
+
+type Plain struct {
+	Base
+	N int
+}
+
+func MakePlain() Plain { return Plain{N: 1} }
+
+func (p Plain) Load() (int, error) { return p.N, nil }
+`, "package lib\n\nstruct Base(Id int)\n\nfunc (b Base) FromBase() int = 5\n\nfunc (p Plain) Extra() int = 2\n")
+	files["main.gala"] = "package main\n\nimport \"example.com/sibs/lib\"\n\n" +
+		"func run(p lib.Plain) Try[int] = p.Load().Map((n) => n + p.Extra())\n\n" +
+		"func base(p lib.Plain) int = p.FromBase()\n"
+	_, err := transpileInModule(t, files, "main.gala")
+	require.NoError(t, err)
+}
+
+// TestEmbeddedFSMethods covers std's EmbeddedFS, a prelude type declared in Go:
+// its methods are the ones std/embedded_fs.go declares, and another is
+// GALA-E0044.
+func TestEmbeddedFSMethods(t *testing.T) {
+	const src = "package main\n\nembed val files EmbeddedFS = \"data/*\"\n\nfunc main() {\n    Println(files."
+	out, err := newDefaultsTranspiler().Transpile(src+"ReadBytes(\"a\").Map((b) => b.Size()))\n}\n", "")
+	require.NoError(t, err)
+	assert.Contains(t, out, "func(b []byte) int")
+
+	_, err = newDefaultsTranspiler().Transpile(src+"ReadByte(\"a\"))\n}\n", "")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "GALA-E0044")
+	assert.Contains(t, err.Error(), "did you mean `ReadBytes`?")
+}
+
 // TestUnknownMethodOnGoType covers GALA-E0044 for a method a Go slice or map,
 // or a value of a basic type, does not have, where the receiver's type is
 // declared as written. Go rejected the call in the generated code. A receiver
