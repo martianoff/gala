@@ -4,7 +4,7 @@ title: "GALA-E0044 — Type Has No Such Method"
 description: "\"Array has no method Sum\" — GALA-E0044 catches a method a GALA type does not declare and suggests the nearest real one, instead of letting go build describe the generated expression."
 keywords: "gala-e0044, gala unknown method, gala no such method, gala did you mean, gala method not found, gala array methods, gala foldleft"
 permalink: /docs/errors/gala-e0044/
-last_modified_at: 2026-08-30
+last_modified_at: 2026-12-29
 ---
 
 <p class="breadcrumb"><a href="/">Home</a> / <a href="/docs/">Docs</a> / <a href="/docs/errors/">Error Codes</a> / GALA-E0044</p>
@@ -97,7 +97,11 @@ the check only fires when the judgement is safe. It says nothing when:
   build tags, than the toolchain that builds the code;
 - the receiver is a slice, map or basic value whose type is not declared as
   written: anything but a literal, a field of a GALA struct declared with
-  that kind of type, or the result of a Go function declared to return one.
+  that kind of type, the result of a Go function declared to return one, or
+  a parameter, or a local `val` or `var`, of a basic type its annotation or
+  the literal it is bound to gives (`s string`, `val t = "abc"`). A `val`
+  bound to any other expression is not judged, nor is an `inout` parameter or
+  a package-level `val`.
   Inference may give such a value a type Go does not (an untyped constant
   operand's, or a generic result's core type);
 - a type argument of the receiver is missing (inference produced no type for
@@ -116,8 +120,8 @@ the check only fires when the judgement is safe. It says nothing when:
 
 **Scope.** This code covers a method call on a known GALA type, and on a
 Go slice or map (`SliceOf(1).Head()`) or value of a basic type (`p.X.Foo()`
-for an `int` field, `"ab".Foo()`) whose type is declared as written, which
-has no methods in Go. A string's `Size`/`ByteSize` and a slice's or map's
+for an `int` field, `"ab".Foo()`, `s.Drop(1)` for a `string` parameter) whose
+type is declared as written, which has no methods in Go. A string's `Size`/`ByteSize` and a slice's or map's
 `Size` are GALA's and are accepted. It applies in generic
 code too: a type's methods do not depend on its type arguments, so `Node[T]`
 inside `func walk[T any]` is checked exactly as `Node[int]` is. It does not

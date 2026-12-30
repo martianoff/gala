@@ -310,6 +310,9 @@ func (t *galaASTTransformer) lowerValDecl(d bindingDecl) (ast.Decl, error) {
 				typeName = qName
 			}
 			t.addDeclaredVal(name, typeName)
+			if annotType != nil && t.certainType(annotType) {
+				t.markWrittenType(name)
+			}
 		}
 
 		if !t.valsAreBoxed() {
@@ -376,11 +379,15 @@ func (t *galaASTTransformer) lowerValDecl(d bindingDecl) (ast.Decl, error) {
 			typeName = qName
 		}
 
-		certain := t.certainBinding(annotType, initializerOf(t.exprsOf(d.exprs), i, len(namesCtx)), typeName, inits, i) ||
+		init := initializerOf(t.exprsOf(d.exprs), i, len(namesCtx))
+		certain := t.certainBinding(annotType, init, typeName, inits, i) ||
 			t.packageValCertain(name, typeName)
 		t.addDeclaredVal(name, typeName)
 		if certain {
 			t.markCertainType(name)
+		}
+		if t.writesInitType(annotType, init) || annotType == nil && i < len(rhsExprs) && isLiteralExpr(rhsExprs[i]) {
+			t.markWrittenType(name)
 		}
 		idents = append(idents, t.declaredName(d, "val", id))
 
@@ -811,12 +818,16 @@ func (t *galaASTTransformer) lowerVarDecl(d bindingDecl) (ast.Decl, error) {
 		if d.typ.ok() {
 			annot = typeName
 		}
-		certain := t.certainBinding(annot, initializerOf(t.exprsOf(d.exprs), i, len(namesCtx)), typeName, inits, i) ||
+		init := initializerOf(t.exprsOf(d.exprs), i, len(namesCtx))
+		certain := t.certainBinding(annot, init, typeName, inits, i) ||
 			t.packageValCertain(name, typeName)
 		t.addVar(name, typeName)
 		t.markMutable(name) // genuine `var` declaration: reassignable
 		if certain {
 			t.markCertainType(name)
+		}
+		if t.writesInitType(annot, init) || annot == nil && i < len(rhsExprs) && isLiteralExpr(rhsExprs[i]) {
+			t.markWrittenType(name)
 		}
 		if len(rhsExprs) == len(namesCtx) {
 			t.bindGoResult(name, rhsExprs[i])
