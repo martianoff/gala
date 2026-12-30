@@ -1309,12 +1309,13 @@ const (
 	// operator.
 	CodeLambdaAssignment ErrorCode = "GALA-E0155"
 
-	// E0156: a value of one GALA type fills a place declared to take
-	// another: a lambda returning an `Option[int]` passed to `FlatMap`,
-	// which declares `func(T) Array[U]`. Only two types known for certain
-	// and built by different type constructors are compared. Such code used
-	// to pass GALA and fail `go build` with "type func(x int)
-	// std.Option[int] ... does not match inferred type".
+	// E0156: a value certainly of one type fills a place a declaration
+	// writes with another: an `Option[int]` for an `int` val, result,
+	// argument or field, or a lambda returning an `Option[int]` passed to
+	// `FlatMap`, which declares `func(T) Array[U]`. Only predeclared types
+	// and GALA structs and sealed types are compared. Such code used to pass
+	// GALA and fail `go build` with "cannot use std.Some[int]{}.Apply(1)
+	// (value of struct type std.Option[int]) as int value".
 	CodeTypeMismatch ErrorCode = "GALA-E0156"
 )
 

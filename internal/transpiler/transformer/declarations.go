@@ -236,7 +236,7 @@ func (t *galaASTTransformer) lowerValDecl(d bindingDecl) (ast.Decl, error) {
 		}
 	}
 
-	rhsExprs, err := t.lowerDeclarationInitializers(t.exprsOf(d.exprs), len(namesCtx), declaredType)
+	rhsExprs, err := t.lowerDeclarationInitializers(t.exprsOf(d.exprs), len(namesCtx), writtenSlot(declaredType))
 	if err != nil {
 		return nil, err
 	}
@@ -496,7 +496,7 @@ func (t *galaASTTransformer) lowerTupleDestructure(d bindingDecl, mutable bool) 
 	// The tuple is one value: a match or if-expression with a `return` in an
 	// arm is lowered as statements, as for a single name (see
 	// hoisted_value.go).
-	rhsExprs, err := t.lowerDeclarationInitializers(exprs, 1, nil)
+	rhsExprs, err := t.lowerDeclarationInitializers(exprs, 1, slot{})
 	if err != nil {
 		return nil, err
 	}
@@ -771,7 +771,7 @@ func (t *galaASTTransformer) lowerVarDecl(d bindingDecl) (ast.Decl, error) {
 	rhsExprs := make([]ast.Expr, 0)
 	if d.exprs.ok() {
 		var err error
-		rhsExprs, err = t.lowerDeclarationInitializers(t.exprsOf(d.exprs), len(namesCtx), declaredType)
+		rhsExprs, err = t.lowerDeclarationInitializers(t.exprsOf(d.exprs), len(namesCtx), writtenSlot(declaredType))
 		if err != nil {
 			return nil, err
 		}
@@ -1109,6 +1109,7 @@ func (t *galaASTTransformer) lowerFuncDecl(d funcDecl) (ast.Decl, error) {
 	hasResult := funcType.Results != nil && len(funcType.Results.List) > 0
 	if hasResult {
 		funcSlot.typ = t.astTypeToTranspilerType(funcType.Results.List[0].Type)
+		funcSlot.written = true
 	}
 	if goResults != nil {
 		if b := newGoResultsBody(t.fieldListTypes(goResults), nil, "function "+funcSlot.funcName); b != nil {

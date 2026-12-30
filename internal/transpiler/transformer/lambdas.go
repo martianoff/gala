@@ -156,7 +156,7 @@ func (t *galaASTTransformer) isTryThunk(l lambdaSrc) bool {
 // It returns the func literal without the nil checks of its Ptr parameters
 // (entryChecks): finishLambda puts them first in the body, above the line
 // marker of an expression body.
-func (t *galaASTTransformer) lowerLambda(l lambdaSrc, expectedRetType ast.Expr, expectedParamTypes []transpiler.Type, variadic, requireTypedParams, declaredResult, fixedParams bool, goResults *goResultsBody) (lit *ast.FuncLit, entryChecks []ast.Stmt, err error) {
+func (t *galaASTTransformer) lowerLambda(l lambdaSrc, expectedRetType ast.Expr, expectedParamTypes []transpiler.Type, variadic, requireTypedParams, declaredResult, writtenResult, fixedParams bool, goResults *goResultsBody) (lit *ast.FuncLit, entryChecks []ast.Stmt, err error) {
 	if t.onNativeLambda != nil && l.node.Ok() {
 		t.onNativeLambda(l.node.GalaNodeRef)
 	}
@@ -336,6 +336,11 @@ func (t *galaASTTransformer) lowerLambda(l lambdaSrc, expectedRetType ast.Expr, 
 	// A lambda Go calls with several results checks each of its values (see
 	// lowerGoResultsValue), whether its result type is known or not.
 	lambdaSlot.goResults = goResults
+	// writtenResult: the slot's declaration, or the lambda, writes the
+	// result type (see slot.written). The thunk of Try(...) returns the plain
+	// value of a Go call its body lifts to a Try.
+	writtenResult = (writtenResult || explicitRetType != nil) && !t.isTryThunk(l)
+	lambdaSlot.written = writtenResult && isConcreteExpectedType
 	block := l.block()
 	if block.ok() && lambdaSlot.fillable {
 		lambdaSlot.body = block
@@ -349,7 +354,7 @@ func (t *galaASTTransformer) lowerLambda(l lambdaSrc, expectedRetType ast.Expr, 
 	var bodySlot slot
 	if retType != nil && retType != ExpectedVoid {
 		if rt := t.astTypeToTranspilerType(retType); t.resolveTranspilerTypeAsFuncType(rt) != nil || declaredResult || explicitRetType != nil || !containsAny(retType) {
-			bodySlot = typedSlot(rt)
+			bodySlot = slot{typ: rt, written: writtenResult && goResults == nil}
 		}
 	}
 	bodySlot.goResults = goResults

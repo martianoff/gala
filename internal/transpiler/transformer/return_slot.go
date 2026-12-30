@@ -22,6 +22,7 @@ import (
 type returnSlot struct {
 	typ      transpiler.Type
 	fillable bool
+	written  bool     // typ is as a declaration writes it (see slot.written)
 	body     blockSrc // a fillable lambda's block body: its trailing value is a result value
 	deferred []deferredReturn
 	// typeParams are the type parameters of the enclosing function
@@ -178,9 +179,10 @@ func (t *galaASTTransformer) lowerReturnValue(e exprSrc) (*ast.ReturnStmt, error
 
 // resultSlot is the slot of type typ a result value of the current function
 // or lambda fills: it carries the body's goResultsBody, so each value is
-// checked as the Go results it becomes (see lowerGoResultsValue).
+// checked as the Go results it becomes (see lowerGoResultsValue). Such a value
+// may be a Try or a Tuple, so typ is not the one type it can have (written).
 func (t *galaASTTransformer) resultSlot(typ transpiler.Type) slot {
-	return slot{typ: typ, goResults: t.returnSlot.goResults}
+	return slot{typ: typ, goResults: t.returnSlot.goResults, written: t.returnSlot.written && t.returnSlot.goResults == nil}
 }
 
 // returnSlotPending reports whether the current slot is fillable and still

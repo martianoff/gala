@@ -4,7 +4,6 @@ import (
 	"go/ast"
 
 	"martianoff/gala/internal/parser/native"
-	"martianoff/gala/internal/transpiler"
 )
 
 // The parts of a declaration as their lowerings read them: an expression
@@ -83,12 +82,12 @@ func (t *galaASTTransformer) exprsOf(l exprListSrc) []exprSrc {
 }
 
 // lowerExprsAgainst lowers exprs, a declaration's or assignment's right-hand
-// side: a single expression is lowered against typedSlot(expected).
-func (t *galaASTTransformer) lowerExprsAgainst(exprs []exprSrc, expected transpiler.Type) ([]ast.Expr, error) {
+// side: a single expression is lowered against the slot expected.
+func (t *galaASTTransformer) lowerExprsAgainst(exprs []exprSrc, expected slot) ([]ast.Expr, error) {
 	if len(exprs) != 1 {
 		return t.lowerExprs(exprs)
 	}
-	e, err := t.lowerAgainst(exprs[0], typedSlot(expected), true)
+	e, err := t.lowerAgainst(exprs[0], expected, true)
 	if err != nil {
 		return nil, err
 	}

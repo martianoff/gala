@@ -273,7 +273,9 @@ func (t *galaASTTransformer) lowerAssignment(d assignDecl) (ast.Stmt, error) {
 	} else if len(lhsExprs) == 1 && !discard {
 		lhsType = t.getExprTypeName(lhsExprs[0])
 	}
-	rhsExprs, err := t.lowerDeclarationInitializers(t.exprsOf(d.rhs), len(lhsExprs), lhsType)
+	target := typedSlot(lhsType)
+	target.written = d.op == "=" && len(lhsExprs) == 1 && !discard && t.certainExpr(lhsExprs[0])
+	rhsExprs, err := t.lowerDeclarationInitializers(t.exprsOf(d.rhs), len(lhsExprs), target)
 	if err != nil {
 		return nil, err
 	}
@@ -828,6 +830,9 @@ func (t *galaASTTransformer) lowerBlockTail(b blockSrc, dst []ast.Stmt, st stmtS
 		// slot's type, as a branch's value does (typeConstAs).
 		if es, ok := stmt.(*ast.ExprStmt); ok && err == nil && value.ok() && !lastValueExpected.open {
 			t.typeConstAs(es.X, lastValueExpected.typ)
+			if lastValueExpected.written && !lastValueExpected.tryThunk {
+				err = t.checkWrittenType(es.X, lastValueExpected.typ, value.at())
+			}
 		}
 	}
 	if err != nil {

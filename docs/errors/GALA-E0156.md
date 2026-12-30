@@ -1,9 +1,23 @@
 # GALA-E0156 — A value of one type where another is expected
 
-**When it fires.** A lambda passed to a GALA function or method returns a
-value of one generic GALA type, and the parameter it fills is declared to
-return another: `Array.FlatMap` takes a `func(T) Array[U]`, and the lambda
-returns an `Option[int]`. No choice of `U` makes the two agree.
+**When it fires.** A value's type is known for certain, the place it fills is
+declared with another type, and Go takes neither for the other: an
+`Option[int]` where an `int` is declared, a struct `P` where a `string` is. The
+places are:
+
+- a `val` or `var` with a written type, and an assignment to a variable;
+- the result of a function or lambda: an expression body, a `return`, or a
+  branch or arm that gives it;
+- an argument of a GALA function or method;
+- a field of a struct or sealed case constructed by a call (`P(X = v)`).
+
+It also fires for a lambda passed to a function or method whose parameter
+declares another generic type as the result: `Array.FlatMap` takes a
+`func(T) Array[U]`, and the lambda returns an `Option[int]`. No choice of `U`
+makes the two agree.
+
+An untyped constant of the wrong kind (`val a int = "s"`) is
+[GALA-E0091](GALA-E0091.md).
 
 **Minimal repro.**
 
@@ -45,12 +59,35 @@ func main() {
 }
 ```
 
-**Rationale.** Such code used to pass GALA and fail `go build` with "type
-func(x int) std.Option[int] ... does not match inferred type func(int)
-collection_immutable.Array[int]" against the generated code.
+For a value of the wrong type, give one of the declared type, or change the
+declaration:
+
+```gala
+package main
+
+func half(n int) Option[int] = if (n % 2 == 0) Some(n / 2) else None()
+
+func main() {
+    val h int = half(4).GetOrElse(0)
+    Println(h)
+}
+```
+
+**Rationale.** Such code used to pass GALA and fail `go build`, with an error
+that names the generated Go: "cannot use std.Some[int]{}.Apply(1) (value of
+struct type std.Option[int]) as int value", or "type func(x int)
+std.Option[int] ... does not match inferred type func(int)
+collection_immutable.Array[int]".
 
 **Where it stands down.** A false positive rejects a correct program, so the
-check compares only two types it knows for certain, by their constructors
-(`Array`, `Option`). It says nothing about two instances of one type
-(`Array[int]` and `Array[string]`), interfaces, aliases, Go types, or a
-function passed by name. Go still checks those.
+check compares only predeclared types (`int`, `string`) and GALA structs and
+sealed types, and only when both types are certain. It says nothing about:
+
+- a value whose type inference may have guessed, such as the result of an
+  arithmetic expression, or an argument of a function's tail call of itself;
+- interfaces, type parameters, aliases, opaque types and Go named types;
+- two instances of one type (`Array[int]` and `Array[string]`);
+- a value GALA converts: one passed by name, a Go call's `Try`, an
+  `Immutable`.
+
+Go still checks those.
