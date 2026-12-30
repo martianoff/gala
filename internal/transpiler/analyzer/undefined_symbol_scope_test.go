@@ -37,6 +37,47 @@ func main() {
 			hint:   "none of which this file imports",
 		},
 		{
+			name: "Go function of a transitively loaded package, dot import",
+			src: `package main
+
+import . "martianoff/gala/collection_immutable"
+
+func main() {
+    val a = ArrayOf(1)
+    val bs = SliceOf(1, 2)
+    Println(bs, a)
+}
+`,
+			symbol: "SliceOf",
+			hint:   "SliceOf is declared in the GALA package \"martianoff/gala/go_interop\", which this file does not import",
+		},
+		{
+			name: "Go function of a transitively loaded package, named import",
+			src: `package main
+
+import "martianoff/gala/collection_immutable"
+
+func main() {
+    Println(ToBytes("x"), collection_immutable.ArrayOf(1))
+}
+`,
+			symbol: "ToBytes",
+			hint:   "which this file does not import",
+		},
+		{
+			name: "Go function of a package imported by name",
+			src: `package main
+
+import "martianoff/gala/go_interop"
+
+func main() {
+    Println(SliceOf(1), go_interop.SliceOf(2))
+}
+`,
+			symbol: "SliceOf",
+			hint:   "call it as `go_interop.SliceOf`",
+		},
+		{
 			name: "function from a package imported by name",
 			src: `package main
 
@@ -193,6 +234,41 @@ func total(xs Array[int]) int = xs.Size()
 
 func main() {
     Println(total(ArrayOf(1, 2)))
+}
+`,
+		},
+		{
+			name: "Go declaration of a dot-imported package that another loaded package declares too",
+			src: `package main
+
+import . "martianoff/gala/concurrent"
+
+func main() {
+    Spawn(() => Println("x"))
+}
+`,
+		},
+		{
+			// The GALA strings package is loaded too, through regex.
+			name: "dot import of a Go package named like a loaded GALA package",
+			src: `package main
+
+import (
+    . "strings"
+    "martianoff/gala/regex"
+)
+
+func main() {
+    Println(ToUpper("x"), Fields("a b"), regex.MustCompile("a").Matches("a"))
+}
+`,
+		},
+		{
+			name: "Panic, which is lowered to Go's builtin, without an import",
+			src: `package main
+
+func main() {
+    Panic("x")
 }
 `,
 		},

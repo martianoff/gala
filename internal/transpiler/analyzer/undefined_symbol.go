@@ -131,6 +131,9 @@ var galaBuiltinValueNames = map[string]bool{
 	// the transformer (see rewriteBuiltinPrintFuncs).
 	"Println": true,
 	"Print":   true,
+	// go_builtins' Panic: a bare call no declaration of the program takes is
+	// lowered to Go's builtin panic, imported or not (isPanicWrapperCall).
+	"Panic": true,
 	// The blank identifier is a binding sink, never a reference.
 	"_": true,
 	// Loop control. The grammar has no `break` / `continue` statement, so both
@@ -1517,7 +1520,7 @@ func (a *galaAnalyzer) indexTypes(imports []fileImport, rich *transpiler.RichAST
 		localGo:     a.undefinedSymbolLocalGoNames(filePath),
 		galaOwners:  make(map[string][]string),
 		galaVisible: scope.visible,
-		goVisible:   make(map[string]bool),
+		goVisible:   goDotImportNames(a, imports, rich),
 		goInfo:      rich.GoTypeInfo,
 	}
 	addGala := func(key, pkg string) {
@@ -1546,14 +1549,6 @@ func (a *galaAnalyzer) indexTypes(imports []fileImport, rich *transpiler.RichAST
 	for pkg, symbols := range rich.GoExports {
 		for _, s := range symbols {
 			ti.galaOwners[s] = append(ti.galaOwners[s], pkg)
-		}
-	}
-	for _, imp := range imports {
-		if !imp.IsDot || a.isGalaImport(imp.Path) {
-			continue
-		}
-		for _, n := range transpiler.ImportNames(imp.Path, "", rich.GoImportNames[imp.Path]) {
-			ti.goVisible[n.Name] = true
 		}
 	}
 	return ti

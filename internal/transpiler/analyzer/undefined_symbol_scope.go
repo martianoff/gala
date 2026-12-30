@@ -23,11 +23,15 @@ import (
 // prelude; a package the file imports by name is reached through its
 // qualifier, and one it does not import at all is not reachable.
 //
-// Only GALA declarations are policed here. A bare Go name that no dot import
-// provides is left to the Go compiler, as before.
+// The hand-written Go of a GALA package declares names of that package like its
+// GALA sources do: go_interop's `SliceOf`, reached only because a package this
+// file imports uses go_interop, is out of scope the same way (#1850).
+//
+// Only the declarations of GALA packages are policed here. A bare name of a Go
+// package that no dot import provides is left to the Go compiler.
 type galaScope struct {
-	// declarers maps a simple name to the GALA packages whose metadata
-	// declares it (functions, types, companion objects).
+	// declarers maps a simple name to the GALA packages that declare it: in
+	// GALA (functions, types, companion objects) or in their hand-written Go.
 	declarers map[string][]string
 	// visible holds the package names a bare name may come from: this file's
 	// package, the prelude packages, and every GALA package the file
@@ -36,9 +40,9 @@ type galaScope struct {
 	// named maps a GALA package imported by name to the qualifier it is
 	// bound to in this file, for the hint.
 	named map[string]string
-	// goNames holds every simple name a Go package in the compilation
-	// declares, plus the package's own hand-written Go declarations. A name
-	// that is also a Go symbol is never hidden.
+	// goNames holds every simple name a package that is not GALA's declares
+	// in Go, plus the package's own hand-written Go declarations. A name
+	// that is also such a Go symbol is never hidden.
 	goNames map[string]bool
 	// paths maps a loaded GALA package name to its import path(s), for the
 	// hint.
@@ -121,27 +125,48 @@ func (a *galaAnalyzer) buildGalaScope(imports []fileImport, rich *transpiler.Ric
 	for k := range rich.TypeAliases {
 		declare(k, "")
 	}
+	// GoExports holds the names the hand-written Go of the GALA packages
+	// declares, by package.
+	galaGo := make(map[string]bool)
+	for pkg, symbols := range rich.GoExports {
+		for _, sym := range symbols {
+			declare(sym, pkg)
+			galaGo[pkg+"."+sym] = true
+		}
+	}
 	for name := range s.declarers {
 		sort.Strings(s.declarers[name])
 	}
 
+	// A Go package this file dot-imports may share its name with a GALA
+	// package, so what is filed under that name counts as the Go package's.
+	goDots := goDotImportNames(a, imports, rich)
+	addGo := func(key string) {
+		name, pkg := simpleNameOf(key), ""
+		if dot := strings.LastIndexByte(key, '.'); dot > 0 {
+			pkg = key[:dot]
+			if byPath := rich.Packages[pkg]; byPath != "" {
+				pkg = byPath // filed under its import path too
+			}
+		}
+		if goDots[pkg] || !galaGo[pkg+"."+name] {
+			s.goNames[name] = true
+		}
+	}
 	if gi := rich.GoTypeInfo; gi != nil {
-		for _, m := range []map[string]transpiler.Type{gi.Variables, gi.Constants} {
+		for _, m := range []map[string]transpiler.Type{gi.Variables, gi.Constants, gi.TypeAliases} {
 			for k := range m {
-				s.goNames[simpleNameOf(k)] = true
+				addGo(k)
 			}
 		}
 		for k := range gi.Functions {
-			s.goNames[simpleNameOf(k)] = true
+			addGo(k)
 		}
 		for k := range gi.Types {
-			s.goNames[simpleNameOf(k)] = true
-		}
-		for k := range gi.TypeAliases {
-			s.goNames[simpleNameOf(k)] = true
+			addGo(k)
 		}
 	}
-	for _, symbols := range rich.GoExports {
+	for _, symbols := range rich.GoDotImportExports {
 		for _, sym := range symbols {
 			s.goNames[sym] = true
 		}
@@ -150,6 +175,21 @@ func (a *galaAnalyzer) buildGalaScope(imports []fileImport, rich *transpiler.Ric
 		s.goNames[name] = true
 	}
 	return s
+}
+
+// goDotImportNames returns the names the Go packages this file dot-imports
+// are filed under in GoTypeInfo.
+func goDotImportNames(a *galaAnalyzer, imports []fileImport, rich *transpiler.RichAST) map[string]bool {
+	names := make(map[string]bool)
+	for _, imp := range imports {
+		if !imp.IsDot || a.isGalaImport(imp.Path) {
+			continue
+		}
+		for _, n := range transpiler.ImportNames(imp.Path, "", rich.GoImportNames[imp.Path]) {
+			names[n.Name] = true
+		}
+	}
+	return names
 }
 
 // hides reports whether name is declared only by GALA packages this file
