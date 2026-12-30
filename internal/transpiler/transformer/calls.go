@@ -4294,6 +4294,9 @@ type functionCallContext struct {
 	// structLiteral: the call's positional arguments build a struct literal
 	// (see positionalCallBuildsStructLiteral), so each fills a field.
 	structLiteral bool
+	// structByName: the call names a GALA struct by its own name, not an
+	// alias or a sealed type, whose call may be a conversion.
+	structByName bool
 	// goStruct is the Go type info of the Go struct the call names when it
 	// is not a GALA struct or function (see goStructTypeData), else nil.
 	goStruct *transpiler.GoTypeData
@@ -4420,6 +4423,7 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 						}
 					}
 					ctx.structFieldNames = fields
+					ctx.structByName = !typeMeta.IsSealed && t.knownGalaType(transpiler.BasicType{Name: funcName}) == typeMeta
 					ctx.structFieldDeclared = slices.Clone(ctx.structFieldExpectedTypes)
 					// Generic struct: a lambda for a `func(T) T` field must see
 					// the call's type arguments, not the declared `T`.

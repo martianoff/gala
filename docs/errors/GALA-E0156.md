@@ -9,7 +9,7 @@ places are:
 - the result of a function or lambda: an expression body, a `return`, or a
   branch or arm that gives it;
 - an argument of a GALA function or method;
-- a field of a struct or sealed case being constructed.
+- a field of a struct or sealed case constructed by a call (`P(X = v)`).
 
 It also fires for a lambda passed to a function or method whose parameter
 declares another generic type as the result: `Array.FlatMap` takes a

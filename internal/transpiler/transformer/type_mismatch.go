@@ -41,6 +41,11 @@ func (t *galaASTTransformer) knownGalaType(typ transpiler.Type) *transpiler.Type
 	if _, isAlias := t.aliasTarget(typ); isAlias {
 		return nil
 	}
+	if name, bare := bareTypeName(typ); bare {
+		if _, isAlias := t.fileAliasDecls[name]; isAlias {
+			return nil
+		}
+	}
 	if _, isSendable := transpiler.UnwrapSendable(typ); isSendable || t.isImmutableType(typ) {
 		return nil
 	}
@@ -125,6 +130,12 @@ func (t *galaASTTransformer) writesArgSlot(callCtx functionCallContext, paramIdx
 		return callCtx.goSig == nil && paramIdx >= 0 && paramIdx < len(fm.ParamTypes) &&
 			t.writesSlotType(fm.ParamTypes[paramIdx], fm.TypeParams)
 	}
+	// Through an alias, or of a sealed type, the call may be a conversion. A
+	// positional argument of a struct with an Apply is typed by Apply's
+	// parameter, not the field (see settledFuncResult).
+	if callCtx.variant == nil && (!callCtx.structByName || callCtx.applyMethodMeta != nil && at.name == "" && !at.fieldSlot) {
+		return false
+	}
 	declared, typeParams, _, ctor := callCtx.ctorField(at)
 	return ctor && t.writesSlotType(declared, typeParams)
 }
@@ -172,8 +183,8 @@ func (t *galaASTTransformer) checkWrittenType(expr ast.Expr, typ transpiler.Type
 	}
 	r := at.rng()
 	return spanErrorAt(galaerr.CodeTypeMismatch, r, r,
-		fmt.Sprintf("expected %s here, found %s", withArticle(t.diagTypeName(typ)), withArticle(t.diagTypeName(got))),
-		fmt.Sprintf("give a value of type %s, or change the type declared for it", t.diagTypeName(typ)))
+		fmt.Sprintf("expected %s here, found %s", withArticle(t.sourceTypeName(typ)), withArticle(t.sourceTypeName(got))),
+		fmt.Sprintf("give a value of type %s, or change the type declared for it", t.sourceTypeName(typ)))
 }
 
 // checkLambdaResult rejects arg, the lowered argument v, when it is
@@ -217,7 +228,7 @@ func (t *galaASTTransformer) checkLambdaResult(param transpiler.Type, arg ast.Ex
 	}
 	return spanErrorAt(galaerr.CodeTypeMismatch, r, r,
 		fmt.Sprintf("%s returns %s, but %s takes a function returning %s here",
-			what, withArticle(t.diagTypeName(got.Results[0])), callee, withArticle(t.diagTypeName(want.Results[0]))), hint)
+			what, withArticle(t.sourceTypeName(got.Results[0])), callee, withArticle(t.sourceTypeName(want.Results[0]))), hint)
 }
 
 // lambdaResultHint is the hint for a lambda of type got passed to callee, a
@@ -226,7 +237,7 @@ func (t *galaASTTransformer) checkLambdaResult(param transpiler.Type, arg ast.Ex
 // lambda giving an `Option` to Array's `FlatMap`), when it has one this
 // package can call.
 func (t *galaASTTransformer) lambdaResultHint(got, want transpiler.FuncType, callee string, owner *transpiler.TypeMetadata) string {
-	hint := fmt.Sprintf("return %s from the lambda", withArticle(t.diagTypeName(want.Results[0])))
+	hint := fmt.Sprintf("return %s from the lambda", withArticle(t.sourceTypeName(want.Results[0])))
 	if owner == nil || owner.Methods[callee] == nil {
 		return hint
 	}
@@ -243,7 +254,7 @@ func (t *galaASTTransformer) lambdaResultHint(got, want transpiler.FuncType, cal
 		ft, ok := m.ParamTypes[0].(transpiler.FuncType)
 		if ok && len(ft.Results) == 1 && slices.EqualFunc(ft.Params, want.Params, func(a, b transpiler.Type) bool { return a.String() == b.String() }) &&
 			t.knownGalaType(ft.Results[0]) == takes {
-			return fmt.Sprintf("%s, or call %s, which takes a function returning %s", hint, name, withArticle(t.diagTypeName(ft.Results[0])))
+			return fmt.Sprintf("%s, or call %s, which takes a function returning %s", hint, name, withArticle(t.sourceTypeName(ft.Results[0])))
 		}
 	}
 	return hint

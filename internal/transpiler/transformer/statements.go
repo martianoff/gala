@@ -821,6 +821,9 @@ func (t *galaASTTransformer) lowerBlockTail(b blockSrc, dst []ast.Stmt, st stmtS
 		// slot's type, as a branch's value does (typeConstAs).
 		if es, ok := stmt.(*ast.ExprStmt); ok && err == nil && value.ok() && !lastValueExpected.open {
 			t.typeConstAs(es.X, lastValueExpected.typ)
+			if lastValueExpected.written && !lastValueExpected.tryThunk {
+				err = t.checkWrittenType(es.X, lastValueExpected.typ, value.at())
+			}
 		}
 	}
 	if err != nil {
