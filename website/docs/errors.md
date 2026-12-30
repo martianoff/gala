@@ -165,7 +165,7 @@ Same code, same message; the column is zero-based in the terse form. See [Compil
 | [GALA-E0115](/docs/errors/gala-e0115/) | An `inout` place used inside `Try` | Ownership |
 | [GALA-E0116](/docs/errors/gala-e0116/) | An `inout` interface method implemented without an `inout` receiver | Ownership |
 | [GALA-E0117](/docs/errors/gala-e0117/) | Go function literal written as a value | Go surface |
-| [GALA-E0118](/docs/errors/gala-e0118/) | `use` of a value with no Close method | Declarations |
+| [GALA-E0118](/docs/errors/gala-e0118/) | `use` of a value with no Close method, or whose Close is a field or takes parameters | Declarations |
 | [GALA-E0119](/docs/errors/gala-e0119/) | Go directive (`//go:embed`, `//go:build`, ...) in a GALA file | Go surface |
 | [GALA-E0120](/docs/errors/gala-e0120/) | Import that nothing in the file refers to | Packages |
 | [GALA-E0121](/docs/errors/gala-e0121/) | Go `const` declaration | Go surface |

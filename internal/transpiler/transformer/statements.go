@@ -7,6 +7,7 @@ import (
 	"martianoff/gala/galaerr"
 	"martianoff/gala/internal/transpiler"
 	"martianoff/gala/internal/transpiler/registry"
+	"slices"
 	"strings"
 )
 
@@ -983,34 +984,198 @@ func (t *galaASTTransformer) lowerUseDecl(d useDecl) ([]ast.Stmt, error) {
 }
 
 // useWithoutCloseError is GALA-E0118 for `use x = acquire` whose resource,
-// of type resType, is a GALA type with no Close method: the binding's
-// `defer x.Close()` would otherwise fail `go build` against the generated Go.
-// The commonest case is a fallible Go acquire, `use f = os.Open(p)`, whose
-// value is a Try[*os.File]. Like the unknown-method check (unknownMethodError)
-// it judges only a GALA type whose method set is known; a Go type, an
-// interface or an unresolved type is left to Go.
+// of type resType, has no Close method that can be called with no arguments:
+// the binding's `defer x.Close()` would otherwise fail `go build` against the
+// generated Go. The commonest case is a fallible Go acquire,
+// `use f = os.Open(p)`, whose value is a Try[*os.File]; another is
+// *http.Response, whose Close is a bool field (see closeProblem).
 func (t *galaASTTransformer) useWithoutCloseError(d useDecl, resType transpiler.Type) error {
-	impl, ok := t.implTypeOf(resType)
-	// A member named Close — a method, or a field holding a function — is
-	// what `defer x.Close()` calls; Go checks its signature.
-	if !ok || !t.canJudgeMembers(impl.meta, resType) || t.hasMemberOrGoMethod(impl.meta, "Close") {
+	why := t.closeProblem(resType)
+	if why == "" {
 		return nil
 	}
 	acquire := d.expr.text()
-	hint := fmt.Sprintf("give %s a `Close() error` method, or bind the value with `val` if it holds nothing to release", displayType(resType))
-	if impl.meta.Package == registry.StdPackageName && (impl.meta.Name == "Try" || impl.meta.Name == "Option") {
+	hint := "bind the value with `val` if it holds nothing to release"
+	impl, isGala := t.implTypeOf(resType)
+	field := t.closableField(resType)
+	switch {
+	case why == closeTakesArguments:
+		hint = "`use` calls Close() with no arguments: bind the value with `val`, and call its Close with the arguments it takes"
+	case isGala && impl.meta.Package == registry.StdPackageName && (impl.meta.Name == "Try" || impl.meta.Name == "Option"):
 		hint = fmt.Sprintf("take the resource out of the %s; here, `use %s = %s.Get()` inside a `Try(() => { ... })`, which turns a failed acquire into a Failure, or `match` it and `use` the value in its success arm", impl.meta.Name, d.name, acquire)
+	case why == closeIsGeneric:
+		hint = "declare Close without type parameters and with no result but an `error`: this one is lowered to a Go function, which `use` cannot call"
+	default:
+		if field != "" {
+			hint = fmt.Sprintf("bind the value with `val` and `use` its field %s, which has a Close method", field)
+			if name := strings.ToLower(field); name != d.name && !token.IsKeyword(name) && !isGalaOnlyKeyword(name) {
+				hint += fmt.Sprintf(", as in `use %s = %s.%s`", name, d.name, field)
+			}
+		}
+		if isGala && why == closeMissing {
+			hint = fmt.Sprintf("give %s a `Close() error` method, or %s", displayType(resType), hint)
+		}
 	}
 	line, col := d.expr.at().start()
 	err := galaerr.NewCodedSemanticError(
 		galaerr.CodeUseWithoutClose, line, col,
-		fmt.Sprintf("`use %s` releases its value with Close(), but `%s` is a %s, which has no Close method", d.name, acquire, displayType(resType)),
+		fmt.Sprintf("`use %s` releases its value with Close(), but `%s` is a %s, %s", d.name, acquire, displayType(resType), why),
 		hint,
 	)
 	if !strings.Contains(acquire, "\n") {
 		err = err.WithSpan(col + len([]rune(acquire)))
 	}
 	return err
+}
+
+// The reasons closeProblem gives.
+const (
+	closeMissing        = "which has no Close method"
+	closeIsField        = "whose Close is a field, not a method"
+	closeTakesArguments = "whose Close method takes parameters"
+	closeIsGeneric      = "whose Close method is generic"
+)
+
+// closeProblem says why `defer x.Close()` does not compile for an x of type
+// typ, or returns "" when it does or that is not known. A type with no member
+// Close at all is judged only when it is a GALA type whose method set is known,
+// as the unknown-method check does (unknownMethodError); a Close that is there
+// is judged by what it is, in Go types and interfaces too. Its result is left
+// to Go, which discards it.
+func (t *galaASTTransformer) closeProblem(typ transpiler.Type) string {
+	if found, why := t.closeMethod(typ); found {
+		return why
+	}
+	if impl, ok := t.implTypeOf(typ); ok {
+		field, isField := impl.meta.Fields["Close"]
+		if !isField {
+			// A struct declared in Go that has GALA methods too may have a
+			// Close its metadata does not record.
+			inGo := !declaredInGala(impl.meta) && t.goStructData(typ) != nil
+			if !inGo && t.canJudgeMembers(impl.meta, typ) && !t.hasMemberOrGoMethod(impl.meta, "Close") && !t.declaredOnAlias(impl.meta, "Close") {
+				return closeMissing
+			}
+			return ""
+		}
+		// A `val` field is stored as an Immutable, which is not callable.
+		i := slices.Index(impl.meta.FieldNames, "Close")
+		immutable := i >= 0 && i < len(impl.meta.ImmutFlags) && impl.meta.ImmutFlags[i]
+		if immutable {
+			return closeIsField
+		}
+		return t.closeFieldProblem(field, impl.meta.TypeParams)
+	}
+	if data := t.goStructData(typ); data != nil && data.Methods["Close"] == nil {
+		field := data.Fields["Close"]
+		if field == nil {
+			field = data.PromotedFields["Close"]
+		}
+		return t.closeFieldProblem(field, data.TypeParams)
+	}
+	return ""
+}
+
+// closeFieldProblem is closeProblem for a field Close stored as its type typ:
+// one holding a function is called as a method is. typeParams are those of the
+// type declaring the field.
+func (t *galaASTTransformer) closeFieldProblem(typ transpiler.Type, typeParams []string) string {
+	// A type parameter is whatever its instance makes it, even when an alias
+	// has its name.
+	if transpiler.IsUnusable(typ) || slices.Contains(typeParams, typ.BaseName()) {
+		return ""
+	}
+	if fn := t.resolveTranspilerTypeAsFuncType(typ); fn != nil {
+		return closeArity(len(fn.Params), fn.Variadic)
+	}
+	switch typ.(type) {
+	case transpiler.PointerType, transpiler.ArrayType, transpiler.MapType, transpiler.ChanType:
+		return closeIsField
+	}
+	if t.nonCallableType(typ, typeParams) {
+		return closeIsField
+	}
+	return ""
+}
+
+// closeArity is closeProblem for a function of params parameters, the last of
+// them `...T` when variadic.
+func closeArity(params int, variadic bool) string {
+	if variadic {
+		params--
+	}
+	if params > 0 {
+		return closeTakesArguments
+	}
+	return ""
+}
+
+// closeMethod reports whether typ is known to have a method Close, and why it
+// cannot be called as `x.Close()`, "" when it can.
+func (t *galaASTTransformer) closeMethod(typ transpiler.Type) (found bool, why string) {
+	if transpiler.IsUnusable(typ) {
+		return false, ""
+	}
+	var meta *transpiler.TypeMetadata
+	if impl, ok := t.implTypeOf(typ); ok {
+		meta = impl.meta
+	} else if base, m, _, ok := t.receiverTypeInfo(typ); ok && m != nil && m.IsInterface && !t.isActiveTypeParam(base.BaseName()) {
+		meta = m
+	}
+	if meta != nil && meta.Methods["Close"] != nil {
+		m := meta.Methods["Close"]
+		if m.IsGeneric || len(m.TypeParams) > 0 {
+			return true, closeIsGeneric // lowered to a function, not a method
+		}
+		return true, closeArity(len(m.ParamTypes), m.Variadic)
+	}
+	if sig := t.goMethodSignature(typ, "Close"); sig != nil {
+		return true, closeArity(len(sig.Params), sig.IsVariadic)
+	}
+	return false, ""
+}
+
+// goStructData is the Go type information of typ, a Go struct or a pointer to
+// one, or nil.
+func (t *galaASTTransformer) goStructData(typ transpiler.Type) *transpiler.GoTypeData {
+	if p, ok := typ.(transpiler.PointerType); ok {
+		typ = p.Elem
+	}
+	base := receiverBase(typ)
+	if _, ok := base.(transpiler.NamedType); !ok {
+		return nil
+	}
+	if _, data := t.goTypeDataFor(base); data != nil && data.Kind == "struct" {
+		return data
+	}
+	return nil
+}
+
+// closableField returns the first field of typ, a struct or a pointer to one,
+// that this package can read and whose own Close method `use` can call:
+// `Body` of an *http.Response. "" when there is none, and for a sealed type,
+// whose value holds the fields of one case only.
+func (t *galaASTTransformer) closableField(typ transpiler.Type) string {
+	var names []string
+	var types map[string]transpiler.Type
+	if impl, ok := t.implTypeOf(typ); ok {
+		if impl.meta.IsSealed {
+			return ""
+		}
+		for _, name := range impl.meta.FieldNames {
+			if visibleFrom(name, impl.meta, t.packageName) {
+				names = append(names, name)
+			}
+		}
+		types = impl.meta.Fields
+	} else if data := t.goStructData(typ); data != nil {
+		names, types = data.FieldOrder, data.Fields
+	}
+	for _, name := range names {
+		if found, why := t.closeMethod(types[name]); found && why == "" {
+			return name
+		}
+	}
+	return ""
 }
 
 // lowerIfExpressionStatement lowers an if-expression whose value is discarded —

@@ -1937,6 +1937,25 @@ func main() {
 			},
 		},
 		{
+			name: "use of a Go struct whose Close is a field",
+			code: galaerr.CodeUseWithoutClose, // GALA-E0118
+			render: func(t *testing.T) string {
+				return renderRepro(t, "main.gala", `package main
+
+import "net/http"
+
+func status(url string) Try[int] = Try(() => {
+    use resp = http.Get(url).Get()
+    resp.StatusCode
+})
+
+func main() {
+    Println(status("http://localhost:1").IsFailure())
+}
+`)
+			},
+		},
+		{
 			name: "go:embed above a var",
 			code: galaerr.CodeGoDirective, // GALA-E0119
 			render: func(t *testing.T) string {
