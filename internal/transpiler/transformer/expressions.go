@@ -769,12 +769,19 @@ type slot struct {
 	// argument, so such a slot is never open, and a Try thunk, which takes no
 	// parameter, never has it. Nil for any other slot.
 	funcResult transpiler.Type
+	// written: typ, or for a function its result, is the type a declaration
+	// writes for the slot, but for type arguments the call binds: a value
+	// certainly of another type is GALA-E0156 (checkWrittenType).
+	written bool
 }
 
 // typedSlot is the slot of type typ: an argument, a declaration, a function
 // or lambda result. Each gives typ to the value that fills it, and only to it
 // (see consumesSlotType).
 func typedSlot(typ transpiler.Type) slot { return slot{typ: typ} }
+
+// writtenSlot is typedSlot for a type a declaration writes (slot.written).
+func writtenSlot(typ transpiler.Type) slot { return slot{typ: typ, written: true} }
 
 // exprForm classifies an expression by the forms whose lowering depends on
 // the slot they fill; at most one field is set.
@@ -861,7 +868,7 @@ func (t *galaASTTransformer) lowerAgainst(e exprSrc, s slot, strict bool) (ast.E
 	case f.lambda.ok():
 		if expectedRetType, expectedParamTypes, variadic, ok := t.lambdaExpectation(s.typ); ok {
 			b := t.goResultsBodyFor(s.typ, "this lambda").withBody(f.lambda.expression())
-			lit, checks, err := t.lowerLambda(f.lambda, expectedRetType, expectedParamTypes, variadic, strict, t.declaresAnyResult(s), s.fixedParams, b)
+			lit, checks, err := t.lowerLambda(f.lambda, expectedRetType, expectedParamTypes, variadic, strict, t.declaresAnyResult(s), s.written, s.fixedParams, b)
 			if err != nil {
 				return nil, err
 			}
@@ -938,6 +945,11 @@ func (t *galaASTTransformer) lowerAgainst(e exprSrc, s slot, strict bool) (ast.E
 			return nil, err
 		}
 		if err := t.checkInoutFuncSlot(expr, s.typ, e.at()); err != nil {
+			return nil, err
+		}
+	}
+	if s.written && !s.tryThunk {
+		if err := t.checkWrittenType(expr, s.typ, e.at()); err != nil {
 			return nil, err
 		}
 	}

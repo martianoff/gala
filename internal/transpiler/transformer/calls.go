@@ -1763,6 +1763,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 				typ:           expectedType,
 				open:          len(ctx.typeSubst) > len(typeSubst),
 				settledResult: t.methodSettledResult(methodMeta, typeMetaParams(typeMeta), argSettledTPs, pi),
+				written:       !v.spread && t.writesMethodSlot(methodMeta, typeMetaParams(typeMeta), pi),
 				tryThunk:      isTryThunkArg(ctx, len(c.args.list), pi, v.spread, expectedType),
 			}, strict)
 		}
@@ -1829,7 +1830,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 			if verr != nil {
 				continue
 			}
-			if err := t.checkLambdaResult(methodMeta.ParamTypes[pi], arg, v, method, typeMeta); err != nil {
+			if err := t.checkLambdaResult(methodMeta.ParamTypes[pi], arg, v, method, slices.Concat(methodMeta.TypeParams, typeMetaParams(typeMeta)), typeMeta); err != nil {
 				return true, nil, err
 			}
 		}
@@ -2730,6 +2731,7 @@ func (t *galaASTTransformer) emitMethodCallWithFullTypes(
 			}
 			s := typedSlot(expectedType)
 			s.settledResult = t.methodSettledResult(methodMeta, recvTypeParams, recvSettled, pi)
+			s.written = !v.spread && t.writesMethodSlot(methodMeta, recvTypeParams, pi)
 			s.tryThunk = isTryThunkArg(resolvedMethodCtx, len(c.args.list), pi, v.spread, expectedType)
 			expr, err := t.lowerArg(v, s, false)
 			if err != nil {
@@ -2746,6 +2748,7 @@ func (t *galaASTTransformer) emitMethodCallWithFullTypes(
 			s := typedSlot(expectedType)
 			pi := methodParamIndex(methodMeta, argIdx)
 			s.settledResult = t.methodSettledResult(methodMeta, recvTypeParams, recvSettled, pi)
+			s.written = !v.spread && t.writesMethodSlot(methodMeta, recvTypeParams, pi)
 			s.tryThunk = isTryThunkArg(resolvedMethodCtx, len(c.args.list), pi, v.spread, expectedType)
 			expr, err := t.lowerArg(v, s, false)
 			if err != nil {
@@ -3894,6 +3897,7 @@ func (t *galaASTTransformer) lowerFunctionArg(
 		}
 	}
 	s := slot{typ: expected, open: callCtx.typeArgPlaceholders, tryThunk: tryThunk, valueOnly: at.valueOnly}
+	s.written = !v.spread && t.writesArgSlot(callCtx, paramIdx, at)
 	if callCtx.funcMeta != nil && paramIdx >= 0 && paramIdx < len(callCtx.funcMeta.ParamTypes) {
 		s.declared = callCtx.funcMeta.ParamTypes[paramIdx]
 		s.declaredResults = t.declaredThunkResults(s.declared, callCtx)
@@ -7865,7 +7869,7 @@ func (t *galaASTTransformer) lowerLambdaArg(l lambdaSrc, s slot, strict bool) (a
 		expectedParamTypes = slices.Repeat([]transpiler.Type{s.typ}, l.paramCount())
 	}
 	b := t.goResultsBodyFor(s.typ, "this lambda").withBody(l.expression())
-	lit, checks, err := t.lowerLambda(l, expectedRetType, expectedParamTypes, variadic, strict, declaredResult, s.fixedParams, b)
+	lit, checks, err := t.lowerLambda(l, expectedRetType, expectedParamTypes, variadic, strict, declaredResult, s.written, s.fixedParams, b)
 	if err != nil {
 		return nil, err
 	}

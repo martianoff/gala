@@ -272,7 +272,9 @@ func (t *galaASTTransformer) lowerAssignment(d assignDecl) (ast.Stmt, error) {
 	} else if len(lhsExprs) == 1 && !discard {
 		lhsType = t.getExprTypeName(lhsExprs[0])
 	}
-	rhsExprs, err := t.lowerDeclarationInitializers(t.exprsOf(d.rhs), len(lhsExprs), lhsType)
+	target := typedSlot(lhsType)
+	target.written = d.op == "=" && len(lhsExprs) == 1 && !discard && t.certainExpr(lhsExprs[0])
+	rhsExprs, err := t.lowerDeclarationInitializers(t.exprsOf(d.rhs), len(lhsExprs), target)
 	if err != nil {
 		return nil, err
 	}

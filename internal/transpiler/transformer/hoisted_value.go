@@ -88,14 +88,15 @@ func (t *galaASTTransformer) hoistableForm(f exprForm) bool {
 // lowered as statements when hoistable: the statement then reads the variable
 // they store its value in, and they are left in t.hoistedPre for
 // transformStatement to emit before it.
-func (t *galaASTTransformer) lowerDeclarationInitializers(exprs []exprSrc, names int, declared transpiler.Type) ([]ast.Expr, error) {
+func (t *galaASTTransformer) lowerDeclarationInitializers(exprs []exprSrc, names int, declared slot) ([]ast.Expr, error) {
 	local := t.localDeclaration
 	t.localDeclaration = false
 	if !local || names != 1 || len(exprs) != 1 || !t.hoistable(exprs[0]) {
 		return t.lowerExprsAgainst(exprs, declared)
 	}
 	target := t.nextTempVar()
-	expr, err := t.lowerAgainst(exprs[0], slot{typ: declared, hoist: target}, true)
+	declared.hoist = target
+	expr, err := t.lowerAgainst(exprs[0], declared, true)
 	if err != nil {
 		return nil, err
 	}
