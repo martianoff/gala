@@ -7307,6 +7307,24 @@ gala_exec_test(
     expected = "tco_match_tail.out",
 )
 
+# None(), Left, Right and EmptyList() take their type arguments from the other
+# operand of == and != (#1865)
+gala_exec_test(
+    name = "equality_operand_type",
+    src = "equality_operand_type.gala",
+    expected = "equality_operand_type.out",
+    deps = ["//collection_immutable"],
+)
+
+# The same constructors as arguments of a function value take its parameters'
+# types (#1856)
+gala_exec_test(
+    name = "function_value_argument_type",
+    src = "function_value_argument_type.gala",
+    expected = "function_value_argument_type.out",
+    deps = ["//collection_immutable"],
+)
+
 # time_utils.TimeOfDay: a time of day parsed from a date-less layout, ordered,
 # formatted and put on a date
 gala_exec_test(

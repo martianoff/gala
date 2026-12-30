@@ -20,11 +20,12 @@ type callContext struct {
 	typeSubst       typeSubstMap                 // generic type param substitutions (type param name -> concrete type string)
 	recvTypeParams  []string                     // the generic receiver type's own type-param names, for masking any left unbound
 
-	goParamTypes            []transpiler.Type // Go type info fallback param types (for Go-defined functions)
-	structFields            []transpiler.Type // struct construction fallback field types
-	unboundStructTypeParams []string          // type params of the struct (or sealed parent) being constructed that the call has not bound; a field type naming one is not passed down
-	structLiteral           bool              // the positional arguments build a struct literal, so each fills a field
-	unresolvedTP            bool              // if true, only pass void FuncTypes through (unresolved type params)
+	goParamTypes            []transpiler.Type    // Go type info fallback param types (for Go-defined functions)
+	valueCallee             *transpiler.FuncType // the callee's type when it is a value of function type, whose parameters are known types
+	structFields            []transpiler.Type    // struct construction fallback field types
+	unboundStructTypeParams []string             // type params of the struct (or sealed parent) being constructed that the call has not bound; a field type naming one is not passed down
+	structLiteral           bool                 // the positional arguments build a struct literal, so each fills a field
+	unresolvedTP            bool                 // if true, only pass void FuncTypes through (unresolved type params)
 }
 
 // buildMethodCallContext creates a callContext for a method call with resolved type params.
@@ -361,6 +362,14 @@ func (t *galaASTTransformer) resolveExpectedFuncArgType(ctx callContext, argIdx 
 			if _, isFunc := paramType.(transpiler.FuncType); !isFunc {
 				expectedType = paramType
 			}
+		}
+	}
+
+	// A value of function type takes each argument at its parameter's type,
+	// as a declared function with no type parameters does.
+	if ft := ctx.valueCallee; expectedType.IsNil() && ft != nil {
+		if i := paramIndex(argIdx, ft.Params, ft.Variadic); i >= 0 && !transpiler.ContainsUnusable(ft.Params[i]) {
+			return ft.Params[i]
 		}
 	}
 

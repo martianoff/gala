@@ -162,6 +162,7 @@ func (t *galaASTTransformer) lowerOperatorsNative(n native.GalaNodeRef) (ast.Exp
 		prev, first native.GalaNodeRef
 		op          string
 	)
+	equality := level == native.GalaKIND_equalityExpr && n.ChildCount() > 1
 	for i := range n.ChildCount() {
 		c := n.Child(i)
 		if c.IsToken() {
@@ -172,7 +173,13 @@ func (t *galaASTTransformer) lowerOperatorsNative(n native.GalaNodeRef) (ast.Exp
 		if operand.Kind() != kind {
 			return nil, semanticErrorAtStart(srcNode{node: operand}, fmt.Sprintf("internal error: %s has an operand of kind %d, not %s", name, operand.Kind(), operandName))
 		}
-		right, err := t.lowerOperatorsNative(operand)
+		var right ast.Expr
+		var err error
+		if equality {
+			right, err = t.lowerEqualityOperand(n, i, result)
+		} else {
+			right, err = t.lowerOperatorsNative(operand)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -200,6 +207,73 @@ func (t *galaASTTransformer) lowerOperatorsNative(n native.GalaNodeRef) (ast.Exp
 		return nil, semanticErrorAtStart(srcNode{node: n}, fmt.Sprintf("%s must have at least one %s", name, operandName))
 	}
 	return result, nil
+}
+
+// lowerEqualityOperand lowers the operand at child i of n, a chain of `==`
+// and `!=`. One whose type argument only its context gives (`None()`,
+// `Left("x")`, `EmptyList()`) fails on its own (isUninferredTypeArgError),
+// and is lowered again against the type of the operand it is compared with:
+// left, the operands before it, or, for the first one, the next. As between
+// the branches of a match (lowerBranches), only an operand that has no type
+// of its own takes the other's.
+func (t *galaASTTransformer) lowerEqualityOperand(n native.GalaNodeRef, i int, left ast.Expr) (ast.Expr, error) {
+	operand := n.Child(i).Node()
+	e := exprSrc{node: operand}
+	// Most operands have a type of their own on sight: an operator's value,
+	// a literal, or a name that is no sealed variant's.
+	name, _, _, single := e.soleToken()
+	if single && !t.variantNames[name] || !e.solePostfix().ok() {
+		return t.lowerOperatorsNative(operand)
+	}
+	restore := t.captureScopedState()
+	expr, err := t.lowerOperatorsNative(operand)
+	if err == nil || !isUninferredTypeArgError(err) {
+		return expr, err
+	}
+	restore()
+	var typ transpiler.Type
+	if left != nil {
+		typ = t.operandValueType(left)
+	} else {
+		typ = t.trialOperandType(n.Child(i + 2).Node())
+	}
+	if transpiler.IsUnusable(typ) || !t.isSettledType(typ) {
+		return nil, err
+	}
+	expr, againstErr := t.lowerOperandAgainst(e, typ)
+	if againstErr != nil && isUninferredTypeArgError(againstErr) {
+		return nil, err
+	}
+	return expr, againstErr
+}
+
+// lowerOperandAgainst lowers e, an operand of a comparison, against typ, as
+// lowerAgainst does an expression.
+func (t *galaASTTransformer) lowerOperandAgainst(e exprSrc, typ transpiler.Type) (ast.Expr, error) {
+	s := typedSlot(typ)
+	if f := t.classifyExpr(e); f.grouped.ok() || f.ifExpr.ok() || f.match.ok() {
+		return t.lowerAgainst(e, s, true)
+	}
+	defer t.pushSlotHint(e, s)()
+	return t.lowerOperatorsNative(e.node)
+}
+
+// operandValueType is the type of expr, a lowered operand, read through its
+// Immutable wrapper.
+func (t *galaASTTransformer) operandValueType(expr ast.Expr) transpiler.Type {
+	return t.probeExprType(t.unwrapImmutable(expr))
+}
+
+// trialOperandType is the type of the operand n, lowered as a trial (see
+// trial), or nil when it does not lower.
+func (t *galaASTTransformer) trialOperandType(n native.GalaNodeRef) transpiler.Type {
+	var typ transpiler.Type
+	t.trial(func() {
+		if expr, err := t.lowerOperatorsNative(n); err == nil {
+			typ = t.operandValueType(expr)
+		}
+	})
+	return typ
 }
 
 // lowerUnaryNative lowers the unary expression u.

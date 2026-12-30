@@ -3424,6 +3424,7 @@ func (t *galaASTTransformer) transformFunctionArgs(
 		funcCallCtx.applyTypeParams = callCtx.applyTypeParams
 		funcCallCtx.unboundStructTypeParams = callCtx.unboundStructTypeParams()
 		funcCallCtx.structLiteral = callCtx.structLiteral
+		funcCallCtx.valueCallee = callCtx.valueCallee
 		place := argPlace{slot: slotIdx, name: argName}
 		litField, literal := literalField(callCtx, place, v.spread)
 		if cerr := t.checkSendablePlace(callCtx, funcCallCtx, place, v); cerr != nil {
@@ -4319,6 +4320,9 @@ type functionCallContext struct {
 	// applyViaAlias: the call names the type with that Apply through a GALA
 	// alias (settledFuncResult).
 	applyViaAlias bool
+	// valueCallee is the callee's type when the callee is a value of function
+	// type (calleeFuncType), nil otherwise.
+	valueCallee *transpiler.FuncType
 	// certainCallee: the call's callee is a value of function type that is
 	// a name of a certain type (certainName), whose parameter types
 	// goFuncParamTypes are as Go types them (settledFuncResult).
@@ -4383,6 +4387,7 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 	if ctx.funcMeta == nil && ctx.goFuncParamTypes == nil {
 		if ft := t.calleeFuncType(fun); ft != nil {
 			ctx.goFuncParamTypes = ft.Params
+			ctx.valueCallee = ft
 			ctx.certainCallee = t.certainName(fun)
 		}
 	}
