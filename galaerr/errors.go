@@ -1301,6 +1301,14 @@ const (
 	// type Cfg) as *Cfg value".
 	CodeCopyForPointer ErrorCode = "GALA-E0153"
 
+	// E0154: a struct pattern (`case shapes.Email(a, _)`) reads a field that
+	// the struct's package does not export. Visibility follows Go, so only
+	// that package can read it; such a pattern used to pass GALA and fail
+	// `go build` with "_subj.address undefined (cannot refer to unexported
+	// field address)". A sealed case is matched through its Unapply and may
+	// bind any of its fields.
+	CodeUnexportedPatternField ErrorCode = "GALA-E0154"
+
 	// E0155: an assignment, increment or decrement as the body of an
 	// expression lambda, `(x) => total += x`. It is a statement and gives no
 	// value, so it is written in a block, `(x) => { total += x }`. The parser

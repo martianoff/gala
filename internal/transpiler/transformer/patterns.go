@@ -1206,7 +1206,8 @@ func (t *galaASTTransformer) generateDirectStructFieldMatch(objExpr ast.Expr, ar
 	fieldTypes := t.structFieldTypes[structName]
 	immutFlags := t.structImmutFields[structName]
 	substituteFieldType := func(ft transpiler.Type) transpiler.Type { return ft }
-	if meta := t.getTypeMeta(structName); meta != nil && len(meta.TypeParams) > 0 {
+	meta := t.getTypeMeta(structName)
+	if meta != nil && len(meta.TypeParams) > 0 {
 		subject := matchedType
 		if ptr, ok := subject.(transpiler.PointerType); ok {
 			subject = ptr.Elem
@@ -1260,6 +1261,9 @@ func (t *galaASTTransformer) generateDirectStructFieldMatch(objExpr ast.Expr, ar
 		if err != nil {
 			return nil, nil, err
 		}
+		if meta != nil && !visibleFrom(fieldName, meta, t.packageName) && readsField(nestedCond, nestedStmts, fieldName) {
+			return nil, nil, unexportedPatternFieldError(meta, fieldName, argPat.at().rng())
+		}
 		if err := chain.add(nestedCond, nestedStmts, "", nil); err != nil {
 			return nil, nil, err
 		}
@@ -1267,6 +1271,36 @@ func (t *galaASTTransformer) generateDirectStructFieldMatch(objExpr ast.Expr, ar
 
 	t.needsStdImport = true
 	return structPatternResult(&chain, castName)
+}
+
+// readsField reports whether the lowering of a sub-pattern, cond and stmts,
+// reads a field of the given name. A sub-pattern that matches anything without
+// binding it, such as `(_)`, reads none.
+func readsField(cond ast.Expr, stmts []ast.Stmt, field string) bool {
+	found := false
+	visit := func(n ast.Node) bool {
+		if sel, ok := n.(*ast.SelectorExpr); ok && sel.Sel.Name == field {
+			found = true
+		}
+		return !found
+	}
+	if cond != nil {
+		ast.Inspect(cond, visit)
+	}
+	for _, s := range stmts {
+		ast.Inspect(s, visit)
+	}
+	return found
+}
+
+// unexportedPatternFieldError is GALA-E0154: a struct pattern reads field,
+// which the struct meta describes, declared in another package, does not
+// export. at is the sub-pattern.
+func unexportedPatternFieldError(meta *transpiler.TypeMetadata, field string, at srcRange) error {
+	pkg := transpiler.PackageDisplayName(meta.Package)
+	return spanErrorAt(galaerr.CodeUnexportedPatternField, at, at,
+		fmt.Sprintf("field %s of %s.%s is unexported, so only package %s can read it in a pattern", field, pkg, meta.Name, pkg),
+		"write `_` for it, or read the value through what package "+pkg+" exports")
 }
 
 // patternAssertSubject returns the expression a pattern asserts to typeName

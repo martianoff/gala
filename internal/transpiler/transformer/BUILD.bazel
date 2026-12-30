@@ -367,6 +367,7 @@ go_test(
         "partial_ctor_type_args_test.go",
         "partial_type_params_test.go",
         "pattern_constant_misfit_test.go",
+        "pattern_unexported_field_test.go",
         "phantom_reexport_funconly_test.go",
         "placeholder_compound_body_test.go",
         "placeholder_expected_result_test.go",
