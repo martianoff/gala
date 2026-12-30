@@ -5107,6 +5107,24 @@ colors.Hits = colors.Hits + 1        // OK: a var
 
 Go's reflection-based encoders and `fmt` see an immutable value as the value it holds, not as the `std.Immutable[T]` wrapper. `encoding/json` encodes and decodes it as a `T`, YAML libraries that use the `MarshalYAML`/`UnmarshalYAML` convention (`gopkg.in/yaml.v2` and `v3`) do the same, and `%v` prints the value. `json.Marshal` of `struct LineItem(SKU string, Qty int)` gives `{"SKU":"A-1","Qty":3}`, and `json.Unmarshal` fills the fields back in. The keys are the field names: GALA has no struct tags ([GALA-E0085](errors/GALA-E0085.md)), so other keys come from [`Codec[T]`](#json). Like any `json.Unmarshaler`, the field does not see a `json.Decoder`'s `DisallowUnknownFields` or `UseNumber`. As for any Go struct, encoders and `fmt` only look inside exported fields: a field whose name starts with a lower-case letter is skipped by encoders, and in a block-form struct printed by `%v` as its wrapper. A shorthand struct prints every field by its value ([How Values Print](#how-values-print)).
 
+The collections of `collection_immutable` and `collection_mutable`, and `Option`, encode through `encoding/json` as the data they hold, at the root, nested, or in a field, and `json.Unmarshal` reads them back:
+
+| Type | JSON |
+|------|------|
+| `Array`, `List`, `HashSet`, `TreeSet` | an array; `[]` when empty. An `Array[byte]` is an array of numbers, not base64 text |
+| `HashMap` | an object, `{}` when empty, its keys sorted by their text, as a Go map's are |
+| `TreeMap` | an object in the map's own key order |
+| `Option` | the value of a `Some`, `null` for `None` |
+
+A map key is written as Go writes a map's: a string or an integer by its value, an `encoding.TextMarshaler` by its text (reading one back takes an `encoding.TextUnmarshaler`). Any other key type is an error. In a decode:
+
+- A field the document leaves out keeps its value, which in a new struct is `None` or an empty collection. `null` gives `None` or an empty collection. A field typed `Ptr` of a mutable collection is a Go pointer, which `null` sets to nil.
+- An array replaces the elements. An object adds to the entries the map already has, as with a Go map, and the last of a repeated key wins.
+- `Some(None())` of an `Option[Option[T]]` is written as `null`, so it reads back as `None()`.
+- A `json.Decoder`'s `DisallowUnknownFields` and `UseNumber` do not reach inside a collection or an `Option`.
+
+`Either` and `Try` have no JSON form of their own: `encoding/json` writes their fields. YAML libraries do not see inside a collection or an `Option`; use [`yaml.Codec[T]`](#yaml) for them.
+
 ### Struct Fields Declared `Immutable[T]`
 
 A shorthand struct field is a `val` field, stored as a `std.Immutable[T]`. One declared `Immutable[T]` is stored as that `Immutable[T]` rather than wrapped twice, so it is the same field as one declared `T`: it takes a `T` positionally, by name, as a `Copy` override or as its default, and reading it yields a `T`. The same holds for a field declared with an alias of `Immutable[T]` (`type Count Immutable[int]`), wherever the alias is declared. A field written with an explicit `val`, or a block-form (`type ... struct { }`) field, holds the `Immutable[T]` it names, so its value is that `Immutable[T]`.

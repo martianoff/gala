@@ -509,7 +509,9 @@ go_test(
         # error_docs_completeness_test.go also checks for every code.
         "//website:pages",
         "//collection_immutable:gala_sources",
+        "//collection_immutable:json.go",
         "//collection_mutable:gala_sources",
+        "//collection_mutable:json.go",
         "//examples:single_file_gala_sources",
         # The sibling packages that multi-file examples import. Without them
         # the corpus guards cover far less under the Linux sandbox than they do
@@ -568,6 +570,7 @@ go_test(
         "//yaml:codec.go",
         "//std:embedded_fs.go",
         "//std:interfaces.go",
+        "//std:json.go",
         "//std:types.go",
     ] + glob(
         # Read from the working directory: the tests by

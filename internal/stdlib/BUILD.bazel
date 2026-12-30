@@ -23,6 +23,7 @@ genrule(
         "//std:types.go",
         "//std:interfaces.go",
         "//std:embedded_fs.go",
+        "//std:json.go",
         # std package - GALA source (for analyzer)
         "//std:option.gala",
         "//std:option_ptr.gala",
@@ -70,6 +71,7 @@ genrule(
         "//collection_immutable:hashset_go",
         "//collection_immutable:treeset_go",
         "//collection_immutable:treemap_go",
+        "//collection_immutable:json.go",
         # collection_immutable package - GALA source
         "//collection_immutable:array.gala",
         "//collection_immutable:list.gala",
@@ -84,6 +86,7 @@ genrule(
         "//collection_mutable:hashset_go",
         "//collection_mutable:treeset_go",
         "//collection_mutable:treemap_go",
+        "//collection_mutable:json.go",
         # collection_mutable package - GALA source
         "//collection_mutable:array.gala",
         "//collection_mutable:list.gala",

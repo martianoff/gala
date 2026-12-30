@@ -49,11 +49,13 @@ filegroup(
     testonly = True,
     srcs = [
         "//collection_immutable:gala_sources",
+        "//collection_immutable:json.go",
         "//go_builtins:builtins.go",
         "//go_interop:types.go",
         "//std:embedded_fs.go",
         "//std:gala_sources",
         "//std:interfaces.go",
+        "//std:json.go",
         "//std:types.go",
     ],
     visibility = ["//internal/formal:__subpackages__"],

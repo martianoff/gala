@@ -20,6 +20,7 @@ exports_files([
     "types.go",
     "interfaces.go",
     "embedded_fs.go",
+    "json.go",
 ])
 
 # Filegroup for all GALA source files in std - used by tests
@@ -132,6 +133,7 @@ go_library(
         "immutable.gen.go",
         "interfaces.go",
         "iterable.gen.go",
+        "json.go",
         "meta.gen.go",
         "option.gen.go",
         "option_ptr.gen.go",
@@ -155,6 +157,7 @@ go_test(
         "equal_test.go",
         "hash_of_test.go",
         "immutable_encoding_test.go",
+        "json_test.go",
         "panic_stack_test.go",
         "try_combinators_test.go",
         "unapply_test.go",
