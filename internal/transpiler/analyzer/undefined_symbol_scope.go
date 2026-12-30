@@ -1,6 +1,7 @@
 package analyzer
 
 import (
+	"go/token"
 	"sort"
 	"strconv"
 	"strings"
@@ -40,7 +41,7 @@ type galaScope struct {
 	// named maps a GALA package imported by name to the qualifier it is
 	// bound to in this file, for the hint.
 	named map[string]string
-	// imported holds the names the GALA sources of the packages this file
+	// imported holds the exported names the GALA sources of the packages this file
 	// dot-imports, and of std, declare (importedTopLevelNames). Some, such as
 	// a package's vals, are in no metadata declarers is built from; none is
 	// ever hidden.
@@ -64,7 +65,9 @@ func (a *galaAnalyzer) buildGalaScope(imports []fileImport, rich *transpiler.Ric
 		paths:     make(map[string][]string),
 	}
 	for name := range imported {
-		s.imported[name] = true
+		if token.IsExported(name) {
+			s.imported[name] = true
+		}
 	}
 	// The prelude is an implicit dot import of every registered prelude
 	// package, the same set the transformer resolves prelude names from.
@@ -134,6 +137,9 @@ func (a *galaAnalyzer) buildGalaScope(imports []fileImport, rich *transpiler.Ric
 	for k := range rich.TypeAliases {
 		declare(k, "")
 	}
+	for name := range rich.PackageEmbedVals {
+		declare(name, rich.PackageName)
+	}
 	// GoExports holds the names the hand-written Go of the GALA packages
 	// declares, by package.
 	galaGo := make(map[string]bool)
@@ -157,8 +163,8 @@ func (a *galaAnalyzer) buildGalaScope(imports []fileImport, rich *transpiler.Ric
 		name, seen := pathNames[path]
 		if !seen {
 			name = rich.Packages[path]
-			if name == "" && a.isGalaImport(path) {
-				name = transpiler.LastPathSegment(path)
+			if entry := a.analyzedPkgs[path]; name == "" && entry != nil {
+				name = entry.PackageName
 			}
 			pathNames[path] = name
 		}
@@ -168,8 +174,8 @@ func (a *galaAnalyzer) buildGalaScope(imports []fileImport, rich *transpiler.Ric
 		name, pkg := simpleNameOf(key), ""
 		if dot := strings.LastIndexByte(key, '.'); dot > 0 {
 			pkg = key[:dot]
-			if strings.Contains(pkg, "/") { // filed under its import path too
-				pkg = byPath(pkg)
+			if name := byPath(pkg); name != "" {
+				pkg = name // filed under its import path too
 			}
 		}
 		if goDots[pkg] || !galaGo[pkg+"."+name] {

@@ -424,6 +424,18 @@ func main() {
 }
 `}))
 
+	require.NoError(t, analyze(map[string]string{
+		"s.txt":      "s",
+		"other.gala": "package main\n\nembed val Signal = \"s.txt\"\n",
+		"main.gala": `package main
+
+import . "martianoff/gala/concurrent"
+
+func main() {
+    Spawn(() => Println(Signal))
+}
+`}), "a sibling file's embed val")
+
 	err := analyze(map[string]string{
 		"helper.go": "package main\n\nimport \"martianoff/gala/go_interop\"\n\nfunc one() []int { return go_interop.SliceOf(1) }\n",
 		"main.gala": "package main\n\nfunc main() {\n    Println(SliceOf(1, 2), one())\n}\n",
@@ -431,4 +443,13 @@ func main() {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "undefined: SliceOf")
 	assert.Contains(t, err.Error(), "martianoff/gala/go_interop")
+
+	err = analyze(map[string]string{
+		"go-util/util.gala": "package util\n\nfunc One() int = 1\n",
+		"go-util/util.go":   "package util\n\nfunc Helper() int { return 1 }\n",
+		"helper.go":         "package main\n\nimport \"example.com/undef/go-util\"\n\nfunc one() int { return util.Helper() }\n",
+		"main.gala":         "package main\n\nfunc main() {\n    Println(Helper(), one())\n}\n",
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "undefined: Helper")
 }
