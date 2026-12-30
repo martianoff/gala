@@ -1300,6 +1300,14 @@ const (
 	// to pass GALA and fail `go build` with "cannot use ... (value of struct
 	// type Cfg) as *Cfg value".
 	CodeCopyForPointer ErrorCode = "GALA-E0153"
+
+	// E0156: a value of one GALA type fills a place declared to take
+	// another: a lambda returning an `Option[int]` passed to `FlatMap`,
+	// which declares `func(T) Array[U]`. Only two types known for certain
+	// and built by different type constructors are compared. Such code used
+	// to pass GALA and fail `go build` with "type func(x int)
+	// std.Option[int] ... does not match inferred type".
+	CodeTypeMismatch ErrorCode = "GALA-E0156"
 )
 
 // InternalTransformerPanicHint is the hint attached to every GALA-E0017.
