@@ -129,8 +129,11 @@ func EncodeJSONArray(slice any) ([]byte, error) {
 		return encodeJSON(slice)
 	}
 	w := newJSONItems()
+	w.buf.WriteByte('[')
 	for i := range s.Len() {
-		w.buf.WriteByte("[,"[min(i, 1)])
+		if i > 0 {
+			w.buf.WriteByte(',')
+		}
 		if err := w.write(s.Index(i).Addr().Interface()); err != nil {
 			return nil, err
 		}
@@ -204,8 +207,11 @@ func DecodeJSONObject(data []byte, keysPtr, valuesPtr any) (isNull bool, err err
 	kt, vt := ks.Type().Elem(), vs.Type().Elem()
 	dec := json.NewDecoder(bytes.NewReader(data))
 	start, err := dec.Token()
-	if err != nil || start == nil {
-		return start == nil && err == nil, err
+	if err != nil {
+		return false, err
+	}
+	if start == nil {
+		return true, nil
 	}
 	if start != json.Delim('{') {
 		return false, &json.UnmarshalTypeError{Value: jsonTokenName(start), Type: reflect.MapOf(kt, vt)}
