@@ -1,0 +1,36 @@
+package main
+
+// EmbeddedFS.ReadBytes returns Go's ([]byte, error): one Try[[]byte] as a
+// value, or both results with `val b, err = ...`.
+
+embed val data EmbeddedFS = "data/*"
+
+struct Assets(files EmbeddedFS)
+
+func (a Assets) size(name string) Try[int] = a.files.ReadBytes(s"data/$name").Map((b) => b.Size())
+
+func load(fs EmbeddedFS, path string) Try[[]byte] = fs.ReadBytes(path)
+
+func describe(path string) string = data.ReadBytes(path) match {
+    case Success(b) => s"${b.Size()} bytes"
+    case Failure(_) => "missing"
+}
+
+func main() {
+    val b, err = data.ReadBytes("data/blob.bin")
+    Println(b, err == nil)
+
+    val none, missing = data.ReadBytes("data/none.bin")
+    Println(none.Size(), missing != nil)
+
+    Println(data.ReadBytes("data/blob.bin").Map((b) => b.Size()))
+    Println(load(data, "data/a.txt").Map((b) => string(b)).GetOrElse("?"))
+    Println(describe("data/a.txt"), describe("data/none.txt"))
+
+    val assets = Assets(data)
+    Println(assets.size("a.txt").GetOrElse(-1), assets.size("none.txt").IsFailure())
+    Println(data.ReadString("data/a.txt").Map((s) => s.Size()))
+
+    val empty = EmbeddedFS()
+    Println(empty.ReadBytes("data/a.txt").IsFailure())
+}

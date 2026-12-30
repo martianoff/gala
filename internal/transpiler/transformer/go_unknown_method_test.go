@@ -7,6 +7,66 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// TestGoMethodsOfTypeWithGalaMethods covers a Go struct that its package also
+// gives methods in GALA: the methods declared in Go, one returning
+// (int, error) included, and one promoted from an embedded GALA struct are
+// found beside those. A misspelled method, or a call of a field that is no
+// function, is still GALA-E0044 on a struct that embeds nothing.
+func TestGoMethodsOfTypeWithGalaMethods(t *testing.T) {
+	transpile := func(body string) error {
+		files, _ := samePackageModule("lib", `package lib
+
+type Plain struct{ N int }
+
+func (p Plain) Load() (int, error) { return p.N, nil }
+
+type Holder struct{ Base }
+`, `package lib
+
+struct Base(Id int)
+
+func (b Base) FromBase() int = 5
+
+func (p Plain) Extra() int = 2
+
+func (h Holder) Own() int = 3
+`)
+		files["main.gala"] = "package main\n\nimport \"example.com/sibs/lib\"\n\n" + body
+		_, err := transpileInModule(t, files, "main.gala")
+		return err
+	}
+	for name, body := range map[string]string{
+		"a Go method":       "func run(p lib.Plain) Try[int] = p.Load().Map((n) => n + p.Extra())\n",
+		"a promoted method": "func run(h lib.Holder) int = h.FromBase() + h.Own()\n",
+	} {
+		t.Run(name, func(t *testing.T) { require.NoError(t, transpile(body)) })
+	}
+
+	err := transpile("func run(p lib.Plain) int = p.Extr()\n")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "GALA-E0044")
+	assert.Contains(t, err.Error(), "did you mean `Extra`?")
+
+	err = transpile("func run(p lib.Plain) int = p.N()\n")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "GALA-E0044")
+}
+
+// TestEmbeddedFSMethods covers std's EmbeddedFS, a prelude type declared in Go:
+// its methods are the ones std/embedded_fs.go declares, and another is
+// GALA-E0044.
+func TestEmbeddedFSMethods(t *testing.T) {
+	const src = "package main\n\nembed val files EmbeddedFS = \"data/*\"\n\nfunc main() {\n    Println(files."
+	out, err := newDefaultsTranspiler().Transpile(src+"ReadBytes(\"a\").Map((b) => b.Size()))\n}\n", "")
+	require.NoError(t, err)
+	assert.Contains(t, out, "func(b []byte) int")
+
+	_, err = newDefaultsTranspiler().Transpile(src+"ReadByte(\"a\"))\n}\n", "")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "GALA-E0044")
+	assert.Contains(t, err.Error(), "did you mean `ReadBytes`?")
+}
+
 // TestUnknownMethodOnGoType covers GALA-E0044 for a method a Go slice or map,
 // or a value of a basic type, does not have, where the receiver's type is
 // declared as written. Go rejected the call in the generated code. A receiver

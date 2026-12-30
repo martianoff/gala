@@ -225,6 +225,10 @@ type GoTypeData struct {
 	// non-interface) type has `Equal(T) bool` with T the type itself, as
 	// time.Time's does: == on it calls that Equal.
 	SelfEqual bool
+	// Embeds is true for a struct with an embedded field. Methods then lacks
+	// those promoted from a type the checker could not load, such as a GALA
+	// struct of the package.
+	Embeds bool
 }
 
 // NewGoTypeInfo creates an empty GoTypeInfo.

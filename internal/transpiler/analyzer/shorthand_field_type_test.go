@@ -46,7 +46,7 @@ func TestSynthesizedValFieldRecordedAsValueType(t *testing.T) {
 		Methods:    map[string]*transpiler.GoFuncSignature{},
 	}
 	pkgAST := &transpiler.RichAST{}
-	synthesizeTypeMetadataFromGo(pkgAST, goInfo)
+	synthesizeTypeMetadataFromGo(pkgAST, goInfo, nil)
 
 	box := pkgAST.Types["gen.Box"]
 	require.NotNil(t, box)
