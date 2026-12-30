@@ -39,7 +39,7 @@ func lambdaAssignmentError(line, col int, params, body, op string) *galaerr.Sema
 // lambdaAssignment is GALA-E0155 for the lambda whose `=>` is at i.
 func (s *habitScanner) lambdaAssignment(i int) {
 	params := s.lambdaParams(i)
-	if params < 0 || s.namesList(params) {
+	if params < 0 || s.namesList(params) || s.opensFuncType(params) {
 		return
 	}
 	op := s.assignmentOp(i + 1)
@@ -79,14 +79,14 @@ func lambdaTargets(tree *native.GalaTree) []*galaerr.SemanticError {
 		stmt := tree.Node(i)
 		lambda := innermostLambda(stmt.Child(0).Node())
 		body := lambda.Expression()
-		if !body.Ok() || stmt.ChildCount() < 2 {
-			continue // no lambda, or one with a block body
+		if stmt.ChildCount() < 2 || !isPlace(body.GalaNodeRef) {
+			continue // no lambda, or one whose body no assignment can set
 		}
 		start, stop := body.Start(), stmt.Stop()
 		text := tree.Src[start.Start:stop.End]
 		err := lambdaAssignmentError(int(start.Line), int(start.Column),
 			lambda.Parameters().SourceText(), text, stmt.Child(1).Terminal().GetText())
-		if stop.Line == start.Line {
+		if !strings.Contains(text, "\n") {
 			err = err.WithSpan(int(start.Column) + len([]rune(text)))
 		}
 		out = append(out, err)
@@ -113,6 +113,32 @@ func innermostLambda(n native.GalaNodeRef) native.LambdaExpressionNode {
 	return lambda
 }
 
+// isPlace reports whether the expression n is written as an assignment's
+// target is: a name, a chain of selectors, indexes and calls, or `*` of one.
+func isPlace(n native.GalaNodeRef) bool {
+	for n.Ok() {
+		switch n.Rule() {
+		case native.GalaRULE_postfixExpr:
+			p := native.PostfixExprNode{GalaNodeRef: n}
+			return !p.MATCH().Ok() && (len(p.AllPostfixSuffix()) > 0 || p.PrimaryExpr().Primary().Identifier().Ok())
+		case native.GalaRULE_unaryExpr:
+			u := native.UnaryExprNode{GalaNodeRef: n}
+			if op := u.UnaryOp(); op.Ok() {
+				if op.GetText() != "*" {
+					return false
+				}
+				n = u.UnaryExpr().GalaNodeRef
+				continue
+			}
+		}
+		if n.ChildCount() != 1 {
+			return false
+		}
+		n = n.Child(0).Node()
+	}
+	return false
+}
+
 // lambdaParams is the `(` of the parameter list of the lambda whose `=>` is
 // at i, or -1 when none is written before it on its line: a bare parameter
 // (GALA-E0042), or a case pattern that is no parenthesized one. The list may
@@ -122,7 +148,10 @@ func (s *habitScanner) lambdaParams(i int) int {
 		switch txt := s.text(k); {
 		case txt == ")":
 			k = s.match(k)
-			if k < 0 || s.typ(k-1) != native.GalaFUNC {
+			if k < 0 || s.typ(k-1) == native.GalaIF {
+				return -1 // `if (c) x => ...`, or a guard
+			}
+			if s.typ(k-1) != native.GalaFUNC {
 				return k
 			}
 			k-- // the parameters of a function type, the lambda's result
@@ -147,6 +176,29 @@ func (s *habitScanner) namesList(i int) bool {
 		return false
 	}
 	return s.isIdent(i-1) || s.text(i-1) == "]" || s.typ(i-1) == native.GalaFUNC
+}
+
+// opensFuncType reports whether the `(` at i opens a function type written
+// as Scala writes one, where a declaration has its type:
+// `val f: (int) => int = g`, `func f() (int) => int = g`.
+func (s *habitScanner) opensFuncType(i int) bool {
+	if i == 0 {
+		return false
+	}
+	switch s.text(i - 1) {
+	case ":":
+		return true
+	case ")":
+		// The parameters of a declaration, not an `if`'s condition.
+		open := s.match(i - 1)
+		return open >= 0 && s.line(i-1) == s.line(i) && s.namesList(open)
+	case "=>":
+		// `(int) => (int) => int`
+		outer := s.lambdaParams(i - 1)
+		return outer >= 0 && (s.opensFuncType(outer) ||
+			s.namesList(outer) && (s.typ(outer-2) == native.GalaVAL || s.typ(outer-2) == native.GalaVAR))
+	}
+	return false
 }
 
 // assignmentOp is the assignment or increment operator of the statement at
@@ -271,5 +323,5 @@ func (s *habitScanner) assignedValueEnd(op int, inParens bool) int {
 // continues reports whether the token text, at a line break, joins the lines
 // into one expression.
 func continues(text string) bool {
-	return text != "" && strings.Contains(" . + - * / % | || & && ^ &^ << >> == != < <= > >= => else ", " "+text+" ")
+	return text != "" && strings.Contains(" . + - * / % | || & && ^ &^ << >> == != < <= > >= => else match ", " "+text+" ")
 }

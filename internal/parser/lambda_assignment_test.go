@@ -44,6 +44,9 @@ func TestLambdaAssignmentIsCoded(t *testing.T) {
 		// These parse, as an assignment to a lambda.
 		{"statement", "(x int) => n += x", "n += x", "an assignment", "`(x int) => { n += x }`"},
 		{"increment statement", "() => n++", "n++", "an increment", "`() => { n++ }`"},
+		{"pointer statement", "(x int) => *p = x", "*p = x", "an assignment", "`(x int) => { *p = x }`"},
+		{"statement with a value over lines", "() => s = `a\nb`", "s = `a\nb`", "an assignment", "`() => { s = `a b` }`"},
+		{"match value on the next line", "val f = (x int) => n = x\n        match { case 1 => 2 case _ => 3 }", "n = x\n        match { case 1 => 2 case _ => 3 }", "an assignment", "`(x int) => { n = x match { case 1 => 2 case _ => 3 } }`"},
 		{"curried statement", "(x int) => (y int) => n += y", "n += y", "an assignment", "`(y int) => { n += y }`"},
 	}
 	for _, tc := range cases {
@@ -61,7 +64,9 @@ func TestLambdaAssignmentIsCoded(t *testing.T) {
 			before := src[:off]
 			assert.Equal(t, strings.Count(before, "\n")+1, se.Line)
 			assert.Equal(t, off-strings.LastIndex(before, "\n")-1, se.Column)
-			if !strings.Contains(tc.at, "\n") {
+			if strings.Contains(tc.at, "\n") {
+				assert.False(t, se.HasSpan())
+			} else {
 				assert.Equal(t, se.Column+len(tc.at), se.EndColumn)
 			}
 		})
@@ -123,11 +128,16 @@ func TestLambdaAssignmentNeighbours(t *testing.T) {
 }
 
 // TestLambdaAssignmentInDeclaration: a function declared with `=>` in place
-// of its result type is no lambda.
+// of its result type is no lambda, and neither is a Scala function type.
 func TestLambdaAssignmentInDeclaration(t *testing.T) {
 	for _, src := range []string{
 		"package main\n\nfunc f(x int) => int = x\n",
 		"package main\n\nfunc f[T any](x T) => n = x\n",
+		"package main\n\nval f: (int) => int = g\n",
+		"package main\n\nval f (int) => int = g\n",
+		"package main\n\nval f: (int) => (int) => int = g\n",
+		"package main\n\nval f (int) => (int) => int = g\n",
+		"package main\n\nfunc f(n int) (int) => int = g\n",
 	} {
 		errs := NewAntlrGalaParser().ParseFile(src).Errors
 		require.NotEmpty(t, errs, src)
@@ -155,6 +165,8 @@ func TestLambdaAssignmentLeavesOthers(t *testing.T) {
 		"val f = (x int) => g(x) n++",
 		"run((x) => x == n)",
 		"run(x => n += x)", // GALA-E0042
+		"val f = if (up) x => n += x else g",
+		"(x int) => a + b = x",
 	} {
 		src := "package main\n\nfunc main() {\n    " + stmt + "\n    val z = )\n}\n"
 		errs := NewAntlrGalaParser().ParseFile(src).Errors
