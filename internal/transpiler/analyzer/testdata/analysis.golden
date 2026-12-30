@@ -458,7 +458,7 @@ corpus/examples/placeholder_field_unwrap.gala	47d7cf5c882cfe37	04b3df90160f7d4a
 corpus/examples/placeholder_generic_ctor.gala	47d7cf5c882cfe37	5eccf11963441e9d
 corpus/examples/placeholder_lambda.gala	47d7cf5c882cfe37	e8e8b13185d97518
 corpus/examples/placeholder_void_context.gala	47d7cf5c882cfe37	68f08ab31462d8ee
-corpus/examples/plugin_test_file.gala	47d7cf5c882cfe37	c366515206a995f7
+corpus/examples/plugin_test_file.gala	47d7cf5c882cfe37	985ccde5d67914f7
 corpus/examples/pointer_hash_keys.gala	47d7cf5c882cfe37	8a4fdde67dc7b212
 corpus/examples/pointer_method_on_val.gala	47d7cf5c882cfe37	e1d6567f429dd737
 corpus/examples/pointer_receiver_generic_method_val.gala	47d7cf5c882cfe37	010e4a87d8e6331a

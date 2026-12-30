@@ -8,6 +8,7 @@ package main
 import "fmt"
 import "martianoff/gala/collection_immutable"
 import ci "martianoff/gala/collection_immutable"
+import . "martianoff/gala/go_interop"
 
 // ============================================================
 // === 1. Syntax Highlighting ===
