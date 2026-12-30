@@ -238,8 +238,8 @@ func (t *galaASTTransformer) checkConstDefault(expr ast.Expr, at srcNode) error 
 	if t.constMisfit(expr, transpiler.BasicType{Name: name}) == "" {
 		return nil
 	}
-	hint := fmt.Sprintf("give the binding a type that holds it (`val x uint64 = ...`), or write a constant %s holds", name)
-	return constMisfitError(at, name, "the default type of a constant bound without a type", "it is out of the range of "+name, hint)
+	return constMisfitError(at, name, "the default type of a constant bound without a type", "it is out of the range of "+name,
+		fmt.Sprintf("write the type of the binding, one that holds the constant, or a constant that fits %s", withArticle(name)))
 }
 
 // constDefaultType is the type Go gives expr, an untyped numeric constant of
