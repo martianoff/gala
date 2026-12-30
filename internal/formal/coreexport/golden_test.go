@@ -132,6 +132,33 @@ func main() {
     }
 }
 `},
+		// An unbraced `return` arm is exported as the block of that one
+		// statement, which is what it means.
+		{"match_return_arm", `package main
+
+func pick(n int) int {
+    n match {
+        case 1 => return 10
+        case 2 => { return 20 }
+        case _ => Println(n)
+    }
+    n
+}
+
+func report(n int) {
+    n match {
+        case 0 => return
+        case _ => Println(n)
+    }
+    Println("reported")
+}
+
+func main() {
+    Println(pick(1), pick(2), pick(3))
+    report(0)
+    report(4)
+}
+`},
 		{"interpolation", `package main
 
 struct P(X int)

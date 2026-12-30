@@ -2583,7 +2583,8 @@ for i := 0; i < 6; i++ {
 // Prints 0, 2, 3
 ```
 
-A `return` in such an arm likewise returns from the enclosing function.
+A `return` in such an arm, `case 1 => return x` or `case 1 => { return x }`,
+likewise returns from the enclosing function.
 
 So do `break`, `continue` and `return` in an arm of a `match`, or a branch of
 an if-expression, that a local `val` or `var` is initialized with — one name,

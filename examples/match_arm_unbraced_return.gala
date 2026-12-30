@@ -1,0 +1,111 @@
+package main
+
+import "strconv"
+
+// `case X => return v` is `case X => { return v }`: in a match used as a
+// statement, or one a local is initialized with, it returns from the
+// enclosing function.
+
+func parsed(s string, d int) int {
+    strconv.Atoi(s) match {
+        case Success(v) if v > 100 => return -1
+        case Success(v) => v
+        case Failure(_) => d
+    }
+}
+
+// The match is a statement, and code follows it.
+func statement(n int) int {
+    n match {
+        case 1 => return 10
+        case 2 => return n * 10
+        case _ => Println(s"other $n")
+    }
+    n * 2
+}
+
+// A bare `return` leaves a function without a result.
+func report(n int) {
+    n match {
+        case 0 => return
+        case _ => Println(s"reporting $n")
+    }
+    Println("reported")
+}
+
+// The return is the default arm.
+func defaultArm(n int) string {
+    n match {
+        case 1 => Println("one")
+        case _ => return s"not one: $n"
+    }
+    "one"
+}
+
+// The other arms give x its value.
+func initializer(o Option[int]) int {
+    val x = o match {
+        case Some(v) => v
+        case None() => return -1
+    }
+    x + 1
+}
+
+// The returned value fills the function's result type.
+func widened(n int) Option[string] {
+    n match {
+        case 0 => return None()
+        case 1 => return Some("one")
+        case _ => Println(s"widened $n")
+    }
+    Some("many")
+}
+
+// It leaves a loop, and a nested match.
+func firstNegative(xs ...int) int {
+    for _, x := range xs {
+        x match {
+            case 0 => continue
+            case v if v < 0 => return v
+            case v => (v % 2) match {
+                case 0 => return v * 100
+                case _ => Println(s"odd $v")
+            }
+        }
+    }
+    0
+}
+
+// In a lambda it returns from the lambda.
+func lambda(o Option[int]) Option[string] = o.Map((n) => {
+    n match {
+        case 1 => return "one"
+        case _ => Println(s"lambda $n")
+    }
+    "other"
+})
+
+// The value may start on the next line, as after any `return`.
+func nextLine(n int) int {
+    n match {
+        case 1 => return
+            11
+        case _ => Println("no value here")
+    }
+    n
+}
+
+func main() {
+    Println(parsed("3", 1), parsed("x", 1), parsed("500", 1))
+    Println(statement(1), statement(2))
+    Println(statement(3))
+    report(0)
+    report(1)
+    Println(defaultArm(1), defaultArm(2))
+    Println(initializer(Some(4)), initializer(None()))
+    Println(widened(0), widened(1))
+    Println(widened(2))
+    Println(firstNegative(0, 1, -3), firstNegative(3, 4), firstNegative(5))
+    Println(lambda(Some(1)), lambda(Some(2)))
+    Println(nextLine(1), nextLine(2))
+}
