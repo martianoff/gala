@@ -58,17 +58,20 @@ func TestMultipleUseBindingsCloseLIFO(t *testing.T) {
 }
 
 // TestUseBindingNeedsClose pins GALA-E0118: a `use` whose resource is a GALA
-// type with no Close method is rejected in GALA, rather than lowered to a
-// `defer x.Close()` that fails go build against the generated Go. A resource
-// whose method set is not GALA's to judge — a Go type, an interface — is left
-// to Go, and every resource with a Close method, by value or pointer receiver,
-// generic or not, is accepted.
+// type with no Close method, or any type whose Close is a field that is not a
+// function or takes parameters, is rejected in GALA, rather than lowered to a
+// `defer x.Close()` that fails go build against the generated Go. Every
+// resource whose Close can be called with no arguments, by value or pointer
+// receiver, generic or not, is accepted.
 func TestUseBindingNeedsClose(t *testing.T) {
 	accepted := []struct{ name, src string }{
 		{"a Go resource taken out of its Try", "package main\n\nimport \"os\"\n\nfunc name(p string) Try[string] = Try(() => {\n    use f = os.Open(p).Get()\n    f.Name()\n})\n"},
 		{"a pointer-receiver Close", "package main\n\ntype H struct {\n    var n int\n}\n\nfunc (h *H) Close() error {\n    return nil\n}\n\nfunc work() {\n    use h = &H(n = 1)\n    Println(h.n)\n}\n"},
 		{"a generic resource", "package main\n\nstruct Box[T any](v T)\n\nfunc (b Box[T]) Close() error = nil\n\nfunc work() {\n    use b = Box(1)\n    Println(b.v)\n}\n"},
 		{"an interface resource", "package main\n\nimport \"io\"\n\nfunc work(c io.Closer) {\n    use r = c\n    Println(r)\n}\n"},
+		{"a variadic Close", "package main\n\nstruct R(X int)\n\nfunc (r R) Close(codes ...int) error = nil\n\nfunc work() {\n    use r = R(1)\n    Println(r.X)\n}\n"},
+		{"a var field holding a function", "package main\n\nstruct R(var Close func() error)\n\nfunc work(f func() error) {\n    use r = R(f)\n    Println(r)\n}\n"},
+		{"a field that has a Close method", "package main\n\nimport \"net/http\"\n\nfunc status(r *http.Response) int {\n    use body = r.Body\n    Println(body != nil)\n    return r.StatusCode\n}\n"},
 	}
 	for _, tc := range accepted {
 		t.Run(tc.name, func(t *testing.T) {
@@ -82,6 +85,13 @@ func TestUseBindingNeedsClose(t *testing.T) {
 		{"a Try", "package main\n\nimport \"os\"\n\nfunc work() {\n    use f = os.Open(\"x\")\n    Println(f)\n}\n", "`os.Open(\"x\")` is a Try[*os.File], which has no Close method"},
 		{"an Option", "package main\n\nfunc work(o Option[int]) {\n    use v = o\n    Println(v)\n}\n", "take the resource out of the Option; here, `use v = o.Get()`"},
 		{"a struct with no Close", "package main\n\nstruct Conn(addr string)\n\nfunc work() {\n    use c = Conn(\"a\")\n    Println(c.addr)\n}\n", "give Conn a `Close() error` method"},
+		{"a Go type whose Close is a field", "package main\n\nimport \"net/http\"\n\nfunc work(r *http.Response) {\n    use resp = r\n    Println(resp.StatusCode)\n}\n", "`r` is a *http.Response, whose Close is a field, not a method"},
+		{"a Go struct whose field closes", "package main\n\nimport \"net/http\"\n\nfunc work(url string) Try[int] = Try(() => {\n    use resp = http.Get(url).Get()\n    resp.StatusCode\n})\n", "as in `use body = resp.Body`"},
+		{"a GALA struct whose Close is a field", "package main\n\nstruct NotRes(Close bool)\n\nfunc work() {\n    use a = NotRes(true)\n    Println(a.Close)\n}\n", "is a NotRes, whose Close is a field, not a method"},
+		{"a val field holding a function", "package main\n\nstruct R(Close func() error)\n\nfunc work(f func() error) {\n    use r = R(f)\n    Println(r)\n}\n", "whose Close is a field, not a method"},
+		{"a Close method with parameters", "package main\n\nstruct R(X int)\n\nfunc (r R) Close(force bool) error = nil\n\nfunc work() {\n    use a = R(1)\n    Println(a.X)\n}\n", "is a R, whose Close method takes parameters"},
+		{"an interface whose Close takes parameters", "package main\n\ntype C interface {\n    Close(force bool) error\n}\n\nfunc work(c C) {\n    use a = c\n    Println(a)\n}\n", "is a C, whose Close method takes parameters"},
+		{"a GALA struct holding a resource", "package main\n\nimport \"os\"\n\nstruct Doc(name string, File *os.File)\n\nfunc work(d Doc) {\n    use a = d\n    Println(a.name)\n}\n", "as in `use file = a.File`"},
 	}
 	for _, tc := range rejected {
 		t.Run(tc.name, func(t *testing.T) {
