@@ -543,9 +543,9 @@ func main() {
 		"gala.mod": "module example.com/fields\n",
 		"lib/lib.gala": `package lib
 
-struct Plain(n int)
+struct Plain(N int)
 
-func (p Plain) Apply(f func(int) int) int = f(p.n)
+func (p Plain) Apply(f func(int) int) int = f(p.N)
 
 struct Holder(var P Plain, Q Plain, var R *Plain)
 `,
