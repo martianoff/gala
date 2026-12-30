@@ -27,9 +27,9 @@ func TestLambdaAssignmentIsCoded(t *testing.T) {
 		{"decrement", "run(() => n--)", "n--", "a decrement", "`() => { n-- }`"},
 		{"plain assignment", "run(() => done = true)", "done = true", "an assignment", "`() => { done = true }`"},
 		{"after a call on the line", "Some(1).OnSome((x) => hits += x)", "hits += x", "an assignment", "`(x) => { hits += x }`"},
-		{"typed parameter and result", "run((x int) int => n -= x)", "n -= x", "an assignment", "`(x int) int => { n -= x }`"},
-		{"generic result type", "run((x int) Option[int] => n = x)", "n = x", "an assignment", "`(x int) Option[int] => { n = x }`"},
-		{"function result type", "run((x int) func() int => f = g)", "f = g", "an assignment", "`(x int) func() int => { f = g }`"},
+		{"typed parameter and result", "run((x int) int => n -= x)", "n -= x", "an assignment", "`(x int) => { n -= x }`"},
+		{"generic result type", "run((x int) Option[int] => n = x)", "n = x", "an assignment", "`(x int) => { n = x }`"},
+		{"function result type", "run((x int) func() int => f = g)", "f = g", "an assignment", "`(x int) => { f = g }`"},
 		{"field", "run((x) => p.x *= x)", "p.x *= x", "an assignment", "`(x) => { p.x *= x }`"},
 		{"element", "run((x) => m[x + 1] /= x)", "m[x + 1] /= x", "an assignment", "`(x) => { m[x + 1] /= x }`"},
 		{"pointer target", "run((x) => *p = x)", "*p = x", "an assignment", "`(x) => { *p = x }`"},
@@ -39,9 +39,12 @@ func TestLambdaAssignmentIsCoded(t *testing.T) {
 		{"val initializer", "val f = (x int) => n += x", "n += x", "an assignment", "`(x int) => { n += x }`"},
 		{"val initializer over lines", "val f = (x int) => n += x +\n        1\n    f(1)", "n += x +\n        1", "an assignment", "`(x int) => { n += x + 1 }`"},
 		{"lambda in a match arm", "val f = n match {\n        case 1 => (x int) => n += x\n        case _ => g\n    }", "n += x", "an assignment", "`(x int) => { n += x }`"},
+		{"if-expression value over lines", "val f = (x int) => n = if (x > 0)\n        1\n    else 2\n    f(1)", "n = if (x > 0)\n        1\n    else 2", "an assignment", "`(x int) => { n = if (x > 0) 1 else 2 }`"},
+		{"before a pointer statement", "val f = (x int) => n += x\n    *p = 5", "n += x", "an assignment", "`(x int) => { n += x }`"},
 		// These parse, as an assignment to a lambda.
 		{"statement", "(x int) => n += x", "n += x", "an assignment", "`(x int) => { n += x }`"},
 		{"increment statement", "() => n++", "n++", "an increment", "`() => { n++ }`"},
+		{"curried statement", "(x int) => (y int) => n += y", "n += y", "an assignment", "`(y int) => { n += y }`"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -82,6 +85,41 @@ func TestLambdaAssignmentEach(t *testing.T) {
 	}
 	assert.Equal(t, []galaerr.ErrorCode{galaerr.CodeLambdaAssignment, galaerr.CodeLambdaAssignment, galaerr.CodeLambdaAssignment}, codes)
 	assert.NotZero(t, raw, "the error of line 6 is kept")
+}
+
+// TestLambdaAssignmentNeighbours: what is written around such a lambda, or
+// inside its assignment, keeps its own diagnostics.
+func TestLambdaAssignmentNeighbours(t *testing.T) {
+	const e0155 = galaerr.CodeLambdaAssignment
+	for _, tc := range []struct {
+		name, body string
+		codes      []galaerr.ErrorCode
+		raw        bool // whether raw syntax errors remain
+	}{
+		{"both branches of an if", "val f = if (up) (x int) => n += x else (x int) => n -= x", []galaerr.ErrorCode{e0155, e0155}, false},
+		{"Go construct in the target", "run((x) => seen[x.(string)] = true)", []galaerr.ErrorCode{e0155, galaerr.CodeGoTypeAssertion}, false},
+		{"Go construct in the value", "run((x) => n = x.(int))", []galaerr.ErrorCode{e0155, galaerr.CodeGoTypeAssertion}, false},
+		{"unclosed call", "run((x) => n += x\n    val y = 1.(int)\n    foo()", []galaerr.ErrorCode{e0155}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var codes []galaerr.ErrorCode
+			raw := false
+			for _, err := range NewAntlrGalaParser().ParseFile("package main\n\nfunc main() {\n    " + tc.body + "\n}\n").Errors {
+				var se *galaerr.SemanticError
+				if !errors.As(err, &se) {
+					raw = true
+					continue
+				}
+				codes = append(codes, se.Code)
+				if se.Code == e0155 {
+					assert.NotContains(t, se.Hint, "else")
+					assert.NotContains(t, se.Hint, "foo")
+				}
+			}
+			assert.Equal(t, tc.codes, codes)
+			assert.Equal(t, tc.raw, raw)
+		})
+	}
 }
 
 // TestLambdaAssignmentInDeclaration: a function declared with `=>` in place

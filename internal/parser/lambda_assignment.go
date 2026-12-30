@@ -20,9 +20,10 @@ import (
 // in the tree (lambdaTargets).
 
 // lambdaAssignmentError is GALA-E0155 at line:col for the lambda whose
-// parameters and result type are written head and whose body is the assignment
-// or increment body, with operator op.
-func lambdaAssignmentError(line, col int, head, body, op string) *galaerr.SemanticError {
+// parameters are written params and whose body is the assignment or increment
+// body, with operator op. The hint leaves out a result type the lambda
+// declares: the block gives no value.
+func lambdaAssignmentError(line, col int, params, body, op string) *galaerr.SemanticError {
 	what := "an assignment"
 	switch op {
 	case "++":
@@ -32,7 +33,7 @@ func lambdaAssignmentError(line, col int, head, body, op string) *galaerr.Semant
 	}
 	return galaerr.NewCodedSemanticError(galaerr.CodeLambdaAssignment, line, col,
 		fmt.Sprintf("%s is a statement, not a lambda's result", what),
-		fmt.Sprintf("write the body as a block: `%s => { %s }`", short(oneLine(head)), short(oneLine(body))))
+		fmt.Sprintf("write the body as a block: `%s => { %s }`", short(oneLine(params)), short(oneLine(body))))
 }
 
 // lambdaAssignment is GALA-E0155 for the lambda whose `=>` is at i.
@@ -53,13 +54,13 @@ func (s *habitScanner) lambdaAssignment(i int) {
 		}
 	}
 	body := s.src(i+1, end)
-	// The head is the target and the operator: a construct in the value is
+	// The head is the `=>` alone: a construct in the target or the value is
 	// reported too.
-	h := s.add(galaerr.CodeLambdaAssignment, i+1, end, op, "", "")
+	h := s.add(galaerr.CodeLambdaAssignment, i+1, end, i, "", "")
 	if h == nil {
 		return
 	}
-	err := lambdaAssignmentError(h.err.Line, h.err.Column, s.src(params, i-1), body, s.text(op))
+	err := lambdaAssignmentError(h.err.Line, h.err.Column, s.src(params, s.match(params)), body, s.text(op))
 	err.EndColumn = h.err.EndColumn
 	h.err = err
 	h.cut = [2]int{op, end} // the target stays, as the lambda's body
@@ -76,31 +77,40 @@ func lambdaTargets(tree *native.GalaTree) []*galaerr.SemanticError {
 			continue
 		}
 		stmt := tree.Node(i)
-		target := stmt.Child(0).Node()
-		for target.Ok() && target.Rule() != native.GalaRULE_lambdaExpression {
-			if target.ChildCount() != 1 {
-				break
-			}
-			target = target.Child(0).Node()
+		lambda := innermostLambda(stmt.Child(0).Node())
+		body := lambda.Expression()
+		if !body.Ok() || stmt.ChildCount() < 2 {
+			continue // no lambda, or one with a block body
 		}
-		if !target.Ok() || target.Rule() != native.GalaRULE_lambdaExpression || stmt.ChildCount() < 2 {
-			continue
-		}
-		body := native.LambdaExpressionNode{GalaNodeRef: target}.Expression()
-		if !body.Ok() || body.StartIndex() == 0 {
-			continue // a block body
-		}
-		arrow := tree.Token(body.StartIndex() - 1)
 		start, stop := body.Start(), stmt.Stop()
 		text := tree.Src[start.Start:stop.End]
 		err := lambdaAssignmentError(int(start.Line), int(start.Column),
-			tree.Src[target.Start().Start:arrow.Start], text, stmt.Child(1).Terminal().GetText())
+			lambda.Parameters().SourceText(), text, stmt.Child(1).Terminal().GetText())
 		if stop.Line == start.Line {
 			err = err.WithSpan(int(start.Column) + len([]rune(text)))
 		}
 		out = append(out, err)
 	}
 	return out
+}
+
+// innermostLambda is the lambda that n, an assignment's target, is and
+// nothing more; for a curried one, `(x) => (y) => n`, the innermost. It is no
+// node when n is no lambda.
+func innermostLambda(n native.GalaNodeRef) native.LambdaExpressionNode {
+	var lambda native.LambdaExpressionNode
+	for n.Ok() {
+		if n.Rule() == native.GalaRULE_lambdaExpression {
+			lambda = native.LambdaExpressionNode{GalaNodeRef: n}
+			n = lambda.Expression().GalaNodeRef
+			continue
+		}
+		if n.ChildCount() != 1 {
+			break
+		}
+		n = n.Child(0).Node()
+	}
+	return lambda
 }
 
 // lambdaParams is the `(` of the parameter list of the lambda whose `=>` is
@@ -194,12 +204,15 @@ func (s *habitScanner) inCaseHead(i int) bool {
 }
 
 // insideParens reports whether token i is in `(...)` or `[...]` before any
-// block, where a line break ends nothing.
+// block, where a line break ends nothing. A bracket that is never closed
+// encloses nothing.
 func (s *habitScanner) insideParens(i int) bool {
 	for k := i - 1; k >= 0; k-- {
 		switch s.text(k) {
 		case "(", "[":
-			return true
+			if s.match(k) >= 0 {
+				return true
+			}
 		case "{":
 			return false
 		case ")", "]", "}":
@@ -212,21 +225,42 @@ func (s *habitScanner) insideParens(i int) bool {
 }
 
 // assignedValueEnd is the last token of the value after the assignment
-// operator at op, or op when it has none: up to a `,`, a `;` or a bracket
-// that closes what the lambda is in. Outside parentheses (inParens) a line
-// break ends it too, unless an operator goes on over it.
+// operator at op, or op when it has none: up to a `,`, a `;`, a bracket that
+// closes what the lambda is in, or the `else` of an `if` it is a branch of.
+// Outside parentheses (inParens) a line break ends it too, unless an operator
+// or an `if ... else` of the value goes on over it.
 func (s *habitScanner) assignedValueEnd(op int, inParens bool) int {
 	k := op
+	ifs := 0      // the value's `if`s with no `else` yet
+	condEnd := -1 // the `)` of the last one's condition
 	for k+1 < s.n {
 		next := k + 1
 		switch s.text(next) {
 		case ",", ";", ")", "]", "}", "case":
 			return k
+		case "else":
+			if ifs == 0 {
+				return k
+			}
 		}
-		if !inParens && k > op && s.line(next) > s.endLine(k) && !continues(s.text(k)) && !continues(s.text(next)) {
+		switch s.typ(next) {
+		case native.GalaNL_STAR, native.GalaNL_AMP:
+			return k // begins a statement
+		}
+		if !inParens && k > op && k != condEnd && s.line(next) > s.endLine(k) &&
+			!continues(s.text(k)) && !continues(s.text(next)) {
 			return k
 		}
 		k = next
+		switch s.text(k) {
+		case "if":
+			ifs++
+			if s.text(k+1) == "(" {
+				condEnd = s.closeOf(k + 1)
+			}
+		case "else":
+			ifs--
+		}
 		if s.isOpen(k) {
 			k = s.closeOf(k)
 		}
@@ -237,5 +271,5 @@ func (s *habitScanner) assignedValueEnd(op int, inParens bool) int {
 // continues reports whether the token text, at a line break, joins the lines
 // into one expression.
 func continues(text string) bool {
-	return text != "" && strings.Contains(" . + - * / % | || & && ^ &^ << >> == != < <= > >= => ", " "+text+" ")
+	return text != "" && strings.Contains(" . + - * / % | || & && ^ &^ << >> == != < <= > >= => else ", " "+text+" ")
 }
