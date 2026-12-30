@@ -241,12 +241,6 @@ func (t *galaASTTransformer) lowerValDecl(d bindingDecl) (ast.Decl, error) {
 		return nil, err
 	}
 
-	if !d.typ.ok() {
-		if err := t.checkConstDefaults(rhsExprs, d.exprs); err != nil {
-			return nil, err
-		}
-	}
-
 	isMultiReturnFromSingleExpr := len(rhsExprs) == 1 && len(namesCtx) > 1
 	if len(rhsExprs) != len(namesCtx) {
 		if isMultiReturnFromSingleExpr {
@@ -268,6 +262,9 @@ func (t *galaASTTransformer) lowerValDecl(d bindingDecl) (ast.Decl, error) {
 		if t.isImmutableType(annotType) {
 			return nil, t.semanticErrorIn(d.at.rng(), "recursive Immutable wrapping is not allowed")
 		}
+	}
+	if err := t.checkConstInits(rhsExprs, d.exprs, annotType); err != nil {
+		return nil, err
 	}
 
 	// Handle multi-return from a single expression: val data, err = io.ReadAll(r.Body)
@@ -773,8 +770,8 @@ func (t *galaASTTransformer) lowerVarDecl(d bindingDecl) (ast.Decl, error) {
 		}
 	}
 
-	if !d.typ.ok() {
-		if err := t.checkConstDefaults(rhsExprs, d.exprs); err != nil {
+	if !d.typ.ok() || writtenType != nil {
+		if err := t.checkConstInits(rhsExprs, d.exprs, writtenType); err != nil {
 			return nil, err
 		}
 	}

@@ -8,6 +8,8 @@ import (
 	"go/types"
 	"testing"
 
+	"martianoff/gala/internal/transpiler/analyzer"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -17,6 +19,10 @@ import (
 // type), and pins that GALA-E0091 rejects it exactly when Go rejects the same
 // declaration: ok is Go's verdict, which go/types confirms for each case.
 func TestConstantExpressionsFitAsInGo(t *testing.T) {
+	// Points go/build at the SDK the importer reads.
+	if !analyzer.GoImporterAvailable() {
+		t.Skip("no Go SDK to type-check with")
+	}
 	trans := newAliasExpectedTranspiler()
 	tests := []struct {
 		typ, expr string
@@ -112,11 +118,18 @@ func TestConstantExpressionsFitAsInGo(t *testing.T) {
 		{"", "0 / n", true},
 		{"", "0 / 5", true},
 		{"", "0.0 / 5", true},
+		// Beside a value of a type that cannot hold the constant.
+		{"", "b & 300", false},
+		{"", "b | (1 << 10)", false},
+		{"", "b & ^1", false},
+		{"", "b &^ 1", true},
+		{"", "b ^ 255", true},
+		{"", "n & 300", true},
 		{"", "5 / 2.0", true},
 	}
 	goImporter := importer.ForCompiler(token.NewFileSet(), "source", nil)
-	const goDecls = "package p\n\nimport (\n\t\"math\"\n\t\"time\"\n)\n\ntype Small int8\n\nvar _ = math.Pi\n\nfunc g(n int, f float64, d time.Duration) {\n\tvar x "
-	const galaDecls = "package main\n\nimport (\n    \"math\"\n    \"time\"\n)\n\ntype Small int8\n\nval pi = math.Pi\n\nfunc g(n int, f float64, d time.Duration) {\n    val x "
+	const goDecls = "package p\n\nimport (\n\t\"math\"\n\t\"time\"\n)\n\ntype Small int8\n\nvar _ = math.Pi\n\nfunc g(n int, f float64, b byte, d time.Duration) {\n\tvar x "
+	const galaDecls = "package main\n\nimport (\n    \"math\"\n    \"time\"\n)\n\ntype Small int8\n\nval pi = math.Pi\n\nfunc g(n int, f float64, b byte, d time.Duration) {\n    val x "
 	for _, tt := range tests {
 		t.Run(tt.typ+" "+tt.expr, func(t *testing.T) {
 			decl := tt.typ + " = " + tt.expr
@@ -151,6 +164,9 @@ func TestConstantOverflowMessages(t *testing.T) {
 		{"var", "func f() {\n    var big = 1 << 70\n    Println(big)\n}", "4:14 the constant 1 << 70 cannot be an int, the default type"},
 		{"short declaration", "func f() {\n    big := 1 << 70\n    Println(big)\n}", "4:11 the constant 1 << 70 cannot be an int, the default type"},
 		{"divide and assign", "func f() {\n    var x = 1\n    x /= 0\n    Println(x)\n}", "5:9 the constant 0 cannot be the divisor of /"},
+		{"several names", "func f() {\n    val a, b int8 = 1, 1 << 10\n    Println(a, b)\n}", "4:23 the constant 1 << 10 cannot be an int8"},
+		{"several vars", "func f() {\n    var a, b int8 = 300, 1\n    Println(a, b)\n}", "4:21 the constant 300 cannot be an int8"},
+		{"several targets", "func f() {\n    var a int8 = 1\n    var b int8 = 2\n    a, b = 300, 1\n    Println(a, b)\n}", "6:11 the constant 300 cannot be an int8"},
 		{"opaque type", "opaque type Level uint8\n\nfunc f() Level = Level(300)", "the constant 300 cannot be a"},
 	}
 	for _, tt := range tests {

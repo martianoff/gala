@@ -34,7 +34,7 @@ import (
 // range (`b + 300` for a `byte` b). bin is the lowered operation.
 func (t *galaASTTransformer) checkConstOperand(tok token.Token, leftFrom, leftTo, rightAt srcNode, bin ast.Expr) error {
 	e, ok := bin.(*ast.BinaryExpr)
-	if !ok || !isNumericOperator(tok) {
+	if !ok || !isConstOperator(tok) {
 		return nil
 	}
 	t.countOperandMismatch(e)
@@ -204,18 +204,27 @@ func (t *galaASTTransformer) constMisfit(expr ast.Expr, typ transpiler.Type) str
 	return ""
 }
 
-// checkConstDefaults is checkConstDefault for each of lowered, the lowered
-// initializers written as list.
-func (t *galaASTTransformer) checkConstDefaults(lowered []ast.Expr, list exprListSrc) error {
-	if !list.ok() {
+// checkConstInits checks each of lowered, the lowered initializers written as
+// list of a declaration with the written type annot (nil when there is
+// none): checkConstSlot against annot, which only a sole initializer was
+// lowered against, or checkConstDefault with none.
+func (t *galaASTTransformer) checkConstInits(lowered []ast.Expr, list exprListSrc, annot transpiler.Type) error {
+	if !list.ok() || annot != nil && len(lowered) == 1 {
 		return nil
 	}
 	exprs := list.exprs()
 	for i, e := range lowered {
-		if i < len(exprs) {
-			if err := t.checkConstDefault(e, exprs[i].at()); err != nil {
-				return err
-			}
+		if i >= len(exprs) {
+			break
+		}
+		var err error
+		if annot != nil {
+			err = t.checkConstSlot(e, annot, exprs[i].at())
+		} else {
+			err = t.checkConstDefault(e, exprs[i].at())
+		}
+		if err != nil {
+			return err
 		}
 	}
 	return nil
@@ -280,7 +289,7 @@ func (t *galaASTTransformer) checkConstConversion(lowered ast.Expr, c callSrc) e
 		return nil
 	}
 	return constMisfitError(arg.at(), displayType(typ), "the type it is converted to", why,
-		"a constant conversion must keep the value; to truncate it or wrap it around, bind the constant to a val and convert that")
+		"a constant conversion must keep the value; write one the type holds, or convert a variable instead, which truncates or wraps around")
 }
 
 // constMisfitError is GALA-E0091 for the constant written at at, which typ,
@@ -660,11 +669,12 @@ func (t *galaASTTransformer) weakConstCandidates(ft transpiler.FuncType, tps []s
 	return out
 }
 
-// isNumericOperator reports whether tok is an arithmetic or ordering
+// isConstOperator reports whether tok is an arithmetic, bitwise or ordering
 // operator, whose untyped constant operand takes its type from the other.
-func isNumericOperator(tok token.Token) bool {
+func isConstOperator(tok token.Token) bool {
 	switch tok {
 	case token.ADD, token.SUB, token.MUL, token.QUO, token.REM,
+		token.AND, token.OR, token.XOR, token.AND_NOT,
 		token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
 		return true
 	}

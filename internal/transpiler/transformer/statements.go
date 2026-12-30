@@ -370,7 +370,7 @@ func (t *galaASTTransformer) lowerShortVarDecl(d shortVarDecl, mutable bool) (as
 	if err != nil {
 		return nil, err
 	}
-	if err := t.checkConstDefaults(rhsExprs, d.exprs); err != nil {
+	if err := t.checkConstInits(rhsExprs, d.exprs, nil); err != nil {
 		return nil, err
 	}
 

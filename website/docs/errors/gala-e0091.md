@@ -20,7 +20,8 @@ not fit when it is:
 
 - a number with a fractional part where an integer type is expected (`1.5`
   for an `int`);
-- a number out of the integer type's range (`300` for a `byte`);
+- a number out of the type's range (`300` for a `byte`, `1e40` for a
+  `float32`);
 - a number where a `string` or `bool` is expected, or a string where a number
   or `bool` is;
 - a number or string where a type parameter is expected whose constraint allows
