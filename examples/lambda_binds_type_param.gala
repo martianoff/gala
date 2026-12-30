@@ -38,6 +38,10 @@ func main() {
     val p = fs.FoldLeft((x int) => x, (acc, f) => (y int) => f(acc(y)))
     Println(p(2))
 
+    // One whose body, not its parameters, needs the type
+    val q0 = fs.FoldLeft((x int) => x, (acc func(int) int, f func(int) int) => (y) => f(acc(y)))
+    Println(q0(2))
+
     // A generic function
     val q = fold((x int) => x, (acc, n) => (y int) => acc(y) + n)
     Println(q(2))

@@ -23,10 +23,10 @@ import (
 // lambda is no untyped constant. args fill paramTypes as callArg.slot says.
 //
 // The lambda is lowered an extra time for its type, so only where another
-// argument needs it: one reading the bare type parameter that is not such a
-// lambda too, or, for a function type, a lambda or placeholder lambda with a
-// parameter an unbound type parameter types. Elsewhere Go's own inference is
-// enough. It returns the bindings it made, for the caller's checks of them.
+// argument may need it: one filling a parameter that names the bare type
+// parameter (a lambda's body may, whatever its parameters), or, for a function
+// type, a lambda or placeholder lambda with a parameter an unbound type
+// parameter types. Elsewhere Go's own inference is enough. It returns the bindings it made, for the caller's checks of them.
 func (t *galaASTTransformer) bindFromTypedLambdas(typeParams []string, paramTypes []transpiler.Type, variadic bool, args []callArg, given, inferred, typed map[string]transpiler.Type) []lambdaBinding {
 	var made []lambdaBinding
 	unbound := func(tp string) bool { return given[tp] == nil && inferred[tp] == nil }
@@ -51,7 +51,7 @@ func (t *galaASTTransformer) bindFromTypedLambdas(typeParams []string, paramType
 			switch {
 			case j == i || pj < 0:
 			case bare:
-				needed = needed || !writesParamTypes(b.lambda) && typeMentionsTypeParam(paramTypes[pj], []string{param.String()})
+				needed = needed || typeMentionsTypeParam(paramTypes[pj], []string{param.String()})
 			default:
 				needed = needed || t.leavesParamsToSlot(b, paramTypes[pj], open)
 			}
