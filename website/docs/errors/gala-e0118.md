@@ -1,7 +1,7 @@
 ---
 layout: default
 title: "GALA-E0118 — use of a Value With No Close Method"
-description: "GALA-E0118 fires when a use binding acquires a value with no Close method, most often a fallible Go acquire such as os.Open, whose value is a Try. Take the resource out of the Try first."
+description: "GALA-E0118 fires when a use binding acquires a value with no Close method, most often a fallible Go acquire such as os.Open, whose value is a Try, or one whose Close is a field, such as *http.Response. Take the resource out first."
 keywords: "gala-e0118, gala use, gala defer close, gala try close, gala os.Open use, gala resource"
 permalink: /docs/errors/gala-e0118/
 last_modified_at: 2026-11-15
@@ -91,9 +91,9 @@ error[GALA-E0118]: `use resp` releases its value with Close(), but `http.Get(url
   --> main.gala:6:16
   |
 6 |     use resp = http.Get(url).Get()
-  |                ^^^^^^^^^^^^^^^^^^^ its field Body has a Close method: bind the value with `val`…
+  |                ^^^^^^^^^^^^^^^^^^^ bind the value with `val` and `use` its field Body, which ha…
   |
-  = hint: its field Body has a Close method: bind the value with `val`, and `use` the field, as in `use body = resp.Body`
+  = hint: bind the value with `val` and `use` its field Body, which has a Close method, as in `use body = resp.Body`
 ```
 
 Bind the response with `val` and `use` its body:

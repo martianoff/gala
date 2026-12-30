@@ -1003,10 +1003,18 @@ func (t *galaASTTransformer) useWithoutCloseError(d useDecl, resType transpiler.
 		hint = "`use` calls Close() with no arguments: bind the value with `val`, and call its Close with the arguments it takes"
 	case isGala && impl.meta.Package == registry.StdPackageName && (impl.meta.Name == "Try" || impl.meta.Name == "Option"):
 		hint = fmt.Sprintf("take the resource out of the %s; here, `use %s = %s.Get()` inside a `Try(() => { ... })`, which turns a failed acquire into a Failure, or `match` it and `use` the value in its success arm", impl.meta.Name, d.name, acquire)
-	case field != "":
-		hint = fmt.Sprintf("its field %s has a Close method: bind the value with `val`, and `use` the field, as in `use %s = %s.%s`", field, strings.ToLower(field), d.name, field)
-	case isGala && why != closeIsField:
-		hint = fmt.Sprintf("give %s a `Close() error` method, or %s", displayType(resType), hint)
+	case why == closeIsGeneric:
+		hint = "declare Close without type parameters: Go has no generic methods, so it is not one that `use` can call"
+	default:
+		if field != "" {
+			hint = fmt.Sprintf("bind the value with `val` and `use` its field %s, which has a Close method", field)
+			if name := strings.ToLower(field); name != d.name && !token.IsKeyword(name) && !isGalaOnlyKeyword(name) {
+				hint += fmt.Sprintf(", as in `use %s = %s.%s`", name, d.name, field)
+			}
+		}
+		if isGala && why == closeMissing {
+			hint = fmt.Sprintf("give %s a `Close() error` method, or %s", displayType(resType), hint)
+		}
 	}
 	line, col := d.expr.at().start()
 	err := galaerr.NewCodedSemanticError(
@@ -1025,7 +1033,7 @@ const (
 	closeMissing        = "which has no Close method"
 	closeIsField        = "whose Close is a field, not a method"
 	closeTakesArguments = "whose Close method takes parameters"
-	closeIsGeneric      = "whose Close method has type parameters"
+	closeIsGeneric      = "whose Close method is generic"
 )
 
 // closeProblem says why `defer x.Close()` does not compile for an x of type
@@ -1041,28 +1049,57 @@ func (t *galaASTTransformer) closeProblem(typ transpiler.Type) string {
 	if impl, ok := t.implTypeOf(typ); ok {
 		field, isField := impl.meta.Fields["Close"]
 		if !isField {
-			if t.canJudgeMembers(impl.meta, typ) && !t.hasMemberOrGoMethod(impl.meta, "Close") {
+			if t.canJudgeMembers(impl.meta, typ) && !t.hasMemberOrGoMethod(impl.meta, "Close") && !t.declaredOnAlias(impl.meta, "Close") {
 				return closeMissing
 			}
 			return ""
 		}
-		// A `var` field holding a function is called as a method is; any
-		// other field is stored as an Immutable, which is not callable.
+		// A `val` field is stored as an Immutable, which is not callable.
 		i := slices.Index(impl.meta.FieldNames, "Close")
 		immutable := i >= 0 && i < len(impl.meta.ImmutFlags) && impl.meta.ImmutFlags[i]
-		if immutable || t.nonCallableType(field, impl.meta.TypeParams) {
+		if immutable {
 			return closeIsField
 		}
-		return ""
+		return t.closeFieldProblem(field, impl.meta.TypeParams)
 	}
 	if data := t.goStructData(typ); data != nil && data.Methods["Close"] == nil {
 		field := data.Fields["Close"]
 		if field == nil {
 			field = data.PromotedFields["Close"]
 		}
-		if field != nil && t.nonCallableType(field, data.TypeParams) {
-			return closeIsField
-		}
+		return t.closeFieldProblem(field, data.TypeParams)
+	}
+	return ""
+}
+
+// closeFieldProblem is closeProblem for a field Close stored as its type typ:
+// one holding a function is called as a method is. typeParams are those of the
+// type declaring the field.
+func (t *galaASTTransformer) closeFieldProblem(typ transpiler.Type, typeParams []string) string {
+	if transpiler.IsUnusable(typ) {
+		return ""
+	}
+	if fn := t.resolveTranspilerTypeAsFuncType(typ); fn != nil {
+		return closeArity(len(fn.Params), fn.Variadic)
+	}
+	switch typ.(type) {
+	case transpiler.PointerType, transpiler.ArrayType, transpiler.MapType, transpiler.ChanType:
+		return closeIsField
+	}
+	if t.nonCallableType(typ, typeParams) {
+		return closeIsField
+	}
+	return ""
+}
+
+// closeArity is closeProblem for a function of params parameters, the last of
+// them `...T` when variadic.
+func closeArity(params int, variadic bool) string {
+	if variadic {
+		params--
+	}
+	if params > 0 {
+		return closeTakesArguments
 	}
 	return ""
 }
@@ -1079,25 +1116,17 @@ func (t *galaASTTransformer) closeMethod(typ transpiler.Type) (found bool, why s
 	} else if base, m, _, ok := t.receiverTypeInfo(typ); ok && m != nil && m.IsInterface && !t.isActiveTypeParam(base.BaseName()) {
 		meta = m
 	}
-	params, variadic := 0, false
 	if meta != nil && meta.Methods["Close"] != nil {
 		m := meta.Methods["Close"]
-		if len(m.TypeParams) > 0 {
+		if m.IsGeneric || len(m.TypeParams) > 0 {
 			return true, closeIsGeneric // lowered to a function, not a method
 		}
-		params, variadic = len(m.ParamTypes), m.Variadic
-	} else if sig := t.goMethodSignature(typ, "Close"); sig != nil {
-		params, variadic = len(sig.Params), sig.IsVariadic
-	} else {
-		return false, ""
+		return true, closeArity(len(m.ParamTypes), m.Variadic)
 	}
-	if variadic {
-		params--
+	if sig := t.goMethodSignature(typ, "Close"); sig != nil {
+		return true, closeArity(len(sig.Params), sig.IsVariadic)
 	}
-	if params > 0 {
-		return true, closeTakesArguments
-	}
-	return true, ""
+	return false, ""
 }
 
 // goStructData is the Go type information of typ, a Go struct or a pointer to
@@ -1118,11 +1147,15 @@ func (t *galaASTTransformer) goStructData(typ transpiler.Type) *transpiler.GoTyp
 
 // closableField returns the first field of typ, a struct or a pointer to one,
 // that this package can read and whose own Close method `use` can call:
-// `Body` of an *http.Response. "" when there is none.
+// `Body` of an *http.Response. "" when there is none, and for a sealed type,
+// whose value holds the fields of one case only.
 func (t *galaASTTransformer) closableField(typ transpiler.Type) string {
 	var names []string
 	var types map[string]transpiler.Type
 	if impl, ok := t.implTypeOf(typ); ok {
+		if impl.meta.IsSealed {
+			return ""
+		}
 		for _, name := range impl.meta.FieldNames {
 			if visibleFrom(name, impl.meta, t.packageName) {
 				names = append(names, name)

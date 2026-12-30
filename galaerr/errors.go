@@ -1054,9 +1054,10 @@ const (
 	// reports it with this code.
 	CodeGoFuncLiteral ErrorCode = "GALA-E0117"
 
-	// E0118: a `use` binding whose resource is a GALA type with no Close
-	// method, most often a fallible acquire such as `use f = os.Open(p)`,
-	// whose value is a Try[*os.File]. `use` lowers to `defer f.Close()`,
+	// E0118: a `use` binding whose resource has no Close method that can be
+	// called with no arguments: most often a fallible acquire such as
+	// `use f = os.Open(p)`, whose value is a Try[*os.File], or a value whose
+	// Close is a field (*http.Response) or takes parameters. `use` lowers to `defer f.Close()`,
 	// which used to reach `go build` and fail there against the generated
 	// Go ("std.Try[*os.File] has no field or method Close").
 	CodeUseWithoutClose ErrorCode = "GALA-E0118"

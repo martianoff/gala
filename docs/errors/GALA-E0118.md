@@ -80,9 +80,9 @@ error[GALA-E0118]: `use resp` releases its value with Close(), but `http.Get(url
   --> main.gala:6:16
   |
 6 |     use resp = http.Get(url).Get()
-  |                ^^^^^^^^^^^^^^^^^^^ its field Body has a Close method: bind the value with `val`…
+  |                ^^^^^^^^^^^^^^^^^^^ bind the value with `val` and `use` its field Body, which ha…
   |
-  = hint: its field Body has a Close method: bind the value with `val`, and `use` the field, as in `use body = resp.Body`
+  = hint: bind the value with `val` and `use` its field Body, which has a Close method, as in `use body = resp.Body`
 ```
 
 Bind the response with `val` and `use` its body:

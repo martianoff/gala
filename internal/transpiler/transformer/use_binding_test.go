@@ -71,6 +71,7 @@ func TestUseBindingNeedsClose(t *testing.T) {
 		{"an interface resource", "package main\n\nimport \"io\"\n\nfunc work(c io.Closer) {\n    use r = c\n    Println(r)\n}\n"},
 		{"a variadic Close", "package main\n\nstruct R(X int)\n\nfunc (r R) Close(codes ...int) error = nil\n\nfunc work() {\n    use r = R(1)\n    Println(r.X)\n}\n"},
 		{"a var field holding a function", "package main\n\nstruct R(var Close func() error)\n\nfunc work(f func() error) {\n    use r = R(f)\n    Println(r)\n}\n"},
+		{"a Close declared on an alias", "package main\n\nstruct Point(X int, Y int)\n\ntype Coord Point\n\nfunc (c Coord) Close() error = nil\n\nfunc work() {\n    use c = Coord(1, 2)\n    Println(c.X)\n}\n"},
 		{"a field that has a Close method", "package main\n\nimport \"net/http\"\n\nfunc status(r *http.Response) int {\n    use body = r.Body\n    Println(body != nil)\n    return r.StatusCode\n}\n"},
 	}
 	for _, tc := range accepted {
@@ -91,6 +92,11 @@ func TestUseBindingNeedsClose(t *testing.T) {
 		{"a val field holding a function", "package main\n\nstruct R(Close func() error)\n\nfunc work(f func() error) {\n    use r = R(f)\n    Println(r)\n}\n", "whose Close is a field, not a method"},
 		{"a Close method with parameters", "package main\n\nstruct R(X int)\n\nfunc (r R) Close(force bool) error = nil\n\nfunc work() {\n    use a = R(1)\n    Println(a.X)\n}\n", "is a R, whose Close method takes parameters"},
 		{"an interface whose Close takes parameters", "package main\n\ntype C interface {\n    Close(force bool) error\n}\n\nfunc work(c C) {\n    use a = c\n    Println(a)\n}\n", "is a C, whose Close method takes parameters"},
+		{"a var function field with parameters", "package main\n\nstruct R(var Close func(bool) error)\n\nfunc work(f func(bool) error) {\n    use r = R(f)\n    Println(r)\n}\n", "is a R, whose Close method takes parameters"},
+		{"a var field of a pointer type", "package main\n\nstruct R(var Close *int)\n\nfunc work(p *int) {\n    use r = R(p)\n    Println(r)\n}\n", "is a R, whose Close is a field, not a method"},
+		{"a generic Close", "package main\n\nstruct R(X int)\n\nfunc (r R) Close[T any](v ...T) error = nil\n\nfunc work() {\n    use r = R(1)\n    Println(r.X)\n}\n", "declare Close without type parameters"},
+		{"a sealed type whose case holds a resource", "package main\n\nimport \"os\"\n\nsealed type Got {\n    case Opened(File *os.File)\n    case Failed(Msg string)\n}\n\nfunc work(g Got) {\n    use a = g\n    Println(a)\n}\n", "give Got a `Close() error` method, or bind the value with `val` if it holds nothing to release"},
+		{"a closable field of the binding's name", "package main\n\nimport \"os\"\n\nstruct Doc(File *os.File)\n\nfunc work(d Doc) {\n    use file = d\n    Println(file)\n}\n", "`use` its field File, which has a Close method"},
 		{"a GALA struct holding a resource", "package main\n\nimport \"os\"\n\nstruct Doc(name string, File *os.File)\n\nfunc work(d Doc) {\n    use a = d\n    Println(a.name)\n}\n", "as in `use file = a.File`"},
 	}
 	for _, tc := range rejected {
