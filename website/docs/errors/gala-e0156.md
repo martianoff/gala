@@ -32,13 +32,13 @@ func main() {
 **Error output.**
 
 ```
-error[GALA-E0156]: this lambda returns an Option[int], but FlatMap takes a function returning a collection_immutable.Array[U] here
+error[GALA-E0156]: this lambda returns an Option[int], but FlatMap takes a function returning an Array[U] here
   --> main.gala:7:31
   |
 7 |     Println(xs.FlatMap((x) => if (x > 1) Some(x * 10) else None[int]()))
-  |                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ return a collection_immutable.Array[U] from the lambda, or c…
+  |                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ return an Array[U] from the lambda, or c…
   |
-  = hint: return a collection_immutable.Array[U] from the lambda, or call Collect, which takes a function returning an Option[U]
+  = hint: return an Array[U] from the lambda, or call Collect, which takes a function returning an Option[U]
 ```
 
 **Fix.** Return the declared type from the lambda, or call a method that takes

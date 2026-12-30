@@ -32,12 +32,17 @@ func (t *galaASTTransformer) knownGenericType(typ transpiler.Type) *transpiler.T
 	if _, isAlias := t.aliasTarget(typ); isAlias {
 		return nil
 	}
-	if _, isSendable := transpiler.UnwrapSendable(typ); isSendable || t.isImmutableType(typ) || transpiler.IsPtr(typ) {
+	if _, isSendable := transpiler.UnwrapSendable(typ); isSendable || t.isImmutableType(typ) {
 		return nil
 	}
 	_, meta, _, ok := t.receiverTypeInfo(typ)
 	if !ok || meta == nil || !declaredInGala(meta) || meta.IsInterface || meta.IsOpaque || t.isLocalTypeName(meta.Name) ||
 		t.findSealedParentForVariant(meta.Name, meta.Package) != nil {
+		return nil
+	}
+	// Metadata that says neither may be that of a generic alias declared
+	// further down this file, which is not bound yet (bindAllForwardAliases).
+	if !meta.IsSealed && !meta.IsShorthand && len(meta.FieldNames) == 0 {
 		return nil
 	}
 	return meta
@@ -65,6 +70,10 @@ func (t *galaASTTransformer) checkLambdaResult(param transpiler.Type, arg ast.Ex
 	if !isLit || !at.ok() {
 		return nil
 	}
+	// A plain value passed by name is wrapped in a literal it did not write.
+	if !v.lambda.ok() && !t.barePartial(v.expr).ok() && countPlaceholders(v.expr) == 0 {
+		return nil
+	}
 	if inner, isSendable := transpiler.UnwrapSendable(param); isSendable {
 		param = inner
 	}
@@ -82,33 +91,39 @@ func (t *galaASTTransformer) checkLambdaResult(param transpiler.Type, arg ast.Ex
 		}
 	}
 	r := at.rng()
+	what, hint := "this lambda", t.lambdaResultHint(got, want, callee, owner)
+	if !v.lambda.ok() && t.barePartial(v.expr).ok() {
+		what, hint = "this partial function", "a partial function wraps what its cases give in an Option; pass a lambda with a match for their own type (`(x) => x match { ... }`)"
+	}
 	return spanErrorAt(galaerr.CodeTypeMismatch, r, r,
-		fmt.Sprintf("this lambda returns %s, but %s takes a function returning %s here",
-			withArticle(displayType(got.Results[0])), callee, withArticle(displayType(want.Results[0]))),
-		t.lambdaResultHint(got.Results[0], want.Results[0], callee, owner))
+		fmt.Sprintf("%s returns %s, but %s takes a function returning %s here",
+			what, withArticle(t.diagTypeName(got.Results[0])), callee, withArticle(t.diagTypeName(want.Results[0]))), hint)
 }
 
-// lambdaResultHint is the hint for a lambda returning got passed to callee,
-// a method of owner taking a function that returns want: another method of
-// owner that takes such a lambda and gives what callee gives (`Collect` for
-// an `Option` in Array's `FlatMap`), when it has one.
-func (t *galaASTTransformer) lambdaResultHint(got, want transpiler.Type, callee string, owner *transpiler.TypeMetadata) string {
-	hint := fmt.Sprintf("return %s from the lambda", withArticle(displayType(want)))
+// lambdaResultHint is the hint for a lambda of type got passed to callee, a
+// method of owner taking a function of type want: another method of owner
+// that takes such a lambda and gives what callee gives (`Collect` for a
+// lambda giving an `Option` to Array's `FlatMap`), when it has one this
+// package can call.
+func (t *galaASTTransformer) lambdaResultHint(got, want transpiler.FuncType, callee string, owner *transpiler.TypeMetadata) string {
+	hint := fmt.Sprintf("return %s from the lambda", withArticle(t.diagTypeName(want.Results[0])))
 	if owner == nil || owner.Methods[callee] == nil {
 		return hint
 	}
 	gives := t.knownGenericType(owner.Methods[callee].ReturnType)
-	takes := t.knownGenericType(got)
+	takes := t.knownGenericType(got.Results[0])
 	if gives == nil || takes == nil {
 		return hint
 	}
 	for _, name := range slices.Sorted(maps.Keys(owner.Methods)) {
 		m := owner.Methods[name]
-		if name == callee || len(m.ParamTypes) != 1 || t.knownGenericType(m.ReturnType) != gives {
+		if name == callee || len(m.ParamTypes) != 1 || t.knownGenericType(m.ReturnType) != gives || owner.Package != t.packageName && !ast.IsExported(name) {
 			continue
 		}
-		if ft, ok := m.ParamTypes[0].(transpiler.FuncType); ok && len(ft.Results) == 1 && t.knownGenericType(ft.Results[0]) == takes {
-			return fmt.Sprintf("%s, or call %s, which takes a function returning %s", hint, name, withArticle(displayType(ft.Results[0])))
+		ft, ok := m.ParamTypes[0].(transpiler.FuncType)
+		if ok && len(ft.Results) == 1 && slices.EqualFunc(ft.Params, want.Params, func(a, b transpiler.Type) bool { return a.String() == b.String() }) &&
+			t.knownGenericType(ft.Results[0]) == takes {
+			return fmt.Sprintf("%s, or call %s, which takes a function returning %s", hint, name, withArticle(t.diagTypeName(ft.Results[0])))
 		}
 	}
 	return hint
