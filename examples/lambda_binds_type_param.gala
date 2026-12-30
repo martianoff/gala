@@ -27,6 +27,8 @@ func (s Seq) Fold[U any](z U, f func(U, int) U) U = f(f(z, s.N), s.N + 1)
 
 func (s Seq) FoldLast[U any](f func(U, int) U, z U) U = f(z, s.N)
 
+func (s Seq) Conv[A any, B any](a A, f func(A) B, g func(B) B) B = g(f(a))
+
 func adder[T any](xs List[T], size func(T) int) func(int) int =
     xs.FoldLeft((n int) => n, (acc, x) => (n int) => acc(n) + size(x))
 
@@ -63,8 +65,13 @@ func main() {
     Println(convert(f = (n) => n + 1, g = (n) => n * 7, a = 5))
     Println(convert(a = 5, f = (n) => n + 1, g = _ * 7))
     Println(convert(5, _ + 1, (n) => n * 7))
+    Println(Seq(1).Conv(5, _ + 1, (n) => n * 7))
     Println(pipe((x int) => x + 1, (n) => s"<$n>")(4))
     Println(pipe((x int) => x + 1, _ * 2)(4))
+    Println(pipe((x int) => {
+        val half = x / 2
+        half + 1
+    }, (n) => n * 2)(8))
     Println(after((n) => n * 2, (s string) => s.Size())("abc"))
 
     // A generic struct's field

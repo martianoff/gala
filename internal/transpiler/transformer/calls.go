@@ -1350,7 +1350,13 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 		for k, p := range methodMeta.ParamTypes {
 			shapes[k] = t.substituteConcreteTypes(p, typeMeta.TypeParams, recvArgsOwn)
 		}
-		t.bindFromTypedLambdas(methodMeta.TypeParams, shapes, methodMeta.Variadic, t.slotCallArgs(slots), nil, typeSubst, nil)
+		for _, b := range t.bindFromTypedLambdas(methodMeta.TypeParams, shapes, methodMeta.Variadic, t.slotCallArgs(slots), nil, typeSubst, nil) {
+			if hasPtrConstrained {
+				if err := t.checkPtrTypeArg(methodOwner, b.tp, b.typ, typeArgSource{text: b.at.sourceText()}, b.at); err != nil {
+					return true, nil, err
+				}
+			}
+		}
 	}
 	// A type parameter only a constraint mentions comes from the methods of
 	// the one it constrains (constraint_inference.go).
@@ -1785,10 +1791,10 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 				return true, nil, err
 			}
 		}
-		if v.lambda.ok() {
+		if pi := methodParamIndex(methodMeta, i); pi >= 0 && t.probesAsLambda(callArg{expr: v.expr, lambda: v.lambda, spread: v.spread}, methodMeta.ParamTypes[pi]) {
 			// Harvest newly-inferred method type params from the
-			// lambda's actual result/param types and commit to typeSubst.
-			if pi := methodParamIndex(methodMeta, i); typeMeta != nil && pi >= 0 {
+			// lambda's (or placeholder lambda's) actual result/param types and commit to typeSubst.
+			if typeMeta != nil {
 				if paramFT, ok := methodMeta.ParamTypes[pi].(transpiler.FuncType); ok {
 					substitutedParamFT := t.substituteConcreteTypes(paramFT, typeMeta.TypeParams, recvArgsOwn)
 					if actualFT, isFT := t.lambdaActualFuncType(expr).(transpiler.FuncType); isFT {
@@ -1802,7 +1808,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 								continue
 							}
 							if hasPtrConstrained {
-								if err := t.checkPtrTypeArg(methodOwner, tp, inferred, typeArgSource{text: v.lambda.at().sourceText()}, v.lambda.at()); err != nil {
+								if err := t.checkPtrTypeArg(methodOwner, tp, inferred, typeArgSource{text: v.at().sourceText()}, v.at()); err != nil {
 									return true, nil, err
 								}
 							}

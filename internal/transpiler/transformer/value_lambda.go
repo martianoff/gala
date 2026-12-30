@@ -23,10 +23,12 @@ import (
 // lambda is no untyped constant. args fill paramTypes as callArg.slot says.
 //
 // The lambda is lowered an extra time for its type, so only where another
-// argument needs it: one reading the bare type parameter, or, for a function
-// type, a lambda or placeholder lambda with a parameter an unbound type
-// parameter types. Elsewhere Go's own inference is enough.
-func (t *galaASTTransformer) bindFromTypedLambdas(typeParams []string, paramTypes []transpiler.Type, variadic bool, args []callArg, given, inferred, typed map[string]transpiler.Type) {
+// argument needs it: one reading the bare type parameter that is not such a
+// lambda too, or, for a function type, a lambda or placeholder lambda with a
+// parameter an unbound type parameter types. Elsewhere Go's own inference is
+// enough. It returns the bindings it made, for the caller's checks of them.
+func (t *galaASTTransformer) bindFromTypedLambdas(typeParams []string, paramTypes []transpiler.Type, variadic bool, args []callArg, given, inferred, typed map[string]transpiler.Type) []lambdaBinding {
+	var made []lambdaBinding
 	unbound := func(tp string) bool { return given[tp] == nil && inferred[tp] == nil }
 	for i, a := range args {
 		pi := paramIndex(a.slot, paramTypes, variadic)
@@ -39,7 +41,8 @@ func (t *galaASTTransformer) bindFromTypedLambdas(typeParams []string, paramType
 			continue
 		}
 		bare := slices.Contains(open, param.String())
-		if !bare && t.resolveTranspilerTypeAsFuncType(param) == nil {
+		ft := t.resolveTranspilerTypeAsFuncType(param)
+		if !bare && ft == nil {
 			continue
 		}
 		needed := false
@@ -48,7 +51,7 @@ func (t *galaASTTransformer) bindFromTypedLambdas(typeParams []string, paramType
 			switch {
 			case j == i || pj < 0:
 			case bare:
-				needed = needed || typeMentionsTypeParam(paramTypes[pj], []string{param.String()})
+				needed = needed || !writesParamTypes(b.lambda) && typeMentionsTypeParam(paramTypes[pj], []string{param.String()})
 			default:
 				needed = needed || t.leavesParamsToSlot(b, paramTypes[pj], open)
 			}
@@ -58,19 +61,38 @@ func (t *galaASTTransformer) bindFromTypedLambdas(typeParams []string, paramType
 		}
 		// A lambda whose own type is not known (its body is `None()`)
 		// binds nothing: the next one may.
-		typ := t.trialLambdaType(a.lambda)
+		var s slot
+		if ft != nil && len(ft.Results) == 1 {
+			// Its result is wanted, as where it is lowered for good: a
+			// block's trailing value is it.
+			s.funcResult = maskTypeParamResults(ft.Results, typeParams)[0]
+		}
+		typ := t.trialLambdaType(a.lambda, s)
 		if transpiler.ContainsUnusable(typ) {
 			continue
 		}
 		bound := make(map[string]transpiler.Type)
 		t.unifyForInference(param, typ, open, bound)
-		for tp, b := range bound {
+		for _, tp := range open {
+			b, ok := bound[tp]
+			if !ok {
+				continue
+			}
 			inferred[tp] = b
 			if typed != nil {
 				typed[tp] = b
 			}
+			made = append(made, lambdaBinding{tp: tp, typ: b, at: a.lambda.at()})
 		}
 	}
+	return made
+}
+
+// lambdaBinding is a type parameter tp bound to typ by the lambda at at.
+type lambdaBinding struct {
+	tp  string
+	typ transpiler.Type
+	at  srcNode
 }
 
 // writesParamTypes reports whether l is a lambda with every parameter's type
@@ -127,13 +149,15 @@ func (t *galaASTTransformer) bindFromLoweredLambda(callCtx functionCallContext, 
 	}
 }
 
-// trialLambdaType is the type l has on its own, lowered as a trial (see
-// trial), or an unusable type when it does not lower or mixes number types.
-func (t *galaASTTransformer) trialLambdaType(l lambdaSrc) transpiler.Type {
+// trialLambdaType is the type l has lowered against s as a trial (see trial),
+// or an unusable type when it does not lower or mixes number types.
+func (t *galaASTTransformer) trialLambdaType(l lambdaSrc, s slot) transpiler.Type {
 	var typ transpiler.Type = transpiler.NilType{}
 	t.trial(func() {
+		// Mixes are counted only inside a probe (countOperandMismatch).
+		t.mismatchProbes++
 		mismatches := t.operandMismatches
-		if lit, err := t.lowerLambdaArg(l, slot{}, true); err == nil && t.operandMismatches == mismatches {
+		if lit, err := t.lowerLambdaArg(l, s, true); err == nil && t.operandMismatches == mismatches {
 			typ = t.lambdaActualFuncType(lit)
 		}
 	})
