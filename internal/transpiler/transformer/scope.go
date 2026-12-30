@@ -57,6 +57,11 @@ type scope struct {
 	// certain records the names whose type the transformer knows as Go does
 	// (see markCertainType). Allocated on first use.
 	certain map[string]bool
+	// written records the names whose type the source writes: a parameter's
+	// or binding's type annotation, or the literal a binding is initialized
+	// with (see markWrittenType). Every one is certain too; a certain name
+	// may be inferred instead. Allocated on first use.
+	written map[string]bool
 	// lambda marks the scope a function literal pushes for its parameters
 	// and body (a lambda, a partial function, a placeholder lambda): a name
 	// bound outside it is captured. tryRegion marks the lambda that is the
@@ -113,6 +118,7 @@ func (t *galaASTTransformer) addVal(name string, typeName transpiler.Type) {
 		delete(t.currentScope.boxedVals, name)
 		delete(t.currentScope.inout, name)
 		delete(t.currentScope.certain, name)
+		delete(t.currentScope.written, name)
 		delete(t.currentScope.wildcardOf, name)
 	}
 	t.recordLSPVarType(name, typeName)
@@ -139,6 +145,7 @@ func (t *galaASTTransformer) addVar(name string, typeName transpiler.Type) {
 		delete(t.currentScope.boxedVals, name)
 		delete(t.currentScope.inout, name)
 		delete(t.currentScope.certain, name)
+		delete(t.currentScope.written, name)
 		delete(t.currentScope.wildcardOf, name)
 	}
 	t.recordLSPVarType(name, typeName)
@@ -168,7 +175,38 @@ func (t *galaASTTransformer) markCertainType(name string) {
 func (t *galaASTTransformer) markCertainParam(name string, declared transpiler.Type, variadic bool) {
 	if !variadic && t.certainType(declared) {
 		t.markCertainType(name)
+		t.markWrittenType(name)
 	}
+}
+
+// markWrittenType records that the source writes the type of name, just
+// bound in the current scope and marked certain (markCertainType).
+func (t *galaASTTransformer) markWrittenType(name string) {
+	if t.currentScope == nil {
+		return
+	}
+	if t.currentScope.written == nil {
+		t.currentScope.written = make(map[string]bool)
+	}
+	t.currentScope.written[name] = true
+}
+
+// hasWrittenType reports whether name resolves to a binding markWrittenType
+// recorded.
+func (t *galaASTTransformer) hasWrittenType(name string) bool {
+	s := t.bindingScope(name)
+	return s != nil && s.written[name]
+}
+
+// writesInitType reports whether a val or var declared with annot (nil for
+// none) and initialized by init has its type in the source: annot naming no
+// type parameter, or a literal's.
+func (t *galaASTTransformer) writesInitType(annot transpiler.Type, init exprSrc) bool {
+	if annot != nil {
+		return t.certainType(annot)
+	}
+	text, _, _, ok := init.soleToken()
+	return ok && isBasicLiteralText(text)
 }
 
 // hasCertainType reports whether name resolves to a binding markCertainType
@@ -191,14 +229,14 @@ func (t *galaASTTransformer) immutableElemType(typ transpiler.Type) (transpiler.
 // knows as Go does: annot naming no type parameter, or else the type of a
 // literal (its default type) or of a call of a non-generic GALA function.
 func (t *galaASTTransformer) certainInitType(annot transpiler.Type, init exprSrc) bool {
-	if annot != nil {
-		return t.certainType(annot)
+	if annot != nil || t.writesInitType(nil, init) {
+		return t.writesInitType(annot, init)
 	}
 	if !init.ok() {
 		return false
 	}
-	if text, _, _, ok := init.soleToken(); ok {
-		return isBasicLiteralText(text)
+	if _, _, _, ok := init.soleToken(); ok {
+		return false
 	}
 	p := init.solePostfix()
 	if !p.ok() || p.hasCases() {

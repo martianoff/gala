@@ -85,3 +85,92 @@ func main() {
 		})
 	}
 }
+
+// TestUnknownMethodOnWrittenBasicType covers GALA-E0044 for a name of a basic
+// type the source writes: a parameter, an annotated val or var, or one bound
+// to a literal.
+func TestUnknownMethodOnWrittenBasicType(t *testing.T) {
+	trans := newDefaultsTranspiler()
+	rejected := []struct {
+		name, src, msg string
+	}{
+		{"a string parameter", "func f(s string) string = s.Drop(1)", "3:28 string has no method Drop"},
+		{"an int parameter, no arguments", "func f(n int) int = n.Abs()", "3:22 int has no method Abs"},
+		{"a var parameter", "func f(var n int) int = n.Abs()", "int has no method Abs"},
+		{"a method's parameter", "struct P(X int)\n\nfunc (p P) f(s string) string = s.Reverse()", "string has no method Reverse"},
+		{"a lambda's written parameter", "val f = (s string) => s.Reverse()", "string has no method Reverse"},
+		{"a val bound to a string", "func f() {\n    val t = \"abc\"\n    Println(t.Reverse())\n}", "string has no method Reverse"},
+		{"a val bound to a rune", "func f() {\n    val c = 'a'\n    Println(c.IsDigit())\n}", "rune has no method IsDigit"},
+		{"an annotated val", "func g() string = \"x\"\n\nfunc f() {\n    val t string = g()\n    Println(t.Reverse())\n}", "string has no method Reverse"},
+		{"an annotated var", "func f() {\n    var t int64 = 1\n    t = 2\n    Println(t.Abs())\n}", "int64 has no method Abs"},
+		{"a package val", "val t = \"abc\"\n\nfunc f() = Println(t.Reverse())", "string has no method Reverse"},
+		{"a captured parameter", "func f(s string) func() string = () => s.Trim()", "string has no method Trim"},
+	}
+	for _, tc := range rejected {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := trans.Transpile("package main\n\n"+tc.src+"\n", "")
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "GALA-E0044")
+			assert.Contains(t, err.Error(), tc.msg)
+		})
+	}
+
+	// The oracle type-checks each of these as Go.
+	accepted := []struct {
+		name, src string
+	}{
+		{"the Size sugar", `func f(s string) int {
+    val t = "abc"
+    s.Size() + s.ByteSize() + t.Size()
+}`},
+		{"a Go named type over a basic one", `import "time"
+
+func f(d time.Duration) float64 {
+    val e time.Duration = 5
+    d.Seconds() + e.Seconds()
+}`},
+		{"a val holding a constant times a Go value", `import (
+    "math"
+    "time"
+)
+
+func f() float64 {
+    val d = math.MaxInt8 * time.Second
+    d.Seconds()
+}`},
+		{"a type parameter with a method", `import "fmt"
+
+func f[T fmt.Stringer](x T) string = x.String()`},
+		{"a name that hides the string", `import "time"
+
+func f(s string) float64 {
+    val g = (s time.Duration) => s.Seconds()
+    g(1) + float64(s.Size())
+}`},
+		{"a name a case binds", `import "time"
+
+func f(s string, o Option[time.Duration]) float64 = o match {
+    case Some(s) => s.Seconds()
+    case None() => float64(s.Size())
+}`},
+		{"an opaque type's method", `opaque type Name string
+
+func (n Name) Shout() string = "x"
+
+func f(n Name) string = n.Shout()`},
+		{"an alias of a struct", `struct P(X int)
+
+func (p P) Dbl() int = p.X * 2
+
+type Q P
+
+func f(q Q) int = q.Dbl()`},
+		{"an error parameter", `func f(e error) string = e.Error()`},
+	}
+	for _, tc := range accepted {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := trans.Transpile("package main\n\n"+tc.src+"\n", "")
+			require.NoError(t, err)
+		})
+	}
+}

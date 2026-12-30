@@ -25,8 +25,10 @@ import (
 // operand's type, a generic result unified through its core type
 // (`slices.Clone` of a sort.StringSlice). So only a receiver whose type is
 // declared as written is judged: a literal, a field of a GALA struct declared
-// with that kind of type, or the result of a function declared to return
-// one.
+// with that kind of type, the result of a function declared to return one, or
+// a parameter, val or var of a basic type the source writes: its annotation,
+// or the literal it is initialized with (hasWrittenType). Any other val is
+// left to Go.
 //
 // A value of a Go named type (`time.Now().Foo()`) is left to Go: its method
 // set comes from the Go type information of the SDK on the host, which may
@@ -96,14 +98,22 @@ func (t *galaASTTransformer) certainGoMethodSet(receiver ast.Expr, typ transpile
 
 // declaresReceiverType reports whether receiver, a value inference typed as
 // typ (a basic type, slice or map), is declared with that kind of type as
-// written: a literal of a basic type, a field of a struct declared in GALA,
-// read through a value of it, or a call of a function whose declared result
-// is one.
+// written: a literal of a basic type, a name of one whose type the source
+// writes (hasWrittenType), a field of a struct declared in GALA, read through
+// a value of it, or a call of a function whose declared result is one.
 func (t *galaASTTransformer) declaresReceiverType(receiver ast.Expr, typ transpiler.Type) bool {
 	switch x := unwrapValueReads(receiver).(type) {
 	case *ast.BasicLit:
 		_, basic := typ.(transpiler.BasicType)
 		return basic
+	case *ast.Ident:
+		// A default is lowered at its use site, whose names are not its own.
+		_, basic := typ.(transpiler.BasicType)
+		if !basic || t.loweringDefault != nil || !t.hasWrittenType(x.Name) {
+			return false
+		}
+		declared, _, _ := t.scopeLookup(x.Name)
+		return sameTypeKind(declared, typ)
 	case *ast.SelectorExpr:
 		owner := receiverBase(unwrapGalaType(t.probeExprType(x.X)))
 		if p, isPtr := owner.(transpiler.PointerType); isPtr {
