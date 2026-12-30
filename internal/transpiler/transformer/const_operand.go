@@ -171,9 +171,7 @@ func (t *galaASTTransformer) checkConstFits(expr ast.Expr, typ transpiler.Type, 
 	if why == "" {
 		return nil
 	}
-	r := at.rng()
-	return spanErrorAt(galaerr.CodeConstantMisfit, r, r,
-		fmt.Sprintf("the constant %s cannot be %s, %s: %s", at.sourceText(), withArticle(displayType(typ)), slot, why),
+	return constMisfitError(at, displayType(typ), slot, why,
 		fmt.Sprintf("write a constant of %s; GALA converts no constant implicitly", want))
 }
 
@@ -235,10 +233,11 @@ func (t *galaASTTransformer) checkConstDefault(expr ast.Expr, at srcNode) error 
 		return nil
 	}
 	name := constDefaultType(expr, v)
-	if t.constMisfit(expr, transpiler.BasicType{Name: name}) == "" {
+	why := t.constMisfit(expr, transpiler.BasicType{Name: name})
+	if why == "" {
 		return nil
 	}
-	return constMisfitError(at, name, "the default type of a constant bound without a type", "it is out of the range of "+name,
+	return constMisfitError(at, name, "the default type of a constant bound without a type", why,
 		fmt.Sprintf("write the type of the binding, one that holds the constant, or a constant that fits %s", withArticle(name)))
 }
 
