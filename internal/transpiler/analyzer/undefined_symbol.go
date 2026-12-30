@@ -84,12 +84,14 @@ import (
 //
 //   - Type compatibility. This is an *existence* check only; whether
 //     `add(1, "two")` type-checks is not its business.
-//   - Import discipline for Go names and for signature types. A bare Go name
-//     is accepted if any Go package in the compilation declares it (the Go
-//     compiler has the last word), and a signature type whose package this
+//   - Import discipline for Go names and for signature types. A bare name of
+//     a package that is not GALA's is accepted if any such package in the
+//     compilation declares it (the Go compiler has the last word), and a
+//     signature type whose package this
 //     file did not import is GALA-E0025's job (validateExplicitImports).
 //
-//     Bare GALA names are the exception, because the metadata holds every
+//     Bare names of GALA packages, declared in GALA or in their hand-written
+//     Go, are the exception, because the metadata holds every
 //     package the import graph reached, not just this file's imports: a name
 //     declared only by GALA packages this file neither belongs to nor
 //     dot-imports (std counts as dot-imported) is reported here, in value and
@@ -391,7 +393,7 @@ func (a *galaAnalyzer) newUndefChecker(imports []fileImport, richAST *transpiler
 			sourceTypes[name] = true
 		}
 	}
-	scope := a.buildGalaScope(imports, richAST, filePath)
+	scope := a.buildGalaScope(imports, richAST, filePath, imported)
 	return &undefChecker{
 		rich:           richAST,
 		declared:       declared,
@@ -1030,7 +1032,9 @@ func (c *undefChecker) resolves(name string) bool {
 		return true
 	}
 	if c.declared[name] {
-		return !c.scope.hides(name)
+		// A bare call of go_builtins' Panic is lowered to Go's builtin, so it
+		// needs no import.
+		return name == transformer.PanicWrapperName || !c.scope.hides(name)
 	}
 	return c.isGeneratedMethodForm(name)
 }
@@ -1517,7 +1521,7 @@ func (a *galaAnalyzer) indexTypes(imports []fileImport, rich *transpiler.RichAST
 		localGo:     a.undefinedSymbolLocalGoNames(filePath),
 		galaOwners:  make(map[string][]string),
 		galaVisible: scope.visible,
-		goVisible:   make(map[string]bool),
+		goVisible:   goDotImportNames(a, imports, rich),
 		goInfo:      rich.GoTypeInfo,
 	}
 	addGala := func(key, pkg string) {
@@ -1546,14 +1550,6 @@ func (a *galaAnalyzer) indexTypes(imports []fileImport, rich *transpiler.RichAST
 	for pkg, symbols := range rich.GoExports {
 		for _, s := range symbols {
 			ti.galaOwners[s] = append(ti.galaOwners[s], pkg)
-		}
-	}
-	for _, imp := range imports {
-		if !imp.IsDot || a.isGalaImport(imp.Path) {
-			continue
-		}
-		for _, n := range transpiler.ImportNames(imp.Path, "", rich.GoImportNames[imp.Path]) {
-			ti.goVisible[n.Name] = true
 		}
 	}
 	return ti

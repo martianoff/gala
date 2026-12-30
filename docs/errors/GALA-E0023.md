@@ -100,9 +100,10 @@ A sibling file's dot import does not carry over. The one allowance is
 the bare-name form of the one [GALA-E0025](GALA-E0025.md) makes: the
 signature of a method whose receiver type is declared in another file
 may use names that file dot-imports. The method body gets no allowance,
-and neither does that file's named imports. Bare *Go* names are not held
-to this rule, because the Go compiler rejects one that no dot import
-provides.
+and neither does that file's named imports. The names a GALA package
+declares in hand-written Go, such as `go_interop`'s `SliceOf`, are held to
+the same rule. Bare names of other *Go* packages are not, because the Go
+compiler rejects one that no dot import provides.
 
 [GALA-E0025](GALA-E0025.md) covers the remaining import question: a
 signature type that resolved to a package this file never imported.

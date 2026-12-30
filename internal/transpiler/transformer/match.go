@@ -495,10 +495,10 @@ func (t *galaASTTransformer) isNoReturnCallExpr(expr ast.Expr) bool {
 func (t *galaASTTransformer) isPanicWrapperCall(call *ast.CallExpr) bool {
 	switch fun := call.Fun.(type) {
 	case *ast.Ident:
-		return fun.Name == "Panic" && t.getFunction(fun.Name) == nil && t.getType(fun.Name).IsNil()
+		return fun.Name == PanicWrapperName && t.getFunction(fun.Name) == nil && t.getType(fun.Name).IsNil()
 	case *ast.SelectorExpr:
 		q, ok := fun.X.(*ast.Ident)
-		if !ok || fun.Sel.Name != "Panic" || !t.getType(q.Name).IsNil() {
+		if !ok || fun.Sel.Name != PanicWrapperName || !t.getType(q.Name).IsNil() {
 			return false
 		}
 		entry, ok := t.importManager.GetByAlias(q.Name)
@@ -508,8 +508,11 @@ func (t *galaASTTransformer) isPanicWrapperCall(call *ast.CallExpr) bool {
 }
 
 // goBuiltinsPkgName is the package name of martianoff/gala/go_builtins, whose
-// `Panic` wrapper diverges.
-const goBuiltinsPkgName = "go_builtins"
+// wrapper PanicWrapperName diverges.
+const (
+	goBuiltinsPkgName = "go_builtins"
+	PanicWrapperName  = "Panic"
+)
 
 // lowerMatchArmTailExpr classifies a tail expression in a match arm and
 // returns the statement that should appear in its place along with the

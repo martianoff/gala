@@ -1,10 +1,15 @@
 package analyzer_test
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"martianoff/gala/internal/transpiler"
+	"martianoff/gala/internal/transpiler/analyzer"
 )
 
 // TestUndefinedSymbol_TransitiveImportDoesNotLeak covers names that reach the
@@ -35,6 +40,47 @@ func main() {
 `,
 			symbol: "ArrayOf",
 			hint:   "none of which this file imports",
+		},
+		{
+			name: "Go function of a transitively loaded package, dot import",
+			src: `package main
+
+import . "martianoff/gala/collection_immutable"
+
+func main() {
+    val a = ArrayOf(1)
+    val bs = SliceOf(1, 2)
+    Println(bs, a)
+}
+`,
+			symbol: "SliceOf",
+			hint:   "SliceOf is declared in the GALA package \"martianoff/gala/go_interop\", which this file does not import",
+		},
+		{
+			name: "Go function of a transitively loaded package, named import",
+			src: `package main
+
+import "martianoff/gala/collection_immutable"
+
+func main() {
+    Println(ToBytes("x"), collection_immutable.ArrayOf(1))
+}
+`,
+			symbol: "ToBytes",
+			hint:   "which this file does not import",
+		},
+		{
+			name: "Go function of a package imported by name",
+			src: `package main
+
+import "martianoff/gala/go_interop"
+
+func main() {
+    Println(SliceOf(1), go_interop.SliceOf(2))
+}
+`,
+			symbol: "SliceOf",
+			hint:   "call it as `go_interop.SliceOf`",
 		},
 		{
 			name: "function from a package imported by name",
@@ -197,6 +243,41 @@ func main() {
 `,
 		},
 		{
+			name: "Go declaration of a dot-imported package that another loaded package declares too",
+			src: `package main
+
+import . "martianoff/gala/concurrent"
+
+func main() {
+    Spawn(() => Println("x"))
+}
+`,
+		},
+		{
+			// The GALA strings package is loaded too, through regex.
+			name: "dot import of a Go package named like a loaded GALA package",
+			src: `package main
+
+import (
+    . "strings"
+    "martianoff/gala/regex"
+)
+
+func main() {
+    Println(ToUpper("x"), Fields("a b"), regex.MustCompile("a").Matches("a"))
+}
+`,
+		},
+		{
+			name: "Panic, which is lowered to Go's builtin, without an import",
+			src: `package main
+
+func main() {
+    Panic("x")
+}
+`,
+		},
+		{
 			name: "std prelude without any import",
 			src: `package main
 
@@ -308,4 +389,67 @@ func (b Box) seed() Array[int] = ArrayOf(b.N)
 			assert.NoError(t, analyzeSources(t, tt.src, tt.siblings))
 		})
 	}
+}
+
+// TestUndefinedSymbol_GoNamesOfGalaPackages covers names go_interop declares in
+// hand-written Go in a package with others: a dot-imported package's val of
+// such a name is in scope, and go_interop's own is not when only this
+// package's Go file imports it.
+func TestUndefinedSymbol_GoNamesOfGalaPackages(t *testing.T) {
+	analyze := func(files map[string]string) error {
+		tmp := t.TempDir()
+		files["gala.mod"] = "module example.com/undef\n\ngala dev\n"
+		for name, src := range files {
+			p := filepath.Join(tmp, filepath.FromSlash(name))
+			require.NoError(t, os.MkdirAll(filepath.Dir(p), 0755))
+			require.NoError(t, os.WriteFile(p, []byte(src), 0644))
+		}
+		p := transpiler.NewAntlrGalaParser()
+		batch := analyzer.NewBatchAnalyzer(p, append([]string{tmp}, getStdSearchPath()...), tmp)
+		parsed := p.ParseFile(files["main.gala"])
+		require.NoError(t, parsed.Err())
+		_, err := batch.AnalyzeParsed(parsed, filepath.Join(tmp, "main.gala"))
+		return err
+	}
+
+	require.NoError(t, analyze(map[string]string{
+		"lib/lib.gala": "package lib\n\nval Signal = 1\n",
+		"main.gala": `package main
+
+import . "example.com/undef/lib"
+import . "martianoff/gala/concurrent"
+
+func main() {
+    Spawn(() => Println(Signal))
+}
+`}))
+
+	require.NoError(t, analyze(map[string]string{
+		"s.txt":      "s",
+		"other.gala": "package main\n\nembed val Signal = \"s.txt\"\n",
+		"main.gala": `package main
+
+import . "martianoff/gala/concurrent"
+
+func main() {
+    Spawn(() => Println(Signal))
+}
+`}), "a sibling file's embed val")
+
+	err := analyze(map[string]string{
+		"helper.go": "package main\n\nimport \"martianoff/gala/go_interop\"\n\nfunc one() []int { return go_interop.SliceOf(1) }\n",
+		"main.gala": "package main\n\nfunc main() {\n    Println(SliceOf(1, 2), one())\n}\n",
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "undefined: SliceOf")
+	assert.Contains(t, err.Error(), "martianoff/gala/go_interop")
+
+	err = analyze(map[string]string{
+		"go-util/util.gala": "package util\n\nfunc One() int = 1\n",
+		"go-util/util.go":   "package util\n\nfunc Helper() int { return 1 }\n",
+		"helper.go":         "package main\n\nimport \"example.com/undef/go-util\"\n\nfunc one() int { return util.Helper() }\n",
+		"main.gala":         "package main\n\nfunc main() {\n    Println(Helper(), one())\n}\n",
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "undefined: Helper")
 }

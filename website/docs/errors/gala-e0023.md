@@ -63,7 +63,7 @@ val label = shape match {
 
 If the name is meant to come from a dot-imported package, confirm the import is present in *this* file — sibling files' imports do not propagate.
 
-A bare GALA name must come from this file's package, a package this file dot-imports, or the `std` prelude. A package that is loaded only because one of your imports uses it does not count. The GALA `strings` package loads the collection packages, but a file that imports only `strings` still cannot call `ArrayOf` or write `Array[int]` unqualified. A package imported by name is reached through its qualifier:
+A bare GALA name must come from this file's package, a package this file dot-imports, or the `std` prelude. A package that is loaded only because one of your imports uses it does not count. The GALA `strings` package loads the collection packages, but a file that imports only `strings` still cannot call `ArrayOf` or write `Array[int]` unqualified. The same goes for names a GALA package declares in hand-written Go, such as `go_interop`'s `SliceOf`. A package imported by name is reached through its qualifier:
 
 ```gala
 import "martianoff/gala/collection_immutable"
