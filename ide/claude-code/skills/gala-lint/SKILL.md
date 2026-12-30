@@ -133,6 +133,7 @@ each code has a page with the full explanation (`gala explain GALA-Exxxx`).
 | `GALA-E0040` | Go slice or map type inside an expression: `EmptyHashMap[string, []byte]()` | Name a GALA type: `Array[T]` / `HashMap[K, V]`; text is `string`, not `[]byte` |
 | `GALA-E0041` | Importing another tree's `internal/` package | Use the parent package's public API, or move the importer into the tree |
 | `GALA-E0042` | Unparenthesised lambda parameter: `x => x * 2` | `(x) => x * 2` |
+| `GALA-E0155` | Assignment as an expression lambda's body: `(x) => total += x` | `(x) => { total += x }` |
 | `GALA-E0043` | Type name called as a constructor: `Array(1, 2, 3)` | `ArrayOf(1, 2, 3)` |
 | `GALA-E0045` | Struct constructed without a required field | Pass the field, or give it a default in the struct declaration |
 | `GALA-E0047` | `if` with an initializer: `if v, err := f(); err == nil { ... }` | `Try(f()) match { case Success(v) => ...; case Failure(_) => ... }` |
