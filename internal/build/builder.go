@@ -1604,8 +1604,14 @@ func (b *Builder) RunTests(opts TestOptions) error {
 
 // finishTestRun ends a run whose result is err: it prints the summary to
 // stdout and, with junitPath, writes the JUnit report. It returns err,
-// joined with a failure to write the report.
+// joined with a failure to write the report, or an error when the report
+// has a failure err does not tell of.
 func finishTestRun(report *TestReport, err error, junitPath, module string, stdout io.Writer) error {
+	// A test that ends the process itself, with os.Exit(0), leaves an exit
+	// status of success and a test that never finished.
+	if n := report.failureCount(); err == nil && n > 0 {
+		err = reportedError{fmt.Errorf("%d test(s) failed or did not finish", n)}
+	}
 	// An error the report does not hold yet (a `go` command that could not
 	// run, say) goes in as a failure of the run itself, before the summary,
 	// so the summary agrees with the exit status.

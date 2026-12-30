@@ -93,6 +93,7 @@ go_test(
         "test_build_cache_reuse_test.go",
         "test_decls_scope_test.go",
         "test_framing_marker_test.go",
+        "test_result_names_test.go",
         "testmangle_test.go",
         "testreport_test.go",
         "transpile_perf_test.go",
