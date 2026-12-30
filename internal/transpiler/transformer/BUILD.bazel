@@ -115,6 +115,7 @@ go_library(
         "unused_imports.go",
         "utils.go",
         "value_called_as_function.go",
+        "value_lambda.go",
         "variant_type_names.go",
         "void_calls.go",
         "walk_source.go",

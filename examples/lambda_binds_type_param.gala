@@ -1,0 +1,90 @@
+package main
+
+import . "martianoff/gala/collection_immutable"
+
+// A type parameter only a lambda argument determines is known to the call's
+// other lambdas, as when the lambda is passed through a val.
+
+func fold[U any](z U, f func(U, int) U) U = f(z, 1)
+
+func foldLast[U any](f func(U, int) U, z U) U = f(z, 1)
+
+func orElse[U any](a U, b Option[U]) U = b.GetOrElse(a)
+
+func convert[A any, B any](a A, f func(A) B, g func(B) B) B = g(f(a))
+
+func pipe[A any, B any, C any](f func(A) B, g func(B) C) func(A) C = (a A) => g(f(a))
+
+func after[A any, B any, C any](g func(B) C, f func(A) B) func(A) C = (a A) => g(f(a))
+
+struct Folder[U any](Zero U, Step func(U, int) U)
+
+func (f Folder[U]) Run(n int) U = f.Step(f.Zero, n)
+
+struct Seq(N int)
+
+func (s Seq) Fold[U any](z U, f func(U, int) U) U = f(f(z, s.N), s.N + 1)
+
+func (s Seq) FoldLast[U any](f func(U, int) U, z U) U = f(z, s.N)
+
+func (s Seq) Conv[A any, B any](a A, f func(A) B, g func(B) B) B = g(f(a))
+
+func adder[T any](xs List[T], size func(T) int) func(int) int =
+    xs.FoldLeft((n int) => n, (acc, x) => (n int) => acc(n) + size(x))
+
+func main() {
+    // Composing a list of functions
+    val fs = ListOf((x int) => x + 1, (x int) => x * 3)
+    val p = fs.FoldLeft((x int) => x, (acc, f) => (y int) => f(acc(y)))
+    Println(p(2))
+
+    // One whose body, not its parameters, needs the type
+    val q0 = fs.FoldLeft((x int) => x, (acc func(int) int, f func(int) int) => (y) => f(acc(y)))
+    Println(q0(2))
+
+    // A generic function
+    val q = fold((x int) => x, (acc, n) => (y int) => acc(y) + n)
+    Println(q(2))
+
+    // The lambda after the one that reads it, and by name
+    Println(foldLast((acc, n) => (y int) => acc(y) * 10 + n, (x int) => x)(4))
+    Println(fold(f = (acc, n) => (y int) => acc(y) - n, z = (x int) => x)(4))
+    Println(Seq(5).FoldLast((acc, n) => (y int) => acc(y) + n, (x int) => x)(4))
+
+    // A constructor whose type argument comes from the call
+    Println(orElse((s string) => s + "!", None())("none"))
+
+    // No parameters, two parameters, a block body, another result type
+    Println(Seq(5).Fold(() => 1, (acc, n) => () => acc() * n)())
+    Println(fold((a int, b string) => s"$a$b", (acc, n) => (a int, b string) => acc(a + n, b))(1, "x"))
+    Println(fold((x int) int => {
+        val half = x / 2
+        half + 1
+    }, (acc, n) => (y int) => acc(y) + n)(8))
+    Println(fold((x int) => s"<$x>", (acc, n) => (y int) => acc(y + n) + acc(y))(8))
+
+    // A type parameter an earlier lambda's result binds
+    Println(convert((x int) => x + 1, (f) => f(1), (n) => n * 7))
+    Println(convert(5, (n) => s"<$n>", (s) => s + s))
+    Println(convert(f = (n) => n + 1, g = (n) => n * 7, a = 5))
+    Println(convert(a = 5, f = (n) => n + 1, g = _ * 7))
+    Println(convert(5, _ + 1, (n) => n * 7))
+    Println(Seq(1).Conv(5, _ + 1, (n) => n * 7))
+    Println(pipe((x int) => x + 1, (n) => s"<$n>")(4))
+    Println(pipe((x int) => x + 1, _ * 2)(4))
+    Println(pipe((x int) => {
+        val half = x / 2
+        half + 1
+    }, (n) => n * 2)(8))
+    Println(after((n) => n * 2, (s string) => s.Size())("abc"))
+
+    // A generic struct's field
+    Println(Folder((x int) => x, (acc, n) => (y int) => acc(y) + n).Run(3)(4))
+
+    // Inside a generic function
+    Println(adder(ListOf("a", "bcd"), (s) => s.Size())(100))
+
+    // The slot the call fills gives the type argument
+    val r func(int) int64 = fold((x int) => 5, (acc, n) => (y int) => acc(y + n))
+    Println(r(2))
+}
