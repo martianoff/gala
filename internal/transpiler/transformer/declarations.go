@@ -241,6 +241,12 @@ func (t *galaASTTransformer) lowerValDecl(d bindingDecl) (ast.Decl, error) {
 		return nil, err
 	}
 
+	if !d.typ.ok() {
+		if err := t.checkConstDefaults(rhsExprs, d.exprs); err != nil {
+			return nil, err
+		}
+	}
+
 	isMultiReturnFromSingleExpr := len(rhsExprs) == 1 && len(namesCtx) > 1
 	if len(rhsExprs) != len(namesCtx) {
 		if isMultiReturnFromSingleExpr {
@@ -763,6 +769,12 @@ func (t *galaASTTransformer) lowerVarDecl(d bindingDecl) (ast.Decl, error) {
 		var err error
 		rhsExprs, err = t.lowerDeclarationInitializers(t.exprsOf(d.exprs), len(namesCtx), declaredType)
 		if err != nil {
+			return nil, err
+		}
+	}
+
+	if !d.typ.ok() {
+		if err := t.checkConstDefaults(rhsExprs, d.exprs); err != nil {
 			return nil, err
 		}
 	}

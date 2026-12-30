@@ -15,6 +15,17 @@ not fit when it is:
 - a number or string where a type parameter is expected whose constraint allows
   a type that cannot hold it (`1` for a `T any`, `"s"` for a `T cmp.Ordered`).
 
+The value of a constant expression counts, not its parts: `1 << 10` does not
+fit an `int8`, and `(1 << 70) >> 60` fits an `int`. Three more constants are
+reported here, as Go rejects them too:
+
+- a constant converted to a number type that cannot hold it (`int8(200)`,
+  `int(1.5)`);
+- a constant bound without a type that its default type cannot hold
+  (`val big = 1 << 70`, an `int`);
+- a constant zero dividing an integer or another constant (`n / 0`, `n % 0`).
+  A `float64` variable divided by zero is an infinity or NaN, and is allowed.
+
 A field's or parameter's default that generic code leaves out is such a slot
 too: `P[T](z)` in `func mk[T any]` leaves out `Y T = 1` of `struct P[T
 any]`. The default is valid where the type argument is known (`P[float64](z)`),

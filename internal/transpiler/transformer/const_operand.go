@@ -8,6 +8,7 @@ import (
 	"go/token"
 	"go/types"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 
@@ -178,7 +179,7 @@ func (t *galaASTTransformer) checkConstFits(expr ast.Expr, typ transpiler.Type, 
 
 // constMisfit says why typ cannot hold expr, an untyped constant written with
 // literals: a number for a string or bool, a string for a number or bool, a
-// fractional number for an integer, a number out of an integer type's range.
+// fractional number for an integer, a number out of a number type's range.
 // "" when it can, when expr is no such constant (a Go package's named
 // constant's value is not computed here), or when typ is not a scalar type
 // (an interface, a type parameter) or is unknown.
@@ -187,12 +188,7 @@ func (t *galaASTTransformer) constMisfit(expr ast.Expr, typ transpiler.Type) str
 	if (value == nil && !isString) || typ == nil || transpiler.IsUnusableOrAny(typ) {
 		return ""
 	}
-	end, kind, via := t.resolveScalar(typ)
-	if via != nil {
-		if u, ok := t.underlyingOf(via); ok {
-			end, kind, _ = t.resolveScalar(u)
-		}
-	}
+	end, kind := t.scalarThrough(typ)
 	switch {
 	case kind == scalarNone:
 		return ""
@@ -204,8 +200,166 @@ func (t *galaASTTransformer) constMisfit(expr ast.Expr, typ transpiler.Type) str
 		return "it is a number"
 	case kind == scalarInt || kind == scalarUint:
 		return intConstMisfit(value, end.String())
+	case kind == scalarFloat:
+		return floatConstMisfit(value, end.String())
 	}
 	return ""
+}
+
+// checkConstDefaults is checkConstDefault for each of lowered, the lowered
+// initializers written as list.
+func (t *galaASTTransformer) checkConstDefaults(lowered []ast.Expr, list exprListSrc) error {
+	if !list.ok() {
+		return nil
+	}
+	exprs := list.exprs()
+	for i, e := range lowered {
+		if i < len(exprs) {
+			if err := t.checkConstDefault(e, exprs[i].at()); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// checkConstDefault rejects expr, the initializer written at at of a binding
+// declared without a type, when it is an untyped constant its default type
+// cannot hold (`val big = 1 << 70`), as Go does.
+func (t *galaASTTransformer) checkConstDefault(expr ast.Expr, at srcNode) error {
+	if !at.ok() {
+		return nil
+	}
+	v := constValue(expr)
+	if v == nil {
+		return nil
+	}
+	name := constDefaultType(expr, v)
+	if t.constMisfit(expr, transpiler.BasicType{Name: name}) == "" {
+		return nil
+	}
+	hint := fmt.Sprintf("give the binding a type that holds it (`val x uint64 = ...`), or write a constant %s holds", name)
+	return constMisfitError(at, name, "the default type of a constant bound without a type", "it is out of the range of "+name, hint)
+}
+
+// constDefaultType is the type Go gives expr, an untyped numeric constant of
+// value v, when nothing else types it. A constant shift is an integer
+// whatever its left operand is (`1.0 << 3`), which v's kind tells.
+func constDefaultType(expr ast.Expr, v constant.Value) string {
+	if v.Kind() != constant.Int {
+		return "float64"
+	}
+	if name, ok := untypedNumericConstDefault(expr); ok && name == "rune" {
+		return name
+	}
+	return "int"
+}
+
+// checkConstConversion rejects call, the lowered call c, when it converts an
+// untyped numeric constant to a number type that cannot hold it
+// (`int8(200)`, `int(1.5)`): Go converts a constant only when it keeps its
+// value. An integer constant converts to a string, so only a number type is
+// judged.
+func (t *galaASTTransformer) checkConstConversion(lowered ast.Expr, c callSrc) error {
+	call, ok := lowered.(*ast.CallExpr)
+	if !ok || len(call.Args) != 1 || len(c.args.list) != 1 || constValue(call.Args[0]) == nil {
+		return nil
+	}
+	if t.namesOwnFunction(call.Fun) || !t.isConversion(call) {
+		return nil
+	}
+	typ := t.astTypeToTranspilerType(call.Fun)
+	if t.numberKind(typ) == scalarNone {
+		return nil
+	}
+	why := t.constMisfit(call.Args[0], typ)
+	if why == "" {
+		return nil
+	}
+	arg, err := t.argContent(c.args.list[0])
+	if err != nil || !arg.at().ok() {
+		return nil
+	}
+	return constMisfitError(arg.at(), displayType(typ), "the type it is converted to", why,
+		"a constant conversion must keep the value; to truncate it or wrap it around, bind the constant to a val and convert that")
+}
+
+// constMisfitError is GALA-E0091 for the constant written at at, which typ,
+// the type described as role, cannot hold because of why.
+func constMisfitError(at srcNode, typ, role, why, hint string) error {
+	r := at.rng()
+	return spanErrorAt(galaerr.CodeConstantMisfit, r, r,
+		fmt.Sprintf("the constant %s cannot be %s, %s: %s", at.sourceText(), withArticle(typ), role, why), hint)
+}
+
+// checkConstDivisor rejects x tok y when it divides by y, a constant zero
+// written at at, and x is an integer or a constant: Go rejects it at compile
+// time. A float variable divided by zero is an infinity or NaN, and an x
+// whose type is not certain (certainInteger) is left to Go.
+func (t *galaASTTransformer) checkConstDivisor(tok token.Token, x, y ast.Expr, at srcNode) error {
+	if tok != token.QUO && tok != token.REM {
+		return nil
+	}
+	v := constValue(y)
+	if v == nil || constant.Sign(v) != 0 {
+		return nil
+	}
+	if _, isConst := t.untypedNumericConstExprDefault(x); !isConst && !t.certainInteger(x) {
+		return nil
+	}
+	r := at.rng()
+	return spanErrorAt(galaerr.CodeConstantMisfit, r, r,
+		fmt.Sprintf("the constant %s cannot be the divisor of %s: it is zero", at.sourceText(), tok),
+		"division by a constant zero never has a value; write another divisor, or test a variable one before dividing")
+}
+
+// certainInteger reports whether e, a lowered expression, certainly has an
+// integer type in Go: a value of a certain type (certainExpr), or arithmetic
+// on one, whose other operand has its type.
+func (t *galaASTTransformer) certainInteger(e ast.Expr) bool {
+	switch x := ast.Unparen(e).(type) {
+	case *ast.UnaryExpr:
+		return (x.Op == token.ADD || x.Op == token.SUB || x.Op == token.XOR) && t.certainInteger(x.X)
+	case *ast.BinaryExpr:
+		switch x.Op {
+		case token.SHL, token.SHR:
+			return t.certainInteger(x.X)
+		case token.ADD, token.SUB, token.MUL, token.QUO, token.REM,
+			token.AND, token.OR, token.XOR, token.AND_NOT:
+			return t.certainInteger(x.X) || t.certainInteger(x.Y)
+		}
+		return false
+	}
+	if !t.certainExpr(e) {
+		return false
+	}
+	kind := t.numberKind(unwrapGalaType(t.probeExprType(e)))
+	return kind == scalarInt || kind == scalarUint
+}
+
+// numberKind is the kind of typ, or of the type it is defined over, when it
+// is a number type; scalarNone otherwise.
+func (t *galaASTTransformer) numberKind(typ transpiler.Type) scalarKind {
+	if transpiler.IsUnusable(typ) {
+		return scalarNone
+	}
+	_, kind := t.scalarThrough(typ)
+	if kind != scalarInt && kind != scalarUint && kind != scalarFloat {
+		return scalarNone
+	}
+	return kind
+}
+
+// scalarThrough is the scalar type typ is, or is defined over, and its kind
+// (see resolveScalar).
+func (t *galaASTTransformer) scalarThrough(typ transpiler.Type) (transpiler.Type, scalarKind) {
+	end, kind, via := t.resolveScalar(typ)
+	if via != nil {
+		if u, ok := t.underlyingOf(via); ok {
+			end, kind, _ = t.resolveScalar(u)
+		}
+	}
+	return end, kind
 }
 
 // countOperandMismatch counts, in operandMismatches, a binary operation whose
@@ -532,7 +686,8 @@ func constValue(expr ast.Expr) constant.Value {
 	case *ast.ParenExpr:
 		return constValue(e.X)
 	case *ast.UnaryExpr:
-		if x := constValue(e.X); x != nil && (e.Op == token.ADD || e.Op == token.SUB) {
+		x := constValue(e.X)
+		if x != nil && (e.Op == token.ADD || e.Op == token.SUB || e.Op == token.XOR && x.Kind() == constant.Int) {
 			return constant.UnaryOp(e.Op, x, 0)
 		}
 	case *ast.BinaryExpr:
@@ -551,17 +706,38 @@ func constValue(expr ast.Expr) constant.Value {
 				return constant.BinaryOp(x, token.QUO_ASSIGN, y)
 			}
 			return constant.BinaryOp(x, e.Op, y)
+		case token.REM:
+			if x.Kind() == constant.Int && y.Kind() == constant.Int && constant.Sign(y) != 0 {
+				return constant.BinaryOp(x, e.Op, y)
+			}
+		case token.AND, token.OR, token.XOR, token.AND_NOT:
+			if x.Kind() == constant.Int && y.Kind() == constant.Int {
+				return constant.BinaryOp(x, e.Op, y)
+			}
+		case token.SHL, token.SHR:
+			// A constant shift is an integer, of a left operand Go converts
+			// to one (`1.0 << 3`).
+			x, y = constant.ToInt(x), constant.ToInt(y)
+			if x.Kind() != constant.Int || y.Kind() != constant.Int {
+				return nil
+			}
+			if n, ok := constant.Uint64Val(y); ok && n <= maxConstShift {
+				return constant.Shift(x, e.Op, uint(n))
+			}
 		}
 	}
 	return nil
 }
 
-// intConstMisfit says why the integer type name cannot hold the constant v,
-// as Go requires of an untyped constant; "" when it can.
+// maxConstShift is the largest count Go shifts a constant by.
+const maxConstShift = 1074
+
 // notWholeNumber is intConstMisfit's reason for a constant with a fraction,
 // which lowerLambdaOverWeakConst reads to try float64.
 const notWholeNumber = "it is not a whole number"
 
+// intConstMisfit says why the integer type name cannot hold the constant v,
+// as Go requires of an untyped constant; "" when it can.
 func intConstMisfit(v constant.Value, name string) string {
 	i := constant.ToInt(v)
 	if i.Kind() != constant.Int {
@@ -569,6 +745,20 @@ func intConstMisfit(v constant.Value, name string) string {
 	}
 	lo, hi, ok := intRange(name)
 	if ok && (constant.Compare(i, token.LSS, lo) || constant.Compare(i, token.GTR, hi)) {
+		return "it is out of the range of " + name
+	}
+	return ""
+}
+
+// floatConstMisfit says why the float type name cannot hold the constant v:
+// it rounds to an infinity. "" when it can.
+func floatConstMisfit(v constant.Value, name string) string {
+	f, _ := constant.Float64Val(v)
+	if name == "float32" {
+		f32, _ := constant.Float32Val(v)
+		f = float64(f32)
+	}
+	if math.IsInf(f, 0) {
 		return "it is out of the range of " + name
 	}
 	return ""
