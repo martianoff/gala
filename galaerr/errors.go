@@ -1301,6 +1301,13 @@ const (
 	// type Cfg) as *Cfg value".
 	CodeCopyForPointer ErrorCode = "GALA-E0153"
 
+	// E0155: an assignment, increment or decrement as the body of an
+	// expression lambda, `(x) => total += x`. It is a statement and gives no
+	// value, so it is written in a block, `(x) => { total += x }`. The parser
+	// used to report raw errors at an earlier `(` of the line and at the
+	// operator.
+	CodeLambdaAssignment ErrorCode = "GALA-E0155"
+
 	// E0156: a value of one GALA type fills a place declared to take
 	// another: a lambda returning an `Option[int]` passed to `FlatMap`,
 	// which declares `func(T) Array[U]`. Only two types known for certain

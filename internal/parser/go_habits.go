@@ -12,7 +12,9 @@ import (
 
 // The functions here find, in a parse's tokens, the Go constructs GALA has no
 // form for — GALA-E0121 to GALA-E0132, and the `make` call of GALA-E0035 —
-// and report each with the GALA spelling of what it does.
+// and report each with the GALA spelling of what it does. The scan also finds
+// an assignment as an expression lambda's body, GALA-E0155
+// (lambda_assignment.go), which Scala and Kotlin accept.
 //
 // Each used to stop the parser with a raw message ("mismatched input
 // 'const'", "no viable alternative at input '[16'", "extraneous input ':'")
@@ -150,6 +152,8 @@ func (s *habitScanner) at(i int) {
 		s.multiReturn(i)
 	default:
 		switch s.text(i) {
+		case "=>":
+			s.lambdaAssignment(i)
 		case ".":
 			s.typeAssertion(i)
 		case "[":

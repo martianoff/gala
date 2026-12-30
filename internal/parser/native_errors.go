@@ -30,9 +30,10 @@ import (
 // the rest the parse never reaches, as when an expression's parse stops
 // before them, and they are not reported.
 //
-// The Go function literals of the tree (GALA-E0117, goFuncLiterals) and the
-// other Go constructs of the tokens (GALA-E0121 to GALA-E0132, goHabits) are
-// merged in by position, so a construct leads the syntax errors after it.
+// The Go function literals of the tree (GALA-E0117, goFuncLiterals), its
+// assignments to a lambda (GALA-E0155, lambdaTargets) and the constructs of
+// the tokens (GALA-E0121 to GALA-E0132 and GALA-E0155, goHabits) are merged in
+// by position, so a construct leads the syntax errors after it.
 //
 // When there are constructs of goHabits, the syntax errors are those of
 // reparse, the parse of ts, run on the tokens without them (withoutHabits):
@@ -58,13 +59,16 @@ func nativeSyntaxErrors(tree *native.GalaTree, ts *native.GalaTokens, parseErrs 
 	var found []*galaerr.SemanticError
 	if tree != nil {
 		found = goFuncLiterals(tree)
+		if len(parseErrs) == 0 {
+			found = append(found, lambdaTargets(tree)...)
+		}
 	}
 	for _, h := range habits {
 		if h.err != nil { // nil: cut without a diagnostic of its own
 			found = append(found, h.err)
 		}
 	}
-	if len(habits) > 0 {
+	if len(found) > 1 {
 		slices.SortStableFunc(found, func(a, b *galaerr.SemanticError) int {
 			return cmp.Or(cmp.Compare(a.Line, b.Line), cmp.Compare(a.Column, b.Column))
 		})

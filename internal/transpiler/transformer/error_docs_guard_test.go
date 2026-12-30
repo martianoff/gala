@@ -2306,6 +2306,22 @@ func main() {
 			},
 		},
 		{
+			name: "assignment as a lambda body",
+			code: galaerr.CodeLambdaAssignment, // GALA-E0155
+			render: func(t *testing.T) string {
+				return renderRepro(t, "main.gala", `package main
+
+import . "martianoff/gala/collection_immutable"
+
+func main() {
+    var total = 0
+    ListOf(1, 2).ForEach((x) => total += x)
+    Println(total)
+}
+`)
+			},
+		},
+		{
 			name: "range over an Array",
 			code: galaerr.CodeRangeOverGalaType, // GALA-E0133
 			render: func(t *testing.T) string {
