@@ -365,7 +365,8 @@ import (
 //
 // v80: std's payload holds the metadata of the prelude types it declares in
 // hand-written Go (EmbeddedFS), synthesized from that Go. A v79 payload lacks
-// it, and the transformer no longer registers any.
+// it, and the transformer no longer registers any. A Go struct records whether
+// it embeds a field (GoTypeData.Embeds).
 const CacheVersion = "v80"
 
 // CompilerVersion is set by the CLI to include the compiler version and git commit

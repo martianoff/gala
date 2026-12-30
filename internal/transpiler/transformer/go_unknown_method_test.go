@@ -10,24 +10,45 @@ import (
 // TestGoMethodsOfTypeWithGalaMethods covers a Go struct that its package also
 // gives methods in GALA: the methods declared in Go, one returning
 // (int, error) included, and one promoted from an embedded GALA struct are
-// found beside those.
+// found beside those, and count for an interface. A misspelled method is still
+// GALA-E0044 on a struct that embeds nothing.
 func TestGoMethodsOfTypeWithGalaMethods(t *testing.T) {
-	files, _ := samePackageModule("lib", `package lib
+	transpile := func(body string) error {
+		files, _ := samePackageModule("lib", `package lib
 
-type Plain struct {
-	Base
-	N int
-}
-
-func MakePlain() Plain { return Plain{N: 1} }
+type Plain struct{ N int }
 
 func (p Plain) Load() (int, error) { return p.N, nil }
-`, "package lib\n\nstruct Base(Id int)\n\nfunc (b Base) FromBase() int = 5\n\nfunc (p Plain) Extra() int = 2\n")
-	files["main.gala"] = "package main\n\nimport \"example.com/sibs/lib\"\n\n" +
-		"func run(p lib.Plain) Try[int] = p.Load().Map((n) => n + p.Extra())\n\n" +
-		"func base(p lib.Plain) int = p.FromBase()\n"
-	_, err := transpileInModule(t, files, "main.gala")
-	require.NoError(t, err)
+
+func (p Plain) Close() error { return nil }
+
+type Holder struct{ Base }
+`, `package lib
+
+struct Base(Id int)
+
+func (b Base) FromBase() int = 5
+
+func (p Plain) Extra() int = 2
+
+func (h Holder) Own() int = 3
+`)
+		files["main.gala"] = "package main\n\nimport \"example.com/sibs/lib\"\n\n" + body
+		_, err := transpileInModule(t, files, "main.gala")
+		return err
+	}
+	for name, body := range map[string]string{
+		"a Go method":         "func run(p lib.Plain) Try[int] = p.Load().Map((n) => n + p.Extra())\n",
+		"a promoted method":   "func run(h lib.Holder) int = h.FromBase() + h.Own()\n",
+		"an interface of one": "type Closes interface {\n    Close() error\n}\n\nfunc shut(c Closes) error = c.Close()\n\nfunc run(p lib.Plain) error = shut(p)\n",
+	} {
+		t.Run(name, func(t *testing.T) { require.NoError(t, transpile(body)) })
+	}
+
+	err := transpile("func run(p lib.Plain) int = p.Extr()\n")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "GALA-E0044")
+	assert.Contains(t, err.Error(), "did you mean `Extra`?")
 }
 
 // TestEmbeddedFSMethods covers std's EmbeddedFS, a prelude type declared in Go:

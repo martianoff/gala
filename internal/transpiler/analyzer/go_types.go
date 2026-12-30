@@ -2239,6 +2239,7 @@ func extractTypeData(tn *types.TypeName, forceKind string, own bool) *transpiler
 	if s, ok := typ.Underlying().(*types.Struct); ok {
 		for i := 0; i < s.NumFields(); i++ {
 			f := s.Field(i)
+			data.Embeds = data.Embeds || f.Embedded()
 			if visible(f) {
 				data.Fields[f.Name()] = spelledGoTypeIn(f.Type(), ownPackage(tn.Pkg(), own))
 				data.FieldOrder = append(data.FieldOrder, f.Name())

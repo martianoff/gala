@@ -194,7 +194,7 @@ func (t *galaASTTransformer) unknownMethodError(
 	if _, declared := goMethods[method]; declared {
 		return nil
 	}
-	if !t.canJudgeMembers(typeMeta, recvType) || t.isGoTypeWithGalaMethods(typeMeta, recvType) {
+	if !t.canJudgeMembers(typeMeta, recvType) || t.mayHaveGoMember(typeMeta, method) {
 		return nil
 	}
 	// A field holding a function is called the same way a method is; the field
@@ -222,11 +222,12 @@ func (t *galaASTTransformer) unknownMethodError(
 	return err
 }
 
-// isGoTypeWithGalaMethods reports whether typeMeta describes a type its package
-// declares in hand-written Go and gives methods in GALA. Its metadata then
-// holds those methods only, not the ones declared in Go or promoted from an
-// embedded type, so a method missing from it may exist.
-func (t *galaASTTransformer) isGoTypeWithGalaMethods(typeMeta *transpiler.TypeMetadata, typ transpiler.Type) bool {
+// mayHaveGoMember reports whether the type typeMeta describes has, or may have,
+// the member name from hand-written Go that its metadata does not record. That
+// is a type its package declares in Go and gives methods in GALA: the metadata
+// holds those methods only. When the Go struct embeds a type, a promoted
+// method may be unknown too.
+func (t *galaASTTransformer) mayHaveGoMember(typeMeta *transpiler.TypeMetadata, name string) bool {
 	if declaredInGala(typeMeta) {
 		return false
 	}
@@ -235,11 +236,8 @@ func (t *galaASTTransformer) isGoTypeWithGalaMethods(typeMeta *transpiler.TypeMe
 			return false // synthesized from the Go type, whole method set and all
 		}
 	}
-	if p, ok := typ.(transpiler.PointerType); ok {
-		typ = p.Elem
-	}
-	_, data := t.goTypeDataFor(receiverBase(typ))
-	return data != nil
+	data := t.goTypeInfo.GetTypeData(typeMeta.Package + "." + typeMeta.Name)
+	return data != nil && (data.Embeds || data.Methods[name] != nil || data.Fields[name] != nil)
 }
 
 // checkMethodVisibility rejects a call of a method another package's GALA type
