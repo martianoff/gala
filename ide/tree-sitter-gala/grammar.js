@@ -626,13 +626,13 @@ module.exports = grammar({
     // partialFunctionLiteral: '{' caseClause+ '}'
     partial_function_literal: $ => seq('{', repeat1($.case_clause), '}'),
 
-    // caseClause: 'case' pattern (IF guard=expression)? '=>' (simpleStatement | block)
+    // caseClause: 'case' pattern (IF guard=expression)? '=>' (simpleStatement | returnStatement | block)
     case_clause: $ => seq(
       'case',
       field('pattern', $._pattern),
       optional(seq('if', field('guard', $._expression))),
       '=>',
-      field('body', choice($._simple_statement, $.block)),
+      field('body', choice($._simple_statement, $.return_statement, $.block)),
     ),
 
     // pattern: expression ELLIPSIS | expression | identifier ':' type

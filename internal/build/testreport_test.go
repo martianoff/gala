@@ -283,6 +283,7 @@ func TestTestReport_SkipsPackagesWithoutTests(t *testing.T) {
 func TestTestReport_SortsSuitesAndKeepsXMLValid(t *testing.T) {
 	report, _, _ := readReport(t, eventStream(
 		`{"Action":"run","Package":"gala-build-workspace/gen/zeta","Test":"TestZ"}`,
+		`{"Action":"output","Package":"gala-build-workspace/gen/zeta","Test":"TestZ","Output":"--- PASS: TestZ (0.000s)\n"}`,
 		`{"Action":"pass","Package":"gala-build-workspace/gen/zeta","Test":"TestZ","Elapsed":0.5}`,
 		`{"Action":"pass","Package":"gala-build-workspace/gen/zeta","Elapsed":0.5}`,
 		`{"Action":"run",`+pkgMain+`,"Test":"TestColor"}`,
@@ -314,6 +315,7 @@ func TestTestReport_BuildFailureBeforeAnyEvent(t *testing.T) {
 func TestTestReport_Summary(t *testing.T) {
 	report, _, _ := readReport(t, eventStream(
 		`{"Action":"run",`+pkgMain+`,"Test":"TestAdd"}`,
+		`{"Action":"output",`+pkgMain+`,"Test":"TestAdd","Output":"--- PASS: TestAdd (0.000s)\n"}`,
 		`{"Action":"pass",`+pkgMain+`,"Test":"TestAdd","Elapsed":0}`,
 		`{"Action":"run",`+pkgMain+`,"Test":"TestBad"}`,
 		`{"Action":"output",`+pkgMain+`,"Test":"TestBad","Output":"    ERROR: expected 4, got 3\n"}`,
@@ -327,6 +329,7 @@ func TestTestReport_Summary(t *testing.T) {
 		`{"Action":"skip",`+pkgMain+`,"Test":"TestSkip","Elapsed":0}`,
 		`{"Action":"fail",`+pkgMain+`,"Elapsed":0.1}`,
 		`{"Action":"run","Package":"gala-build-workspace/gen/sub","Test":"TestMul"}`,
+		`{"Action":"output","Package":"gala-build-workspace/gen/sub","Test":"TestMul","Output":"--- PASS: TestMul (0.000s)\n"}`,
 		`{"Action":"pass","Package":"gala-build-workspace/gen/sub","Test":"TestMul","Elapsed":0}`,
 		`{"Action":"pass","Package":"gala-build-workspace/gen/sub","Elapsed":0.1}`,
 		`{"ImportPath":"gala-build-workspace/gen/broken [gala-build-workspace/gen/broken.test]","Action":"build-output","Output":"broken.gala:3: undefined: x\n"}`,
@@ -422,6 +425,7 @@ func TestTestReport_LoggedLinesThatLookLikeFraming(t *testing.T) {
 func TestFinishTestRun_LateErrorIsInTheSummary(t *testing.T) {
 	report, _, _ := readReport(t, eventStream(
 		`{"Action":"run",`+pkgMain+`,"Test":"TestOK"}`,
+		`{"Action":"output",`+pkgMain+`,"Test":"TestOK","Output":"--- PASS: TestOK (0.000s)\n"}`,
 		`{"Action":"pass",`+pkgMain+`,"Test":"TestOK","Elapsed":0}`,
 		`{"Action":"pass",`+pkgMain+`,"Elapsed":0.1}`,
 	), false)
@@ -458,6 +462,7 @@ func TestConsumeTestEvents_LongLine(t *testing.T) {
 	report, _, _ := readReport(t, eventStream(
 		`{"Action":"run",`+pkgMain+`,"Test":"TestBig"}`,
 		`{"Action":"output",`+pkgMain+`,"Test":"TestBig","Output":"`+long+`\n"}`,
+		`{"Action":"output",`+pkgMain+`,"Test":"TestBig","Output":"--- PASS: TestBig (0.000s)\n"}`,
 		`{"Action":"pass",`+pkgMain+`,"Test":"TestBig","Elapsed":0}`,
 		`{"Action":"pass",`+pkgMain+`,"Elapsed":0.1}`,
 	), false)

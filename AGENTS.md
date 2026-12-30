@@ -107,7 +107,8 @@ go mod tidy && bazel run //:gazelle && bazel run //:gazelle-update-repos && baze
 ### Tools that make an agent loop faster
 
 - `gala build --json ./main.gala` — diagnostics as JSON (`code`, `message`, `hint`, `file`,
-  `line`, `column`, `docsUrl`). Prefer it over parsing framed text output.
+  `line`, `column`, `docsUrl`; `"source": "go"` marks an error from the Go compiler). Prefer
+  it over parsing framed text output.
 - `gala explain GALA-E0044` — the full reference page for a diagnostic code, offline.
 - `gala lsp` — hover shows inferred types and std signatures; use it instead of guessing.
 - Verify GALA examples with a full `gala build`, not `gala transpile` — transpile alone

@@ -253,6 +253,9 @@ func bodyStatements(root native.GalaNodeRef) treeCounts {
 			}
 		case native.GalaKIND_caseClause:
 			c.cases++
+			if _, ok := galaparser.OnlyNativeKid(n, native.GalaKIND_returnStatement); ok {
+				c.stmts++ // `=> return v`, a block of one statement
+			}
 			if b, ok := galaparser.OnlyNativeKid(n, native.GalaKIND_block); ok {
 				block(b)
 			}

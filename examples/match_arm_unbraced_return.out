@@ -1,0 +1,20 @@
+3 1 -1
+10 20
+other 3
+6
+reporting 1
+reported
+one
+one not one: 2
+5 -1
+None() Some(one)
+widened 2
+Some(many)
+odd 1
+odd 3
+odd 5
+-3 400 0
+lambda 2
+Some(one) Some(other)
+no value here
+11 2

@@ -193,6 +193,11 @@ func (t *galaASTTransformer) lowerOperatorsNative(n native.GalaNodeRef) (ast.Exp
 			return nil, err
 		}
 		// The left operand is the chain so far, from first to prev.
+		if bin, isBin := result.(*ast.BinaryExpr); isBin {
+			if err = t.checkConstDivisor(tok, bin.X, bin.Y, srcNode{node: operand}); err != nil {
+				return nil, err
+			}
+		}
 		if err = t.checkConstOperand(tok, srcNode{node: first}, srcNode{node: prev}, srcNode{node: operand}, result); err != nil {
 			return nil, err
 		}

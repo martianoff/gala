@@ -624,7 +624,14 @@ func (t *galaASTTransformer) lowerCallSuffix(base ast.Expr, c callSrc) (ast.Expr
 		return &ast.CallExpr{Fun: base, Args: nil}, nil
 	}
 
-	return t.transformCallWithArgsCtx(base, c)
+	call, err := t.transformCallWithArgsCtx(base, c)
+	if err != nil {
+		return nil, err
+	}
+	if err := t.checkConstConversion(call, c); err != nil {
+		return nil, err
+	}
+	return call, nil
 }
 
 // resolveReceiverTypeAndLookupKey normalizes the inferred type of a call
@@ -1825,6 +1832,21 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 	}
 	if err := flushDeferred(); err != nil {
 		return true, nil, err
+	}
+	if methodMeta != nil {
+		for i, arg := range mArgs {
+			pi := methodParamIndex(methodMeta, i)
+			if pi < 0 || i >= len(slots) || !slots[i].ok() || slots[i].spread() {
+				continue
+			}
+			v, verr := t.argContent(slots[i])
+			if verr != nil {
+				continue
+			}
+			if err := t.checkLambdaResult(methodMeta.ParamTypes[pi], arg, v, method, typeMeta); err != nil {
+				return true, nil, err
+			}
+		}
 	}
 	// A reference to a generic function takes its type arguments from the
 	// parameter it fills, once the method's own are known.
@@ -5777,6 +5799,9 @@ func (t *galaASTTransformer) transformCallWithArgsCtx(fun ast.Expr, c callSrc) (
 		return nil, err
 	}
 	if err := t.checkGenericFuncConstArgs(c, args, namedArgs, callCtx); err != nil {
+		return nil, err
+	}
+	if err := t.checkFuncLambdaResults(c, args, namedArgs, callCtx); err != nil {
 		return nil, err
 	}
 	if err := t.checkConstraintTypeArgs(c, callCtx); err != nil {

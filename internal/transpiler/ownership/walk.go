@@ -615,9 +615,7 @@ func firstWord(n native.GalaNodeRef) string {
 
 func (w *walker) statement(s native.StatementNode, u use) {
 	if r := s.ReturnStatement(); r.Ok() {
-		if r.Expression().Ok() {
-			w.ret(r.Expression().GalaNodeRef)
-		}
+		w.returnStatement(r)
 		return
 	}
 	d := s.Declaration()
@@ -645,6 +643,12 @@ func (w *walker) statement(s native.StatementNode, u use) {
 		w.simple(d.SimpleStatement(), u)
 	default:
 		w.generic(d.GalaNodeRef)
+	}
+}
+
+func (w *walker) returnStatement(r native.ReturnStatementNode) {
+	if r.Expression().Ok() {
+		w.ret(r.Expression().GalaNodeRef)
 	}
 }
 
@@ -818,6 +822,9 @@ func (w *walker) isFresh(e native.GalaNodeRef) bool {
 			return false
 		}
 		for _, c := range p.AllCaseClause() {
+			if c.GetBodyReturn().Ok() {
+				continue // checked by ret
+			}
 			if !w.freshBody(c.GetBodyBlock(), c.GetBodyStmt()) {
 				return false
 			}
@@ -1694,6 +1701,8 @@ func (w *walker) caseClause(c native.CaseClauseNode, u use, subj transpiler.Type
 		}
 		if b := c.GetBodyBlock(); b.Ok() {
 			w.block(b, u)
+		} else if r := c.GetBodyReturn(); r.Ok() {
+			w.returnStatement(r)
 		} else if s := c.GetBodyStmt(); s.Ok() {
 			w.simple(s, u)
 		}

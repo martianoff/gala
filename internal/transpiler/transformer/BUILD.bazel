@@ -102,6 +102,7 @@ go_library(
         "type_inference.go",
         "type_inference_calls.go",
         "type_params.go",
+        "type_mismatch.go",
         "type_param_args.go",
         "type_param_slot.go",
         "type_subst.go",
@@ -204,6 +205,7 @@ go_test(
         "concurrency_check_message_test.go",
         "concurrency_check_test.go",
         "conflict_test.go",
+        "const_overflow_test.go",
         "constraint_core_inference_test.go",
         "control_clause_composite_lit_test.go",
         "control_flow_test.go",
@@ -308,6 +310,7 @@ go_test(
         "lambda_branches_generic_result_test.go",
         "lambda_expected_type_test.go",
         "lambda_param_receiver_test.go",
+        "lambda_result_mismatch_test.go",
         "lambda_return_slot_test.go",
         "lambda_wildcard_param_test.go",
         "line_directives_test.go",
@@ -329,6 +332,7 @@ go_test(
         "match_return_type_test.go",
         "match_stmt_dispatch_test.go",
         "match_test.go",
+        "match_unbraced_return_test.go",
         "match_var_field_pattern_test.go",
         "match_void_dispatch_test.go",
         "method_receiver_alias_test.go",
@@ -510,7 +514,9 @@ go_test(
         # error_docs_completeness_test.go also checks for every code.
         "//website:pages",
         "//collection_immutable:gala_sources",
+        "//collection_immutable:json.go",
         "//collection_mutable:gala_sources",
+        "//collection_mutable:json.go",
         "//examples:single_file_gala_sources",
         # The sibling packages that multi-file examples import. Without them
         # the corpus guards cover far less under the Linux sandbox than they do
@@ -569,6 +575,7 @@ go_test(
         "//yaml:codec.go",
         "//std:embedded_fs.go",
         "//std:interfaces.go",
+        "//std:json.go",
         "//std:types.go",
     ] + glob(
         # Read from the working directory: the tests by

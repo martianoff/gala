@@ -216,3 +216,46 @@ val r = strconv.Atoi(s) match {
         (expression_statement
           (unary_expression
             (int_literal)))))))
+
+==================
+Return as an unbraced arm body
+==================
+
+package main
+
+func f(n int) {
+    n match {
+        case 1 => return
+        case 2 => return n * 10
+        case _ => { return }
+    }
+}
+
+---
+
+(source_file
+  (package_clause
+    (package_identifier))
+  (function_declaration
+    (identifier)
+    (parameter_list
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (block
+      (expression_statement
+        (match_expression
+          (identifier)
+          (case_clause
+            (int_literal)
+            (return_statement))
+          (case_clause
+            (int_literal)
+            (return_statement
+              (binary_expression
+                (identifier)
+                (int_literal))))
+          (case_clause
+            (identifier)
+            (block
+              (return_statement))))))))

@@ -883,8 +883,10 @@ const (
 	// it takes: the type of the other operand of a binary operator (`x * 1.5`
 	// for an `int` x, `b + 300` for a `byte` b) or the type of the slot it
 	// fills (`3` for a `string` parameter or field). GALA follows Go's rules
-	// for untyped constants and converts nothing implicitly; such code used
-	// to reach `go build`, which reported "1.5 (untyped float constant)
+	// for untyped constants and converts nothing implicitly, and rejects,
+	// as Go does, a constant its default type (`val big = 1 << 70`) or the
+	// type it is converted to (`int8(200)`) cannot hold, and a constant zero
+	// divisor (`n / 0`). Such code used to reach `go build`, which reported "1.5 (untyped float constant)
 	// truncated to int" against the generated code.
 	CodeConstantMisfit ErrorCode = "GALA-E0091"
 
@@ -1298,6 +1300,14 @@ const (
 	// to pass GALA and fail `go build` with "cannot use ... (value of struct
 	// type Cfg) as *Cfg value".
 	CodeCopyForPointer ErrorCode = "GALA-E0153"
+
+	// E0156: a value of one GALA type fills a place declared to take
+	// another: a lambda returning an `Option[int]` passed to `FlatMap`,
+	// which declares `func(T) Array[U]`. Only two types known for certain
+	// and built by different type constructors are compared. Such code used
+	// to pass GALA and fail `go build` with "type func(x int)
+	// std.Option[int] ... does not match inferred type".
+	CodeTypeMismatch ErrorCode = "GALA-E0156"
 )
 
 // InternalTransformerPanicHint is the hint attached to every GALA-E0017.

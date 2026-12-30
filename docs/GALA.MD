@@ -269,28 +269,16 @@ func answer() int = 42      // returns 42
 ```
 
 > **Note:** In a function with a result type, the expression after `=` is implicitly the
-> return value, and `return` statements are not supported. This includes match arms —
-> use expression arms (the value itself), not `return` statements:
+> return value, so it is not written with `return` (`= return 42` is a parse error). In a
+> match there, let each arm be its value:
 >
 > ```gala
-> // CORRECT: expression arms — values are implicit returns
 > func classify(x int) string = x match {
 >     case 0 => "zero"
 >     case _ => "other"
 > }
 >
-> // WRONG: return is not an expression — this causes a parse error
-> // func classify(x int) string = x match {
-> //     case 0 => return "zero"
-> // }
->
-> // If you need return statements, use a block-bodied function:
-> func classify(x int) string {
->     return x match {
->         case 0 => "zero"
->         case _ => "other"
->     }
-> }
+> // `case 0 => return "zero"` means the same here, and the `return` adds nothing.
 > ```
 
 ### Local Functions
@@ -1942,6 +1930,24 @@ val desc = flag match {
 }
 ```
 
+**Precedence:** `match` binds tighter than every operator, unlike in Scala. Its subject is the operand directly before it, together with that operand's own calls, selectors and indexes. So `a + b match { ... }` means `a + (b match { ... })`, and `!ok match { ... }` means `!(ok match { ... })`. Parenthesize a subject that contains an operator:
+
+```gala
+package main
+
+func main() {
+    val whole = (1 + 2) match {
+        case 3 => 10
+        case _ => 20
+    }
+    val rightOnly = 1 + 2 match { // the subject is 2
+        case 3 => 10
+        case _ => 20
+    }
+    Println(whole, rightOnly) // 10 21
+}
+```
+
 **Unused variable rule:** All variables extracted in match patterns must be referenced in the branch body or guard expression. Unused variables cause a compiler error. Use `_` to explicitly discard values you don't need:
 
 <!-- doc-check: fragment -->
@@ -2583,7 +2589,8 @@ for i := 0; i < 6; i++ {
 // Prints 0, 2, 3
 ```
 
-A `return` in such an arm likewise returns from the enclosing function.
+A `return` in such an arm, `case 1 => return x` or `case 1 => { return x }`,
+likewise returns from the enclosing function.
 
 So do `break`, `continue` and `return` in an arm of a `match`, or a branch of
 an if-expression, that a local `val` or `var` is initialized with — one name,
@@ -5088,6 +5095,24 @@ colors.Hits = colors.Hits + 1        // OK: a var
 ### Go Encoders and `fmt`
 
 Go's reflection-based encoders and `fmt` see an immutable value as the value it holds, not as the `std.Immutable[T]` wrapper. `encoding/json` encodes and decodes it as a `T`, YAML libraries that use the `MarshalYAML`/`UnmarshalYAML` convention (`gopkg.in/yaml.v2` and `v3`) do the same, and `%v` prints the value. `json.Marshal` of `struct LineItem(SKU string, Qty int)` gives `{"SKU":"A-1","Qty":3}`, and `json.Unmarshal` fills the fields back in. The keys are the field names: GALA has no struct tags ([GALA-E0085](errors/GALA-E0085.md)), so other keys come from [`Codec[T]`](#json). Like any `json.Unmarshaler`, the field does not see a `json.Decoder`'s `DisallowUnknownFields` or `UseNumber`. As for any Go struct, encoders and `fmt` only look inside exported fields: a field whose name starts with a lower-case letter is skipped by encoders, and in a block-form struct printed by `%v` as its wrapper. A shorthand struct prints every field by its value ([How Values Print](#how-values-print)).
+
+The collections of `collection_immutable` and `collection_mutable`, and `Option`, encode through `encoding/json` as the data they hold, at the root, nested, or in a field, and `json.Unmarshal` reads them back:
+
+| Type | JSON |
+|------|------|
+| `Array`, `List`, `HashSet`, `TreeSet` | an array; `[]` when empty. An `Array[byte]` is an array of numbers, not base64 text |
+| `HashMap` | an object, `{}` when empty, its keys sorted by their text, as a Go map's are |
+| `TreeMap` | an object in the map's own key order |
+| `Option` | the value of a `Some`, `null` for `None` |
+
+A map key is written as Go writes a map's: a string or an integer by its value, an `encoding.TextMarshaler` by its text (reading one back takes an `encoding.TextUnmarshaler`). Any other key type is an error. In a decode:
+
+- A field the document leaves out keeps its value, which in a new struct is `None` or an empty collection. `null` gives `None` or an empty collection. A field typed `Ptr` of a mutable collection is a Go pointer, which `null` sets to nil.
+- An array replaces the elements. An object adds to the entries the map already has, as with a Go map, and the last of a repeated key wins.
+- `Some(None())` of an `Option[Option[T]]` is written as `null`, so it reads back as `None()`.
+- A `json.Decoder`'s `DisallowUnknownFields` and `UseNumber` do not reach inside a collection or an `Option`.
+
+`Either` and `Try` have no JSON form of their own: `encoding/json` writes their fields. YAML libraries do not see inside a collection or an `Option`; use [`yaml.Codec[T]`](#yaml) for them.
 
 ### Struct Fields Declared `Immutable[T]`
 

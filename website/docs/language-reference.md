@@ -1048,6 +1048,24 @@ val desc = flag match {
 }
 ```
 
+**Precedence:** `match` binds tighter than every operator, unlike in Scala. Its subject is the operand directly before it, together with that operand's own calls, selectors and indexes. So `a + b match { ... }` means `a + (b match { ... })`, and `!ok match { ... }` means `!(ok match { ... })`. Parenthesize a subject that contains an operator:
+
+```gala
+package main
+
+func main() {
+    val whole = (1 + 2) match {
+        case 3 => 10
+        case _ => 20
+    }
+    val rightOnly = 1 + 2 match { // the subject is 2
+        case 3 => 10
+        case _ => 20
+    }
+    Println(whole, rightOnly) // 10 21
+}
+```
+
 A `match` used as a statement (its value discarded) is side-effect dispatch: its arms need not share a type, and each arm is a statement. An arm may make a call, assign or do nothing, but an arm that is, or in braces ends in, a plain value (a literal, name, operator expression or lambda) is rejected as evaluated but not used.
 
 #### Stable Identifiers (Constants in Patterns)
@@ -1280,7 +1298,8 @@ for i := 0; i < 6; i++ {
 // Prints 0, 2, 3
 ```
 
-A `return` in such an arm likewise returns from the enclosing function.
+A `return` in such an arm, `case 1 => return x` or `case 1 => { return x }`,
+likewise returns from the enclosing function.
 
 So do `break`, `continue` and `return` in an arm of a `match`, or a branch of an if-expression, that a local `val` or `var` is initialized with — one name, or a tuple destructuring `val (a, b) = ...` — or a variable is assigned (`val x = i match { case 2 => break ... }`): the other arms give `x` its value.
 
@@ -1995,6 +2014,24 @@ colors.Hits = colors.Hits + 1        // OK: a var
 
 ### Go Encoders and `fmt`
 Go's reflection-based encoders and `fmt` see an immutable value as the value it holds, not the `std.Immutable[T]` wrapper: `encoding/json` and YAML libraries using the `MarshalYAML`/`UnmarshalYAML` convention (`gopkg.in/yaml.v2`, `v3`) encode and decode it as a `T`, and `%v` prints the value. The keys are the field names: GALA has no struct tags ([GALA-E0085](/docs/errors/gala-e0085/)), so other keys come from `Codec[T]` in the `json` and `yaml` packages. A `json.Decoder`'s `DisallowUnknownFields` and `UseNumber` do not reach inside the field. Encoders and `fmt` only look inside exported fields: a lower-case field is skipped by encoders, and in a block-form struct printed by `%v` as its wrapper. A shorthand struct prints every field by its value ([How Values Print](#how-values-print)).
+
+The collections of `collection_immutable` and `collection_mutable`, and `Option`, encode through `encoding/json` as the data they hold, at the root, nested, or in a field, and `json.Unmarshal` reads them back:
+
+| Type | JSON |
+|------|------|
+| `Array`, `List`, `HashSet`, `TreeSet` | an array; `[]` when empty. An `Array[byte]` is an array of numbers, not base64 text |
+| `HashMap` | an object, `{}` when empty, its keys sorted by their text, as a Go map's are |
+| `TreeMap` | an object in the map's own key order |
+| `Option` | the value of a `Some`, `null` for `None` |
+
+A map key is written as Go writes a map's: a string or an integer by its value, an `encoding.TextMarshaler` by its text (reading one back takes an `encoding.TextUnmarshaler`). Any other key type is an error. In a decode:
+
+- A field the document leaves out keeps its value, which in a new struct is `None` or an empty collection. `null` gives `None` or an empty collection. A field typed `Ptr` of a mutable collection is a Go pointer, which `null` sets to nil.
+- An array replaces the elements. An object adds to the entries the map already has, as with a Go map, and the last of a repeated key wins.
+- `Some(None())` of an `Option[Option[T]]` is written as `null`, so it reads back as `None()`.
+- A `json.Decoder`'s `DisallowUnknownFields` and `UseNumber` do not reach inside a collection or an `Option`.
+
+`Either` and `Try` have no JSON form of their own: `encoding/json` writes their fields. YAML libraries do not see inside a collection or an `Option`; use [`yaml.Codec[T]`](/docs/yaml/) for them.
 
 ### Struct Fields Declared `Immutable[T]`
 A shorthand struct field declared `Immutable[T]` is the same field as one declared `T`: it takes a `T` (positionally, by name, as a `Copy` override or as its default), wrapped once, and reads as a `T`. So is one declared with an alias of `Immutable[T]` (`type Count Immutable[int]`), wherever the alias is declared. An explicit `val` field or a block-form field declared `Immutable[T]` holds the `Immutable[T]` it names.

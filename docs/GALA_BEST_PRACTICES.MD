@@ -151,6 +151,7 @@ func copyFile(src string, dst string) Try[int] = Try(() => {
 - **Replace iota enums with sealed cases** — `case Red() case Green() case Blue()`.
 - **Use guards, not nested ifs** — `case n: int if n > 0 =>`.
 - **One arm for several values** — `case "debug" | "development" =>`, not a Go-style `case 1, 2:`. Alternatives bind no names; use `_` inside them. ([Alternative Patterns](GALA.MD#alternative-patterns))
+- **Parenthesize a subject that contains an operator** — `(n % 3) match { ... }`; `n % 3 match { ... }` matches only `3`. ([§6 Match Expression](GALA.MD#match-expression))
 - **Use sequence patterns** for `Array`/`List` — `case List(first, second, rest...) =>`.
 
 ---
