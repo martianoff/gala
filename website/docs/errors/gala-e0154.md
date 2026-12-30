@@ -31,6 +31,7 @@ func (e Email) Address() string = e.address
 
 `main.gala`:
 
+<!-- doc-check: fragment -->
 ```gala
 package main
 
