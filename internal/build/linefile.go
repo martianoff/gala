@@ -34,6 +34,16 @@ func trimPathEnabled(goflags string) bool {
 	return trim
 }
 
+// lineFileRoot returns the name the project's module goes by in its //line
+// directives (see lineFileFor): its module path, or "" without a gala.mod,
+// when its sources go by their path in the project directory.
+func (b *Builder) lineFileRoot() string {
+	if root := b.galaMod.Module.Path; root != standaloneModulePath {
+		return root
+	}
+	return ""
+}
+
 // lineFileFor returns the name the //line directives give file, a .gala source
 // of the module rooted at moduleDir, under -trimpath: root, the name the
 // module goes by (its import path, with @version for a module-cache copy, or

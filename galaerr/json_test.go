@@ -2,6 +2,7 @@ package galaerr_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 
 	"martianoff/gala/galaerr"
@@ -79,6 +80,27 @@ func TestRenderJSONAlwaysValid(t *testing.T) {
 	require.NoError(t, jsonErr)
 	require.NoError(t, json.Unmarshal([]byte(empty), &got))
 	require.Empty(t, got.Diagnostics)
+}
+
+// TestDiagnosticsOfAGoToolError checks that the errors a go command printed
+// replace the bare "exit status 1", which stays the error's text.
+func TestDiagnosticsOfAGoToolError(t *testing.T) {
+	printed := []galaerr.Diagnostic{
+		{Severity: "error", Source: galaerr.SourceGo, File: "main.gala", Line: 8, Message: "undefined: x"},
+		{Severity: "error", Source: galaerr.SourceGo, Message: "too many errors"},
+	}
+	err := fmt.Errorf("go build: %w", &galaerr.GoToolError{Err: errorsNew("exit status 1"), Diagnostics: printed})
+	require.Equal(t, "go build: exit status 1", err.Error())
+	require.Equal(t, printed, galaerr.Diagnostics(err))
+
+	out, jsonErr := galaerr.RenderJSON(err)
+	require.NoError(t, jsonErr)
+	require.Contains(t, out, `"source": "go"`)
+
+	// GALA's own diagnostics have no source field.
+	out, jsonErr = galaerr.RenderJSON(galaerr.NewSyntaxError(9, 2, "no viable alternative"))
+	require.NoError(t, jsonErr)
+	require.NotContains(t, out, "source")
 }
 
 // errorsNew is a local helper so the test does not import "errors" solely for

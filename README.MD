@@ -658,7 +658,7 @@ Codes are opaque and never change meaning, so tools and tests can pin to them, a
 The same information is available to tools and coding agents without scraping text:
 
 ```bash
-gala build --json .                       # diagnostics as JSON: code, message, hint, file, line, column, docsUrl
+gala build --json .                       # diagnostics as JSON: code, message, hint, file, line, column, docsUrl, source
 gala explain GALA-E0035                   # a code's full reference page, offline
 gala doc collection_immutable.Array       # every method on Array, from the terminal (add --json for tools)
 ```
