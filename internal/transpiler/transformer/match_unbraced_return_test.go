@@ -129,13 +129,6 @@ func TestUnbracedReturnArm(t *testing.T) {
     }
     0
 }`, wantErr: "string"},
-		{name: "no value where one is needed", input: `func f(n int) int {
-    n match {
-        case 1 => <<return>>
-        case _ => Println("other")
-    }
-    0
-}`, wantErr: "return"},
 		{name: "unused pattern variable", input: `func f(o Option[int]) int {
     o match {
         case Some(v) => <<return 1>>

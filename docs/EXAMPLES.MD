@@ -452,6 +452,27 @@ func main() {
 }
 ```
 
+## Return from a Match Arm Example
+
+A `return` in an arm leaves the enclosing function. It needs no braces:
+
+```gala
+package main
+
+func firstLine(doc Option[string]) string {
+    val text = doc match {
+        case Some(t) => t
+        case None()  => return "(no document)"
+    }
+    s"first line: $text"
+}
+
+func main() {
+    Println(firstLine(Some("hello")))
+    Println(firstLine(None()))
+}
+```
+
 ## Sealed View Example
 
 A type with `MatchView() S`, `S` sealed, is matched with `S`'s variants ([Sealed Views](GALA.MD#sealed-views)):

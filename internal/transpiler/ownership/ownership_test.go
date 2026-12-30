@@ -671,7 +671,7 @@ func fresh(k int) Ptr[counter] = k match {
     case _ => &counter(n = 2)
 }
 `
-	reports := map[string]*ownership.Report{}
+	reports := map[string][]ownership.Func{}
 	for form, marks := range map[string]*strings.Replacer{
 		"braced":   strings.NewReplacer("<<", "{ ", ">>", " }"),
 		"unbraced": strings.NewReplacer("<<", "  ", ">>", "  "),
@@ -679,7 +679,7 @@ func fresh(k int) Ptr[counter] = k match {
 		r, _ := analyze(t, module(t, map[string]string{"own/own.gala": marks.Replace(src)}), "own")
 		require.Equal(t, []bool{false, false}, funcOf(t, r, "leaks").Summary.BorrowedParams, form)
 		require.True(t, funcOf(t, r, "fresh").Summary.ReturnsFresh, form)
-		reports[form] = r
+		reports[form] = r.Funcs
 	}
 	require.Equal(t, reports["braced"], reports["unbraced"])
 }

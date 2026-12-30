@@ -31,7 +31,7 @@ examples/local_function_lambda.gala: truncated	f8da3bc2cbd1b575	12db25bf1f7a7db2
 examples/local_function_lambda.gala: unclosed call	085d1fd94e8f80eb	bf4c7723f6fea7c3
 examples/match_stmt_true_dangle.gala: half-typed declaration	3a6c3ca2c56ce85d	3b998cfddac47974
 examples/match_stmt_true_dangle.gala: member being typed	ce48222291036438	75277de94228ec32
-examples/match_stmt_true_dangle.gala: truncated	58dcb1ba5456131f	2d1704cae4eb0f3a
+examples/match_stmt_true_dangle.gala: truncated	58dcb1ba5456131f	dcc734230ca42d40
 examples/match_stmt_true_dangle.gala: unclosed call	db6b159a02e0ed89	159a7afbd45afbc2
 examples/sourcemap_imports_demo.gala: unclosed call	ec39e3dc68c13ac0	1c026c9bf4091703
 examples/struct_field_defaults.gala: member being typed	79914670814b7ef0	6567e0796925571d

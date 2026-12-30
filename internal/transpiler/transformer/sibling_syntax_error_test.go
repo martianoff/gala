@@ -15,13 +15,13 @@ import (
 )
 
 // brokenSibling declares B but does not parse: a case body must be a simple
-// statement or a block, not `return v`.
+// statement, a `return` or a block, not a `val`.
 const brokenSibling = `package p
 
 func B() int {
     val x = Some(1)
     x match {
-        case Some(v) => return v
+        case Some(v) => val y = v
         case None() => Println("none")
     }
     0
