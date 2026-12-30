@@ -1,10 +1,15 @@
 package analyzer_test
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"martianoff/gala/internal/transpiler"
+	"martianoff/gala/internal/transpiler/analyzer"
 )
 
 // TestUndefinedSymbol_TransitiveImportDoesNotLeak covers names that reach the
@@ -384,4 +389,46 @@ func (b Box) seed() Array[int] = ArrayOf(b.N)
 			assert.NoError(t, analyzeSources(t, tt.src, tt.siblings))
 		})
 	}
+}
+
+// TestUndefinedSymbol_GoNamesOfGalaPackages covers names go_interop declares in
+// hand-written Go in a package with others: a dot-imported package's val of
+// such a name is in scope, and go_interop's own is not when only this
+// package's Go file imports it.
+func TestUndefinedSymbol_GoNamesOfGalaPackages(t *testing.T) {
+	analyze := func(files map[string]string) error {
+		tmp := t.TempDir()
+		files["gala.mod"] = "module example.com/undef\n\ngala dev\n"
+		for name, src := range files {
+			p := filepath.Join(tmp, filepath.FromSlash(name))
+			require.NoError(t, os.MkdirAll(filepath.Dir(p), 0755))
+			require.NoError(t, os.WriteFile(p, []byte(src), 0644))
+		}
+		p := transpiler.NewAntlrGalaParser()
+		batch := analyzer.NewBatchAnalyzer(p, append([]string{tmp}, getStdSearchPath()...), tmp)
+		parsed := p.ParseFile(files["main.gala"])
+		require.NoError(t, parsed.Err())
+		_, err := batch.AnalyzeParsed(parsed, filepath.Join(tmp, "main.gala"))
+		return err
+	}
+
+	require.NoError(t, analyze(map[string]string{
+		"lib/lib.gala": "package lib\n\nval Signal = 1\n",
+		"main.gala": `package main
+
+import . "example.com/undef/lib"
+import . "martianoff/gala/concurrent"
+
+func main() {
+    Spawn(() => Println(Signal))
+}
+`}))
+
+	err := analyze(map[string]string{
+		"helper.go": "package main\n\nimport \"martianoff/gala/go_interop\"\n\nfunc one() []int { return go_interop.SliceOf(1) }\n",
+		"main.gala": "package main\n\nfunc main() {\n    Println(SliceOf(1, 2), one())\n}\n",
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "undefined: SliceOf")
+	assert.Contains(t, err.Error(), "martianoff/gala/go_interop")
 }

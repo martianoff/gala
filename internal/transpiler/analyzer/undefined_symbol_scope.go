@@ -40,6 +40,11 @@ type galaScope struct {
 	// named maps a GALA package imported by name to the qualifier it is
 	// bound to in this file, for the hint.
 	named map[string]string
+	// imported holds the names the GALA sources of the packages this file
+	// dot-imports, and of std, declare (importedTopLevelNames). Some, such as
+	// a package's vals, are in no metadata declarers is built from; none is
+	// ever hidden.
+	imported map[string]bool
 	// goNames holds every simple name a package that is not GALA's declares
 	// in Go, plus the package's own hand-written Go declarations. A name
 	// that is also such a Go symbol is never hidden.
@@ -49,13 +54,17 @@ type galaScope struct {
 	paths map[string][]string
 }
 
-func (a *galaAnalyzer) buildGalaScope(imports []fileImport, rich *transpiler.RichAST, filePath string) galaScope {
+func (a *galaAnalyzer) buildGalaScope(imports []fileImport, rich *transpiler.RichAST, filePath string, imported map[string]bool) galaScope {
 	s := galaScope{
+		imported:  make(map[string]bool, len(imported)),
 		declarers: make(map[string][]string),
 		visible:   map[string]bool{rich.PackageName: true},
 		named:     make(map[string]string),
 		goNames:   make(map[string]bool),
 		paths:     make(map[string][]string),
+	}
+	for name := range imported {
+		s.imported[name] = true
 	}
 	// The prelude is an implicit dot import of every registered prelude
 	// package, the same set the transformer resolves prelude names from.
@@ -141,12 +150,26 @@ func (a *galaAnalyzer) buildGalaScope(imports []fileImport, rich *transpiler.Ric
 	// A Go package this file dot-imports may share its name with a GALA
 	// package, so what is filed under that name counts as the Go package's.
 	goDots := goDotImportNames(a, imports, rich)
+	// Only this package's hand-written Go may import a GALA package, which
+	// then is loaded without an entry in rich.Packages.
+	pathNames := make(map[string]string)
+	byPath := func(path string) string {
+		name, seen := pathNames[path]
+		if !seen {
+			name = rich.Packages[path]
+			if name == "" && a.isGalaImport(path) {
+				name = transpiler.LastPathSegment(path)
+			}
+			pathNames[path] = name
+		}
+		return name
+	}
 	addGo := func(key string) {
 		name, pkg := simpleNameOf(key), ""
 		if dot := strings.LastIndexByte(key, '.'); dot > 0 {
 			pkg = key[:dot]
-			if byPath := rich.Packages[pkg]; byPath != "" {
-				pkg = byPath // filed under its import path too
+			if strings.Contains(pkg, "/") { // filed under its import path too
+				pkg = byPath(pkg)
 			}
 		}
 		if goDots[pkg] || !galaGo[pkg+"."+name] {
@@ -201,7 +224,7 @@ func (s galaScope) hides(name string) bool {
 // hidesFrom is hides with extra package names also in scope.
 func (s galaScope) hidesFrom(name string, extra map[string]bool) bool {
 	pkgs := s.declarers[name]
-	if len(pkgs) == 0 || s.goNames[name] {
+	if len(pkgs) == 0 || s.goNames[name] || s.imported[name] {
 		return false
 	}
 	for _, p := range pkgs {
