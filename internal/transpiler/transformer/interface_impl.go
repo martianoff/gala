@@ -298,7 +298,7 @@ func (t *galaASTTransformer) implMismatch(impl implType, want ifaceMethod) (why,
 		// Without Go type info, methods .go files of the package declare are
 		// not known.
 		_, inGo := t.goMethodsOnGalaType(impl.meta)[want.name]
-		if t.goTypeInfo == nil || inGo || t.mayHaveGoMember(impl.meta, want.name) ||
+		if t.goTypeInfo == nil || inGo ||
 			t.mayBeGeneratedMethod(impl.meta, want.name) || t.declaredOnAlias(impl.meta, want.name) {
 			return "", ""
 		}

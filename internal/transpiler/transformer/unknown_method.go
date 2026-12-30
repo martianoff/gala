@@ -194,7 +194,7 @@ func (t *galaASTTransformer) unknownMethodError(
 	if _, declared := goMethods[method]; declared {
 		return nil
 	}
-	if !t.canJudgeMembers(typeMeta, recvType) || t.mayHaveGoMember(typeMeta, method) {
+	if !t.canJudgeMembers(typeMeta, recvType) || t.mayHaveGoMember(typeMeta, recvType, method) {
 		return nil
 	}
 	// A field holding a function is called the same way a method is; the field
@@ -222,12 +222,12 @@ func (t *galaASTTransformer) unknownMethodError(
 	return err
 }
 
-// mayHaveGoMember reports whether the type typeMeta describes has, or may have,
-// the member name from hand-written Go that its metadata does not record. That
-// is a type its package declares in Go and gives methods in GALA: the metadata
-// holds those methods only. When the Go struct embeds a type, a promoted
-// method may be unknown too.
-func (t *galaASTTransformer) mayHaveGoMember(typeMeta *transpiler.TypeMetadata, name string) bool {
+// mayHaveGoMember reports whether typ, a value of the type typeMeta describes,
+// has or may have a callable member name from hand-written Go that the
+// metadata does not record. That is a type its package declares in Go and
+// gives methods in GALA: the metadata holds those methods only. When the Go
+// struct embeds a type, or the type is an alias, a method may be unknown too.
+func (t *galaASTTransformer) mayHaveGoMember(typeMeta *transpiler.TypeMetadata, typ transpiler.Type, name string) bool {
 	if declaredInGala(typeMeta) {
 		return false
 	}
@@ -236,8 +236,16 @@ func (t *galaASTTransformer) mayHaveGoMember(typeMeta *transpiler.TypeMetadata, 
 			return false // synthesized from the Go type, whole method set and all
 		}
 	}
-	data := t.goTypeInfo.GetTypeData(typeMeta.Package + "." + typeMeta.Name)
-	return data != nil && (data.Embeds || data.Methods[name] != nil || data.Fields[name] != nil)
+	if p, ok := typ.(transpiler.PointerType); ok {
+		typ = p.Elem
+	}
+	_, data := t.goTypeDataFor(receiverBase(typ))
+	if data == nil {
+		return false
+	}
+	field := data.Fields[name]
+	return data.Embeds || data.Kind == "alias" || data.Methods[name] != nil ||
+		field != nil && !t.nonCallableType(field, data.TypeParams)
 }
 
 // checkMethodVisibility rejects a call of a method another package's GALA type

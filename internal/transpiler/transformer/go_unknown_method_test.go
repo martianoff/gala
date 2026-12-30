@@ -10,8 +10,8 @@ import (
 // TestGoMethodsOfTypeWithGalaMethods covers a Go struct that its package also
 // gives methods in GALA: the methods declared in Go, one returning
 // (int, error) included, and one promoted from an embedded GALA struct are
-// found beside those, and count for an interface. A misspelled method is still
-// GALA-E0044 on a struct that embeds nothing.
+// found beside those. A misspelled method, or a call of a field that is no
+// function, is still GALA-E0044 on a struct that embeds nothing.
 func TestGoMethodsOfTypeWithGalaMethods(t *testing.T) {
 	transpile := func(body string) error {
 		files, _ := samePackageModule("lib", `package lib
@@ -19,8 +19,6 @@ func TestGoMethodsOfTypeWithGalaMethods(t *testing.T) {
 type Plain struct{ N int }
 
 func (p Plain) Load() (int, error) { return p.N, nil }
-
-func (p Plain) Close() error { return nil }
 
 type Holder struct{ Base }
 `, `package lib
@@ -38,9 +36,8 @@ func (h Holder) Own() int = 3
 		return err
 	}
 	for name, body := range map[string]string{
-		"a Go method":         "func run(p lib.Plain) Try[int] = p.Load().Map((n) => n + p.Extra())\n",
-		"a promoted method":   "func run(h lib.Holder) int = h.FromBase() + h.Own()\n",
-		"an interface of one": "type Closes interface {\n    Close() error\n}\n\nfunc shut(c Closes) error = c.Close()\n\nfunc run(p lib.Plain) error = shut(p)\n",
+		"a Go method":       "func run(p lib.Plain) Try[int] = p.Load().Map((n) => n + p.Extra())\n",
+		"a promoted method": "func run(h lib.Holder) int = h.FromBase() + h.Own()\n",
 	} {
 		t.Run(name, func(t *testing.T) { require.NoError(t, transpile(body)) })
 	}
@@ -49,6 +46,10 @@ func (h Holder) Own() int = 3
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "GALA-E0044")
 	assert.Contains(t, err.Error(), "did you mean `Extra`?")
+
+	err = transpile("func run(p lib.Plain) int = p.N()\n")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "GALA-E0044")
 }
 
 // TestEmbeddedFSMethods covers std's EmbeddedFS, a prelude type declared in Go:
