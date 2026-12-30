@@ -170,9 +170,9 @@ func (t *galaASTTransformer) certainConstructor(e ast.Expr, typ transpiler.Type)
 
 // checkWrittenType rejects expr, the lowered value written at at, when it is
 // certainly (certainExpr, certainConstructor) of another type
-// (differentTypes) than typ, the type a declaration
-// writes for the slot it fills. An untyped constant takes the slot's type
-// (checkConstSlot). Nothing is judged in a probe, whose types are guesses.
+// (differentTypes) than typ, the type a declaration writes for the slot it
+// fills. An untyped constant takes the slot's type (checkConstSlot). Nothing
+// is judged in a probe, whose types are guesses.
 func (t *galaASTTransformer) checkWrittenType(expr ast.Expr, typ transpiler.Type, at srcNode) error {
 	if t.mismatchProbes > 0 || !at.ok() || !t.knownType(typ) || isUntypedConst(expr) || t.isUntypedConstArg(expr) {
 		return nil
@@ -187,18 +187,18 @@ func (t *galaASTTransformer) checkWrittenType(expr ast.Expr, typ transpiler.Type
 		fmt.Sprintf("give a value of type %s, or change the type declared for it", t.sourceTypeName(typ)))
 }
 
-// checkLambdaResult rejects arg, the lowered argument v, when it is
-// a function literal whose one result is of another type than that of
-// param, the function type a GALA declaration writes for the parameter it
-// fills: a lambda returning an `Option[int]` where `FlatMap` declares
+// checkLambdaResult rejects arg, the lowered argument v, when it is a
+// function literal whose one result is of another type than that of param,
+// the function type a GALA declaration writes for the parameter it fills: a
+// lambda returning an `Option[int]` where `FlatMap` declares
 // `func(T) Array[U]`. The literal's result is written in the generated Go, so
-// Go has the same one. callee is the function's or method's name, typeParams
-// the type parameters its declaration may name; owner is
-// the metadata of a method's receiver, nil for a function.
+// Go has the same one, but in a probe, whose types are guesses. callee is the
+// function's or method's name, typeParams the type parameters its declaration
+// may name, and owner the metadata of a method's receiver, nil for a function.
 func (t *galaASTTransformer) checkLambdaResult(param transpiler.Type, arg ast.Expr, v argValue, callee string, typeParams []string, owner *transpiler.TypeMetadata) error {
 	lit, isLit := ast.Unparen(arg).(*ast.FuncLit)
 	at := v.at()
-	if !isLit || !at.ok() {
+	if !isLit || !at.ok() || t.mismatchProbes > 0 {
 		return nil
 	}
 	// A plain value passed by name is wrapped in a literal it did not write.
