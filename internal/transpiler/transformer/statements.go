@@ -1004,7 +1004,7 @@ func (t *galaASTTransformer) useWithoutCloseError(d useDecl, resType transpiler.
 	case isGala && impl.meta.Package == registry.StdPackageName && (impl.meta.Name == "Try" || impl.meta.Name == "Option"):
 		hint = fmt.Sprintf("take the resource out of the %s; here, `use %s = %s.Get()` inside a `Try(() => { ... })`, which turns a failed acquire into a Failure, or `match` it and `use` the value in its success arm", impl.meta.Name, d.name, acquire)
 	case why == closeIsGeneric:
-		hint = "declare Close without type parameters: Go has no generic methods, so it is not one that `use` can call"
+		hint = "declare Close without type parameters and with no result but an `error`: this one is lowered to a Go function, which `use` cannot call"
 	default:
 		if field != "" {
 			hint = fmt.Sprintf("bind the value with `val` and `use` its field %s, which has a Close method", field)
@@ -1049,7 +1049,10 @@ func (t *galaASTTransformer) closeProblem(typ transpiler.Type) string {
 	if impl, ok := t.implTypeOf(typ); ok {
 		field, isField := impl.meta.Fields["Close"]
 		if !isField {
-			if t.canJudgeMembers(impl.meta, typ) && !t.hasMemberOrGoMethod(impl.meta, "Close") && !t.declaredOnAlias(impl.meta, "Close") {
+			// A struct declared in Go that has GALA methods too may have a
+			// Close its metadata does not record.
+			inGo := !declaredInGala(impl.meta) && t.goStructData(typ) != nil
+			if !inGo && t.canJudgeMembers(impl.meta, typ) && !t.hasMemberOrGoMethod(impl.meta, "Close") && !t.declaredOnAlias(impl.meta, "Close") {
 				return closeMissing
 			}
 			return ""
@@ -1076,7 +1079,9 @@ func (t *galaASTTransformer) closeProblem(typ transpiler.Type) string {
 // one holding a function is called as a method is. typeParams are those of the
 // type declaring the field.
 func (t *galaASTTransformer) closeFieldProblem(typ transpiler.Type, typeParams []string) string {
-	if transpiler.IsUnusable(typ) {
+	// A type parameter is whatever its instance makes it, even when an alias
+	// has its name.
+	if transpiler.IsUnusable(typ) || slices.Contains(typeParams, typ.BaseName()) {
 		return ""
 	}
 	if fn := t.resolveTranspilerTypeAsFuncType(typ); fn != nil {
