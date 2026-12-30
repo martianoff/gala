@@ -1,7 +1,6 @@
 package build
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -11,6 +10,7 @@ import (
 
 	"martianoff/gala/galaerr"
 	"martianoff/gala/internal/depman/mod"
+	"martianoff/gala/internal/transpiler/genheader"
 )
 
 func TestParseGoErrors(t *testing.T) {
@@ -82,6 +82,57 @@ go: gala-build-workspace/gen imports
 			},
 		},
 		{
+			name:   "a go.sum that cannot be written is no progress",
+			output: "go: updating go.sum: open go.sum: Access is denied.\n",
+			want:   []galaerr.Diagnostic{goDiag("", 0, 0, "go: updating go.sum: open go.sum: Access is denied.")},
+		},
+		{
+			name: "what -v and -x in GOFLAGS print is no error",
+			output: `mkdir -p $WORK\b001\
+example.com/a
+# example.com/b
+b/b.go:2:2: undefined: b
+example.com/c
+`,
+			want: []galaerr.Diagnostic{goDiag("b/b.go", 2, 2, "undefined: b")},
+		},
+		{
+			name: "a compiler crash is one error",
+			output: `# example.com/a
+a/a.go:5:3: internal compiler error: bad node
+
+goroutine 1 [running]:
+runtime/debug.Stack()
+	runtime/debug/stack.go:26 +0x5e
+a/a.go:9:1: undefined: z
+`,
+			want: []galaerr.Diagnostic{
+				goDiag("a/a.go", 5, 3, "internal compiler error: bad node\ngoroutine 1 [running]:\nruntime/debug.Stack()\nruntime/debug/stack.go:26 +0x5e"),
+				goDiag("a/a.go", 9, 1, "undefined: z"),
+			},
+		},
+		{
+			name: "a checksum mismatch is one error",
+			output: `verifying example.com/dep@v1.0.0: checksum mismatch
+	downloaded: h1:a
+	go.sum:     h1:b
+
+SECURITY ERROR
+This download does NOT match an earlier download recorded in go.sum.
+`,
+			want: []galaerr.Diagnostic{
+				goDiag("", 0, 0, "verifying example.com/dep@v1.0.0: checksum mismatch\ndownloaded: h1:a\ngo.sum:     h1:b\nSECURITY ERROR\nThis download does NOT match an earlier download recorded in go.sum."),
+			},
+		},
+		{
+			name:   "an unknown message, with nothing else to report",
+			output: "flag provided but not defined: -nope\nusage: go build [-o output]\n",
+			want: []galaerr.Diagnostic{
+				goDiag("", 0, 0, "flag provided but not defined: -nope"),
+				goDiag("", 0, 0, "usage: go build [-o output]"),
+			},
+		},
+		{
 			name:   "an import cycle",
 			output: "package a\n\timports b\n\timports a: import cycle not allowed\n",
 			want:   []galaerr.Diagnostic{goDiag("", 0, 0, "package a\nimports b\nimports a: import cycle not allowed")},
@@ -95,8 +146,13 @@ go: gala-build-workspace/gen imports
 }
 
 func TestGoErrorFile(t *testing.T) {
-	project, workspace := t.TempDir(), t.TempDir()
+	project, workspace, pkgDir := t.TempDir(), t.TempDir(), t.TempDir()
+	cached := filepath.Join(pkgDir, "example.com", "dep@v1.0.0", "dep.gala")
+	stale := filepath.Join(project, "main.gen.go")
 	for _, f := range []string{
+		cached,
+		stale,
+		filepath.Join(project, "gen", "main.gen.go"),
 		filepath.Join(project, "main.gala"),
 		filepath.Join(project, "sub", "helper.go"),
 		filepath.Join(workspace, "gen", "sub", "helper.go"),
@@ -105,6 +161,8 @@ func TestGoErrorFile(t *testing.T) {
 		require.NoError(t, os.MkdirAll(filepath.Dir(f), 0o755))
 		require.NoError(t, os.WriteFile(f, nil, 0o644))
 	}
+	// Left by an earlier gala transpile: the build compiles its own.
+	require.NoError(t, os.WriteFile(stale, []byte(genheader.Header+"\n"), 0o644))
 	inProject := filepath.Join(project, "main.gala")
 	tests := []struct {
 		name, module, file, want string
@@ -115,13 +173,16 @@ func TestGoErrorFile(t *testing.T) {
 		{"an absolute path", "example.com/u1", inProject, inProject},
 		{"the project's own Go file", "example.com/u1", filepath.Join("gen", "sub", "helper.go"), filepath.Join(project, "sub", "helper.go")},
 		{"generated Go", "example.com/u1", filepath.Join("gen", "main.gen.go"), filepath.Join(workspace, "gen", "main.gen.go")},
-		{"a file of another module", "example.com/u1", "example.com/dep@v1.0.0/dep.gala", "example.com/dep@v1.0.0/dep.gala"},
+		{"generated Go without a gala.mod", standaloneModulePath, "gen/main.gen.go", filepath.Join(workspace, "gen", "main.gen.go")},
+		{"a dependency's .gala file", "example.com/u1", "example.com/dep@v1.0.0/dep.gala", cached},
+		{"a file that is not there", "example.com/u1", "example.com/dep@v2.0.0/dep.gala", "example.com/dep@v2.0.0/dep.gala"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			b := &Builder{
 				galaMod:   &mod.File{Module: mod.Module{Path: tc.module}},
 				workspace: &Workspace{ProjectDir: project, Dir: workspace},
+				config:    &Config{GalaPkgDir: pkgDir},
 			}
 			assert.Equal(t, tc.want, b.goErrorFile(tc.file))
 		})
@@ -155,7 +216,8 @@ func TestBuild_GoErrorsAreDiagnostics(t *testing.T) {
 			_, err = b.Build("")
 			require.Error(t, err)
 			var goErr *galaerr.GoToolError
-			if errors.As(err, &goErr) && isToolchainEnvError(goErr.Diagnostics[0].Message) {
+			require.ErrorAs(t, err, &goErr)
+			if isToolchainEnvError(goErr.Diagnostics[0].Message) {
 				t.Skipf("Go toolchain unavailable/mismatched in this environment: %v", goErr.Diagnostics)
 			}
 			assert.Equal(t, tc.message, err.Error())

@@ -62,6 +62,8 @@ type GoToolError struct {
 	Diagnostics []Diagnostic
 }
 
+var _ error = (*GoToolError)(nil)
+
 func (e *GoToolError) Error() string { return e.Err.Error() }
 
 func (e *GoToolError) Unwrap() error { return e.Err }
