@@ -6478,6 +6478,14 @@ gala_exec_test(
     deps = ["//collection_immutable"],
 )
 
+# An unbraced `case X => return v` arm returns from the enclosing function, as
+# `case X => { return v }` does.
+gala_exec_test(
+    name = "match_arm_unbraced_return",
+    src = "match_arm_unbraced_return.gala",
+    expected = "match_arm_unbraced_return.out",
+)
+
 # A match arm whose block ends in a local the block declares: the arm's value
 # is typed in the block's own scope.
 gala_exec_test(
@@ -6633,6 +6641,18 @@ gala_exec_test(
     src = "immutable_go_json.gala",
     expected = "immutable_go_json.out",
     deps = ["//go_interop"],
+)
+
+# Go's encoding/json encodes and decodes collections and Option as the arrays, objects and values they are
+gala_exec_test(
+    name = "collections_go_json",
+    src = "collections_go_json.gala",
+    expected = "collections_go_json.out",
+    deps = [
+        "//collection_immutable",
+        "//collection_mutable",
+        "//go_interop",
+    ],
 )
 
 # A struct is built from a concrete value going into an interface-typed val field
@@ -7314,4 +7334,13 @@ gala_exec_test(
     src = "time_of_day.gala",
     expected = "time_of_day.out",
     deps = ["//time_utils"],
+)
+
+# A lambda with its parameter types written binds the bare type parameter it
+# fills, for the call's other arguments (#1858)
+gala_exec_test(
+    name = "lambda_binds_type_param",
+    src = "lambda_binds_type_param.gala",
+    expected = "lambda_binds_type_param.out",
+    deps = ["//collection_immutable"],
 )

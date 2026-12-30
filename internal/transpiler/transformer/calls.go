@@ -624,7 +624,14 @@ func (t *galaASTTransformer) lowerCallSuffix(base ast.Expr, c callSrc) (ast.Expr
 		return &ast.CallExpr{Fun: base, Args: nil}, nil
 	}
 
-	return t.transformCallWithArgsCtx(base, c)
+	call, err := t.transformCallWithArgsCtx(base, c)
+	if err != nil {
+		return nil, err
+	}
+	if err := t.checkConstConversion(call, c); err != nil {
+		return nil, err
+	}
+	return call, nil
 }
 
 // resolveReceiverTypeAndLookupKey normalizes the inferred type of a call
@@ -1343,6 +1350,21 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 			typeSubst[tp] = inferred
 		}
 	}
+	if methodMeta != nil && typeMeta != nil && len(methodMeta.TypeParams) > 0 {
+		// The parameters read as their shapes (recvArgsOwn), as where the
+		// lambdas are lowered below.
+		shapes := make([]transpiler.Type, len(methodMeta.ParamTypes))
+		for k, p := range methodMeta.ParamTypes {
+			shapes[k] = t.substituteConcreteTypes(p, typeMeta.TypeParams, recvArgsOwn)
+		}
+		for _, b := range t.bindFromTypedLambdas(methodMeta.TypeParams, shapes, methodMeta.Variadic, t.slotCallArgs(slots), nil, typeSubst, nil) {
+			if hasPtrConstrained {
+				if err := t.checkPtrTypeArg(methodOwner, b.tp, b.typ, typeArgSource{text: b.at.sourceText()}, b.at); err != nil {
+					return true, nil, err
+				}
+			}
+		}
+	}
 	// A type parameter only a constraint mentions comes from the methods of
 	// the one it constrains (constraint_inference.go).
 	if methodMeta != nil && typeMeta != nil && len(methodMeta.TypeParams) > 0 {
@@ -1488,15 +1510,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 				subst[tp], placeholders[tp] = anyTypeArg, true
 			}
 		}
-		var args []callArg
-		for k, a := range slots {
-			if !a.ok() {
-				continue
-			}
-			if v, err := t.argContent(a); err == nil {
-				args = append(args, callArg{expr: v.expr, lambda: v.lambda, slot: k, spread: v.spread})
-			}
-		}
+		args := t.slotCallArgs(slots)
 		meta := &transpiler.FunctionMetadata{TypeParams: methodMeta.TypeParams, ParamTypes: methodParams, Variadic: methodMeta.Variadic}
 		untypedTPs = t.untypedLambdaTypeParams(meta, args, subst, placeholders, slotGiven, false)
 		untypedPlaceholderTPs = t.untypedLambdaTypeParams(meta, args, subst, placeholders, slotGiven, true)
@@ -1785,10 +1799,10 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 				return true, nil, err
 			}
 		}
-		if v.lambda.ok() {
+		if pi := methodParamIndex(methodMeta, i); pi >= 0 && t.probesAsLambda(callArg{expr: v.expr, lambda: v.lambda, spread: v.spread}, methodMeta.ParamTypes[pi]) {
 			// Harvest newly-inferred method type params from the
-			// lambda's actual result/param types and commit to typeSubst.
-			if pi := methodParamIndex(methodMeta, i); typeMeta != nil && pi >= 0 {
+			// lambda's (or placeholder lambda's) actual result/param types and commit to typeSubst.
+			if typeMeta != nil {
 				if paramFT, ok := methodMeta.ParamTypes[pi].(transpiler.FuncType); ok {
 					substitutedParamFT := t.substituteConcreteTypes(paramFT, typeMeta.TypeParams, recvArgsOwn)
 					if actualFT, isFT := t.lambdaActualFuncType(expr).(transpiler.FuncType); isFT {
@@ -1802,7 +1816,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 								continue
 							}
 							if hasPtrConstrained {
-								if err := t.checkPtrTypeArg(methodOwner, tp, inferred, typeArgSource{text: v.lambda.at().sourceText()}, v.lambda.at()); err != nil {
+								if err := t.checkPtrTypeArg(methodOwner, tp, inferred, typeArgSource{text: v.at().sourceText()}, v.at()); err != nil {
 									return true, nil, err
 								}
 							}
@@ -3491,6 +3505,7 @@ func (t *galaASTTransformer) transformFunctionArgs(
 		if aerr != nil {
 			return nil, aerr
 		}
+		t.bindFromLoweredLambda(callCtx, funcParamIndex(callCtx.funcMeta, slotIdx), v, expr)
 		if tryThunk && callCtx.slotTryError {
 			if cerr := t.checkSlotTryError(expr, v.at()); cerr != nil {
 				return nil, cerr
@@ -3660,6 +3675,7 @@ func (t *galaASTTransformer) transformFunctionArgs(
 			if aerr != nil {
 				return nil, nil, false, aerr
 			}
+			t.bindFromLoweredLambda(callCtx, paramIdx, v, expr)
 			named[argName] = expr
 			continue
 		}
@@ -9126,22 +9142,15 @@ func (t *galaASTTransformer) rebindByNameArgTypeParams(funcMeta *transpiler.Func
 	return rebound
 }
 
-// trialArgType is the type e lowers to, lowered as a trial: nothing it
-// records, hoists or numbers stays.
+// trialArgType is the type e lowers to, lowered as a trial (see trial).
 func (t *galaASTTransformer) trialArgType(e exprSrc) transpiler.Type {
-	restore := t.captureScopedState()
-	undo := t.snapshotTrialLowering()
-	temps := t.tempVarCount
-	defer func() {
-		undo()
-		restore()
-		t.tempVarCount = temps
-	}()
-	expr, err := t.lowerExpr(e)
-	if err != nil {
-		return nil
-	}
-	return t.getExprTypeNameManual(expr)
+	var typ transpiler.Type
+	t.trial(func() {
+		if expr, err := t.lowerExpr(e); err == nil {
+			typ = t.getExprTypeNameManual(expr)
+		}
+	})
+	return typ
 }
 
 // thunkResult is the one result of typ, a function type with no parameters
@@ -10155,13 +10164,30 @@ func (t *galaASTTransformer) callArgs(list argsSrc, paramNames []string) []callA
 	return args
 }
 
+// slotCallArgs classifies a method call's arguments laid out in parameter
+// order (bindMethodArguments), leaving out the parameters left to a default.
+func (t *galaASTTransformer) slotCallArgs(slots []argSrc) []callArg {
+	var args []callArg
+	for k, a := range slots {
+		if !a.ok() {
+			continue
+		}
+		if v, err := t.argContent(a); err == nil {
+			args = append(args, callArg{expr: v.expr, lambda: v.lambda, slot: k, spread: v.spread})
+		}
+	}
+	return args
+}
+
 // inferTypeArgsFromNonLambdaArgs is the first phase of lowering a generic call
 // whose arguments include lambdas: it binds typeParams from the arguments that
 // are not lambdas (explicit, or placeholder ones such as `_ * 2` in a
 // function-typed slot), unifying each against the type of the slot it fills, so the
 // lambdas can then be lowered against concrete types. Values passed by name
 // (`func() U`) then bind what Go would from the thunks' values, where the
-// others leave it to constants (see byNameBindings). Only type parameters an
+// others leave it to constants (see byNameBindings). Last, a lambda with its
+// parameters' types written binds those of the parameter it fills that
+// another lambda needs (bindFromTypedLambdas). Only type parameters an
 // argument determines appear in the result. typed, when not nil, receives the
 // bindings the bare arguments make without their untyped constants (see
 // typedPartType). constraints are the type parameters' constraints, which
@@ -10262,7 +10288,9 @@ func (t *galaASTTransformer) inferTypeArgsFromNonLambdaArgs(typeParams []string,
 	for tp := range otherBlocked {
 		delete(lambdaOnly, tp)
 	}
-	return t.byNameBindings(typeParams, constraints, thunks, inferredMap, bound, unseen, lambdaOnly, typed)
+	inferredMap = t.byNameBindings(typeParams, constraints, thunks, inferredMap, bound, unseen, lambdaOnly, typed)
+	t.bindFromTypedLambdas(typeParams, paramTypes, variadic, args, preset, inferredMap, typed)
+	return inferredMap
 }
 
 // byNameThunk is a value passed by name to a `func() R` parameter: its

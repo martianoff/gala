@@ -23,7 +23,8 @@ import (
 // match arm's (match_source.go), from an if-expression branch's
 // (ifBranchSrc.block) and from the if and for statements inside them.
 
-// blockSrc is a block.
+// blockSrc is a block: a block node, or the returnStatement node of a match
+// arm written `=> return v`, which is a block of that one statement.
 type blockSrc struct {
 	node native.GalaNodeRef
 }
@@ -36,6 +37,9 @@ func (b blockSrc) at() srcNode { return srcNode{node: b.node} }
 
 // statements is b's statements, in order.
 func (b blockSrc) statements() []stmtSrc {
+	if s, ok := b.soleReturn(); ok {
+		return []stmtSrc{s}
+	}
 	out := make([]stmtSrc, 0, b.node.ChildCount())
 	for n := range galaparser.NativeKids(b.node, native.GalaKIND_statement) {
 		out = append(out, nativeStmt(n))
@@ -43,8 +47,20 @@ func (b blockSrc) statements() []stmtSrc {
 	return out
 }
 
+// soleReturn is b's one statement when b is a match arm's unbraced `return`,
+// and false when b is a block node.
+func (b blockSrc) soleReturn() (stmtSrc, bool) {
+	if !b.node.Ok() || b.node.Kind() != native.GalaKIND_returnStatement {
+		return stmtSrc{}, false
+	}
+	return stmtSrc{at: b.at(), kind: stmtReturn, kid: b.at()}, true
+}
+
 // lastStatement is b's last statement, and false when it has none.
 func (b blockSrc) lastStatement() (stmtSrc, bool) {
+	if s, ok := b.soleReturn(); ok {
+		return s, true
+	}
 	for i := b.node.ChildCount() - 1; i >= 0; i-- {
 		if n := b.node.Child(i).Node(); n.Ok() && n.Kind() == native.GalaKIND_statement {
 			return nativeStmt(n), true

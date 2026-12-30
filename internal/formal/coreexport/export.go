@@ -441,11 +441,7 @@ func (e *exporter) block(b native.BlockNode) Node {
 
 func (e *exporter) statement(s native.StatementNode) Node {
 	if r := s.ReturnStatement(); r.Ok() {
-		ret := of(e, &Return{}, r.GalaNodeRef)
-		if r.Expression().Ok() {
-			ret.Value = e.expr(r.Expression().GalaNodeRef)
-		}
-		return ret
+		return e.returnStmt(r)
 	}
 	d := s.Declaration()
 	switch {
@@ -486,6 +482,14 @@ func (e *exporter) ifStatement(s native.IfStatementNode) Node {
 		out.Else = e.ifStatement(s.IfStatement())
 	}
 	return out
+}
+
+func (e *exporter) returnStmt(r native.ReturnStatementNode) Node {
+	ret := of(e, &Return{}, r.GalaNodeRef)
+	if r.Expression().Ok() {
+		ret.Value = e.expr(r.Expression().GalaNodeRef)
+	}
+	return ret
 }
 
 func (e *exporter) simple(s native.SimpleStatementNode) Node {
@@ -824,6 +828,9 @@ func (e *exporter) caseClause(c native.CaseClauseNode) Node {
 	}
 	if b := c.GetBodyBlock(); b.Ok() {
 		out.Body = e.block(b)
+	} else if r := c.GetBodyReturn(); r.Ok() {
+		// `=> return v` is `=> { return v }`.
+		out.Body = of(e, &Block{Stmts: []Node{e.returnStmt(r)}}, r.GalaNodeRef)
 	} else {
 		out.Body = e.simple(c.GetBodyStmt())
 	}

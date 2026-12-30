@@ -7,7 +7,7 @@ GALA is close enough to Scala and Kotlin to be readable on sight, and different 
 ## Getting the compiler to tell you
 
 - `gala build ./main.gala` — compile; diagnostics carry a stable `GALA-Exxxx` code, a source span, and a fix hint
-- `gala build --json ./main.gala` — the same diagnostics as JSON (`code`, `message`, `hint`, `file`, `line`, `column`, `endColumn`, `docsUrl`). Prefer this over parsing the framed text output
+- `gala build --json ./main.gala` — the same diagnostics as JSON (`code`, `message`, `hint`, `file`, `line`, `column`, `endColumn`, `docsUrl`). An error the Go compiler reports in the generated code has `"source": "go"`. Prefer this over parsing the framed text output
 - `gala explain GALA-E0044` — the full reference page for a code, offline; `gala explain --list` enumerates them
 - `gala run ./main.gala`, `gala test ./...`
 - `gala doctor --json` — checks Go, the Go SDK used for type inference, gala's caches and the project's `gala.mod`/`go.mod`; each problem has a `fix` and a `docsUrl` into [Troubleshooting](https://gala.fyi/docs/troubleshooting/). Run it first when a build fails for no reason in the code
@@ -15,6 +15,7 @@ GALA is close enough to Scala and Kotlin to be readable on sight, and different 
 ## Differences that most often produce wrong code
 
 - **Lambda parameters are always parenthesized.** `(x) => x * 2`, never `x => x * 2`. Applies to one parameter too. (`GALA-E0042`)
+- **An assignment needs a block body in a lambda.** `(x) => { total += x }`, never `(x) => total += x`; the same goes for `n++` and `n = v`. To compute a value, prefer `xs.FoldLeft(0, (acc, x) => acc + x)`. (`GALA-E0155`)
 - **`match` is postfix.** `value match { case ... }`, not Rust's `match value { ... }`.
 - **`match` binds tighter than operators, unlike Scala.** `a + b match { ... }` matches only `b`. Write `(a + b) match { ... }`; the same goes for `!x` and `-x`.
 - **Methods are capitalized.** `.Map`, `.Filter`, `.Size` — not `.map`/`.filter`. `map` is additionally a reserved keyword, so `.map` fails in the parser.

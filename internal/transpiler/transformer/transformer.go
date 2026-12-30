@@ -580,10 +580,6 @@ func (t *galaASTTransformer) transform(richAST *transpiler.RichAST, collectLSPMe
 				len(richAST.AnalysisWarnings), strings.Join(msgs, "\n")))
 	}
 
-	// Register EmbeddedFS method metadata (Go-defined type, not available from GALA analysis).
-	// This enables type inference for ReadString/ReadBytes calls on embedded filesystems.
-	t.registerEmbeddedFSMetadata()
-
 	t.pushScope() // Global scope
 	defer t.popScope()
 
@@ -1690,39 +1686,6 @@ func (t *galaASTTransformer) traceType(expr ast.Expr, result transpiler.Type, me
 		File:    t.filePath,
 		Line:    line,
 	})
-}
-
-// registerEmbeddedFSMetadata adds type metadata for std.EmbeddedFS.
-// EmbeddedFS is defined in Go (std/embedded_fs.go), so it's not discovered
-// by the GALA analyzer. We register its method signatures manually so that
-// type inference works for ReadString/ReadBytes calls.
-func (t *galaASTTransformer) registerEmbeddedFSMetadata() {
-	fullName := "std." + transpiler.TypeEmbeddedFS
-	if _, exists := t.typeMetas[fullName]; exists {
-		return // Already registered (e.g., from sibling analysis)
-	}
-	meta := &transpiler.TypeMetadata{
-		Name:    transpiler.TypeEmbeddedFS,
-		Package: "std",
-		Methods: map[string]*transpiler.MethodMetadata{
-			"ReadString": {
-				Name:       "ReadString",
-				Package:    "std",
-				ParamTypes: []transpiler.Type{transpiler.BasicType{Name: "string"}},
-				ReturnType: transpiler.GenericType{
-					Base:   transpiler.NamedType{Package: "std", Name: "Try"},
-					Params: []transpiler.Type{transpiler.BasicType{Name: "string"}},
-				},
-			},
-		},
-		Fields:     make(map[string]transpiler.Type),
-		FieldNames: nil,
-	}
-	// Only under its qualified key: a bare `EmbeddedFS` reaches it through
-	// the std step of type resolution, as every std type does, and so is
-	// emitted as std.EmbeddedFS. A bare key would resolve the name as a
-	// type of no package and emit it unqualified.
-	t.typeMetas[fullName] = meta
 }
 
 // DumpTypeTrace writes all recorded type resolution events to w.

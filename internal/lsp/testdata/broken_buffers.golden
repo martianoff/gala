@@ -1,39 +1,39 @@
 # The language server's answers on broken buffers; see brokenBufferGolden in broken_buffer_golden_test.go.
-collection_immutable/array.gala: half-typed declaration	6ba126d319d03678	58960a82082a6f7d
-collection_immutable/array.gala: member being typed	af52844628c5f161	237281cb93f3a8b0
-collection_immutable/array.gala: truncated	05e6fe89e3ce4ff5	b10c9b876707a139
-collection_immutable/array.gala: unclosed call	81ac77d51324b7dd	a39b1dcdb439988f
-collection_immutable/list.gala: half-typed declaration	d3b30c2162ee94a0	4c79506b9f349ed1
-collection_immutable/list.gala: member being typed	056979fe44783c8c	9d9b716f3a5d1828
-collection_immutable/list.gala: truncated	c19b0e50ea3bbfaa	57a09365feba93dd
-collection_immutable/treemap.gala: half-typed declaration	64d64c9c457d3714	f0bb891f68e0945b
-collection_immutable/treemap.gala: truncated	e5aac40788c0a6f1	0ad88c45b16091a4
-collection_immutable/treemap.gala: unclosed call	015b9396791330b6	20f67d2882590e3f
-collection_immutable/treeset.gala: half-typed declaration	d23ffafd391a17b0	6adc16bb79d36343
-collection_immutable/treeset.gala: member being typed	457bee51d8dc2ab3	7cb11ad7d11e6d68
-collection_immutable/treeset.gala: unclosed call	18003a07cb7320ee	e9e23bf5944a3c8f
-collection_mutable/treemap.gala: half-typed declaration	13262f3188edcfe9	e6646811ddeb9ee1
-collection_mutable/treemap.gala: member being typed	21b8a09df1972b3c	2aa079caf793f507
-collection_mutable/treeset.gala: half-typed declaration	f15fb99ec6d60a71	997686bd4ac0efba
-collection_mutable/treeset.gala: unclosed call	5b445f10d04e9850	021a663ee6223874
-concurrent/future.gala: half-typed declaration	621dfa9347a2ab1e	d2e161010a5ec3af
-concurrent/future.gala: member being typed	426677edeebcebed	09169e766c0f4912
-concurrent/future.gala: truncated	60c6dd0681c21584	2630e845f8f1a284
-concurrent/future.gala: unclosed call	e566b9efb0c5fd30	2a7b725a8c077a1d
-examples/fix024_match_arm_return_in_loop.gala: half-typed declaration	abff6295371acc62	cb15a99d92d614fe
-examples/fix024_match_arm_return_in_loop.gala: unclosed call	dbad94e0bad370fb	f925fa36ab529c4d
-examples/for_range_groupby_key_type.gala: half-typed declaration	220d2af3d84160df	8962ce072aff017d
-examples/for_range_groupby_key_type.gala: truncated	4cc06cc1f10c1981	445126927c8687c0
-examples/for_range_groupby_key_type.gala: unclosed call	a06113fe93d5dbf3	50fe486ea182534d
-examples/local_function_lambda.gala: half-typed declaration	bc31ad85ab8eb496	0cd3257c62260146
-examples/local_function_lambda.gala: member being typed	b3476c65a775725c	3dffb7d74a43d570
-examples/local_function_lambda.gala: truncated	f8da3bc2cbd1b575	12db25bf1f7a7db2
-examples/local_function_lambda.gala: unclosed call	085d1fd94e8f80eb	bf4c7723f6fea7c3
-examples/match_stmt_true_dangle.gala: half-typed declaration	3a6c3ca2c56ce85d	3b998cfddac47974
-examples/match_stmt_true_dangle.gala: member being typed	ce48222291036438	75277de94228ec32
-examples/match_stmt_true_dangle.gala: truncated	58dcb1ba5456131f	2d1704cae4eb0f3a
+collection_immutable/array.gala: half-typed declaration	6ba126d319d03678	30ebd9306b1260a6
+collection_immutable/array.gala: member being typed	af52844628c5f161	b3be38ed730fff95
+collection_immutable/array.gala: truncated	05e6fe89e3ce4ff5	363a86383d41d05b
+collection_immutable/array.gala: unclosed call	81ac77d51324b7dd	fcb8a6a1294fb68f
+collection_immutable/list.gala: half-typed declaration	d3b30c2162ee94a0	125b1ca5ed1058b3
+collection_immutable/list.gala: member being typed	056979fe44783c8c	5cda8349d9aa1659
+collection_immutable/list.gala: truncated	c19b0e50ea3bbfaa	663bcd5106c55ee1
+collection_immutable/treemap.gala: half-typed declaration	64d64c9c457d3714	712ae1a4c55225de
+collection_immutable/treemap.gala: truncated	e5aac40788c0a6f1	846872bfef1860c5
+collection_immutable/treemap.gala: unclosed call	015b9396791330b6	c30ab1f7b6dff0f5
+collection_immutable/treeset.gala: half-typed declaration	d23ffafd391a17b0	e0722769aaab4024
+collection_immutable/treeset.gala: member being typed	457bee51d8dc2ab3	a6654a2cbe768c3d
+collection_immutable/treeset.gala: unclosed call	18003a07cb7320ee	b06819b0975e5017
+collection_mutable/treemap.gala: half-typed declaration	13262f3188edcfe9	1216ff7e36da2242
+collection_mutable/treemap.gala: member being typed	21b8a09df1972b3c	04e77f6ee5a7eb83
+collection_mutable/treeset.gala: half-typed declaration	f15fb99ec6d60a71	b45c4934bfbda234
+collection_mutable/treeset.gala: unclosed call	5b445f10d04e9850	c6d9d53bde65bc69
+concurrent/future.gala: half-typed declaration	621dfa9347a2ab1e	8f76e2ea464bd216
+concurrent/future.gala: member being typed	426677edeebcebed	ef5ad3c3265f7479
+concurrent/future.gala: truncated	60c6dd0681c21584	a46b64bf30ce19b4
+concurrent/future.gala: unclosed call	e566b9efb0c5fd30	40383225049a926c
+examples/fix024_match_arm_return_in_loop.gala: half-typed declaration	abff6295371acc62	f53ce89d4fed4ef2
+examples/fix024_match_arm_return_in_loop.gala: unclosed call	dbad94e0bad370fb	9e1a1e6d65022218
+examples/for_range_groupby_key_type.gala: half-typed declaration	220d2af3d84160df	402472f874cbe1d9
+examples/for_range_groupby_key_type.gala: truncated	4cc06cc1f10c1981	af350e716882cfa3
+examples/for_range_groupby_key_type.gala: unclosed call	a06113fe93d5dbf3	c41505f41a5ce506
+examples/local_function_lambda.gala: half-typed declaration	bc31ad85ab8eb496	1ea5e2c9e298bec4
+examples/local_function_lambda.gala: member being typed	b3476c65a775725c	41b400db76480307
+examples/local_function_lambda.gala: truncated	f8da3bc2cbd1b575	db89e6f912dfb252
+examples/local_function_lambda.gala: unclosed call	085d1fd94e8f80eb	0d070377b568328d
+examples/match_stmt_true_dangle.gala: half-typed declaration	3a6c3ca2c56ce85d	2e66a6ece7513398
+examples/match_stmt_true_dangle.gala: member being typed	ce48222291036438	0e78541f1e555ce1
+examples/match_stmt_true_dangle.gala: truncated	58dcb1ba5456131f	2197a834dba523be
 examples/match_stmt_true_dangle.gala: unclosed call	db6b159a02e0ed89	159a7afbd45afbc2
 examples/sourcemap_imports_demo.gala: unclosed call	ec39e3dc68c13ac0	1c026c9bf4091703
-examples/struct_field_defaults.gala: member being typed	79914670814b7ef0	6567e0796925571d
-examples/struct_field_defaults.gala: truncated	7dbb061c634cec70	5b9546e304d49785
-examples/struct_field_defaults.gala: unclosed call	cfab5b63ada2c751	e8b98f523cf5857a
+examples/struct_field_defaults.gala: member being typed	79914670814b7ef0	d3c9a58fb5ba88e8
+examples/struct_field_defaults.gala: truncated	7dbb061c634cec70	e2ffdee049806ef7
+examples/struct_field_defaults.gala: unclosed call	cfab5b63ada2c751	9c93c0bfd00e976c

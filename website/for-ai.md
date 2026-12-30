@@ -108,7 +108,8 @@ error[GALA-E0002]: non-exhaustive match: missing cases: Crypto
 
 An agent doesn't need to parse that frame. `gala build --json` returns the same
 diagnostic as data, with a link to the code's reference page (also available
-offline through `gala explain GALA-E0002`):
+offline through `gala explain GALA-E0002`). An error that only the Go compiler
+finds in the generated code has `"source": "go"` and no `code`.
 
 ```json
 {

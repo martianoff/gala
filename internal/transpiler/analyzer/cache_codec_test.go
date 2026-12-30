@@ -132,6 +132,7 @@ func buildSyntheticCache() *CachedRichAST {
 		PromotedFields: map[string]transpiler.Type{"Name": transpiler.BasicType{Name: "string"}},
 		PointerMethods: map[string]bool{"Reset": true},
 		NoCopy:         "sync.Mutex",
+		Embeds:         true,
 	}
 	r.GoTypeInfo.Types["pkg.Int64ish"] = &transpiler.GoTypeData{Kind: "interface", CoreType: transpiler.BasicType{Name: "int64"}}
 	r.GoTypeInfo.Types["pkg.Mixed"] = &transpiler.GoTypeData{Kind: "interface", NoCoreType: true, RejectsConsts: transpiler.ConstBool | transpiler.ConstString}

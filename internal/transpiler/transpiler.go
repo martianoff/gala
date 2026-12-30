@@ -1087,7 +1087,7 @@ type LambdaParamHint struct {
 //
 // Both methods MUTATE richAST in place. The transformer adopts richAST.Types as
 // its live type table rather than copying it, and adds entries to it while it
-// runs — std.EmbeddedFS metadata among them. That is deliberate: callers read
+// runs — a local type's metadata among them. That is deliberate: callers read
 // those additions back off richAST afterwards, so copying instead would hide
 // them.
 //

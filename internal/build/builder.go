@@ -1272,16 +1272,7 @@ func (b *Builder) generateGoMod() error {
 			fmt.Println("Downloading Go dependencies...")
 		}
 
-		cmd := b.workspaceGoCmd("mod", "tidy")
-
-		if b.verbose {
-			cmd.Stdout = os.Stdout
-			cmd.Stderr = os.Stderr
-		} else {
-			cmd.Stderr = os.Stderr
-		}
-
-		if err := cmd.Run(); err != nil {
+		if err := b.runGoReportingErrors(b.workspaceGoCmd("mod", "tidy")); err != nil {
 			return fmt.Errorf("running go mod tidy: %w", err)
 		}
 	} else if b.verbose {
@@ -1406,16 +1397,7 @@ func (b *Builder) goCompileCheck() error {
 		fmt.Println("Running go build (compile check)...")
 	}
 
-	cmd := b.workspaceGoCmd("build", "./gen/...")
-
-	if b.verbose {
-		cmd.Stdout = os.Stdout
-		cmd.Stderr = os.Stderr
-	} else {
-		cmd.Stderr = os.Stderr
-	}
-
-	return cmd.Run()
+	return b.runGoReportingErrors(b.workspaceGoCmd("build", "./gen/..."))
 }
 
 // goBuild runs `go build` of buildTarget in the workspace and returns the
@@ -1437,15 +1419,10 @@ func (b *Builder) goBuild(outputPath, buildTarget string) (string, error) {
 	cmd := b.workspaceGoCmd("build", "-o", outputPath, buildTarget)
 
 	if b.verbose {
-		cmd.Stdout = os.Stdout
-		cmd.Stderr = os.Stderr
 		fmt.Printf("Running: %s\n", strings.Join(cmd.Args, " "))
-	} else {
-		// Capture stderr for error messages
-		cmd.Stderr = os.Stderr
 	}
 
-	if err := cmd.Run(); err != nil {
+	if err := b.runGoReportingErrors(cmd); err != nil {
 		return "", err
 	}
 
@@ -1627,8 +1604,14 @@ func (b *Builder) RunTests(opts TestOptions) error {
 
 // finishTestRun ends a run whose result is err: it prints the summary to
 // stdout and, with junitPath, writes the JUnit report. It returns err,
-// joined with a failure to write the report.
+// joined with a failure to write the report, or an error when the report
+// has a failure err does not tell of.
 func finishTestRun(report *TestReport, err error, junitPath, module string, stdout io.Writer) error {
+	// A test that ends the process itself, with os.Exit(0), leaves an exit
+	// status of success and a test that never finished.
+	if n := report.failureCount(); err == nil && n > 0 {
+		err = reportedError{fmt.Errorf("%d test(s) failed or did not finish", n)}
+	}
 	// An error the report does not hold yet (a `go` command that could not
 	// run, say) goes in as a failure of the run itself, before the summary,
 	// so the summary agrees with the exit status.
@@ -2439,11 +2422,7 @@ func (b *Builder) transpileToGen(p transpiler.GalaParser, batchAnalyzer *analyze
 	}
 
 	trimPath := b.toolchain().TrimPath
-	// Sources without a gala.mod go by their path in the project directory.
-	lineRoot := b.galaMod.Module.Path
-	if lineRoot == standaloneModulePath {
-		lineRoot = ""
-	}
+	lineRoot := b.lineFileRoot()
 	var embedPatterns []string
 	for _, galaFile := range files {
 		content, err := os.ReadFile(galaFile)

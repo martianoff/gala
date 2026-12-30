@@ -200,6 +200,7 @@ Same code, same message; the column is zero-based in the terse form. See [Compil
 | [GALA-E0151](/docs/errors/gala-e0151/) | A Go type another package does not export that the generated Go would have to write, such as a lambda's parameter for a callback over it | Go surface |
 | [GALA-E0152](/docs/errors/gala-e0152/) | Two arguments of a generic call that give one type parameter two different predeclared types, such as an `int` and a `float64` | Type inference |
 | [GALA-E0153](/docs/errors/gala-e0153/) | `p.Copy(...)` on a pointer to a struct, used where the pointer's type is expected | Types |
+| [GALA-E0155](/docs/errors/gala-e0155/) | An assignment, increment or decrement as an expression lambda's body, `(x) => total += x` | Syntax |
 | [GALA-E0156](/docs/errors/gala-e0156/) | A value of one type where another is declared, such as an `Option[int]` for an `int`, or a lambda returning an `Option` to `Array.FlatMap` | Types |
 
 Every code the compiler can emit now has a page. Codes are never renumbered and never change meaning, so a code you find in an old build log still means the same thing here.
@@ -242,7 +243,7 @@ A type mismatch GALA is certain of is [GALA-E0156](/docs/errors/gala-e0156/) or 
 
 **Literals** — [E0038](/docs/errors/gala-e0038/) invalid string escape · [E0051](/docs/errors/gala-e0051/) illegal source character · [E0019](/docs/errors/gala-e0019/) empty `()` used as a value.
 
-**Syntax** — [E0042](/docs/errors/gala-e0042/) unparenthesized lambda parameter (`x => e`); GALA always writes `(x) => e`.
+**Syntax** — [E0042](/docs/errors/gala-e0042/) unparenthesized lambda parameter (`x => e`); GALA always writes `(x) => e` · [E0155](/docs/errors/gala-e0155/) an assignment as an expression lambda's body (`(x) => total += x`); write `(x) => { total += x }`.
 
 **Control flow** — [E0015](/docs/errors/gala-e0015/) bare `return` in a match whose value is used · [E0059](/docs/errors/gala-e0059/) `break` or `continue` that cannot reach its loop (outside a loop, in a lambda, or in a match or if-expression whose value is used) · [E0069](/docs/errors/gala-e0069/) a `return` that would leave only a match or if-expression whose value is used.
 

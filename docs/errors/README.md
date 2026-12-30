@@ -165,6 +165,7 @@ rather than inventing an example — trust the notice at the top of the page.
 | `GALA-E0151` | A Go type another package does not export that the generated Go would have to write, such as a lambda's parameter for a callback over it | [GALA-E0151.md](GALA-E0151.md) |
 | `GALA-E0152` | Two arguments of a generic call that give one type parameter two different predeclared types, such as an `int` package `val` and a `float64` | [GALA-E0152.md](GALA-E0152.md) |
 | `GALA-E0153` | `p.Copy(...)` on a pointer to a struct, used where the pointer's type is expected: the copy is the struct, not a pointer | [GALA-E0153.md](GALA-E0153.md) |
+| `GALA-E0155` | An assignment, increment or decrement as an expression lambda's body, `(x) => total += x` | [GALA-E0155.md](GALA-E0155.md) |
 | `GALA-E0156` | A value of one type where another is declared, such as an `Option[int]` for an `int`, or a lambda returning an `Option` to `Array.FlatMap` | [GALA-E0156.md](GALA-E0156.md) |
 
 ### Retired codes

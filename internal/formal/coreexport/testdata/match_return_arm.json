@@ -1,0 +1,711 @@
+{
+  "core": 12,
+  "files": [
+    {
+      "kind": "file",
+      "pos": {
+        "line": 1,
+        "col": 1,
+        "off": 0,
+        "end": 359
+      },
+      "path": "match_return_arm.gala",
+      "package": "main",
+      "decls": [
+        {
+          "kind": "func",
+          "pos": {
+            "line": 3,
+            "col": 1,
+            "off": 14,
+            "end": 153
+          },
+          "name": "pick",
+          "receiver": null,
+          "type-params": [],
+          "params": [
+            {
+              "kind": "param",
+              "pos": {
+                "line": 3,
+                "col": 11,
+                "off": 24,
+                "end": 29
+              },
+              "name": "n",
+              "type": {
+                "kind": "type-name",
+                "pos": {
+                  "line": 3,
+                  "col": 13,
+                  "off": 26,
+                  "end": 29
+                },
+                "package": "",
+                "name": "int",
+                "args": []
+              },
+              "default": null
+            }
+          ],
+          "result": {
+            "kind": "type-name",
+            "pos": {
+              "line": 3,
+              "col": 18,
+              "off": 31,
+              "end": 34
+            },
+            "package": "",
+            "name": "int",
+            "args": []
+          },
+          "body": {
+            "kind": "block",
+            "pos": {
+              "line": 3,
+              "col": 22,
+              "off": 35,
+              "end": 153
+            },
+            "stmts": [
+              {
+                "kind": "match",
+                "pos": {
+                  "line": 4,
+                  "col": 5,
+                  "off": 41,
+                  "end": 145
+                },
+                "subject": {
+                  "kind": "name",
+                  "pos": {
+                    "line": 4,
+                    "col": 5,
+                    "off": 41,
+                    "end": 42
+                  },
+                  "name": "n"
+                },
+                "cases": [
+                  {
+                    "kind": "case",
+                    "pos": {
+                      "line": 5,
+                      "col": 9,
+                      "off": 59,
+                      "end": 78
+                    },
+                    "pattern": {
+                      "kind": "pat-lit",
+                      "pos": {
+                        "line": 5,
+                        "col": 14,
+                        "off": 64,
+                        "end": 65
+                      },
+                      "value": {
+                        "kind": "int",
+                        "pos": {
+                          "line": 5,
+                          "col": 14,
+                          "off": 64,
+                          "end": 65
+                        },
+                        "text": "1",
+                        "hint": {
+                          "type": "int"
+                        }
+                      }
+                    },
+                    "guard": null,
+                    "body": {
+                      "kind": "block",
+                      "pos": {
+                        "line": 5,
+                        "col": 19,
+                        "off": 69,
+                        "end": 78
+                      },
+                      "stmts": [
+                        {
+                          "kind": "return",
+                          "pos": {
+                            "line": 5,
+                            "col": 19,
+                            "off": 69,
+                            "end": 78
+                          },
+                          "value": {
+                            "kind": "int",
+                            "pos": {
+                              "line": 5,
+                              "col": 26,
+                              "off": 76,
+                              "end": 78
+                            },
+                            "text": "10",
+                            "hint": {
+                              "type": "int"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "kind": "case",
+                    "pos": {
+                      "line": 6,
+                      "col": 9,
+                      "off": 87,
+                      "end": 110
+                    },
+                    "pattern": {
+                      "kind": "pat-lit",
+                      "pos": {
+                        "line": 6,
+                        "col": 14,
+                        "off": 92,
+                        "end": 93
+                      },
+                      "value": {
+                        "kind": "int",
+                        "pos": {
+                          "line": 6,
+                          "col": 14,
+                          "off": 92,
+                          "end": 93
+                        },
+                        "text": "2",
+                        "hint": {
+                          "type": "int"
+                        }
+                      }
+                    },
+                    "guard": null,
+                    "body": {
+                      "kind": "block",
+                      "pos": {
+                        "line": 6,
+                        "col": 19,
+                        "off": 97,
+                        "end": 110
+                      },
+                      "stmts": [
+                        {
+                          "kind": "return",
+                          "pos": {
+                            "line": 6,
+                            "col": 21,
+                            "off": 99,
+                            "end": 108
+                          },
+                          "value": {
+                            "kind": "int",
+                            "pos": {
+                              "line": 6,
+                              "col": 28,
+                              "off": 106,
+                              "end": 108
+                            },
+                            "text": "20",
+                            "hint": {
+                              "type": "int"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "kind": "case",
+                    "pos": {
+                      "line": 7,
+                      "col": 9,
+                      "off": 119,
+                      "end": 139
+                    },
+                    "pattern": {
+                      "kind": "pat-wild",
+                      "pos": {
+                        "line": 7,
+                        "col": 14,
+                        "off": 124,
+                        "end": 125
+                      }
+                    },
+                    "guard": null,
+                    "body": {
+                      "kind": "call",
+                      "pos": {
+                        "line": 7,
+                        "col": 19,
+                        "off": 129,
+                        "end": 139
+                      },
+                      "callee": {
+                        "kind": "name",
+                        "pos": {
+                          "line": 7,
+                          "col": 19,
+                          "off": 129,
+                          "end": 136
+                        },
+                        "name": "Println"
+                      },
+                      "args": [
+                        {
+                          "kind": "name",
+                          "pos": {
+                            "line": 7,
+                            "col": 27,
+                            "off": 137,
+                            "end": 138
+                          },
+                          "name": "n"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "kind": "name",
+                "pos": {
+                  "line": 9,
+                  "col": 5,
+                  "off": 150,
+                  "end": 151
+                },
+                "name": "n"
+              }
+            ]
+          }
+        },
+        {
+          "kind": "func",
+          "pos": {
+            "line": 12,
+            "col": 1,
+            "off": 155,
+            "end": 275
+          },
+          "name": "report",
+          "receiver": null,
+          "type-params": [],
+          "params": [
+            {
+              "kind": "param",
+              "pos": {
+                "line": 12,
+                "col": 13,
+                "off": 167,
+                "end": 172
+              },
+              "name": "n",
+              "type": {
+                "kind": "type-name",
+                "pos": {
+                  "line": 12,
+                  "col": 15,
+                  "off": 169,
+                  "end": 172
+                },
+                "package": "",
+                "name": "int",
+                "args": []
+              },
+              "default": null
+            }
+          ],
+          "result": null,
+          "body": {
+            "kind": "block",
+            "pos": {
+              "line": 12,
+              "col": 20,
+              "off": 174,
+              "end": 275
+            },
+            "stmts": [
+              {
+                "kind": "match",
+                "pos": {
+                  "line": 13,
+                  "col": 5,
+                  "off": 180,
+                  "end": 249
+                },
+                "subject": {
+                  "kind": "name",
+                  "pos": {
+                    "line": 13,
+                    "col": 5,
+                    "off": 180,
+                    "end": 181
+                  },
+                  "name": "n"
+                },
+                "cases": [
+                  {
+                    "kind": "case",
+                    "pos": {
+                      "line": 14,
+                      "col": 9,
+                      "off": 198,
+                      "end": 214
+                    },
+                    "pattern": {
+                      "kind": "pat-lit",
+                      "pos": {
+                        "line": 14,
+                        "col": 14,
+                        "off": 203,
+                        "end": 204
+                      },
+                      "value": {
+                        "kind": "int",
+                        "pos": {
+                          "line": 14,
+                          "col": 14,
+                          "off": 203,
+                          "end": 204
+                        },
+                        "text": "0",
+                        "hint": {
+                          "type": "int"
+                        }
+                      }
+                    },
+                    "guard": null,
+                    "body": {
+                      "kind": "block",
+                      "pos": {
+                        "line": 14,
+                        "col": 19,
+                        "off": 208,
+                        "end": 214
+                      },
+                      "stmts": [
+                        {
+                          "kind": "return",
+                          "pos": {
+                            "line": 14,
+                            "col": 19,
+                            "off": 208,
+                            "end": 214
+                          },
+                          "value": null
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "kind": "case",
+                    "pos": {
+                      "line": 15,
+                      "col": 9,
+                      "off": 223,
+                      "end": 243
+                    },
+                    "pattern": {
+                      "kind": "pat-wild",
+                      "pos": {
+                        "line": 15,
+                        "col": 14,
+                        "off": 228,
+                        "end": 229
+                      }
+                    },
+                    "guard": null,
+                    "body": {
+                      "kind": "call",
+                      "pos": {
+                        "line": 15,
+                        "col": 19,
+                        "off": 233,
+                        "end": 243
+                      },
+                      "callee": {
+                        "kind": "name",
+                        "pos": {
+                          "line": 15,
+                          "col": 19,
+                          "off": 233,
+                          "end": 240
+                        },
+                        "name": "Println"
+                      },
+                      "args": [
+                        {
+                          "kind": "name",
+                          "pos": {
+                            "line": 15,
+                            "col": 27,
+                            "off": 241,
+                            "end": 242
+                          },
+                          "name": "n"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "kind": "call",
+                "pos": {
+                  "line": 17,
+                  "col": 5,
+                  "off": 254,
+                  "end": 273
+                },
+                "callee": {
+                  "kind": "name",
+                  "pos": {
+                    "line": 17,
+                    "col": 5,
+                    "off": 254,
+                    "end": 261
+                  },
+                  "name": "Println"
+                },
+                "args": [
+                  {
+                    "kind": "string",
+                    "pos": {
+                      "line": 17,
+                      "col": 13,
+                      "off": 262,
+                      "end": 272
+                    },
+                    "text": "\"reported\"",
+                    "value": "reported",
+                    "raw": false
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "kind": "func",
+          "pos": {
+            "line": 20,
+            "col": 1,
+            "off": 277,
+            "end": 359
+          },
+          "name": "main",
+          "receiver": null,
+          "type-params": [],
+          "params": [],
+          "result": null,
+          "body": {
+            "kind": "block",
+            "pos": {
+              "line": 20,
+              "col": 13,
+              "off": 289,
+              "end": 359
+            },
+            "stmts": [
+              {
+                "kind": "call",
+                "pos": {
+                  "line": 21,
+                  "col": 5,
+                  "off": 295,
+                  "end": 329
+                },
+                "callee": {
+                  "kind": "name",
+                  "pos": {
+                    "line": 21,
+                    "col": 5,
+                    "off": 295,
+                    "end": 302
+                  },
+                  "name": "Println"
+                },
+                "args": [
+                  {
+                    "kind": "call",
+                    "pos": {
+                      "line": 21,
+                      "col": 13,
+                      "off": 303,
+                      "end": 310
+                    },
+                    "callee": {
+                      "kind": "name",
+                      "pos": {
+                        "line": 21,
+                        "col": 13,
+                        "off": 303,
+                        "end": 307
+                      },
+                      "name": "pick"
+                    },
+                    "args": [
+                      {
+                        "kind": "int",
+                        "pos": {
+                          "line": 21,
+                          "col": 18,
+                          "off": 308,
+                          "end": 309
+                        },
+                        "text": "1",
+                        "hint": {
+                          "type": "int"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "kind": "call",
+                    "pos": {
+                      "line": 21,
+                      "col": 22,
+                      "off": 312,
+                      "end": 319
+                    },
+                    "callee": {
+                      "kind": "name",
+                      "pos": {
+                        "line": 21,
+                        "col": 22,
+                        "off": 312,
+                        "end": 316
+                      },
+                      "name": "pick"
+                    },
+                    "args": [
+                      {
+                        "kind": "int",
+                        "pos": {
+                          "line": 21,
+                          "col": 27,
+                          "off": 317,
+                          "end": 318
+                        },
+                        "text": "2",
+                        "hint": {
+                          "type": "int"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "kind": "call",
+                    "pos": {
+                      "line": 21,
+                      "col": 31,
+                      "off": 321,
+                      "end": 328
+                    },
+                    "callee": {
+                      "kind": "name",
+                      "pos": {
+                        "line": 21,
+                        "col": 31,
+                        "off": 321,
+                        "end": 325
+                      },
+                      "name": "pick"
+                    },
+                    "args": [
+                      {
+                        "kind": "int",
+                        "pos": {
+                          "line": 21,
+                          "col": 36,
+                          "off": 326,
+                          "end": 327
+                        },
+                        "text": "3",
+                        "hint": {
+                          "type": "int"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "kind": "call",
+                "pos": {
+                  "line": 22,
+                  "col": 5,
+                  "off": 334,
+                  "end": 343
+                },
+                "callee": {
+                  "kind": "name",
+                  "pos": {
+                    "line": 22,
+                    "col": 5,
+                    "off": 334,
+                    "end": 340
+                  },
+                  "name": "report"
+                },
+                "args": [
+                  {
+                    "kind": "int",
+                    "pos": {
+                      "line": 22,
+                      "col": 12,
+                      "off": 341,
+                      "end": 342
+                    },
+                    "text": "0",
+                    "hint": {
+                      "type": "int"
+                    }
+                  }
+                ]
+              },
+              {
+                "kind": "call",
+                "pos": {
+                  "line": 23,
+                  "col": 5,
+                  "off": 348,
+                  "end": 357
+                },
+                "callee": {
+                  "kind": "name",
+                  "pos": {
+                    "line": 23,
+                    "col": 5,
+                    "off": 348,
+                    "end": 354
+                  },
+                  "name": "report"
+                },
+                "args": [
+                  {
+                    "kind": "int",
+                    "pos": {
+                      "line": 23,
+                      "col": 12,
+                      "off": 355,
+                      "end": 356
+                    },
+                    "text": "4",
+                    "hint": {
+                      "type": "int"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -120,6 +120,18 @@ func TestPtrTypeArgRejected(t *testing.T) {
 			msg:  "type argument B (Bumper) of Holder is *Counter, inferred from lookup(true)",
 		},
 		{
+			name:  "inferred, of a generic method, from a lambda another one reads",
+			decls: "func (r Runner) Two[B Bumper](f func(bool) B, g func(B) int) int = g(f(true))",
+			body:  "Println(Runner(0).Two((x bool) => lookup(x), (b) => 1))",
+			msg:   "type argument B (Bumper) of Two is *Counter, inferred from (x bool) => lookup(x)",
+		},
+		{
+			name:  "inferred, of a generic function, from a lambda another one reads",
+			decls: "func two[B Bumper](f func(bool) B, g func(B) int) int = g(f(true))",
+			body:  "Println(two((x bool) => lookup(x), (b) => 1))",
+			msg:   "type argument B (Bumper) of two is *Counter, inferred from (x bool) => lookup(x)",
+		},
+		{
 			name: "written, of a generic type",
 			body: "Holder[*Counter](lookup(true)).Fire()",
 			msg:  "type argument B (Bumper) of Holder is *Counter",

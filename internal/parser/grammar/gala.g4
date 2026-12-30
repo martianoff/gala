@@ -255,7 +255,8 @@ keyedElement: (expression ':')? expression;
 // omitted, the return type is inferred from the body expression.
 lambdaExpression: parameters type? '=>' (expression | block);
 
-caseClause: 'case' pattern (IF guard=expression)? '=>' (bodyStmt=simpleStatement | bodyBlock=block);
+// `case X => return v` means `case X => { return v }`.
+caseClause: 'case' pattern (IF guard=expression)? '=>' (bodyStmt=simpleStatement | bodyReturn=returnStatement | bodyBlock=block);
 
 pattern
     : expression ELLIPSIS   # restPattern
