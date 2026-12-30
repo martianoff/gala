@@ -666,11 +666,9 @@ func leaks(c Ptr[counter], k int) Ptr[counter] {
     }
     &counter(n = 1)
 }
-func fresh(k int) Ptr[counter] {
-    return k match {
-        case 1 => <<return &counter(n = 1)>>
-        case _ => &counter(n = 2)
-    }
+func fresh(k int) Ptr[counter] = k match {
+    case 1 => <<return &counter(n = 1)>>
+    case _ => &counter(n = 2)
 }
 `
 	reports := map[string]*ownership.Report{}
