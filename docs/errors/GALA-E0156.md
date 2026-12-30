@@ -84,7 +84,7 @@ check compares only predeclared types (`int`, `string`) and GALA structs and
 sealed types, and only when both types are certain. It says nothing about:
 
 - a value whose type inference may have guessed, such as the result of an
-  arithmetic expression;
+  arithmetic expression, or an argument of a function's tail call of itself;
 - interfaces, type parameters, aliases, opaque types and Go named types;
 - two instances of one type (`Array[int]` and `Array[string]`);
 - a value GALA converts: one passed by name, a Go call's `Try`, an

@@ -177,6 +177,9 @@ func (t *galaASTTransformer) checkWrittenType(expr ast.Expr, typ transpiler.Type
 	if t.mismatchProbes > 0 || !at.ok() || !t.knownType(typ) || isUntypedConst(expr) || t.isUntypedConstArg(expr) {
 		return nil
 	}
+	if t.rawGoCall(expr) != expr {
+		return nil // a Go call lifted to a Try or Tuple
+	}
 	got := t.probeExprType(expr)
 	if !t.differentTypes(typ, got) || !t.certainExpr(expr) && !t.certainConstructor(expr, got) {
 		return nil

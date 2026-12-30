@@ -337,8 +337,9 @@ func (t *galaASTTransformer) lowerLambda(l lambdaSrc, expectedRetType ast.Expr, 
 	// lowerGoResultsValue), whether its result type is known or not.
 	lambdaSlot.goResults = goResults
 	// writtenResult: the slot's declaration, or the lambda, writes the
-	// result type (see slot.written).
-	writtenResult = writtenResult || explicitRetType != nil
+	// result type (see slot.written). The thunk of Try(...) returns the plain
+	// value of a Go call its body lifts to a Try.
+	writtenResult = (writtenResult || explicitRetType != nil) && !t.isTryThunk(l)
 	lambdaSlot.written = writtenResult && isConcreteExpectedType
 	block := l.block()
 	if block.ok() && lambdaSlot.fillable {
