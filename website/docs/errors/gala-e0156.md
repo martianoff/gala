@@ -50,7 +50,7 @@ error[GALA-E0156]: this lambda returns an Option[int], but FlatMap takes a funct
   --> main.gala:7:31
   |
 7 |     Println(xs.FlatMap((x) => if (x > 1) Some(x * 10) else None[int]()))
-  |                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ return an Array[U] from the lambda, or c…
+  |                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ return an Array[U] from the lambda, or call Collect, which t…
   |
   = hint: return an Array[U] from the lambda, or call Collect, which takes a function returning an Option[U]
 ```
