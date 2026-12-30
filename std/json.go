@@ -5,10 +5,13 @@ import (
 	"cmp"
 	"encoding"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
+	"runtime"
 	"slices"
 	"strconv"
+	"sync/atomic"
 )
 
 // How Option and the collection packages read and write themselves for Go's
@@ -29,7 +32,7 @@ func (o Option[T]) MarshalJSON() ([]byte, error) {
 		return []byte("null"), nil
 	}
 	v := o.Value.Get()
-	return marshalJSONNoEscape(&v)
+	return encodeJSON(&v)
 }
 
 // UnmarshalJSON decodes null as None and any other value as Some of it.
@@ -59,13 +62,58 @@ func newJSONItems() *jsonItems {
 	return w
 }
 
+// maxJSONNesting bounds how deeply the calls of jsonItems.write nest. A value
+// nested that deep is a cycle: encoding/json reads no document nested more
+// than 10,000 deep, and a level of nesting takes a few calls at most.
+const maxJSONNesting = 40_000
+
+// activeJSONWrites counts the running calls of jsonItems.write.
+var activeJSONWrites atomic.Int64
+
+var errJSONCycle = errors.New("json: value is nested too deep: it contains a cycle")
+
+// checkJSONNesting reports an error when this goroutine's calls of
+// jsonItems.write nest too deep. encoding/json finds a cycle of pointers and
+// slices itself, but starts afresh in every MarshalJSON, so a mutable
+// collection that holds itself would overflow the stack, which nothing can
+// recover from. The stack is measured only when enough calls are running
+// anywhere; each takes more than four frames of it.
+func checkJSONNesting() error {
+	if activeJSONWrites.Load() <= maxJSONNesting {
+		return nil
+	}
+	if runtime.Callers(4*maxJSONNesting, make([]uintptr, 1)) == 0 {
+		return nil
+	}
+	return errJSONCycle
+}
+
 // write encodes v without the newline json.Encoder ends each value with.
 func (w *jsonItems) write(v any) error {
+	activeJSONWrites.Add(1)
+	defer activeJSONWrites.Add(-1)
+	if err := checkJSONNesting(); err != nil {
+		return err
+	}
 	if err := w.enc.Encode(v); err != nil {
+		// Every MarshalJSON the error passes on its way out would add its type
+		// to the message.
+		if errors.Is(err, errJSONCycle) {
+			return errJSONCycle
+		}
 		return err
 	}
 	w.buf.Truncate(w.buf.Len() - 1)
 	return nil
+}
+
+// encodeJSON encodes v on its own.
+func encodeJSON(v any) ([]byte, error) {
+	w := newJSONItems()
+	if err := w.write(v); err != nil {
+		return nil, err
+	}
+	return w.buf.Bytes(), nil
 }
 
 // EncodeJSONArray encodes the elements of slice, a Go slice, as a JSON array:
@@ -78,7 +126,7 @@ func EncodeJSONArray(slice any) ([]byte, error) {
 		return []byte("[]"), nil
 	}
 	if s.Type().Elem().Kind() != reflect.Uint8 {
-		return marshalJSONNoEscape(slice)
+		return encodeJSON(slice)
 	}
 	w := newJSONItems()
 	for i := range s.Len() {

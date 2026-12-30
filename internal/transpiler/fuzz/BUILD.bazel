@@ -24,7 +24,9 @@ go_test(
     # under the Linux sandbox as on an unsandboxed checkout.
     data = glob(["testdata/**"]) + [
         "//collection_immutable:gala_sources",
+        "//collection_immutable:json.go",
         "//collection_mutable:gala_sources",
+        "//collection_mutable:json.go",
         "//concurrent:gala_sources",
         "//crypto:gala_sources",
         "//examples:all_gala_sources",

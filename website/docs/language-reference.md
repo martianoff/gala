@@ -2010,6 +2010,7 @@ A map key is written as Go writes a map's: a string or an integer by its value, 
 - A field the document leaves out keeps its value, which in a new struct is `None` or an empty collection. `null` gives `None` or an empty collection. A field typed `Ptr` of a mutable collection is a Go pointer, which `null` sets to nil.
 - An array replaces the elements. An object adds to the entries the map already has, as with a Go map, and the last of a repeated key wins.
 - `Some(None())` of an `Option[Option[T]]` is written as `null`, so it reads back as `None()`.
+- A `json.Decoder`'s `DisallowUnknownFields` and `UseNumber` do not reach inside a collection or an `Option`.
 
 `Either` and `Try` have no JSON form of their own: `encoding/json` writes their fields. YAML libraries do not see inside a collection or an `Option`; use [`yaml.Codec[T]`](/docs/yaml/) for them.
 

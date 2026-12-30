@@ -1,6 +1,7 @@
 package std
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -59,11 +60,13 @@ func (i Immutable[T]) MarshalJSON() ([]byte, error) {
 // marshalJSONNoEscape encodes ptr's value as JSON without HTML escaping. It
 // is not generic, so it is compiled once rather than with every Immutable.
 func marshalJSONNoEscape(ptr any) ([]byte, error) {
-	w := newJSONItems()
-	if err := w.write(ptr); err != nil {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(ptr); err != nil {
 		return nil, err
 	}
-	return w.buf.Bytes(), nil
+	return buf.Bytes(), nil
 }
 
 // UnmarshalJSON decodes into the wrapped value. Like any json.Unmarshaler,

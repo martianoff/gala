@@ -136,3 +136,23 @@ func checkJSONLarge(t *testing.T, target any, in string) {
 		t.Errorf("%T: a large document does not round-trip", target)
 	}
 }
+
+// A collection that holds itself is an error, not a stack overflow, and the
+// error leaves later encodes alone.
+func TestJSONCycle(t *testing.T) {
+	array := EmptyArray[any]()
+	array.Append(array)
+	type node struct {
+		Children *HashMap[string, std.Option[*node]]
+	}
+	parent := &node{EmptyHashMap[string, std.Option[*node]]()}
+	parent.Children.Put("self", std.Some[*node]{}.Apply(parent))
+	for _, v := range []any{array, parent} {
+		if _, err := json.Marshal(v); err == nil || !strings.Contains(err.Error(), "contains a cycle") {
+			t.Errorf("a cycle through %T: error %.200v", v, err)
+		}
+	}
+	if got := encodeJSON(t, ArrayFromSlice([]int{1})); got != `[1]` {
+		t.Errorf("after a cycle: %s", got)
+	}
+}

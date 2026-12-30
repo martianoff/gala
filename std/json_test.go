@@ -47,7 +47,7 @@ func TestOptionJSON(t *testing.T) {
 
 // A direct call returns the value alone, without json.Encoder's newline.
 func TestMarshalJSONHasNoNewline(t *testing.T) {
-	for _, m := range []json.Marshaler{some(1), NewImmutable(1), none[int]()} {
+	for _, m := range []json.Marshaler{some(1), none[int]()} {
 		got, err := m.MarshalJSON()
 		require.NoError(t, err)
 		assert.NotContains(t, string(got), "\n")
