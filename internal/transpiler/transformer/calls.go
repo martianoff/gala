@@ -8863,7 +8863,8 @@ func (t *galaASTTransformer) valueCalleeParam(fun ast.Expr, argIdx int) transpil
 // of a match (lowerBranches), a value with a type of its own keeps it. The
 // first error is reported when context has no type for it either.
 func (t *galaASTTransformer) lowerOrTypeBy(lower func() (ast.Expr, error), context func() transpiler.Type, against func(transpiler.Type) (ast.Expr, error)) (ast.Expr, error) {
-	restore := t.captureScopedState()
+	// What the discarded lowering recorded (editor hints, warnings) goes too.
+	restore := t.trialCheckpoint()
 	expr, err := lower()
 	if err == nil || !isUninferredTypeArgError(err) {
 		return expr, err

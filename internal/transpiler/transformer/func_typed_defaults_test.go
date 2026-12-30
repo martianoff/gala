@@ -364,6 +364,27 @@ func main() {
 	assert.False(t, leaked, "a default lambda's parameter was recorded as a local of the caller")
 }
 
+// TestRetriedValueLambdaHints: a value lowered again for the type its context
+// gives it (an operand of ==, an argument of a function value) hints each of
+// its lambda parameters once.
+func TestRetriedValueLambdaHints(t *testing.T) {
+	result := transformDefaultsForLSP(t, `package main
+
+import . "martianoff/gala/collection_immutable"
+
+func main() {
+    val f = (e Either[Array[int], string]) => e
+    val r = f(Left(ArrayOf(1, 2).Map((x) => x * 2)))
+    Println(r == Left(ArrayOf(1, 2).Map((y) => y * 2)), Left(ArrayOf(1).Map((z) => z * 2)) == r)
+}
+`)
+	var hinted []string
+	for _, h := range result.LambdaParamHints {
+		hinted = append(hinted, h.Name+" "+h.Type.String())
+	}
+	assert.ElementsMatch(t, []string{"x int", "y int", "z int"}, hinted)
+}
+
 // funcDefaultsFixture is a module whose library declares parameter defaults
 // that use the library's own functions, for lowering at a call site in another
 // package.
