@@ -45,12 +45,34 @@ type lambdaOrder struct {
 	// early holds the arguments lowered ahead of their turn, and waits those
 	// whose lowering found no type argument for their result.
 	early map[int]ast.Expr
-	waits map[int]bool
+	waits map[int]waitingArg
 }
 
-// reset drops the arguments lowered ahead of their turn but those of early.
-func (o *lambdaOrder) reset(early map[int]ast.Expr) {
+// waitingArg is why an argument waits: the error its lowering gave with open
+// type parameters nothing bound.
+type waitingArg struct {
+	open int
+	err  error
+}
+
+// reset drops the arguments lowered ahead of their turn but those of early,
+// and of these a lambda over one of rebound, type parameters bound anew.
+func (o *lambdaOrder) reset(early map[int]ast.Expr, rebound []string) {
 	o.early, o.waits = maps.Clone(early), nil
+	for j, expr := range o.early {
+		if !typeMentionsTypeParam(o.param(j), rebound) {
+			continue
+		}
+		delete(o.early, j)
+		if frame := o.t.topCallFrame(); frame != nil {
+			frame.args = slices.DeleteFunc(slices.Clone(frame.args), func(a frameArg) bool { return a.expr == expr })
+		}
+	}
+}
+
+// reorders reports whether lowering argument i may lower another first.
+func (o *lambdaOrder) reorders(i int) bool {
+	return o.open != nil && (o.before(i) >= 0 || o.mayWait(i))
 }
 
 // lower is argument i lowered by lowerOne, after the lambdas it needs
@@ -67,16 +89,38 @@ func (o *lambdaOrder) lower(i int, lowerOne func(int) (ast.Expr, error)) (ast.Ex
 		return nil, err
 	}
 	if !o.mayWait(i) {
-		return lowerOne(i)
+		expr, err := lowerOne(i)
+		return expr, o.waitedFor(i, err)
 	}
 	expr, err := o.attempt(i, lowerOne)
-	if o.waits[i] && o.before(i) >= 0 {
+	if o.isWaiting(i) && o.before(i) >= 0 {
 		if err := o.lowerAhead(i, lowerOne); err != nil {
 			return nil, err
 		}
 		return lowerOne(i)
 	}
-	return expr, err
+	return expr, o.waitedFor(i, err)
+}
+
+// isWaiting reports whether argument i was lowered and found no type argument.
+func (o *lambdaOrder) isWaiting(i int) bool {
+	_, waits := o.waits[i]
+	return waits
+}
+
+// waitedFor is err, the error lowering argument i gave, or, where i needs a
+// type a lambda still waiting would give, what that one's lowering reported.
+func (o *lambdaOrder) waitedFor(i int, err error) error {
+	if err == nil {
+		return nil
+	}
+	needs := o.needs(i, o.open())
+	for j := range o.args {
+		if w, waits := o.waits[j]; waits && j > i && len(needs) > 0 && o.gives(j, needs) {
+			return w.err
+		}
+	}
+	return err
 }
 
 // lowerAhead lowers the lambdas to lower before argument i.
@@ -89,7 +133,7 @@ func (o *lambdaOrder) lowerAhead(i int, lowerOne func(int) (ast.Expr, error)) er
 				o.early = make(map[int]ast.Expr)
 			}
 			o.early[j] = expr
-		case !o.waits[j]:
+		case !o.isWaiting(j):
 			return err
 		}
 	}
@@ -99,14 +143,14 @@ func (o *lambdaOrder) lowerAhead(i int, lowerOne func(int) (ast.Expr, error)) er
 // attempt is lowerOne(i). An argument that fails for want of a type argument
 // (isUninferredTypeArgError) is noted in waits, and leaves nothing behind.
 func (o *lambdaOrder) attempt(i int, lowerOne func(int) (ast.Expr, error)) (ast.Expr, error) {
-	restore := o.t.trialCheckpoint()
+	restore, open := o.t.trialCheckpoint(), len(o.open())
 	expr, err := lowerOne(i)
 	if err != nil && isUninferredTypeArgError(err) {
 		restore()
 		if o.waits == nil {
-			o.waits = make(map[int]bool)
+			o.waits = make(map[int]waitingArg)
 		}
-		o.waits[i] = true
+		o.waits[i] = waitingArg{open: open, err: err}
 	}
 	return expr, err
 }
@@ -115,7 +159,7 @@ func (o *lambdaOrder) attempt(i int, lowerOne func(int) (ast.Expr, error)) (ast.
 // parameter types, so that lowering it may want one another lambda binds.
 func (o *lambdaOrder) mayWait(i int) bool {
 	a, param := o.args[i], o.param(i)
-	if param == nil || !a.lambda.ok() || o.waits[i] {
+	if param == nil || !a.lambda.ok() || o.isWaiting(i) {
 		return false
 	}
 	param, _ = transpiler.UnwrapSendable(param)
@@ -217,9 +261,11 @@ func (o *lambdaOrder) before(i int) int {
 	}
 	done := func(j int) bool {
 		_, isEarly := o.early[j]
-		return j < i || isEarly || o.waits[j] || o.skip != nil && o.skip(j)
+		// One that waits is tried again once more is bound.
+		w, waits := o.waits[j]
+		return j < i || isEarly || waits && w.open == len(open) || o.skip != nil && o.skip(j)
 	}
-	if !writesParamTypes(o.args[i].lambda) || o.waits[i] {
+	if !writesParamTypes(o.args[i].lambda) || o.isWaiting(i) {
 		for j := range o.args {
 			if j != i && !done(j) && writesParamTypes(o.args[j].lambda) && len(o.needs(j, open)) == 0 && o.givesAnother(j, open) {
 				return j
@@ -229,11 +275,26 @@ func (o *lambdaOrder) before(i int) int {
 	return o.giver(i, open, done, map[int]bool{})
 }
 
-// givesAnother reports whether argument j binds a type parameter of open
-// another argument needs.
+// givesAnother reports whether argument j binds a type parameter of open that
+// types another's own parameters, or fills a bare one another's parameter
+// names. A value, or a lambda returning one, takes what it needs in its turn.
 func (o *lambdaOrder) givesAnother(j int, open []string) bool {
+	if o.param(j) == nil {
+		return false
+	}
+	bare, _ := transpiler.UnwrapSendable(o.param(j))
+	isBare := slices.Contains(open, bare.String())
 	for k := range o.args {
-		if needs := o.needs(k, open); k != j && len(needs) > 0 && o.gives(j, needs) {
+		param := o.param(k)
+		if k == j || param == nil {
+			continue
+		}
+		if isBare && typeMentionsTypeParam(param, []string{bare.String()}) {
+			return true
+		}
+		needed := make(map[string]bool)
+		o.t.untypedParamTypeParams(o.args[k], param, open, needed)
+		if len(needed) > 0 && o.gives(j, slices.Collect(maps.Keys(needed))) {
 			return true
 		}
 	}
@@ -268,7 +329,7 @@ func (o *lambdaOrder) needs(i int, open []string) []string {
 	if param := o.param(i); param != nil {
 		needed := make(map[string]bool)
 		o.t.neededTypeParams(o.args[i], param, open, needed)
-		if o.waits[i] {
+		if o.isWaiting(i) {
 			o.t.collectReferencedParams(param, open, needed)
 		}
 		return slices.Sorted(maps.Keys(needed))
@@ -283,14 +344,10 @@ func (o *lambdaOrder) needs(i int, open []string) []string {
 func (t *galaASTTransformer) neededTypeParams(a callArg, declared transpiler.Type, open []string, needed map[string]bool) {
 	declared, _ = transpiler.UnwrapSendable(declared)
 	ft := t.resolveTranspilerTypeAsFuncType(declared)
+	t.untypedParamTypeParams(a, declared, open, needed)
 	switch {
 	case a.spread:
 	case a.lambda.ok() && ft != nil:
-		for i, p := range a.lambda.params() {
-			if !p.typ.ok() && i < len(ft.Params) {
-				t.collectReferencedParams(ft.Params[i], open, needed)
-			}
-		}
 		if body := a.lambda.expression(); body.ok() && len(ft.Results) == 1 && !a.lambda.resultType().ok() {
 			if inner := t.lambdaIn(body); inner.ok() {
 				t.neededTypeParams(callArg{lambda: inner}, ft.Results[0], open, needed)
@@ -302,11 +359,32 @@ func (t *galaASTTransformer) neededTypeParams(a callArg, declared transpiler.Typ
 			t.collectReferencedParams(declared, open, needed)
 		}
 	case t.isPlaceholderLambdaArg(a.expr, declared):
+	default:
+		t.collectReferencedParams(declared, open, needed)
+	}
+}
+
+// untypedParamTypeParams adds to needed those of open that type a parameter
+// a, a lambda filling a parameter of type declared, writes no type for, or one
+// a placeholder lambda there takes.
+func (t *galaASTTransformer) untypedParamTypeParams(a callArg, declared transpiler.Type, open []string, needed map[string]bool) {
+	declared, _ = transpiler.UnwrapSendable(declared)
+	ft := t.resolveTranspilerTypeAsFuncType(declared)
+	if ft == nil || a.spread {
+		return
+	}
+	if a.lambda.ok() {
+		for i, p := range a.lambda.params() {
+			if !p.typ.ok() && i < len(ft.Params) {
+				t.collectReferencedParams(ft.Params[i], open, needed)
+			}
+		}
+		return
+	}
+	if t.isPlaceholderLambdaArg(a.expr, declared) {
 		for _, p := range ft.Params {
 			t.collectReferencedParams(p, open, needed)
 		}
-	default:
-		t.collectReferencedParams(declared, open, needed)
 	}
 }
 

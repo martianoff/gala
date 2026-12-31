@@ -65,6 +65,15 @@ func ident[T any](x T) T = x
 
 func label[A any, B any](z A, g func(B, A) A, f func(A) B) string = s"${g(f(z), z)}"
 
+func cond[A any, T any](z A, f func(A) T, g func() T, h Option[T]) T = if (h.IsDefined()) g() else f(z)
+
+func steps[A any, T any](z A, a func() Option[T], b func(A) T, c func(A, int) A) string =
+    s"${a().GetOrElse(b(c(z, 1)))}"
+
+type Fn[A any, B any] func(A) B
+
+func (s Seq) Alias[A any, B any](z A, g func(B) string, f Fn[A, B]) string = g(f(z))
+
 func main() {
     // The lambda that needs the type is written first
     Println(back(5, (n) => n * 7, (n) => n + 1))
@@ -100,6 +109,10 @@ func main() {
     // cannot be typed yet waits for it
     Println(either(() => None(), () => Some(4), (t) => s"${t + 1}"))
     Println(add3(5, (x) => 1, (x int) => 2.5, (a, b) => s"${a + b}"))
+
+    Println(cond(5, (n) => toF(n) / 2, () => 1, None()))
+    Println(steps(0, () => None(), (x) => s"$x", (x, n) => x + toF(n) / 2))
+    Println(Seq(1).Alias(2, (b) => s"${b + 1}", (a) => toF(a) / 4))
 
     // What a lambda gives a type argument, its constraint gives another
     Println(drain(() => Nums(4), (e) => s"${e + 1}"))

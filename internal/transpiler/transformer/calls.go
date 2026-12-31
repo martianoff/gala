@@ -1712,9 +1712,12 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 			// lambda's (or placeholder lambda's) actual result/param types and commit to typeSubst.
 			if typeMeta != nil {
 				param, _ := transpiler.UnwrapSendable(methodMeta.ParamTypes[pi])
-				_, isFT := param.(transpiler.FuncType)
+				ft := t.resolveTranspilerTypeAsFuncType(param)
+				if ft != nil {
+					param = *ft
+				}
 				// A lambda filling a bare type parameter is its value.
-				if bare := slices.Contains(methodMeta.TypeParams, param.String()); isFT || bare {
+				if bare := slices.Contains(methodMeta.TypeParams, param.String()); ft != nil || bare {
 					substitutedParamFT := t.substituteConcreteTypes(param, typeMeta.TypeParams, recvArgsOwn)
 					if actualFT, isFT := t.lambdaActualFuncType(expr).(transpiler.FuncType); isFT {
 						inferredMap := make(map[string]transpiler.Type)
@@ -1772,7 +1775,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 				mArgs, funcRefs, hasSpread = mArgs[:rerun.args], funcRefs[:rerun.funcRefs], rerun.hasSpread
 				restoreSubstBut(typeSubst, rerun.typeSubst, rebound)
 				rerun.restore()
-				order.reset(rerun.early)
+				order.reset(rerun.early, rebound)
 				rerun = nil
 			case readsWeakParam(rerun.from):
 				// The window's first argument rebound one and still reads
@@ -1808,7 +1811,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 			// Lowered by the inference pre-pass, which a rerun does not
 			// lower again.
 			rerun = nil
-		} else if rerun == nil && !v.spread && len(deferredArgs) == 0 && !deferred[i] && (readsWeakParam(i) || len(weakConst) > 0 && order.before(i) >= 0) {
+		} else if rerun == nil && !v.spread && len(deferredArgs) == 0 && !deferred[i] && (readsWeakParam(i) || len(weakConst) > 0 && order.reorders(i)) {
 			rerun = &methodRerun{
 				from: i, weak: slices.Collect(maps.Keys(weakConst)), args: len(mArgs), funcRefs: len(funcRefs),
 				hasSpread: hasSpread, typeSubst: maps.Clone(typeSubst), early: maps.Clone(order.early), restore: t.snapshotArgLowering(),
@@ -3686,7 +3689,7 @@ func (t *galaASTTransformer) transformFunctionArgs(
 				positional, argIdx, hasSpread = positional[:rerun.positional], rerun.argIdx, rerun.hasSpread
 				named, namedSpreads = maps.Clone(rerun.named), maps.Clone(rerun.namedSpreads)
 				deferred = deferred[:rerun.deferred]
-				order.reset(rerun.early)
+				order.reset(rerun.early, rebound)
 				rerun.restore()
 				restoreSubstBut(callCtx.inferredTypeSubst, rerun.inferred, rebound)
 				restoreSubstBut(callCtx.structTypeSubst, rerun.structSubst, rebound)
@@ -3713,7 +3716,7 @@ func (t *galaASTTransformer) transformFunctionArgs(
 		if extractErr != nil {
 			return nil, nil, false, extractErr
 		}
-		if name, _ := arg.name(); rerun == nil && !v.spread && len(weakKeys()) > 0 && (readsWeakSlot(name, argIdx) || order.before(ai) >= 0) {
+		if name, _ := arg.name(); rerun == nil && !v.spread && len(weakKeys()) > 0 && (readsWeakSlot(name, argIdx) || order.reorders(ai)) {
 			rerun = &argsRerun{
 				from: ai, name: name, weak: weakKeys(), restore: t.snapshotArgLowering(),
 				positional: len(positional), argIdx: argIdx, hasSpread: hasSpread,
