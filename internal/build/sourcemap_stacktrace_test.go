@@ -1,6 +1,7 @@
 package build
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -160,7 +161,9 @@ func TestMain(m *testing.M) {
 	analyzer.GoSDKRoot()
 	code := m.Run()
 	if dir, err := sharedGoCache(); err == nil {
-		os.RemoveAll(dir)
+		if err := os.RemoveAll(dir); err != nil {
+			fmt.Fprintf(os.Stderr, "removing the shared Go build cache: %v\n", err)
+		}
 	}
 	os.Exit(code)
 }

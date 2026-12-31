@@ -270,7 +270,6 @@ func TestBuild_GoErrorsAreDiagnostics(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			projectDir := newForeignGenGoProject(t, "example.com/goerr", tc.files)
-			useSharedGoCache(t)
 			chdirForTest(t, projectDir)
 			b, err := NewBuilder(projectDir, "test", false)
 			require.NoError(t, err)

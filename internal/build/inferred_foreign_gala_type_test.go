@@ -88,8 +88,6 @@ func main() {
 			assert.NotContains(t, mainGen, "(c T)", "a type parameter must not reach the generated Go:\n%s", mainGen)
 			assert.NotContains(t, mainGen, "sub.Command) any", "the field must keep its type:\n%s", mainGen)
 
-			// The same Builder builds it: a second one could run go build
-			// against the GOROOT this one pinned.
 			binPath, buildErr := b.Build("")
 			if buildErr != nil {
 				if isToolchainEnvError(buildErr.Error()) {

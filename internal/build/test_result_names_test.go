@@ -62,7 +62,6 @@ var wantResultNames = map[string]string{
 func runTestProject(t *testing.T, files map[string]string) (junitTestSuites, error) {
 	t.Helper()
 	projectDir := newForeignGenGoProject(t, "example.com/names", files)
-	useSharedGoCache(t)
 	chdirForTest(t, projectDir)
 	b, err := NewBuilder(projectDir, "test", false)
 	require.NoError(t, err)
