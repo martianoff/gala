@@ -2500,7 +2500,12 @@ func (t *galaASTTransformer) emitDirectMethodCall(c callSrc, receiver ast.Expr, 
 func handleNamedArgsGoCall(fun ast.Expr, sig *transpiler.GoFuncSignature, params paramList, positional []ast.Expr, named []namedArg[ast.Expr], spread bool, c callSrc) (ast.Expr, error) {
 	line, col := c.anchor().start()
 	if sig == nil {
-		return nil, unknownParamNamesError(named[0].name, params.callee, line, col)
+		// Named as the caret points: the first argument written by name.
+		first := named[0].name
+		if i := slices.IndexFunc(c.args.list, argSrc.named); i >= 0 {
+			first, _ = c.args.list[i].name()
+		}
+		return nil, unknownParamNamesError(first, params.callee, line, col)
 	}
 	if spread {
 		if err := params.checkSpreads(c.args); err != nil {
@@ -5884,7 +5889,7 @@ func (t *galaASTTransformer) transformCallWithArgsCtx(fun ast.Expr, c callSrc) (
 		// A Go function, or a value of function type: laid out by the Go
 		// signature's parameter names, reported when there is none to read.
 		if callCtx.goFuncParamTypes != nil && callCtx.applyMethodMeta == nil {
-			callee := t.argCalleeName(fun)
+			callee := t.argCalleeName(ast.Unparen(fun))
 			if callee == "" {
 				callee = "this function"
 			}
