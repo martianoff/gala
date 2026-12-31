@@ -1539,6 +1539,10 @@ func (t *galaASTTransformer) checkValueUsedHint(e exprSrc, stmt ast.Stmt, hint s
 
 // lowerForStatement lowers a for-statement.
 func (t *galaASTTransformer) lowerForStatement(f forSrc) (ast.Stmt, error) {
+	t.pushScope()
+	t.currentScope.loop = true
+	defer t.popScope()
+
 	// Handle condition-only for loop: for condition { ... }
 	if c := f.cond(); c.ok() {
 		cond, err := t.lowerExpr(c)
@@ -1559,6 +1563,7 @@ func (t *galaASTTransformer) lowerForStatement(f forSrc) (ast.Stmt, error) {
 	if rangeClause, ok := f.rangeClause(); ok {
 		// Push scope for range variables - they should be visible in the body
 		t.pushScope()
+		t.currentScope.loop = true
 		defer t.popScope()
 
 		// Transform the range expression
@@ -1628,6 +1633,7 @@ func (t *galaASTTransformer) lowerForStatement(f forSrc) (ast.Stmt, error) {
 	if forClause, ok := f.clause(); ok {
 		// Push scope for init variables - they should be visible in condition, post, and body
 		t.pushScope()
+		t.currentScope.loop = true
 		defer t.popScope()
 
 		var init ast.Stmt

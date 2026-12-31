@@ -13,19 +13,32 @@ func callbackSource(body string) string {
 	return `package main
 
 import (
+    "strings"
+    "time"
     . "martianoff/gala/collection_immutable"
     . "martianoff/gala/concurrent"
 )
+
+func upper(d time.Duration) string = strings.ToUpper(d.String())
 
 struct Counter(var N int)
 
 func (c *Counter) Inc(x int) int = c.N + x
 
+func (c *Counter) Bump(x int) int {
+    c.N = c.N + x
+    c.N
+}
+
 func (c Counter) Plus(x int) int = c.N + x
 
 struct Holder(var C Counter)
 
+struct ValHolder(C Counter)
+
 func plus(a int, b int) int = a + b
+
+func twice(a int) Tuple[int, int] = (a, a)
 
 struct Hook(Run AsyncCallback[func(int) int])
 
@@ -105,6 +118,22 @@ func TestCallbackVarCapture(t *testing.T) {
 		{"a block ending in an if statement", "f.Map(Some(1) match {\n        case Some(k) => {\n            val z = k\n            if (z > 5) {\n                (x int) => x\n            } else {\n                (x int) => x + n + z\n            }\n        }\n        case None() => (x int) => x\n    })", `var "n"`},
 		{"swapped function values", "var g = (x int) => x + n\n    var h = (x int) => x\n    g, h = h, g\n    f.Map(h)\n    Println(g(1))", `function value "h"`},
 		{"a parenthesized receiver of a method value", "var c = Counter(0)\n    c = Counter(1)\n    f.Map((c).Inc)", `var "c"`},
+		{"a function value assigned in a nested block of an if branch", "f.Map(if (n > 1) {\n        var h = (x int) => x\n        if n > 2 {\n            h = (x int) => x + n\n        }\n        h\n    } else (x int) => x)", `var "n"`},
+		{"a variable an if branch assigns and its lambda reads", "var g = (x int) => x\n    f.Map(if (n > 1) {\n        g = (x int) => x + 1\n        (x int) => g(x)\n    } else (x int) => x)", `var "g"`},
+		{"a function value replaced in an inner block, after it", "var g = (x int) => x\n    if n > 1 {\n        g = (x int) => x\n        if n > 2 {\n            g = (x int) => x + n\n        }\n        f.Map(g)\n    }", `function value "g"`},
+		{"a parenthesized field of a method value's receiver", "var h = Holder(Counter(0))\n    h = Holder(Counter(1))\n    f.Map((h.C).Inc)", `var "h"`},
+		{"a method value of a var of a Go type", "var b = strings.Builder()\n    b = strings.Builder()\n    FutureOf(\"x\").Map(b.WriteString)", `var "b"`},
+		{"a function value a nested block binds first", "f.Map(if (n > 1) {\n        var h = (x int) => x\n        if n > 2 {\n            val k = (x int) => x + n\n            h = k\n        }\n        h\n    } else (x int) => x)", `var "n"`},
+		{"a function value assigned in a match statement", "f.Map(if (n > 1) {\n        var h = (x int) => x\n        n match {\n            case 2 => { h = (x int) => x + n }\n            case _ => {}\n        }\n        h\n    } else (x int) => x)", `var "n"`},
+		{"a function value a closure assigns", "var g = (x int) => x\n    val taint = () => { g = (x int) => x + n }\n    if n > 1 {\n        g = (x int) => x\n        taint()\n        f.Map(g)\n    }", `function value "g"`},
+		{"a function value rebound by a tuple", "val g = (x int) => x + n\n    if n > 1 {\n        val (g, k) = (g, 1)\n        f.Map(g)\n        Println(k)\n    }", `function value "g"`},
+		{"function values a tuple swaps", "val g = (x int) => x + n\n    val h = (x int) => x\n    if n > 1 {\n        val (g, h) = (h, g)\n        f.Map(h)\n        Println(g(1))\n    }", `function value "h"`},
+		{"a function value a loop assigns after the callback", "var g = (x int) => x + n\n    if n > 1 {\n        g = (x int) => x\n        for i := 0; i < 3; i++ {\n            f.Map(g)\n            g = (x int) => x + n\n        }\n    }", `function value "g"`},
+		{"a function value a loop's header assigns", "var g = (x int) => x + n\n    for i := 0; i < 1; g = (x int) => x {\n        f.Map(g)\n        i = i + 1\n    }", `function value "g"`},
+		{"a function value read by a closure written before", "var g = (x int) => x + n\n    if n > 1 {\n        g = (x int) => x\n        val submit = () => f.Map(g)\n        g = (x int) => x + n\n        submit()\n    }", `function value "g"`},
+		{"a function value a closure may assign again", "var g = (x int) => x\n    val taint = () => { g = (x int) => x + n }\n    g = (x int) => x\n    if n > 1 {\n        g = (x int) => x + n\n        g = (x int) => x\n        taint()\n        f.Map(g)\n    }", `function value "g"`},
+		{"a function value a closure later in the loop assigns", "var g = (x int) => x + n\n    var taint = () => { Println(1) }\n    for i := 0; i < 3; i++ {\n        g = (x int) => x\n        taint()\n        f.Map(g)\n        taint = () => { g = (x int) => x + n }\n    }", `function value "g"`},
+		{"a function value a closure resets before another assigns it", "var g = (x int) => x + n\n    var taint = () => { Println(1) }\n    val submit = () => {\n        g = (x int) => x\n        taint()\n        return f.Map(g)\n    }\n    taint = () => { g = (x int) => x + n }\n    submit()", `function value "g"`},
 		{"a function value assigned in a branch", "var g = (x int) => x\n    if n > 1 {\n        g = (x int) => x + n\n    }\n    f.Map(g)", `function value "g"`},
 		{"a placeholder in a call", `f.Map(plus(_, n))`, ""},
 		{"a function value bound with :=", "g := (x int) => x + n\n    f.Map(g)", `function value "g"`},
@@ -188,6 +217,18 @@ func TestCallbackValCapture(t *testing.T) {
 		{"a pattern name that shadows the var", "f.Map(Some(1) match {\n        case Some(n) => (x int) => x + n\n        case None() => (x int) => x\n    })"},
 		{"a pattern name that shadows the var the match reads", "f.Map(n match {\n        case n if n > 5 => (x int) => x + n\n        case _ => (x int) => x\n    })"},
 		{"a lambda an arm calls itself", "f.Map(Some(1) match {\n        case Some(_) => {\n            val log = () => n\n            val k = log()\n            val h = (x int) => x + k\n            h\n        }\n        case None() => (x int) => x\n    })"},
+		{"a method value that reads a copy of a var's val field", "var h = ValHolder(Counter(0))\n    h = ValHolder(Counter(1))\n    f.Map(h.C.Inc)"},
+		{"a nested block's name that shadows the var", "f.Map(if (n > 1) {\n        var h = (x int) => x\n        if n > 2 {\n            val n = 5\n            h = (x int) => x + n\n        }\n        h\n    } else (x int) => x)"},
+		{"a function value a nested block replaces again", "f.Map(if (n > 1) {\n        var h = (x int) => x\n        if n > 2 {\n            h = (x int) => x + n\n            Println(h(1))\n            h = (x int) => x\n        }\n        h\n    } else (x int) => x)"},
+		{"a loop variable that shadows the var", "f.Map(if (n > 1) {\n        var h = (x int) => x\n        for _, n := range futures.Map((_) => 1).ToGoSlice() {\n            h = (x int) => x + n\n        }\n        h\n    } else (x int) => x)"},
+		{"a function value a returning block assigns", "val g = if (n > 1) {\n        var h = (x int) => x\n        if n > 2 {\n            h = (x int) => x + n\n            Println(h(1))\n            return\n        }\n        h\n    } else (x int) => x\n    f.Map(g)"},
+		{"a function value replaced after a closure assigned it", "var g = (x int) => x\n    futures.ForEach((_) => { g = (x int) => x + n })\n    Println(g(1))\n    g = (x int) => x\n    f.Map(g)"},
+		{"a nested block's own function variable", "f.Map(if (n > 1) {\n        var h = (x int) => x\n        if n > 2 {\n            Println(h(1))\n            var h = (x int) => x\n            h = (x int) => x + n\n            Println(h(1))\n        }\n        h\n    } else (x int) => x)"},
+		{"a loop variable that shadows the var its range reads", "f.Map(if (n > 1) {\n        var h = (x int) => x\n        for _, n := range ArrayOf(n, 2).ToGoSlice() {\n            h = (x int) => x + n\n        }\n        h\n    } else (x int) => x)"},
+		{"an arm's name rebound from a call that reads the var", "f.Map(if (n > 1) {\n        val (n, k) = twice(n)\n        (x int) => x + n + k\n    } else (x int) => x)"},
+		{"a nested block's name rebound from a call that reads the var", "f.Map(if (n > 1) {\n        var h = (x int) => x\n        if n > 2 {\n            val (n, k) = twice(n)\n            h = (x int) => x + n + k\n        }\n        h\n    } else (x int) => x)"},
+		{"a function value replaced and used in an inner block", "var g = (x int) => x + n\n    Println(g(1))\n    if n > 100 {\n        g = (x int) => x\n        f.Map(g)\n    }"},
+		{"a value-receiver method value of a var of a Go type", "var d = time.Second\n    d = time.Minute\n    f.Map((x) => x)\n    FutureOf(time.Second).Map(d.Round)"},
 		{"a function value replaced by one without the var", "var g = (x int) => x + n\n    Println(g(1))\n    g = (x int) => x\n    f.Map(g)"},
 		{"Traverse, which runs on the caller", "Traverse(ArrayOf(1, 2), (x) => { n = n + x; FutureOf(x) })"},
 	}
@@ -232,4 +273,95 @@ func Later(cb AsyncCallback[func(int) string]) string = cb(1)
 	require.NoError(t, err)
 	assert.Contains(t, out, "func Later(cb func(int) string) string")
 	assert.NotContains(t, out, "AsyncCallback")
+}
+
+// TestCallbackValFieldMethodValue: a `val` field has no address for a
+// method that changes its receiver, and that is the error reported.
+func TestCallbackValFieldMethodValue(t *testing.T) {
+	_, err := newConcurrencyTranspiler().Transpile(callbackSource("var h = ValHolder(Counter(0))\n    h = ValHolder(Counter(1))\n    f.Map(h.C.Bump)"), "")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "GALA-E0110")
+}
+
+// TestCallbackGoStructFieldMethodValue: a method value reached through a field
+// of a Go struct keeps an address inside the var holding the struct.
+func TestCallbackGoStructFieldMethodValue(t *testing.T) {
+	_, err := transpileInModule(t, map[string]string{
+		"go.mod":   "module example.com/app\n\ngo 1.25\n",
+		"gala.mod": "module example.com/app\n\ngala dev\n",
+		"stats.go": "package app\n\nimport \"strings\"\n\ntype Stats struct{ Log strings.Builder }\n",
+		"run.gala": "package app\n\nimport . \"martianoff/gala/concurrent\"\n\nfunc Run() {\n    var s Stats\n    FutureOf(\"x\").Map(s.Log.WriteString)\n}\n",
+	}, "run.gala")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "GALA-E0037")
+	assert.Contains(t, err.Error(), `var "s"`)
+}
+
+// TestCallbackPackageFuncVar: any function may assign a package-level function
+// variable, so an assignment in the function at hand does not settle it.
+func TestCallbackPackageFuncVar(t *testing.T) {
+	_, err := newConcurrencyTranspiler().Transpile(`package main
+
+import . "martianoff/gala/concurrent"
+
+var n = 0
+
+var g = (x int) => x
+
+func taint() {
+    g = (x int) => x + n
+}
+
+func main() {
+    g = (x int) => x
+    taint()
+    Println(FutureOf(1).Map(g).Get())
+}
+`, "")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "GALA-E0037")
+}
+
+// TestCallbackUseRebindsVar: a `use` that rebinds the var's name from an
+// expression reading it hides the var from the code after it.
+func TestCallbackUseRebindsVar(t *testing.T) {
+	source := func(arm string) string {
+		return `package main
+
+import . "martianoff/gala/concurrent"
+
+struct Res(V int)
+
+func (r Res) Close() {
+}
+
+func reopen(r Res) Res = Res(r.V + 1)
+
+func main() {
+    var n = Res(1)
+    n = Res(2)
+    val big = n.V > 1
+    Println(FutureOf(1).Map(if (big) {
+` + arm + `
+    } else (x int) => x).Get())
+}
+`
+	}
+	nested := func(use string) string {
+		return "        var h = (x int) => x\n        if big {\n" + use + "            h = (x int) => x + n.V\n        }\n        h"
+	}
+	trans := newConcurrencyTranspiler()
+	for name, arm := range map[string]string{
+		"in a nested block": nested("            use n = reopen(n)\n"),
+		"in the arm":        "        use n = reopen(n)\n        (x int) => x + n.V",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := trans.Transpile(source(arm), "")
+			require.NoError(t, err)
+		})
+	}
+	// Without the `use`, the lambda captures the var.
+	_, err := trans.Transpile(source(nested("")), "")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `var "n"`)
 }
