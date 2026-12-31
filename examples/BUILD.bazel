@@ -7345,6 +7345,15 @@ gala_exec_test(
     deps = ["//collection_immutable"],
 )
 
+# A lambda is typed by another of the call's lambdas wherever each is written,
+# and the call still evaluates its arguments in written order (#1889, #1890)
+gala_exec_test(
+    name = "lambda_argument_order",
+    src = "lambda_argument_order.gala",
+    expected = "lambda_argument_order.out",
+    deps = ["//collection_immutable"],
+)
+
 # time_utils.TimeOfDay: a time of day parsed from a date-less layout, ordered,
 # formatted and put on a date
 gala_exec_test(
