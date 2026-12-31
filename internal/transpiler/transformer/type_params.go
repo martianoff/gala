@@ -54,9 +54,14 @@ func (t *galaASTTransformer) isActiveTypeParam(name string) bool {
 // that package declares one of the name (`units.T`), or v carries an import
 // path, which a type parameter never does: `units.T` in a method of Box[T] is
 // not Box's T, whatever the type argument is (#1922). This package's own type
-// that a type parameter in scope hides is spelled so too (hiddenOwnType).
+// that a type parameter in scope hides is spelled so too (hiddenOwnType), as
+// is one its hand-written .go files declare.
 func (t *galaASTTransformer) mayNameTypeParam(v transpiler.NamedType) bool {
-	return v.Package == "" || v.ImportPath == "" && !t.declaresType(v.Package, v.Name) && !t.hiddenOwnType(v)
+	if v.Package == "" {
+		return true
+	}
+	return v.ImportPath == "" && !t.declaresType(v.Package, v.Name) && !t.hiddenOwnType(v) &&
+		(v.Package != t.packageName || !t.isOwnGoType(v.Name))
 }
 
 // typeParamValue reports whether the bare name, read as a value, names a type
@@ -437,11 +442,7 @@ func (t *galaASTTransformer) declaredTypeParamNames() map[string]bool {
 // GALA type or alias, or a Go type of an imported package.
 func (t *galaASTTransformer) declaresType(qualifier, bare string) bool {
 	if qualifier == t.packageName {
-		// This package's own types are keyed by their bare name, or, one its
-		// hand-written .go files declare, known by it.
-		if qualifier != "" && t.packageDeclaresType(bare) {
-			return true
-		}
+		// This package's own types are keyed by their bare name.
 		qualifier = ""
 	}
 	name := bare
