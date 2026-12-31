@@ -37,6 +37,10 @@ type scope struct {
 	// binds the name holds what an assignment there gave it, "" for a value
 	// that captures none. Allocated on first use.
 	closureVar map[string]string
+	// assignedInClosure records the names of this scope that a function literal
+	// assigns a value capturing a var: it may run at any time, so no later
+	// assignment settles what they capture. Allocated on first use.
+	assignedInClosure map[string]bool
 	// fixedParams records the parameters lowered to a plain Go parameter that
 	// GALA still forbids reassigning: every function, method or lambda
 	// parameter not marked `var`, and every receiver. A `val` is rejected
@@ -153,6 +157,7 @@ func (s *scope) forgetBinding(name string) {
 	delete(s.mutable, name)
 	delete(s.sendable, name)
 	delete(s.closureVar, name)
+	delete(s.assignedInClosure, name)
 	delete(s.fixedParams, name)
 	delete(s.boxedVals, name)
 	delete(s.inout, name)
@@ -640,7 +645,16 @@ func (t *galaASTTransformer) recordClosureVar(name, v string) {
 	if binding == nil {
 		return
 	}
+	if v == "" && binding.assignedInClosure[name] {
+		return
+	}
 	for s := t.skipUseSite(t.currentScope); s != nil; s = t.skipUseSite(s.parent) {
+		if v != "" && s.lambda && s != binding {
+			if binding.assignedInClosure == nil {
+				binding.assignedInClosure = make(map[string]bool)
+			}
+			binding.assignedInClosure[name] = true
+		}
 		if s == t.currentScope || v != "" {
 			if s.closureVar == nil {
 				s.closureVar = make(map[string]string)
@@ -659,6 +673,9 @@ func (t *galaASTTransformer) closureVarOf(name string) string {
 	binding := t.bindingScope(name)
 	if binding == nil {
 		return ""
+	}
+	if binding.assignedInClosure[name] {
+		return binding.closureVar[name]
 	}
 	for s := t.skipUseSite(t.currentScope); s != nil; s = t.skipUseSite(s.parent) {
 		if v, ok := s.closureVar[name]; ok || s == binding {

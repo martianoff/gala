@@ -121,6 +121,10 @@ func TestCallbackVarCapture(t *testing.T) {
 		{"a function value replaced in an inner block, after it", "var g = (x int) => x\n    if n > 1 {\n        g = (x int) => x\n        if n > 2 {\n            g = (x int) => x + n\n        }\n        f.Map(g)\n    }", `function value "g"`},
 		{"a parenthesized field of a method value's receiver", "var h = Holder(Counter(0))\n    h = Holder(Counter(1))\n    f.Map((h.C).Inc)", `var "h"`},
 		{"a method value of a var of a Go type", "var b = strings.Builder()\n    b = strings.Builder()\n    FutureOf(\"x\").Map(b.WriteString)", `var "b"`},
+		{"a function value a nested block binds first", "f.Map(if (n > 1) {\n        var h = (x int) => x\n        if n > 2 {\n            val k = (x int) => x + n\n            h = k\n        }\n        h\n    } else (x int) => x)", `var "n"`},
+		{"a function value assigned in a match statement", "f.Map(if (n > 1) {\n        var h = (x int) => x\n        n match {\n            case 2 => { h = (x int) => x + n }\n            case _ => {}\n        }\n        h\n    } else (x int) => x)", `var "n"`},
+		{"a function value a closure assigns", "var g = (x int) => x\n    val taint = () => { g = (x int) => x + n }\n    if n > 1 {\n        g = (x int) => x\n        taint()\n        f.Map(g)\n    }", `function value "g"`},
+		{"a function value rebound by a tuple", "val g = (x int) => x + n\n    if n > 1 {\n        val (g, k) = (g, 1)\n        f.Map(g)\n        Println(k)\n    }", `function value "g"`},
 		{"a function value assigned in a branch", "var g = (x int) => x\n    if n > 1 {\n        g = (x int) => x + n\n    }\n    f.Map(g)", `function value "g"`},
 		{"a placeholder in a call", `f.Map(plus(_, n))`, ""},
 		{"a function value bound with :=", "g := (x int) => x + n\n    f.Map(g)", `function value "g"`},
@@ -205,6 +209,8 @@ func TestCallbackValCapture(t *testing.T) {
 		{"a pattern name that shadows the var the match reads", "f.Map(n match {\n        case n if n > 5 => (x int) => x + n\n        case _ => (x int) => x\n    })"},
 		{"a lambda an arm calls itself", "f.Map(Some(1) match {\n        case Some(_) => {\n            val log = () => n\n            val k = log()\n            val h = (x int) => x + k\n            h\n        }\n        case None() => (x int) => x\n    })"},
 		{"a method value that reads a copy of a var's val field", "var h = ValHolder(Counter(0))\n    h = ValHolder(Counter(1))\n    f.Map(h.C.Inc)"},
+		{"a nested block's name that shadows the var", "f.Map(if (n > 1) {\n        var h = (x int) => x\n        if n > 2 {\n            val n = 5\n            h = (x int) => x + n\n        }\n        h\n    } else (x int) => x)"},
+		{"a function value a nested block replaces again", "f.Map(if (n > 1) {\n        var h = (x int) => x\n        if n > 2 {\n            h = (x int) => x + n\n            Println(h(1))\n            h = (x int) => x\n        }\n        h\n    } else (x int) => x)"},
 		{"a function value replaced and used in an inner block", "var g = (x int) => x + n\n    Println(g(1))\n    if n > 100 {\n        g = (x int) => x\n        f.Map(g)\n    }"},
 		{"a value-receiver method value of a var of a Go type", "var d = time.Second\n    d = time.Minute\n    f.Map((x) => x)\n    FutureOf(time.Second).Map(d.Round)"},
 		{"a function value replaced by one without the var", "var g = (x int) => x + n\n    Println(g(1))\n    g = (x int) => x\n    f.Map(g)"},
@@ -259,4 +265,18 @@ func TestCallbackValFieldMethodValue(t *testing.T) {
 	_, err := newConcurrencyTranspiler().Transpile(callbackSource("var h = ValHolder(Counter(0))\n    h = ValHolder(Counter(1))\n    f.Map(h.C.Bump)"), "")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "GALA-E0110")
+}
+
+// TestCallbackGoStructFieldMethodValue: a method value reached through a field
+// of a Go struct keeps an address inside the var holding the struct.
+func TestCallbackGoStructFieldMethodValue(t *testing.T) {
+	_, err := transpileInModule(t, map[string]string{
+		"go.mod":   "module example.com/app\n\ngo 1.25\n",
+		"gala.mod": "module example.com/app\n\ngala dev\n",
+		"stats.go": "package app\n\nimport \"strings\"\n\ntype Stats struct{ Log strings.Builder }\n",
+		"run.gala": "package app\n\nimport . \"martianoff/gala/concurrent\"\n\nfunc Run() {\n    var s Stats\n    FutureOf(\"x\").Map(s.Log.WriteString)\n}\n",
+	}, "run.gala")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "GALA-E0037")
+	assert.Contains(t, err.Error(), `var "s"`)
 }

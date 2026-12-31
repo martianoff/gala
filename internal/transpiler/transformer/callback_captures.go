@@ -66,8 +66,11 @@ type innerScope struct {
 	// valueAt.
 	boundValue
 	valueAt *innerScope
-	// maybe: the assignment is in a nested statement, which may not run.
+	// maybe: the assignment is in a nested block, which may not run.
 	maybe bool
+	// captured is the var init captures, once checked says it was looked for.
+	captured *varCapture
+	checked  bool
 }
 
 // freeIn is parent inside n, an arm or a block.
@@ -126,7 +129,10 @@ func (t *galaASTTransformer) varThrough(name string, at transpiler.SourcePos, s 
 		if s.name != name {
 			continue
 		}
-		if v := t.varInValue(s.init, s.valueAt); v != nil {
+		if !s.checked {
+			s.checked, s.captured = true, t.varInValue(s.init, s.valueAt)
+		}
+		if v := s.captured; v != nil {
 			return &varCapture{name: v.name, via: name, at: at}
 		}
 		if !s.maybe {
@@ -203,21 +209,7 @@ func (t *galaASTTransformer) varInArm(value exprSrc, b blockSrc, s *innerScope) 
 	if len(stmts) == 0 {
 		return nil
 	}
-	s = t.freeIn(s, b.node)
-	for _, stmt := range stmts[:len(stmts)-1] {
-		before := s
-		for _, bound := range t.boundValues(stmt) {
-			s = &innerScope{parent: s, boundValue: bound, valueAt: before}
-		}
-		if stmt.kind == stmtIf || stmt.kind == stmtFor {
-			inside := t.freeIn(before, stmt.at.node)
-			for _, bound := range assignmentsIn(stmt.at.node, nil) {
-				if inside.free[bound.name] {
-					s = &innerScope{parent: s, boundValue: bound, valueAt: inside, maybe: true}
-				}
-			}
-		}
-	}
+	s = t.after(t.freeIn(s, b.node), stmts[:len(stmts)-1])
 	last := stmts[len(stmts)-1]
 	for ifS := last.ifStmt(); ifS.ok(); ifS = ifS.elseIf() {
 		for _, inner := range [2]blockSrc{ifS.block(0), ifS.block(1)} {
@@ -230,6 +222,64 @@ func (t *galaASTTransformer) varInArm(value exprSrc, b blockSrc, s *innerScope) 
 		value = last.returnExpr()
 	}
 	return t.varInValue(value, s)
+}
+
+// after is s once stmts have run: with the names they bind and assign.
+func (t *galaASTTransformer) after(s *innerScope, stmts []stmtSrc) *innerScope {
+	for _, stmt := range stmts {
+		before := s
+		for _, block := range nestedBlocks(stmt.at.node, nil) {
+			s = t.maybeAfter(s, before, block)
+		}
+		for _, bound := range t.boundValues(stmt) {
+			s = &innerScope{parent: s, boundValue: bound, valueAt: before}
+		}
+	}
+	return s
+}
+
+// maybeAfter is s once block, nested in a statement that starts in before, may
+// have run: with the values the names it assigns hold at its end.
+func (t *galaASTTransformer) maybeAfter(s, before *innerScope, block native.GalaNodeRef) *innerScope {
+	start := t.freeIn(before, block)
+	settled := make(map[string]bool)
+	for in := t.after(start, blockStatements(block)); in != start; in = in.parent {
+		if in.free != nil || !in.assigned || !start.free[in.name] || settled[in.name] {
+			continue
+		}
+		settled[in.name] = !in.maybe
+		s = &innerScope{parent: s, boundValue: in.boundValue, valueAt: in.valueAt, maybe: true}
+	}
+	return s
+}
+
+// nestedBlocks appends to out the outermost blocks and match arms below n,
+// outside any function literal.
+func nestedBlocks(n native.GalaNodeRef, out []native.GalaNodeRef) []native.GalaNodeRef {
+	switch n.Kind() {
+	case native.GalaKIND_lambdaExpression, native.GalaKIND_partialFunctionLiteral:
+		return out
+	case native.GalaKIND_block, native.GalaKIND_caseClause:
+		return append(out, n)
+	}
+	for i := range n.ChildCount() {
+		if c := n.Child(i).Node(); c.Ok() {
+			out = nestedBlocks(c, out)
+		}
+	}
+	return out
+}
+
+// blockStatements is the statements of n, a block or a match arm.
+func blockStatements(n native.GalaNodeRef) []stmtSrc {
+	if n.Kind() == native.GalaKIND_block {
+		return blockSrc{node: n}.statements()
+	}
+	c := caseSrc{node: n}
+	if body, ok := c.bodyStmt(); ok {
+		return []stmtSrc{{at: body.at, kind: stmtSimple, simpleS: body}}
+	}
+	return c.bodyBlock().statements()
 }
 
 // boundValue is a name a statement binds or assigns, and the value it gives.
@@ -270,25 +320,6 @@ func assignedValues(d assignDecl) []boundValue {
 		names = append(names, target.bareIdent())
 	}
 	return pairValues(names, d.rhs.exprs(), true)
-}
-
-// assignmentsIn appends to out the values the assignments below n give names,
-// outside any function literal.
-func assignmentsIn(n native.GalaNodeRef, out []boundValue) []boundValue {
-	switch n.Kind() {
-	case native.GalaKIND_lambdaExpression, native.GalaKIND_partialFunctionLiteral:
-		return out
-	case native.GalaKIND_simpleStatement:
-		if s := nativeSimple(n); s.kind == simpleAssign {
-			return append(out, assignedValues(s.assign())...)
-		}
-	}
-	for i := range n.ChildCount() {
-		if c := n.Child(i).Node(); c.Ok() {
-			out = assignmentsIn(c, out)
-		}
-	}
-	return out
 }
 
 // pairValues is each of names, but "", with its value; nil when there is not
@@ -387,12 +418,15 @@ func (t *galaASTTransformer) bindsVarAddress(name string, members []string) bool
 		if _, isPtr := typ.(transpiler.PointerType); isPtr || transpiler.IsUnusable(typ) {
 			return false
 		}
-		meta := t.getTypeMeta(typ.BaseName())
-		if meta == nil || isValField(meta, field) {
-			return false
-		}
+		_, meta, goType, _ := t.receiverTypeInfo(typ)
 		var ok bool
-		if typ, ok = t.metaFieldType(typ, meta, field); !ok {
+		switch {
+		case meta != nil && !isValField(meta, field):
+			typ, ok = t.metaFieldType(typ, meta, field)
+		case meta == nil && goType != nil:
+			typ, ok = goType.Fields[field]
+		}
+		if !ok {
 			return false
 		}
 	}

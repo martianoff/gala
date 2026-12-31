@@ -570,14 +570,19 @@ func (t *galaASTTransformer) lowerTupleDestructure(d bindingDecl, mutable bool) 
 			if qName := t.lookupTypeName(componentType.String()); !qName.IsNil() {
 				componentType = qName
 			}
+		}
+		// Read before the name is bound: `val (g, k) = (g, 1)`.
+		captured := ""
+		if len(components) == len(namesCtx) {
+			captured = t.closureVarIn(componentType, components[i])
+		}
+		if mutable {
 			t.addVar(name, componentType)
 			t.markMutable(name)
 		} else {
 			t.addDeclaredVal(name, componentType)
 		}
-		if len(components) == len(namesCtx) {
-			t.recordClosureVar(name, t.closureVarIn(componentType, components[i]))
-		}
+		t.recordClosureVar(name, captured)
 		if mutable || !t.valsAreBoxed() {
 			value = &ast.CallExpr{Fun: &ast.SelectorExpr{X: value, Sel: ast.NewIdent(transpiler.MethodGet)}}
 		}
