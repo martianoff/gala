@@ -34,6 +34,12 @@ func TestBareReturnNeedsValue(t *testing.T) {
 		{"lambda argument", apply + "func f() int = apply((x) => {\n    if x > 0 { return }\n    1\n})", "int"},
 		{"arm in a lambda", apply + "func f() int = apply((x) => {\n    x match {\n        case 1 => return\n        case _ => Println(x)\n    }\n    1\n})", "int"},
 		{"after a use", closer + "func f(n int) int {\n    use r = R()\n    if n > 0 { return }\n    1\n}", "int"},
+		{"beside a use and a return with a value", closer + "func f(n int) int {\n    n match {\n        case 0 => {\n            use r = R()\n            return\n        }\n        case 1 => { return 5 }\n        case _ => Println(n)\n    }\n    0\n}", "int"},
+		{"use arm with bare returns alone", closer + "func f(n int) int {\n    n match {\n        case 0 => {\n            use r = R()\n            return\n        }\n        case _ => Println(n)\n    }\n    0\n}", "int"},
+		{"branch at a lambda's end", "func f(n int) {\n    val g = (x int) int => {\n        if x > 0 { return } else { 1 }\n    }\n    Println(g(n))\n}", "int"},
+		{"else at a lambda's end", "func h(x int) int = x\n\nfunc f(n int) {\n    val g = (x int) int => {\n        if x > 0 { h(x) } else { return }\n    }\n    Println(g(n))\n}", "int"},
+		{"value and error results", "func f(b bool) (int, error) {\n    if b { return }\n    Success(1)\n}", "Try[int]"},
+		{"two results", "func f(b bool) (int, string) {\n    if b { return }\n    (1, \"a\")\n}", "Tuple[int, string]"},
 		{"after a bind", "func f(o Option[int], b bool) Option[int] {\n    bind x = o\n    if b { return }\n    Some(x)\n}", "Option[int]"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

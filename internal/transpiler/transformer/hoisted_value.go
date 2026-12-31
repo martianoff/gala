@@ -335,6 +335,7 @@ func (t *galaASTTransformer) scopeReleases(stmts []ast.Stmt, line, col int) ([]a
 	if transpiler.IsUnusable(retType) {
 		retType = t.leavingValuesType(stmts)
 	}
+	bare, isBare := t.bareSourceReturn(&ast.BlockStmt{List: stmts})
 	r := &releaseScope{t: t, exit: t.nextTempVar()}
 	call := &ast.ExprStmt{X: &ast.CallExpr{Fun: &ast.FuncLit{
 		Type: &ast.FuncType{Params: &ast.FieldList{}},
@@ -354,6 +355,11 @@ func (t *galaASTTransformer) scopeReleases(stmts []ast.Stmt, line, col int) ([]a
 	}
 	out := []ast.Stmt{seqVarDecl(r.exit, ast.NewIdent("int"))}
 	if r.result != "" {
+		// The dispatch returns the held value, whichever `return` left, so a
+		// `return` with none would silently give the zero value.
+		if isBare {
+			return nil, bareReturnError(bare, retType)
+		}
 		// Only a lambda's result type can still be unknown here.
 		if transpiler.IsUnusable(retType) {
 			return nil, galaerr.NewSemanticErrorAt(line, col,
