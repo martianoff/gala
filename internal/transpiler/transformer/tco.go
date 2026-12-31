@@ -406,8 +406,16 @@ func (t *galaASTTransformer) instantiatesAnother(call callPat, tc *tailCtx) (ano
 	if fm == nil || call.hasTypeArgList() {
 		return false, nil
 	}
+	args := t.callArgs(call.args, fm.ParamNames)
+	for _, a := range args {
+		// A lambda filling a bare type parameter makes it a function type,
+		// which is no type parameter of this one.
+		if pi := paramIndex(a.slot, fm.ParamTypes, fm.Variadic); pi >= 0 && a.lambda.ok() && slices.Contains(fm.TypeParams, fm.ParamTypes[pi].String()) {
+			return true, nil
+		}
+	}
 	typed := map[string]transpiler.Type{}
-	inferred := t.inferTypeArgsFromNonLambdaArgs(fm.TypeParams, fm.ParamTypes, fm.TypeParamConstraints, nil, fm.Variadic, t.callArgs(call.args, fm.ParamNames), typed)
+	inferred := t.inferTypeArgsFromNonLambdaArgs(fm.TypeParams, fm.ParamTypes, fm.TypeParamConstraints, nil, fm.Variadic, args, typed)
 	for tp, typ := range typed {
 		if typ.String() != tp {
 			return true, nil
