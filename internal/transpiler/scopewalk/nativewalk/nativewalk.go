@@ -7,7 +7,6 @@ package nativewalk
 
 import (
 	"go/token"
-	"strings"
 
 	"martianoff/gala/internal/parser"
 	"martianoff/gala/internal/parser/native"
@@ -471,16 +470,13 @@ func bareName(e native.ExpressionNode) (string, scopewalk.Site, bool) {
 	return name, at, token.IsIdentifier(name)
 }
 
-// namedType is the name of typ without its type arguments, "" when typ is
-// spelled out (`map[string]int`, `[]int`).
-func namedType(typ native.TypeNode) string {
-	name, _, _ := strings.Cut(parser.NativeText(typ.GalaNodeRef), "[")
-	for _, part := range strings.Split(name, ".") {
-		if !token.IsIdentifier(part) {
-			return ""
-		}
+// namedType is typ when it is written as a name, with type arguments or
+// without, and no node when it is spelled out (`map[string]int`, `[]int`).
+func namedType(typ native.TypeNode) native.TypeNode {
+	if typ.QualifiedIdentifier().Ok() {
+		return typ
 	}
-	return name
+	return native.TypeNode{}
 }
 
 func (w walk) walkPostfixSuffix(s native.PostfixSuffixNode) {

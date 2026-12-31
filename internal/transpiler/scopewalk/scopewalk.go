@@ -64,6 +64,7 @@
 package scopewalk
 
 import (
+	"martianoff/gala/internal/parser/native"
 	"strings"
 
 	"martianoff/gala/internal/interpolation"
@@ -88,7 +89,7 @@ import (
 type Use struct {
 	Path  string
 	Whole bool
-	KeyOf string
+	KeyOf native.TypeNode
 }
 
 // Site is the token a reference is reported at: normally the identifier

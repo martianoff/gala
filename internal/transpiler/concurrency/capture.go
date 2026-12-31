@@ -42,6 +42,7 @@ package concurrency
 import (
 	"fmt"
 
+	"martianoff/gala/internal/parser/native"
 	"martianoff/gala/internal/transpiler"
 	"martianoff/gala/internal/transpiler/scopewalk"
 )
@@ -84,7 +85,7 @@ func (c Capture) Used() bool { return c.Whole || len(c.Paths) > 0 }
 
 // LiteralKey is a bare key of a composite literal of the named type Type.
 type LiteralKey struct {
-	Type string
+	Type native.TypeNode
 	Pos  transpiler.SourcePos
 }
 
@@ -154,7 +155,7 @@ func (c *captureCollector) Reference(name string, at scopewalk.Site, use scopewa
 		idx = len(c.out) - 1
 		c.index[name] = idx
 	}
-	if use.KeyOf != "" {
+	if use.KeyOf.Ok() {
 		c.out[idx].Keys = append(c.out[idx].Keys, LiteralKey{Type: use.KeyOf, Pos: pos})
 		return
 	}

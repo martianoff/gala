@@ -257,7 +257,7 @@ func (t *galaASTTransformer) isForeignDefaultName(name string) bool {
 // slice's is a value.
 func (t *galaASTTransformer) valueUses(c concurrency.Capture) (concurrency.Capture, bool) {
 	for _, key := range c.Keys {
-		if t.hasValueKeys(transpiler.ParseType(key.Type)) {
+		if t.hasValueKeys(t.trialWrittenType(nativeType(key.Type))) {
 			if !c.Used() {
 				c.Pos = key.Pos
 			}
@@ -267,10 +267,24 @@ func (t *galaASTTransformer) valueUses(c concurrency.Capture) (concurrency.Captu
 	return c, c.Used()
 }
 
+// trialWrittenType is the type s names, lowered as a trial (see trial): the
+// literal it is written in lowers it for good.
+func (t *galaASTTransformer) trialWrittenType(s typeSrc) transpiler.Type {
+	var typ transpiler.Type = transpiler.NilType{}
+	t.trial(func() {
+		if expr, err := t.lowerType(s); err == nil {
+			typ = t.astTypeToTranspilerType(expr)
+		}
+	})
+	return typ
+}
+
 // hasValueKeys reports whether the keys of a composite literal of the named
-// type typ are values: typ is a map or a slice, or a type of another package
-// nothing is known of.
+// type typ are values: typ is a map or a slice, or nothing is known of it.
 func (t *galaASTTransformer) hasValueKeys(typ transpiler.Type) bool {
+	if transpiler.IsUnusable(typ) {
+		return true
+	}
 	under, _ := t.goUnderlying(typ)
 	switch under.(type) {
 	case transpiler.MapType, transpiler.ArrayType:

@@ -109,6 +109,12 @@ func TestCaptureLiteralKeys(t *testing.T) {
 		{"a field name that is also read", `Println(FutureOf(1).Map((x) => Node{Value: Value}).Get().Value)`, `var "Value"`},
 		{"a map key", `Println(FutureOf(1).Map((x) => map[int]int{Value: x}).Get())`, `var "Value"`},
 		{"a named map's key", `Println(FutureOf(1).Map((x) => Counts{Value: x}).Get())`, `var "Value"`},
+		{"a Go struct under an import alias", `Println(FutureOf("a").Map((x) => h.Cookie{Name: x}).Get().Name)`, ""},
+		{"a generic struct", `Println(FutureOf(1).Map((x) => Box[int]{Value: x}).Get().Value)`, ""},
+		{"a generic map's key", `Println(FutureOf(1).Map((x) => Table[int, int]{Value: x}).Get())`, `var "Value"`},
+		{"a generic Go map's key", `Println(FutureOf(1).Map((x) => GoTable[int, int]{Value: x}).Get())`, `var "Value"`},
+		{"another package's map's key", `Println(FutureOf(1).Map((x) => l.Counts{Value: x}).Get())`, `var "Value"`},
+		{"another package's generic map's key", `Println(FutureOf(1).Map((x) => l.Table[int, int]{Value: x}).Get())`, `var "Value"`},
 		{"a Go map's key", `Println(FutureOf("a").Map((x) => url.Values{Name: go_interop.SliceOf(x)}).Get())`, `var "Name"`},
 	}
 	for _, tc := range cases {
@@ -119,14 +125,21 @@ func TestCaptureLiteralKeys(t *testing.T) {
 					imports += "    \"" + pkg + "\"\n"
 				}
 			}
+			for alias, pkg := range map[string]string{"h": "net/http", "l": "example.com/app/lib"} {
+				if strings.Contains(tc.body, " "+alias+".") {
+					imports += "    " + alias + " \"" + pkg + "\"\n"
+				}
+			}
 			_, err := transpileInModule(t, map[string]string{
-				"go.mod":   "module example.com/app\n\ngo 1.25\n",
-				"gala.mod": "module example.com/app\n\ngala dev\n",
-				"run.gala": "package app\n\n" + imports + ")\n\nfunc Run(model AppModel) {\n    " + tc.body + "\n}\n",
+				"lib/lib.gala": "package lib\n\ntype Counts map[int]int\n\ntype Table[K comparable, V any] map[K]V\n",
+				"go.mod":       "module example.com/app\n\ngo 1.25\n",
+				"gala.mod":     "module example.com/app\n\ngala dev\n",
+				"run.gala":     "package app\n\n" + imports + ")\n\nfunc Run(model AppModel) {\n    " + tc.body + "\n}\n",
 				"state.gala": "package app\n\nvar Value = 3\n\nvar Name = \"n\"\n\nstruct Node(Value int)\n\n" +
-					"type Leaf Node\n\ntype Counts map[int]int\n\nstruct View(model string)\n\n" +
+					"type Leaf Node\n\ntype Counts map[int]int\n\ntype Table[K comparable, V any] map[K]V\n\n" +
+					"struct Box[T any](Value T)\n\nstruct View(model string)\n\n" +
 					"struct AppModel(team string, var attempts int)\n",
-				"point.go": "package app\n\ntype GoPoint struct{ Value int }\n",
+				"point.go": "package app\n\ntype GoPoint struct{ Value int }\n\ntype GoTable[K comparable, V any] map[K]V\n",
 			}, "run.gala")
 			if tc.want == "" {
 				require.NoError(t, err)

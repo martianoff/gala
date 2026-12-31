@@ -5,7 +5,10 @@ go_library(
     srcs = ["scopewalk.go"],
     importpath = "martianoff/gala/internal/transpiler/scopewalk",
     visibility = ["//:__subpackages__"],
-    deps = ["//internal/interpolation"],
+    deps = [
+        "//internal/interpolation",
+        "//internal/parser/native",  # keep: generated, gazelle cannot resolve it
+    ],
 )
 
 go_test(
