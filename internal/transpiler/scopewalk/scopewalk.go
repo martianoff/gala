@@ -75,13 +75,20 @@ import (
 //   - Whole is true when the name is used AS A VALUE: referenced bare, passed
 //     as an argument, used as a call callee, a method receiver, an index or
 //     `match` subject — anything other than a pure field read.
+//
 //   - Path is the dotted pure field-read chain applied to the name (`x.a.b` →
 //     "a.b"), set only when Whole is false.
 //
-// A consumer that only needs "was this name referenced at all" ignores both.
+//   - KeyOf is the type of the composite literal the name is a bare key of
+//     (`T{Field: v}`), set only when that is a named type: the name is then a
+//     field of a struct T, or a value when T is a map or a slice, which only
+//     type information tells apart. Whole is set as well.
+//
+// A consumer that only needs "was this name referenced at all" ignores them.
 type Use struct {
 	Path  string
 	Whole bool
+	KeyOf string
 }
 
 // Site is the token a reference is reported at: normally the identifier

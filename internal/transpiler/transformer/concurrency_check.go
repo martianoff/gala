@@ -211,7 +211,7 @@ func (t *galaASTTransformer) checkSendableCaptures(caps []concurrency.Capture) e
 	checker.SetGoUnderlyingResolver(t.shareableUnderlying)
 	checker.SetAliasResolver(t.unaliased)
 	for _, c := range caps {
-		if t.isForeignDefaultName(c.Name) {
+		if t.isForeignDefaultName(c.Name) || t.isFieldKey(c) {
 			continue
 		}
 		// A reassignable `var` is a race even when only its immutable fields are
@@ -249,6 +249,21 @@ func (t *galaASTTransformer) isForeignDefaultName(name string) bool {
 	}
 	s := t.bindingScope(name)
 	return s != nil && s.parent == nil
+}
+
+// isFieldKey reports whether c is no capture but a field name, written only as
+// the key of struct literals (`Node{Value: 7}`).
+func (t *galaASTTransformer) isFieldKey(c concurrency.Capture) bool {
+	for _, typ := range c.KeyOf {
+		meta := t.getTypeMeta(typ)
+		if meta == nil {
+			return false
+		}
+		if _, ok := meta.Fields[c.Name]; !ok {
+			return false
+		}
+	}
+	return len(c.KeyOf) > 0
 }
 
 // isReassignable reports whether name is a `var` the package may reassign: a

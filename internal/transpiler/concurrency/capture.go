@@ -71,6 +71,11 @@ type Capture struct {
 	Pos   transpiler.SourcePos
 	Paths []string
 	Whole bool
+	// KeyOf is set when every use of Name is a bare key of a composite literal
+	// of a named type (`T{Name: v}`), to those types: where each is a struct,
+	// Name is a field and no capture (see scopewalk.Use.KeyOf). Pos is then the
+	// first key's.
+	KeyOf []string
 }
 
 // captureOptions is the shared walker's configuration for capture analysis.
@@ -132,11 +137,20 @@ func newCaptureCollector() *captureCollector {
 // marks the capture Whole (its entire type must be Shareable); a pure field
 // read accumulates the distinct access path instead.
 func (c *captureCollector) Reference(name string, at scopewalk.Site, use scopewalk.Use) {
+	pos := transpiler.SourcePos{Line: at.Line, Column: at.Column}
 	idx, ok := c.index[name]
 	if !ok {
-		c.out = append(c.out, Capture{Name: name, Pos: transpiler.SourcePos{Line: at.Line, Column: at.Column}})
+		c.out = append(c.out, Capture{Name: name, Pos: pos})
 		idx = len(c.out) - 1
 		c.index[name] = idx
+	}
+	if !ok || len(c.out[idx].KeyOf) > 0 {
+		if use.KeyOf != "" {
+			c.out[idx].KeyOf = append(c.out[idx].KeyOf, use.KeyOf)
+		} else if ok {
+			// The first use that is no literal's key: a capture for certain.
+			c.out[idx].KeyOf, c.out[idx].Pos = nil, pos
+		}
 	}
 	if use.Whole {
 		c.out[idx].Whole = true

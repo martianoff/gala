@@ -6,6 +6,9 @@
 package nativewalk
 
 import (
+	"go/token"
+	"strings"
+
 	"martianoff/gala/internal/parser"
 	"martianoff/gala/internal/parser/native"
 	"martianoff/gala/internal/transpiler/scopewalk"
@@ -446,10 +449,38 @@ func (w walk) walkCompositeLiteral(cl native.CompositeLiteralNode) {
 		if w.opts.SkipCompositeLiteralKeys && len(exprs) > 1 {
 			exprs = exprs[len(exprs)-1:]
 		}
+		if len(exprs) > 1 {
+			if name, at, ok := bareName(exprs[0]); ok {
+				w.Report(name, at, scopewalk.Use{Whole: true, KeyOf: namedType(cl.Type_())})
+				exprs = exprs[1:]
+			}
+		}
 		for _, e := range exprs {
 			w.walk(e.GalaNodeRef)
 		}
 	}
+}
+
+// bareName is the name e is, a single identifier, and its site.
+func bareName(e native.ExpressionNode) (string, scopewalk.Site, bool) {
+	n := e.GalaNodeRef
+	if !n.Ok() || n.StartIndex() != n.StopIndex() {
+		return "", scopewalk.Site{}, false
+	}
+	name, at := IdentifierSite(n)
+	return name, at, token.IsIdentifier(name)
+}
+
+// namedType is the name of typ without its type arguments, "" when typ is
+// spelled out (`map[string]int`, `[]int`).
+func namedType(typ native.TypeNode) string {
+	name, _, _ := strings.Cut(parser.NativeText(typ.GalaNodeRef), "[")
+	for _, part := range strings.Split(name, ".") {
+		if !token.IsIdentifier(part) {
+			return ""
+		}
+	}
+	return name
 }
 
 func (w walk) walkPostfixSuffix(s native.PostfixSuffixNode) {

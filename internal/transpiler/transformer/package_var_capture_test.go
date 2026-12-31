@@ -87,3 +87,34 @@ func TestPackageVarCaptureForeignDefault(t *testing.T) {
 		})
 	}
 }
+
+// TestCaptureLiteralKeys: a struct literal's field name is no capture of a var
+// of that name, while a map literal's key is a value.
+func TestCaptureLiteralKeys(t *testing.T) {
+	cases := []struct {
+		name, body string
+		rejected   bool
+	}{
+		{"a Future body", `Println(Future(() => Node{Value: 7}).Get().Value)`, false},
+		{"a callback", `Println(FutureOf(1).Map((x) => Node{Value: x}).Get().Value)`, false},
+		{"a named argument", `Println(FutureOf(1).Map((x) => Node(Value = x)).Get().Value)`, false},
+		{"a field name that is also read", `Println(FutureOf(1).Map((x) => Node{Value: Value}).Get().Value)`, true},
+		{"a map key", `Println(FutureOf(1).Map((x) => map[int]int{Value: x}).Get())`, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := transpileInModule(t, map[string]string{
+				"gala.mod":   "module example.com/app\n\ngala dev\n",
+				"run.gala":   packageVarRun(tc.body, ""),
+				"state.gala": "package app\n\nvar Value = 3\n\nstruct Node(Value int)\n",
+			}, "run.gala")
+			if !tc.rejected {
+				require.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "GALA-E0037")
+			assert.Contains(t, err.Error(), `var "Value"`)
+		})
+	}
+}
