@@ -872,7 +872,9 @@ func analyzeGoFilesMemo(dirPath, importPath, pkgName string, goSrcDirs map[strin
 }
 
 // packageGoFiles parses, in mode, the .go files of dirPath that analyzeGoFiles
-// type-checks, and returns them with the paths they import, each once.
+// type-checks, and returns them with the paths they import, each once. Files of
+// every platform are among them, but none that Go never builds (goIgnoresName,
+// neverBuilt).
 func packageGoFiles(fset *token.FileSet, dirPath, pkgName string, mode parser.Mode) ([]*ast.File, []string) {
 	entries, err := os.ReadDir(dirPath)
 	if err != nil {
@@ -885,7 +887,7 @@ func packageGoFiles(fset *token.FileSet, dirPath, pkgName string, mode parser.Mo
 			continue
 		}
 		name := entry.Name()
-		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") || goIgnoresName(name) {
 			continue
 		}
 		fullPath := filepath.Join(dirPath, name)
@@ -1055,9 +1057,15 @@ type fileBuild struct {
 	expr    constraint.Expr
 }
 
+// goIgnoresName reports whether no Go build reads a file of this name
+// (`_old.go`, `.#sample.go`), whatever the target.
+func goIgnoresName(name string) bool {
+	return strings.HasPrefix(name, "_") || strings.HasPrefix(name, ".")
+}
+
 func newFileBuild(f *ast.File, path string) fileBuild {
 	base := filepath.Base(path)
-	fb := fileBuild{ignored: strings.HasPrefix(base, "_") || strings.HasPrefix(base, ".")}
+	fb := fileBuild{ignored: goIgnoresName(base)}
 	name, _, _ := strings.Cut(base, ".")
 	if parts := strings.Split(strings.TrimSuffix(name, "_test"), "_"); len(parts) >= 2 {
 		last := parts[len(parts)-1]

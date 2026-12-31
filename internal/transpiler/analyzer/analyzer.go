@@ -3599,7 +3599,7 @@ func (a *galaAnalyzer) extractGoFileExports(files []os.FileInfo, dirPath, relPat
 	seen := make(map[string]bool)
 
 	for _, f := range files {
-		if f.IsDir() || filepath.Ext(f.Name()) != ".go" || strings.HasSuffix(f.Name(), "_test.go") {
+		if f.IsDir() || filepath.Ext(f.Name()) != ".go" || strings.HasSuffix(f.Name(), "_test.go") || goIgnoresName(f.Name()) {
 			continue
 		}
 		content, err := ioutil.ReadFile(filepath.Join(dirPath, f.Name()))

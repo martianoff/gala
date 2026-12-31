@@ -301,6 +301,7 @@ go_test(
         "hidden_own_types_test.go",
         "if_expr_branch_statements_test.go",
         "if_expr_trailing_match_test.go",
+        "ignored_go_files_test.go",
         "immutable_alias_field_test.go",
         "immutable_field_slot_test.go",
         "immutable_test.go",
