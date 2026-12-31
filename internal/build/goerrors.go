@@ -29,13 +29,34 @@ func (b *Builder) runGoReportingErrors(cmd *exec.Cmd) error {
 		return nil
 	}
 	diags := parseGoErrors(stderr.String())
-	for i := range diags {
-		diags[i].File = b.goErrorFile(diags[i].File)
-	}
+	renameGoErrorFiles(diags, b.goErrorFile)
 	if len(diags) == 0 {
 		return err
 	}
 	return &galaerr.GoToolError{Err: err, Diagnostics: diags}
+}
+
+// renameGoErrorFiles replaces each file the diagnostics name, in a message's
+// further lines too ("a.go:3:6: other declaration of f"), with rename of it.
+func renameGoErrorFiles(diags []galaerr.Diagnostic, rename func(string) string) {
+	renamed := map[string]string{}
+	to := func(file string) string {
+		if _, ok := renamed[file]; !ok {
+			renamed[file] = rename(file)
+		}
+		return renamed[file]
+	}
+	for i := range diags {
+		d := &diags[i]
+		d.File = to(d.File)
+		lines := strings.Split(d.Message, "\n")
+		for j, line := range lines[1:] {
+			if m := goErrorPosition.FindStringSubmatch(line); m != nil {
+				lines[j+1] = to(m[1]) + line[len(m[1]):]
+			}
+		}
+		d.Message = strings.Join(lines, "\n")
+	}
 }
 
 // goErrorPosition matches what the go tools put before a message: a file,
@@ -53,6 +74,15 @@ var goErrorStart = regexp.MustCompile(`^(?:go: |package |verifying )`)
 // longGoError matches an error whose text goes on in unindented lines: a
 // crash of the compiler with its stack trace, or a checksum mismatch.
 var longGoError = regexp.MustCompile(`internal compiler error|checksum mismatch|SECURITY ERROR|^panic: |^fatal error: `)
+
+// cRemark matches a line a C compiler or linker prints, for a cgo package,
+// that is no error: where the messages after it are, how many there were, or
+// a warning without a position.
+var cRemark = regexp.MustCompile(`: (?:In|At|in function) .*:$|: +required (?:from|by) |^In file included from |^[0-9]+ (?:warning|error)s?(?: and [0-9]+ errors?)? generated\.$|^[^ ]+: warning: `)
+
+// goNote matches a note on the error above it, from the go command or from a
+// C compiler or linker.
+var goNote = regexp.MustCompile(`^(?:[^ ]+: )?(?:note|NOTE): `)
 
 // tooManyErrors is the compiler's note that it stopped reporting. The
 // position it comes with is only where it stopped.
@@ -80,7 +110,7 @@ func parseGoErrors(output string) []galaerr.Diagnostic {
 		if line == "" {
 			continue
 		}
-		if line[0] == ' ' || line[0] == '\t' || strings.HasPrefix(line, "note: ") {
+		if line[0] == ' ' || line[0] == '\t' || goNote.MatchString(line) {
 			extend(line)
 			continue
 		}
@@ -89,6 +119,10 @@ func parseGoErrors(output string) []galaerr.Diagnostic {
 			continue
 		}
 		position := goErrorPosition.FindStringSubmatch(line)
+		if cRemark.MatchString(line) || position != nil && strings.HasPrefix(position[4], "warning: ") {
+			open, long = nil, false
+			continue
+		}
 		if long && position == nil {
 			extend(line)
 			continue
@@ -131,7 +165,7 @@ func (b *Builder) goErrorFile(name string) string {
 		candidates = b.galaFilePaths
 	}
 	for _, c := range candidates(path.Clean(filepath.ToSlash(name))) {
-		if info, err := os.Stat(c); err == nil && !info.IsDir() {
+		if fileExists(c) {
 			return c
 		}
 	}
@@ -139,15 +173,23 @@ func (b *Builder) goErrorFile(name string) string {
 }
 
 // goFilePaths lists where the Go file name, relative to the workspace, can
-// be. One in gen/ is a copy of the project's, unless the transpiler wrote it.
+// be. One beside generated code is a copy of a file of the project or of a
+// dependency, unless the transpiler wrote it.
 func (b *Builder) goFilePaths(name string) []string {
-	paths := []string{filepath.Join(b.workspace.Dir, name)}
-	if rel, ok := strings.CutPrefix(name, "gen/"); ok {
-		if own := filepath.Join(b.workspace.ProjectDir, rel); !genheader.StaleFile(own) {
-			paths = append([]string{own}, paths...)
+	file := filepath.Join(b.workspace.Dir, name)
+	var paths []string
+	add := func(generated, source string) {
+		if rel, err := filepath.Rel(generated, file); err == nil && filepath.IsLocal(rel) {
+			if own := filepath.Join(source, rel); !genheader.StaleFile(own) {
+				paths = append(paths, own)
+			}
 		}
 	}
-	return paths
+	add(b.workspace.GenDir, b.workspace.ProjectDir)
+	for _, req := range b.galaMod.GalaRequires() {
+		add(b.workspace.DepModuleDir(req.Path, req.Version), b.effectiveDepDir(req))
+	}
+	return append(paths, file)
 }
 
 // galaFilePaths lists where the .gala file can be that a //line directive

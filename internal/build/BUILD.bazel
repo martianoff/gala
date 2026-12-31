@@ -97,6 +97,7 @@ go_test(
         "testmangle_test.go",
         "testreport_test.go",
         "transpile_perf_test.go",
+        "tidy_retry_test.go",
         "tree_shape_cache_test.go",
         "workspace_isolation_test.go",
     ],

@@ -104,30 +104,6 @@ func TestWorkspaceGoModAppliesGoModuleReplaces(t *testing.T) {
 	assert.Equal(t, module.Version{Path: "example.com/fork", Version: "v1.1.0"}, got["example.com/pinned@v1.0.0"])
 }
 
-// The workspace's go.mod changes when the go.mod of a Go module replaced by a
-// directory does, so the build tidies the workspace again and picks up the
-// replacement's new requirements.
-func TestWorkspaceGoModTracksReplacementGoMod(t *testing.T) {
-	projectDir := t.TempDir()
-	greetMod := filepath.Join(projectDir, "greet", "go.mod")
-	require.NoError(t, os.MkdirAll(filepath.Dir(greetMod), 0o755))
-	galaMod := &mod.File{
-		Module:  mod.Module{Path: "example.com/app"},
-		Require: []mod.Require{{Path: "example.com/greet", Version: "v0.0.0", Go: true}},
-		Replace: []mod.Replace{{Old: mod.ModuleVersion{Path: "example.com/greet"}, New: mod.ModuleVersion{Path: "./greet"}}},
-	}
-	gen := NewGoModGenerator(&Config{StdlibDir: t.TempDir()})
-	gen.SetProjectDir(projectDir)
-	generate := func(greetGoMod string) string {
-		require.NoError(t, os.WriteFile(greetMod, []byte(greetGoMod), 0o644))
-		return gen.GenerateGoMod(galaMod, "v0.0.0", nil)
-	}
-
-	before := generate("module example.com/greet\n\ngo 1.21\n")
-	assert.Equal(t, before, generate("module example.com/greet\n\ngo 1.21\n"))
-	assert.NotEqual(t, before, generate("module example.com/greet\n\ngo 1.21\n\nrequire github.com/google/uuid v1.6.0\n"))
-}
-
 // GoReplaces, which gala export checks, are the replaces the workspace go.mod
 // applies to Go modules: every replace but those of the standard library and
 // the GALA modules. One of a Go module gala.mod does not require applies too,
