@@ -163,3 +163,34 @@ func TestElementFunctionCallUnknownMethod(t *testing.T) {
 		assert.Contains(t, semErr.Msg, "Mapp")
 	}
 }
+
+// TestElementFunctionCallNamedLikeImportedType: a call of an element is typed
+// and checked the same when the struct has the name of an imported type with a
+// generic method of the field's name (List.Map).
+func TestElementFunctionCallNamedLikeImportedType(t *testing.T) {
+	const program = `package main
+
+import "martianoff/gala/collection_immutable"
+
+struct List(FIELD Map []func(Sendable[func() int]) int, FIELD FlatMap []func(func(int) int) int)
+
+func run(l List, other collection_immutable.List[int]) {
+    var n = 1
+    n = n + 1
+    Println(CALL, n, other.Map((x) => x + 1))
+}
+
+func main() {}
+`
+	trans := newConcurrencyTranspiler()
+	for _, field := range []string{"var", "val"} {
+		src := strings.ReplaceAll(program, "FIELD", field)
+		_, err := trans.Transpile(strings.Replace(src, "CALL", "l.FlatMap[0]((x) => x + 1)", 1), "")
+		require.NoError(t, err, field)
+
+		_, err = trans.Transpile(strings.Replace(src, "CALL", "l.Map[0](() => n)", 1), "")
+		var semErr *galaerr.SemanticError
+		require.ErrorAs(t, err, &semErr, field)
+		assert.Equal(t, galaerr.CodeUnshareableCapture, semErr.Code, "%v", err)
+	}
+}
