@@ -145,7 +145,11 @@ func (t *galaASTTransformer) lowerType(s typeSrc) (ast.Expr, error) {
 			// metadata, which is what drives the capture-safety check at call
 			// sites; codegen (here) is the point that makes it disappear.
 			if len(identifiers) == 1 && transpiler.IsBoundaryMarker(identifiers[0]) && len(args) == 1 {
-				return t.lowerType(args[0])
+				inner, err := t.lowerType(args[0])
+				if err == nil && t.droppedMarkers != nil && inner != nil {
+					t.droppedMarkers[inner] = identifiers[0]
+				}
+				return inner, err
 			}
 
 			// Generic type: T[A, B] -> *ast.IndexExpr or *ast.IndexListExpr
@@ -652,9 +656,31 @@ func (t *galaASTTransformer) extractTypeParams(typ ast.Expr) []*ast.Field {
 	return params
 }
 
+// lowerWithMarkers is a type lower lowers, and that type as it is written: with
+// the boundary markers (`Sendable[F]`, `AsyncCallback[F]`) lowering drops from
+// the Go type, at any depth. A type recorded for a later call to read keeps
+// them, or the call would not see that a parameter is a boundary.
+func (t *galaASTTransformer) lowerWithMarkers(lower func() (ast.Expr, error)) (ast.Expr, transpiler.Type, error) {
+	prev := t.droppedMarkers
+	t.droppedMarkers = make(map[ast.Expr]string)
+	defer func() { t.droppedMarkers = prev }()
+	expr, err := lower()
+	if err != nil || expr == nil {
+		return expr, transpiler.NilType{}, err
+	}
+	return expr, t.astTypeToTranspilerType(expr), nil
+}
+
 func (t *galaASTTransformer) astTypeToTranspilerType(expr ast.Expr) transpiler.Type {
 	if expr == nil {
 		return transpiler.NilType{}
+	}
+	if marker, ok := t.droppedMarkers[expr]; ok {
+		delete(t.droppedMarkers, expr)
+		return transpiler.GenericType{
+			Base:   transpiler.NamedType{Package: registry.StdPackageName, Name: marker},
+			Params: []transpiler.Type{t.astTypeToTranspilerType(expr)},
+		}
 	}
 	switch e := expr.(type) {
 	case *ast.Ident:

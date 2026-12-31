@@ -227,6 +227,11 @@ type galaASTTransformer struct {
 	// native tree, by its node. It observes and
 	// changes nothing; the walk tests set it to count them.
 	onNativeLambda func(n native.GalaNodeRef)
+
+	// droppedMarkers, when set, names the boundary marker lowerType dropped
+	// around each lowered type (lowerWithMarkers).
+	droppedMarkers map[ast.Expr]string
+
 	// onNativeCapture, when set, is told of each Sendable capture check run
 	// on the native tree. It observes and changes nothing;
 	// TestNativeWalkCases sets it to prove which tree a check read.
@@ -1192,11 +1197,10 @@ func (t *galaASTTransformer) bindForwardAliases(name string) func() {
 			(qualifier != "" && qualifier != t.packageName) || t.activeTypeParams[bare] || t.isLocalTypeName(bare) {
 			break
 		}
-		target, err := t.aliasTargetExpr(d)
+		target, underlying, err := t.writtenAliasTarget(d)
 		if err != nil || target == nil {
 			break
 		}
-		underlying := t.astTypeToTranspilerType(target)
 		if underlying.IsNil() {
 			break
 		}
@@ -1227,10 +1231,8 @@ func (t *galaASTTransformer) bindAllForwardAliases() func() {
 	if t.forwardTargets == nil {
 		t.forwardTargets = make(map[string]transpiler.Type, len(t.fileAliasDecls))
 		for name, d := range t.fileAliasDecls {
-			if target, err := t.aliasTargetExpr(d); err == nil && target != nil {
-				if underlying := t.astTypeToTranspilerType(target); !underlying.IsNil() {
-					t.forwardTargets[name] = underlying
-				}
+			if _, underlying, err := t.writtenAliasTarget(d); err == nil && !underlying.IsNil() {
+				t.forwardTargets[name] = underlying
 			}
 		}
 	}

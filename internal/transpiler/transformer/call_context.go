@@ -21,6 +21,7 @@ type callContext struct {
 	recvTypeParams  []string                     // the generic receiver type's own type-param names, for masking any left unbound
 
 	goParamTypes            []transpiler.Type // Go type info fallback param types (for Go-defined functions)
+	goParamsVariadic        bool              // the last of goParamTypes is a function value's `...T` parameter, recorded as T
 	structFields            []transpiler.Type // struct construction fallback field types
 	unboundStructTypeParams []string          // type params of the struct (or sealed parent) being constructed that the call has not bound; a field type naming one is not passed down
 	structLiteral           bool              // the positional arguments build a struct literal, so each fills a field
@@ -169,8 +170,8 @@ func (t *galaASTTransformer) boundaryParamAt(ctx callContext, argIdx int) (raw t
 			return ctx.funcMeta.ParamTypes[i], ctx.funcMeta.TypeParams, ctx.typeSubst, true
 		}
 	}
-	if ctx.goParamTypes != nil && argIdx < len(ctx.goParamTypes) {
-		return ctx.goParamTypes[argIdx], nil, nil, true
+	if i := paramIndex(argIdx, ctx.goParamTypes, ctx.goParamsVariadic); i >= 0 {
+		return ctx.goParamTypes[i], nil, nil, true
 	}
 	return transpiler.NilType{}, nil, nil, false
 }

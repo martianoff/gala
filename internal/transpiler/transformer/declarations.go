@@ -1382,7 +1382,7 @@ func (t *galaASTTransformer) resolveTranspilerTypeAsFuncType(tp transpiler.Type)
 
 	// Try resolving via type alias, through a chain of them
 	// (`type A func(int) int; type B A`), and a Go alias's chain after it.
-	end := t.followAliasChain(tp)
+	end := t.aliasedValueType(tp)
 	if ft, ok := end.(transpiler.FuncType); ok {
 		return &ft
 	}
@@ -1394,6 +1394,17 @@ func (t *galaASTTransformer) resolveTranspilerTypeAsFuncType(tp transpiler.Type)
 	}
 
 	return t.goNamedFuncTypeOf(end)
+}
+
+// aliasedValueType is the type tp's alias chain ends at (followAliasChain),
+// without the boundary marker an alias names (`type Thunk Sendable[func()
+// int]` is a `func() int` value). A marker tp itself writes stays.
+func (t *galaASTTransformer) aliasedValueType(tp transpiler.Type) transpiler.Type {
+	end := t.followAliasChain(tp)
+	if _, written := transpiler.UnwrapSendable(tp); !written {
+		end, _ = transpiler.UnwrapSendable(end)
+	}
+	return end
 }
 
 // goAliasEnd is the type typ names when it is a Go alias, through further
@@ -1416,7 +1427,7 @@ func (t *galaASTTransformer) aliasedFuncType(tp transpiler.Type) *transpiler.Fun
 	if transpiler.IsUnusable(tp) {
 		return nil
 	}
-	end := t.followAliasChain(tp)
+	end := t.aliasedValueType(tp)
 	if target := t.goAliasEnd(end); target != nil {
 		end = target
 	}
@@ -1650,8 +1661,8 @@ func (t *galaASTTransformer) lowerShorthandDecl(d shorthandDecl) ([]ast.Decl, er
 		}
 		var pType transpiler.Type = transpiler.NilType{}
 		if param.typ.ok() {
-			typeExpr, _ := t.lowerType(param.typ)
-			pType = transpiler.ShorthandFieldType(t.astTypeToTranspilerType(typeExpr), param.isVal || param.isVar)
+			_, written, _ := t.lowerWithMarkers(func() (ast.Expr, error) { return t.lowerType(param.typ) })
+			pType = transpiler.ShorthandFieldType(written, param.isVal || param.isVar)
 		}
 		t.structFieldTypes[name][pName] = pType
 	}
@@ -1809,6 +1820,12 @@ func (t *galaASTTransformer) aliasTargetExpr(d typeDecl) (ast.Expr, error) {
 	return ast.NewIdent(identName), nil
 }
 
+// writtenAliasTarget is aliasTargetExpr, with the target as it is written
+// (lowerWithMarkers).
+func (t *galaASTTransformer) writtenAliasTarget(d typeDecl) (ast.Expr, transpiler.Type, error) {
+	return t.lowerWithMarkers(func() (ast.Expr, error) { return t.aliasTargetExpr(d) })
+}
+
 // lowerTypeDecl lowers a type declaration. A local one (declared in a function
 // body) gets the type alone, without generated methods.
 func (t *galaASTTransformer) lowerTypeDecl(d typeDecl, local bool) ([]ast.Decl, error) {
@@ -1857,8 +1874,7 @@ func (t *galaASTTransformer) lowerTypeDecl(d typeDecl, local bool) ([]ast.Decl, 
 
 				var fType transpiler.Type = transpiler.NilType{}
 				if fd.typ.ok() {
-					typeExpr, _ := t.lowerType(fd.typ)
-					fType = t.astTypeToTranspilerType(typeExpr)
+					_, fType, _ = t.lowerWithMarkers(func() (ast.Expr, error) { return t.lowerType(fd.typ) })
 				}
 				t.structFieldTypes[name][n.Name] = fType
 			}
@@ -1937,7 +1953,7 @@ func (t *galaASTTransformer) lowerTypeDecl(d typeDecl, local bool) ([]ast.Decl, 
 		})
 
 	case aliasTypeDecl:
-		targetType, err := t.aliasTargetExpr(d)
+		targetType, underlyingType, err := t.writtenAliasTarget(d)
 		if err != nil {
 			return nil, err
 		}
@@ -1945,7 +1961,7 @@ func (t *galaASTTransformer) lowerTypeDecl(d typeDecl, local bool) ([]ast.Decl, 
 		// Store the underlying type for type alias resolution
 		// (e.g., Handler -> func(string) Future[string])
 		if targetType != nil {
-			if underlyingType := t.astTypeToTranspilerType(targetType); !underlyingType.IsNil() {
+			if !underlyingType.IsNil() {
 				// Reject duplicate alias names. The map is seeded from
 				// sibling files at Transform() entry, so this catches
 				// both within-file dups and cross-file dups in the same

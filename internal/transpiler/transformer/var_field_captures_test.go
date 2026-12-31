@@ -158,3 +158,69 @@ func main() {
 	assert.Equal(t, galaerr.CodeUnshareableCapture, semErr.Code, "%v", err)
 	assert.Contains(t, semErr.Msg, `reassignable var "total"`)
 }
+
+// TestFieldCaptureForms checks the capture check on a function held in a
+// struct field, `var` or `val`, however the field and its type are declared,
+// and on any argument of a variadic parameter (#1934).
+func TestFieldCaptureForms(t *testing.T) {
+	const start = "func(Sendable[func() int]) int"
+	const viaStart = "val r = R(Start = (b) => b())\n    Println(r.Start(CLOSURE))"
+	const viaAll = "val r = R(All = (bs) => 0)\n    Println(r.All(CLOSURE))"
+	forms := []struct{ name, above, below, body string }{
+		{"block form", "type R struct {\n    KW Start " + start + "\n}", "", viaStart},
+		{"block form below", "", "type R struct {\n    KW Start " + start + "\n}", viaStart},
+		{"block form, callback", "type R struct {\n    KW Start func(AsyncCallback[func() int]) int\n}", "", viaStart},
+		{"local struct", "", "", "type R struct {\n        KW Start " + start + "\n    }\n    " + viaStart},
+		{"alias", "type Starter " + start + "\n\nstruct R(KW Start Starter)", "", viaStart},
+		{"alias below", "struct R(KW Start Starter)", "type Starter " + start, viaStart},
+		{"alias of an alias", "type Base " + start + "\n\ntype Starter Base\n\nstruct R(KW Start Starter)", "", viaStart},
+		{"alias in block form", "type Starter " + start + "\n\ntype R struct {\n    KW Start Starter\n}", "", viaStart},
+		{"later variadic argument", "struct R(KW All func(...Sendable[func() int]) int)", "", strings.Replace(viaAll, "CLOSURE", "() => 1, CLOSURE", 1)},
+	}
+	trans := newConcurrencyTranspiler()
+	for _, form := range forms {
+		for _, kw := range []string{"var", "val"} {
+			t.Run(kw+" field/"+form.name, func(t *testing.T) {
+				source := func(closure string) string {
+					src := "package main\n\n" + form.above + "\n\nfunc main() {\n    var n = 1\n    n = n + 1\n    val k = n\n    " +
+						form.body + "\n    Println(n, k)\n}\n\n" + form.below + "\n"
+					return strings.NewReplacer("KW ", kw+" ", "CLOSURE", closure).Replace(src)
+				}
+				_, err := trans.Transpile(source("() => n"), "")
+				var semErr *galaerr.SemanticError
+				require.ErrorAs(t, err, &semErr)
+				assert.Equal(t, galaerr.CodeUnshareableCapture, semErr.Code, "%v", err)
+				assert.Contains(t, semErr.Msg, `"n"`)
+				_, err = trans.Transpile(source("() => k"), "")
+				require.NoError(t, err)
+			})
+		}
+	}
+}
+
+// TestMarkerAliasStaysFunction checks that an alias of the marker, declared in
+// the same file, still names the function type it wraps: it types a lambda,
+// holds one, and its value is called.
+func TestMarkerAliasStaysFunction(t *testing.T) {
+	out, err := newConcurrencyTranspiler().Transpile(`package main
+
+func apply(body Step, n int) int = body(n)
+
+struct Job(Run Step)
+
+type Step Sendable[func(int) int]
+
+type Thunk Sendable[func() int]
+
+func force(body Thunk) int = body()
+
+func main() {
+    val twice Step = (x) => x * 2
+    Println(apply((x) => x + 1, 2), apply(_ * 3, 2), twice(4), force(() => 5), force(6))
+    Println(Job((x) => x - 1).Run(8))
+}
+`, "")
+	require.NoError(t, err)
+	assert.NotContains(t, out, "Sendable")
+	assert.Contains(t, out, "func(x int) int")
+}

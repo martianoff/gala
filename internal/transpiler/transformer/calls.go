@@ -3480,6 +3480,7 @@ func (t *galaASTTransformer) transformFunctionArgs(
 		funcCallCtx.applyTypeParams = callCtx.applyTypeParams
 		funcCallCtx.unboundStructTypeParams = callCtx.unboundStructTypeParams()
 		funcCallCtx.structLiteral = callCtx.structLiteral
+		funcCallCtx.goParamsVariadic = callCtx.goFuncVariadic
 		place := argPlace{slot: slotIdx, name: argName}
 		litField, literal := literalField(callCtx, place, v.spread)
 		if cerr := t.checkSendablePlace(callCtx, funcCallCtx, place, v); cerr != nil {
@@ -4349,7 +4350,10 @@ type functionCallContext struct {
 	// goFuncParamTypes are the callee's parameter types when it has no GALA
 	// function metadata: a Go function or variable, a conversion to a named
 	// function type, or a value of function type (see calleeFuncType).
-	goFuncParamTypes         []transpiler.Type
+	goFuncParamTypes []transpiler.Type
+	// goFuncVariadic: the callee is a function value whose last parameter
+	// is `...T`, recorded in goFuncParamTypes as T.
+	goFuncVariadic           bool
 	structFieldExpectedTypes []transpiler.Type
 	inferredTypeSubst        typeSubstMap
 	// typeArgPlaceholders: inferredTypeSubst fills some type parameter with
@@ -4504,7 +4508,7 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 	// Visitor[T any] func(func(T))` is a `func(func(int))`).
 	if ctx.funcMeta == nil && ctx.goFuncParamTypes == nil {
 		if ft := t.calleeFuncType(fun); ft != nil {
-			ctx.goFuncParamTypes = ft.Params
+			ctx.goFuncParamTypes, ctx.goFuncVariadic = ft.Params, ft.Variadic
 			ctx.certainCallee = t.certainName(fun)
 		}
 	}
