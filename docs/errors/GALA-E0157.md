@@ -57,7 +57,9 @@ Where there may be nothing to return, give the function an `Option` result and
 `return` leaves it early.
 
 **Rationale.** Go rejects such a `return`. It used to pass GALA and fail
-`go build` with "not enough return values" against the generated code.
+`go build` with "not enough return values" against the generated code. In a
+`match` that holds a `use` and another `return` with a value, it compiled and
+returned the zero value.
 
 **Scope.** A lambda's `return` leaves the lambda, so what counts is the
 lambda's own result, written or taken from the parameter it is passed to. A
