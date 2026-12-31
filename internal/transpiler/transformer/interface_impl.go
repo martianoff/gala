@@ -345,6 +345,9 @@ func (t *galaASTTransformer) goMayImplement(impl implType, name string) bool {
 		return false
 	}
 	_, data := t.goTypeDataFor(impl.base)
+	if bare, ok := bareTypeName(impl.base); data == nil && ok {
+		data = t.dotImportedGoTypeWithGalaMethods(bare)
+	}
 	if data == nil {
 		return false
 	}

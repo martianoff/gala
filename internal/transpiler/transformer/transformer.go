@@ -1569,6 +1569,17 @@ func (t *galaASTTransformer) dotImportedGoTypeKeyOf(name string) string {
 	return ""
 }
 
+// dotImportedGoTypeWithGalaMethods is the Go type info of the type named name,
+// whose GALA metadata the caller found to hold only the methods GALA gives it,
+// when a dot-imported package declares it in Go; nil otherwise.
+// dotImportedGoTypeKey takes a name with metadata for a GALA type.
+func (t *galaASTTransformer) dotImportedGoTypeWithGalaMethods(name string) *transpiler.GoTypeData {
+	if t.goTypeInfo == nil || name == "" || strings.Contains(name, ".") || t.isActiveTypeParam(name) {
+		return nil
+	}
+	return t.goTypeInfo.GetTypeData(t.dotImportedGoTypeKeyOf(name))
+}
+
 // resolveTypeMetaName resolves a type name to the key used in typeMetas map.
 // Returns empty string if not found. A bare name the package's own .go files
 // declare resolves to its `pkg.Name` key though typeMetas has no entry for it:

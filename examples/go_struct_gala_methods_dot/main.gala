@@ -1,0 +1,21 @@
+package main
+
+import . "martianoff/gala/examples/go_struct_gala_methods/lib"
+
+// The same types as in go_struct_gala_methods, dot-imported: their Go fields
+// can be set by name and their Go methods implement an interface (#1925).
+
+type Closes interface {
+    Close() error
+}
+
+func shut[C Closes](c C) bool = c.Close() == nil
+
+func main() {
+    val p = Plain(N = 1, Name = "a")
+    Println(p.N, p.Name, p.Extra(), shut(p))
+    Println(shut[Plain](MakePlain(2)))
+
+    Println(Holder(Base = Base(3), Tag = "held").FromBase(), Holder(Tag = "t").Own())
+    Println(Box[int](V = 3).Peek())
+}

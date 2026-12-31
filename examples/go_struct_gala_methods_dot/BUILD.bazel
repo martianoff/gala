@@ -1,0 +1,8 @@
+load("@rules_gala//gala:defs.bzl", "gala_exec_test")
+
+gala_exec_test(
+    name = "go_struct_gala_methods_dot",
+    src = "main.gala",
+    expected = "main.out",
+    deps = ["//examples/go_struct_gala_methods/lib"],
+)

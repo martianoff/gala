@@ -174,6 +174,8 @@ func all(xs ...int) int = xs.Size()
 
 func shut(c Closes) error = c.Close()
 
+func shutAs[C Closes](c C) error = c.Close()
+
 func quack(q Quacks) int = q.Quack()
 
 func bump(b Bumps) = b.Bump()
@@ -196,6 +198,8 @@ func TestGoTypeWithGalaMethods(t *testing.T) {
 		{"a Go method for an interface", `func f() error = shut(QMakePlain())`, ""},
 		{"a Go method with a type GALA cannot spell", `func f() QKeyed = QMakePlain()`, ""},
 		{"a method with several results", `func f() Try[int] = QMakePlain().Load().Map((n) => n + QMakePlain().Extra())`, ""},
+		{"a Go method for the constraint of a written type argument", `func f() error = shutAs[QPlain](QMakePlain())`, ""},
+		{"a field holding a lambda", `func f() QCfg = QCfg(OnEvent = (n) => n + 1)`, ""},
 		{"a GALA method for a constraint", `func f() int = extraOf(QMakePlain(), 0)`, ""},
 		{"a promoted GALA method for a constraint", `func f() int = quackOf(QHolder(Base = QBase(1)), 0)`, ""},
 		{"a function type with a Go Apply", `func f(g func(int) int) int = QHandler(g).Twice(1)`, ""},
@@ -237,11 +241,19 @@ func TestGoTypeWithGalaMethods(t *testing.T) {
 			assert.Contains(t, err.Error(), tc.want)
 		}
 		if !ownPackageOnly[tc.name] {
-			t.Run(tc.name+", imported", func(t *testing.T) {
-				files, _ := samePackageModule("lib", goTypesWithGalaMethods, "package lib\n"+galaMethodsOnGoTypes)
-				files["main.gala"] = "package main\n\nimport \"example.com/sibs/lib\"\n" + strconvImport(tc.body) + goTypeInterfaces + "\n" + qualify(tc.body, "lib.") + "\n"
-				check(t, files, "main.gala")
-			})
+			for layout, spelled := range map[string]struct{ dot, qualifier string }{
+				"imported":     {"", "lib."},
+				"dot-imported": {". ", ""},
+			} {
+				if layout == "dot-imported" && tc.name == "a type named like a std type" {
+					continue // the bare name is std's type
+				}
+				t.Run(tc.name+", "+layout, func(t *testing.T) {
+					files, _ := samePackageModule("lib", goTypesWithGalaMethods, "package lib\n"+galaMethodsOnGoTypes)
+					files["main.gala"] = "package main\n\nimport " + spelled.dot + "\"example.com/sibs/lib\"\n" + strconvImport(tc.body) + goTypeInterfaces + "\n" + qualify(tc.body, spelled.qualifier) + "\n"
+					check(t, files, "main.gala")
+				})
+			}
 		}
 		if strings.HasPrefix(tc.want, "it has no method") {
 			continue
