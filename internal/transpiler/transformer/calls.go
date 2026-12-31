@@ -4518,7 +4518,8 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 		typeMeta, resolvedTypeName := t.getTypeMetaResolved(funcName)
 		if typeMeta != nil {
 			resolved := t.resolveStructTypeName(resolvedTypeName)
-			if fields, ok := t.structFields[resolved]; ok {
+			byName := slices.ContainsFunc(args.list, argSrc.named) && t.namesGoFields(fun, resolved)
+			if fields, ok := t.structFields[resolved]; ok && !byName {
 				if fieldTypes, ok := t.structFieldTypes[resolved]; ok {
 					if args.at.ok() {
 						// A call naming a field is a construction whatever its
@@ -6078,7 +6079,7 @@ func (t *galaASTTransformer) handleNamedArgsCall(fun ast.Expr, args []ast.Expr, 
 	// Go struct type (e.g., "go_struct_bridge.Cookie") does NOT resolve
 	// to a same-named GALA type.
 	resolvedTypeName := t.resolveStructTypeName(qualifiedName)
-	if fields, ok := t.structFields[resolvedTypeName]; ok {
+	if fields, ok := t.structFields[resolvedTypeName]; ok && !t.namesGoFields(fun, resolvedTypeName) {
 		meta := t.getTypeMeta(resolvedTypeName)
 		// Sealed variant companion (empty struct with Apply method).
 		// Variants are registered with nil fields because the companion
@@ -6309,6 +6310,16 @@ func spreadFieldError(a argSrc, field, qualifiedName string) error {
 	line, col := a.at().start()
 	return galaerr.NewSemanticErrorAt(line, col,
 		fmt.Sprintf("a spread argument cannot fill field %q in construction of %q", field, qualifiedName))
+}
+
+// namesGoFields reports whether fun, the callee of a construction by field
+// names, is a struct that hand-written Go declares and GALA only gives methods.
+// key is its key in structFields, which holds no fields for it: they are Go's
+// (goStructTypeData).
+func (t *galaASTTransformer) namesGoFields(fun ast.Expr, key string) bool {
+	meta := t.typeMetas[key]
+	return meta != nil && !declaredInGala(meta) && !meta.IsSealed && len(meta.FieldNames) == 0 && !goDeclared(meta) &&
+		t.goStructTypeData(fun) != nil
 }
 
 // checkUnknownStructFields reports named arguments that match no field of the
