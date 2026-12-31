@@ -9126,8 +9126,12 @@ func (t *galaASTTransformer) transformArgument(e exprSrc, s slot, strict bool) (
 			// An if or match passed by name (`if (b) None() else Some(1)` for
 			// a `func() Option[int]`) is the thunk's value where its branches
 			// find no type against the function type.
-			expr, err = t.lowerOrTypeBy(lower, func() transpiler.Type { return byNameResult(s.typ) },
-				func(typ transpiler.Type) (ast.Expr, error) { return t.lowerAgainst(e, slot{typ: typ}, strict) })
+			expr, err = t.lowerOrTypeBy(lower, func() transpiler.Type { return t.byNameValueType(s) },
+				func(typ transpiler.Type) (ast.Expr, error) {
+					value := s
+					value.typ, value.byName, value.declared = typ, false, nil
+					return t.lowerAgainst(e, value, strict)
+				})
 		} else {
 			expr, err = lower()
 		}
@@ -11792,13 +11796,31 @@ func (t *galaASTTransformer) ownByNameType(expr exprSrc, lowered ast.Expr, weakS
 	return true
 }
 
-// byNameResult is R for a slot type `func() R`, which a value may fill by name,
-// or nil.
-func byNameResult(typ transpiler.Type) transpiler.Type {
-	if ft, ok := thunkFuncType(typ); ok {
-		return ft.Results[0]
+// byNameValueType is R where a value filling the slot s (`func() R`) by name can
+// be lowered against R, and nil elsewhere.
+func (t *galaASTTransformer) byNameValueType(s slot) transpiler.Type {
+	ft, isFunc := s.typ.(transpiler.FuncType)
+	// A result naming an enclosing declaration's type parameter can be
+	// spelled; one nothing binds cannot. In an open slot a type parameter
+	// may be the callee's, left to Go, though it is spelled like an
+	// enclosing one, and `any` anywhere in it is a placeholder: those keep
+	// the slot, unless the slot says its type parameters are all the
+	// enclosing declaration's (enclosingTypeParams).
+	if !isFunc || len(ft.Params) != 0 || len(ft.Results) != 1 || transpiler.IsUnusable(ft.Results[0]) || t.mentionsUnboundTypeParam(ft.Results[0]) {
+		return nil
 	}
-	return nil
+	result := ft.Results[0]
+	if s.open && !s.enclosingTypeParams && (t.hasTypeParams(result) || typeNameMatches(result, func(name string) bool { return name == "any" })) {
+		return nil
+	}
+	// Only a value that is no function is taken as the thunk's value, and
+	// such a value never fills an R that is a function type: it is lowered
+	// against the slot, where an argument may be a by-name value that makes
+	// it R (rebindByNameArgTypeParams).
+	if t.resolveTranspilerTypeAsFuncType(result) != nil {
+		return nil
+	}
+	return result
 }
 
 // byNameCallValue lowers e, an argument in a by-name slot s (`func() R`), as
@@ -11813,17 +11835,8 @@ func (t *galaASTTransformer) byNameCallValue(e exprSrc, s slot, byName *goResult
 	if byName != nil || nilFunc {
 		return nil, false
 	}
-	ft, isFunc := s.typ.(transpiler.FuncType)
-	// A result naming an enclosing declaration's type parameter can be
-	// spelled; one nothing binds cannot. In an open slot a type parameter
-	// may be the callee's, left to Go, though it is spelled like an
-	// enclosing one, and `any` anywhere in it is a placeholder: those keep
-	// the slot, unless the slot says its type parameters are all the
-	// enclosing declaration's (enclosingTypeParams).
-	if !isFunc || len(ft.Params) != 0 || len(ft.Results) != 1 || transpiler.IsUnusable(ft.Results[0]) || t.mentionsUnboundTypeParam(ft.Results[0]) {
-		return nil, false
-	}
-	if s.open && !s.enclosingTypeParams && (t.hasTypeParams(ft.Results[0]) || typeNameMatches(ft.Results[0], func(name string) bool { return name == "any" })) {
+	result := t.byNameValueType(s)
+	if result == nil {
 		return nil, false
 	}
 	// Through parentheses: `(zero())` is the call.
@@ -11840,17 +11853,10 @@ func (t *galaASTTransformer) byNameCallValue(e exprSrc, s slot, byName *goResult
 	if len(suffixes) == 0 || suffixes[len(suffixes)-1].opener() != "(" {
 		return nil, false
 	}
-	// Only a value that is no function is taken as the thunk's value, and
-	// such a value never fills an R that is a function type: the call is
-	// lowered against the slot, where an argument may be a by-name value
-	// that makes it R (rebindByNameArgTypeParams).
-	if t.resolveTranspilerTypeAsFuncType(ft.Results[0]) != nil {
-		return nil, false
-	}
 	restore := t.captureScopedState()
 	undo := t.snapshotTrialLowering()
 	temps := t.tempVarCount
-	expr, err := t.lowerAgainst(e, slot{typ: ft.Results[0]}, false)
+	expr, err := t.lowerAgainst(e, slot{typ: result}, false)
 	if err == nil {
 		if typ := t.getExprTypeName(expr); !transpiler.ContainsUnusable(typ) && t.resolveTranspilerTypeAsFuncType(typ) == nil {
 			return expr, true
