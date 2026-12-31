@@ -151,3 +151,15 @@ func main() {}
 	assert.Contains(t, out, "b.Conv[0](3)")
 	assert.Contains(t, out, "Box_Conv[string](l, ")
 }
+
+// TestElementFunctionCallUnknownMethod: brackets after a name the receiver's
+// type does not have are the type arguments of a mistyped method.
+func TestElementFunctionCallUnknownMethod(t *testing.T) {
+	for _, call := range []string{`Some(1).Mapp[string]((n int) => s"$n")`, `Some(1).Mapp[string]((n) => s"$n")`} {
+		_, err := newTranspiler().Transpile("package main\n\nfunc main() {\n    Println("+call+")\n}\n", "")
+		var semErr *galaerr.SemanticError
+		require.ErrorAs(t, err, &semErr, call)
+		assert.Equal(t, galaerr.CodeUnknownMember, semErr.Code, "%v", err)
+		assert.Contains(t, semErr.Msg, "Mapp")
+	}
+}

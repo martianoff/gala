@@ -3499,7 +3499,7 @@ func (t *galaASTTransformer) transformFunctionArgs(
 			return nil, cerr
 		}
 		expectedType := t.expectedArgType(funcCallCtx, slotIdx, v.spread)
-		if callCtx.varField && v.expr.ok() && t.isParenthesizedNil(v.expr) {
+		if callCtx.heldFunc && v.expr.ok() && t.isParenthesizedNil(v.expr) {
 			// The nil function, not a thunk returning nil.
 			expectedType = transpiler.NilType{}
 		}
@@ -4452,8 +4452,9 @@ type functionCallContext struct {
 	// applyViaAlias: the call names the type with that Apply through a GALA
 	// alias (settledFuncResult).
 	applyViaAlias bool
-	// varField: the callee is a function a `var` struct field holds.
-	varField bool
+	// heldFunc: the callee is a function a `var` struct field, or a slice,
+	// array or map, holds.
+	heldFunc bool
 	// certainCallee: the call's callee is a value of function type that is
 	// a name of a certain type (certainName), whose parameter types
 	// goFuncParamTypes are as Go types them (settledFuncResult).
@@ -5854,6 +5855,13 @@ func (t *galaASTTransformer) transformCallWithArgsCtx(fun ast.Expr, c callSrc) (
 	// A `var` field of function type holds the callee, as a `val` one's
 	// `.Get()` reads it: a call of a function value (Section 5), not a method.
 	varField := receiver != nil && !isGenericMethod && t.isFuncField(fun, lookupBaseName)
+	if element && !t.marked(ast.Unparen(fun), operandElement) {
+		// Brackets after no element known as one: `o.Mapp[string](f)`.
+		meta, _ := t.getTypeMetaResolved(lookupBaseName)
+		if err := t.checkUnknownMethod(c, receiver, meta, method, recvType); err != nil {
+			return nil, err
+		}
+	}
 	if varField || element {
 		// In parentheses it is a value whatever the field is named, never
 		// the type `h.Point` would name. The call is written without them.
@@ -5875,7 +5883,7 @@ func (t *galaASTTransformer) transformCallWithArgsCtx(fun ast.Expr, c callSrc) (
 
 	// --- Section 5: Regular function call context gathering ---
 	callCtx := t.collectFunctionCallContext(fun, c.args, pendingExpected, pendingByName)
-	callCtx.varField = varField
+	callCtx.heldFunc = varField || t.marked(ast.Unparen(fun), operandElement)
 	if fm := callCtx.funcMeta; fm != nil && len(fm.TypeParams) > 0 && fm.ReturnType != nil {
 		defer func() {
 			call, isCall := lowered.(*ast.CallExpr)

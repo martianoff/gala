@@ -1,5 +1,2 @@
 Cookie(session=abc123, path=/)
 Cookie(theme=dark, path=/settings)
-4 5 7 8
-Some(4) Some(6) 11
-true

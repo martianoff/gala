@@ -15,6 +15,8 @@ struct Handlers(
 
 struct Steps[T any](var All []func(T) T)
 
+struct Hooks(var Var []func(func() error) string, val Val []func(func() error) string)
+
 struct Point(X int, Y int)
 
 struct Shapes(var Point []func(int, int) int, var Deep [][]func(int) int)
@@ -41,6 +43,12 @@ func main() {
     Println(h.Apply[0]((x) => x + 1), h.Apply[0](_ * 2), h.Lazy[0](21))
     val local = h.Apply
     Println(local[0]((x) => x + 2), local[0](_ * 3))
+
+    // A nil function stays nil, bare or in parentheses
+    val hooks = SliceOf((f func() error) => if (f == nil) "none" else "set")
+    val held = Hooks(hooks, hooks)
+    Println(hooks[0](nil), hooks[0]((nil)), hooks[0](() => nil))
+    Println(held.Var[0](nil), held.Var[0]((nil)), held.Val[0](nil), held.Var[0](() => nil))
 
     // A field named like a type, and elements of elements
     val s = Shapes(SliceOf((a int, b int) => a + b), SliceOf(SliceOf((n int) => n - 1)))
