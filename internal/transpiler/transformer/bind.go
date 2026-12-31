@@ -336,6 +336,9 @@ func (t *galaASTTransformer) buildSequential(prepped []preppedBind, rest []stmtS
 	if err != nil {
 		return nil, err
 	}
+	if err := t.checkBindCaptures(prepped[:1], prepped[1:], rest); err != nil {
+		return nil, err
+	}
 	// The bound name is a local GALA `val`, which is a plain Go variable, so
 	// the FlatMap callback parameter is the val itself. A `_`-named bind
 	// sequences the monadic effect but discards its value; its parameter is
@@ -433,6 +436,10 @@ func (t *galaASTTransformer) buildAlsoZip(prepped []preppedBind, rest []stmtSrc,
 	}
 	flatMapRecv, err := t.bindReceiver(prepped[0], zipCall, zipResultType, "FlatMap")
 	if err != nil {
+		return nil, err
+	}
+
+	if err := t.checkBindCaptures(prepped, nil, rest); err != nil {
 		return nil, err
 	}
 

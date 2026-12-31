@@ -11,7 +11,7 @@ last_modified_at: 2026-07-27
 
 # GALA-E0037 — Unshareable capture across a concurrency boundary
 
-**What it means.** A closure — an explicit lambda, or a by-name thunk such as `Future(counter + 1)` — is passed to a **concurrency boundary** (a parameter typed `Sendable[F]`, as used by `Future`, `FutureOn`, and any library that marks its own boundaries) and it captures a binding that is not safe to share across a goroutine.
+**What it means.** A closure — an explicit lambda, or a by-name thunk such as `Future(counter + 1)` — is passed to a **concurrency boundary** (a parameter typed `Sendable[F]`, as used by `Future`, `FutureOn`, and any library that marks its own boundaries) and it captures a binding that is not safe to share across a goroutine. The callbacks of a `Future`'s methods (`Map`, `FlatMap`, `OnComplete`, …) are the weaker boundary `AsyncCallback[F]`: only shape 1 below applies to them.
 
 This is a data race caught at compile time, before the race detector ever has to see it.
 
@@ -48,6 +48,14 @@ error[GALA-E0037]: closure crossing a concurrency boundary captures reassignable
 ```
 
 The by-name form `Future(counter + 1)` desugars to the same closure and reports the same error.
+
+A `Future`'s callback may not capture the `var` through a local function value either, and the statements after a `bind` over a `Future` are such a callback:
+
+```gala
+var hits = 0
+val bump = (x int) int => { hits = hits + 1; x }
+FutureOf(1).Map(bump)       // GALA-E0037: `bump` captures `hits`
+```
 
 ### 2. Using a `val` of a non-shareable type as a whole
 

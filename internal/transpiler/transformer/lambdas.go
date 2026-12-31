@@ -333,6 +333,7 @@ func (t *galaASTTransformer) lowerLambda(l lambdaSrc, expectedRetType ast.Expr, 
 	} else {
 		lambdaSlot.fillable = !isVoidExpected
 	}
+	lambdaSlot.void = isVoidExpected && !isConcreteExpectedType
 	// A lambda Go calls with several results checks each of its values (see
 	// lowerGoResultsValue), whether its result type is known or not.
 	lambdaSlot.goResults = goResults
@@ -342,9 +343,7 @@ func (t *galaASTTransformer) lowerLambda(l lambdaSrc, expectedRetType ast.Expr, 
 	writtenResult = (writtenResult || explicitRetType != nil) && !t.isTryThunk(l)
 	lambdaSlot.written = writtenResult && isConcreteExpectedType
 	block := l.block()
-	if block.ok() && lambdaSlot.fillable {
-		lambdaSlot.body = block
-	}
+	lambdaSlot.body = block
 	defer t.enterReturnSlot(lambdaSlot)()
 
 	// The body is lowered in a fresh context: its expected type is this
@@ -521,6 +520,12 @@ func (t *galaASTTransformer) transformBlockLambdaBody(l lambdaSrc, block blockSr
 			if !isVoidTypeIdent(inferredType) {
 				retType = inferredType
 			}
+		} else if slotType := t.returnSlot.typ; !transpiler.IsUnusable(slotType) && !t.isTryThunk(l) && t.holdsSourceReturnValue(b) {
+			// A `return` where the inference does not look (a loop), or of a
+			// name out of scope by now, still gave the slot its type. Not a
+			// Try thunk's, whose `return` of a Go call gives the call's plain
+			// value by now (see lowerTryThunkReturns), not the slot's Try.
+			retType = t.typeToExpr(slotType)
 		}
 		// If retType is still nil (void), strip trailing "return nil" from the block.
 		if retType == nil && len(b.List) > 0 {

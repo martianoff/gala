@@ -1,0 +1,66 @@
+package main
+
+import (
+    "strings"
+    . "martianoff/gala/collection_immutable"
+    . "martianoff/gala/concurrent"
+)
+
+// The functions passed to a Future's combinators run on another goroutine, so
+// their parameters are `AsyncCallback[F]`: such a function may capture a val of
+// any type, but no reassignable `var` (GALA-E0037, which cannot appear in a
+// compiling example). A var is snapshotted into a val, or its updates become
+// the Futures' results.
+
+struct Adder(k int)
+
+func (a Adder) To(x int) int = a.k + x
+
+// notify forwards a bare function: nothing vouches for its captures.
+func notify(f Future[int], cb func(int) string) Future[string] = f.Map((x) => cb(x))
+
+// tag passes the check on to its caller, who writes the closure.
+func tag(f Future[int], cb AsyncCallback[func(int) string]) Future[string] = f.Map(cb)
+
+// both takes a Sendable, which promises more than an AsyncCallback needs.
+func both(f Future[int], cb Sendable[func(int) string]) Future[string] = f.Map(cb)
+
+func keep[T any](f Future[int], v T) Future[T] = f.Map((_) => v)
+
+func total(base Future[int]) Future[int] {
+    bind a = Future(2)
+    also b = Future(3)
+    var sum = a + b
+    sum = sum * 10
+    val partial = sum
+    bind c = base
+    FutureOf(partial + c)
+}
+
+func main() {
+    val one = FutureOf(1)
+    val two = FutureOf(2)
+
+    // A captured Future, a type parameter's value, functions of every kind.
+    Println(one.FlatMap((a) => two.Map((b) => a + b)).Get())
+    Println(keep(one, "kept").Get())
+    Println(notify(one, (x) => s"n$x").Get())
+    Println(tag(one, (x) => s"t$x").Get())
+    Println(both(one, (x) => s"b$x").Get())
+    Println(one.Map(Adder(5).To).Get())
+    Println(FutureOf("go").Map(strings.ToUpper).Get())
+    Println(total(FutureOf(7)).Get())
+
+    // Count by returning each step's result, not by updating a var.
+    val hits = ArrayTabulate(1000, (i) => i).Map((i) => FutureOf(i).Map((_) => 1))
+    Println(Fold(hits, 0, (acc, h) => acc + h).Get())
+
+    // Traverse's function runs on the caller, so it may update a var.
+    var calls = 0
+    val doubled = Traverse(ArrayOf(1, 2, 3), (x) => {
+        calls = calls + 1
+        FutureOf(x * 2)
+    })
+    val made = calls
+    Println(doubled.Map((xs) => s"$xs from $made calls").Get())
+}

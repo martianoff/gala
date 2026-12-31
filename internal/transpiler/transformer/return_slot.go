@@ -22,8 +22,9 @@ import (
 type returnSlot struct {
 	typ      transpiler.Type
 	fillable bool
+	void     bool     // a function's or lambda's that has no result: a `return` in it takes no value
 	written  bool     // typ is as a declaration writes it (see slot.written)
-	body     blockSrc // a fillable lambda's block body: its trailing value is a result value
+	body     blockSrc // a lambda's block body: its trailing value is a result value
 	deferred []deferredReturn
 	// typeParams are the type parameters of the enclosing function
 	// declaration and its receiver, in scope for every slot inside it: a type

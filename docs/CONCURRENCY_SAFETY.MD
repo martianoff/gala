@@ -343,6 +343,9 @@ The standard library marks its boundaries this way:
 
 - `concurrent.Future` / `concurrent.FutureOn` — `body: Sendable[func() T]`.
 
+The functions passed to a `Future`'s methods also run on another goroutine. Their
+parameters carry a weaker marker, [`AsyncCallback[F]`](#the-weaker-asynccallbackf-marker).
+
 ### The check
 
 When a lambda or thunk is passed to a `Sendable` parameter, the transpiler runs
@@ -350,8 +353,8 @@ capture analysis and classifies every captured free variable:
 
 | Capture resolves to…                              | Result |
 |---------------------------------------------------|--------|
-| a top-level function, type, or package symbol     | ignored — not per-goroutine state |
-| a reassignable `var`                              | **GALA-E0037** — reassignment race (even through an immutable field path) |
+| a top-level function, type, or package            | ignored — not per-goroutine state |
+| a reassignable `var`, local or package-level      | **GALA-E0037** — reassignment race (even through an immutable field path) |
 | a binding declared `Sendable[F]`                  | allowed — a caller-vouched function value (see below) |
 | a `val` used **whole** of a non-`Shareable` type (incl. a bare `func`, or a method called on it) | **GALA-E0037** — mutable-pointee / unvouched-closure race |
 | a `val` read **only via field paths** that reach a `var` field or an unshareable type | **GALA-E0037** — race on the accessed field |
@@ -439,6 +442,68 @@ afterDelay(oneSecond, () => base + 1)
 var counter = 0
 afterDelay(oneSecond, () => counter + 1)   // captures reassignable var `counter`
 ```
+
+### The weaker `AsyncCallback[F]` marker
+
+A function passed to a `Future`'s `Map`, `FlatMap`, `Filter`, `Recover`,
+`RecoverWith`, `Transform`, `TransformWith`, `ZipWith`, `AndThen`, `OnComplete`,
+`OnSuccess` or `OnFailure`, or as the operation of `Fold` or `ReduceLeft`, runs on
+the Future's `ExecutionContext`, not on the goroutine that wrote it. Those
+parameters are `AsyncCallback[F]`. (`Traverse` calls its function on the caller's
+goroutine, so that parameter is a plain function.)
+
+`AsyncCallback[F]` is as transparent as `Sendable[F]`: exactly `F` in type checking
+and in the generated Go, and usable by any library. It promises less:
+
+| | `Sendable[F]` | `AsyncCallback[F]` |
+|---|---|---|
+| Used by | the body of `Future(...)` and `FutureOn` | `Future`'s callback and combinator methods, `Fold`, `ReduceLeft` |
+| Captured reassignable `var` | GALA-E0037 | GALA-E0037 |
+| Captured `val` of a shareable type | allowed | allowed |
+| Captured `val` of any other type (a mutable object, another `Future`, a bare function) | GALA-E0037 | allowed, **not checked** |
+| Captured parameter declared `Sendable[F]` | allowed | allowed |
+| Captured parameter declared `AsyncCallback[F]` | GALA-E0037 | allowed |
+
+```gala
+var hits = 0
+val fut = Future(20)
+fut.Map((x) => {
+    hits = hits + 1         // GALA-E0037: captures reassignable var `hits`
+    x
+})
+
+// The other Future is a val: allowed.
+val other = Future(22)
+val sum = fut.FlatMap((a) => other.Map((b) => a + b))
+```
+
+The check covers what a function shows about itself:
+
+- a `var` it names, in the body, in a nested lambda, in an interpolated string
+  or in a by-name argument;
+- a `var` captured by a local function value (`val g = (x int) => x + n`) that
+  the callback calls or that is passed as the callback;
+- a pointer-receiver method value of a `var` (`fut.Map(counter.Inc)`), which
+  keeps the variable's address;
+- the statements after a `bind` over a `Future`, which are the callback of its
+  `FlatMap`.
+
+It does **not** cover:
+
+- **A mutable object held in a `val`.** A struct with a `var` field, a
+  `collection_mutable` value, a raw Go map or a pointer may be captured, and
+  mutating it from the callback and elsewhere is a data race the compiler does
+  not report. The body of `Future(...)` rejects the same capture. Use a type
+  that synchronizes itself, or an immutable value.
+- **A function value of unknown origin**: a parameter declared with a bare
+  `func` type, the result of a call, one read from a field or a collection, or
+  one assigned to a `var` further down the same loop body.
+  Declare a parameter you forward as `AsyncCallback[F]`, and each caller's
+  closure is checked where it is written.
+
+A `Sendable` function may be passed where an `AsyncCallback` is expected. The
+reverse is GALA-E0037: an `AsyncCallback` may have captured a mutable object, which
+a `Sendable` rules out.
 
 ### Escape hatch — the advanced zone
 

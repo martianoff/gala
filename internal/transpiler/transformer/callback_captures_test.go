@@ -1,0 +1,235 @@
+package transformer_test
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// callbackSource is a program whose main runs body with a Future `f`, a
+// reassigned var `n`, and the declarations the bodies use.
+func callbackSource(body string) string {
+	return `package main
+
+import (
+    . "martianoff/gala/collection_immutable"
+    . "martianoff/gala/concurrent"
+)
+
+struct Counter(var N int)
+
+func (c *Counter) Inc(x int) int = c.N + x
+
+func (c Counter) Plus(x int) int = c.N + x
+
+struct Holder(var C Counter)
+
+func plus(a int, b int) int = a + b
+
+struct Hook(Run AsyncCallback[func(int) int])
+
+func later(cb AsyncCallback[func() int]) int = cb()
+
+func adder(k int) func(int) int = (x) => x + k
+
+func adder0(k int) func() int = () => k
+
+func bare(f Future[int], cb func(int) int) Future[int] = f.Map((x) => cb(x))
+
+func bareDirect(f Future[int], cb func(int) int) Future[int] = f.Map(cb)
+
+func marked(f Future[int], cb AsyncCallback[func(int) int]) Future[int] = f.Map(cb)
+
+func strict(f Future[int], cb Sendable[func(int) int]) Future[int] = f.Map(cb)
+
+func keep[T any](f Future[int], v T) Future[T] = f.Map((x) => v)
+
+func main() {
+    val f = FutureOf(1)
+    val futures = ArrayOf(f, FutureOf(2))
+    var n = 1
+    n = n + 1
+    ` + body + `
+    Println(n, futures.Size())
+}
+`
+}
+
+// TestCallbackVarCapture: a function that runs on a Future's ExecutionContext,
+// or fills any other `AsyncCallback[F]`, may not capture a reassignable var,
+// directly or through a local function value.
+func TestCallbackVarCapture(t *testing.T) {
+	trans := newConcurrencyTranspiler()
+	cases := []struct{ name, body, message string }{
+		{"OnComplete", `f.OnComplete((r) => { n = n + 1 })`, ""},
+		{"OnSuccess", `f.OnSuccess((x) => { n = n + 1 })`, ""},
+		{"OnFailure", `f.OnFailure((e) => { n = n + 1 })`, ""},
+		{"Map", `f.Map((x) => x + n)`, ""},
+		{"Map with a written type argument", `f.Map[int]((x) => x + n)`, ""},
+		{"Map with a named argument", `f.Map(fn = (x) => x + n)`, ""},
+		{"Map with a placeholder lambda", `f.Map(_ + n)`, ""},
+		{"Map with a partial function", "f.Map({\n        case 1 => n\n        case _ => 0\n    })", ""},
+		{"FlatMap", `f.FlatMap((x) => FutureOf(n))`, ""},
+		{"Filter", `f.Filter((x) => x > n)`, ""},
+		{"Recover", `f.Recover((e) => n)`, ""},
+		{"RecoverWith", `f.RecoverWith((e) => FutureOf(n))`, ""},
+		{"Transform on success", `f.Transform((x) => Success(n), (e) => Failure[int](e))`, ""},
+		{"Transform on failure", `f.Transform((x) => Success(1), (e) => Success(n))`, ""},
+		{"TransformWith on success", `f.TransformWith((x) => FutureOf(n), (e) => FutureOf(1))`, ""},
+		{"TransformWith on failure", `f.TransformWith((x) => FutureOf(1), (e) => FutureOf(n))`, ""},
+		{"ZipWith", `f.ZipWith(FutureOf(1), (a, b) => a + b + n)`, ""},
+		{"AndThen", `f.AndThen((r) => { n = n + 1 })`, ""},
+		{"Fold", `Fold(futures, 0, (acc, x) => acc + x + n)`, ""},
+		{"ReduceLeft", `ReduceLeft(futures, (a, b) => a + b + n)`, ""},
+		{"a nested lambda", `f.Map((x) => { val h = () => n; h() + x })`, ""},
+		{"an interpolated string", `f.Map((x) => s"$x $n")`, ""},
+		{"a by-name argument", `later(n + 1)`, ""},
+		{"a by-name argument calling a local function value", "val g = (x int) => x + n\n    later(g(1))", `function value "g"`},
+		{"a struct field", `Hook((x) => x + n)`, ""},
+		{"a forwarded lambda", `marked(f, (x) => x + n)`, ""},
+		{"a local function value", "val g = (x int) => x + n\n    f.Map(g)", `function value "g"`},
+		{"a local function value called in the callback", "val g = (x int) => x + n\n    f.Map((x) => g(x))", `function value "g"`},
+		{"a second name of a local function value", "val g = (x int) => x + n\n    val h = g\n    f.Map((x) => h(x))", `function value "h"`},
+		{"a local function value calling another", "val g = (x int) => x + n\n    val h = (x int) => g(x)\n    f.Map(h)", `function value "h"`},
+		{"a var holding a function value", "var g = (x int) => x + n\n    f.Map(g)", `function value "g"`},
+		{"a local function value chosen by an if", "val g = if (f.IsCompleted()) (x int) => x + n else (x int) => x\n    f.Map(g)", `function value "g"`},
+		{"a lambda chosen by a match", "f.Map(Some(1) match {\n        case Some(k) => (x int) => x + n + k\n        case None() => (x int) => x\n    })", ""},
+		{"a local function value the callback's if chooses", "val g = (x int) => x + n\n    f.Map(if (f.IsCompleted()) g else (x int) => x)", `function value "g"`},
+		{"a local function value the callback's match chooses", "val g = (x int) => x + n\n    f.Map(Some(1) match {\n        case Some(_) => g\n        case None() => (x int) => x\n    })", `function value "g"`},
+		{"a function value bound inside a match arm", "f.Map(Some(1) match {\n        case Some(_) => {\n            val h = (x int) => x + n\n            h\n        }\n        case None() => (x int) => x\n    })", ""},
+		{"a function value bound inside an if branch, chosen again", "f.Map(if (n > 1) {\n        val h = (x int) => x + n\n        val k = h\n        if (n > 2) (k) else (x int) => x\n    } else (x int) => x)", `var "n"`},
+		{"a := function value inside an if branch", "f.Map(if (n > 1) {\n        h := (x int) => x + n\n        h\n    } else (x int) => x)", `var "n"`},
+		{"a function value assigned inside an if branch", "f.Map(if (n > 1) {\n        var h = (x int) => x\n        h = (x int) => x + n\n        h\n    } else (x int) => x)", `var "n"`},
+		{"a tuple's function value inside an if branch", "f.Map(if (n > 1) {\n        val (h, k) = ((x int) => x + n, 1)\n        Println(k)\n        h\n    } else (x int) => x)", `var "n"`},
+		{"a block ending in an if statement", "f.Map(Some(1) match {\n        case Some(k) => {\n            val z = k\n            if (z > 5) {\n                (x int) => x\n            } else {\n                (x int) => x + n + z\n            }\n        }\n        case None() => (x int) => x\n    })", `var "n"`},
+		{"swapped function values", "var g = (x int) => x + n\n    var h = (x int) => x\n    g, h = h, g\n    f.Map(h)\n    Println(g(1))", `function value "h"`},
+		{"a parenthesized receiver of a method value", "var c = Counter(0)\n    c = Counter(1)\n    f.Map((c).Inc)", `var "c"`},
+		{"a function value assigned in a branch", "var g = (x int) => x\n    if n > 1 {\n        g = (x int) => x + n\n    }\n    f.Map(g)", `function value "g"`},
+		{"a placeholder in a call", `f.Map(plus(_, n))`, ""},
+		{"a function value bound with :=", "g := (x int) => x + n\n    f.Map(g)", `function value "g"`},
+		{"a function value from a tuple", "val (g, h) = ((x int) => x + n, 1)\n    f.Map(g)\n    Println(h)", `function value "g"`},
+		{"a function value assigned later", "var g = (x int) => x\n    g = (x int) => x + n\n    f.Map(g)", `function value "g"`},
+		{"a pointer-receiver method value of a var's field", "var h = Holder(Counter(0))\n    h = Holder(Counter(1))\n    f.Map(h.C.Inc)", `var "h"`},
+		{"a pointer-receiver method value of a var", "var c = Counter(0)\n    c = Counter(1)\n    f.Map(c.Inc)", `var "c"`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := trans.Transpile(callbackSource(tc.body), "")
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "GALA-E0037")
+			want := tc.message
+			if want == "" {
+				want = `var "n"`
+			}
+			assert.Contains(t, err.Error(), want)
+		})
+	}
+}
+
+// TestCallbackBindVarCapture: the statements after a `bind` over a Future are
+// the callback of its FlatMap, so they may not use a var declared before it.
+func TestCallbackBindVarCapture(t *testing.T) {
+	trans := newConcurrencyTranspiler()
+	source := func(body string) string {
+		return "package main\n\nimport . \"martianoff/gala/concurrent\"\n\nfunc total() Future[int] {\n    " + body +
+			"\n}\n\nfunc main() {\n    Println(total().Get())\n}\n"
+	}
+	rejected := []struct{ name, body string }{
+		{"a statement after the bind", "var n = 1\n    bind a = Future(2)\n    n = n + a\n    Future(a)"},
+		{"the block's value", "var n = 1\n    n = 2\n    bind a = Future(2)\n    FutureOf(a + n)"},
+		{"after an also group", "var n = 1\n    n = 2\n    bind a = Future(2)\n    also b = Future(3)\n    FutureOf(a + b + n)"},
+		{"a later bind's clause", "var n = 1\n    n = 2\n    bind a = Future(2)\n    bind b = FutureOf(a + n)\n    FutureOf(b)"},
+		{"a var declared between two binds", "bind a = Future(2)\n    var n = a\n    bind b = Future(3)\n    n = n + b\n    FutureOf(b)"},
+	}
+	for _, tc := range rejected {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := trans.Transpile(source(tc.body), "")
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "GALA-E0037")
+			assert.Contains(t, err.Error(), `var "n"`)
+		})
+	}
+	accepted := []struct{ name, body string }{
+		{"a var read only by the first clause", "var n = 1\n    n = 2\n    bind a = FutureOf(n)\n    FutureOf(a)"},
+		{"a var of the statements after the last bind", "bind a = Future(2)\n    var n = a\n    n = n + 1\n    FutureOf(n)"},
+		{"a captured Future", "val later = Future(3)\n    bind a = Future(2)\n    bind b = later\n    FutureOf(a + b)"},
+		{"a var the bound name shadows", "var a = 1\n    a = 2\n    bind a = FutureOf(a)\n    bind b = FutureOf(3)\n    FutureOf(a + b)"},
+	}
+	for _, tc := range accepted {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := trans.Transpile(source(tc.body), "")
+			require.NoError(t, err)
+		})
+	}
+}
+
+// TestCallbackValCapture: an `AsyncCallback[F]` may capture a val of any type,
+// and an argument evaluated by the caller may read a var.
+func TestCallbackValCapture(t *testing.T) {
+	trans := newConcurrencyTranspiler()
+	cases := []struct{ name, body string }{
+		{"a Future", `f.FlatMap((x) => futures.Get(1).Map((y) => x + y))`},
+		{"a mutable object", "val c = &Counter(0)\n    f.Map((x) => c.Inc(x))"},
+		{"a local function value", "val g = (x int) => x + 1\n    f.Map((x) => g(x))"},
+		{"a bare func parameter", `bare(f, (x) => x + 1)`},
+		{"a bare func parameter passed on", `bareDirect(f, (x) => x + 1)`},
+		{"an AsyncCallback parameter passed on", `marked(f, (x) => x + 1)`},
+		{"a Sendable where an AsyncCallback is expected", `strict(f, (x) => x + 1)`},
+		{"a type parameter's value", `keep(f, "v")`},
+		{"a call whose own argument is a placeholder lambda", `f.Map(adder(futures.Map(_.IsCompleted() && n > 0).Size()))`},
+		{"a pointer-receiver method value of a var pointer", "var c = &Counter(0)\n    c = &Counter(1)\n    f.Map(c.Inc)"},
+		{"a snapshot of the var", "val m = n\n    f.Map((x) => x + m)"},
+		{"a function the caller builds from the var", `f.Map(adder(n))`},
+		{"a thunk the caller builds from the var", `later(adder0(n))`},
+		{"a value-receiver method value of a var", "var c = Counter(0)\n    c = Counter(1)\n    f.Map(c.Plus)"},
+		{"the result of a lambda that reads the var", "val m = ((x int) => x + n)(3)\n    f.Map((x) => x + m)"},
+		{"a var of the callback itself", "f.Map((x) => {\n        var k = x\n        val bump = () => { k = k + 1 }\n        bump()\n        k\n    })"},
+		{"a pattern name that shadows the var", "f.Map(Some(1) match {\n        case Some(n) => (x int) => x + n\n        case None() => (x int) => x\n    })"},
+		{"a pattern name that shadows the var the match reads", "f.Map(n match {\n        case n if n > 5 => (x int) => x + n\n        case _ => (x int) => x\n    })"},
+		{"a lambda an arm calls itself", "f.Map(Some(1) match {\n        case Some(_) => {\n            val log = () => n\n            val k = log()\n            val h = (x int) => x + k\n            h\n        }\n        case None() => (x int) => x\n    })"},
+		{"a function value replaced by one without the var", "var g = (x int) => x + n\n    Println(g(1))\n    g = (x int) => x\n    f.Map(g)"},
+		{"Traverse, which runs on the caller", "Traverse(ArrayOf(1, 2), (x) => { n = n + x; FutureOf(x) })"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := trans.Transpile(callbackSource(tc.body), "")
+			require.NoError(t, err)
+		})
+	}
+}
+
+// TestCallbackPassedAsSendable: a Sendable needs more than an AsyncCallback
+// promises, so an AsyncCallback function value is no Sendable's capture.
+func TestCallbackPassedAsSendable(t *testing.T) {
+	trans := newConcurrencyTranspiler()
+	for _, body := range []string{"Future(cb)", "Future(() => cb())"} {
+		_, err := trans.Transpile(`package main
+
+import . "martianoff/gala/concurrent"
+
+func start(cb AsyncCallback[func() int]) Future[int] = `+body+`
+
+func main() {
+    Println(start(() => 1).Get())
+}
+`, "")
+		require.Error(t, err, body)
+		assert.Contains(t, err.Error(), "GALA-E0037", body)
+		assert.Contains(t, err.Error(), "`cb Sendable[func() int]`", body)
+	}
+}
+
+// TestCallbackMarkerErased: the marker never reaches the generated Go, whose
+// callers pass a plain function.
+func TestCallbackMarkerErased(t *testing.T) {
+	out, err := newConcurrencyTranspiler().Transpile(`package lib
+
+struct Hook(Run AsyncCallback[func(int) int])
+
+func Later(cb AsyncCallback[func(int) string]) string = cb(1)
+`, "")
+	require.NoError(t, err)
+	assert.Contains(t, out, "func Later(cb func(int) string) string")
+	assert.NotContains(t, out, "AsyncCallback")
+}

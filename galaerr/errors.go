@@ -317,8 +317,9 @@ const (
 	// scope reassigns it while the goroutine runs) and capturing a `val` whose
 	// type is not deeply immutable (a race on the shared mutable pointee, e.g.
 	// a collection_mutable value, a struct with a `var` field, or a Go-interop
-	// reference type). The fix is to snapshot the value into an immutable `val`,
-	// switch to an immutable collection, or restructure so the closure returns
+	// reference type). The weaker boundary `AsyncCallback[F]`, as used by the
+	// callbacks of Future's methods, rejects only the first. The fix is to
+	// snapshot the value into an immutable `val`, switch to an immutable collection, or restructure so the closure returns
 	// the value instead of capturing it. The advanced escape hatch is raw
 	// go_interop / goroutines, which opt out of the check.
 	CodeUnshareableCapture ErrorCode = "GALA-E0037"
@@ -1325,6 +1326,16 @@ const (
 	// GALA and fail `go build` with "cannot use std.Some[int]{}.Apply(1)
 	// (value of struct type std.Option[int]) as int value".
 	CodeTypeMismatch ErrorCode = "GALA-E0156"
+
+	// E0157: a `return` with no value in a function or lambda that has a
+	// result. Such code used to pass GALA and fail `go build` with "not enough
+	// return values", or, beside a `use`, return the zero value. One in an arm of a match whose value is used is E0015.
+	CodeBareReturn ErrorCode = "GALA-E0157"
+
+	// E0158: a `return` with a value in a function or lambda that has no
+	// result. Such code used to pass GALA and fail `go build` with "too many
+	// return values", or, in the match a lambda ends in, lose the value.
+	CodeReturnValueNoResult ErrorCode = "GALA-E0158"
 )
 
 // InternalTransformerPanicHint is the hint attached to every GALA-E0017.

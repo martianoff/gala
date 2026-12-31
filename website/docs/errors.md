@@ -203,6 +203,8 @@ Same code, same message; the column is zero-based in the terse form. See [Compil
 | [GALA-E0154](/docs/errors/gala-e0154/) | A struct pattern that reads a field another package's struct does not export (`case shapes.Email(a, _)` for an `address` field) | Pattern matching |
 | [GALA-E0155](/docs/errors/gala-e0155/) | An assignment, increment or decrement as an expression lambda's body, `(x) => total += x` | Syntax |
 | [GALA-E0156](/docs/errors/gala-e0156/) | A value of one type where another is declared, such as an `Option[int]` for an `int`, or a lambda returning an `Option` to `Array.FlatMap` | Types |
+| [GALA-E0157](/docs/errors/gala-e0157/) | A `return` with no value in a function or lambda that has a result | Control flow |
+| [GALA-E0158](/docs/errors/gala-e0158/) | A `return` with a value in a function or lambda that has no result | Control flow |
 
 Every code the compiler can emit now has a page. Codes are never renumbered and never change meaning, so a code you find in an old build log still means the same thing here.
 
@@ -246,7 +248,7 @@ A type mismatch GALA is certain of is [GALA-E0156](/docs/errors/gala-e0156/) or 
 
 **Syntax** — [E0042](/docs/errors/gala-e0042/) unparenthesized lambda parameter (`x => e`); GALA always writes `(x) => e` · [E0155](/docs/errors/gala-e0155/) an assignment as an expression lambda's body (`(x) => total += x`); write `(x) => { total += x }`.
 
-**Control flow** — [E0015](/docs/errors/gala-e0015/) bare `return` in a match whose value is used · [E0059](/docs/errors/gala-e0059/) `break` or `continue` that cannot reach its loop (outside a loop, in a lambda, or in a match or if-expression whose value is used) · [E0069](/docs/errors/gala-e0069/) a `return` that would leave only a match or if-expression whose value is used.
+**Control flow** — [E0015](/docs/errors/gala-e0015/) bare `return` in a match whose value is used · [E0059](/docs/errors/gala-e0059/) `break` or `continue` that cannot reach its loop (outside a loop, in a lambda, or in a match or if-expression whose value is used) · [E0069](/docs/errors/gala-e0069/) a `return` that would leave only a match or if-expression whose value is used · [E0157](/docs/errors/gala-e0157/) a `return` with no value where the function or lambda has a result · [E0158](/docs/errors/gala-e0158/) a `return` with a value where it has none.
 
 **Immutability and concurrency safety** — [E0001](/docs/errors/gala-e0001/), [E0037](/docs/errors/gala-e0037/), [E0053](/docs/errors/gala-e0053/) pointer method or print on a copy of a lock or builder · [E0110](/docs/errors/gala-e0110/) a pointer method that changes its receiver, called on a `val` · [E0076](/docs/errors/gala-e0076/) the address of a `val`, a parameter or a receiver · [E0150](/docs/errors/gala-e0150/) a `var` written `Immutable[T]`. See [Immutability](/features/immutability/) and [Concurrency Safety](/features/concurrency-safety/).
 

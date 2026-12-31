@@ -310,15 +310,15 @@ func TestToEither(t T) T {
 }
 
 func TestAndThen(t T) T {
-    var sideEffect = 0
+    val seen = NewEventBus[int]()
     val f = FutureOf(10).AndThen((r) => {
-        r.ForEach((v) => { sideEffect = v })
+        r.ForEach((v) => { seen.Push(v) })
     })
     val result = f.Await()
     val t1 = IsSuccess(t, result)
     val t2 = Eq(t1, result.Get(), 10)
-    Sleep(Milliseconds(10))
-    return Eq(t2, sideEffect, 10)
+    // AndThen's Future completes after its callback, so nothing is awaited here.
+    return Eq(t2, seen.DrainAll(), ArrayOf(10))
 }
 
 // === ExecutionContext Tests ===

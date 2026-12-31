@@ -182,6 +182,11 @@ func (t *galaASTTransformer) lowerStatement(s stmtSrc) (stmt ast.Stmt, pre []ast
 		// A lambda, if-expression or match takes its types from the result
 		// type of the innermost enclosing function or lambda.
 		stmt, err := t.lowerReturnValue(value)
+		if isUninferredTypeArgError(err) && t.returnSlot.void {
+			// No result type is what leaves the value (`return None()`)
+			// untyped, and no value belongs there.
+			return nil, nil, returnValueError(loopControlSite{line, col}, t.returnSlot.funcName == "")
+		}
 		if err != nil {
 			return nil, nil, err
 		}
@@ -327,6 +332,20 @@ func (t *galaASTTransformer) lowerAssignment(d assignDecl) (ast.Stmt, error) {
 	switch op {
 	case "=":
 		tok = token.ASSIGN
+		if len(rhsExprs) == len(targets) {
+			// Every value is read before any target is written (`g, h = h, g`).
+			captured := make([]string, len(targets))
+			for i, value := range d.rhs.exprs() {
+				if name := targets[i].bareIdent(); name != "" {
+					captured[i] = t.closureVarIn(t.getValType(name), value)
+				}
+			}
+			for i, target := range targets {
+				if name := target.bareIdent(); name != "" {
+					t.recordClosureVar(name, captured[i])
+				}
+			}
+		}
 	case "+=":
 		tok = token.ADD_ASSIGN
 	case "-=":
@@ -387,6 +406,7 @@ func (t *galaASTTransformer) lowerShortVarDecl(d shortVarDecl, mutable bool) (as
 		return nil, t.semanticErrorAtNode(d.at, "assignment mismatch")
 	}
 
+	inits := d.exprs.exprs()
 	lhs := make([]ast.Expr, 0)
 	rhs := make([]ast.Expr, 0)
 	for i, idCtx := range idsCtx {
@@ -395,12 +415,14 @@ func (t *galaASTTransformer) lowerShortVarDecl(d shortVarDecl, mutable bool) (as
 		if qName := t.lookupTypeName(typeName.String()); !qName.IsNil() {
 			typeName = qName
 		}
+		captured := t.closureVarIn(typeName, inits[i])
 		if mutable {
 			t.addVar(name, typeName)
 			t.markMutable(name)
 		} else {
 			t.addVal(name, typeName)
 		}
+		t.recordClosureVar(name, captured)
 		lhs = append(lhs, ast.NewIdent(name))
 
 		val := t.unwrapImmutable(rhsExprs[i])
@@ -780,6 +802,12 @@ func (t *galaASTTransformer) lowerBlockTail(b blockSrc, dst []ast.Stmt, st stmtS
 			// The consumer promotes the chain only when every branch ends in
 			// a value; otherwise its branch tails are discarded.
 			if _, promotes := t.promoteIfBranchValues(ifStmt, plainReturn); !promotes {
+				inFunction := t.returnSlot.funcName != "" && !transpiler.IsUnusable(t.returnSlot.typ)
+				if pos, ok := t.bareSourceReturn(ifStmt); ok && (slotBody || inFunction) {
+					// The function or lambda has a result, so the branch that
+					// leaves it with none is at fault, not the one with a value.
+					return nil, bareReturnError(pos, t.returnSlot.typ)
+				}
 				if err = t.checkMixedBranchValues(ifS, ifStmt); err == nil {
 					err = t.checkUnpromotedBranchTails(ifS, ifStmt)
 				}

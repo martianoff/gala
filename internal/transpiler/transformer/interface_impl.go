@@ -452,7 +452,7 @@ func nominal(typ transpiler.Type) (name string, args []transpiler.Type, ok bool)
 		name = name[i+1:]
 	}
 	switch name {
-	case transpiler.TypeImmutable, transpiler.TypeSendable:
+	case transpiler.TypeImmutable, transpiler.TypeSendable, transpiler.TypeAsyncCallback:
 		return "", nil, false
 	case "interface{}":
 		name = "any"

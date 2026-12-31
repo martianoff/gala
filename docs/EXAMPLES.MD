@@ -1188,6 +1188,9 @@ parameters still require an explicit lambda.
 `Future(expr)` schedules `expr` on a background executor. Results compose with
 `Map`/`FlatMap` without blocking; `Get()` blocks until the value is available.
 `Succeeded`/`Failed` are extractor patterns, so a `case _` default is required.
+A function passed to `Map`, `FlatMap` or another method runs on another goroutine,
+so it may not capture a reassignable `var` (GALA-E0037); return each step's result
+instead ([`future_callback_captures.gala`](../examples/future_callback_captures.gala)).
 
 ```gala
 package main
