@@ -3473,7 +3473,7 @@ func (t *galaASTTransformer) transformFunctionArgs(
 
 	// The callee's function type as written, when it is a function value.
 	var writtenFunc *transpiler.FuncType
-	if callCtx.funcMeta == nil && callCtx.applyMethodMeta == nil && goSig == nil && callCtx.structFieldExpectedTypes == nil {
+	if len(args) > 0 && callCtx.funcMeta == nil && callCtx.applyMethodMeta == nil && goSig == nil && callCtx.structFieldExpectedTypes == nil {
 		writtenFunc = t.writtenCalleeType(fun)
 	}
 

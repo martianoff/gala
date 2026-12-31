@@ -129,6 +129,7 @@ type galaASTTransformer struct {
 	fileAliasDecls         map[string]typeDecl                           // this file's top-level non-generic `type X Y` declarations by name; see bindForwardAliases
 	forwardAliases         map[string]bool                               // the names of fileAliasDecls bound for the declaration being lowered though declared further down; see bindAllForwardAliases
 	writtenFields          map[string]map[string]transpiler.Type         // this file's block-form structs' field types with their boundary markers; see written_func_type.go
+	writtenAliases         map[string]transpiler.Type                    // the targets of fileAliasDecls with their boundary markers, as calls read them; see asWrittenFunc
 	droppedMarkers         map[ast.Expr]string                           // when set, the boundary marker lowerType dropped around each lowered type; see lowerWithMarkers
 	forwardTargets         map[string]transpiler.Type                    // the targets of fileAliasDecls, lowered once per file; see bindAllForwardAliases
 	hasOpaque              bool                                          // some known type is an opaque type; gates every opaque-type check
@@ -505,6 +506,8 @@ func (t *galaASTTransformer) transform(richAST *transpiler.RichAST, collectLSPMe
 	t.cachedTypeResolver = nil
 	t.cachedTypeResolverRev = 0
 	t.typeAliases = make(map[string]transpiler.Type)
+	t.writtenFields = make(map[string]map[string]transpiler.Type)
+	t.writtenAliases = make(map[string]transpiler.Type)
 	// Load type aliases from sibling files, and imported packages' under
 	// their qualified names (extracted by analyzer)
 	for name, underlyingType := range richAST.TypeAliases {
@@ -673,7 +676,6 @@ func (t *galaASTTransformer) transform(richAST *transpiler.RichAST, collectLSPMe
 	t.fileAliasDecls = t.aliasDeclsNative(decls)
 	t.forwardAliases = nil
 	t.forwardTargets = nil
-	t.writtenFields = make(map[string]map[string]transpiler.Type)
 
 	for _, td := range decls {
 		// A function, val or var sees every alias the file declares, one

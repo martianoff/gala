@@ -56,7 +56,14 @@ func (t *galaASTTransformer) noteWrittenField(structName, field string, typ type
 // reads, as it is written, or nil when it is no such value. It is
 // calleeFuncType where nothing recorded the written type apart.
 func (t *galaASTTransformer) writtenCalleeType(fun ast.Expr) *transpiler.FuncType {
-	if ft := t.asWrittenFunc(t.writtenTypeOf(fun)); ft != nil {
+	typ := t.writtenTypeOf(fun)
+	if typ == nil {
+		// The result of a declared function or a method, by its alias.
+		if call, isCall := ast.Unparen(fun).(*ast.CallExpr); isCall {
+			typ = t.probeExprType(call)
+		}
+	}
+	if ft := t.asWrittenFunc(typ); ft != nil {
 		return ft
 	}
 	return t.calleeFuncType(fun)
@@ -86,18 +93,38 @@ func (t *galaASTTransformer) writtenTypeOf(fun ast.Expr) transpiler.Type {
 		if t.isImportIdent(f.X) {
 			return nil
 		}
-		_, base := t.resolveReceiverTypeAndLookupKey(f.X, f.Sel.Name)
-		_, bare := splitPackageQualifier(base)
-		for _, key := range []string{base, bare} {
-			if typ := t.writtenFields[key][f.Sel.Name]; typ != nil {
-				return typ
-			}
+		recv, base := t.resolveReceiverTypeAndLookupKey(f.X, f.Sel.Name)
+		meta := t.getTypeMeta(base)
+		if meta == nil || meta.Methods[f.Sel.Name] != nil || meta.Fields[f.Sel.Name] == nil {
+			return nil
 		}
-		if meta := t.getTypeMeta(base); meta != nil && meta.Methods[f.Sel.Name] == nil {
-			return meta.Fields[f.Sel.Name]
+		typ := t.writtenField(base, f.Sel.Name)
+		if typ == nil {
+			typ = meta.Fields[f.Sel.Name]
 		}
+		if len(meta.TypeParams) == 0 {
+			return typ
+		}
+		// A generic struct's, with the receiver's type arguments.
+		args := t.getReceiverTypeArgTypes(recv)
+		if len(args) != len(meta.TypeParams) {
+			return nil
+		}
+		return t.substituteConcreteTypes(typ, meta.TypeParams, args)
 	}
 	return nil
+}
+
+// writtenField is the type noteWrittenField recorded for a field of the struct
+// whose metadata key is structKey, or nil. The record holds this package's
+// structs by their bare names, and a local struct's in place of the package's
+// it hides.
+func (t *galaASTTransformer) writtenField(structKey, field string) transpiler.Type {
+	qualifier, bare := splitPackageQualifier(structKey)
+	if qualifier != "" && (qualifier != t.packageName || t.isLocalTypeName(bare)) {
+		return nil
+	}
+	return t.writtenFields[bare][field]
 }
 
 // asWrittenFunc is typ when it is a function type, or the one its aliases
@@ -115,7 +142,12 @@ func (t *galaASTTransformer) asWrittenFunc(typ transpiler.Type) *transpiler.Func
 			return t.resolveTranspilerTypeAsFuncType(typ)
 		}
 		seen[bare] = true
-		typ = t.lowerWithMarkers(func() (ast.Expr, error) { return t.aliasTargetExpr(d) })
+		target, known := t.writtenAliases[bare]
+		if !known {
+			target = t.lowerWithMarkers(func() (ast.Expr, error) { return t.aliasTargetExpr(d) })
+			t.writtenAliases[bare] = target
+		}
+		typ = target
 	}
 	return nil
 }

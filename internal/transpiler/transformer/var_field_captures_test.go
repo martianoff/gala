@@ -177,6 +177,11 @@ func TestFieldCaptureForms(t *testing.T) {
 		{"alias in block form", "type Starter " + start + "\n\ntype R struct {\n    KW Start Starter\n}", "", viaStart},
 		{"a function the field's function returns", "type R struct {\n    KW Make func() func(Sendable[func() int]) int\n}", "",
 			"val r = R(Make = () => (b) => b())\n    Println(r.Make()(CLOSURE))"},
+		{"generic struct", "type R[T any] struct {\n    KW Start func(Sendable[func() T]) T\n}", "",
+			"val r = R[int](Start = (b) => b())\n    Println(r.Start(CLOSURE))"},
+		{"generic struct, marked type argument", "struct R[F any](KW Start func(AsyncCallback[F]) int)", "",
+			"val r = R[func() int](Start = (b) => b())\n    Println(r.Start(CLOSURE))"},
+		{"alias a function returns", "type Starter " + start + "\n\nfunc mk() Starter = (b) => b()\n\nstruct R(KW N int)", "", "Println(mk()(CLOSURE), R(1).N)"},
 		{"later variadic argument", "struct R(KW All func(...Sendable[func() int]) int)", "", strings.Replace(viaAll, "CLOSURE", "() => 1, CLOSURE", 1)},
 	}
 	trans := newConcurrencyTranspiler()
@@ -249,6 +254,28 @@ func main() {
 	assert.Contains(t, out, "q.Make.Get()().X.Get()")
 	assert.Contains(t, out, "return call(g) + call(g)")
 	assert.NotContains(t, out, "Sendable")
+}
+
+// TestPackageValLocalStruct checks that a val whose initializer declares a
+// block-form struct keeps its inferred type.
+func TestPackageValLocalStruct(t *testing.T) {
+	_, err := newConcurrencyTranspiler().Transpile(`package main
+
+import . "martianoff/gala/collection_immutable"
+
+val Sizes = ArrayOf(1, 2).Map((x int) int => {
+    type P struct {
+        V int
+    }
+    val p = P(x)
+    return p.V + 1
+})
+
+func main() {
+    Println(Sizes.Map((n) => n * 2).Size())
+}
+`, "")
+	require.NoError(t, err)
 }
 
 // TestLocalStructFieldCapture checks that a struct declared in a function does
