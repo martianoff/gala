@@ -169,13 +169,18 @@ func copyAny(v any, t reflect.Type) (any, bool) {
 		return nil, false
 	}
 
+	// Assigning the struct carries its unexported fields, which reflection
+	// cannot set one by one: a time.Time is made of them.
 	newStruct := reflect.New(val.Type()).Elem()
+	newStruct.Set(val)
 	for i := 0; i < val.NumField(); i++ {
-		field := val.Field(i)
 		newField := newStruct.Field(i)
-		if newField.CanSet() {
-			copiedField := Copy(field.Interface())
-			newField.Set(reflect.ValueOf(copiedField))
+		if !newField.CanSet() {
+			continue
+		}
+		// A nil interface has no value to copy.
+		if copied := reflect.ValueOf(Copy(newField.Interface())); copied.IsValid() {
+			newField.Set(copied)
 		}
 	}
 	return newStruct.Interface(), true

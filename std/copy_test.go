@@ -1,8 +1,10 @@
 package std
 
 import (
+	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -84,4 +86,31 @@ func TestCopyReflectedCopyResult(t *testing.T) {
 	assert.Equal(t, labelCopy{Label: "b copied"}, Copy[fmt.Stringer](labelCopy{Label: "b"}))
 	assert.Equal(t, labelCopy{Label: "c copied"}, Copy[any](labelCopy{Label: "c"}))
 	assert.Equal(t, strayCopy{Label: "d"}, Copy(strayCopy{Label: "d"}))
+}
+
+type goState struct {
+	Label  labelCopy
+	Err    error
+	Any    any
+	hidden []int
+	stamp  time.Time
+}
+
+// TestCopyKeepsUnexportedState guards the copy of a Go struct with no Copy of
+// its own: its unexported fields are carried as an assignment carries them,
+// its exported ones are copied, and a nil interface field stays nil.
+func TestCopyKeepsUnexportedState(t *testing.T) {
+	at := time.Date(2024, time.March, 5, 1, 2, 3, 4, time.UTC)
+	assert.Equal(t, at, Copy(at))
+	assert.Equal(t, at, Copy[any](at))
+
+	src := goState{Label: labelCopy{Label: "a"}, hidden: []int{1, 2}, stamp: at}
+	got := Copy(src)
+	assert.Equal(t, goState{Label: labelCopy{Label: "a copied"}, hidden: []int{1, 2}, stamp: at}, got)
+	assert.Equal(t, "a", src.Label.Label)
+
+	src.Err, src.Any = errors.New("boom"), labelCopy{Label: "b"}
+	got = Copy(src)
+	assert.Equal(t, src.Err, got.Err)
+	assert.Equal(t, labelCopy{Label: "b copied"}, got.Any)
 }
