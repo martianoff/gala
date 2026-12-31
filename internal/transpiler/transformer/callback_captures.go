@@ -2,6 +2,7 @@ package transformer
 
 import (
 	"fmt"
+	"slices"
 
 	"martianoff/gala/galaerr"
 	galaparser "martianoff/gala/internal/parser"
@@ -52,20 +53,21 @@ func (t *galaASTTransformer) fillsByName(slot transpiler.Type, e exprSrc) bool {
 	return !t.lambdaIn(e).ok() && t.resolveTranspilerTypeAsFuncType(t.trialArgType(e)) == nil
 }
 
-// innerScope is what the expressions around one bind: the names an enclosing
-// arm or block of an if or match hides from the scope the whole expression is
-// written in, whose bindings t.currentScope holds. The nil innerScope hides
-// none.
+// innerScope is what the expressions around one bind and assign: the names an
+// enclosing arm or block of an if or match hides from the scope the whole
+// expression is written in, whose bindings t.currentScope holds, and the values
+// it assigns. The nil innerScope has none.
 type innerScope struct {
 	parent *innerScope
 	// free, when set, is the names free in the arm or block: any other name
-	// used in it is one it binds.
+	// used in it is one it binds. Such an innerScope has no name.
 	free map[string]bool
-	// name is a binding of the block, and init the value it is given,
-	// written in initAt.
-	name   string
-	init   exprSrc
-	initAt *innerScope
+	// boundValue is a name the block binds or assigns a value, written in
+	// valueAt.
+	boundValue
+	valueAt *innerScope
+	// maybe: the assignment is in a nested statement, which may not run.
+	maybe bool
 }
 
 // freeIn is parent inside n, an arm or a block.
@@ -79,18 +81,14 @@ func (t *galaASTTransformer) freeIn(parent *innerScope, n native.GalaNodeRef) *i
 	return &innerScope{parent: parent, free: free}
 }
 
-// lookup finds name in s: hidden says that s binds it, to init, evaluated in
-// at, when that is known.
-func (s *innerScope) lookup(name string) (init exprSrc, at *innerScope, hidden bool) {
+// hides reports whether s binds name, so that it is not the outer one.
+func (s *innerScope) hides(name string) bool {
 	for ; s != nil; s = s.parent {
-		if s.free == nil && s.name == name {
-			return s.init, s.initAt, true
-		}
-		if s.free != nil && !s.free[name] {
-			return exprSrc{}, nil, true
+		if s.free != nil && !s.free[name] || s.free == nil && s.name == name && !s.assigned {
+			return true
 		}
 	}
-	return exprSrc{}, nil, false
+	return false
 }
 
 // varInCaptures is the first of caps, the captures of a closure written in s,
@@ -105,7 +103,7 @@ func (t *galaASTTransformer) varInCaptures(caps []concurrency.Capture, s *innerS
 		if !isValue {
 			continue
 		}
-		if _, _, hidden := s.lookup(c.Name); !hidden && t.isReassignable(c.Name) {
+		if !s.hides(c.Name) && t.isReassignable(c.Name) {
 			return &varCapture{name: c.Name, at: c.Pos}
 		}
 		if v := t.varThrough(c.Name, c.Pos, s); v != nil {
@@ -118,11 +116,22 @@ func (t *galaASTTransformer) varInCaptures(caps []concurrency.Capture, s *innerS
 // varThrough is the reassignable `var` captured by the function value name,
 // used at at in s, is bound to; nil for none.
 func (t *galaASTTransformer) varThrough(name string, at transpiler.SourcePos, s *innerScope) *varCapture {
-	if init, initAt, hidden := s.lookup(name); hidden {
-		if v := t.varInValue(init, initAt); v != nil {
+	for ; s != nil; s = s.parent {
+		if s.free != nil {
+			if !s.free[name] {
+				return nil
+			}
+			continue
+		}
+		if s.name != name {
+			continue
+		}
+		if v := t.varInValue(s.init, s.valueAt); v != nil {
 			return &varCapture{name: v.name, via: name, at: at}
 		}
-		return nil
+		if !s.maybe {
+			return nil
+		}
 	}
 	if v := t.closureVarOf(name); v != "" && !t.isForeignDefaultName(name) {
 		return &varCapture{name: v, via: name, at: at}
@@ -198,7 +207,15 @@ func (t *galaASTTransformer) varInArm(value exprSrc, b blockSrc, s *innerScope) 
 	for _, stmt := range stmts[:len(stmts)-1] {
 		before := s
 		for _, bound := range t.boundValues(stmt) {
-			s = &innerScope{parent: s, name: bound.name, init: bound.init, initAt: before}
+			s = &innerScope{parent: s, boundValue: bound, valueAt: before}
+		}
+		if stmt.kind == stmtIf || stmt.kind == stmtFor {
+			inside := t.freeIn(before, stmt.at.node)
+			for _, bound := range assignmentsIn(stmt.at.node, nil) {
+				if inside.free[bound.name] {
+					s = &innerScope{parent: s, boundValue: bound, valueAt: inside, maybe: true}
+				}
+			}
 		}
 	}
 	last := stmts[len(stmts)-1]
@@ -217,8 +234,9 @@ func (t *galaASTTransformer) varInArm(value exprSrc, b blockSrc, s *innerScope) 
 
 // boundValue is a name a statement binds or assigns, and the value it gives.
 type boundValue struct {
-	name string
-	init exprSrc
+	name     string
+	init     exprSrc
+	assigned bool // the statement assigns name, which another binds
 }
 
 // boundValues is the names stmt, a declaration or an assignment, gives a
@@ -237,22 +255,52 @@ func (t *galaASTTransformer) boundValues(stmt stmtSrc) []boundValue {
 		d := stmt.simpleS.shortVar()
 		names, values = declNameTexts(d.names), d.exprs.exprs()
 	case stmt.simpleS.kind == simpleAssign:
-		d := stmt.simpleS.assign()
-		if d.op != "=" {
-			return nil
-		}
-		for _, target := range d.lhs.exprs() {
-			names = append(names, target.bareIdent())
-		}
-		values = d.rhs.exprs()
+		return assignedValues(stmt.simpleS.assign())
 	}
+	return pairValues(names, values, false)
+}
+
+// assignedValues is the names d assigns a value.
+func assignedValues(d assignDecl) []boundValue {
+	if d.op != "=" {
+		return nil
+	}
+	var names []string
+	for _, target := range d.lhs.exprs() {
+		names = append(names, target.bareIdent())
+	}
+	return pairValues(names, d.rhs.exprs(), true)
+}
+
+// assignmentsIn appends to out the values the assignments below n give names,
+// outside any function literal.
+func assignmentsIn(n native.GalaNodeRef, out []boundValue) []boundValue {
+	switch n.Kind() {
+	case native.GalaKIND_lambdaExpression, native.GalaKIND_partialFunctionLiteral:
+		return out
+	case native.GalaKIND_simpleStatement:
+		if s := nativeSimple(n); s.kind == simpleAssign {
+			return append(out, assignedValues(s.assign())...)
+		}
+	}
+	for i := range n.ChildCount() {
+		if c := n.Child(i).Node(); c.Ok() {
+			out = assignmentsIn(c, out)
+		}
+	}
+	return out
+}
+
+// pairValues is each of names, but "", with its value; nil when there is not
+// one value per name.
+func pairValues(names []string, values []exprSrc, assigned bool) []boundValue {
 	if len(names) != len(values) {
 		return nil
 	}
 	var out []boundValue
 	for i, name := range names {
 		if name != "" {
-			out = append(out, boundValue{name: name, init: values[i]})
+			out = append(out, boundValue{name: name, init: values[i], assigned: assigned})
 		}
 	}
 	return out
@@ -281,64 +329,88 @@ func tupleComponents(e exprSrc) []exprSrc {
 // varInNamedValue is varInFuncValue of e, a name or a method value written in
 // s; nil when e is anything else.
 func (t *galaASTTransformer) varInNamedValue(e exprSrc, s *innerScope) *varCapture {
-	p := e.solePostfix()
-	if !p.ok() {
+	name, members, ok := memberPath(e)
+	if !ok {
 		return nil
 	}
-	name := p.primaryIdent()
-	for name == "" {
-		// A receiver in parentheses, `(c).Inc`.
-		inner, n := p.parenFirst()
-		if p = inner.solePostfix(); n != 1 || !p.ok() || p.hasSuffixes() || p.hasCases() {
-			return nil
-		}
-		name = p.primaryIdent()
-	}
-	p = e.solePostfix()
 	line, col := e.at().start()
 	at := transpiler.SourcePos{Line: line, Column: col}
-	if !p.hasSuffixes() {
+	if len(members) == 0 {
 		return t.varThrough(name, at, s)
 	}
-	if _, _, hidden := s.lookup(name); !hidden && t.bindsVarAddress(name, p) {
+	if !s.hides(name) && t.bindsVarAddress(name, members) {
 		return &varCapture{name: name, at: at}
 	}
 	return nil
 }
 
-// bindsVarAddress reports whether p, an expression starting from name, is a
-// method value `name.m` or `name.field.m` that keeps an address inside the
-// reassignable `var` name: m has a pointer receiver, and the value it is
-// selected on is stored in the var itself, not behind a pointer. A value
-// receiver is copied where the method value is written.
-func (t *galaASTTransformer) bindsVarAddress(name string, p postfixSrc) bool {
+// memberPath is e read as a name and the members selected from it, whatever
+// parentheses group them (`(h.C).Inc`); ok is false when e is anything else.
+func memberPath(e exprSrc) (name string, members []string, ok bool) {
+	p := e.solePostfix()
+	if !p.ok() || p.hasCases() {
+		return "", nil, false
+	}
+	if name = p.primaryIdent(); name == "" {
+		inner, n := p.parenFirst()
+		if n != 1 {
+			return "", nil, false
+		}
+		if name, members, ok = memberPath(inner); !ok {
+			return "", nil, false
+		}
+	}
+	for _, s := range p.appendSuffixes(nil) {
+		member, _, isMember := s.member()
+		if !isMember {
+			return "", nil, false
+		}
+		members = append(members, member)
+	}
+	return name, members, true
+}
+
+// bindsVarAddress reports whether the method value members select from the
+// reassignable `var` name (`name.m`, `name.field.m`) keeps an address inside
+// that var: the method has a pointer receiver, and the value it is selected on
+// is stored in the var itself, not behind a pointer. A value receiver is copied
+// where the method value is written, and so is a `val` field, which has no
+// address to give (GALA-E0110).
+func (t *galaASTTransformer) bindsVarAddress(name string, members []string) bool {
 	if !t.isReassignable(name) {
 		return false
 	}
 	typ, _ := t.lookupLocalBinding(name)
-	suffixes := p.appendSuffixes(nil)
-	for i, s := range suffixes {
-		member, _, ok := s.member()
-		if !ok || transpiler.IsUnusable(typ) {
-			return false
-		}
+	last := len(members) - 1
+	for _, field := range members[:last] {
 		typ = t.followAliasChain(typ)
-		if _, isPtr := typ.(transpiler.PointerType); isPtr {
+		if _, isPtr := typ.(transpiler.PointerType); isPtr || transpiler.IsUnusable(typ) {
 			return false
 		}
 		meta := t.getTypeMeta(typ.BaseName())
-		if meta == nil {
+		if meta == nil || isValField(meta, field) {
 			return false
 		}
-		if i == len(suffixes)-1 {
-			method := meta.Methods[member]
-			return method != nil && method.PointerReceiver
-		}
-		if typ, ok = t.metaFieldType(typ, meta, member); !ok {
+		var ok bool
+		if typ, ok = t.metaFieldType(typ, meta, field); !ok {
 			return false
 		}
 	}
-	return false
+	typ = t.followAliasChain(typ)
+	if _, isPtr := typ.(transpiler.PointerType); isPtr || transpiler.IsUnusable(typ) {
+		return false
+	}
+	_, meta, goType, _ := t.receiverTypeInfo(typ)
+	if meta != nil && meta.Methods[members[last]] != nil {
+		return meta.Methods[members[last]].PointerReceiver
+	}
+	return goType != nil && goType.PointerMethods[members[last]]
+}
+
+// isValField reports whether field is a `val` field of the type meta describes.
+func isValField(meta *transpiler.TypeMetadata, field string) bool {
+	i := slices.Index(meta.FieldNames, field)
+	return i >= 0 && i < len(meta.ImmutFlags) && meta.ImmutFlags[i]
 }
 
 // closureVarIn is the reassignable `var` captured by init, the initializer of

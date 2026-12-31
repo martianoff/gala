@@ -13,17 +13,28 @@ func callbackSource(body string) string {
 	return `package main
 
 import (
+    "strings"
+    "time"
     . "martianoff/gala/collection_immutable"
     . "martianoff/gala/concurrent"
 )
+
+func upper(d time.Duration) string = strings.ToUpper(d.String())
 
 struct Counter(var N int)
 
 func (c *Counter) Inc(x int) int = c.N + x
 
+func (c *Counter) Bump(x int) int {
+    c.N = c.N + x
+    c.N
+}
+
 func (c Counter) Plus(x int) int = c.N + x
 
 struct Holder(var C Counter)
+
+struct ValHolder(C Counter)
 
 func plus(a int, b int) int = a + b
 
@@ -105,6 +116,11 @@ func TestCallbackVarCapture(t *testing.T) {
 		{"a block ending in an if statement", "f.Map(Some(1) match {\n        case Some(k) => {\n            val z = k\n            if (z > 5) {\n                (x int) => x\n            } else {\n                (x int) => x + n + z\n            }\n        }\n        case None() => (x int) => x\n    })", `var "n"`},
 		{"swapped function values", "var g = (x int) => x + n\n    var h = (x int) => x\n    g, h = h, g\n    f.Map(h)\n    Println(g(1))", `function value "h"`},
 		{"a parenthesized receiver of a method value", "var c = Counter(0)\n    c = Counter(1)\n    f.Map((c).Inc)", `var "c"`},
+		{"a function value assigned in a nested block of an if branch", "f.Map(if (n > 1) {\n        var h = (x int) => x\n        if n > 2 {\n            h = (x int) => x + n\n        }\n        h\n    } else (x int) => x)", `var "n"`},
+		{"a variable an if branch assigns and its lambda reads", "var g = (x int) => x\n    f.Map(if (n > 1) {\n        g = (x int) => x + 1\n        (x int) => g(x)\n    } else (x int) => x)", `var "g"`},
+		{"a function value replaced in an inner block, after it", "var g = (x int) => x\n    if n > 1 {\n        g = (x int) => x\n        if n > 2 {\n            g = (x int) => x + n\n        }\n        f.Map(g)\n    }", `function value "g"`},
+		{"a parenthesized field of a method value's receiver", "var h = Holder(Counter(0))\n    h = Holder(Counter(1))\n    f.Map((h.C).Inc)", `var "h"`},
+		{"a method value of a var of a Go type", "var b = strings.Builder()\n    b = strings.Builder()\n    FutureOf(\"x\").Map(b.WriteString)", `var "b"`},
 		{"a function value assigned in a branch", "var g = (x int) => x\n    if n > 1 {\n        g = (x int) => x + n\n    }\n    f.Map(g)", `function value "g"`},
 		{"a placeholder in a call", `f.Map(plus(_, n))`, ""},
 		{"a function value bound with :=", "g := (x int) => x + n\n    f.Map(g)", `function value "g"`},
@@ -188,6 +204,9 @@ func TestCallbackValCapture(t *testing.T) {
 		{"a pattern name that shadows the var", "f.Map(Some(1) match {\n        case Some(n) => (x int) => x + n\n        case None() => (x int) => x\n    })"},
 		{"a pattern name that shadows the var the match reads", "f.Map(n match {\n        case n if n > 5 => (x int) => x + n\n        case _ => (x int) => x\n    })"},
 		{"a lambda an arm calls itself", "f.Map(Some(1) match {\n        case Some(_) => {\n            val log = () => n\n            val k = log()\n            val h = (x int) => x + k\n            h\n        }\n        case None() => (x int) => x\n    })"},
+		{"a method value that reads a copy of a var's val field", "var h = ValHolder(Counter(0))\n    h = ValHolder(Counter(1))\n    f.Map(h.C.Inc)"},
+		{"a function value replaced and used in an inner block", "var g = (x int) => x + n\n    Println(g(1))\n    if n > 100 {\n        g = (x int) => x\n        f.Map(g)\n    }"},
+		{"a value-receiver method value of a var of a Go type", "var d = time.Second\n    d = time.Minute\n    f.Map((x) => x)\n    FutureOf(time.Second).Map(d.Round)"},
 		{"a function value replaced by one without the var", "var g = (x int) => x + n\n    Println(g(1))\n    g = (x int) => x\n    f.Map(g)"},
 		{"Traverse, which runs on the caller", "Traverse(ArrayOf(1, 2), (x) => { n = n + x; FutureOf(x) })"},
 	}
@@ -232,4 +251,12 @@ func Later(cb AsyncCallback[func(int) string]) string = cb(1)
 	require.NoError(t, err)
 	assert.Contains(t, out, "func Later(cb func(int) string) string")
 	assert.NotContains(t, out, "AsyncCallback")
+}
+
+// TestCallbackValFieldMethodValue: a `val` field has no address for a
+// method that changes its receiver, and that is the error reported.
+func TestCallbackValFieldMethodValue(t *testing.T) {
+	_, err := newConcurrencyTranspiler().Transpile(callbackSource("var h = ValHolder(Counter(0))\n    h = ValHolder(Counter(1))\n    f.Map(h.C.Bump)"), "")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "GALA-E0110")
 }

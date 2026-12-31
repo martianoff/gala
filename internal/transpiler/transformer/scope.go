@@ -33,7 +33,9 @@ type scope struct {
 	sendable map[string]bool
 	// closureVar records, for a local function value, the reassignable `var`
 	// its closure captures (see closureVarIn): capturing the value at an
-	// `AsyncCallback[F]` boundary captures the var. Allocated on first use.
+	// `AsyncCallback[F]` boundary captures the var. A scope inside the one that
+	// binds the name holds what an assignment there gave it, "" for a value
+	// that captures none. Allocated on first use.
 	closureVar map[string]string
 	// fixedParams records the parameters lowered to a plain Go parameter that
 	// GALA still forbids reassigning: every function, method or lambda
@@ -630,30 +632,38 @@ func (t *galaASTTransformer) markSendable(name string) {
 }
 
 // recordClosureVar records the reassignable `var` v captured by the function
-// value name is bound to or assigned, "" for none. An assignment in a block of
-// its own may not run, so there a "" keeps the var recorded before.
+// value name is bound to or assigned, "" for none. It holds in the block being
+// lowered. An assignment there may not run, so outside the block, out to the
+// one that binds name, a var v is added and a "" changes nothing.
 func (t *galaASTTransformer) recordClosureVar(name, v string) {
-	s := t.bindingScope(name)
-	if s == nil {
+	binding := t.bindingScope(name)
+	if binding == nil {
 		return
 	}
-	if v == "" {
-		if s == t.currentScope {
-			delete(s.closureVar, name)
+	for s := t.skipUseSite(t.currentScope); s != nil; s = t.skipUseSite(s.parent) {
+		if s == t.currentScope || v != "" {
+			if s.closureVar == nil {
+				s.closureVar = make(map[string]string)
+			}
+			s.closureVar[name] = v
 		}
-		return
+		if s == binding {
+			return
+		}
 	}
-	if s.closureVar == nil {
-		s.closureVar = make(map[string]string)
-	}
-	s.closureVar[name] = v
 }
 
 // closureVarOf is the reassignable `var` the function value name is bound to
 // captures (recordClosureVar), "" for none known.
 func (t *galaASTTransformer) closureVarOf(name string) string {
-	if s := t.bindingScope(name); s != nil {
-		return s.closureVar[name]
+	binding := t.bindingScope(name)
+	if binding == nil {
+		return ""
+	}
+	for s := t.skipUseSite(t.currentScope); s != nil; s = t.skipUseSite(s.parent) {
+		if v, ok := s.closureVar[name]; ok || s == binding {
+			return v
+		}
 	}
 	return ""
 }
