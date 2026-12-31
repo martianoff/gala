@@ -356,6 +356,11 @@ func (t *galaASTTransformer) lowerLambda(l lambdaSrc, expectedRetType ast.Expr, 
 			bodySlot = slot{typ: rt, written: writtenResult && goResults == nil}
 		}
 	}
+	returnsLambda := false
+	if bodySlot.typ == nil && explicitRetType == nil {
+		bodySlot = t.returnedLambdaSlot(l, expectedRetType)
+		returnsLambda = bodySlot.typ != nil
+	}
 	bodySlot.goResults = goResults
 
 	if block.ok() {
@@ -382,6 +387,12 @@ func (t *galaASTTransformer) lowerLambda(l lambdaSrc, expectedRetType ast.Expr, 
 		b, inferredRet, err := t.transformExpressionLambdaBody(l, expr, isVoidExpected, isConcreteExpectedType, bodySlot)
 		if err != nil {
 			return nil, nil, err
+		}
+		if returnsLambda {
+			// Its slot takes a result, which only its body can give.
+			if lit, ok := soleReturnValue(b).(*ast.FuncLit); ok && (lit.Type.Results == nil || len(lit.Type.Results.List) == 0) {
+				return nil, nil, t.valuelessLambdaError(t.lambdaIn(expr))
+			}
 		}
 		body = b
 		if inferredRet != nil {
@@ -414,6 +425,30 @@ func (t *galaASTTransformer) lowerLambda(l lambdaSrc, expectedRetType ast.Expr, 
 		Type: funcType,
 		Body: body,
 	}, entryChecks, nil
+}
+
+// returnedLambdaSlot is the slot of l's body when that is a lambda leaving a
+// parameter type out and expected, l's result type, is a function type whose
+// parameters are all known though its result is not (`any` stands for a type
+// not inferred yet): `(b) => b * 2` for a `func(int) C` of a call that leaves C
+// to it. The slot is open, so the body gives the result. Zero otherwise.
+func (t *galaASTTransformer) returnedLambdaSlot(l lambdaSrc, expected ast.Expr) slot {
+	body := l.expression()
+	if expected == nil || expected == ExpectedVoid || !body.ok() {
+		return slot{}
+	}
+	inner := t.lambdaIn(body)
+	if !inner.ok() || writesParamTypes(inner) {
+		return slot{}
+	}
+	typ := t.astTypeToTranspilerType(expected)
+	ft := t.resolveTranspilerTypeAsFuncType(typ)
+	if ft == nil || slices.ContainsFunc(ft.Params, func(p transpiler.Type) bool {
+		return transpiler.ContainsUnusable(p) || typeNameMatches(p, func(name string) bool { return name == "any" })
+	}) {
+		return slot{}
+	}
+	return slot{typ: typ, open: true}
 }
 
 // transformBlockLambdaBody handles the `{ ... }` form of a lambda body.
