@@ -67,6 +67,11 @@ async.OnFailure((e) => Println(s"Error: $e"))
 async.OnComplete((r) => Println(s"Result: $r"))
 ```
 
+These functions, and those passed to the combinators below, run on the Future's `ExecutionContext`, so they may not capture a
+reassignable `var` ([GALA-E0037](errors/GALA-E0037.md)). They may capture a `val` of any type; a
+mutable object held in a `val` is **not** checked here, unlike in the body of
+`Future(...)`. See [the `AsyncCallback[F]` marker](CONCURRENCY_SAFETY.MD#the-weaker-asynccallbackf-marker).
+
 ### Monadic Operations
 
 ```gala

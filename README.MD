@@ -635,6 +635,8 @@ val base = 41
 afterCompute(() => base).Get()   // checked here, at the closure literal
 ```
 
+The functions passed to a `Future`'s own methods (`Map`, `OnComplete`, …) are a weaker boundary, `AsyncCallback[F]`: they may not capture a reassignable `var`, but a mutable object held in a `val` is not checked there.
+
 The escape hatch is explicit: `go_interop.Spawn` / `SpawnWithRecover` are **not** `Sendable`, so raw goroutine plumbing is unchecked and synchronizing it is on you. See [Concurrency Safety](docs/CONCURRENCY_SAFETY.MD) and [GALA-E0037](docs/errors/GALA-E0037.md).
 
 ---

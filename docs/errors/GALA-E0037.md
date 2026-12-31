@@ -4,7 +4,9 @@
 such as `Future(counter + 1)` — is passed to a **concurrency boundary** (a
 parameter typed `Sendable[F]`, as used by `concurrent.Future`,
 `concurrent.FutureOn`, and any library that marks its own boundaries) and it
-captures a binding that is **not safe to share** across a goroutine.
+captures a binding that is **not safe to share** across a goroutine. The
+callbacks of a `Future`'s methods (`Map`, `FlatMap`, `OnComplete`, …) are the
+weaker boundary `AsyncCallback[F]`: only shape 1 below applies to them.
 
 Four shapes trigger it:
 
@@ -15,6 +17,15 @@ Four shapes trigger it:
    ```gala
    var counter = 0
    Future(() => counter + 1)   // ← GALA-E0037
+   ```
+
+   A `Future`'s callback may not capture the `var` through a local function value
+   either, and the statements after a `bind` over a `Future` are such a callback:
+
+   ```gala
+   var hits = 0
+   val bump = (x int) => { hits = hits + 1; x }
+   FutureOf(1).Map(bump)       // ← GALA-E0037: `bump` captures `hits`
    ```
 
 2. **`val` used WHOLE, of a non-shareable type — a mutable-pointee race.** The

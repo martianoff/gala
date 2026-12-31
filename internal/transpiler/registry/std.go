@@ -18,9 +18,10 @@ func StdPackageInfo() PackageInfo {
 			// Collection traits
 			"Traversable",
 			"Iterable",
-			// Transparent concurrency-boundary marker (see docs/CONCURRENCY_SAFETY.MD).
-			// It has no runtime representation; `Sendable[F]` is exactly `F`.
-			"Sendable",
+			// Transparent concurrency-boundary markers (see docs/CONCURRENCY_SAFETY.MD).
+			// They have no runtime representation; `Sendable[F]` and
+			// `AsyncCallback[F]` are exactly `F`.
+			"Sendable", "AsyncCallback",
 			// Non-null pointer marker (see docs/GALA.MD, Pointers). It has no
 			// runtime representation of its own; `Ptr[T]` erases to `*T`.
 			"Ptr",

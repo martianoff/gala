@@ -382,7 +382,9 @@ func (t *galaASTTransformer) lowerValDecl(d bindingDecl) (ast.Decl, error) {
 		init := initializerOf(t.exprsOf(d.exprs), i, len(namesCtx))
 		certain := t.certainBinding(annotType, init, typeName, inits, i) ||
 			t.packageValCertain(name, typeName)
+		captured := t.closureVarIn(typeName, init)
 		t.addDeclaredVal(name, typeName)
+		t.recordClosureVar(name, captured)
 		if certain {
 			t.markCertainType(name)
 		}
@@ -821,7 +823,9 @@ func (t *galaASTTransformer) lowerVarDecl(d bindingDecl) (ast.Decl, error) {
 		init := initializerOf(t.exprsOf(d.exprs), i, len(namesCtx))
 		certain := t.certainBinding(annot, init, typeName, inits, i) ||
 			t.packageValCertain(name, typeName)
+		captured := t.closureVarIn(typeName, init)
 		t.addVar(name, typeName)
+		t.recordClosureVar(name, captured)
 		t.markMutable(name) // genuine `var` declaration: reassignable
 		if certain {
 			t.markCertainType(name)

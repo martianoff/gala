@@ -135,26 +135,40 @@ func IsUnusableOrAny(t Type) bool {
 	return t == nil || t.IsNil() || t.IsAny()
 }
 
-// UnwrapSendable reports whether t is the transparent boundary marker
-// `Sendable[F]` and, if so, returns its single inner type F. For any other
+// UnwrapSendable reports whether t is a transparent boundary marker,
+// `Sendable[F]` or the weaker `AsyncCallback[F]`, and, if so, returns its
+// single inner type F. Both mark F the same way; only the capture check tells
+// them apart (IsSendable, IsAsyncCallback). For any other
 // type it returns (t, false). The base-name comparison is package-agnostic so
 // `std.Sendable[F]`, a dot-imported `Sendable[F]`, and a library's own
 // re-export all unwrap identically. This is the single point that gives the
 // marker its "behaves exactly like F" transparency: every typing and codegen
 // site that might see a Sendable type first unwraps it here.
 func UnwrapSendable(t Type) (Type, bool) {
+	if IsBoundaryMarker(boundaryMarker(t)) {
+		return t.(GenericType).Params[0], true
+	}
+	return t, false
+}
+
+// IsBoundaryMarker reports whether name, a type's name without its package,
+// is that of a boundary marker (see UnwrapSendable).
+func IsBoundaryMarker(name string) bool {
+	return name == TypeSendable || name == TypeAsyncCallback
+}
+
+// boundaryMarker is the name of t's generic type without its package when t
+// has one type argument, as a boundary marker does, else "".
+func boundaryMarker(t Type) string {
 	g, ok := t.(GenericType)
 	if !ok || len(g.Params) != 1 {
-		return t, false
+		return ""
 	}
 	name := g.Base.BaseName()
 	if idx := strings.LastIndex(name, "."); idx != -1 {
 		name = name[idx+1:]
 	}
-	if name != TypeSendable {
-		return t, false
-	}
-	return g.Params[0], true
+	return name
 }
 
 // IsPtr reports whether t is GALA's non-null pointer `Ptr[T]`.
@@ -269,8 +283,12 @@ func displayTypes(ts []Type, name func(leaf Type) string) string {
 
 // IsSendable reports whether t is a `Sendable[F]` boundary marker.
 func IsSendable(t Type) bool {
-	_, ok := UnwrapSendable(t)
-	return ok
+	return boundaryMarker(t) == TypeSendable
+}
+
+// IsAsyncCallback reports whether t is an `AsyncCallback[F]` boundary marker.
+func IsAsyncCallback(t Type) bool {
+	return boundaryMarker(t) == TypeAsyncCallback
 }
 
 // BasicType represents a basic type like int, string, bool.

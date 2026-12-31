@@ -62,30 +62,41 @@ func (t *galaASTTransformer) sendableMetaResolver() concurrency.MetadataResolver
 }
 
 // checkSendableArg runs the capture-safety check for a positional call argument
-// when — and only when — the declared parameter at argIdx is a `Sendable[F]`
-// boundary. v is the argument's value (argContent): an explicit lambda is
-// analysed directly, a by-name expression is analysed as a thunk body.
+// when — and only when — the declared parameter at argIdx is a boundary
+// (enforceBoundaryCaptures). v is the argument's value (argContent): an
+// explicit lambda is analysed directly, a by-name expression is analysed as a thunk body.
 // Returns nil for non-boundary parameters.
 func (t *galaASTTransformer) checkSendableArg(ctx callContext, argIdx int, v argValue) error {
 	raw, _, _, ok := t.boundaryParamAt(ctx, argIdx)
 	if !ok {
 		return nil
 	}
-	if !transpiler.IsSendable(raw) {
-		return nil
-	}
-	return t.enforceSendableCapturesInArg(v)
+	return t.enforceBoundaryCaptures(raw, v)
 }
 
 // checkSendableNamedArg is the named-argument counterpart of checkSendableArg:
 // it gates the capture-safety check on the declared type of the parameter whose
-// name matches argName being a `Sendable[F]` boundary.
+// name matches argName being a boundary.
 func (t *galaASTTransformer) checkSendableNamedArg(ctx callContext, argName string, v argValue) error {
 	raw, ok := boundaryParamByName(ctx, argName)
-	if !ok || !transpiler.IsSendable(raw) {
+	if !ok {
 		return nil
 	}
-	return t.enforceSendableCapturesInArg(v)
+	return t.enforceBoundaryCaptures(raw, v)
+}
+
+// enforceBoundaryCaptures runs the capture check slot, the declared type of
+// the parameter or field v fills, asks for: every capture of a `Sendable[F]`
+// must be shareable, an `AsyncCallback[F]` may capture no reassignable `var`,
+// and any other type is no boundary.
+func (t *galaASTTransformer) enforceBoundaryCaptures(slot transpiler.Type, v argValue) error {
+	switch {
+	case transpiler.IsSendable(slot):
+		return t.enforceSendableCapturesInArg(v)
+	case transpiler.IsAsyncCallback(slot):
+		return t.enforceCallbackCaptures(slot, v)
+	}
+	return nil
 }
 
 // enforceSendableCapturesInArg runs the capture-safety check for v, an

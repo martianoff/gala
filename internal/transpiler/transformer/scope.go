@@ -31,6 +31,10 @@ type scope struct {
 	// forwarded function value: a `Sendable`-typed capture is a caller-vouched
 	// safe closure (the `Send`-style bound), so it may cross a further boundary.
 	sendable map[string]bool
+	// closureVar records, for a local function value, the reassignable `var`
+	// its closure captures (see closureVarIn): capturing the value at an
+	// `AsyncCallback[F]` boundary captures the var. Allocated on first use.
+	closureVar map[string]string
 	// fixedParams records the parameters lowered to a plain Go parameter that
 	// GALA still forbids reassigning: every function, method or lambda
 	// parameter not marked `var`, and every receiver. A `val` is rejected
@@ -619,6 +623,27 @@ func (t *galaASTTransformer) markSendable(name string) {
 	if t.currentScope != nil {
 		t.currentScope.sendable[name] = true
 	}
+}
+
+// recordClosureVar records that name, just bound in the current scope to a
+// function value, captures the reassignable `var` v; nothing when v is "".
+func (t *galaASTTransformer) recordClosureVar(name, v string) {
+	if v == "" || t.currentScope == nil {
+		return
+	}
+	if t.currentScope.closureVar == nil {
+		t.currentScope.closureVar = make(map[string]string)
+	}
+	t.currentScope.closureVar[name] = v
+}
+
+// closureVarOf is the reassignable `var` the function value name is bound to
+// captures (recordClosureVar), "" for none known.
+func (t *galaASTTransformer) closureVarOf(name string) string {
+	if s := t.bindingScope(name); s != nil {
+		return s.closureVar[name]
+	}
+	return ""
 }
 
 // isSendableBinding reports whether name resolves to a binding DECLARED with a

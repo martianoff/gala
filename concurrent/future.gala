@@ -304,7 +304,7 @@ func (f Future[T]) ExecutionContext() go_interop.ExecutionContext = f.state.ec
 // The callback is executed asynchronously using this Future's ExecutionContext.
 // A panic in the callback is reported to that ExecutionContext's ReportFailure
 // rather than crashing the process.
-func (f Future[T]) OnComplete(callback func(Try[T])) {
+func (f Future[T]) OnComplete(callback AsyncCallback[func(Try[T])]) {
     f.whenComplete((r Try[T]) => { runCallback(f.state.ec, r, callback) })
 }
 
@@ -323,7 +323,7 @@ func (f Future[T]) whenComplete(callback func(Try[T])) {
 
 // OnSuccess registers a callback to be executed if the Future completes successfully.
 // The callback is executed asynchronously.
-func (f Future[T]) OnSuccess(callback func(T)) {
+func (f Future[T]) OnSuccess(callback AsyncCallback[func(T)]) {
     f.OnComplete((r Try[T]) => {
         r match {
             case Success(v) => callback(v)
@@ -334,7 +334,7 @@ func (f Future[T]) OnSuccess(callback func(T)) {
 
 // OnFailure registers a callback to be executed if the Future completes with a failure.
 // The callback is executed asynchronously.
-func (f Future[T]) OnFailure(callback func(error)) {
+func (f Future[T]) OnFailure(callback AsyncCallback[func(error)]) {
     f.OnComplete((r Try[T]) => {
         r match {
             case Success(_) => {}
@@ -382,39 +382,46 @@ func (f Future[T]) derive[U any](handle func(Promise[U], Try[T])) Future[U] {
     return p.Future()
 }
 
+// A function passed to a callback or combinator method runs on this Future's
+// ExecutionContext, not on the caller's goroutine, so its parameter is an
+// `AsyncCallback`, exactly `F` in the generated Go: a function that captures a
+// reassignable `var` is GALA-E0037. Unlike the body of Future(...), a
+// `Sendable`, it may capture a val of any type; a mutable object held in a val
+// is not checked.
+
 // Map transforms the successful value of this Future using the given function.
 // If this Future fails, the resulting Future will also fail with the same error.
 // The resulting Future inherits this Future's ExecutionContext and cancellation
 // token; if the token is cancelled before this stage runs, it short-circuits.
-func (f Future[T]) Map[U any](fn func(T) U) Future[U] =
+func (f Future[T]) Map[U any](fn AsyncCallback[func(T) U]) Future[U] =
     f.derive[U]((p, r) => { p.Complete(r.Map[U](fn)) })
 
 // FlatMap transforms the successful value of this Future using a function
 // that returns another Future. This allows chaining asynchronous operations.
 // The resulting Future inherits this Future's ExecutionContext. If fn panics,
 // the resulting Future fails with the panic.
-func (f Future[T]) FlatMap[U any](fn func(T) Future[U]) Future[U] =
+func (f Future[T]) FlatMap[U any](fn AsyncCallback[func(T) Future[U]]) Future[U] =
     f.derive[U]((p, r) => { p.completeWith(r.Map[Future[U]](fn)) })
 
 // Filter returns a new Future that contains the value only if it satisfies
 // the predicate. If the predicate returns false, the Future fails with
 // NoSuchElementError.
 // The resulting Future inherits this Future's ExecutionContext.
-func (f Future[T]) Filter(predicate func(T) bool) Future[T] =
+func (f Future[T]) Filter(predicate AsyncCallback[func(T) bool]) Future[T] =
     f.derive[T]((p, r) => { p.Complete(r.Filter(predicate)) })
 
 // Recover handles failures by applying a recovery function.
 // If this Future fails, the recovery function is applied to the error
 // to produce a successful value.
 // The resulting Future inherits this Future's ExecutionContext.
-func (f Future[T]) Recover(pf func(error) T) Future[T] =
+func (f Future[T]) Recover(pf AsyncCallback[func(error) T]) Future[T] =
     f.derive[T]((p, r) => { p.Complete(r.Recover(pf)) })
 
 // RecoverWith handles failures by applying a recovery function
 // that returns another Future.
 // The resulting Future inherits this Future's ExecutionContext. If pf panics,
 // the resulting Future fails with the panic.
-func (f Future[T]) RecoverWith(pf func(error) Future[T]) Future[T] =
+func (f Future[T]) RecoverWith(pf AsyncCallback[func(error) Future[T]]) Future[T] =
     f.derive[T]((p, r) => {
         r match {
             case Success(v) => p.Success(v)
@@ -425,13 +432,13 @@ func (f Future[T]) RecoverWith(pf func(error) Future[T]) Future[T] =
 // Transform applies success or failure function based on the result.
 // The resulting Future inherits this Future's ExecutionContext. If the function
 // applied panics, the resulting Future fails with the panic.
-func (f Future[T]) Transform[U any](s func(T) Try[U], fn func(error) Try[U]) Future[U] =
+func (f Future[T]) Transform[U any](s AsyncCallback[func(T) Try[U]], fn AsyncCallback[func(error) Try[U]]) Future[U] =
     f.derive[U]((p, r) => { p.Complete(r.Transform[U](s, fn)) })
 
 // TransformWith applies success or failure function that returns a Future.
 // The resulting Future inherits this Future's ExecutionContext. If the function
 // applied panics, the resulting Future fails with the panic.
-func (f Future[T]) TransformWith[U any](s func(T) Future[U], fn func(error) Future[U]) Future[U] =
+func (f Future[T]) TransformWith[U any](s AsyncCallback[func(T) Future[U]], fn AsyncCallback[func(error) Future[U]]) Future[U] =
     f.derive[U]((p, r) => {
         r match {
             case Success(v) => p.completeWith(applyGuarded(v, s))
@@ -451,7 +458,7 @@ func (f Future[T]) Zip[U any](other Future[U]) Future[Tuple[T, U]] {
 
 // ZipWith combines two Futures using a combining function.
 // The resulting Future inherits this Future's ExecutionContext.
-func (f Future[T]) ZipWith[U any, V any](other Future[U], fn func(T, U) V) Future[V] {
+func (f Future[T]) ZipWith[U any, V any](other Future[U], fn AsyncCallback[func(T, U) V]) Future[V] {
     return f.FlatMap[V]((t T) => {
         return other.Map[V]((u U) => fn(t, u))
     })
@@ -543,7 +550,7 @@ func (f Future[T]) Fallback(that Future[T]) Future[T] {
 // The resulting Future inherits this Future's ExecutionContext. A panic in the
 // callback is reported to the ExecutionContext's ReportFailure, and the
 // resulting Future still completes with this Future's result.
-func (f Future[T]) AndThen(callback func(Try[T])) Future[T] =
+func (f Future[T]) AndThen(callback AsyncCallback[func(Try[T])]) Future[T] =
     f.derive[T]((p, r) => {
         runCallback(f.state.ec, r, callback)
         p.Complete(r)
@@ -652,7 +659,8 @@ func Race[T any](futures Array[Future[T]]) Future[T] {
 }
 
 // Traverse applies a function that returns a Future to each element
-// and sequences the results.
+// and sequences the results. fn itself runs on the calling goroutine, one item
+// at a time, so it is a plain function that may capture anything.
 // If fn panics on an item, that item's Future fails with the panic.
 func Traverse[T any, U any](items Array[T], fn func(T) Future[U]) Future[Array[U]] {
     val futures = items.Map[Future[U]]((item T) =>
@@ -660,15 +668,17 @@ func Traverse[T any, U any](items Array[T], fn func(T) Future[U]) Future[Array[U
     return Sequence[U](futures)
 }
 
-// Fold reduces a collection of Futures into a single Future.
-func Fold[T any, U any](futures Array[Future[T]], zero U, op func(U, T) U) Future[U] {
+// Fold reduces a collection of Futures into a single Future. op runs on an
+// ExecutionContext once every Future has succeeded, so it is an `AsyncCallback`.
+func Fold[T any, U any](futures Array[Future[T]], zero U, op AsyncCallback[func(U, T) U]) Future[U] {
     return Sequence[T](futures).Map[U]((results Array[T]) => {
         return results.FoldLeft[U](zero, op)
     })
 }
 
 // ReduceLeft reduces a non-empty collection of Futures to a single Future.
-func ReduceLeft[T any](futures Array[Future[T]], op func(T, T) T) Future[T] {
+// op is an `AsyncCallback`, as Fold's is.
+func ReduceLeft[T any](futures Array[Future[T]], op AsyncCallback[func(T, T) T]) Future[T] {
     if futures.IsEmpty() {
         return FutureFailed[T](FutureError(Message = "Cannot reduce empty collection"))
     }

@@ -85,6 +85,12 @@ const (
 	// parameters; the checker keys off this type, never off specific function
 	// names.
 	TypeSendable = "Sendable"
+
+	// AsyncCallback is the weaker boundary marker, as transparent as Sendable:
+	// `AsyncCallback[F]` marks a function that runs on another goroutine once
+	// some value is ready. Its captures are checked for reassignable `var`s
+	// only (GALA-E0037); a captured `val` of any type is allowed.
+	TypeAsyncCallback = "AsyncCallback"
 )
 
 // EmbedDirective represents a single `embed val` declaration parsed from GALA source.

@@ -88,6 +88,60 @@ When a closure (an explicit lambda, or a by-name thunk such as `Future(counter +
 
 ---
 
+## The weaker `AsyncCallback[F]` boundary
+
+A function passed to a `Future`'s `Map`, `FlatMap`, `Filter`, `Recover`, `RecoverWith`, `Transform`, `TransformWith`, `ZipWith`, `AndThen`, `OnComplete`, `OnSuccess` or `OnFailure`, or as the operation of `Fold` or `ReduceLeft`, also runs on another goroutine. Those parameters are `AsyncCallback[F]`: as transparent as `Sendable[F]`, but promising less.
+
+| | `Sendable[F]` | `AsyncCallback[F]` |
+|---|---|---|
+| Used by | the body of `Future(...)` and `FutureOn` | `Future`'s callback and combinator methods, `Fold`, `ReduceLeft` |
+| Captured reassignable `var` | GALA-E0037 | GALA-E0037 |
+| Captured `val` of a shareable type | allowed | allowed |
+| Captured `val` of any other type (a mutable object, another `Future`, a bare function) | GALA-E0037 | allowed, **not checked** |
+| Captured parameter declared `Sendable[F]` | allowed | allowed |
+| Captured parameter declared `AsyncCallback[F]` | GALA-E0037 | allowed |
+
+<!-- doc-check: error GALA-E0037 -->
+```gala
+var hits = 0
+val fut = Future(20)
+fut.Map((x) => {
+    hits = hits + 1         // GALA-E0037: captures reassignable var `hits`
+    x
+})
+
+// The other Future is a val: allowed.
+val other = Future(22)
+val sum = fut.FlatMap((a) => other.Map((b) => a + b))
+```
+
+The check covers what a function shows about itself:
+
+- a `var` it names, in the body, in a nested lambda, in an interpolated string
+  or in a by-name argument;
+- a `var` captured by a local function value (`val g = (x int) => x + n`) that
+  the callback calls or that is passed as the callback;
+- a pointer-receiver method value of a `var` (`fut.Map(counter.Inc)`), which
+  keeps the variable's address;
+- the statements after a `bind` over a `Future`, which are the callback of its
+  `FlatMap`.
+
+It does **not** cover:
+
+- **A mutable object held in a `val`.** A struct with a `var` field, a
+  `collection_mutable` value, a raw Go map or a pointer may be captured, and
+  mutating it from the callback and elsewhere is a data race the compiler does
+  not report. The body of `Future(...)` rejects the same capture. Use a type
+  that synchronizes itself, or an immutable value.
+- **A function value of unknown origin**: a parameter declared with a bare
+  `func` type, the result of a call, or one read from a field or a collection.
+  Declare a parameter you forward as `AsyncCallback[F]`, and each caller's
+  closure is checked where it is written.
+
+A `Sendable` function may be passed where an `AsyncCallback` is expected; the reverse is GALA-E0037.
+
+---
+
 ## What is shareable
 
 `Shareable(T)` is a pure, deep, transitive predicate over a GALA type. It looks through wrappers, collections, tuples, struct fields, and sealed variants until it reaches primitives or something it must reject.
@@ -292,7 +346,8 @@ Declaring the parameter as a bare `func() int` instead is a compile error at the
 Honest scope. This is a capture check at marked boundaries, not a whole-program ownership system.
 
 - **`go_interop.Spawn` and raw goroutine plumbing are unchecked.** Their parameters are not `Sendable`, so closures spawned through them are not validated — you take responsibility for synchronization (mutexes, channels, atomics). Prefer `Future` for safe concurrency and reach for `go_interop` only when you deliberately manage synchronization yourself.
-- **Only `Sendable` parameter positions are boundaries.** State shared with a goroutine by some other route — through a Go channel, a Go library that starts its own goroutines, a package-level `var` — is outside the model.
+- **In a `Future`'s callbacks, only captured `var`s are checked.** A mutable object held in a `val` may be captured by the function passed to `Map`, `OnComplete` and the others; see [the `AsyncCallback[F]` boundary](#the-weaker-asynccallbackf-boundary).
+- **Only `Sendable` and `AsyncCallback` parameter positions are boundaries.** State shared with a goroutine by some other route — through a Go channel, a Go library that starts its own goroutines, a package-level `var` — is outside the model.
 - **Unbounded type parameters are rejected conservatively.** A bare `T` with no `Shareable` guarantee cannot be proven immutable, so a generic wrapper over an unconstrained `T` will need its parameter marked `Sendable` or its type constrained.
 - **Go interop is opaque by construction.** A type from an imported Go package is assumed mutable, because the transpiler cannot prove otherwise. That is the safe direction, but it means Go-typed values generally need a snapshot into GALA types before crossing.
 - **The Go race detector still has a job.** It remains the right tool for the Go code you interoperate with and for anything crossing through the unchecked escape hatch.
