@@ -22,6 +22,7 @@ import (
 type returnSlot struct {
 	typ      transpiler.Type
 	fillable bool
+	void     bool     // a function's or lambda's that has no result: a `return` in it takes no value
 	written  bool     // typ is as a declaration writes it (see slot.written)
 	body     blockSrc // a lambda's block body: its trailing value is a result value
 	deferred []deferredReturn
@@ -35,13 +36,6 @@ type returnSlot struct {
 	// goResults follows the result values of a body Go calls with results
 	// ending in `error` (see resultSlot); nil for any other body.
 	goResults *goResultsBody
-}
-
-// returnsNothing reports whether s is the slot of a function or lambda known to
-// have no result, not that of a construct lowered to an IIFE or of a lambda
-// whose result type its values have yet to give.
-func (s returnSlot) returnsNothing() bool {
-	return !s.fillable && transpiler.IsUnusable(s.typ) && (s.funcName != "" || s.body.ok())
 }
 
 // deferredReturn is a result value (a `return` value or the body's trailing

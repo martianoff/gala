@@ -82,7 +82,8 @@ of the `match` a lambda ends in, it compiled and the value was lost.
 **Scope.** A lambda's `return` leaves the lambda, so what counts is the
 lambda's own result: declared, taken from the parameter it is passed to, or
 inferred from its values. The function `ForEach` takes returns nothing, so a
-`return x` in it is this error. The opposite, a `return` with no value where
+`return x` in it is this error. A `return nil` a lambda with no result ends in,
+itself or in an arm of its last `match`, is dropped instead. The opposite, a `return` with no value where
 one is needed, is [GALA-E0157](/docs/errors/gala-e0157/).
 
 ---

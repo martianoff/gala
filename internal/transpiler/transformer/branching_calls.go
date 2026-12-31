@@ -201,7 +201,7 @@ func (t *galaASTTransformer) holdsSourceReturnValue(n ast.Node) bool {
 func returnValueError(pos loopControlSite, lambda bool) error {
 	hint := "drop the value; a function that returns one declares its result type, as in `func f() int`"
 	if lambda {
-		hint = "drop the value; a lambda's result type is declared, as in `(x int) int => { ... }`, or comes from what it is passed to"
+		hint = "drop the value; a lambda's result type is declared, as in `(x int) int => { ... }`, or inferred from where it is passed or from its last value"
 	}
 	return galaerr.NewCodedSemanticError(
 		galaerr.CodeReturnValueNoResult,

@@ -182,7 +182,7 @@ func (t *galaASTTransformer) lowerStatement(s stmtSrc) (stmt ast.Stmt, pre []ast
 		// A lambda, if-expression or match takes its types from the result
 		// type of the innermost enclosing function or lambda.
 		stmt, err := t.lowerReturnValue(value)
-		if isUninferredTypeArgError(err) && t.returnSlot.returnsNothing() {
+		if isUninferredTypeArgError(err) && t.returnSlot.void {
 			// No result type is what leaves the value (`return None()`)
 			// untyped, and no value belongs there.
 			return nil, nil, returnValueError(loopControlSite{line, col}, t.returnSlot.funcName == "")

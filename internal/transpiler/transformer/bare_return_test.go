@@ -95,6 +95,7 @@ func TestReturnValueWithoutResult(t *testing.T) {
 		{"after a use", closer + "func f(n int) {\n    use r = R()\n    if n > 0 { return 5 }\n    Println(n)\n}"},
 		{"arm of a lambda's last match", "func f() {\n    val g = (n int) => {\n        n match {\n            case 1 => {\n                if n > 0 { return 5 }\n                Println(n)\n            }\n            case _ => Println(n)\n        }\n    }\n    g(1)\n}"},
 		{"untyped constructor", "func f(n int) {\n    if n > 0 { return None() }\n    Println(n)\n}"},
+		{"untyped constructor in an expression-bodied lambda", run + "func f() {\n    run((x) => x match {\n        case 0 => { return None() }\n        case _ => Println(x)\n    })\n}"},
 		{"nil beside a use", closer + "func f(n int) {\n    n match {\n        case 0 => {\n            use r = R()\n            return nil\n        }\n        case _ => Println(n)\n    }\n}"},
 		{"beside a use and a bare return", closer + "func f(n int) {\n    n match {\n        case 0 => {\n            use r = R()\n            return\n        }\n        case 1 => { return 5 }\n        case _ => Println(n)\n    }\n}"},
 	} {
