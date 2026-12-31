@@ -9,6 +9,7 @@ import (
 	"martianoff/gala/internal/parser/native"
 	"martianoff/gala/internal/transpiler"
 	"martianoff/gala/internal/transpiler/concurrency"
+	"martianoff/gala/internal/transpiler/registry"
 )
 
 // Compile-time data-race-safety enforcement (PR3). A parameter typed
@@ -92,7 +93,7 @@ func (t *galaASTTransformer) checkSendableNamedArg(ctx callContext, argName stri
 // and any other type is no boundary. A slot may name the marker through an
 // alias (`type Thunk Sendable[func() int]`).
 func (t *galaASTTransformer) enforceBoundaryCaptures(slot transpiler.Type, v argValue) error {
-	slot = t.followAliasChain(slot)
+	slot = t.boundarySlot(slot)
 	switch {
 	case transpiler.IsSendable(slot):
 		return t.enforceSendableCapturesInArg(v)
@@ -117,7 +118,7 @@ func (t *galaASTTransformer) enforceSendableCapturesInArg(v argValue) error {
 // (`Sendable[Point]`) is no closure, and one read from a `Sendable[F]` field was
 // checked when that was given it.
 func (t *galaASTTransformer) enforceFieldCaptures(field transpiler.Type, v argValue) error {
-	field = t.followAliasChain(field)
+	field = t.boundarySlot(field)
 	inner, marked := transpiler.UnwrapSendable(field)
 	if !marked || t.resolveTranspilerTypeAsFuncType(inner) == nil || t.readsSendableField(v.expr) {
 		return nil
@@ -138,7 +139,7 @@ func (t *galaASTTransformer) readsSendableField(e exprSrc) bool {
 			return false
 		}
 	}
-	return transpiler.IsSendable(t.followAliasChain(typ))
+	return transpiler.IsSendable(t.boundarySlot(typ))
 }
 
 // declaredFieldType is the type the field of owner, a GALA struct or a pointer
@@ -155,7 +156,78 @@ func (t *galaASTTransformer) declaredFieldType(owner transpiler.Type, field stri
 	if meta == nil {
 		return nil, false
 	}
-	return t.metaFieldType(owner, meta, field)
+	typ, ok := t.metaFieldType(owner, meta, field)
+	return t.writtenFieldType(owner.BaseName(), field, typ), ok
+}
+
+// boundarySlot is slot followed through its aliases to the boundary marker one
+// of them names (`type Thunk Sendable[func() int]`), or to the end of the
+// chain. typeAliases holds an alias this file declares without its marker, and
+// may not hold one declared further down yet, so these are read from the
+// analyzer's record.
+func (t *galaASTTransformer) boundarySlot(slot transpiler.Type) transpiler.Type {
+	var marker transpiler.Type
+	end := t.walkAliasChain(slot, func(typ transpiler.Type) bool {
+		marker = t.ownAliasMarker(typ)
+		return marker != nil
+	})
+	if marker == nil {
+		marker = t.ownAliasMarker(end)
+	}
+	if marker != nil {
+		return marker
+	}
+	return end
+}
+
+// ownAliasMarker is the marked type typ, an alias this package declares, names
+// as it is written, directly or through further aliases of the package; nil for
+// any other type.
+func (t *galaASTTransformer) ownAliasMarker(typ transpiler.Type) transpiler.Type {
+	if t.richAST == nil || transpiler.IsUnusable(typ) {
+		return nil
+	}
+	name := strings.TrimPrefix(typ.BaseName(), t.packageName+".")
+	if t.activeTypeParams[name] || t.isLocalTypeName(name) {
+		return nil
+	}
+	for hop := 0; hop < len(t.richAST.TypeAliases); hop++ {
+		target, ok := t.richAST.TypeAliases[t.packageName+"."+name]
+		if !ok || transpiler.IsUnusable(target) {
+			return nil
+		}
+		if _, marked := transpiler.UnwrapSendable(target); marked {
+			return target
+		}
+		name = strings.TrimPrefix(target.BaseName(), t.packageName+".")
+	}
+	return nil
+}
+
+// writtenFieldType is typ, the recorded type of a field of the struct named
+// structName, with the boundary marker the field is declared with where the
+// record lost it (markedFields).
+func (t *galaASTTransformer) writtenFieldType(structName, field string, typ transpiler.Type) transpiler.Type {
+	if written, ok := t.markedFields[strings.TrimPrefix(structName, t.packageName+".")][field]; ok {
+		return written
+	}
+	return typ
+}
+
+// recordMarkedField records in markedFields the marker written, a field's
+// declared type, is; typ is that type as lowered, which drops it.
+func (t *galaASTTransformer) recordMarkedField(structName, field string, written typeSrc, typ transpiler.Type) {
+	marker := written.boundaryMarker()
+	if marker == "" {
+		return
+	}
+	if t.markedFields[structName] == nil {
+		t.markedFields[structName] = make(map[string]transpiler.Type)
+	}
+	t.markedFields[structName][field] = transpiler.GenericType{
+		Base:   transpiler.NamedType{Package: registry.StdPackageName, Name: marker},
+		Params: []transpiler.Type{typ},
+	}
 }
 
 // boundaryParamByName returns the declared parameter type for the named
@@ -669,9 +741,17 @@ func (s typeSrc) isSendable() bool {
 	// The marker's own name is the last identifier; any leading qualifier (a
 	// package alias) is ignored, matching transpiler.UnwrapSendable's
 	// package-agnostic base-name comparison.
-	if !s.ok() || !s.named() || s.lastName() != transpiler.TypeSendable {
-		return false
+	return s.boundaryMarker() == transpiler.TypeSendable
+}
+
+// boundaryMarker is the name of the boundary marker (transpiler.IsBoundaryMarker)
+// s is written with, "" for none.
+func (s typeSrc) boundaryMarker() string {
+	if !s.ok() || !s.named() || !transpiler.IsBoundaryMarker(s.lastName()) {
+		return ""
 	}
-	args, ok := s.typeArgs()
-	return ok && len(args) == 1
+	if args, ok := s.typeArgs(); !ok || len(args) != 1 {
+		return ""
+	}
+	return s.lastName()
 }

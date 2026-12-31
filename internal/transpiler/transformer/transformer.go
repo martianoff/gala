@@ -47,6 +47,10 @@ type galaASTTransformer struct {
 	typeParamNames   map[string]bool // names declared as a type parameter by any known generic; built lazily per file, see declaredTypeParamNames
 	structFields     map[string][]string
 	structFieldTypes map[string]map[string]transpiler.Type // structName -> fieldName -> typeName
+	// markedFields is the fields this file declares with a boundary marker
+	// (`Run Sendable[F]`), structName -> fieldName -> the type as written:
+	// structFieldTypes holds them without it.
+	markedFields map[string]map[string]transpiler.Type
 	genericMethods   map[string]map[string]bool            // receiverType -> methodName -> isGeneric
 	// ptrStars holds the `*T` expressions emitted for a non-null `Ptr[T]`, so a
 	// type read back from generated Go keeps the marker (see ptr.go).
@@ -275,6 +279,7 @@ func NewGalaASTTransformer(opts ...Option) transpiler.ASTTransformer {
 		activeTypeParams:  make(map[string]bool, 16),
 		structFields:      make(map[string][]string, 32),
 		structFieldTypes:  make(map[string]map[string]transpiler.Type, 32),
+		markedFields:      make(map[string]map[string]transpiler.Type),
 		genericMethods:    make(map[string]map[string]bool, 16),
 		functions:         make(map[string]*transpiler.FunctionMetadata, 64),
 		galaPkgPaths:      make(map[string]bool, 16),
@@ -478,6 +483,7 @@ func (t *galaASTTransformer) transform(richAST *transpiler.RichAST, collectLSPMe
 	t.typeParamNames = nil
 	t.structFields = make(map[string][]string)
 	t.structFieldTypes = make(map[string]map[string]transpiler.Type)
+	t.markedFields = make(map[string]map[string]transpiler.Type)
 	t.ptrStars = nil
 	t.inoutNames, t.inoutTypesSeen = collectInoutNames(richAST)
 	t.inoutLends, t.inoutApproved, t.inoutWrapper = false, nil, nil

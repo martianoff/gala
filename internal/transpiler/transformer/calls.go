@@ -4388,6 +4388,7 @@ type functionCallContext struct {
 	// declared types, type parameters unsubstituted (settledFuncResult).
 	structFieldNames    []string
 	structFieldDeclared []transpiler.Type
+	structName          string // the constructed struct's resolved name
 	// A generic struct / sealed-variant constructor's type parameters and the
 	// type arguments known before its lambdas are lowered (structCtorTypeSubst).
 	structTypeParams []string
@@ -4538,6 +4539,7 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 						}
 					}
 					ctx.structFieldNames = fields
+					ctx.structName = resolved
 					ctx.structByName = !typeMeta.IsSealed && t.knownGalaType(transpiler.BasicType{Name: funcName}) == typeMeta
 					ctx.structFieldDeclared = slices.Clone(ctx.structFieldExpectedTypes)
 					// Generic struct: a lambda for a `func(T) T` field must see
@@ -11004,7 +11006,8 @@ func literalField(callCtx functionCallContext, at argPlace, spread bool) (field 
 // (checkSendableArg, checkSendableNamedArg).
 func (t *galaASTTransformer) checkSendablePlace(callCtx functionCallContext, boundary callContext, at argPlace, v argValue) error {
 	if field, literal := literalField(callCtx, at, v.spread); literal {
-		return t.enforceBoundaryCaptures(field, v)
+		name := callCtx.structFieldNames[at.index(callCtx.structFieldNames, func(slot int) int { return slot })]
+		return t.enforceBoundaryCaptures(t.writtenFieldType(callCtx.structName, name, field), v)
 	}
 	if at.name != "" {
 		return t.checkSendableNamedArg(boundary, at.name, v)

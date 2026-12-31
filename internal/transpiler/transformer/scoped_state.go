@@ -106,6 +106,7 @@ var accumulatedStateFields = []string{
 	"typeParamNames",
 	"structFields",
 	"structFieldTypes",
+	"markedFields",
 	"ptrStars",
 	"inoutNames",
 	"inoutTypesSeen",

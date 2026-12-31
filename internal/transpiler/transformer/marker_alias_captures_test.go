@@ -81,7 +81,7 @@ func TestMarkedFieldSet(t *testing.T) {
 // TestMarkerAlias: a parameter or field whose type is an alias of the marker is
 // the boundary the marker is, whichever file or package declares the alias.
 func TestMarkerAlias(t *testing.T) {
-	const aliases = "type Thunk Sendable[func() int]\n\ntype Later AsyncCallback[func(int) int]\n\ntype Make[T any] Sendable[func() T]\n\ntype Thunk2 Thunk\n"
+	const aliases = "type Thunk Sendable[func() int]\n\ntype Later AsyncCallback[func(int) int]\n\ntype Make[T any] Sendable[func() T]\n\ntype Thunk2 Thunk\n\ntype Make2[T any] Make[T]\n"
 	const uses = `
 struct Hook(Run %Thunk, K int)
 
@@ -93,6 +93,8 @@ func later(cb %Later) Future[int] = FutureOf(1).Map(cb)
 
 func make[T any](body %Make[T]) T = body()
 
+func make2[T any](body %Make2[T]) T = body()
+
 func forward(body %Thunk) Future[int] = Future(body)
 
 func forwardIn(body %Thunk) Future[int] = Future(() => body())
@@ -103,6 +105,7 @@ func forwardIn(body %Thunk) Future[int] = Future(() => body())
 		{"an alias of the alias", "run2(() => n)"},
 		{"a callback", "later((x int) => x + n).Get()"},
 		{"a generic alias", "make(() => n)"},
+		{"an alias of a generic alias", "make2(() => n)"},
 		{"a struct's field", "Hook(() => n, 1).K"},
 		{"a field's Copy", "Hook(() => 1, 1).Copy(Run = () => n).K"},
 	}
@@ -111,6 +114,8 @@ func forwardIn(body %Thunk) Future[int] = Future(() => body())
 		qual  string
 		files map[string]string
 	}{
+		{"above in the file", "", nil},
+		{"below in the file", "", nil},
 		{"another file", "", map[string]string{"alias.gala": "package app\n\n" + aliases}},
 		{"another package", "lib.", map[string]string{"lib/lib.gala": "package lib\n\n" + aliases}},
 	}
@@ -124,8 +129,15 @@ func forwardIn(body %Thunk) Future[int] = Future(() => body())
 			if l.qual != "" {
 				imports += "import \"example.com/app/lib\"\n"
 			}
-			files["run.gala"] = "package app\n\n" + imports + strings.ReplaceAll(uses, "%", l.qual) +
-				"\nfunc Run() {\n    " + n + "\n    Println(" + call + ")\n}\n"
+			above, below := "", ""
+			switch l.name {
+			case "above in the file":
+				above = "\n" + aliases
+			case "below in the file":
+				below = "\n" + aliases
+			}
+			files["run.gala"] = "package app\n\n" + imports + above + strings.ReplaceAll(uses, "%", l.qual) +
+				"\nfunc Run() {\n    " + n + "\n    Println(" + call + ")\n}\n" + below
 			return files, "run.gala"
 		}
 		for _, tc := range calls {
@@ -139,6 +151,61 @@ func forwardIn(body %Thunk) Future[int] = Future(() => body())
 				_, err = transpileInModule(t, files, main)
 				require.NoError(t, err, "a val may be captured")
 			})
+		}
+	}
+}
+
+// TestBlockFormMarkedField: a marked field of a struct declared in block form
+// is the boundary the same field of a shorthand struct is, wherever the struct
+// is declared.
+func TestBlockFormMarkedField(t *testing.T) {
+	const block = "type Hook struct {\n    var Run Sendable[func() int]\n    var Then AsyncCallback[func() int]\n    K int\n}\n"
+	const one = "func one() int = 1\n"
+	layouts := []struct{ name, qual, above, local, below, file string }{
+		{name: "above", above: block},
+		{name: "below", below: block},
+		{name: "in the function", local: "    type Hook struct {\n        var Run Sendable[func() int]\n        var Then AsyncCallback[func() int]\n        K int\n    }\n"},
+		{name: "another file", file: "hook.gala"},
+		{name: "another package", file: "lib/lib.gala", qual: "lib."},
+	}
+	uses := []struct{ name, code string }{
+		{"positional", "Println(%Hook(() => n, one, 1).K)"},
+		{"by name", "Println(%Hook(Run = one, Then = () => n, K = 1).K)"},
+		{"braces", "Println(%Hook{Run: () => n, Then: one, K: 1}.K)"},
+		{"assignment", "var h = %Hook(one, one, 1)\n    h.Then = () => n\n    Println(h.K)"},
+	}
+	for _, pkg := range []string{"main", "app"} {
+		for _, l := range layouts {
+			if pkg == "main" && l.name == "another file" {
+				continue // package main's files are named to the compiler, not found
+			}
+			for _, u := range uses {
+				t.Run(pkg+", "+l.name+", "+u.name, func(t *testing.T) {
+					build := func(n string) error {
+						files := map[string]string{"gala.mod": "module example.com/app\n\ngala dev\n"}
+						imports := ""
+						if l.qual != "" {
+							imports = "import \"example.com/app/lib\"\n\n"
+							files[l.file] = "package lib\n\n" + block
+						} else if l.file != "" {
+							files[l.file] = "package " + pkg + "\n\n" + block
+						}
+						fn := "Run"
+						if pkg == "main" {
+							fn = "main"
+						}
+						files["run.gala"] = "package " + pkg + "\n\n" + imports + l.above + "\n" + one +
+							"\nfunc " + fn + "() {\n" + l.local + "    " + n + "\n    " + strings.ReplaceAll(u.code, "%", l.qual) + "\n}\n\n" + l.below
+						_, err := transpileInModule(t, files, "run.gala")
+						return err
+					}
+					err := build("var n = 1\n    n = n + 1")
+					require.Error(t, err)
+					assert.Contains(t, err.Error(), "GALA-E0037")
+					assert.Contains(t, err.Error(), `var "n"`)
+					require.NoError(t, build("val n = 1"), "a val may be captured")
+				})
+			}
 		}
 	}
 }
