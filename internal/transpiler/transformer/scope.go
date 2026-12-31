@@ -33,8 +33,19 @@ type scope struct {
 	sendable map[string]bool
 	// closureVar records, for a local function value, the reassignable `var`
 	// its closure captures (see closureVarIn): capturing the value at an
-	// `AsyncCallback[F]` boundary captures the var. Allocated on first use.
+	// `AsyncCallback[F]` boundary captures the var. A scope inside the one that
+	// binds the name holds what an assignment there gave it, "" for a value
+	// that captures none. Allocated on first use.
 	closureVar map[string]string
+	// assignedInClosure records the names of this scope that a function literal
+	// assigns a value capturing a var: it may run at any time, so an assignment
+	// in an inner block does not settle what they capture. Allocated on first
+	// use.
+	assignedInClosure map[string]bool
+	// loop marks the scopes a for statement pushes around its body: what the
+	// body or the header assigns a name may hold already when the body starts,
+	// or not yet.
+	loop bool
 	// fixedParams records the parameters lowered to a plain Go parameter that
 	// GALA still forbids reassigning: every function, method or lambda
 	// parameter not marked `var`, and every receiver. A `val` is rejected
@@ -151,6 +162,7 @@ func (s *scope) forgetBinding(name string) {
 	delete(s.mutable, name)
 	delete(s.sendable, name)
 	delete(s.closureVar, name)
+	delete(s.assignedInClosure, name)
 	delete(s.fixedParams, name)
 	delete(s.boxedVals, name)
 	delete(s.inout, name)
@@ -630,32 +642,53 @@ func (t *galaASTTransformer) markSendable(name string) {
 }
 
 // recordClosureVar records the reassignable `var` v captured by the function
-// value name is bound to or assigned, "" for none. An assignment in a block of
-// its own may not run, so there a "" keeps the var recorded before.
+// value name is bound to or assigned, "" for none. It holds in the block being
+// lowered. An assignment there may not run, so outside the block, out to the
+// one that binds name, a var v is added and a "" changes nothing.
 func (t *galaASTTransformer) recordClosureVar(name, v string) {
-	s := t.bindingScope(name)
-	if s == nil {
+	binding := t.bindingScope(name)
+	if binding == nil {
 		return
 	}
-	if v == "" {
-		if s == t.currentScope {
-			delete(s.closureVar, name)
+	for s := t.skipUseSite(t.currentScope); s != nil; s = t.skipUseSite(s.parent) {
+		if v != "" && s.lambda && s != binding {
+			if binding.assignedInClosure == nil {
+				binding.assignedInClosure = make(map[string]bool)
+			}
+			binding.assignedInClosure[name] = true
 		}
-		return
+		if s == t.currentScope || v != "" {
+			if s.closureVar == nil {
+				s.closureVar = make(map[string]string)
+			}
+			s.closureVar[name] = v
+		}
+		if s == binding {
+			return
+		}
 	}
-	if s.closureVar == nil {
-		s.closureVar = make(map[string]string)
-	}
-	s.closureVar[name] = v
 }
 
 // closureVarOf is the reassignable `var` the function value name is bound to
-// captures (recordClosureVar), "" for none known.
+// captures (recordClosureVar), "" for none known. A "" an inner block recorded
+// is what name holds only for the code that follows it there: not in a loop or
+// a function literal inside name's block, which run again or later, nor for a
+// package-level name, which any function called may assign.
 func (t *galaASTTransformer) closureVarOf(name string) string {
-	if s := t.bindingScope(name); s != nil {
-		return s.closureVar[name]
+	binding := t.bindingScope(name)
+	if binding == nil {
+		return ""
 	}
-	return ""
+	trusted := binding.parent != nil && !binding.assignedInClosure[name]
+	for s := t.currentScope; s != nil && s != binding; s = s.parent {
+		trusted = trusted && !s.loop && !s.lambda
+	}
+	for s := t.skipUseSite(t.currentScope); s != nil && s != binding; s = t.skipUseSite(s.parent) {
+		if v, ok := s.closureVar[name]; ok && (v != "" || trusted) {
+			return v
+		}
+	}
+	return binding.closureVar[name]
 }
 
 // isSendableBinding reports whether name resolves to a binding DECLARED with a
