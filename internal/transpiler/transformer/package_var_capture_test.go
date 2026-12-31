@@ -63,3 +63,17 @@ func TestPackageVarCaptureAccepted(t *testing.T) {
 		}
 	}
 }
+
+// TestPackageVarCaptureForeignDefault: a name in another package's default
+// argument is that package's, not the calling package's var of the same name.
+func TestPackageVarCaptureForeignDefault(t *testing.T) {
+	_, err := transpileInModule(t, map[string]string{
+		"gala.mod": "module example.com/app\n\ngala dev\n",
+		"lib/lib.gala": "package lib\n\nimport . \"martianoff/gala/concurrent\"\n\nfunc Step(x int) int = x + 1\n\n" +
+			"func Twice(g func(int) int) int = g(g(0))\n\n" +
+			"func Run(f Future[int] = Future(() => Twice(Step))) int = f.Get()\n",
+		"run.gala":   "package app\n\nimport \"example.com/app/lib\"\n\nfunc Run() int = lib.Run()\n",
+		"state.gala": "package app\n\nvar Step = 10\n",
+	}, "run.gala")
+	require.NoError(t, err)
+}

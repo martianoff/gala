@@ -240,13 +240,14 @@ func (t *galaASTTransformer) checkSendableCaptures(caps []concurrency.Capture) e
 // isReassignable reports whether name is a `var` the package may reassign: a
 // local one, or a package-level one of this package, whichever file declares it
 // and wherever in the file. (A file's own package-level var is marked mutable
-// only once its declaration is lowered.) A var of another package is none.
+// only once its declaration is lowered.) A var of another package is none, nor
+// is a name in another package's default argument, which means that package's.
 func (t *galaASTTransformer) isReassignable(name string) bool {
 	if t.isMutableVar(name) {
 		return true
 	}
 	s := t.bindingScope(name)
-	if s == nil || s.parent != nil || t.richAST == nil {
+	if s == nil || s.parent != nil || t.richAST == nil || t.loweringForeignDefault() {
 		return false
 	}
 	meta := t.richAST.PackageVals[name]
