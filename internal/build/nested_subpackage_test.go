@@ -105,10 +105,7 @@ func TestBuild_ProjectSubpackageImportsRewrittenAtAnyDepth(t *testing.T) {
 				[]byte("package main\n\nimport \""+importPath+"\"\n\nfunc main() {\n    Println("+tc.pkgName+".Hello(\"world\"))\n}\n"), 0o644))
 
 			isolateUserState(t)
-			// Isolating HOME/USERPROFILE removes the default GOCACHE location,
-			// so point it at a throwaway dir — the `go build` inside
-			// Builder.Build needs a writable build cache.
-			setEnvForTest(t, "GOCACHE", filepath.Join(t.TempDir(), "gocache"))
+			useSharedGoCache(t)
 			alignGorootWithPathGo(t)
 			chdirForTest(t, projectDir)
 

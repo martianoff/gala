@@ -57,12 +57,12 @@ var wantResultNames = map[string]string{
 	"TestParent/sub (1)":                                "pass ",
 }
 
-// runTestProject runs `gala test` on a project, with goCache as the Go build
-// cache, and returns its JUnit report and its error.
-func runTestProject(t *testing.T, goCache string, files map[string]string) (junitTestSuites, error) {
+// runTestProject runs `gala test` on a project and returns its JUnit report
+// and its error.
+func runTestProject(t *testing.T, files map[string]string) (junitTestSuites, error) {
 	t.Helper()
 	projectDir := newForeignGenGoProject(t, "example.com/names", files)
-	setEnvForTest(t, "GOCACHE", goCache)
+	useSharedGoCache(t)
 	chdirForTest(t, projectDir)
 	b, err := NewBuilder(projectDir, "test", false)
 	require.NoError(t, err)
@@ -81,7 +81,7 @@ func runTestProject(t *testing.T, goCache string, files map[string]string) (juni
 // Both routes, a package-main root's test binary and a subpackage's
 // `go test`, report every case under its own name.
 func TestRunTests_NamesThatLookLikeResultLines(t *testing.T) {
-	doc, testErr := runTestProject(t, t.TempDir(), map[string]string{
+	doc, testErr := runTestProject(t, map[string]string{
 		"main.gala":         "package main\n\nfunc main() {\n    Println(\"main\")\n}\n",
 		"main_test.gala":    "package main" + resultNameTests,
 		"sub/sub.gala":      "package sub\n\nfunc Sub() int = 1\n",
@@ -127,10 +127,9 @@ func TestExits(t T) T {
 			"names_test.gala": "package names" + exits,
 		}},
 	}
-	goCache := t.TempDir() // the runs share the compiled standard library
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			doc, testErr := runTestProject(t, goCache, tc.files)
+			doc, testErr := runTestProject(t, tc.files)
 			require.Error(t, testErr)
 			assert.Equal(t, [2]int{2, 1}, [2]int{doc.Tests, doc.Failures})
 		})

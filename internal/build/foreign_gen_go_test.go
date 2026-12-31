@@ -41,7 +41,7 @@ func newForeignGenGoProject(t *testing.T, moduleName string, files map[string]st
 		writeFixtureFile(t, filepath.Join(projectDir, filepath.FromSlash(name)), content)
 	}
 	isolateUserState(t)
-	setEnvForTest(t, "GOCACHE", filepath.Join(t.TempDir(), "gocache"))
+	useSharedGoCache(t)
 	alignGorootWithPathGo(t)
 	return projectDir
 }

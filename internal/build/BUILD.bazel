@@ -42,8 +42,9 @@ go_library(
 go_test(
     name = "build_test",
     # Most of these tests run a real gala build or gala test, Go compile
-    # included. On a CI runner the package takes 150-280s, so the default
-    # medium timeout (300s) fails it intermittently.
+    # included, so the default medium timeout (300s) is too short on a CI
+    # runner. They share no state across processes (HOME, the Go build cache
+    # and the projects are temporary), so they run in shards.
     size = "large",
     srcs = [
         "aliased_go_subpackage_test.go",
@@ -106,6 +107,7 @@ go_test(
         "//std:gala_sources",  # transpile_perf_test.go needs std for analyzer
     ],
     embed = [":build"],
+    shard_count = 3,
     deps = [
         "//galaerr",
         "//internal/depman/fetch",
