@@ -211,16 +211,16 @@ func (t *galaASTTransformer) checkSendableCaptures(caps []concurrency.Capture) e
 	checker.SetGoUnderlyingResolver(t.shareableUnderlying)
 	checker.SetAliasResolver(t.unaliased)
 	for _, c := range caps {
+		// A reassignable `var` is a race even when only its immutable fields are
+		// read: the binding slot itself may be rebound while the goroutine runs.
+		if t.isReassignable(c.Name) {
+			return unshareableVarCaptureError(c)
+		}
 		typ, bound := t.lookupLocalBinding(c.Name)
 		if !bound {
 			// Resolves to a top-level function / type / package symbol — not a
 			// captured local, so not a capture race.
 			continue
-		}
-		// A reassignable `var` is a race even when only its immutable fields are
-		// read: the binding slot itself may be rebound while the goroutine runs.
-		if t.isMutableVar(c.Name) {
-			return unshareableVarCaptureError(c)
 		}
 		// A `Sendable[F]`-declared binding is a vouched-safe function value. The
 		// marker was erased from `typ` during inference (transformType unwraps
@@ -235,6 +235,22 @@ func (t *galaASTTransformer) checkSendableCaptures(caps []concurrency.Capture) e
 		}
 	}
 	return nil
+}
+
+// isReassignable reports whether name is a `var` the package may reassign: a
+// local one, or a package-level one of this package, whichever file declares it
+// and wherever in the file. (A file's own package-level var is marked mutable
+// only once its declaration is lowered.) A var of another package is none.
+func (t *galaASTTransformer) isReassignable(name string) bool {
+	if t.isMutableVar(name) {
+		return true
+	}
+	s := t.bindingScope(name)
+	if s == nil || s.parent != nil || t.richAST == nil {
+		return false
+	}
+	meta := t.richAST.PackageVals[name]
+	return meta != nil && !meta.IsVal
 }
 
 // checkCaptureShareable enforces the shareability of a single non-var, non-

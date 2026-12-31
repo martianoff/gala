@@ -96,7 +96,7 @@ func (s *innerScope) lookup(name string) (init exprSrc, at *innerScope, hidden b
 // nil when there is none.
 func (t *galaASTTransformer) varInCaptures(caps []concurrency.Capture, s *innerScope) *varCapture {
 	for _, c := range caps {
-		if _, _, hidden := s.lookup(c.Name); !hidden && t.isMutableVar(c.Name) {
+		if _, _, hidden := s.lookup(c.Name); !hidden && t.isReassignable(c.Name) {
 			return &varCapture{name: c.Name, at: c.Pos}
 		}
 		if v := t.varThrough(c.Name, c.Pos, s); v != nil {
@@ -303,7 +303,7 @@ func (t *galaASTTransformer) varInNamedValue(e exprSrc, s *innerScope) *varCaptu
 // selected on is stored in the var itself, not behind a pointer. A value
 // receiver is copied where the method value is written.
 func (t *galaASTTransformer) bindsVarAddress(name string, p postfixSrc) bool {
-	if !t.isMutableVar(name) {
+	if !t.isReassignable(name) {
 		return false
 	}
 	typ, _ := t.lookupLocalBinding(name)
