@@ -1385,7 +1385,7 @@ func (t *galaASTTransformer) typesCompatible(t1, t2 transpiler.Type) bool {
 	}
 
 	// Types are compatible if they have the same string representation
-	if t1.String() == t2.String() {
+	if t1.String() == t2.String() || transpiler.SameButMarkers(t1, t2) {
 		return true
 	}
 

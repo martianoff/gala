@@ -425,6 +425,8 @@ func (t *galaASTTransformer) identicalTypes(a, b transpiler.Type) (same, known b
 		return false, false
 	}
 	a, b = t.followAliasChain(a), t.followAliasChain(b)
+	a, _ = transpiler.UnwrapSendable(a)
+	b, _ = transpiler.UnwrapSendable(b)
 	switch x := a.(type) {
 	case transpiler.PointerType:
 		if y, ok := b.(transpiler.PointerType); ok {

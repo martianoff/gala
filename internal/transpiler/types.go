@@ -151,6 +151,47 @@ func UnwrapSendable(t Type) (Type, bool) {
 	return t, false
 }
 
+// WithoutMarkers is t with every boundary marker in it, a function type's
+// parameters and results included, read as the type it marks (UnwrapSendable).
+func WithoutMarkers(t Type) Type {
+	t, _ = UnwrapSendable(t)
+	switch v := t.(type) {
+	case GenericType:
+		v.Params = withoutMarkersAll(v.Params)
+		return v
+	case FuncType:
+		v.Params, v.Results = withoutMarkersAll(v.Params), withoutMarkersAll(v.Results)
+		return v
+	case ArrayType:
+		v.Elem = WithoutMarkers(v.Elem)
+		return v
+	case MapType:
+		v.Key, v.Elem = WithoutMarkers(v.Key), WithoutMarkers(v.Elem)
+		return v
+	case PointerType:
+		v.Elem = WithoutMarkers(v.Elem)
+		return v
+	}
+	return MapMembers(t, WithoutMarkers)
+}
+
+func withoutMarkersAll(types []Type) []Type {
+	if types == nil {
+		return nil
+	}
+	bare := make([]Type, len(types))
+	for i, t := range types {
+		bare[i] = WithoutMarkers(t)
+	}
+	return bare
+}
+
+// SameButMarkers reports whether a and b differ in boundary markers at most:
+// one type, to all but the capture check.
+func SameButMarkers(a, b Type) bool {
+	return a != nil && b != nil && WithoutMarkers(a).String() == WithoutMarkers(b).String()
+}
+
 // IsBoundaryMarker reports whether name, a type's name without its package,
 // is that of a boundary marker (see UnwrapSendable).
 func IsBoundaryMarker(name string) bool {
