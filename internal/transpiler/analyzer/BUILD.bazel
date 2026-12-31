@@ -18,6 +18,7 @@ go_library(
         "go_export_importer.go",
         "go_export_table.go",
         "go_keyword_names.go",
+        "go_file_duplicates.go",
         "go_module_importer.go",
         "go_nocopy.go",
         "go_receiver_effects.go",

@@ -374,7 +374,8 @@ import (
 // names the alias's own type parameters bare, also beside a type of the
 // package named like one (#1922).
 //
-// v82: a package's Go side leaves out the files Go ignores by name (`_old.go`).
+// v82: a declaration in a .go file Go ignores by name (`_old.go`) no longer
+// stands for the package's own of that name.
 const CacheVersion = "v82"
 
 // CompilerVersion is set by the CLI to include the compiler version and git commit

@@ -872,9 +872,7 @@ func analyzeGoFilesMemo(dirPath, importPath, pkgName string, goSrcDirs map[strin
 }
 
 // packageGoFiles parses, in mode, the .go files of dirPath that analyzeGoFiles
-// type-checks, and returns them with the paths they import, each once. Files of
-// every platform are among them, but none that Go never builds (goIgnoresName,
-// neverBuilt).
+// type-checks, and returns them with the paths they import, each once.
 func packageGoFiles(fset *token.FileSet, dirPath, pkgName string, mode parser.Mode) ([]*ast.File, []string) {
 	entries, err := os.ReadDir(dirPath)
 	if err != nil {
@@ -887,7 +885,7 @@ func packageGoFiles(fset *token.FileSet, dirPath, pkgName string, mode parser.Mo
 			continue
 		}
 		name := entry.Name()
-		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") || goIgnoresName(name) {
+		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
 			continue
 		}
 		fullPath := filepath.Join(dirPath, name)
@@ -939,6 +937,9 @@ func analyzeGoFiles(dirPath, importPath, pkgName string, goSrcDirs map[string]st
 		return result
 	}
 
+	exportedBy := topLevelDeclarers(files, fset)
+	preferDeclared(files, func(f *ast.File) bool { return !goIgnoresName(filepath.Base(fset.Position(f.Package).Filename)) })
+
 	// Type-check the parsed files, the imports the shared importer serves
 	// resolved in one batch first (a wired module's are read from source).
 	prefetchGoPackages(listedImports(imports, goSrcDirs))
@@ -975,7 +976,7 @@ func analyzeGoFiles(dirPath, importPath, pkgName string, goSrcDirs map[string]st
 	extractMethodsOnForeignTypes(files, typesInfo, pkg, info, own)
 	recordReadOnlyMethods(files, pkg, info)
 	info.AddImportPathKeys(pkg.Name(), importPath)
-	result.exports = portableExports(pkg, fset, files)
+	result.exports = portableExports(pkg, exportedBy)
 	result.ownTypes = make(map[string]bool)
 	for _, name := range pkg.Scope().Names() {
 		if tn, ok := pkg.Scope().Lookup(name).(*types.TypeName); ok && (own || tn.Exported()) {
@@ -985,13 +986,9 @@ func analyzeGoFiles(dirPath, importPath, pkgName string, goSrcDirs map[string]st
 	return result
 }
 
-// portableExports is the scopeExports of pkg, type-checked from files, that
-// every target in portableTargets builds: the files declaring a name build
-// on each of them between them (open_unix.go and open_windows.go). The files
-// are those of every platform (neverBuilt), so a name only some targets get
-// (foo_windows.go alone, `//go:build linux`) may be absent from the build;
-// it is left out.
-func portableExports(pkg *types.Package, fset *token.FileSet, files []*ast.File) []string {
+// topLevelDeclarers maps each package-level name files declare to the builds of
+// the files declaring it.
+func topLevelDeclarers(files []*ast.File, fset *token.FileSet) map[string][]fileBuild {
 	declaredIn := make(map[string][]fileBuild)
 	for _, f := range files {
 		fb := newFileBuild(f, fset.Position(f.Package).Filename)
@@ -999,6 +996,16 @@ func portableExports(pkg *types.Package, fset *token.FileSet, files []*ast.File)
 			declaredIn[name] = append(declaredIn[name], fb)
 		}
 	}
+	return declaredIn
+}
+
+// portableExports is the scopeExports of pkg, whose files declaredIn describes
+// (topLevelDeclarers), that every target in portableTargets builds: the files declaring a name build
+// on each of them between them (open_unix.go and open_windows.go). The files
+// are those of every platform (neverBuilt), so a name only some targets get
+// (foo_windows.go alone, `//go:build linux`) may be absent from the build;
+// it is left out.
+func portableExports(pkg *types.Package, declaredIn map[string][]fileBuild) []string {
 	return slices.DeleteFunc(scopeExports(pkg), func(name string) bool {
 		for _, target := range portableTargets {
 			for _, cgo := range []bool{true, false} {
@@ -1055,12 +1062,6 @@ type fileBuild struct {
 	cgo     bool   // it imports "C", so only a cgo build has it
 	unknown bool   // a legacy `// +build` line only, or an unparseable `//go:build`
 	expr    constraint.Expr
-}
-
-// goIgnoresName reports whether no Go build reads a file of this name
-// (`_old.go`, `.#sample.go`), whatever the target.
-func goIgnoresName(name string) bool {
-	return strings.HasPrefix(name, "_") || strings.HasPrefix(name, ".")
 }
 
 func newFileBuild(f *ast.File, path string) fileBuild {
