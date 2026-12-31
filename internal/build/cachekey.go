@@ -29,7 +29,8 @@ import (
 // fills with generated Go plus copies of hand-written files:
 //
 //	toolchain      gala version string, content hash of the running gala
-//	               executable, the Go SDK the analyzer reads types from, and
+//	               executable, the Go SDK the analyzer reads types from and
+//	               the GOOS, GOARCH and cgo setting it reads them for, and
 //	               the fingerprint of the stdlib snapshot, and whether -trimpath
 //	               is on (it decides how //line directives name a source; see
 //	               linefile.go)

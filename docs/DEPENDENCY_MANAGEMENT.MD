@@ -200,6 +200,8 @@ gala build -v
 
 **Output name**: as with `go build`, a `-o` name never gets an extension added. The default name gets `.exe` only when the target OS (`GOOS`, or the host when unset) is Windows.
 
+**Platform-specific `.go` files**: when a package's `.go` files declare a name once per platform (`handle_linux.go` and `handle_windows.go`), GALA takes the declaration that `go build` compiles for the target. It follows the file name, the `//go:build` line, and cgo, which is off when cross-compiling unless `CGO_ENABLED=1`. `gala run`, `gala test` and the language server do the same, for `GOOS` and `GOARCH` of their environment or the host's.
+
 **Auto-fetch**: `gala build` automatically downloads GALA dependencies listed in `gala.mod` that are not yet cached locally. No manual `gala mod download` step is needed.
 
 ### gala run
