@@ -195,6 +195,14 @@ func (t *galaASTTransformer) varInValue(e exprSrc, s *innerScope) *varCapture {
 // inside a call's argument may instead be that call's own (`adder(xs.Map(_ *
 // 2).Size())`): then e is a function value without it.
 func (t *galaASTTransformer) isPlaceholderFunc(e exprSrc) bool {
+	read := false
+	visitPlaceholders(e, func(n native.GalaNodeRef) {
+		// A `_` a statement in e binds (`for _, x := range xs`) is none.
+		read = read || n.Parent().Kind() == native.GalaKIND_primary
+	})
+	if !read {
+		return false
+	}
 	inArg, outside := placeholderSites(e)
 	return outside || inArg && t.resolveTranspilerTypeAsFuncType(t.trialArgType(e)) == nil
 }
@@ -228,8 +236,12 @@ func (t *galaASTTransformer) varInArm(value exprSrc, b blockSrc, s *innerScope) 
 func (t *galaASTTransformer) after(s *innerScope, stmts []stmtSrc) *innerScope {
 	for _, stmt := range stmts {
 		before := s
-		for _, block := range nestedBlocks(stmt.at.node, nil) {
-			s = t.maybeAfter(s, before, block)
+		if blocks := nestedBlocks(stmt.at.node, nil); len(blocks) > 0 {
+			// The statement binds names of its own: `for _, n := range xs`.
+			inside := t.freeIn(before, stmt.at.node)
+			for _, block := range blocks {
+				s = t.maybeAfter(s, inside, block)
+			}
 		}
 		for _, bound := range t.boundValues(stmt) {
 			s = &innerScope{parent: s, boundValue: bound, valueAt: before}
@@ -238,13 +250,18 @@ func (t *galaASTTransformer) after(s *innerScope, stmts []stmtSrc) *innerScope {
 	return s
 }
 
-// maybeAfter is s once block, nested in a statement that starts in before, may
-// have run: with the values the names it assigns hold at its end.
-func (t *galaASTTransformer) maybeAfter(s, before *innerScope, block native.GalaNodeRef) *innerScope {
-	start := t.freeIn(before, block)
+// maybeAfter is s once block, nested in a statement whose names are inside's,
+// may have run: with the values the names it assigns hold at its end. A block
+// that returns has no code after it.
+func (t *galaASTTransformer) maybeAfter(s, inside *innerScope, block native.GalaNodeRef) *innerScope {
+	stmts := blockStatements(block)
+	if len(stmts) == 0 || stmts[len(stmts)-1].kind == stmtReturn {
+		return s
+	}
+	start := t.freeIn(inside, block)
 	settled := make(map[string]bool)
-	for in := t.after(start, blockStatements(block)); in != start; in = in.parent {
-		if in.free != nil || !in.assigned || !start.free[in.name] || settled[in.name] {
+	for in := t.after(start, stmts); in != start; in = in.parent {
+		if in.free != nil || !in.assigned || !start.free[in.name] || !inside.free[in.name] || settled[in.name] {
 			continue
 		}
 		settled[in.name] = !in.maybe

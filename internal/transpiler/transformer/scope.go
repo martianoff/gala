@@ -38,9 +38,13 @@ type scope struct {
 	// that captures none. Allocated on first use.
 	closureVar map[string]string
 	// assignedInClosure records the names of this scope that a function literal
-	// assigns a value capturing a var: it may run at any time, so no later
-	// assignment settles what they capture. Allocated on first use.
+	// assigns a value capturing a var: it may run at any time, so an assignment
+	// in an inner block does not settle what they capture. Allocated on first
+	// use.
 	assignedInClosure map[string]bool
+	// loop marks the scope of a for statement: what its body assigns a name
+	// may hold already when the body starts.
+	loop bool
 	// fixedParams records the parameters lowered to a plain Go parameter that
 	// GALA still forbids reassigning: every function, method or lambda
 	// parameter not marked `var`, and every receiver. A `val` is rejected
@@ -645,8 +649,8 @@ func (t *galaASTTransformer) recordClosureVar(name, v string) {
 	if binding == nil {
 		return
 	}
-	if v == "" && binding.assignedInClosure[name] {
-		return
+	if v == "" && binding == t.currentScope {
+		delete(binding.assignedInClosure, name)
 	}
 	for s := t.skipUseSite(t.currentScope); s != nil; s = t.skipUseSite(s.parent) {
 		if v != "" && s.lambda && s != binding {
@@ -677,10 +681,16 @@ func (t *galaASTTransformer) closureVarOf(name string) string {
 	if binding.assignedInClosure[name] {
 		return binding.closureVar[name]
 	}
+	inLoop := false
 	for s := t.skipUseSite(t.currentScope); s != nil; s = t.skipUseSite(s.parent) {
 		if v, ok := s.closureVar[name]; ok || s == binding {
+			if inLoop && v == "" {
+				// The loop may have assigned name since.
+				return binding.closureVar[name]
+			}
 			return v
 		}
+		inLoop = inLoop || s.loop
 	}
 	return ""
 }

@@ -537,8 +537,25 @@ func (t *galaASTTransformer) lowerTupleDestructure(d bindingDecl, mutable bool) 
 
 	specs := []ast.Spec{tempSpec}
 
-	// The components of a tuple literal, for what a function one captures.
-	components := tupleComponents(exprs[0])
+	componentTypeOf := func(i int) transpiler.Type {
+		if !isGeneric || i >= len(tupleGenericType.Params) {
+			return transpiler.NilType{}
+		}
+		typ := tupleGenericType.Params[i]
+		if gen, ok := typ.(transpiler.GenericType); ok && len(gen.Params) > 0 && t.isImmutableType(typ) {
+			return gen.Params[0]
+		}
+		return typ
+	}
+
+	// What each function of a tuple literal captures, read before any name is
+	// bound: `val (g, h) = (h, g)`.
+	captured := make([]string, len(namesCtx))
+	if components := tupleComponents(exprs[0]); len(components) == len(namesCtx) {
+		for i, component := range components {
+			captured[i] = t.closureVarIn(componentTypeOf(i), component)
+		}
+	}
 
 	// Create specs for each destructured variable; a `_` component needs none.
 	for i, id := range namesCtx {
@@ -547,16 +564,7 @@ func (t *galaASTTransformer) lowerTupleDestructure(d bindingDecl, mutable bool) 
 			continue
 		}
 
-		// Determine the type of this component
-		var componentType transpiler.Type = transpiler.NilType{}
-		if isGeneric && i < len(tupleGenericType.Params) {
-			componentType = tupleGenericType.Params[i]
-			if t.isImmutableType(componentType) {
-				if gen, ok := componentType.(transpiler.GenericType); ok && len(gen.Params) > 0 {
-					componentType = gen.Params[0]
-				}
-			}
-		}
+		componentType := componentTypeOf(i)
 
 		// Access tuple field: __tuple_N.V1, __tuple_N.V2, etc.
 		// Tuple fields are already Immutable[T], so a boxed (package-level)
@@ -570,19 +578,12 @@ func (t *galaASTTransformer) lowerTupleDestructure(d bindingDecl, mutable bool) 
 			if qName := t.lookupTypeName(componentType.String()); !qName.IsNil() {
 				componentType = qName
 			}
-		}
-		// Read before the name is bound: `val (g, k) = (g, 1)`.
-		captured := ""
-		if len(components) == len(namesCtx) {
-			captured = t.closureVarIn(componentType, components[i])
-		}
-		if mutable {
 			t.addVar(name, componentType)
 			t.markMutable(name)
 		} else {
 			t.addDeclaredVal(name, componentType)
 		}
-		t.recordClosureVar(name, captured)
+		t.recordClosureVar(name, captured[i])
 		if mutable || !t.valsAreBoxed() {
 			value = &ast.CallExpr{Fun: &ast.SelectorExpr{X: value, Sel: ast.NewIdent(transpiler.MethodGet)}}
 		}

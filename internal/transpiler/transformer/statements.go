@@ -1539,6 +1539,10 @@ func (t *galaASTTransformer) checkValueUsedHint(e exprSrc, stmt ast.Stmt, hint s
 
 // lowerForStatement lowers a for-statement.
 func (t *galaASTTransformer) lowerForStatement(f forSrc) (ast.Stmt, error) {
+	t.pushScope()
+	t.currentScope.loop = true
+	defer t.popScope()
+
 	// Handle condition-only for loop: for condition { ... }
 	if c := f.cond(); c.ok() {
 		cond, err := t.lowerExpr(c)
