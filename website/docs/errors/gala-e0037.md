@@ -157,7 +157,7 @@ When the captured value's type could not be inferred — most often because the 
 
 ## What is always allowed
 
-- A capture resolving to a **top-level function, type, or package** — not per-goroutine state, so not a race. (A package-level `var` is shape 1, whichever GALA file of the package declares it.)
+- A capture resolving to a **top-level function, type, or package** — not per-goroutine state, so not a race. (A package-level `var` is shape 1, whichever GALA file of the package declares it. A `var` of another package, or one a `.go` file declares, is not reported.)
 - A capture whose declared type is **`Sendable[F]`** — the caller already vouched for its captures.
 - **Reading only immutable (`val`) fields** of an otherwise-unshareable value. The check is field-access-sensitive: a frozen projection is race-free, and no snapshot is needed.
 

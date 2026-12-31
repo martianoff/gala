@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"martianoff/gala/galaerr"
+	galaparser "martianoff/gala/internal/parser"
 	"martianoff/gala/internal/parser/native"
 	"martianoff/gala/internal/transpiler"
 	"martianoff/gala/internal/transpiler/concurrency"
@@ -211,6 +212,11 @@ func (t *galaASTTransformer) checkSendableCaptures(caps []concurrency.Capture) e
 	checker.SetGoUnderlyingResolver(t.shareableUnderlying)
 	checker.SetAliasResolver(t.unaliased)
 	for _, c := range caps {
+		if t.bindingScope(c.Name) == nil {
+			// A top-level function, type or package, or a field name: not a
+			// captured variable.
+			continue
+		}
 		c, isValue := t.valueUses(c)
 		if !isValue || t.isForeignDefaultName(c.Name) {
 			continue
@@ -256,15 +262,76 @@ func (t *galaASTTransformer) isForeignDefaultName(name string) bool {
 // none: a struct literal's key (`Node{Value: 7}`) names a field, a map's or a
 // slice's is a value.
 func (t *galaASTTransformer) valueUses(c concurrency.Capture) (concurrency.Capture, bool) {
+	if c.Whole {
+		return c, true
+	}
 	for _, key := range c.Keys {
-		if t.hasValueKeys(t.trialWrittenType(nativeType(key.Type))) {
+		if t.writtenHasValueKeys(key.Type) {
 			if !c.Used() {
 				c.Pos = key.Pos
 			}
 			c.Whole = true
+			break
 		}
 	}
 	return c, c.Used()
+}
+
+// writtenHasValueKeys is hasValueKeys of typ, a literal's type as written. A
+// type declared in the function around it is read off its declaration, which is
+// not lowered yet when the literal's closure is checked.
+func (t *galaASTTransformer) writtenHasValueKeys(typ native.TypeNode) bool {
+	name, at := galaparser.NativeText(typ.QualifiedIdentifier().GalaNodeRef), typ.GalaNodeRef
+	for {
+		decl, ok := localTypeDecl(name, at)
+		if !ok {
+			break
+		}
+		alias := decl.TypeAlias()
+		if !alias.Ok() {
+			return false // a struct
+		}
+		at = decl.GalaNodeRef
+		if id := alias.Identifier(); id.Ok() {
+			name, typ = galaparser.NativeText(id.GalaNodeRef), native.TypeNode{}
+			continue
+		}
+		if typ = alias.Type_(); !typ.QualifiedIdentifier().Ok() {
+			return true // spelled out: a map or a slice, for a literal of it
+		}
+		name = galaparser.NativeText(typ.QualifiedIdentifier().GalaNodeRef)
+	}
+	if !typ.Ok() {
+		// `type Tally Counts`: the target is a bare name.
+		if named := t.lookupTypeName(name); !named.IsNil() {
+			return t.hasValueKeys(named)
+		}
+		return t.hasValueKeys(transpiler.ParseType(name))
+	}
+	return t.hasValueKeys(t.trialWrittenType(nativeType(typ)))
+}
+
+// localTypeDecl is the declaration of the type name in a block around at and
+// before it.
+func localTypeDecl(name string, at native.GalaNodeRef) (native.TypeDeclarationNode, bool) {
+	for n := at; n.Ok(); n = n.Parent() {
+		if n.Kind() != native.GalaKIND_block {
+			continue
+		}
+		for _, stmt := range (blockSrc{node: n}).statements() {
+			if stmt.at.node.StopIndex() >= at.StartIndex() {
+				break
+			}
+			if stmt.kind != stmtType {
+				continue
+			}
+			decl := native.TypeDeclarationNode{GalaNodeRef: stmt.kid.node}
+			if galaparser.NativeText(decl.Identifier().GalaNodeRef) == name {
+				return decl, true
+			}
+		}
+	}
+	return native.TypeDeclarationNode{}, false
 }
 
 // trialWrittenType is the type s names, lowered as a trial (see trial): the

@@ -59,15 +59,15 @@
 // THE TREE. This package holds what the walk shares whatever it walks: the
 // scope stack, the Visitor and its Options, interpolation splitting and the
 // classification of a postfix chain. Package nativewalk walks galop's native
-// tree for a Walker, entered with a native node; it imports this package, so
-// nothing here can name a tree.
+// tree for a Walker, entered with a native node. Nothing here reads a node; one
+// is only passed on, the type of a composite literal (Use.KeyOf).
 package scopewalk
 
 import (
-	"martianoff/gala/internal/parser/native"
 	"strings"
 
 	"martianoff/gala/internal/interpolation"
+	"martianoff/gala/internal/parser/native"
 )
 
 // Use records HOW a reference is used, so a consumer that cares can be

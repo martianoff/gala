@@ -96,6 +96,9 @@ func (s *innerScope) lookup(name string) (init exprSrc, at *innerScope, hidden b
 // nil when there is none.
 func (t *galaASTTransformer) varInCaptures(caps []concurrency.Capture, s *innerScope) *varCapture {
 	for _, c := range caps {
+		if s == nil && t.bindingScope(c.Name) == nil {
+			continue // no variable (see checkSendableCaptures)
+		}
 		c, isValue := t.valueUses(c)
 		if !isValue {
 			continue

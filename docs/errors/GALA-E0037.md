@@ -99,7 +99,8 @@ Four shapes trigger it:
    ```
 
 A package-level `var` counts as shape 1, whichever GALA file of the package
-declares it. A capture that resolves to a **top-level function, type, or package** is
+declares it. A `var` of another package, or one a `.go` file declares, is not
+reported. A capture that resolves to a **top-level function, type, or package** is
 *not* a capture race and is ignored — those are not per-goroutine state. A
 capture whose declared type is **`Sendable[F]`** is likewise allowed: the
 `Sendable` bound means the caller already vouched for the function's own

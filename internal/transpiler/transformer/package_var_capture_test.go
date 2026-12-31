@@ -115,6 +115,10 @@ func TestCaptureLiteralKeys(t *testing.T) {
 		{"a generic Go map's key", `Println(FutureOf(1).Map((x) => GoTable[int, int]{Value: x}).Get())`, `var "Value"`},
 		{"another package's map's key", `Println(FutureOf(1).Map((x) => l.Counts{Value: x}).Get())`, `var "Value"`},
 		{"another package's generic map's key", `Println(FutureOf(1).Map((x) => l.Table[int, int]{Value: x}).Get())`, `var "Value"`},
+		{"a struct the closure declares", "Println(Future(() => {\n        type Counts struct { Value int }\n        val c = Counts{Value: 1}\n        return c.Value\n    }).Get())", ""},
+		{"the key of a map type the closure declares", "Println(Future(() => {\n        type Tally map[int]int\n        val m = Tally{Value: 1}\n        return m[3]\n    }).Get())", `var "Value"`},
+		{"a local type over a struct", "type Twig Node\n    Println(FutureOf(1).Map((x) => Twig{Value: x}).Get().Value)", ""},
+		{"the key of a local type over a map type", "type Tally Counts\n    Println(FutureOf(1).Map((x) => Tally{Value: x}).Get())", `var "Value"`},
 		{"a Go map's key", `Println(FutureOf("a").Map((x) => url.Values{Name: go_interop.SliceOf(x)}).Get())`, `var "Name"`},
 	}
 	for _, tc := range cases {
