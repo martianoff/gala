@@ -498,6 +498,7 @@ go_test(
         "value_match_control_flow_test.go",
         "value_slot_thunk_generic_call_test.go",
         "valueless_lambda_test.go",
+        "var_field_captures_test.go",
         "var_tuple_destructuring_test.go",
         "variables_test.go",
         "variant_type_names_test.go",
