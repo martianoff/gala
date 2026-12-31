@@ -780,6 +780,12 @@ func (t *galaASTTransformer) lowerBlockTail(b blockSrc, dst []ast.Stmt, st stmtS
 			// The consumer promotes the chain only when every branch ends in
 			// a value; otherwise its branch tails are discarded.
 			if _, promotes := t.promoteIfBranchValues(ifStmt, plainReturn); !promotes {
+				inFunction := t.returnSlot.funcName != "" && !transpiler.IsUnusable(t.returnSlot.typ)
+				if pos, ok := t.bareSourceReturn(ifStmt); ok && (slotBody || inFunction) {
+					// The function or lambda has a result, so the branch that
+					// leaves it with none is at fault, not the one with a value.
+					return nil, bareReturnError(pos, t.returnSlot.typ)
+				}
 				if err = t.checkMixedBranchValues(ifS, ifStmt); err == nil {
 					err = t.checkUnpromotedBranchTails(ifS, ifStmt)
 				}

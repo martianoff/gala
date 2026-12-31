@@ -176,7 +176,7 @@ type galaASTTransformer struct {
 	loopControlSites       map[*ast.BranchStmt]loopControlSite           // source position of each `break` / `continue` lowered from source, checked by checkLoopControl once the file is complete
 	branchingCalls         map[*ast.CallExpr]branchingSite               // the function-literal call each match or if-expression whose value is used lowered to, checked by checkBranchingCalls once the file is complete
 	lambdaEnds             map[*ast.FuncLit]int                          // the GALA line each lambda lowered to a function literal ends on, where it is exact for the code after it (lambdaTailLine), which endBranchingCalls ends its body in the marker of
-	userReturns            map[*ast.ReturnStmt]loopControlSite           // source position of each `return` lowered from source, checked by checkBranchingCalls
+	userReturns            map[*ast.ReturnStmt]loopControlSite           // source position of each `return` lowered from source, checked by checkBranchingCalls and checkBareReturns
 	voidCalls              map[*ast.CallExpr]voidCallSite                // each call of void type with its source, checked by checkVoidCalls once the file is complete
 	blankReads             map[*ast.Ident]blankRead                      // each unbound `_` lowered as Go's blank identifier, checked by checkBlankReads once the file is complete
 	errorCalls             map[*ast.CallExpr]loopControlSite             // source position of each call of type error, where GALA-E0101 reports one a void lambda discards (see checkDiscardedError)
@@ -736,6 +736,12 @@ func (t *galaASTTransformer) transform(richAST *transpiler.RichAST, collectLSPMe
 	// literal is used, and whether a `return` in it leaves only that
 	// function, also shows only in the finished file.
 	if err := t.checkBranchingCalls(file); err != nil {
+		return nil, nil, err
+	}
+
+	// And so does whether a `return` with no value leaves a function that
+	// has a result.
+	if err := t.checkBareReturns(file); err != nil {
 		return nil, nil, err
 	}
 

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"martianoff/gala/galaerr"
+	"martianoff/gala/internal/transpiler"
 )
 
 // A match or if-expression whose value is used lowers to a function literal
@@ -96,6 +97,87 @@ func (t *galaASTTransformer) checkBranchingCalls(file *ast.File) error {
 		return true
 	})
 	return found
+}
+
+// checkBareReturns reports the first source `return` with no value in file
+// that leaves a function with a result (GALA-E0157), which Go rejects with
+// "not enough return values". The file is walked, as in checkBranchingCalls:
+// whether a lambda has a result, and which function a `return` written in a
+// match arm or a branch leaves, show only once the code around it is lowered.
+func (t *galaASTTransformer) checkBareReturns(file *ast.File) error {
+	bare := false
+	for ret := range t.userReturns {
+		bare = bare || len(ret.Results) == 0
+	}
+	if !bare {
+		return nil
+	}
+	var found error
+	// walk checks the body of a function with these results.
+	var walk func(body *ast.BlockStmt, results *ast.FieldList)
+	visit := func(results *ast.FieldList) func(ast.Node) bool {
+		return func(n ast.Node) bool {
+			switch x := n.(type) {
+			case *ast.FuncDecl:
+				walk(x.Body, x.Type.Results)
+				return false
+			case *ast.FuncLit:
+				walk(x.Body, x.Type.Results)
+				return false
+			case *ast.ReturnStmt:
+				pos, ok := t.userReturns[x]
+				if found == nil && ok && len(x.Results) == 0 && results.NumFields() > 0 {
+					found = bareReturnError(pos, t.resultValueType(results))
+				}
+			}
+			return found == nil
+		}
+	}
+	walk = func(body *ast.BlockStmt, results *ast.FieldList) {
+		if body != nil {
+			ast.Inspect(body, visit(results))
+		}
+	}
+	ast.Inspect(file, visit(nil))
+	return found
+}
+
+// resultValueType is the type of the GALA value a function with these Go
+// results gives, nil when it has none GALA names.
+func (t *galaASTTransformer) resultValueType(results *ast.FieldList) transpiler.Type {
+	if results.NumFields() == 1 {
+		return t.astTypeToTranspilerType(results.List[0].Type)
+	}
+	if value, err := t.goResultsValue(results); err == nil {
+		return value.Type
+	}
+	return nil
+}
+
+// bareSourceReturn is where the first source `return` with no value in n, not
+// counting the function literals in it, is written.
+func (t *galaASTTransformer) bareSourceReturn(n ast.Node) (pos loopControlSite, ok bool) {
+	holdsOutsideFuncLit(n, func(m ast.Node) bool {
+		if ret, isRet := m.(*ast.ReturnStmt); isRet && len(ret.Results) == 0 {
+			pos, ok = t.userReturns[ret]
+		}
+		return ok
+	})
+	return pos, ok
+}
+
+// bareReturnError is GALA-E0157 for the `return` at pos that leaves a function
+// or lambda whose result is of type result, unusable when it is not known.
+func bareReturnError(pos loopControlSite, result transpiler.Type) error {
+	returns := "a value"
+	if !transpiler.IsUnusable(result) {
+		returns = displayType(result)
+	}
+	return galaerr.NewCodedSemanticError(
+		galaerr.CodeBareReturn,
+		pos.line, pos.col,
+		fmt.Sprintf("`return` without a value in a function or lambda that returns %s", returns),
+		"give the `return` a value; only a function or lambda with no result returns nothing")
 }
 
 // trappingCall reports the recorded call a `return` — the top of stack, the
