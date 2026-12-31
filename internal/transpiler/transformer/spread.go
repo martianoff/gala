@@ -154,8 +154,12 @@ func checkMethodSpreads(c callSrc, methodMeta *transpiler.MethodMetadata) error 
 // result, one given type arguments); nothing when the value's type is not
 // known exactly (calleeApplyType).
 func (t *galaASTTransformer) checkValueApplySpread(fun ast.Expr, c callSrc) error {
-	base, _ := splitCallFunTypeArgs(fun)
+	base := fun
 	meta := t.calleeApplyType(base)
+	if meta == nil {
+		base, _ = splitCallFunTypeArgs(fun)
+		meta = t.calleeApplyType(base)
+	}
 	if meta == nil {
 		return nil
 	}
