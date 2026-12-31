@@ -61,6 +61,22 @@ func first(v any) int = v match {
 }
 
 func main() = Println(first(Box(5)))`, []string{"std.As[Box[int]]", "std.As[Box[T]]"}},
+		{"a type of the package's .go file named like it", `package main
+
+struct Pair[G any](V G)
+
+func (p Pair[H]) Raw() G = G(N = 4)
+
+func first(v any) int = v match {
+    case x: Pair[G] => x.V.N
+    case _ => 0
+}
+
+func main() {
+    val f = () => Pair("a").Raw()
+    val g = if (f().N > 0) Pair(1).Raw() else G(N = 1)
+    Println(f().N, g.N, first(Pair(G(N = 2))))
+}`, []string{"func() G {"}},
 		{"a default an importer leaves out", `package main
 
 import "example.com/own/lib"
@@ -74,6 +90,7 @@ func main() = Println(lib.Slot("abc").O, lib.Slot(1).Or(), lib.Keep(true), lib.K
 				"go.mod":       "module example.com/own\n\ngo 1.25\n",
 				"gala.mod":     "module example.com/own\n",
 				"lib/lib.gala": lib,
+				"g.go":         "package main\n\ntype G struct{ N int }\n",
 				"main.gala":    tt.main + "\n",
 			}, "main.gala")
 			require.NoError(t, err)

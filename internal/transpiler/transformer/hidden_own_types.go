@@ -127,7 +127,9 @@ func (t *galaASTTransformer) spellHidden(typ transpiler.Type, subst typeSubstMap
 // package's name spelled by its bare name again, where the package keys its
 // types so (package main) and no type parameter in scope hides it: a type a
 // signature had to tell from a type parameter (hiddenSignatureMethod,
-// renameReceiverTypeParams), read where nothing is left to confuse it with.
+// renameReceiverTypeParams), read where nothing is left to confuse it with. A
+// type of the package's .go files is spelled with the package's name anywhere
+// (resolveTypeMetaName), and is kept.
 func (t *galaASTTransformer) shownOwnNames(typ transpiler.Type) transpiler.Type {
 	if ownFunctionKey(t.packageName, "_") != "_" {
 		return typ
@@ -135,7 +137,7 @@ func (t *galaASTTransformer) shownOwnNames(typ transpiler.Type) transpiler.Type 
 	shown := func(x transpiler.Type) bool {
 		v, ok := x.(transpiler.NamedType)
 		return ok && v.Package != "" && v.Package == t.packageName && t.isOwnPath(v.ImportPath) &&
-			!t.activeTypeParams[v.Name] && t.declaresOwnType(v.Name)
+			!t.activeTypeParams[v.Name] && !t.isOwnGoType(v.Name) && t.declaresOwnType(v.Name)
 	}
 	if transpiler.IsUnusable(typ) || transpiler.FirstType(typ, shown) == nil {
 		return typ
