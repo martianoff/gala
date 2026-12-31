@@ -255,27 +255,19 @@ func (t *galaASTTransformer) after(s *innerScope, stmts []stmtSrc) *innerScope {
 	return s
 }
 
-// headerNames is the names the header of stmt, a for or an if, declares for its
-// block: `for _, n := range xs`.
+// headerNames is the names the header of stmt, a for, declares for its block:
+// `for _, n := range xs`.
 func headerNames(stmt stmtSrc) []string {
-	var header simpleSrc
-	switch stmt.kind {
-	case stmtFor:
-		if r, ok := stmt.forStmt().rangeClause(); ok && !r.assign {
-			return declNameTexts(r.names)
-		}
-		if c, ok := stmt.forStmt().clause(); ok {
-			header = c.init
-		}
-	case stmtIf:
-		if init := stmt.ifStmt().native().SimpleStatement(); init.Ok() {
-			header = nativeSimple(init.GalaNodeRef)
-		}
-	}
-	if header.kind != simpleShortVar {
+	if stmt.kind != stmtFor {
 		return nil
 	}
-	return declNameTexts(header.shortVar().names)
+	if r, ok := stmt.forStmt().rangeClause(); ok && !r.assign {
+		return declNameTexts(r.names)
+	}
+	if c, ok := stmt.forStmt().clause(); ok && c.init.kind == simpleShortVar {
+		return declNameTexts(c.init.shortVar().names)
+	}
+	return nil
 }
 
 // maybeAfter is s once block, nested in a statement that starts in before and
@@ -367,16 +359,13 @@ func assignedValues(d assignDecl) []boundValue {
 	return pairValues(names, d.rhs.exprs(), true)
 }
 
-// pairValues is each of names, but "", with its value; nil when there is not
-// one value per name.
+// pairValues is each of names, but "", with its value: no expression when there
+// is not one value per name (`val (n, k) = pair()`).
 func pairValues(names []string, values []exprSrc, assigned bool) []boundValue {
-	if len(names) != len(values) {
-		return nil
-	}
 	var out []boundValue
 	for i, name := range names {
 		if name != "" {
-			out = append(out, boundValue{name: name, init: values[i], assigned: assigned})
+			out = append(out, boundValue{name: name, init: initializerOf(values, i, len(names)), assigned: assigned})
 		}
 	}
 	return out
