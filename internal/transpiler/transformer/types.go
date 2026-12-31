@@ -656,10 +656,11 @@ func (t *galaASTTransformer) extractTypeParams(typ ast.Expr) []*ast.Field {
 	return params
 }
 
-// lowerWithMarkers is a type lower lowers, and that type as it is written: with
-// the boundary markers (`Sendable[F]`, `AsyncCallback[F]`) lowering drops from
-// the Go type, at any depth. A type recorded for a later call to read keeps
-// them, or the call would not see that a parameter is a boundary.
+// lowerWithMarkers is a type lower lowers, and that type with the boundary
+// markers (`Sendable[F]`, `AsyncCallback[F]`) written in the function types it
+// holds, which lowering drops from the Go type: a later call of a function of
+// that type reads there which parameters are boundaries. A type that is itself
+// a marker, or holds one elsewhere, is the type it wraps, as in generated Go.
 func (t *galaASTTransformer) lowerWithMarkers(lower func() (ast.Expr, error)) (ast.Expr, transpiler.Type, error) {
 	prev := t.droppedMarkers
 	t.droppedMarkers = make(map[ast.Expr]string)
@@ -668,20 +669,57 @@ func (t *galaASTTransformer) lowerWithMarkers(lower func() (ast.Expr, error)) (a
 	if err != nil || expr == nil {
 		return expr, transpiler.NilType{}, err
 	}
-	return expr, t.astTypeToTranspilerType(expr), nil
+	return expr, unmarkValues(t.astTypeToTranspilerType(expr)), nil
+}
+
+// unmarkValues is typ without the boundary markers outside a function type.
+func unmarkValues(typ transpiler.Type) transpiler.Type {
+	if inner, marked := transpiler.UnwrapSendable(typ); marked {
+		return unmarkValues(inner)
+	}
+	switch v := typ.(type) {
+	case transpiler.GenericType:
+		params := make([]transpiler.Type, len(v.Params))
+		for i, p := range v.Params {
+			params[i] = unmarkValues(p)
+		}
+		v.Params = params
+		return v
+	case transpiler.ArrayType:
+		v.Elem = unmarkValues(v.Elem)
+		return v
+	case transpiler.ChanType:
+		v.Elem = unmarkValues(v.Elem)
+		return v
+	case transpiler.PointerType:
+		v.Elem = unmarkValues(v.Elem)
+		return v
+	case transpiler.MapType:
+		v.Key, v.Elem = unmarkValues(v.Key), unmarkValues(v.Elem)
+		return v
+	case transpiler.StructType, transpiler.InterfaceType:
+		return transpiler.MapMembers(v, unmarkValues)
+	}
+	return typ
 }
 
 func (t *galaASTTransformer) astTypeToTranspilerType(expr ast.Expr) transpiler.Type {
 	if expr == nil {
 		return transpiler.NilType{}
 	}
+	typ := t.unmarkedAstType(expr)
 	if marker, ok := t.droppedMarkers[expr]; ok {
-		delete(t.droppedMarkers, expr)
 		return transpiler.GenericType{
 			Base:   transpiler.NamedType{Package: registry.StdPackageName, Name: marker},
-			Params: []transpiler.Type{t.astTypeToTranspilerType(expr)},
+			Params: []transpiler.Type{typ},
 		}
 	}
+	return typ
+}
+
+// unmarkedAstType is astTypeToTranspilerType of expr, not nil, without the
+// marker lowering dropped around expr itself.
+func (t *galaASTTransformer) unmarkedAstType(expr ast.Expr) transpiler.Type {
 	switch e := expr.(type) {
 	case *ast.Ident:
 		if e.Name == emptyStructSpelling {

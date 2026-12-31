@@ -175,6 +175,8 @@ func TestFieldCaptureForms(t *testing.T) {
 		{"alias below", "struct R(KW Start Starter)", "type Starter " + start, viaStart},
 		{"alias of an alias", "type Base " + start + "\n\ntype Starter Base\n\nstruct R(KW Start Starter)", "", viaStart},
 		{"alias in block form", "type Starter " + start + "\n\ntype R struct {\n    KW Start Starter\n}", "", viaStart},
+		{"a function the field's function returns", "type R struct {\n    KW Make func() func(Sendable[func() int]) int\n}", "",
+			"val r = R(Make = () => (b) => b())\n    Println(r.Make()(CLOSURE))"},
 		{"later variadic argument", "struct R(KW All func(...Sendable[func() int]) int)", "", strings.Replace(viaAll, "CLOSURE", "() => 1, CLOSURE", 1)},
 	}
 	trans := newConcurrencyTranspiler()
@@ -198,10 +200,11 @@ func TestFieldCaptureForms(t *testing.T) {
 	}
 }
 
-// TestMarkerAliasStaysFunction checks that an alias of the marker, declared in
-// the same file, still names the function type it wraps: it types a lambda,
-// holds one, and its value is called.
-func TestMarkerAliasStaysFunction(t *testing.T) {
+// TestMarkerIsWrappedType checks that a type that is itself a marker, an alias
+// declared in the same file or the type of a block-form field, still is the
+// type it wraps: a function type types a lambda and its value is called with a
+// known result, and a struct has its fields and default.
+func TestMarkerIsWrappedType(t *testing.T) {
 	out, err := newConcurrencyTranspiler().Transpile(`package main
 
 func apply(body Step, n int) int = body(n)
@@ -214,10 +217,28 @@ type Thunk Sendable[func() int]
 
 func force(body Thunk) int = body()
 
+func name(body Thunk) string = body() match {
+    case 0 => "zero"
+    case _ => "other"
+}
+
+struct Point(X int = 3, Y int = 4)
+
+type Spot Sendable[Point]
+
+func x(s Spot) int = s.X
+
+type Hook struct {
+    Run Sendable[func(int) int]
+    At Sendable[Point]
+}
+
 func main() {
     val twice Step = (x) => x * 2
     Println(apply((x) => x + 1, 2), apply(_ * 3, 2), twice(4), force(() => 5), force(6))
-    Println(Job((x) => x - 1).Run(8))
+    Println(Job((x) => x - 1).Run(8), name(() => 0), x(Point(1, 2)))
+    val h = Hook(Run = (x) => x + 1)
+    Println(h.Copy(Run = (x) => x + 2).Run(1), h.At.X)
 }
 `, "")
 	require.NoError(t, err)

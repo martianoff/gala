@@ -1388,7 +1388,7 @@ func (t *galaASTTransformer) resolveTranspilerTypeAsFuncType(tp transpiler.Type)
 
 	// Try resolving via type alias, through a chain of them
 	// (`type A func(int) int; type B A`), and a Go alias's chain after it.
-	end := t.aliasedValueType(tp)
+	end := t.followAliasChain(tp)
 	if ft, ok := end.(transpiler.FuncType); ok {
 		return &ft
 	}
@@ -1400,17 +1400,6 @@ func (t *galaASTTransformer) resolveTranspilerTypeAsFuncType(tp transpiler.Type)
 	}
 
 	return t.goNamedFuncTypeOf(end)
-}
-
-// aliasedValueType is the type tp's alias chain ends at (followAliasChain),
-// without the boundary marker an alias names (`type Thunk Sendable[func()
-// int]` is a `func() int` value). A marker tp itself writes stays.
-func (t *galaASTTransformer) aliasedValueType(tp transpiler.Type) transpiler.Type {
-	end := t.followAliasChain(tp)
-	if _, written := transpiler.UnwrapSendable(tp); !written {
-		end, _ = transpiler.UnwrapSendable(end)
-	}
-	return end
 }
 
 // goAliasEnd is the type typ names when it is a Go alias, through further
@@ -1433,7 +1422,7 @@ func (t *galaASTTransformer) aliasedFuncType(tp transpiler.Type) *transpiler.Fun
 	if transpiler.IsUnusable(tp) {
 		return nil
 	}
-	end := t.aliasedValueType(tp)
+	end := t.followAliasChain(tp)
 	if target := t.goAliasEnd(end); target != nil {
 		end = target
 	}
@@ -1826,7 +1815,7 @@ func (t *galaASTTransformer) aliasTargetExpr(d typeDecl) (ast.Expr, error) {
 	return ast.NewIdent(identName), nil
 }
 
-// writtenAliasTarget is aliasTargetExpr, with the target as it is written
+// writtenAliasTarget is aliasTargetExpr, with the target's type
 // (lowerWithMarkers).
 func (t *galaASTTransformer) writtenAliasTarget(d typeDecl) (ast.Expr, transpiler.Type, error) {
 	return t.lowerWithMarkers(func() (ast.Expr, error) { return t.aliasTargetExpr(d) })
