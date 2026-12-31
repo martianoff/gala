@@ -698,7 +698,7 @@ func (t *galaASTTransformer) methodReceiverType(recv transpiler.Type, method str
 func (t *galaASTTransformer) splitCallTarget(fun ast.Expr) (receiver ast.Expr, method string, typeArgs []ast.Expr) {
 	isPkgHead := func(x ast.Expr) bool {
 		id, ok := x.(*ast.Ident)
-		return ok && (t.importManager.IsPackage(id.Name) || id.Name == registry.StdPackageName) && !t.hidesPackage(id.Name)
+		return ok && (t.importManager.IsPackage(id.Name) || id.Name == registry.StdPackageName) && !t.hidesPackage(id)
 	}
 
 	switch f := fun.(type) {
@@ -751,7 +751,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 ) (handled bool, result ast.Expr, err error) {
 	// Skip if the "receiver" is actually a package identifier — that is a
 	// package-qualified function call and belongs to a later section.
-	if t.isImportIdent(receiver) {
+	if id, ok := receiver.(*ast.Ident); ok && t.importManager.IsPackage(id.Name) && !t.hidesPackage(id) {
 		return false, nil, nil
 	}
 
@@ -4891,11 +4891,16 @@ func genericApply(meta *transpiler.TypeMetadata) bool {
 	return apply != nil && (apply.IsGeneric || len(apply.TypeParams) > 0)
 }
 
-// hidesPackage reports whether a binding in scope hides the package name names,
-// so what a selector of it reads is the value's. std is never hidden: lowered
-// code names it.
-func (t *galaASTTransformer) hidesPackage(name string) bool {
-	return name != registry.StdPackageName && t.shadowingScope(name) != nil
+// hidesPackage reports whether id, which has a package's name, is a binding in
+// scope that hides the package, so what a selector of it reads is the value's.
+// A binding named like std or a Go predeclared identifier is renamed in the
+// generated code, where lowered code still names the package: there only a
+// recorded reference of the source (markSourceRef) is the binding.
+func (t *galaASTTransformer) hidesPackage(id *ast.Ident) bool {
+	if shadowsGeneratedName(id.Name) {
+		return t.localRefs[id] || t.topLevelRefs[id]
+	}
+	return t.shadowingScope(id.Name) != nil
 }
 
 // isImportIdent reports whether e names an import, not a binding that
@@ -5762,8 +5767,11 @@ func (t *galaASTTransformer) transformCallWithArgsCtx(fun ast.Expr, c callSrc) (
 		// Without this guard, the dispatcher tried to type-infer the package
 		// name "io" as a struct receiver and bailed out with "type of
 		// receiver unknown".
-		if t.isImportIdent(sel.X) {
-			// Fall through to package-qualified function dispatch.
+		if id, ok := sel.X.(*ast.Ident); ok && t.importManager.IsPackage(id.Name) &&
+			!(t.hidesPackage(id) && len(c.args.list) > 0 && !slices.ContainsFunc(c.args.list, func(a argSrc) bool { return !a.named() })) {
+			// Fall through to package-qualified function dispatch, or for a
+			// value that hides the package to a method call, unless every
+			// argument names a field: its type may declare a Copy of its own.
 		} else {
 			return t.transformCopyCall(sel.X, c.args)
 		}

@@ -3,3 +3,7 @@ package lib
 struct Point(X int)
 
 func Scale(n int) int = n * 100
+
+struct Box[T any](V T)
+
+func (b Box[T]) Map[U any](f func(T) U) Box[U] = Box(f(b.V))

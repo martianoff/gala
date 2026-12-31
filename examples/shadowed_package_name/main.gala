@@ -1,6 +1,9 @@
 package main
 
-import "martianoff/gala/examples/shadowed_package_name/lib"
+import (
+    "martianoff/gala/examples/shadowed_package_name/lib"
+    max "martianoff/gala/examples/shadowed_package_name/lib"
+)
 
 // A local value named like an imported package hides it: a call through the
 // name is a method call, whatever the package declares (#1925).
@@ -13,6 +16,18 @@ func (m Maker) Scale(n int = 5) int = m.K * n
 
 func (m Maker) Pair[T any](x T) Tuple[int, T] = (m.K, x)
 
+// Dir has a Copy of its own, which takes no field names.
+struct Dir(Path string)
+
+func (d Dir) Copy(to string) string = s"${d.Path} to $to"
+
+func copied(lib Dir) string = lib.Copy("b")
+
+// max is renamed in the generated code, which still names the package max.
+func chained(b max.Box[int], max int) string = b.Map((x) => x + max).Map((x) => s"<$x>").V
+
+func onStd(std Maker) int = std.Point(X = 2)
+
 func viaParam(lib Maker) int = lib.Point(X = 10)
 
 func main() {
@@ -24,4 +39,5 @@ func main() {
         Println(lib.Point(X = 1), lib.Point(1), lib.Scale(), lib.Scale(n = 2), lib.Pair("a"))
     }
     Println(viaParam(Maker(4)), lib.Scale(1))
+    Println(copied(Dir("a")), chained(max.Box(3), 1), onStd(Maker(5)))
 }
