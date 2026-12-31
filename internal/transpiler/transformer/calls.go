@@ -698,7 +698,7 @@ func (t *galaASTTransformer) methodReceiverType(recv transpiler.Type, method str
 func (t *galaASTTransformer) splitCallTarget(fun ast.Expr) (receiver ast.Expr, method string, typeArgs []ast.Expr) {
 	isPkgHead := func(x ast.Expr) bool {
 		id, ok := x.(*ast.Ident)
-		return ok && (t.importManager.IsPackage(id.Name) || id.Name == registry.StdPackageName) && t.shadowingScope(id.Name) == nil
+		return ok && (t.importManager.IsPackage(id.Name) || id.Name == registry.StdPackageName) && !t.hidesPackage(id.Name)
 	}
 
 	switch f := fun.(type) {
@@ -4889,6 +4889,13 @@ func genericApply(meta *transpiler.TypeMetadata) bool {
 	}
 	apply := meta.Methods["Apply"]
 	return apply != nil && (apply.IsGeneric || len(apply.TypeParams) > 0)
+}
+
+// hidesPackage reports whether a binding in scope hides the package name names,
+// so what a selector of it reads is the value's. std is never hidden: lowered
+// code names it.
+func (t *galaASTTransformer) hidesPackage(name string) bool {
+	return name != registry.StdPackageName && t.shadowingScope(name) != nil
 }
 
 // isImportIdent reports whether e names an import, not a binding that

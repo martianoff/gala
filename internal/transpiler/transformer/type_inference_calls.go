@@ -78,7 +78,7 @@ func (t *galaASTTransformer) inferSelectorExprType(e *ast.SelectorExpr) transpil
 	}
 	// It might be a package-qualified name
 	if x, ok := e.X.(*ast.Ident); ok {
-		if t.importManager.IsPackage(x.Name) {
+		if t.importManager.IsPackage(x.Name) && !t.hidesPackage(x.Name) {
 			pkgName := x.Name
 			if actual, ok := t.importManager.ResolveAlias(pkgName); ok {
 				pkgName = actual
@@ -457,7 +457,7 @@ func (t *galaASTTransformer) inferCallSelectorType(e *ast.CallExpr, sel *ast.Sel
 		}
 	}
 
-	if id, ok := sel.X.(*ast.Ident); ok {
+	if id, ok := sel.X.(*ast.Ident); ok && !t.hidesPackage(id.Name) {
 		// Only a qualifier bound to a GALA import reads GALA functions: Go
 		// `strings` must not pick up GALA `strings` signatures loaded by a
 		// sibling (see ImportManager.ClaimGalaPackageNames).
