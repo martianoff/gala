@@ -48,6 +48,8 @@ func Fn[T any](f func(int) units.T, v T) T = v
 func Many[T any](xs []units.T, m map[string]units.T, v T) T = v
 func Const[F any](v F, x units.F) F = v
 
+struct Ph[T any](U units.T)
+
 struct Lab[T any](U *units.T, V T)
 
 val Shared = Box(3).Tag("shared")
@@ -71,6 +73,24 @@ func AliasOf[X any](v X) Alias[X] = Box(v)
 func MkA[T any](v T) Alias[T] = Box(v)
 
 func SomeOf[T any](v T) Opt[T] = Some(v)
+
+func callLater(f Later[int]) string {
+    val g = () => f(3)
+    g()
+}
+
+type Later[T any] func(T) string
+
+func (b Box[E]) Raw() Native = MkNative(4)
+
+struct Cell[Native any](V Native)
+
+func (c Cell[E]) Own() Native = MkNative(5)
+
+func ownRaw() int {
+    val f = () => Cell("abc").Own()
+    f().N
+}
 `
 	tests := []struct {
 		name, main string
@@ -187,13 +207,29 @@ func main() = Println(Box(3).Tag("a") == Box(3).Tag("b"), wrap(1))`, []string{`.
 			"units/units.gala": units,
 			"boxes/boxes.gala": boxes,
 			"lib/lib.gala":     lib,
+			"lib/native.go":    "package lib\n\ntype Native struct{ N int }\n\nfunc MkNative(n int) Native { return Native{n} }\n",
 			"main.gala":        "package main\n\n" + main + "\n",
 		}
 	}
 	for _, file := range []string{"units/units.gala", "boxes/boxes.gala", "lib/lib.gala"} {
-		_, err := transpileInModule(t, module("func main() {}"), file)
+		got, err := transpileInModule(t, module("func main() {}"), file)
 		require.NoError(t, err, file)
+		if file == "lib/lib.gala" {
+			// A function alias declared further down, and a type of the
+			// package's own .go file.
+			assert.Contains(t, got, "g = func() string")
+			assert.Contains(t, got, "f = func() Native")
+		}
 	}
+	// A type parameter no argument determines stays undetermined: units.T for
+	// the field does not bind Ph's T, as it would not bind an X.
+	_, err := transpileInModule(t, module(`import (
+    "example.com/named/boxes"
+    "example.com/named/units"
+)
+
+func main() = Println(boxes.Ph(units.T(3, "")).U.N)`), "main.gala")
+	require.ErrorContains(t, err, "GALA-E0067")
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := transpileInModule(t, module(tt.main), "main.gala")

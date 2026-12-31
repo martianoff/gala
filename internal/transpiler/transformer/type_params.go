@@ -437,7 +437,11 @@ func (t *galaASTTransformer) declaredTypeParamNames() map[string]bool {
 // GALA type or alias, or a Go type of an imported package.
 func (t *galaASTTransformer) declaresType(qualifier, bare string) bool {
 	if qualifier == t.packageName {
-		// This package's own types are keyed by their bare name.
+		// This package's own types are keyed by their bare name, or, one its
+		// hand-written .go files declare, known by it.
+		if qualifier != "" && t.packageDeclaresType(bare) {
+			return true
+		}
 		qualifier = ""
 	}
 	name := bare
