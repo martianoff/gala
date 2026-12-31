@@ -10,6 +10,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"martianoff/gala/internal/transpiler/analyzer"
 )
 
 // TestBuild_StackTracesMapToGalaSource_UserAndImportedPackage is the end-to-end
@@ -152,6 +154,10 @@ func useSharedGoCache(t *testing.T) {
 }
 
 func TestMain(m *testing.M) {
+	// The first transpile of a process points GOROOT at the SDK the type
+	// importer uses. Done here, it does not undo alignGorootWithPathGo in
+	// whichever test a process, or a Bazel shard, happens to run first.
+	analyzer.GoSDKRoot()
 	code := m.Run()
 	if dir, err := sharedGoCache(); err == nil {
 		os.RemoveAll(dir)

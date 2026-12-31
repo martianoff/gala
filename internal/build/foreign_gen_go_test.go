@@ -151,7 +151,9 @@ func main() {
 
 	build := func() string {
 		cmd := exec.Command(os.Args[0], "-test.run=^TestBuild_ForeignGenGoChild$", "-test.v")
-		cmd.Env = append(os.Environ(), foreignGenGoChildDir+"="+projectDir)
+		// The child runs its one test whatever shard this one is in.
+		env := stripEnvVar(stripEnvVar(os.Environ(), "TEST_TOTAL_SHARDS"), "TEST_SHARD_INDEX")
+		cmd.Env = append(env, foreignGenGoChildDir+"="+projectDir)
 		out, _ := cmd.CombinedOutput()
 		if strings.Contains(string(out), "SKIP: TestBuild_ForeignGenGoChild") || isToolchainEnvError(string(out)) {
 			t.Skipf("child build skipped:\n%s", out)
