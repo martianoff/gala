@@ -121,6 +121,7 @@ go_library(
         "variant_type_names.go",
         "void_calls.go",
         "walk_source.go",
+        "written_func_type.go",
     ],
     importpath = "martianoff/gala/internal/transpiler/transformer",
     visibility = ["//:__subpackages__"],

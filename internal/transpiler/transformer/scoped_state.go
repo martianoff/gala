@@ -140,6 +140,7 @@ var accumulatedStateFields = []string{
 	"typeAliases",
 	"fileTypeDeclTargets",
 	"fileAliasDecls",
+	"writtenFields",
 	"forwardAliases",
 	"forwardTargets",
 	"goTypeInfo",

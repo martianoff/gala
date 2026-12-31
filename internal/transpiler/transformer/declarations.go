@@ -1656,8 +1656,8 @@ func (t *galaASTTransformer) lowerShorthandDecl(d shorthandDecl) ([]ast.Decl, er
 		}
 		var pType transpiler.Type = transpiler.NilType{}
 		if param.typ.ok() {
-			_, written, _ := t.lowerWithMarkers(func() (ast.Expr, error) { return t.lowerType(param.typ) })
-			pType = transpiler.ShorthandFieldType(written, param.isVal || param.isVar)
+			typeExpr, _ := t.lowerType(param.typ)
+			pType = transpiler.ShorthandFieldType(t.astTypeToTranspilerType(typeExpr), param.isVal || param.isVar)
 		}
 		t.structFieldTypes[name][pName] = pType
 	}
@@ -1815,12 +1815,6 @@ func (t *galaASTTransformer) aliasTargetExpr(d typeDecl) (ast.Expr, error) {
 	return ast.NewIdent(identName), nil
 }
 
-// writtenAliasTarget is aliasTargetExpr, with the target's type
-// (lowerWithMarkers).
-func (t *galaASTTransformer) writtenAliasTarget(d typeDecl) (ast.Expr, transpiler.Type, error) {
-	return t.lowerWithMarkers(func() (ast.Expr, error) { return t.aliasTargetExpr(d) })
-}
-
 // lowerTypeDecl lowers a type declaration. A local one (declared in a function
 // body) gets the type alone, without generated methods.
 func (t *galaASTTransformer) lowerTypeDecl(d typeDecl, local bool) ([]ast.Decl, error) {
@@ -1869,9 +1863,11 @@ func (t *galaASTTransformer) lowerTypeDecl(d typeDecl, local bool) ([]ast.Decl, 
 
 				var fType transpiler.Type = transpiler.NilType{}
 				if fd.typ.ok() {
-					_, fType, _ = t.lowerWithMarkers(func() (ast.Expr, error) { return t.lowerType(fd.typ) })
+					typeExpr, _ := t.lowerType(fd.typ)
+					fType = t.astTypeToTranspilerType(typeExpr)
 				}
 				t.structFieldTypes[name][n.Name] = fType
+				t.noteWrittenField(name, n.Name, fd.typ)
 			}
 		}
 		t.structFields[name] = fieldNames
@@ -1948,7 +1944,7 @@ func (t *galaASTTransformer) lowerTypeDecl(d typeDecl, local bool) ([]ast.Decl, 
 		})
 
 	case aliasTypeDecl:
-		targetType, underlyingType, err := t.writtenAliasTarget(d)
+		targetType, err := t.aliasTargetExpr(d)
 		if err != nil {
 			return nil, err
 		}
@@ -1956,7 +1952,7 @@ func (t *galaASTTransformer) lowerTypeDecl(d typeDecl, local bool) ([]ast.Decl, 
 		// Store the underlying type for type alias resolution
 		// (e.g., Handler -> func(string) Future[string])
 		if targetType != nil {
-			if !underlyingType.IsNil() {
+			if underlyingType := t.astTypeToTranspilerType(targetType); !underlyingType.IsNil() {
 				// Reject duplicate alias names. The map is seeded from
 				// sibling files at Transform() entry, so this catches
 				// both within-file dups and cross-file dups in the same

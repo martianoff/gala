@@ -200,6 +200,89 @@ func TestFieldCaptureForms(t *testing.T) {
 	}
 }
 
+// TestWrittenTypeOnlyChecked checks that a boundary parameter in a same-file
+// alias or a block-form field is its function type to everything but the
+// capture check: a lambda forwards it, reads its fields and yields it, and a
+// match or if picks between it and a function of the plain type.
+func TestWrittenTypeOnlyChecked(t *testing.T) {
+	out, err := newConcurrencyTranspiler().Transpile(`package main
+
+struct Point(X int, Y int)
+
+type Starter func(Sendable[func() int]) int
+
+type Reader func(Sendable[Point]) int
+
+type Getter func() func(Sendable[func() int]) int
+
+type Q struct {
+    Start func(Sendable[func() int]) int
+    Make func() Sendable[Point]
+}
+
+func run(f func() int) int = f()
+
+func plain(b func() int) int = b()
+
+func pick(q Q, n int) func(func() int) int = n match {
+    case 0 => q.Start
+    case _ => plain
+}
+
+func choose(q Q, c bool) func(func() int) int = if (c) q.Start else plain
+
+func call(g Getter) int = g()(() => 1)
+
+func twice(g Getter) int = call(g) + call(g)
+
+func main() {
+    val s Starter = (b) => run(b)
+    val f Reader = (p) => p.X
+    val q = Q(Start = (b) => run(b), Make = () => Point(5, 6))
+    Println(s(() => 1), f(Point(3, 4)), pick(q, 0)(() => 2), choose(q, true)(() => 3), q.Make().X)
+    Println(twice(() => (b) => b()))
+}
+`, "")
+	require.NoError(t, err)
+	assert.Contains(t, out, "return run(b)")
+	assert.Contains(t, out, "return p.X.Get()")
+	assert.Contains(t, out, "q.Make.Get()().X.Get()")
+	assert.Contains(t, out, "return call(g) + call(g)")
+	assert.NotContains(t, out, "Sendable")
+}
+
+// TestLocalStructFieldCapture checks that a struct declared in a function does
+// not stand for the package's one of its name outside it.
+func TestLocalStructFieldCapture(t *testing.T) {
+	const program = `package main
+
+type R struct {
+    Start func(PACKAGE) int
+}
+
+func local() int {
+    type R struct {
+        Start func(LOCAL) int
+    }
+    val r = R(Start = (b) => b())
+    return r.Start(() => 1)
+}
+
+func main() {
+    var n = local()
+    n = n + 1
+    val r = R(Start = (b) => b())
+    Println(r.Start(() => n))
+}
+`
+	transpile := func(pkg, local string) error {
+		_, err := newConcurrencyTranspiler().Transpile(strings.NewReplacer("PACKAGE", pkg, "LOCAL", local).Replace(program), "")
+		return err
+	}
+	require.NoError(t, transpile("func() int", "Sendable[func() int]"))
+	require.ErrorContains(t, transpile("Sendable[func() int]", "func() int"), string(galaerr.CodeUnshareableCapture))
+}
+
 // TestMarkerIsWrappedType checks that a type that is itself a marker, an alias
 // declared in the same file or the type of a block-form field, still is the
 // type it wraps: a function type types a lambda and its value is called with a
