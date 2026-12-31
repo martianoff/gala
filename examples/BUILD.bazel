@@ -7382,6 +7382,13 @@ gala_exec_test(
     deps = ["//collection_immutable"],
 )
 
+# A type's own Copy method with parameters (#1942)
+gala_exec_test(
+    name = "own_copy_method",
+    src = "own_copy_method.gala",
+    expected = "own_copy_method.out",
+)
+
 # A function in a slice or map field is called by its index (#1943)
 gala_exec_test(
     name = "element_function_call",

@@ -5800,7 +5800,7 @@ func (t *galaASTTransformer) transformCallWithArgsCtx(fun ast.Expr, c callSrc) (
 		// receiver unknown".
 		if id, ok := sel.X.(*ast.Ident); ok && t.importManager.IsPackage(id.Name) {
 			// Fall through to package-qualified function dispatch.
-		} else {
+		} else if !t.callsOwnCopy(sel.X, c.args) {
 			return t.transformCopyCall(sel.X, c.args)
 		}
 	}
