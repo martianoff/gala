@@ -44,5 +44,10 @@ func main() {
     Println(boxes.Apply("v", (u) => u.Label()).Size(), boxes.Each(2, (v, u) => s"${v + 1} ${u.Label()}"))
     val p = boxes.MkPair("m")
     Println(p.V1 == units.T(8, "q"), p.V2.Size())
+    val r = boxes.Through(&t, units.T(1, "a"))
+    Println(r == units.T(1, "b"), boxes.Through(&t, "abc").Size(), boxes.Made(units.Mk, 41) + 1)
+    val al units.Alias[int] = units.U(5)
+    val fn units.Fn[int] = (n) => n * 2
+    Println(al.Get() + 1, units.AliasOf("four").Item.Size(), fn(4) + 1)
     Println(Local("x").Tag("a") == Local("x").Tag("b"), local(units.T(11, "l"), 1.5), inner("in"))
 }

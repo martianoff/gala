@@ -35,6 +35,10 @@ struct Array2[T any](A T, B T)
 // Functions: the type parameter comes from the other argument.
 func Second[T any](u units.T, v T) T = v
 
+func Through[T any](u *units.T, v T) T = v
+
+func Made[T any](f func(int) units.T, v T) T = v
+
 func Same[T any](u units.T, v T) units.T = u
 
 func Apply[T any](v T, f func(units.T) T) T = f(units.T(6, "apply"))

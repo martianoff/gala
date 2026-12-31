@@ -20,6 +20,8 @@ func (t T) Equal(o T) bool = t.N == o.N
 
 type A int
 
+type F float64
+
 opaque type O int
 
 type I interface {
@@ -41,7 +43,34 @@ func (w Two[A, O]) Opaque() units.O = units.O(2)
 
 func Second[I any](i units.I, v I) I = v
 
+func PtrOf[T any](p *units.T, v T) T = v
+func Fn[T any](f func(int) units.T, v T) T = v
+func Many[T any](xs []units.T, m map[string]units.T, v T) T = v
+func Const[F any](v F, x units.F) F = v
+
+struct Lab[T any](U *units.T, V T)
+
 val Shared = Box(3).Tag("shared")
+`
+	// A type parameter of an alias, too, is its own name beside the package's
+	// T, in the package and for its importers.
+	const lib = `package lib
+
+struct T(N int)
+
+struct Box[T any](V T)
+
+type Alias[T any] Box[T]
+
+type Opt[T any] Option[T]
+
+type Fn[T any] func(T) T
+
+func AliasOf[X any](v X) Alias[X] = Box(v)
+
+func MkA[T any](v T) Alias[T] = Box(v)
+
+func SomeOf[T any](v T) Opt[T] = Some(v)
 `
 	tests := []struct {
 		name, main string
@@ -96,6 +125,39 @@ func main() {
     val f = () => boxes.Second(Named("n"), 4)
     Println(f() + 1)
 }`, []string{"func() int"}},
+		{"types built from the type", `import (
+    "example.com/named/boxes"
+    "example.com/named/units"
+)
+
+func mk(n int) units.T = units.T(n, "mk")
+
+func main() {
+    var u = units.T(1, "a")
+    val r = boxes.PtrOf(&u, units.T(1, "b"))
+    val f = () => boxes.Fn(mk, 41)
+    val g = () => boxes.PtrOf(&u, "abc")
+    val l = boxes.Lab(&u, "abc")
+    val m = () => boxes.Many(nil, nil, 2.5)
+    Println(r == units.T(1, "c"), f(), g(), l.V.Size(), m())
+}`, []string{"r.Equal(", "func() int", "func() string", "func() float64"}},
+		{"a constant for the type beside one for the parameter", `import "example.com/named/boxes"
+
+func main() {
+    val f = () => boxes.Const(1, 2.5)
+    Println(f())
+}`, []string{"func() int"}},
+		{"a generic alias beside a type named like its parameter", `import "example.com/named/lib"
+
+func main() {
+    val x = lib.AliasOf("s")
+    val f = () => x.V
+    val a lib.Alias[int] = lib.Box(3)
+    val o = () => lib.SomeOf(2.5)
+    val call lib.Fn[int] = (n) => n + 1
+    val g = () => call(2)
+    Println(f().Size(), a.V + 1, o(), g())
+}`, []string{"func() string", "func() lib.Opt[float64]", "func() int"}},
 		{"a Go type", `import "testing"
 
 struct Box[T any](V T)
@@ -118,15 +180,23 @@ func wrap[T any](v T) string {
 
 func main() = Println(Box(3).Tag("a") == Box(3).Tag("b"), wrap(1))`, []string{`.Tag("a").Equal(`}},
 	}
+	module := func(main string) map[string]string {
+		return map[string]string{
+			"go.mod":           "module example.com/named\n\ngo 1.25\n",
+			"gala.mod":         "module example.com/named\n",
+			"units/units.gala": units,
+			"boxes/boxes.gala": boxes,
+			"lib/lib.gala":     lib,
+			"main.gala":        "package main\n\n" + main + "\n",
+		}
+	}
+	for _, file := range []string{"units/units.gala", "boxes/boxes.gala", "lib/lib.gala"} {
+		_, err := transpileInModule(t, module("func main() {}"), file)
+		require.NoError(t, err, file)
+	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := transpileInModule(t, map[string]string{
-				"go.mod":           "module example.com/named\n\ngo 1.25\n",
-				"gala.mod":         "module example.com/named\n",
-				"units/units.gala": units,
-				"boxes/boxes.gala": boxes,
-				"main.gala":        "package main\n\n" + tt.main + "\n",
-			}, "main.gala")
+			got, err := transpileInModule(t, module(tt.main), "main.gala")
 			require.NoError(t, err)
 			for _, want := range tt.want {
 				assert.Contains(t, got, want)

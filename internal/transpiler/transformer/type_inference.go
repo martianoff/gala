@@ -1115,7 +1115,9 @@ func (t *galaASTTransformer) widenConstBinding(arg ast.Expr, paramType transpile
 	case transpiler.BasicType:
 		tp = v.Name
 	case transpiler.NamedType:
-		tp = v.Name
+		if t.mayNameTypeParam(v) {
+			tp = v.Name
+		}
 	}
 	if !slices.Contains(typeParams, tp) {
 		return
@@ -1199,17 +1201,21 @@ func (t *galaASTTransformer) unifyForInference(pattern, concrete transpiler.Type
 		return t.unifyForInference(pattern, inner, typeParams, inferredMap)
 	}
 
-	// Check if pattern is one of the type parameters we're looking for.
-	// A type of its name (`units.T`) is not (mayNameTypeParam).
-	names := typeParams
-	if named, isNamed := pattern.(transpiler.NamedType); isNamed && !t.mayNameTypeParam(named) {
-		names = nil
+	// Check if pattern is one of the type parameters we're looking for: a
+	// name, also without its package prefix ("collection_immutable.T" -> "T"),
+	// but not a type of that name (mayNameTypeParam), nor a type built from
+	// one (`*units.T`), whose spelling ends in it.
+	var patternName string
+	switch v := pattern.(type) {
+	case transpiler.BasicType:
+		patternName = v.Name
+	case transpiler.NamedType:
+		if t.mayNameTypeParam(v) {
+			patternName = v.Name
+		}
 	}
-	patternStr := pattern.String()
-	// Also try without package prefix (e.g., "collection_immutable.T" -> "T")
-	patternStrNoPackage := stripPackagePrefix(patternStr)
-	for _, tp := range names {
-		if patternStr == tp || patternStrNoPackage == tp {
+	for _, tp := range typeParams {
+		if patternName == tp {
 			// Found a type parameter - record the inferred type
 			if existing, ok := inferredMap[tp]; ok {
 				// Already have an inference - check consistency

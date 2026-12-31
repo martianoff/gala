@@ -370,7 +370,9 @@ import (
 //
 // v81: a package-level binding inferred from another package's type spelled
 // like a type parameter (`units.T` from a method of Box[T]) is of that type. A
-// v80 payload may record the type argument (#1922).
+// v80 payload may record the type argument. A generic alias's target
+// names the alias's own type parameters bare, also beside a type of the
+// package named like one (#1922).
 const CacheVersion = "v81"
 
 // CompilerVersion is set by the CLI to include the compiler version and git commit

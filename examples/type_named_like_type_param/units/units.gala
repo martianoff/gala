@@ -13,3 +13,10 @@ struct U[A any](Item A)
 func (u U[A]) Get() A = u.Item
 
 func Mk(n int) T = T(n, "made")
+
+// A generic alias's T is its own, beside the package's T.
+type Alias[T any] U[T]
+
+type Fn[T any] func(T) T
+
+func AliasOf[T any](v T) Alias[T] = U(v)
