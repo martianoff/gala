@@ -240,6 +240,7 @@ go_test(
         "dot_import_prune_test.go",
         "dot_import_test.go",
         "duplicate_argument_test.go",
+        "element_function_call_test.go",
         "equal_reentry_test.go",
         "equal_test.go",
         "error_codes_test.go",

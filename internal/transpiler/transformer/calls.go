@@ -5833,12 +5833,12 @@ func (t *galaASTTransformer) transformCallWithArgsCtx(fun ast.Expr, c callSrc) (
 	}
 
 	// Check for generic method - try all possible package lookups
-	isGenericMethod := t.isGenericMethodWithImports(lookupBaseName, recvType.GetPackage(), method)
 	// `d.Hs[0](3)` calls an element of a slice, array or map field: brackets
 	// hold a method's type arguments only after a GALA method, as Go has no
 	// generic ones. The field's type need not be known.
-	element := receiver != nil && len(typeArgs) > 0 && !isGenericMethod && !t.isImportIdent(receiver) && !t.declaresMethod(lookupBaseName, method)
-	isGenericMethod = isGenericMethod || len(typeArgs) > 0 && !element
+	element := receiver != nil && len(typeArgs) > 0 && !t.isImportIdent(receiver) &&
+		!t.mayDeclareGenericMethod(lookupBaseName, recvType.GetPackage(), method)
+	isGenericMethod := !element && (len(typeArgs) > 0 || t.isGenericMethodWithImports(lookupBaseName, recvType.GetPackage(), method))
 
 	// --- Section 3: Generic method -> standalone function rewrite ---
 	if receiver != nil && isGenericMethod {
@@ -8937,11 +8937,15 @@ func (t *galaASTTransformer) goNamedFuncSignature(name string) (*transpiler.Func
 	return nil, false
 }
 
-// declaresMethod reports whether the type whose metadata key is base
-// (resolveReceiverTypeAndLookupKey) is known to declare a method name.
-func (t *galaASTTransformer) declaresMethod(base, name string) bool {
-	meta, _ := t.getTypeMetaResolved(base)
-	return meta != nil && meta.Methods[name] != nil
+// mayDeclareGenericMethod reports whether the type whose metadata key is base
+// (resolveReceiverTypeAndLookupKey), of package pkg, declares a method name,
+// or, where nothing is known of the type, a type of that name declares a
+// generic one.
+func (t *galaASTTransformer) mayDeclareGenericMethod(base, pkg, name string) bool {
+	if meta, _ := t.getTypeMetaResolved(base); meta != nil {
+		return meta.Methods[name] != nil
+	}
+	return t.isGenericMethodWithImports(base, pkg, name)
 }
 
 // isFuncField reports whether fun is `x.f` for a field f, read as it is (a
@@ -8962,7 +8966,8 @@ func (t *galaASTTransformer) isFuncField(fun ast.Expr, base string) bool {
 // calleeFuncType returns the function type of the value a call's callee reads
 // when the callee is a value rather than a declared function: a val, var or
 // parameter (the val through its `.Get()` unwrap), a struct's field (a val one
-// likewise), or the result of another call, parenthesized or not. A value typed by an alias of a function type has
+// likewise), an element of a slice, array or map, or the result of another
+// call, parenthesized or not. A value typed by an alias of a function type has
 // that function type, a generic alias's type arguments substituted, and one
 // typed by a Go named function type has its underlying signature. It returns
 // nil for any other callee, and for a value whose parameter types name a type
@@ -9012,6 +9017,8 @@ func (t *galaASTTransformer) calleeFuncType(fun ast.Expr) *transpiler.FuncType {
 			return nil
 		}
 		typ = t.getExprTypeName(fun)
+	} else if t.marked(fun, operandElement) {
+		typ = t.getExprTypeName(fun)
 	} else {
 		return nil
 	}
@@ -9040,8 +9047,8 @@ func (t *galaASTTransformer) valueCalleeParam(fun ast.Expr, argIdx int) transpil
 	switch f := ast.Unparen(fun).(type) {
 	case *ast.FuncLit:
 		ft = t.resolveTranspilerTypeAsFuncType(t.lambdaActualFuncType(f))
-	case *ast.IndexExpr, *ast.StarExpr:
-		// A slice's or map's element, or what a pointer points to.
+	case *ast.StarExpr:
+		// What a pointer points to.
 		if ft == nil {
 			ft = t.resolveTranspilerTypeAsFuncType(t.probeExprType(f))
 		}

@@ -70,8 +70,8 @@ func (t *galaASTTransformer) writtenCalleeType(fun ast.Expr) *transpiler.FuncTyp
 }
 
 // writtenTypeOf is the type of fun, a callee, as it is written where that is
-// recorded: a binding's type, a struct field's, or the result of calling a
-// value of one. Nil otherwise.
+// recorded: a binding's type, a struct field's, that of an element of either,
+// or the result of calling a value of one. Nil otherwise.
 func (t *galaASTTransformer) writtenTypeOf(fun ast.Expr) transpiler.Type {
 	fun = ast.Unparen(fun)
 	if b, bound := t.bindingRef(fun); bound {
@@ -88,6 +88,10 @@ func (t *galaASTTransformer) writtenTypeOf(fun ast.Expr) transpiler.Type {
 		}
 		if ft := t.asWrittenFunc(t.writtenTypeOf(f.Fun)); ft != nil && len(ft.Results) == 1 {
 			return ft.Results[0]
+		}
+	case *ast.IndexExpr:
+		if t.marked(f, operandElement) {
+			return t.writtenElement(t.writtenTypeOf(f.X))
 		}
 	case *ast.SelectorExpr:
 		if t.isImportIdent(f.X) {
@@ -131,15 +135,41 @@ func (t *galaASTTransformer) writtenField(structKey, field string) transpiler.Ty
 // name, each read as it is written; nil for any other type. A type that is
 // itself a marker is the type it wraps.
 func (t *galaASTTransformer) asWrittenFunc(typ transpiler.Type) *transpiler.FuncType {
+	typ = t.writtenUnderAliases(typ)
+	if ft, ok := typ.(transpiler.FuncType); ok {
+		return &ft
+	}
+	return t.resolveTranspilerTypeAsFuncType(typ)
+}
+
+// writtenElement is the type of the elements of a slice, array or map of type
+// typ, or of an array typ points to, as it is written; nil for any other type.
+func (t *galaASTTransformer) writtenElement(typ transpiler.Type) transpiler.Type {
+	if typ = t.writtenUnderAliases(typ); typ == nil {
+		return nil
+	}
+	typ = t.followAliasChain(typ)
+	if ptr, isPtr := typ.(transpiler.PointerType); isPtr {
+		typ = ptr.Elem
+	}
+	switch c := typ.(type) {
+	case transpiler.ArrayType:
+		return c.Elem
+	case transpiler.MapType:
+		return c.Elem
+	}
+	return nil
+}
+
+// writtenUnderAliases is the type typ names through this file's aliases, each
+// read as it is written, and without a marker around it.
+func (t *galaASTTransformer) writtenUnderAliases(typ transpiler.Type) transpiler.Type {
 	for seen := map[string]bool{}; typ != nil && !typ.IsNil(); {
 		typ, _ = transpiler.UnwrapSendable(typ)
-		if ft, ok := typ.(transpiler.FuncType); ok {
-			return &ft
-		}
 		qualifier, bare := splitPackageQualifier(typ.String())
 		d, declared := t.fileAliasDecls[bare]
 		if !declared || seen[bare] || qualifier != "" && qualifier != t.packageName || t.activeTypeParams[bare] || t.isLocalTypeName(bare) {
-			return t.resolveTranspilerTypeAsFuncType(typ)
+			return typ
 		}
 		seen[bare] = true
 		target, known := t.writtenAliases[bare]

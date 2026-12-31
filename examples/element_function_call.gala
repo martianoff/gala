@@ -1,17 +1,16 @@
 package main
 
-import (
-    . "martianoff/gala/go_interop"
-    "martianoff/gala/examples/go_struct_bridge"
-)
+import . "martianoff/gala/go_interop"
 
-// A function read from a slice, array or map that a struct field holds is
-// called as one read from a local slice is.
+// A function read from a slice or map that a struct field holds is called as
+// one read from a local slice is.
 
 struct Handlers(
     var OnInt []func(int) int,
     val OnOption []func(Option[int]) int,
     var ByName map[string]func(int, string) string,
+    var Apply []func(func(int) int) int,
+    var Lazy []func(func() int) int,
 )
 
 struct Steps[T any](var All []func(T) T)
@@ -22,25 +21,26 @@ struct Shapes(var Point []func(int, int) int, var Deep [][]func(int) int)
 
 func (h *Handlers) First(n int) int = h.OnInt[0](n)
 
-func apply[T any](x T, f func(T) T) T = f(x)
+func call[T any](x T, f func(T) T) T = f(x)
 
 func main() {
-    // A Go struct's fields
-    val t = go_struct_bridge.NewTable()
-    val i = 1
-    Println(t.Hs[0](3), t.Hs[i](3), t.Pair[1](3), t.Named["five"](3))
-    Println(go_struct_bridge.NewTable().Hs[0](10))
-
-    // A GALA struct's
     var h = Handlers(
         SliceOf((n int) => n * 2, (n int) => n * 3),
         SliceOf((o Option[int]) => o.GetOrElse(-1)),
         MapPut(MapEmpty[string, func(int, string) string](), "join", (n int, s string) => s"$s$n"),
+        SliceOf((f func(int) int) => f(10)),
+        SliceOf((f func() int) => f() + f()),
     )
     val p = &h
-    Println(h.OnInt[1](5), h.First(6), p.OnInt[0](7), h.ByName["join"](1, "a"))
+    val i = 1
+    Println(h.OnInt[i](5), h.First(6), p.OnInt[0](7), h.ByName["join"](1, "a"))
     Println(h.OnOption[0](None()), h.OnOption[0](Some(4)))
-    Println(apply(2, (n) => h.OnInt[1](n)), h.OnInt[0](h.OnInt[1](1)))
+    Println(call(2, (n) => h.OnInt[1](n)), h.OnInt[0](h.OnInt[1](1)), Some(h.OnInt[0](4)))
+
+    // A lambda, a placeholder and a by-name argument take the parameter's type
+    Println(h.Apply[0]((x) => x + 1), h.Apply[0](_ * 2), h.Lazy[0](21))
+    val local = h.Apply
+    Println(local[0]((x) => x + 2), local[0](_ * 3))
 
     // A field named like a type, and elements of elements
     val s = Shapes(SliceOf((a int, b int) => a + b), SliceOf(SliceOf((n int) => n - 1)))

@@ -10,4 +10,14 @@ func main() {
     // Multiple Go structs
     val c2 = go_struct_bridge.Cookie(Name = "theme", Value = "dark", Path = "/settings")
     Println(c2.String())
+
+    // Functions a Go struct's slice, array and map fields hold (#1943)
+    val t = go_struct_bridge.NewTable()
+    Println(t.Hs[0](3), t.Hs[1](3), t.Pair[1](3), t.Named["five"](3))
+    Println(Some(t.Hs[0](3)), Some(t.Pair[0](3)), go_struct_bridge.NewTable().Hs[0](10))
+    val isSix = t.Pair[0](3) match {
+        case 6 => true
+        case _ => false
+    }
+    Println(isSix)
 }

@@ -273,15 +273,15 @@ func (t *galaASTTransformer) inferCallExprType(e *ast.CallExpr) transpiler.Type 
 	case *ast.IndexExpr, *ast.IndexListExpr:
 		name := t.extractFuncName(convFun)
 		if _, alias := t.typeAliases[name]; !alias && t.getFunction(name) == nil && len(e.Args) == 1 &&
-			!t.marked(convFun, operandThroughPointer) && t.conversionFuncType(convFun) != nil {
+			!t.marked(convFun, operandElement) && t.conversionFuncType(convFun) != nil {
 			return t.astTypeToTranspilerType(convFun)
 		}
 	}
 
-	// A function read out of a slice or map, `fs[0](x)` (markIndex): the
-	// element's result. Its index is no type argument.
-	if t.marked(e.Fun, operandThroughPointer) {
-		if result, ok := t.funcValueCallResult(t.getExprTypeNameManual(e.Fun)); ok {
+	// A function read out of a slice, array or map, `fs[0](x)` (markIndex):
+	// the element's result. Its index is no type argument.
+	if t.marked(convFun, operandElement) {
+		if result, ok := t.funcValueCallResult(t.getExprTypeNameManual(convFun)); ok {
 			return result
 		}
 	}
