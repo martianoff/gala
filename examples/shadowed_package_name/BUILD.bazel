@@ -1,0 +1,8 @@
+load("@rules_gala//gala:defs.bzl", "gala_exec_test")
+
+gala_exec_test(
+    name = "shadowed_package_name",
+    src = "main.gala",
+    expected = "main.out",
+    deps = ["//examples/shadowed_package_name/lib"],
+)

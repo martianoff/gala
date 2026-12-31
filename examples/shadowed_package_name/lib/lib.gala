@@ -1,0 +1,5 @@
+package lib
+
+struct Point(X int)
+
+func Scale(n int) int = n * 100

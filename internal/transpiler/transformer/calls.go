@@ -693,11 +693,12 @@ func (t *galaASTTransformer) methodReceiverType(recv transpiler.Type, method str
 //
 // Extracted from transformCallWithArgsCtx as part of A1. A receiver whose
 // first identifier is a known package (imported or std) is always treated as
-// a package-qualified function call, never a method call.
+// a package-qualified function call, never a method call, unless a binding of
+// that name hides the package.
 func (t *galaASTTransformer) splitCallTarget(fun ast.Expr) (receiver ast.Expr, method string, typeArgs []ast.Expr) {
 	isPkgHead := func(x ast.Expr) bool {
 		id, ok := x.(*ast.Ident)
-		return ok && (t.importManager.IsPackage(id.Name) || id.Name == registry.StdPackageName)
+		return ok && (t.importManager.IsPackage(id.Name) || id.Name == registry.StdPackageName) && t.shadowingScope(id.Name) == nil
 	}
 
 	switch f := fun.(type) {
@@ -750,7 +751,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 ) (handled bool, result ast.Expr, err error) {
 	// Skip if the "receiver" is actually a package identifier — that is a
 	// package-qualified function call and belongs to a later section.
-	if id, ok := receiver.(*ast.Ident); ok && t.importManager.IsPackage(id.Name) {
+	if t.isImportIdent(receiver) {
 		return false, nil, nil
 	}
 
@@ -4769,7 +4770,17 @@ func (t *galaASTTransformer) compositeLitApplyType(fun ast.Expr) *transpiler.Typ
 	if litTypeName == "" {
 		return nil
 	}
-	return t.applyTypeMeta(litTypeName)
+	if meta := t.applyTypeMeta(litTypeName); meta != nil {
+		return meta
+	}
+	// Package main keys its types bare, but a type its .go files declare
+	// resolves to `main.T`: its GALA methods are under the bare name.
+	if _, isIdent := compLit.Type.(*ast.Ident); isIdent && t.isOwnGoType(litTypeName) {
+		if meta := t.typeMetas[litTypeName]; meta != nil && meta.Methods["Apply"] != nil {
+			return meta
+		}
+	}
+	return nil
 }
 
 // applyTypeMeta is the metadata of the type named name when it has an Apply
@@ -5744,7 +5755,7 @@ func (t *galaASTTransformer) transformCallWithArgsCtx(fun ast.Expr, c callSrc) (
 		// Without this guard, the dispatcher tried to type-infer the package
 		// name "io" as a struct receiver and bailed out with "type of
 		// receiver unknown".
-		if id, ok := sel.X.(*ast.Ident); ok && t.importManager.IsPackage(id.Name) {
+		if t.isImportIdent(sel.X) {
 			// Fall through to package-qualified function dispatch.
 		} else {
 			return t.transformCopyCall(sel.X, c.args)

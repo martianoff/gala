@@ -1,0 +1,27 @@
+package main
+
+import "martianoff/gala/examples/shadowed_package_name/lib"
+
+// A local value named like an imported package hides it: a call through the
+// name is a method call, whatever the package declares (#1925).
+
+struct Maker(K int)
+
+func (m Maker) Point(X int) int = m.K + X
+
+func (m Maker) Scale(n int = 5) int = m.K * n
+
+func (m Maker) Pair[T any](x T) Tuple[int, T] = (m.K, x)
+
+func viaParam(lib Maker) int = lib.Point(X = 10)
+
+func main() {
+    Println(lib.Point(X = 1).X, lib.Scale(2))
+
+    val made = lib.Point(7)
+    if made.X > 0 {
+        val lib = Maker(3)
+        Println(lib.Point(X = 1), lib.Point(1), lib.Scale(), lib.Scale(n = 2), lib.Pair("a"))
+    }
+    Println(viaParam(Maker(4)), lib.Scale(1))
+}
