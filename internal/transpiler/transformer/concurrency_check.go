@@ -89,8 +89,10 @@ func (t *galaASTTransformer) checkSendableNamedArg(ctx callContext, argName stri
 // enforceBoundaryCaptures runs the capture check slot, the declared type of
 // the parameter or field v fills, asks for: every capture of a `Sendable[F]`
 // must be shareable, an `AsyncCallback[F]` may capture no reassignable `var`,
-// and any other type is no boundary.
+// and any other type is no boundary. A slot may name the marker through an
+// alias (`type Thunk Sendable[func() int]`).
 func (t *galaASTTransformer) enforceBoundaryCaptures(slot transpiler.Type, v argValue) error {
+	slot = t.followAliasChain(slot)
 	switch {
 	case transpiler.IsSendable(slot):
 		return t.enforceSendableCapturesInArg(v)
@@ -107,6 +109,53 @@ func (t *galaASTTransformer) enforceSendableCapturesInArg(v argValue) error {
 		return t.checkSendableCaptures(t.lambdaCaptures(v.lambda))
 	}
 	return t.enforceSendableCapturesInExpr(v.expr)
+}
+
+// enforceFieldCaptures runs the check of enforceBoundaryCaptures for v, a value
+// given to a field declared as field after its struct was built, by an
+// assignment or as a Copy override. A value of a field that holds no function
+// (`Sendable[Point]`) is no closure, and one read from a `Sendable[F]` field was
+// checked when that was given it.
+func (t *galaASTTransformer) enforceFieldCaptures(field transpiler.Type, v argValue) error {
+	field = t.followAliasChain(field)
+	inner, marked := transpiler.UnwrapSendable(field)
+	if !marked || t.resolveTranspilerTypeAsFuncType(inner) == nil || t.readsSendableField(v.expr) {
+		return nil
+	}
+	return t.enforceBoundaryCaptures(field, v)
+}
+
+// readsSendableField reports whether e reads a field declared `Sendable[F]` of
+// a value named in e (`h.Run`).
+func (t *galaASTTransformer) readsSendableField(e exprSrc) bool {
+	name, members, ok := memberPath(e)
+	if !ok || len(members) == 0 {
+		return false
+	}
+	typ, _ := t.lookupLocalBinding(name)
+	for _, field := range members {
+		if typ, ok = t.declaredFieldType(typ, field); !ok {
+			return false
+		}
+	}
+	return transpiler.IsSendable(t.followAliasChain(typ))
+}
+
+// declaredFieldType is the type the field of owner, a GALA struct or a pointer
+// to one, is declared with, its marker kept.
+func (t *galaASTTransformer) declaredFieldType(owner transpiler.Type, field string) (transpiler.Type, bool) {
+	owner = t.followAliasChain(owner)
+	if ptr, isPtr := owner.(transpiler.PointerType); isPtr {
+		owner = t.followAliasChain(ptr.Elem)
+	}
+	if transpiler.IsUnusable(owner) {
+		return nil, false
+	}
+	meta := t.getTypeMeta(owner.BaseName())
+	if meta == nil {
+		return nil, false
+	}
+	return t.metaFieldType(owner, meta, field)
 }
 
 // boundaryParamByName returns the declared parameter type for the named

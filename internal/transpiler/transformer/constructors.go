@@ -812,6 +812,9 @@ func (t *galaASTTransformer) lowerFieldValue(s *compositeStruct, name string, va
 	var fieldType transpiler.Type
 	if name != "" {
 		fieldType = t.fieldSlot(s, name)
+		if err := t.enforceFieldCaptures(s.fieldTypes[name], argValue{expr: value, lambda: t.lambdaIn(value)}); err != nil {
+			return nil, err
+		}
 	}
 	expr, err := t.lowerAgainst(value, typedSlot(fieldType), false)
 	if err != nil || name == "" {

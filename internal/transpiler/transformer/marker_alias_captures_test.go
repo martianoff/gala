@@ -1,0 +1,144 @@
+package transformer_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// markedFieldSource is a program whose main runs body with a reassigned var
+// `n`, a Hook `h` and a reassignable `v`.
+func markedFieldSource(body string) string {
+	return `package main
+
+struct Hook(var Run Sendable[func(int) int], var Then AsyncCallback[func(int) int], K int)
+
+struct Box[T any](var Make Sendable[func() T], K int)
+
+struct Outer(var In Hook)
+
+struct Point(X int)
+
+struct Pin(var At Sendable[Point], K int)
+
+func one(x int) int = 1
+
+func main() {
+    var n = 1
+    n = n + 1
+    val h = Hook(one, one, 1)
+    var v = Hook(one, one, 2)
+    ` + body + `
+    Println(h.K, v.K, n)
+}
+`
+}
+
+// TestMarkedFieldSet: a function given to a `Sendable[F]` or `AsyncCallback[F]`
+// field after the struct is built is checked as in the struct's literal.
+func TestMarkedFieldSet(t *testing.T) {
+	trans := newConcurrencyTranspiler()
+	rejected := []struct{ name, body, want string }{
+		{"Copy", `Println(h.Copy(Run = (x int) => x + n).K)`, `var "n"`},
+		{"Copy of a callback", `Println(h.Copy(Then = (x int) => x + n).K)`, `var "n"`},
+		{"an assignment", `v.Run = (x int) => x + n`, `var "n"`},
+		{"an assignment to a callback", `v.Then = (x int) => x + n`, `var "n"`},
+		{"an assignment with others", `v.Run, v.Then = one, (x int) => x + n`, `var "n"`},
+		{"an assignment to a nested field", "var o = Outer(v)\n    o.In.Run = (x int) => x + n\n    Println(o.In.K)", `var "n"`},
+		{"an assignment through a pointer", "val p = &v\n    p.Run = (x int) => x + n", `var "n"`},
+		{"a generic struct's field", "var b = Box(() => 1, 1)\n    b.Make = () => n\n    Println(b.K)", `var "n"`},
+		{"a by-name value", "var b = Box(() => 1, 1)\n    b.Make = n + 1\n    Println(b.K)", `var "n"`},
+		{"a bare function value", "val g = (x int) => x + 1\n    v.Run = g", `function value "g"`},
+		{"a struct literal", `Println(Hook{Run: (x int) => x + n, Then: one, K: 1}.K)`, `var "n"`},
+	}
+	for _, tc := range rejected {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := trans.Transpile(markedFieldSource(tc.body), "")
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "GALA-E0037")
+			assert.Contains(t, err.Error(), tc.want)
+		})
+	}
+	accepted := []struct{ name, body string }{
+		{"a declared function", "v.Run = one\n    Println(h.Copy(Run = one).K)"},
+		{"a snapshot", "val m = n\n    v.Run = (x int) => x + m\n    Println(h.Copy(Run = (x int) => x + m).K)"},
+		{"another struct's marked field", "v.Run = h.Run\n    Println(h.Copy(Run = v.Run).K)"},
+		{"a callback field given a Sendable one", "v.Then = h.Run"},
+		{"a function value in a callback field", "val g = (x int) => x + 1\n    v.Then = g"},
+		{"a value that is no function", "var p = Pin(Point(1), 1)\n    p.At = Point(n)\n    Println(p.Copy(At = Point(n)).K)"},
+		{"an unmarked field", "Println(h.Copy(K = n).K)"},
+	}
+	for _, tc := range accepted {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := trans.Transpile(markedFieldSource(tc.body), "")
+			require.NoError(t, err)
+		})
+	}
+}
+
+// TestMarkerAlias: a parameter or field whose type is an alias of the marker is
+// the boundary the marker is, whichever file or package declares the alias.
+func TestMarkerAlias(t *testing.T) {
+	const aliases = "type Thunk Sendable[func() int]\n\ntype Later AsyncCallback[func(int) int]\n\ntype Make[T any] Sendable[func() T]\n\ntype Thunk2 Thunk\n"
+	const uses = `
+struct Hook(Run %Thunk, K int)
+
+func run(body %Thunk) int = body()
+
+func run2(body %Thunk2) int = body()
+
+func later(cb %Later) Future[int] = FutureOf(1).Map(cb)
+
+func make[T any](body %Make[T]) T = body()
+
+func forward(body %Thunk) Future[int] = Future(body)
+
+func forwardIn(body %Thunk) Future[int] = Future(() => body())
+`
+	calls := []struct{ name, call string }{
+		{"a function's parameter", "run(() => n)"},
+		{"by name", "run(n + 1)"},
+		{"an alias of the alias", "run2(() => n)"},
+		{"a callback", "later((x int) => x + n).Get()"},
+		{"a generic alias", "make(() => n)"},
+		{"a struct's field", "Hook(() => n, 1).K"},
+		{"a field's Copy", "Hook(() => 1, 1).Copy(Run = () => n).K"},
+	}
+	layouts := []struct {
+		name  string
+		qual  string
+		files map[string]string
+	}{
+		{"another file", "", map[string]string{"alias.gala": "package app\n\n" + aliases}},
+		{"another package", "lib.", map[string]string{"lib/lib.gala": "package lib\n\n" + aliases}},
+	}
+	for _, l := range layouts {
+		source := func(call, n string) (map[string]string, string) {
+			files := map[string]string{"gala.mod": "module example.com/app\n\ngala dev\n"}
+			for name, text := range l.files {
+				files[name] = text
+			}
+			imports := "import . \"martianoff/gala/concurrent\"\n"
+			if l.qual != "" {
+				imports += "import \"example.com/app/lib\"\n"
+			}
+			files["run.gala"] = "package app\n\n" + imports + strings.ReplaceAll(uses, "%", l.qual) +
+				"\nfunc Run() {\n    " + n + "\n    Println(" + call + ")\n}\n"
+			return files, "run.gala"
+		}
+		for _, tc := range calls {
+			t.Run(l.name+", "+tc.name, func(t *testing.T) {
+				files, main := source(tc.call, "var n = 1\n    n = n + 1")
+				_, err := transpileInModule(t, files, main)
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), "GALA-E0037")
+				assert.Contains(t, err.Error(), `var "n"`)
+				files, main = source(tc.call, "val n = 1")
+				_, err = transpileInModule(t, files, main)
+				require.NoError(t, err, "a val may be captured")
+			})
+		}
+	}
+}

@@ -2121,7 +2121,8 @@ func (t *galaASTTransformer) lowerParam(p paramDecl, requireType bool) (*ast.Fie
 	}
 	// A `Sendable[F]`-annotated lambda/function parameter: record the erased
 	// marker so a forwarded function value is accepted by the capture check.
-	lowered := loweredParam{paramDecl: p, declared: declared, sendable: p.typ.isSendable()}
+	lowered := loweredParam{paramDecl: p, declared: declared,
+		sendable: p.typ.isSendable() || transpiler.IsSendable(t.followAliasChain(declared))}
 	if lowered.sendable {
 		t.markSendable(name)
 	}

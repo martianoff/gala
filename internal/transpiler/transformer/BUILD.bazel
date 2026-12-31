@@ -326,6 +326,7 @@ go_test(
         "lowered_interface_match_test.go",
         "lowercase_sealed_variant_test.go",
         "lsp_scope_test.go",
+        "marker_alias_captures_test.go",
         "mask_unbound_type_params_test.go",
         "match_any_struct_pattern_test.go",
         "match_arm_block_local_test.go",
