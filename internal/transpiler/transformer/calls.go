@@ -2836,10 +2836,13 @@ func (t *galaASTTransformer) ownGoTypeConversion(typeName string, meta *transpil
 // convertsToGoTypeWithGalaMethods reports whether a call of fun, a type of an
 // imported package whose metadata is meta, on arg is a Go conversion, as
 // ownGoTypeConversion does for the package's own types: hand-written Go
-// declares the type, and GALA only gives it methods. A struct converts only
-// from what may be a struct.
+// declares the type, and GALA only gives it methods. A generic one converts
+// with its type arguments written, and a struct only from what may be a struct.
 func (t *galaASTTransformer) convertsToGoTypeWithGalaMethods(fun ast.Expr, meta *transpiler.TypeMetadata, arg ast.Expr) bool {
 	data := t.goDataWithGalaMethods(fun, meta)
+	if _, written := splitCallFunTypeArgs(fun); data != nil && len(data.TypeParams) > 0 && len(written) == 0 {
+		return false
+	}
 	return data != nil && (data.Kind != "struct" || !t.noStructConvertsFrom(t.getExprTypeName(arg)))
 }
 
@@ -2849,7 +2852,7 @@ func (t *galaASTTransformer) convertsToGoTypeWithGalaMethods(fun ast.Expr, meta 
 func (t *galaASTTransformer) goDataWithGalaMethods(fun ast.Expr, meta *transpiler.TypeMetadata) *transpiler.GoTypeData {
 	_, name := extractTypeNameFromExpr(fun)
 	if t.goTypeInfo == nil || name == "" || meta == nil || meta.IsSealed || len(meta.FieldNames) > 0 ||
-		declaredInGala(meta) || goDeclared(meta) || t.isLocalStruct(name) {
+		declaredInGala(meta) || goDeclared(meta) || t.isLocalTypeName(name) {
 		return nil
 	}
 	if data := t.goTypeInfo.GetTypeData(t.goTypeKey(name)); data != nil {

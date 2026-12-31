@@ -235,6 +235,8 @@ func TestGoTypeWithGalaMethods(t *testing.T) {
 
 		{"a conversion of a lambda", `func f() int = QHandler((n) => n + 1).Twice(1)`, ""},
 		{"a match on a conversion", "func f() string = QLevel(2) match {\n    case 2 => \"two\"\n    case _ => \"other\"\n}", ""},
+		{"a local alias that hides a Go type", "func f() string {\n    Println(QNames().Count())\n    type Level string\n    val x = Level(\"a\")\n    return string(x + \"b\")\n}", ""},
+		{"a method through a local alias that hides a Go type", "func f() int {\n    type Level QNames\n    val x = Level(QNames())\n    return x.Count()\n}", ""},
 		{"a conversion to a slice type", `func f(xs []string) int = QNames(xs).Count()`, ""},
 		{"a conversion of a struct of the same fields", `func f(o QAdder) int = QOther(o).N`, ""},
 		{"a call of the value just constructed", `func f() int = QAdder(N = 3)(4)`, ""},
@@ -244,6 +246,7 @@ func TestGoTypeWithGalaMethods(t *testing.T) {
 		{"a field of the Go type a local type hides", "func f() {\n    type Plain struct {}\n    Println(Plain(N = 1))\n}", "GALA-E0045"},
 		{"a Go method of the type a local type hides", "func f() {\n    type Plain struct { Q int }\n    Println(shut(Plain(Q = 1)))\n}", "it has no method Close"},
 		{"a struct called on what no struct converts from", `func f() QHolder = QHolder(3)`, "GALA-E0082"},
+		{"a generic type without its type arguments", `func f() int = QOrer((n int) => n).V`, "GALA-E0082"},
 		{"a conversion of two values", `func f() QLevel = QLevel(1, 2)`, "GALA-E0082"},
 		{"Copy with a field", `func f() int = QMakePlain().Copy(N = 2).N`, "is declared in Go"},
 		{"an unknown method", `func f() int = QMakePlain().Extr()`, "did you mean `Extra`?"},
@@ -261,6 +264,7 @@ func TestGoTypeWithGalaMethods(t *testing.T) {
 		"an interface filled through a local alias of the name": {"imported"},
 		"a type named like a std type":                          {"dot-imported"},
 		"a struct called on what no struct converts from":       {"own package"},
+		"a generic type without its type arguments":             {"own package"},
 	}
 	for _, tc := range cases {
 		check := func(t *testing.T, files map[string]string, file string) {
