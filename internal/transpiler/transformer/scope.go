@@ -650,9 +650,6 @@ func (t *galaASTTransformer) recordClosureVar(name, v string) {
 	if binding == nil {
 		return
 	}
-	if v == "" && binding == t.currentScope {
-		delete(binding.assignedInClosure, name)
-	}
 	for s := t.skipUseSite(t.currentScope); s != nil; s = t.skipUseSite(s.parent) {
 		if v != "" && s.lambda && s != binding {
 			if binding.assignedInClosure == nil {
@@ -674,17 +671,19 @@ func (t *galaASTTransformer) recordClosureVar(name, v string) {
 
 // closureVarOf is the reassignable `var` the function value name is bound to
 // captures (recordClosureVar), "" for none known. A "" an inner block recorded
-// is what name holds only for the code that follows it there: not across a
-// loop or a function literal, which run it again or later, nor for a
-// package-level name, which any function called may assign.
+// is what name holds only for the code that follows it there: not in a loop
+// inside name's block nor across a function literal, which run again or later,
+// nor for a package-level name, which any function called may assign.
 func (t *galaASTTransformer) closureVarOf(name string) string {
 	binding := t.bindingScope(name)
 	if binding == nil {
 		return ""
 	}
 	trusted := binding.parent != nil && !binding.assignedInClosure[name]
-	for s := t.skipUseSite(t.currentScope); s != nil && s != binding; s = t.skipUseSite(s.parent) {
+	for s := t.currentScope; s != nil && s != binding; s = s.parent {
 		trusted = trusted && !s.loop
+	}
+	for s := t.skipUseSite(t.currentScope); s != nil && s != binding; s = t.skipUseSite(s.parent) {
 		if v, ok := s.closureVar[name]; ok && (v != "" || trusted) {
 			return v
 		}

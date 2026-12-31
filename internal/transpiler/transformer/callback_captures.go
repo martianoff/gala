@@ -85,8 +85,11 @@ func (t *galaASTTransformer) freeIn(parent *innerScope, n native.GalaNodeRef) *i
 }
 
 // hides reports whether s binds name, so that it is not the outer one.
-func (s *innerScope) hides(name string) bool {
-	for ; s != nil; s = s.parent {
+func (s *innerScope) hides(name string) bool { return s.hidesUpTo(name, nil) }
+
+// hidesUpTo reports whether s binds name inside outer, one of its parents.
+func (s *innerScope) hidesUpTo(name string, outer *innerScope) bool {
+	for ; s != outer; s = s.parent {
 		if s.free != nil && !s.free[name] || s.free == nil && s.name == name && !s.assigned {
 			return true
 		}
@@ -237,10 +240,12 @@ func (t *galaASTTransformer) after(s *innerScope, stmts []stmtSrc) *innerScope {
 	for _, stmt := range stmts {
 		before := s
 		if blocks := nestedBlocks(stmt.at.node, nil); len(blocks) > 0 {
-			// The statement binds names of its own: `for _, n := range xs`.
 			inside := t.freeIn(before, stmt.at.node)
+			for _, name := range headerNames(stmt) {
+				inside = &innerScope{parent: inside, boundValue: boundValue{name: name}}
+			}
 			for _, block := range blocks {
-				s = t.maybeAfter(s, inside, block)
+				s = t.maybeAfter(s, before, inside, block)
 			}
 		}
 		for _, bound := range t.boundValues(stmt) {
@@ -250,10 +255,33 @@ func (t *galaASTTransformer) after(s *innerScope, stmts []stmtSrc) *innerScope {
 	return s
 }
 
-// maybeAfter is s once block, nested in a statement whose names are inside's,
-// may have run: with the values the names it assigns hold at its end. A block
-// that returns has no code after it.
-func (t *galaASTTransformer) maybeAfter(s, inside *innerScope, block native.GalaNodeRef) *innerScope {
+// headerNames is the names the header of stmt, a for or an if, declares for its
+// block: `for _, n := range xs`.
+func headerNames(stmt stmtSrc) []string {
+	var header simpleSrc
+	switch stmt.kind {
+	case stmtFor:
+		if r, ok := stmt.forStmt().rangeClause(); ok && !r.assign {
+			return declNameTexts(r.names)
+		}
+		if c, ok := stmt.forStmt().clause(); ok {
+			header = c.init
+		}
+	case stmtIf:
+		if init := stmt.ifStmt().native().SimpleStatement(); init.Ok() {
+			header = nativeSimple(init.GalaNodeRef)
+		}
+	}
+	if header.kind != simpleShortVar {
+		return nil
+	}
+	return declNameTexts(header.shortVar().names)
+}
+
+// maybeAfter is s once block, nested in a statement that starts in before and
+// binds what inside adds to it, may have run: with the values the outer names
+// it assigns hold at its end. A block that returns has no code after it.
+func (t *galaASTTransformer) maybeAfter(s, before, inside *innerScope, block native.GalaNodeRef) *innerScope {
 	stmts := blockStatements(block)
 	if len(stmts) == 0 || stmts[len(stmts)-1].kind == stmtReturn {
 		return s
@@ -261,7 +289,7 @@ func (t *galaASTTransformer) maybeAfter(s, inside *innerScope, block native.Gala
 	start := t.freeIn(inside, block)
 	settled := make(map[string]bool)
 	for in := t.after(start, stmts); in != start; in = in.parent {
-		if in.free != nil || !in.assigned || !start.free[in.name] || !inside.free[in.name] || settled[in.name] {
+		if !in.assigned || settled[in.name] || in.hidesUpTo(in.name, before) {
 			continue
 		}
 		settled[in.name] = !in.maybe
