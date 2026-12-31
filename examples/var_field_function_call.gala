@@ -14,6 +14,10 @@ struct Holder[T any](var Fold func(T, func(T) T) T)
 
 struct Outer(var Inner Hook)
 
+struct Point(X int, Y int)
+
+struct Named(var Point func(int, int) int, var Tuple func(int, int, int) int, var OnErr func(func() error) string)
+
 func (h *Hook) Call() int = h.OnInt((x) => x * 100)
 
 func main() {
@@ -39,6 +43,14 @@ func main() {
     // A generic struct's field, typed by the struct's type argument
     val holder = Holder[string]((s, f) => f(f(s)))
     Println(holder.Fold("a", (s) => s + "b"))
+
+    // A field named like a type is the field, and a nil function stays nil
+    val n = Named(
+        Point = (x, y) => x + y,
+        Tuple = (a, b, c) => a * b * c,
+        OnErr = (f) => if (f == nil) "nil" else "set",
+    )
+    Println(n.Point(1, 2), n.Tuple(2, 3, 4), n.OnErr(nil), n.OnErr(() => nil))
 
     // A function passed as a value
     val inc = (x int) => x + 1
