@@ -53,7 +53,7 @@ A `Future`'s callback may not capture the `var` through a local function value e
 
 ```gala
 var hits = 0
-val bump = (x int) => { hits = hits + 1; x }
+val bump = (x int) int => { hits = hits + 1; x }
 FutureOf(1).Map(bump)       // GALA-E0037: `bump` captures `hits`
 ```
 

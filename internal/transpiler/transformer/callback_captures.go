@@ -33,10 +33,10 @@ type varCapture struct {
 // slot, an `AsyncCallback[F]`.
 func (t *galaASTTransformer) enforceCallbackCaptures(slot transpiler.Type, v argValue) error {
 	if v.lambda.ok() {
-		return t.varInCaptures(t.lambdaCaptures(v.lambda)).err()
+		return t.varInCaptures(t.lambdaCaptures(v.lambda), nil).err()
 	}
 	if t.fillsByName(slot, v.expr) {
-		return t.varInCaptures(t.thunkCaptures(v.expr)).err()
+		return t.varInCaptures(t.thunkCaptures(v.expr), nil).err()
 	}
 	return t.varInFuncValue(v.expr).err()
 }
@@ -52,16 +52,69 @@ func (t *galaASTTransformer) fillsByName(slot transpiler.Type, e exprSrc) bool {
 	return !t.lambdaIn(e).ok() && t.resolveTranspilerTypeAsFuncType(t.trialArgType(e)) == nil
 }
 
-// varInCaptures is the first of caps that is a reassignable `var`, or a local
-// function value that captures one; nil when there is none.
-func (t *galaASTTransformer) varInCaptures(caps []concurrency.Capture) *varCapture {
+// innerScope is what the expressions around one bind: the names an enclosing
+// arm or block of an if or match hides from the scope the whole expression is
+// written in, whose bindings t.currentScope holds. The nil innerScope hides
+// none.
+type innerScope struct {
+	parent *innerScope
+	// free, when set, is the names free in the arm or block: any other name
+	// used in it is one it binds.
+	free map[string]bool
+	// name is a binding of the block, and init its initializer.
+	name string
+	init exprSrc
+}
+
+// freeIn is parent inside n, an arm or a block.
+func (parent *innerScope) freeIn(n native.GalaNodeRef) *innerScope {
+	free := make(map[string]bool)
+	for _, c := range concurrency.FreeVariablesInSequenceNative(nil, []native.GalaNodeRef{n}) {
+		free[c.Name] = true
+	}
+	return &innerScope{parent: parent, free: free}
+}
+
+// lookup finds name in s: hidden says that s binds it, to init, evaluated in
+// at, when that is known.
+func (s *innerScope) lookup(name string) (init exprSrc, at *innerScope, hidden bool) {
+	for ; s != nil; s = s.parent {
+		if s.free == nil && s.name == name {
+			return s.init, s.parent, true
+		}
+		if s.free != nil && !s.free[name] {
+			return exprSrc{}, nil, true
+		}
+	}
+	return exprSrc{}, nil, false
+}
+
+// varInCaptures is the first of caps, the captures of a closure written in s,
+// that is a reassignable `var`, or a local function value that captures one;
+// nil when there is none.
+func (t *galaASTTransformer) varInCaptures(caps []concurrency.Capture, s *innerScope) *varCapture {
 	for _, c := range caps {
-		if t.isMutableVar(c.Name) {
+		if _, _, hidden := s.lookup(c.Name); !hidden && t.isMutableVar(c.Name) {
 			return &varCapture{name: c.Name, at: c.Pos}
 		}
-		if v := t.closureVarOf(c.Name); v != "" {
-			return &varCapture{name: v, via: c.Name, at: c.Pos}
+		if v := t.varThrough(c.Name, c.Pos, s); v != nil {
+			return v
 		}
+	}
+	return nil
+}
+
+// varThrough is the reassignable `var` captured by the function value name,
+// used at at in s, is bound to; nil for none.
+func (t *galaASTTransformer) varThrough(name string, at transpiler.SourcePos, s *innerScope) *varCapture {
+	if init, initAt, hidden := s.lookup(name); hidden {
+		if v := t.varInValue(init, initAt); v != nil {
+			return &varCapture{name: v.name, via: name, at: at}
+		}
+		return nil
+	}
+	if v := t.closureVarOf(name); v != "" {
+		return &varCapture{name: v, via: name, at: at}
 	}
 	return nil
 }
@@ -72,53 +125,44 @@ func (t *galaASTTransformer) varInCaptures(caps []concurrency.Capture) *varCaptu
 // choosing one of those. The rest of e runs where it is written, on the
 // caller's goroutine, so a var it reads (`adder(n)`) is no capture.
 func (t *galaASTTransformer) varInFuncValue(e exprSrc) *varCapture {
-	return t.varInChosenValue(e, nil)
+	return t.varInValue(e, nil)
 }
 
-// varInChosenValue is varInFuncValue of e, a value of an enclosing if or match
-// whose free names are free: any other name e uses is bound inside that
-// expression, whatever the enclosing scope calls by it. A nil free, for an e
-// enclosed by none, holds every name.
-func (t *galaASTTransformer) varInChosenValue(e exprSrc, free map[string]bool) *varCapture {
+// varInValue is varInFuncValue of e, written in s.
+func (t *galaASTTransformer) varInValue(e exprSrc, s *innerScope) *varCapture {
 	if !e.ok() {
 		return nil
 	}
 	if t.isPlaceholderFunc(e) {
-		return t.varInCaptures(onlyFree(t.thunkCaptures(e), free))
+		return t.varInCaptures(t.thunkCaptures(e), s)
 	}
 	form := t.classifyNative(e)
-	if free == nil && (form.ifExpr.ok() || form.match.ok()) {
-		free = make(map[string]bool)
-		for _, c := range t.thunkCaptures(e) {
-			free[c.Name] = true
-		}
-	}
 	switch {
 	case form.grouped.ok():
-		return t.varInChosenValue(form.grouped, free)
+		return t.varInValue(form.grouped, s)
 	case form.lambda.ok(), form.partial.ok():
-		return t.varInLiterals([]native.GalaNodeRef{e.node}, free)
+		return t.varInCaptures(concurrency.FreeVariablesInSequenceNative(nil, []native.GalaNodeRef{e.node}), s)
 	case form.ifExpr.ok():
 		for _, b := range form.ifExpr.branches() {
-			if v := t.varInArm(b.expr(), b.block(), free); v != nil {
+			if v := t.varInArm(b.expr(), b.block(), s); v != nil {
 				return v
 			}
 		}
+		return nil
 	case form.match.ok():
 		for n := range galaparser.NativeKids(form.match.node, native.GalaKIND_caseClause) {
 			c := caseSrc{node: n}
 			var value exprSrc
-			if s, ok := c.bodyStmt(); ok {
-				value = s.exprSrc()
+			if body, ok := c.bodyStmt(); ok {
+				value = body.exprSrc()
 			}
-			if v := t.varInArm(value, c.bodyBlock(), free); v != nil {
+			if v := t.varInArm(value, c.bodyBlock(), s.freeIn(n)); v != nil {
 				return v
 			}
 		}
-	default:
-		return t.varInNamedValue(e, free)
+		return nil
 	}
-	return nil
+	return t.varInNamedValue(e, s)
 }
 
 // isPlaceholderFunc reports whether e is a placeholder lambda (`_ + n`). A `_`
@@ -129,72 +173,53 @@ func (t *galaASTTransformer) isPlaceholderFunc(e exprSrc) bool {
 	return outside || inArg && t.resolveTranspilerTypeAsFuncType(t.trialArgType(e)) == nil
 }
 
-// varInArm is varInChosenValue of a branch or arm, the expression value or the
+// varInArm is varInValue of a branch or arm: the expression value, or the
 // block b, which ends in its value.
-func (t *galaASTTransformer) varInArm(value exprSrc, b blockSrc, free map[string]bool) *varCapture {
+func (t *galaASTTransformer) varInArm(value exprSrc, b blockSrc, s *innerScope) *varCapture {
 	if !b.node.Ok() {
-		return t.varInChosenValue(value, free)
+		return t.varInValue(value, s)
 	}
 	stmts := b.statements()
 	if len(stmts) == 0 {
 		return nil
 	}
+	s = s.freeIn(b.node)
+	for _, stmt := range stmts[:len(stmts)-1] {
+		if stmt.kind != stmtVal && stmt.kind != stmtVar {
+			continue
+		}
+		d := stmt.binding(t)
+		if d.tuple.ok() {
+			continue
+		}
+		for i, id := range d.names {
+			s = &innerScope{parent: s, name: id.text, init: initializerOf(d.exprs.exprs(), i, len(d.names))}
+		}
+	}
 	last := stmts[len(stmts)-1]
 	if value = last.valueExpr(); last.kind == stmtReturn {
 		value = last.returnExpr()
 	}
-	if name := value.bareIdent(); name != "" && !free[name] {
-		// A function value the block itself binds.
-		return t.varInLiterals(funcLiteralsIn(b.node, nil), free)
-	}
-	return t.varInChosenValue(value, free)
+	return t.varInValue(value, s)
 }
 
-// varInLiterals is the first reassignable `var` the function literals capture.
-func (t *galaASTTransformer) varInLiterals(literals []native.GalaNodeRef, free map[string]bool) *varCapture {
-	for _, lit := range literals {
-		caps := concurrency.FreeVariablesInSequenceNative(nil, []native.GalaNodeRef{lit})
-		if v := t.varInCaptures(onlyFree(caps, free)); v != nil {
-			return v
-		}
-	}
-	return nil
-}
-
-// onlyFree is the captures of caps named in free, all of them for a nil free.
-func onlyFree(caps []concurrency.Capture, free map[string]bool) []concurrency.Capture {
-	if free == nil {
-		return caps
-	}
-	var out []concurrency.Capture
-	for _, c := range caps {
-		if free[c.Name] {
-			out = append(out, c)
-		}
-	}
-	return out
-}
-
-// varInNamedValue is varInFuncValue of e, a name or a method value; nil when e
-// is anything else.
-func (t *galaASTTransformer) varInNamedValue(e exprSrc, free map[string]bool) *varCapture {
+// varInNamedValue is varInFuncValue of e, a name or a method value written in
+// s; nil when e is anything else.
+func (t *galaASTTransformer) varInNamedValue(e exprSrc, s *innerScope) *varCapture {
 	p := e.solePostfix()
 	if !p.ok() {
 		return nil
 	}
 	name := p.primaryIdent()
-	if name == "" || free != nil && !free[name] {
+	if name == "" {
 		return nil
 	}
 	line, col := e.at().start()
 	at := transpiler.SourcePos{Line: line, Column: col}
 	if !p.hasSuffixes() {
-		if v := t.closureVarOf(name); v != "" {
-			return &varCapture{name: v, via: name, at: at}
-		}
-		return nil
+		return t.varThrough(name, at, s)
 	}
-	if t.bindsVarAddress(name, p) {
+	if _, _, hidden := s.lookup(name); !hidden && t.bindsVarAddress(name, p) {
 		return &varCapture{name: name, at: at}
 	}
 	return nil
@@ -233,23 +258,6 @@ func (t *galaASTTransformer) bindsVarAddress(name string, p postfixSrc) bool {
 		}
 	}
 	return false
-}
-
-// funcLiteralsIn appends to out the lambdas and partial functions below n,
-// but for those inside a call or index, which that takes.
-func funcLiteralsIn(n native.GalaNodeRef, out []native.GalaNodeRef) []native.GalaNodeRef {
-	switch n.Kind() {
-	case native.GalaKIND_lambdaExpression, native.GalaKIND_partialFunctionLiteral:
-		return append(out, n)
-	case native.GalaKIND_postfixSuffix:
-		return out
-	}
-	for i := range n.ChildCount() {
-		if c := n.Child(i).Node(); c.Ok() {
-			out = funcLiteralsIn(c, out)
-		}
-	}
-	return out
 }
 
 // closureVarIn is the reassignable `var` captured by init, the initializer of
@@ -294,7 +302,7 @@ func (t *galaASTTransformer) checkBindCaptures(group, later []preppedBind, rest 
 	if transpiler.IsSendable(slot) {
 		return t.checkSendableCaptures(caps)
 	}
-	return t.varInCaptures(caps).err()
+	return t.varInCaptures(caps, nil).err()
 }
 
 // err is the GALA-E0037 error for v, nil for no capture.

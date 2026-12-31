@@ -24,7 +24,7 @@ Four shapes trigger it:
 
    ```gala
    var hits = 0
-   val bump = (x int) => { hits = hits + 1; x }
+   val bump = (x int) int => { hits = hits + 1; x }
    FutureOf(1).Map(bump)       // ← GALA-E0037: `bump` captures `hits`
    ```
 

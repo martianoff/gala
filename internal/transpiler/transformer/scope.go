@@ -629,12 +629,18 @@ func (t *galaASTTransformer) markSendable(name string) {
 	}
 }
 
-// recordClosureVar records that name, bound or assigned a function value,
-// captures the reassignable `var` v; nothing when v is "", as an assignment may
-// be conditional and the value before it kept.
+// recordClosureVar records the reassignable `var` v captured by the function
+// value name is bound to or assigned, "" for none. An assignment in a block of
+// its own may not run, so there a "" keeps the var recorded before.
 func (t *galaASTTransformer) recordClosureVar(name, v string) {
 	s := t.bindingScope(name)
-	if v == "" || s == nil {
+	if s == nil {
+		return
+	}
+	if v == "" {
+		if s == t.currentScope {
+			delete(s.closureVar, name)
+		}
 		return
 	}
 	if s.closureVar == nil {

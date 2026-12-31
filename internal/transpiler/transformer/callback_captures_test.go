@@ -98,6 +98,8 @@ func TestCallbackVarCapture(t *testing.T) {
 		{"a local function value the callback's if chooses", "val g = (x int) => x + n\n    f.Map(if (f.IsCompleted()) g else (x int) => x)", `function value "g"`},
 		{"a local function value the callback's match chooses", "val g = (x int) => x + n\n    f.Map(Some(1) match {\n        case Some(_) => g\n        case None() => (x int) => x\n    })", `function value "g"`},
 		{"a function value bound inside a match arm", "f.Map(Some(1) match {\n        case Some(_) => {\n            val h = (x int) => x + n\n            h\n        }\n        case None() => (x int) => x\n    })", ""},
+		{"a function value bound inside an if branch, chosen again", "f.Map(if (n > 1) {\n        val h = (x int) => x + n\n        val k = h\n        if (n > 2) (k) else (x int) => x\n    } else (x int) => x)", `var "n"`},
+		{"a function value assigned in a branch", "var g = (x int) => x\n    if n > 1 {\n        g = (x int) => x + n\n    }\n    f.Map(g)", `function value "g"`},
 		{"a placeholder in a call", `f.Map(plus(_, n))`, ""},
 		{"a function value bound with :=", "g := (x int) => x + n\n    f.Map(g)", `function value "g"`},
 		{"a function value from a tuple", "val (g, h) = ((x int) => x + n, 1)\n    f.Map(g)\n    Println(h)", `function value "g"`},
@@ -178,6 +180,9 @@ func TestCallbackValCapture(t *testing.T) {
 		{"the result of a lambda that reads the var", "val m = ((x int) => x + n)(3)\n    f.Map((x) => x + m)"},
 		{"a var of the callback itself", "f.Map((x) => {\n        var k = x\n        val bump = () => { k = k + 1 }\n        bump()\n        k\n    })"},
 		{"a pattern name that shadows the var", "f.Map(Some(1) match {\n        case Some(n) => (x int) => x + n\n        case None() => (x int) => x\n    })"},
+		{"a pattern name that shadows the var the match reads", "f.Map(n match {\n        case n if n > 5 => (x int) => x + n\n        case _ => (x int) => x\n    })"},
+		{"a lambda an arm calls itself", "f.Map(Some(1) match {\n        case Some(_) => {\n            val log = () => n\n            val k = log()\n            val h = (x int) => x + k\n            h\n        }\n        case None() => (x int) => x\n    })"},
+		{"a function value replaced by one without the var", "var g = (x int) => x + n\n    Println(g(1))\n    g = (x int) => x\n    f.Map(g)"},
 		{"Traverse, which runs on the caller", "Traverse(ArrayOf(1, 2), (x) => { n = n + x; FutureOf(x) })"},
 	}
 	for _, tc := range cases {

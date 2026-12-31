@@ -134,7 +134,8 @@ It does **not** cover:
   not report. The body of `Future(...)` rejects the same capture. Use a type
   that synchronizes itself, or an immutable value.
 - **A function value of unknown origin**: a parameter declared with a bare
-  `func` type, the result of a call, or one read from a field or a collection.
+  `func` type, the result of a call, one read from a field or a collection, or
+  one assigned to a `var` further down the same loop body.
   Declare a parameter you forward as `AsyncCallback[F]`, and each caller's
   closure is checked where it is written.
 
