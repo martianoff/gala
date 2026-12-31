@@ -247,6 +247,28 @@ val p = Person("Alice")
 val p2 = p.Copy("Bob")`,
 			expectedError: "Copy overrides must be named: Copy(field = value)",
 		},
+		{
+			name: "Unnamed override of a type whose own Copy takes nothing",
+			input: `package main
+
+struct Person(name string)
+
+func (p Person) Copy() Person = p
+
+val p2 = Person("Alice").Copy("Bob")`,
+			expectedError: "Copy overrides must be named: Copy(field = value)",
+		},
+		{
+			name: "Name that is neither a field nor a parameter of the type's own Copy",
+			input: `package main
+
+struct Person(name string)
+
+func (p Person) Copy(to string) string = to
+
+val p2 = Person("Alice").Copy(age = 30)`,
+			expectedError: "struct Person has no field age",
+		},
 	}
 
 	for _, tt := range tests {

@@ -1,0 +1,15 @@
+package main
+
+import "martianoff/gala/examples/go_struct_bridge"
+
+// A Go type's own Copy method is called with its arguments.
+
+func main() {
+    // Of a named slice, a struct and an interface
+    val tags = go_struct_bridge.NewTags("a")
+    Println(tags.Copy("b", "c"), tags.Copy())
+    val sheet = go_struct_bridge.Sheet(Name = "s")
+    Println(sheet.Copy("x", "y"))
+    val copier = go_struct_bridge.NewCopier()
+    Println(copier.Copy(4, (i) => i * i), copier.Copy(3, (i) => i + 1))
+}

@@ -1,0 +1,64 @@
+package main
+
+// A type's own Copy method is called with its arguments. Arguments that name
+// fields still copy the value with those fields replaced.
+
+struct Dir(Path string, Depth int)
+
+func (d Dir) Copy(to string, times int = 1) string = s"${d.Path} to $to x$times"
+
+struct Box[T any](Value T)
+
+func (b Box[T]) Copy(change func(T) T, fallback Option[T]) Tuple[T, T] =
+    (change(b.Value), fallback.GetOrElse(b.Value))
+
+struct Log(var Lines int)
+
+func (l *Log) Copy(lines int) int {
+    l.Lines = l.Lines + lines
+    return l.Lines
+}
+
+sealed type Shape {
+    case Circle(R int)
+    case Square(S int)
+}
+
+func (s Shape) Copy(label string) string = s"$label: $s"
+
+// Its parameter has a field's name: an argument of that name is the field
+struct Named(Name string)
+
+func (n Named) Copy(Name string) string = s"called with $Name"
+
+struct Plain(X int, Y int)
+
+// An interface's, and a Go type's
+type Copier interface {
+    Copy(to string, times int) string
+}
+
+func copyBy(c Copier) string = c.Copy("i", 4) + c.Copy(to = "j", times = 5)
+
+func main() {
+    val d = Dir("a", 1)
+    Println(d.Copy("b"), d.Copy("b", 2), d.Copy(to = "c"), d.Copy(times = 3, to = "d"))
+    Println(d.Copy(Path = "z"), d.Copy(Depth = 5, Path = "y"))
+    val text = d.Copy("e")
+    var e = d
+    val p = &e
+    Println(text.Size(), p.Copy("f"), p.Copy(Depth = 7))
+
+    Println(Box(3).Copy((x) => x + 1, None()), Box("s").Copy(_ + "!", Some("t")), Box(1).Copy(Value = 2))
+
+    var log = Log(1)
+    Println(log.Copy(2), log.Lines, log.Copy(Lines = 9).Lines)
+
+    val shape = Circle(2)
+    Println(shape.Copy("shape"), Circle(2).Copy(R = 3))
+
+    val n = Named("n")
+    Println(n.Copy("m"), n.Copy(Name = "m"))
+    Println(Plain(1, 2).Copy(Y = 3), Plain(1, 2).Copy())
+    Println(copyBy(d))
+}
