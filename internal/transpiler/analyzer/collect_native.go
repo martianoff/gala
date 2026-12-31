@@ -930,7 +930,10 @@ func (a *galaAnalyzer) fileTypeAliasesNative(nf nativeFile, pkgName string) map[
 		if target == "" {
 			continue
 		}
-		if resolved := a.resolveTypeWithParams(target, pkgName, nil); !resolved.IsNil() {
+		// Its own type parameters are names, not the package's types: the T
+		// of `type Alias[T any] Box[T]` beside a `struct T`.
+		typeParams, _ := a.nativeDeclaredTypeParams(typeDecl.TypeParameters(), pkgName)
+		if resolved := a.resolveTypeWithParams(target, pkgName, typeParams); !resolved.IsNil() {
 			aliases[id.GetText()] = resolved
 		}
 	}

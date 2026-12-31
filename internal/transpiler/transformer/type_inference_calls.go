@@ -611,6 +611,17 @@ func (t *galaASTTransformer) funcValueCallResult(fnType transpiler.Type) (transp
 	fnType, _ = transpiler.UnwrapSendable(fnType)
 	funcType, ok := fnType.(transpiler.FuncType)
 	if !ok {
+		// Through the alias's type arguments, if any (`Fn[int]`).
+		funcType, ok = t.followAliasChain(fnType).(transpiler.FuncType)
+	}
+	if !ok && (fnType.GetPackage() == "" || fnType.GetPackage() == t.packageName) {
+		// One declared further down the file has only the analyzer's record,
+		// keyed by the package's name.
+		if end, isAlias := t.aliasTargetByKey(t.packageName+"."+stripPackagePrefix(fnType.BaseName()), fnType); isAlias {
+			funcType, ok = t.followAliasChain(end).(transpiler.FuncType)
+		}
+	}
+	if _, isGeneric := fnType.(transpiler.GenericType); !ok && !isGeneric {
 		if underlying, isAlias := t.lookupTypeAlias(fnType.BaseName()); isAlias {
 			funcType, ok = underlying.(transpiler.FuncType)
 		}

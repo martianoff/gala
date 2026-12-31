@@ -1,0 +1,15 @@
+true true
+T(1) true
+T(3) true 4
+T(4) 4
+z T(5) 4
+4
+T(1)
+true 1 true
+leaf T(1) 3 branch true 2
+6 true
+4 3 T(7)
+true 1
+true 3 42
+6 4 9
+true T(11) 1.5 true in
