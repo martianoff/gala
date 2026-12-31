@@ -69,10 +69,12 @@ type innerScope struct {
 }
 
 // freeIn is parent inside n, an arm or a block.
-func (parent *innerScope) freeIn(n native.GalaNodeRef) *innerScope {
+func (t *galaASTTransformer) freeIn(parent *innerScope, n native.GalaNodeRef) *innerScope {
 	free := make(map[string]bool)
 	for _, c := range concurrency.FreeVariablesInSequenceNative(nil, []native.GalaNodeRef{n}) {
-		free[c.Name] = true
+		if _, isValue := t.valueUses(c); isValue {
+			free[c.Name] = true
+		}
 	}
 	return &innerScope{parent: parent, free: free}
 }
@@ -165,7 +167,7 @@ func (t *galaASTTransformer) varInValue(e exprSrc, s *innerScope) *varCapture {
 			if body, ok := c.bodyStmt(); ok {
 				value = body.exprSrc()
 			}
-			if v := t.varInArm(value, c.bodyBlock(), s.freeIn(n)); v != nil {
+			if v := t.varInArm(value, c.bodyBlock(), t.freeIn(s, n)); v != nil {
 				return v
 			}
 		}
@@ -192,7 +194,7 @@ func (t *galaASTTransformer) varInArm(value exprSrc, b blockSrc, s *innerScope) 
 	if len(stmts) == 0 {
 		return nil
 	}
-	s = s.freeIn(b.node)
+	s = t.freeIn(s, b.node)
 	for _, stmt := range stmts[:len(stmts)-1] {
 		before := s
 		for _, bound := range t.boundValues(stmt) {

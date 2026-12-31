@@ -29,7 +29,7 @@ type Walker struct{ w walk }
 // New is w's walk on the native tree. enter, when not nil, is called for
 // each function declaration (see EnterFunctionScope).
 func New(w *scopewalk.Walker, enter EnterFunctionScope) Walker {
-	return Walker{walk{w, w.Options(), enter}}
+	return Walker{walk{Walker: w, opts: w.Options(), enter: enter}}
 }
 
 // Walk descends node n. Nodes that affect scoping or contribute references
@@ -103,6 +103,9 @@ type walk struct {
 	*scopewalk.Walker
 	opts  scopewalk.Options
 	enter EnterFunctionScope
+	// in is the outermost string literal whose embedded expression is walked,
+	// no node outside any.
+	in native.GalaNodeRef
 }
 
 // ---------------------------------------------------------------------------
@@ -423,6 +426,9 @@ func (w walk) walkLiteral(lit native.LiteralNode) {
 	if !tok.Ok() {
 		return
 	}
+	if !w.in.Ok() {
+		w.in = lit.GalaNodeRef
+	}
 	// Each embedded expression is parsed on its own, into a native tree
 	// (parser.ParseExpressionTree), and walked in the current scope.
 	w.WalkInterpolatedParts(siteOf(tok.Token(), tok.GetText()), func(part string) {
@@ -450,7 +456,7 @@ func (w walk) walkCompositeLiteral(cl native.CompositeLiteralNode) {
 		}
 		if len(exprs) > 1 {
 			if name, at, ok := bareName(exprs[0]); ok {
-				w.Report(name, at, scopewalk.Use{Whole: true, KeyOf: namedType(cl.Type_())})
+				w.Report(name, at, scopewalk.Use{Whole: true, KeyOf: namedType(cl.Type_()), KeyIn: w.in})
 				exprs = exprs[1:]
 			}
 		}

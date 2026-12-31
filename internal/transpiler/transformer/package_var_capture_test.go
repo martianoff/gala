@@ -119,6 +119,9 @@ func TestCaptureLiteralKeys(t *testing.T) {
 		{"the key of a map type the closure declares", "Println(Future(() => {\n        type Tally map[int]int\n        val m = Tally{Value: 1}\n        return m[3]\n    }).Get())", `var "Value"`},
 		{"a local type over a struct", "type Twig Node\n    Println(FutureOf(1).Map((x) => Twig{Value: x}).Get().Value)", ""},
 		{"the key of a local type over a map type", "type Tally Counts\n    Println(FutureOf(1).Map((x) => Tally{Value: x}).Get())", `var "Value"`},
+		{"an interpolated literal of a struct the closure declares", "Println(FutureOf(1).Map((x) => {\n        type Counts struct { Value int }\n        return s\"${Counts{Value: x}.Value}\"\n    }).Get())", ""},
+		{"the key of an interpolated map type the closure declares", "Println(Future(() => {\n        type Tally map[int]int\n        return s\"${Tally{Value: 1}}\"\n    }).Get())", `var "Value"`},
+		{"an arm's name bound beside a field of the same name", "Println(FutureOf(1).Map(if (model.team == \"\") {\n        val n = Node{Value: 1}\n        val (Value, b) = pair()\n        (x int) => x + Value + b + n.Value\n    } else (x int) => x).Get())", ""},
 		{"a Go map's key", `Println(FutureOf("a").Map((x) => url.Values{Name: go_interop.SliceOf(x)}).Get())`, `var "Name"`},
 	}
 	for _, tc := range cases {
@@ -141,7 +144,7 @@ func TestCaptureLiteralKeys(t *testing.T) {
 				"run.gala":     "package app\n\n" + imports + ")\n\nfunc Run(model AppModel) {\n    " + tc.body + "\n}\n",
 				"state.gala": "package app\n\nvar Value = 3\n\nvar Name = \"n\"\n\nstruct Node(Value int)\n\n" +
 					"type Leaf Node\n\ntype Counts map[int]int\n\ntype Table[K comparable, V any] map[K]V\n\n" +
-					"struct Box[T any](Value T)\n\nstruct View(model string)\n\n" +
+					"struct Box[T any](Value T)\n\nstruct View(model string)\n\nfunc pair() Tuple[int, int] = (1, 2)\n\n" +
 					"struct AppModel(team string, var attempts int)\n",
 				"point.go": "package app\n\ntype GoPoint struct{ Value int }\n\ntype GoTable[K comparable, V any] map[K]V\n",
 			}, "run.gala")

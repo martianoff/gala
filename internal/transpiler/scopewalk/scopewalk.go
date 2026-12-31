@@ -90,6 +90,9 @@ type Use struct {
 	Path  string
 	Whole bool
 	KeyOf native.TypeNode
+	// KeyIn is the string literal a KeyOf inside an interpolation is written
+	// in: KeyOf is then a node of the embedded expression's own tree.
+	KeyIn native.GalaNodeRef
 }
 
 // Site is the token a reference is reported at: normally the identifier

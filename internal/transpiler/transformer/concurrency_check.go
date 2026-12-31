@@ -266,7 +266,7 @@ func (t *galaASTTransformer) valueUses(c concurrency.Capture) (concurrency.Captu
 		return c, true
 	}
 	for _, key := range c.Keys {
-		if t.writtenHasValueKeys(key.Type) {
+		if t.writtenHasValueKeys(key.Type, key.In) {
 			if !c.Used() {
 				c.Pos = key.Pos
 			}
@@ -277,13 +277,19 @@ func (t *galaASTTransformer) valueUses(c concurrency.Capture) (concurrency.Captu
 	return c, c.Used()
 }
 
-// writtenHasValueKeys is hasValueKeys of typ, a literal's type as written. A
-// type declared in the function around it is read off its declaration, which is
-// not lowered yet when the literal's closure is checked.
-func (t *galaASTTransformer) writtenHasValueKeys(typ native.TypeNode) bool {
+// writtenHasValueKeys is hasValueKeys of typ, a literal's type as written, in
+// the string literal in when that is a node. A type declared in the function
+// around it is read off its declaration, which is not lowered yet when the
+// literal's closure is checked.
+func (t *galaASTTransformer) writtenHasValueKeys(typ native.TypeNode, in native.GalaNodeRef) bool {
 	name, at := galaparser.NativeText(typ.QualifiedIdentifier().GalaNodeRef), typ.GalaNodeRef
 	for {
 		decl, ok := localTypeDecl(name, at)
+		if !ok && in.Ok() {
+			// An interpolated expression has a tree of its own.
+			at, in = in, native.GalaNodeRef{}
+			decl, ok = localTypeDecl(name, at)
+		}
 		if !ok {
 			break
 		}
@@ -357,11 +363,8 @@ func (t *galaASTTransformer) hasValueKeys(typ transpiler.Type) bool {
 	case transpiler.MapType, transpiler.ArrayType:
 		return true
 	}
-	if under.GetPackage() == "" || t.getTypeMeta(under.BaseName()) != nil {
-		return false
-	}
-	_, data, _ := t.goDeclaredType(under, nil)
-	return data == nil
+	named := t.followAliasChain(typ)
+	return t.getTypeMeta(named.BaseName()) == nil && t.goStructShape(named) == nil
 }
 
 // isReassignable reports whether name is a `var` the package may reassign: a

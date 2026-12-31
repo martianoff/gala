@@ -279,7 +279,9 @@ identifier over a missed capture:
 - the **callee of a bare call** `foo(…)` is reported as a free variable;
 - **bracketed arguments** `x[…]` (index vs. explicit type argument are
   syntactically indistinguishable) are walked as value references;
-- **composite-literal keys** are treated as value positions;
+- a **composite-literal key** is a value unless the literal's type is known to be
+  a struct, whose field it then names (`Node{Value: 7}` does not use a variable
+  `Value`);
 - a node reached only by **generic recursion** contributes every bare identifier
   it contains.
 

@@ -86,6 +86,7 @@ func (c Capture) Used() bool { return c.Whole || len(c.Paths) > 0 }
 // LiteralKey is a bare key of a composite literal of the named type Type.
 type LiteralKey struct {
 	Type native.TypeNode
+	In   native.GalaNodeRef // the string literal Type is written in (scopewalk.Use.KeyIn)
 	Pos  transpiler.SourcePos
 }
 
@@ -95,8 +96,9 @@ type LiteralKey struct {
 //
 //   - ParseInterpolations: a variable referenced only inside `s"…$x"` is a real
 //     capture and must be seen.
-//   - SkipCompositeLiteralKeys stays false: walking a keyed element's key can
-//     only add a spurious name, never hide one.
+//   - SkipCompositeLiteralKeys stays false: a keyed element's key may be a
+//     value. It is kept apart (Capture.Keys), since it is a struct's field name
+//     otherwise, which the literal's type tells.
 //   - BindWholePattern stays false: the precise split reports a constructor
 //     name as a reference (harmless) while binding the names the pattern
 //     actually introduces (required for correctness).
@@ -156,7 +158,7 @@ func (c *captureCollector) Reference(name string, at scopewalk.Site, use scopewa
 		c.index[name] = idx
 	}
 	if use.KeyOf.Ok() {
-		c.out[idx].Keys = append(c.out[idx].Keys, LiteralKey{Type: use.KeyOf, Pos: pos})
+		c.out[idx].Keys = append(c.out[idx].Keys, LiteralKey{Type: use.KeyOf, In: use.KeyIn, Pos: pos})
 		return
 	}
 	if !c.out[idx].Used() {
