@@ -158,3 +158,108 @@ func TestCaptureLiteralKeys(t *testing.T) {
 		})
 	}
 }
+
+// TestPackageFuncValueCapture: a package-level function value that captures a
+// package var is GALA-E0037 as a Future's callback, whichever file of the
+// package declares it, and wherever.
+func TestPackageFuncValueCapture(t *testing.T) {
+	cases := []struct{ name, decls, callback, want string }{
+		{"a lambda", "val bump = (x int) => x + total", "bump", `var "total"`},
+		{"called in the callback", "val bump = (x int) => x + total", "(x) => bump(x)", `var "total"`},
+		{"a second name", "val g = (x int) => x + total\n\nval bump = g", "bump", `var "total"`},
+		{"a lambda calling another", "val g = (x int) => x + total\n\nval bump = (x int) => g(x)", "bump", `var "total"`},
+		{"chosen by an if", "val bump = if (on) (x int) => x + total else (x int) => x", "bump", `var "total"`},
+		{"in parentheses", "val bump = ((x int) => x + total)", "bump", `var "total"`},
+		{"held in a var", "var bump = (x int) => x + total", "bump", `var "total"`},
+		{"chosen by an if with blocks", "val bump = if (on) { (x int) => x + total } else { (x int) => x }", "bump", `var "total"`},
+		{"chosen by a match", "val bump = limit match {\n    case 1 => (x int) => x + total\n    case _ => (x int) => x\n}", "bump", `var "total"`},
+		{"chosen by a match with blocks", "val bump = limit match {\n    case 1 => {\n        val k = 1\n        (x int) => x + k + total\n    }\n    case _ => (x int) => x\n}", "bump", `var "total"`},
+		{"one of a tuple", "val (bump, idle) = ((x int) => x + total, (x int) => x)", "bump", `var "total"`},
+		{"the other of a tuple", "val (idle, bump) = ((x int) => x + total, (x int) => x)", "bump", ""},
+		{"a pattern named like the var", "val bump = limit match {\n    case total => (x int) => x + total\n}", "bump", ""},
+		{"a local named like the var", "val bump = if (on) {\n    val total = 1\n    (x int) => x + total\n} else { (x int) => x }", "bump", ""},
+		{"chosen by a nested if", "val bump = if (on) {\n    if (limit > 1) { (x int) => x + total } else { (x int) => x }\n} else { (x int) => x }", "bump", `var "total"`},
+		{"a block that also reads the var", "val bump = if (on) {\n    val k = total\n    (x int) => x + total + k\n} else { (x int) => x }", "bump", `var "total"`},
+		{"a block's val", "val bump = if (on) {\n    val g = (x int) => x + total\n    g\n} else { (x int) => x }", "bump", `var "total"`},
+		{"a block that reads the var once", "val bump = if (on) {\n    val k = total\n    (x int) => x + k\n} else { (x int) => x }", "bump", ""},
+		{"a block's val hiding another", "val g = (x int) => x + total\n\nval bump = if (on) {\n    val g = (x int) => x\n    g\n} else { (x int) => x }", "bump", ""},
+		{"a typed pattern named like the var", "val bump = limit match {\n    case total: int => (x int) => x + total\n}", "bump", ""},
+		{"no var", "val bump = (x int) => x + 1", "bump", ""},
+		{"a val", "val bump = (x int) => x + limit", "bump", ""},
+		{"a parameter named like the var", "val bump = (total int) => total + 1", "bump", ""},
+		{"a var read once", "val bump = adder(total)", "bump", ""},
+		{"the value a function var has", "var g = (x int) => x\n\nval bump = g", "bump", ""},
+	}
+	const head = "package app\n\nimport . \"martianoff/gala/concurrent\"\n\n"
+	for _, tc := range cases {
+		run := "func Run() {\n    Println(FutureOf(1).Map(" + tc.callback + ").Get())\n}\n"
+		decls := "\nvar total = 0\n\nval on = true\n\nval limit = 3\n\nfunc adder(k int) func(int) int = (x) => x + k\n\n" + tc.decls + "\n"
+		for layout, files := range map[string]map[string]string{
+			"declared above":           {"run.gala": head + decls + "\n" + run},
+			"declared below":           {"run.gala": head + run + decls},
+			"declared in another file": {"run.gala": head + run, "state.gala": "package app\n" + decls},
+		} {
+			t.Run(tc.name+", "+layout, func(t *testing.T) {
+				files["gala.mod"] = "module example.com/app\n\ngala dev\n"
+				_, err := transpileInModule(t, files, "run.gala")
+				if tc.want == "" {
+					require.NoError(t, err)
+					return
+				}
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), "GALA-E0037")
+				assert.Contains(t, err.Error(), tc.want)
+			})
+		}
+	}
+}
+
+// TestCallbackArmAssigned: a callback chosen by an if whose block yields a
+// function variable is GALA-E0037 when a function literal or a for header in
+// the block gives that variable a function capturing a var.
+func TestCallbackArmAssigned(t *testing.T) {
+	trans := newConcurrencyTranspiler()
+	cases := []struct {
+		name, arm string
+		captures  bool
+	}{
+		{"a closure assigns it", "val taint = () => { h = (x int) => x + n }\n        taint()", true},
+		{"a closure that returns assigns it", "val taint = () => {\n            h = (x int) => x + n\n            return 1\n        }\n        Println(taint())", true},
+		{"a for's post statement assigns it", "for i := 0; i < 1; h = (x int) => x + n {\n            Println(i)\n            break\n        }", true},
+		{"a closure assigns a harmless one", "val taint = () => { h = (x int) => x + 1 }\n        taint()", false},
+		{"a closure assigns its own", "val taint = () => {\n            var h = (x int) => x\n            h = (x int) => x + n\n            Println(h(1))\n        }\n        taint()", false},
+		{"a closure's parameter hides the var", "val taint = (n int) => { h = (x int) => x + n }\n        taint(1)", false},
+		{"it is replaced after the closure ran", "val taint = () => { h = (x int) => x + n }\n        taint()\n        h = (x int) => x", false},
+		{"a placeholder in an earlier statement", "val k = twice(_ * 2)\n        Println(k)\n        _ = one(1)", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := trans.Transpile(`package main
+
+import . "martianoff/gala/concurrent"
+
+func one(x int) int = x
+
+func twice(f func(int) int) int = f(f(1))
+
+func main() {
+    var n = 1
+    n = n + 1
+    val f = FutureOf(1).Map(if (n > 1) {
+        var h = (x int) => x
+        `+tc.arm+`
+        h
+    } else (x int) => x)
+    Println(f.Get())
+}
+`, "")
+			if !tc.captures {
+				require.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "GALA-E0037")
+			assert.Contains(t, err.Error(), `var "n"`)
+		})
+	}
+}

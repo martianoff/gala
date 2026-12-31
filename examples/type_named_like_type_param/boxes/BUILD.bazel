@@ -1,0 +1,9 @@
+load("@rules_gala//gala:defs.bzl", "gala_library")
+
+gala_library(
+    name = "boxes",
+    srcs = ["boxes.gala"],
+    importpath = "martianoff/gala/examples/type_named_like_type_param/boxes",
+    visibility = ["//visibility:public"],
+    deps = ["//examples/type_named_like_type_param/units"],
+)

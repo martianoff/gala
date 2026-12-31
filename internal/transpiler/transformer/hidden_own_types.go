@@ -31,7 +31,12 @@ func (t *galaASTTransformer) qualifyHiddenOwnNames(typ transpiler.Type, declKey 
 	// declKey is the key the type is registered by, not a name to resolve:
 	// the type may be one a type parameter in scope hides.
 	var own []string
-	if meta := t.typeMetas[declKey]; meta != nil {
+	// An alias's key is bare, its metadata's qualified outside package main.
+	meta := t.typeMetas[declKey]
+	if meta == nil {
+		meta = t.typeMetas[t.packageName+"."+declKey]
+	}
+	if meta != nil {
 		own = meta.TypeParams
 	}
 	return t.spellHidden(typ, t.hiddenOwnSubst(own))

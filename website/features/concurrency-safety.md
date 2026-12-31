@@ -119,8 +119,9 @@ The check covers what a function shows about itself:
 
 - a `var` it names, in the body, in a nested lambda, in an interpolated string
   or in a by-name argument;
-- a `var` captured by a local function value (`val g = (x int) => x + n`) that
-  the callback calls or that is passed as the callback;
+- a `var` captured by a function value (`val g = (x int) => x + n`) that the
+  callback calls or that is passed as the callback, whether the value is local
+  or declared anywhere in the package;
 - a pointer-receiver method value of a `var` (`fut.Map(counter.Inc)`), which
   keeps the variable's address;
 - the statements after a `bind` over a `Future`, which are the callback of its
@@ -138,6 +139,14 @@ It does **not** cover:
   one assigned to a `var` further down the same loop body.
   Declare a parameter you forward as `AsyncCallback[F]`, and each caller's
   closure is checked where it is written.
+- **A function variable assigned out of order.** The check follows assignments
+  in the order they are written, not along every path. One that a later loop
+  iteration, a closure that runs after a reassignment, or a by-name argument
+  that runs late gives a capturing function is missed. In the other direction,
+  once a branch, a loop or a closure may have assigned a function capturing a
+  `var`, the variable stays rejected after it, even when the branch returned or
+  put a safe function back, or the closure is never called. Bind the callback to
+  a `val` where you choose it.
 
 A `Sendable` function may be passed where an `AsyncCallback` is expected; the reverse is GALA-E0037.
 

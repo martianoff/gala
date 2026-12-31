@@ -714,6 +714,7 @@ type compositeStruct struct {
 	typeArgs        typeSubstMap // typeArgSub as types, on first use
 	typeArgsDone    bool
 	goStruct        *transpiler.GoTypeData
+	name            string // the struct's resolved name
 	// order is the struct's fields in declaration order, for a literal
 	// written without keys; nil when it is not known to be complete.
 	order []string
@@ -723,6 +724,7 @@ type compositeStruct struct {
 // type info is consulted only for a type GALA declares no fields for.
 func (t *galaASTTransformer) compositeStructOf(typeExpr ast.Expr, resolvedTypeName string, meta *transpiler.TypeMetadata, typeArgSubst map[string]ast.Expr) *compositeStruct {
 	s := &compositeStruct{
+		name:            resolvedTypeName,
 		fields:          t.structFields[resolvedTypeName],
 		fieldTypes:      t.structFieldTypes[resolvedTypeName],
 		typeParamsKnown: meta != nil,
@@ -812,6 +814,13 @@ func (t *galaASTTransformer) lowerFieldValue(s *compositeStruct, name string, va
 	var fieldType transpiler.Type
 	if name != "" {
 		fieldType = t.fieldSlot(s, name)
+		declared := t.fieldSlotOf(s.name, name, s.fieldTypes[name])
+		if typeArgs := t.compositeTypeArgs(s); typeArgs != nil {
+			declared = t.substituteInType(declared, typeArgs)
+		}
+		if err := t.enforceFieldCaptures(declared, argValue{expr: value, lambda: t.lambdaIn(value)}); err != nil {
+			return nil, err
+		}
 	}
 	expr, err := t.lowerAgainst(value, typedSlot(fieldType), false)
 	if err != nil || name == "" {

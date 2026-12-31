@@ -19,7 +19,7 @@ Four shapes trigger it:
    Future(() => counter + 1)   // ← GALA-E0037
    ```
 
-   A `Future`'s callback may not capture the `var` through a local function value
+   A `Future`'s callback may not capture the `var` through a function value
    either, and the statements after a `bind` over a `Future` are such a callback:
 
    ```gala

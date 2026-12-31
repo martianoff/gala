@@ -2,6 +2,7 @@ package transformer
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"martianoff/gala/galaerr"
@@ -68,36 +69,60 @@ func (t *galaASTTransformer) sendableMetaResolver() concurrency.MetadataResolver
 // explicit lambda is analysed directly, a by-name expression is analysed as a thunk body.
 // Returns nil for non-boundary parameters.
 func (t *galaASTTransformer) checkSendableArg(ctx callContext, argIdx int, v argValue) error {
-	raw, _, _, ok := t.boundaryParamAt(ctx, argIdx)
+	raw, typeParams, _, ok := t.boundaryParamAt(ctx, argIdx)
 	if !ok {
 		return nil
 	}
-	return t.enforceBoundaryCaptures(raw, v)
+	return t.enforceParamCaptures(raw, slices.Concat(typeParams, ctx.recvTypeParams), v)
 }
 
 // checkSendableNamedArg is the named-argument counterpart of checkSendableArg:
 // it gates the capture-safety check on the declared type of the parameter whose
 // name matches argName being a boundary.
 func (t *galaASTTransformer) checkSendableNamedArg(ctx callContext, argName string, v argValue) error {
-	raw, ok := boundaryParamByName(ctx, argName)
+	raw, typeParams, ok := boundaryParamByName(ctx, argName)
 	if !ok {
 		return nil
 	}
-	return t.enforceBoundaryCaptures(raw, v)
+	return t.enforceParamCaptures(raw, slices.Concat(typeParams, ctx.recvTypeParams), v)
+}
+
+// enforceParamCaptures is enforceBoundaryCaptures for a parameter declared as
+// raw by a function or method with the type parameters typeParams. One of them
+// is no alias of its name, and any other name is the package's, whatever the
+// caller declares.
+func (t *galaASTTransformer) enforceParamCaptures(raw transpiler.Type, typeParams []string, v argValue) error {
+	if transpiler.IsUnusable(raw) || slices.Contains(typeParams, raw.BaseName()) {
+		return nil
+	}
+	return t.enforceSlotCaptures(raw, t.boundarySlot(raw, false), v)
 }
 
 // enforceBoundaryCaptures runs the capture check slot, the declared type of
 // the parameter or field v fills, asks for: every capture of a `Sendable[F]`
 // must be shareable, an `AsyncCallback[F]` may capture no reassignable `var`,
-// and any other type is no boundary.
+// and any other type is no boundary. A slot may name the marker through an
+// alias (`type Thunk Sendable[func() int]`); one that names a marker around no
+// function (`type Pinned Sendable[Point]`) takes a value, which captures
+// nothing.
 func (t *galaASTTransformer) enforceBoundaryCaptures(slot transpiler.Type, v argValue) error {
-	switch {
-	case transpiler.IsSendable(slot):
-		return t.enforceSendableCapturesInArg(v)
-	case transpiler.IsAsyncCallback(slot):
-		return t.enforceCallbackCaptures(slot, v)
+	return t.enforceSlotCaptures(slot, t.boundarySlot(slot, true), v)
+}
+
+// enforceSlotCaptures is enforceBoundaryCaptures for a slot written as written,
+// whose aliases lead to slot (boundarySlot).
+func (t *galaASTTransformer) enforceSlotCaptures(written, slot transpiler.Type, v argValue) error {
+	inner, marked := transpiler.UnwrapSendable(slot)
+	if !marked {
+		return nil
 	}
-	return nil
+	if _, direct := transpiler.UnwrapSendable(written); !direct && !t.takesFunction(inner, v) {
+		return nil
+	}
+	if transpiler.IsSendable(slot) {
+		return t.enforceSendableCapturesInArg(v)
+	}
+	return t.enforceCallbackCaptures(slot, v)
 }
 
 // enforceSendableCapturesInArg runs the capture-safety check for v, an
@@ -109,31 +134,193 @@ func (t *galaASTTransformer) enforceSendableCapturesInArg(v argValue) error {
 	return t.enforceSendableCapturesInExpr(v.expr)
 }
 
+// takesFunction reports whether v fills a slot of type inner, a boundary
+// marker's, as a function: inner is a function type, or v is a function, which
+// says so where inner is a type parameter still to be inferred, or a name a
+// local type hides here.
+func (t *galaASTTransformer) takesFunction(inner transpiler.Type, v argValue) bool {
+	if v.lambda.ok() || t.resolveTranspilerTypeAsFuncType(inner) != nil {
+		return true
+	}
+	if transpiler.IsUnusable(inner) {
+		return false
+	}
+	name := inner.BaseName()
+	return (t.getTypeMeta(name) == nil || t.isLocalTypeName(name)) &&
+		t.resolveTranspilerTypeAsFuncType(t.trialArgType(v.expr)) != nil
+}
+
+// enforceFieldCaptures runs the check of enforceBoundaryCaptures for v, a value
+// given to a field whose slot is slot (fieldSlotOf), when that is not an
+// argument of the constructor of a struct declared in shorthand: by an
+// assignment, a Copy override or a braced literal. A value of a field that holds
+// no function (`Sendable[Point]`) is no closure, and a function moved from
+// another marked field was checked when that was given it.
+func (t *galaASTTransformer) enforceFieldCaptures(slot transpiler.Type, v argValue) error {
+	inner, marked := transpiler.UnwrapSendable(slot)
+	if !marked || !t.takesFunction(inner, v) || t.movesSendableField(v) {
+		return nil
+	}
+	return t.enforceSlotCaptures(slot, slot, v)
+}
+
+// fieldSlotOf is what the capture check reads a field of the struct named
+// structName as: recorded, the field's type as the struct declares it, with the
+// marker the record may have lost, followed through its aliases where the
+// struct is declared. The caller substitutes the struct's type arguments after,
+// for they are named where the value is given: a field typed by a type
+// parameter is no boundary, whatever that is given.
+func (t *galaASTTransformer) fieldSlotOf(structName, field string, recorded transpiler.Type) transpiler.Type {
+	typ := t.writtenFieldType(structName, field, recorded)
+	if transpiler.IsUnusable(typ) {
+		return typ
+	}
+	if meta := t.getTypeMeta(structName); meta != nil && slices.Contains(meta.TypeParams, typ.BaseName()) {
+		return typ
+	}
+	return t.boundarySlot(typ, t.isLocalTypeName(strings.TrimPrefix(structName, t.packageName+".")))
+}
+
+// movesSendableField reports whether v is the function a field declared
+// `Sendable[F]` of a value it names holds (`h.Run`). A field holding no function
+// is read when v runs, if v is made a thunk, so it is not moved.
+func (t *galaASTTransformer) movesSendableField(v argValue) bool {
+	name, members, ok := memberPath(v.expr)
+	if !ok || len(members) == 0 {
+		return false
+	}
+	typ, _ := t.lookupLocalBinding(name)
+	var slot transpiler.Type
+	for _, field := range members {
+		if typ, slot, ok = t.declaredFieldType(typ, field); !ok {
+			return false
+		}
+	}
+	inner, _ := transpiler.UnwrapSendable(slot)
+	return transpiler.IsSendable(slot) && t.resolveTranspilerTypeAsFuncType(inner) != nil
+}
+
+// declaredFieldType is the type of the field of owner, a GALA struct or a
+// pointer to one, and its slot (fieldSlotOf), with owner's type arguments.
+func (t *galaASTTransformer) declaredFieldType(owner transpiler.Type, field string) (typ, slot transpiler.Type, ok bool) {
+	owner = t.followAliasChain(owner)
+	if ptr, isPtr := owner.(transpiler.PointerType); isPtr {
+		owner = t.followAliasChain(ptr.Elem)
+	}
+	if transpiler.IsUnusable(owner) {
+		return nil, nil, false
+	}
+	meta := t.getTypeMeta(owner.BaseName())
+	if meta == nil {
+		return nil, nil, false
+	}
+	declared, ok := meta.Fields[field]
+	if !ok {
+		return nil, nil, false
+	}
+	return t.substituteOwnerArgs(owner, meta, declared),
+		t.substituteOwnerArgs(owner, meta, t.fieldSlotOf(owner.BaseName(), field, declared)), true
+}
+
+// boundarySlot is slot followed through its aliases to the boundary marker one
+// of them names (`type Thunk Sendable[func() int]`), or to the end of the
+// chain. An alias this file declares is read as it is written: typeAliases
+// holds it without its marker, or not yet when it is declared further down.
+// local says slot is written where the transformer is, so a type or type
+// parameter declared there hides the package's of its name; an alias's target,
+// and a declaration's parameter, name the package's.
+func (t *galaASTTransformer) boundarySlot(slot transpiler.Type, local bool) transpiler.Type {
+	for range len(t.typeAliases) + len(t.fileAliasDecls) + len(t.genericAliasDecls) + 1 {
+		if _, marked := transpiler.UnwrapSendable(slot); marked || transpiler.IsUnusable(slot) {
+			break
+		}
+		name := strings.TrimPrefix(slot.BaseName(), t.packageName+".")
+		hidden := t.isLocalTypeName(name)
+		var next transpiler.Type
+		var ok bool
+		switch {
+		case local && t.activeTypeParams[name]:
+		case local && t.markedAliases[name] != nil:
+			return t.markedAliases[name]
+		case local && hidden:
+			next, ok = t.aliasTarget(slot)
+		default:
+			local = false
+			if next, ok = t.fileAliasTarget(slot, name); ok {
+				break
+			}
+			if hidden {
+				next, ok = t.richAST.TypeAliases[name] // another file's
+			} else {
+				next, ok = t.aliasTarget(slot)
+			}
+		}
+		if !ok || next.BaseName() == slot.BaseName() {
+			break
+		}
+		slot = next
+	}
+	return slot
+}
+
+// fileAliasTarget is what typ stands for when it is the alias name this file
+// declares at its top level, above or below: its target as written, with typ's
+// type arguments in place of the alias's parameters.
+func (t *galaASTTransformer) fileAliasTarget(typ transpiler.Type, name string) (transpiler.Type, bool) {
+	d, declared := t.fileAliasDecls[name]
+	if !declared {
+		if d, declared = t.genericAliasDecls[name]; !declared {
+			return nil, false
+		}
+	}
+	target := t.writtenAliasTarget(name, d)
+	if g, ok := typ.(transpiler.GenericType); ok && len(g.Params) == len(d.typeParams) {
+		names := make([]string, len(d.typeParams))
+		for i, p := range d.typeParams {
+			names[i] = p.name
+		}
+		target = t.substituteConcreteTypes(target, names, g.Params)
+	}
+	return target, !target.IsNil()
+}
+
+// writtenFieldType is typ, the recorded type of a field of the struct named
+// structName, or the boundary marker the field is declared with where the
+// record lost it (writtenField).
+func (t *galaASTTransformer) writtenFieldType(structName, field string, typ transpiler.Type) transpiler.Type {
+	written := t.writtenField(structName, field)
+	if _, marked := transpiler.UnwrapSendable(written); marked {
+		return written
+	}
+	return typ
+}
+
 // boundaryParamByName returns the declared parameter type for the named
-// parameter argName, drawn from the method or function metadata in ctx.
-func boundaryParamByName(ctx callContext, argName string) (transpiler.Type, bool) {
+// parameter argName, drawn from the method or function metadata in ctx, and the
+// type parameters it may name.
+func boundaryParamByName(ctx callContext, argName string) (typ transpiler.Type, typeParams []string, ok bool) {
 	if ctx.methodMeta != nil {
 		for i, name := range ctx.methodMeta.ParamNames {
 			if name == argName && i < len(ctx.methodMeta.ParamTypes) {
-				return ctx.methodMeta.ParamTypes[i], true
+				return ctx.methodMeta.ParamTypes[i], ctx.methodMeta.TypeParams, true
 			}
 		}
 	}
 	if ctx.applyMethodMeta != nil {
 		for i, name := range ctx.applyMethodMeta.ParamNames {
 			if name == argName && i < len(ctx.applyMethodMeta.ParamTypes) {
-				return ctx.applyMethodMeta.ParamTypes[i], true
+				return ctx.applyMethodMeta.ParamTypes[i], ctx.applyTypeParams, true
 			}
 		}
 	}
 	if ctx.funcMeta != nil {
 		for i, name := range ctx.funcMeta.ParamNames {
 			if name == argName && i < len(ctx.funcMeta.ParamTypes) {
-				return ctx.funcMeta.ParamTypes[i], true
+				return ctx.funcMeta.ParamTypes[i], ctx.funcMeta.TypeParams, true
 			}
 		}
 	}
-	return transpiler.NilType{}, false
+	return transpiler.NilType{}, nil, false
 }
 
 // lambdaCaptures is the free variables l captures, none for no lambda. It
@@ -480,10 +667,16 @@ func (t *galaASTTransformer) metaFieldType(owner transpiler.Type, meta *transpil
 	if !ok {
 		return nil, false
 	}
+	return t.substituteOwnerArgs(owner, meta, ft), true
+}
+
+// substituteOwnerArgs is ft, the type of a field meta declares, with owner's
+// type arguments in place of the declaration's type parameters.
+func (t *galaASTTransformer) substituteOwnerArgs(owner transpiler.Type, meta *transpiler.TypeMetadata, ft transpiler.Type) transpiler.Type {
 	if g, isGeneric := owner.(transpiler.GenericType); isGeneric && len(meta.TypeParams) > 0 && len(g.Params) > 0 {
-		ft = t.substituteConcreteTypes(ft, meta.TypeParams, g.Params)
+		return t.substituteConcreteTypes(ft, meta.TypeParams, g.Params)
 	}
-	return ft, true
+	return ft
 }
 
 // unshareableVarCaptureError builds the GALA-E0037 error for a captured
@@ -620,9 +813,17 @@ func (s typeSrc) isSendable() bool {
 	// The marker's own name is the last identifier; any leading qualifier (a
 	// package alias) is ignored, matching transpiler.UnwrapSendable's
 	// package-agnostic base-name comparison.
-	if !s.ok() || !s.named() || s.lastName() != transpiler.TypeSendable {
-		return false
+	return s.boundaryMarker() == transpiler.TypeSendable
+}
+
+// boundaryMarker is the name of the boundary marker (transpiler.IsBoundaryMarker)
+// s is written with, "" for none.
+func (s typeSrc) boundaryMarker() string {
+	if !s.ok() || !s.named() || !transpiler.IsBoundaryMarker(s.lastName()) {
+		return ""
 	}
-	args, ok := s.typeArgs()
-	return ok && len(args) == 1
+	if args, ok := s.typeArgs(); !ok || len(args) != 1 {
+		return ""
+	}
+	return s.lastName()
 }

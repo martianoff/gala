@@ -52,6 +52,14 @@ func (t *galaASTTransformer) noteWrittenField(structName, field string, typ type
 	t.writtenFields[structName][field] = t.lowerWithMarkers(func() (ast.Expr, error) { return t.lowerType(typ) })
 }
 
+// noteMarkedField is noteWrittenField for a field whose type is a boundary
+// marker, of a struct declared in another form.
+func (t *galaASTTransformer) noteMarkedField(structName, field string, typ typeSrc) {
+	if typ.boundaryMarker() != "" {
+		t.noteWrittenField(structName, field, typ)
+	}
+}
+
 // writtenCalleeType is the function type of the value a call's callee fun
 // reads, as it is written, or nil when it is no such value. It is
 // calleeFuncType where nothing recorded the written type apart.
@@ -172,12 +180,29 @@ func (t *galaASTTransformer) writtenUnderAliases(typ transpiler.Type) transpiler
 			return typ
 		}
 		seen[bare] = true
-		target, known := t.writtenAliases[bare]
-		if !known {
-			target = t.lowerWithMarkers(func() (ast.Expr, error) { return t.aliasTargetExpr(d) })
-			t.writtenAliases[bare] = target
-		}
-		typ = target
+		typ = t.writtenAliasTarget(bare, d)
 	}
 	return nil
+}
+
+// writtenAliasTarget is the target of d, the alias this file declares as name,
+// as it is written. A generic alias's names d's type parameters.
+func (t *galaASTTransformer) writtenAliasTarget(name string, d typeDecl) transpiler.Type {
+	if target, known := t.writtenAliases[name]; known {
+		return target
+	}
+	target := t.lowerWithMarkers(func() (ast.Expr, error) {
+		if len(d.typeParams) > 0 {
+			t.pushScope()
+			defer t.popScope()
+			params, err := t.lowerTypeParams(d.typeParams)
+			if err != nil {
+				return nil, err
+			}
+			defer t.bindTypeParams(params.List...)()
+		}
+		return t.aliasTargetExpr(d)
+	})
+	t.writtenAliases[name] = target
+	return target
 }

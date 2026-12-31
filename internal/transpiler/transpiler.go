@@ -122,6 +122,12 @@ type PackageValMetadata struct {
 	// function or constructor, a generic call whose type arguments bind as
 	// Go binds them, or another such binding).
 	Certain bool
+	// Captures and Values say what a function value captures, as its
+	// initializer shows it: the names free in the lambdas the initializer is or
+	// chooses between, and the names whose values it may take (`val h = g`). The
+	// capture check (GALA-E0037) follows them to a `var`, for the file's own
+	// package only, so the analysis cache leaves them out.
+	Captures, Values []string
 
 	// Documentation and provenance, recorded for the same reason every other
 	// declaration records them: a package-level binding is a documented symbol
