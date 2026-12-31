@@ -3943,6 +3943,10 @@ func (t *galaASTTransformer) lowerFunctionArg(
 		s.declared = callCtx.funcMeta.ParamTypes[paramIdx]
 		s.declaredResults = t.declaredThunkResults(s.declared, callCtx)
 		s.callSlot = callCtx.slotType
+		s.bound = s.open && !slices.ContainsFunc(callCtx.funcMeta.TypeParams, func(tp string) bool {
+			typ := callCtx.inferredTypeSubst[tp]
+			return (typ == nil || callCtx.placeholderTypeParams[tp] && typ.IsAny()) && typeMentionsTypeParam(s.declared, []string{tp})
+		})
 	}
 	// A companion Apply whose type parameters its slot all binds (Try[U]
 	// binds Try's T to U) leaves only the enclosing declaration's in typ.
@@ -7961,9 +7965,9 @@ func (t *galaASTTransformer) valuelessLambdaError(l lambdaSrc) error {
 // slot itself spells with `any` (`func() any`, `func() Array[any]`,
 // `func() (any, error)`), so that a lambda filling it returns that type. In an expectation `any` otherwise
 // stands for a type not inferred yet: a callee's unbound type parameter, or
-// any type of an open slot.
+// any type of an open slot that may hold one (slot.bound).
 func (t *galaASTTransformer) declaresAnyResult(s slot) bool {
-	if s.open {
+	if s.open && !s.bound {
 		return false
 	}
 	ft := t.resolveTranspilerTypeAsFuncType(s.typ)

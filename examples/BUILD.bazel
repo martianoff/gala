@@ -7345,6 +7345,14 @@ gala_exec_test(
     deps = ["//collection_immutable"],
 )
 
+# A lambda whose type argument the call's slot gives with an `any` result
+# returns that `any` (#1891)
+gala_exec_test(
+    name = "lambda_slot_any_result",
+    src = "lambda_slot_any_result.gala",
+    expected = "lambda_slot_any_result.out",
+)
+
 # time_utils.TimeOfDay: a time of day parsed from a date-less layout, ordered,
 # formatted and put on a date
 gala_exec_test(

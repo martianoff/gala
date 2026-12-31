@@ -1,0 +1,24 @@
+package main
+
+// The type a call fills gives a type argument whose result is `any`: the
+// call's lambdas return that `any`, not the type of their bodies.
+
+func fold[U any](z U, f func(U, int) U) U = f(z, 1)
+
+struct Seq(N int)
+
+func (s Seq) Fold[U any](z U, f func(U, int) U) U = f(z, s.N)
+
+func boxed() func(int) any = fold((x int) => x * 2, (acc, n) => (y int) => acc(y + n))
+
+func main() {
+    val r func(int) any = fold((x int) => x, (acc, n) => (y int) => acc(y + n))
+    Println(r(2))
+    Println(boxed()(5))
+    val m func(int) any = Seq(3).Fold((x int) => s"<$x>", (acc, n) => (y int) => acc(y + n))
+    Println(m(2))
+
+    // A body's own type stands where nothing spells `any`
+    val own = fold((x int) => x + 1, (acc, n) => (y int) => acc(y) * n)
+    Println(own(2) + 1)
+}
