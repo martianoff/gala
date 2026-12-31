@@ -1,0 +1,98 @@
+package main
+
+import "martianoff/gala/examples/default_declaring_scope/lib"
+
+// A default argument means what its names mean where it is declared. The
+// caller's package-level names (#1914), its locals and the types it declares
+// in a function (#1932) never take their place.
+
+var Limit = 10
+
+val Base = 20
+
+var Count = 30
+
+struct Plain(N int)
+
+struct Other(N int)
+
+struct Box[T any](V T)
+
+type Tag Plain
+
+func kind(p any = Plain(N = 7)) string = p match {
+    case _: Plain => "plain"
+    case _ => "not plain"
+}
+
+func size(p Plain = Plain(N = 7)) int = p.N
+
+func boxed(b Box[int] = Box(3)) int = b.V
+
+func opt(o Option[Plain] = Some(Plain(4))) int = o.Map((p) => p.N).GetOrElse(0)
+
+func tagged(t Tag = Tag(N = 6)) int = t.N
+
+func made(f func(int) Plain = (n) => Plain(n * 2)) int = f(4).N
+
+struct Holder(P Plain = Plain(5))
+
+func (h Holder) With(p Plain = Plain(h.P.N + 1)) int = p.N
+
+func or[T any](v T, o Option[T] = None[T]()) Option[T] = o.OrElse(Some(v))
+
+func aliased() string {
+    type Plain Other
+    val o Plain = Other(N = 1)
+    s"${o.N} ${kind()} ${size()} ${opt()} ${made()} ${Holder().P.N} ${Holder().With()}"
+}
+
+func otherFields() string {
+    type Plain struct {
+        S string
+    }
+    type Box struct {
+        S string
+    }
+    type Tag int
+    val p = Plain(S = "local")
+    val b = Box(S = "box")
+    val t Tag = 1
+    s"${p.S} ${b.S} ${t} ${kind()} ${size()} ${boxed()} ${opt()} ${tagged()} ${made()} ${Holder().With()}"
+}
+
+func argument() string {
+    type Plain struct {
+        S string
+    }
+    val o = or(Plain(S = "mine"))
+    o.Map((p) => p.S).GetOrElse("none")
+}
+
+func nested() string {
+    val f func() string = () => {
+        type Plain struct {
+            S string
+        }
+        val p = Plain(S = "in")
+        s"${p.S} ${size()}"
+    }
+    f()
+}
+
+func locals() string {
+    val Limit = "l"
+    val Base = "b"
+    val Point = "p"
+    s"$Limit$Base$Point ${lib.Run()} ${lib.Reads()} ${lib.Calls()} ${lib.At()} ${lib.Config().Plus()}"
+}
+
+func main() {
+    Println(lib.Run(), lib.Reads(), lib.Calls(), lib.Named(), lib.At(), lib.Generic(), lib.In())
+    Println(lib.Config().N, lib.Config().P.X, lib.Config(N = 1).Plus(), Limit, Base, Count)
+    Println(kind(), size(), boxed(), opt(), tagged(), made(), Holder().With())
+    Println(aliased())
+    Println(otherFields())
+    Println(argument(), nested())
+    Println(locals())
+}

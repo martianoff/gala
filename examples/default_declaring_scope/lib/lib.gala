@@ -1,0 +1,41 @@
+package lib
+
+import "strings"
+
+struct Point(X int)
+
+struct Pair[A any, B any](L A, R B)
+
+sealed type Mode {
+    case Fast()
+    case Slow(By int)
+}
+
+val Base = 3
+
+var Count = 1
+
+func Limit() int = Base
+
+func Twice[T any](v T) Pair[T, T] = Pair(v, v)
+
+func Run(n int = Limit()) int = n
+
+func Reads(n int = Base + Count) int = n
+
+func Calls(f func(int) int = (x) => x + Limit()) int = f(1)
+
+func Named(s string = strings.Repeat("ab", Limit())) string = s
+
+func At(p Point = Point(Limit())) int = p.X
+
+func Generic(p Pair[int, int] = Twice(Limit())) int = p.L + p.R
+
+func In(m Mode = Slow(Limit())) string = m match {
+    case Fast() => "fast"
+    case Slow(by) => s"slow $by"
+}
+
+struct Config(N int = Limit(), P Point = Point(Base))
+
+func (c Config) Plus(n int = c.N + Limit()) int = c.N + n

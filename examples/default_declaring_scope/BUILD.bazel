@@ -1,0 +1,10 @@
+load("@rules_gala//gala:defs.bzl", "gala_exec_test")
+
+# #1914, #1932: a default argument means what its names mean where it is
+# declared, whatever the caller declares under them.
+gala_exec_test(
+    name = "default_declaring_scope",
+    src = "main.gala",
+    expected = "main.out",
+    deps = ["//examples/default_declaring_scope/lib"],
+)

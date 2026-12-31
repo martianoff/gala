@@ -77,13 +77,19 @@ func (t *galaASTTransformer) scopeLocalTypeName(name string) {
 	if t.currentScope == nil {
 		return
 	}
-	t.currentScope.onPop = append(t.currentScope.onPop,
-		saveEntry(t.structFields, name),
-		saveEntry(t.structFieldTypes, name),
-		saveEntry(t.structImmutFields, name),
-		saveEntry(t.typeMetas, name),
-		saveEntry(t.typeAliases, name),
-	)
+	outer := t.typeEntries(name)
+	delete(t.structFields, name)
+	delete(t.structFieldTypes, name)
+	delete(t.structImmutFields, name)
+	delete(t.typeMetas, name)
+	delete(t.typeAliases, name)
+	t.currentScope.onPop = append(t.currentScope.onPop, outer)
+	if t.currentScope.outerTypes == nil {
+		t.currentScope.outerTypes = map[string]func(){}
+	}
+	if _, again := t.currentScope.outerTypes[name]; !again {
+		t.currentScope.outerTypes[name] = outer
+	}
 	// A top-level alias declared further down whose target names it
 	// (`type W T2` beside a local `type T2 string`) means the top-level type,
 	// which the local one hides here: it is left unknown, as before it is
@@ -101,6 +107,59 @@ func (t *galaASTTransformer) isLocalStruct(name string) bool {
 	return t.isLocalTypeName(name) && t.typeMetas[name] != nil
 }
 
+// typeEntries returns what puts the transformer's bare-name entries for the
+// type name back to what they are now.
+func (t *galaASTTransformer) typeEntries(name string) func() {
+	restores := []func(){
+		keepEntry(t.structFields, name),
+		keepEntry(t.structFieldTypes, name),
+		keepEntry(t.structImmutFields, name),
+		keepEntry(t.typeMetas, name),
+		keepEntry(t.typeAliases, name),
+	}
+	return func() {
+		for _, restore := range restores {
+			restore()
+		}
+	}
+}
+
+// hideUseSiteTypes makes each type name a block around the scope use declares
+// mean what it means outside every such block, but for those keep holds, and
+// returns what undoes it: a default is lowered at its use site, whose local
+// types were not in scope where it was written.
+func (t *galaASTTransformer) hideUseSiteTypes(use *scope, keep func(name string) bool) (undo func()) {
+	outermost := map[string]func(){}
+	for s := use; s != nil; s = s.parent {
+		for name, outer := range s.outerTypes {
+			if !keep(name) {
+				outermost[name] = outer
+			}
+		}
+	}
+	undos := make([]func(), 0, len(outermost))
+	for name, outer := range outermost {
+		undos = append(undos, t.typeEntries(name))
+		outer()
+	}
+	return func() {
+		for _, u := range undos {
+			u()
+		}
+	}
+}
+
+// localTypeAt reports whether a block of the scopes from s up declares a type
+// of the bare name name.
+func localTypeAt(s *scope, name string) bool {
+	for ; s != nil; s = s.parent {
+		if s.localTypes[name] {
+			return true
+		}
+	}
+	return false
+}
+
 // isLocalTypeName reports whether a type declaration in a block in scope
 // declares name.
 func (t *galaASTTransformer) isLocalTypeName(name string) bool {
@@ -115,8 +174,15 @@ func (t *galaASTTransformer) isLocalTypeName(name string) bool {
 // saveEntry deletes m[key] and returns a func that puts m[key] back to what it
 // was: its old value, or absent.
 func saveEntry[V any](m map[string]V, key string) func() {
-	old, had := m[key]
+	restore := keepEntry(m, key)
 	delete(m, key)
+	return restore
+}
+
+// keepEntry returns a func that puts m[key] back to what it is now: its value,
+// or absent.
+func keepEntry[V any](m map[string]V, key string) func() {
+	old, had := m[key]
 	return func() {
 		if had {
 			m[key] = old

@@ -1,0 +1,7 @@
+3 4 4 ababab 3 6 slow 3
+3 3 5 10 20 30
+plain 7 3 4 6 8 6
+1 plain 7 4 8 5 6
+local box 1 plain 7 3 4 6 8 6
+mine in 7
+lbp 3 4 4 3 9

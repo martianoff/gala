@@ -1,0 +1,189 @@
+package transformer_test
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// TestDefaultMeansItsDeclaringScope pins that a default argument's names mean
+// what they mean where it is declared, whatever the code that leaves the
+// argument out declares under them: a package-level name (#1914), a local, or
+// a type a block declares (#1932).
+func TestDefaultMeansItsDeclaringScope(t *testing.T) {
+	const lib = `package lib
+
+import "strings"
+
+struct Point(X int)
+
+type Unit Point
+
+val base = 3
+
+val Base = 4
+
+func limit() int = 5
+
+func Limit() int = 6
+
+func Up(s string = strings.ToUpper("a")) string = s
+
+func Exported(n int = Limit() + Base) int = n
+
+func Typed(p Point = Point(1), u Unit = Unit(2)) int = p.X + u.X
+
+func Nested(n int = Exported()) int = n
+`
+	const native = `package main
+
+type Native struct{ N int }
+
+type Num int
+`
+	tests := []struct {
+		name, main   string
+		want, reject []string
+	}{
+		{"another package's names, the caller's under them", `import "example.com/def/lib"
+
+var Limit = 10
+val Base = "b"
+
+struct Point(S string)
+
+func main() {
+    Println(lib.Exported(), lib.Typed(), lib.Nested(), lib.Up(), Limit, Base, Point("s"))
+}`, []string{"lib.Exported(lib.Limit()+lib.Base.Get())", "lib.Typed(lib.Point{"}, nil},
+		{"another package's names, the caller's locals and local types", `import "example.com/def/lib"
+
+func main() {
+    type Point struct {
+        S string
+    }
+    val Limit = 1
+    Println(lib.Exported(), lib.Typed(), Point(S = "s"), Limit)
+}`, []string{"lib.Exported(lib.Limit()", "lib.Typed(lib.Point{"}, nil},
+		{"a type of the package's .go file", `func f(n Native = Native(N = 1), m Num = Num(2)) int = n.N + int(m)
+
+func main() {
+    type Native struct {
+        S string
+    }
+    type Num string
+    val x Num = "x"
+    Println(f(), Native(S = "s"), x)
+}`, []string{"_gala_default_Native_", "_gala_default_Num_"}, nil},
+		{"a dot-imported type", `import . "example.com/def/lib"
+
+func f(p Point = Point(3)) int = p.X
+
+func main() {
+    type Point struct {
+        S string
+    }
+    Println(f(), Point(S = "s"))
+}`, []string{"_gala_default_Point_", "= Point\n"}, nil},
+		{"a generic type and a sealed case", `struct Pair[A any, B comparable](L A, R B)
+
+sealed type Mode {
+    case Fast()
+    case Slow(By int)
+}
+
+func f(p Pair[int, string] = Pair(1, "r"), m Mode = Slow(2)) string = s"${p.L} $m"
+
+func main() {
+    type Pair struct {
+        S string
+    }
+    type Slow int
+    val s Slow = 1
+    Println(f(), Pair(S = "s"), s)
+}`, []string{"_gala_default_Slow_"}, nil},
+		{"a local val named like the type", `struct Point(X int)
+
+func f(p Point = Point(3)) int = p.X
+
+func main() {
+    val Point = 1
+    Println(f(), Point)
+}`, []string{"_gala_default_Point_"}, nil},
+		{"a local type named like the function", `func Limit() int = 3
+
+func f(n int = Limit()) int = n
+
+func main() {
+    type Limit string
+    val s Limit = "s"
+    Println(f(), s)
+}`, []string{"_gala_default_Limit_"}, nil},
+		{"a local type as the type argument", `struct Point(X int)
+
+func f[T any](v T, o Option[T] = None[T]()) Option[T] = o.OrElse(Some(v))
+
+func main() {
+    type Point struct {
+        S string
+    }
+    val p = f(Point(S = "s"))
+    Println(p.Map((x) => x.S))
+}`, []string{"std.None[Point]{}"}, []string{"_gala_default_"}},
+		{"an outer block's local type", `struct Point(X int)
+
+func f(p Point = Point(3)) int = p.X
+
+func main() {
+    type Point struct {
+        S string
+    }
+    val g func() string = () => {
+        type Point struct {
+            B bool
+        }
+        s"${f()} ${Point(B = true)}"
+    }
+    Println(g(), f(), Point(S = "s"))
+}`, []string{"_gala_default_Point_"}, nil},
+		{"no local of the name", `struct Point(X int)
+
+func f(p Point = Point(3)) int = p.X
+
+func main() = Println(f())`, []string{"f(Point{"}, []string{"_gala_default_"}},
+	}
+	module := func(main string) map[string]string {
+		return map[string]string{
+			"go.mod":       "module example.com/def\n\ngo 1.25\n",
+			"gala.mod":     "module example.com/def\n",
+			"lib/lib.gala": lib,
+			"native.go":    native,
+			"main.gala":    "package main\n\n" + main + "\n",
+		}
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := transpileInModule(t, module(tt.main), "main.gala")
+			require.NoError(t, err)
+			for _, want := range tt.want {
+				assert.Contains(t, got, want)
+			}
+			for _, not := range tt.reject {
+				assert.NotContains(t, got, not)
+			}
+		})
+	}
+
+	// The package's Point and the local one cannot both be `Point` there.
+	_, err := transpileInModule(t, module(`struct Point(X int)
+
+func f[T any](v T, p any = Point(3)) string = s"$v $p"
+
+func main() {
+    type Point struct {
+        S string
+    }
+    Println(f(Point(S = "s")))
+}`), "main.gala")
+	require.ErrorContains(t, err, "names the type Point, but this call gives it a type argument of another Point")
+}

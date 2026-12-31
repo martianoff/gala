@@ -93,6 +93,10 @@ type scope struct {
 	// localTypes records the names the type declarations of the block declare
 	// (see scopeLocalTypeName). Allocated on first use.
 	localTypes map[string]bool
+	// outerTypes puts back, by name, what each of localTypes replaced: the
+	// entries of the type the name means around the block (see
+	// hideUseSiteTypes). Allocated on first use.
+	outerTypes map[string]func()
 	// wildcardOf records the names a wildcard typed pattern binds on a subject
 	// whose type it does not know (`case t: Tuple[_, _]` on `any`), by the
 	// pattern (see transformWildcardTypedPattern). Allocated on first use.
@@ -1077,10 +1081,15 @@ func (t *galaASTTransformer) functionForQualifier(qualifier, name string) (*tran
 
 // skipUseSite returns s, or, when s is the use site of the default being
 // lowered, the package scope: a default sees its own bindings and the package
-// scope, never the locals of the code it is lowered into.
+// scope, never the locals of the code it is lowered into. One declared in
+// another package does not see this package's scope either: its own package's
+// bindings are bound above the use site (see lowerDefaultExpr).
 func (t *galaASTTransformer) skipUseSite(s *scope) *scope {
 	if t.loweringDefault == nil || s == nil || s != t.loweringDefault.useScope {
 		return s
+	}
+	if t.loweringForeignDefault() {
+		return nil
 	}
 	for s.parent != nil {
 		s = s.parent

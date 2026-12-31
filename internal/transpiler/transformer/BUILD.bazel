@@ -225,6 +225,7 @@ go_test(
         "crosspkg_package_val_test.go",
         "default_case_test.go",
         "default_cycle_test.go",
+        "default_declaring_scope_test.go",
         "default_immutability_test.go",
         "default_lexical_scope_test.go",
         "default_reads_untyped_arg_test.go",
