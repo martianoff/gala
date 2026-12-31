@@ -1,0 +1,41 @@
+package main
+
+import . "martianoff/gala/go_interop"
+
+// A lambda filling a parameter typed by a type parameter of a generic Go
+// function (`v V`) is typed by the function type the other arguments bind.
+
+type Op func(int) int
+
+func add(n int) func(int) int = (x) => x + n
+
+func noOps() []Op = SliceOf[Op]()
+
+func main() {
+    val m = MapPut(MapEmpty[string, func(int) int](), "a", (n) => n * 2)
+    val named = MapPut(k = "b", m = m, v = (n) => n + 1)
+    Println(m["a"](4), named["b"](4))
+
+    val joined = MapPut(MapEmpty[string, func(int, string) string](), "j", (n, s) => s"$s$n")
+    Println(joined["j"](1, "x"))
+
+    // A placeholder, more parameters, a result the slot types
+    val fs = SliceAppend(SliceOf(add(1)), _ * 10)
+    val gs = SliceOf(add(1), (x) => x - 1, _ + 5)
+    Println(fs[1](4), gs[1](4), gs[2](4))
+    val os = SliceAppend(SliceOf((n int) => Some(n)), (n) => if (n > 0) Some(n) else None())
+    Println(os[1](1), os[1](-1))
+
+    // Explicit type arguments, and a named function type
+    val es = SliceOf[func(string) int]((s) => s.Size())
+    val ops = SliceAppend(noOps(), (n) => n * 7)
+    Println(es[0]("four"), ops[0](2))
+
+    // `_` is still the enclosing lambda's where no function is expected
+    val twice = Some(3).Map(SliceAppend(SliceOf(1), _ * 2))
+    Println(twice.Get()[1])
+
+    // An annotated lambda is as before
+    val annotated = MapPut(MapEmpty[string, func(int) int](), "a", (n int) => n * 3)
+    Println(annotated["a"](2))
+}

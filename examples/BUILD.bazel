@@ -7389,6 +7389,14 @@ gala_exec_test(
     expected = "own_copy_method.out",
 )
 
+# A lambda for a type parameter of a generic Go function (#1953)
+gala_exec_test(
+    name = "go_generic_lambda_type_param",
+    src = "go_generic_lambda_type_param.gala",
+    expected = "go_generic_lambda_type_param.out",
+    deps = ["//go_interop"],
+)
+
 # A function in a slice or map field is called by its index (#1943)
 gala_exec_test(
     name = "element_function_call",

@@ -2569,7 +2569,8 @@ func (t *galaASTTransformer) goParamSlot(sig *transpiler.GoFuncSignature, i int,
 // the lambda's body to give (`sync.OnceValues(() => strconv.Atoi(s))`). Go
 // then infers the rest from the lambda. NilType when the parameter is not a
 // function type, or when one of its parameters still names a type parameter,
-// which the lambda's parameters cannot be typed by.
+// which the lambda's parameters cannot be typed by. A parameter typed by a type
+// parameter itself (`v V`) is of the function type the others bind it to.
 func (t *galaASTTransformer) genericGoLambdaSlot(sig *transpiler.GoFuncSignature, i int, prior []ast.Expr, fun ast.Expr) transpiler.Type {
 	raw := goSigParamType(sig, i)
 	var ft *transpiler.FuncType
@@ -2583,6 +2584,9 @@ func (t *galaASTTransformer) genericGoLambdaSlot(sig *transpiler.GoFuncSignature
 	}
 	if ft == nil {
 		ft = t.resolveTranspilerTypeAsFuncType(raw)
+	}
+	if ft == nil && isTypeParamOf(sig, raw) {
+		return t.boundGoFuncSlot(sig, raw, prior, fun)
 	}
 	if ft == nil {
 		return transpiler.NilType{}
@@ -2603,6 +2607,28 @@ func (t *galaASTTransformer) genericGoLambdaSlot(sig *transpiler.GoFuncSignature
 	}
 	inst.Results = maskOpenResults(ft.Results, inst.Results, open)
 	return inst
+}
+
+// isTypeParamOf reports whether typ is one of sig's type parameters itself.
+func isTypeParamOf(sig *transpiler.GoFuncSignature, typ transpiler.Type) bool {
+	return sig != nil && !transpiler.IsUnusable(typ) && slices.Contains(sig.TypeParams, typ.String())
+}
+
+// boundGoFuncSlot is the function type explicit type arguments and the
+// arguments prior bind param, a type parameter of sig, to; NilType when they
+// bind it to none.
+func (t *galaASTTransformer) boundGoFuncSlot(sig *transpiler.GoFuncSignature, param transpiler.Type, prior []ast.Expr, fun ast.Expr) transpiler.Type {
+	bound := t.inferGoSignatureTypeArgs(sig, prior, t.callSiteTypeArgs(&ast.CallExpr{Fun: fun}), false)[param.String()]
+	if transpiler.IsUnusable(bound) {
+		return transpiler.NilType{}
+	}
+	if ft := t.resolveTranspilerTypeAsFuncType(bound); ft != nil {
+		return *ft
+	}
+	if ft := t.goNamedFuncTypeOf(bound); ft != nil {
+		return *ft
+	}
+	return transpiler.NilType{}
 }
 
 // maskOpenResults is results, the substituted form of declared, with each
@@ -3549,9 +3575,9 @@ func (t *galaASTTransformer) transformFunctionArgs(
 		case transpiler.IsUnusable(expectedType) && !v.spread:
 			expectedType = t.goParamSlot(goSig, slotIdx, v.expr)
 		}
-		if genericGo && (t.readsGenericGoSlot(v, expectedType) || !v.spread && t.readsGenericGoSlot(v, goSigParamType(goSig, slotIdx))) {
-			// The arguments lowered so far, each at its parameter, bind the
-			// type parameters: those passed by name too.
+		// The arguments lowered so far, each at its parameter, bind the type
+		// parameters: those passed by name too.
+		lowered := func() []ast.Expr {
 			prior := positional
 			if len(named) > 0 {
 				prior = make([]ast.Expr, len(goParams.names))
@@ -3564,7 +3590,16 @@ func (t *galaASTTransformer) transformFunctionArgs(
 					}
 				}
 			}
-			expectedType = t.genericGoLambdaSlot(goSig, slotIdx, prior, fun)
+			return prior
+		}
+		if genericGo && (t.readsGenericGoSlot(v, expectedType) || !v.spread && t.readsGenericGoSlot(v, goSigParamType(goSig, slotIdx))) {
+			expectedType = t.genericGoLambdaSlot(goSig, slotIdx, lowered(), fun)
+		} else if param := goSigParamType(goSig, slotIdx); genericGo && !v.spread && isTypeParamOf(goSig, param) && v.expr.ok() && countPlaceholders(v.expr) > 0 {
+			// A placeholder lambda where the type parameter is bound to a
+			// function type; else the `_` is an enclosing one's.
+			if bound := t.boundGoFuncSlot(goSig, param, lowered(), fun); !transpiler.IsUnusable(bound) {
+				expectedType = bound
+			}
 		}
 		if !v.spread && !literal {
 			expectedType = t.outerBoundArgSlot(v, expectedType, callCtx, slotIdx)
