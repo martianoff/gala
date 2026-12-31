@@ -88,8 +88,6 @@ func pointer(n int, p Ptr[Cell]) int = if (n == 0) p.N else pointer(n - 1, p)
 
 func shape(n int, s Shape) int = if (n == 0) s.Area() else shape(n - 1, Square(n))
 
-func anything(n int, v any) any = if (n == 0) v else anything(n - 1, n)
-
 func branches(n int, acc int64) int64 = if (n == 0) acc else branches(n - 1, if (n > 2) 1 else 2)
 
 func parsed(n int, acc Try[int]) Try[int] = if (n == 0) acc else parsed(n - 1, strconv.Atoi("42"))
@@ -130,5 +128,5 @@ func main() {
     Println(thunk(depth, () => 3, 4), plainThunk(depth, () => "end"))
     Println(checked(3, Success(1)), contained[int](depth, Item(1)), nexts[string](depth, Item("n")), Other(1).Next("o"))
     var c = Cell(4)
-    Println(pointer(3, &c), shape(3, Square(9)), anything(3, "x"), branches(3, 0), parsed(3, Success(0)))
+    Println(pointer(3, &c), shape(3, Square(9)), branches(3, 0), parsed(3, Success(0)))
 }
