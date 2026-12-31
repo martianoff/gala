@@ -117,10 +117,23 @@ func prependImport(file *ast.File, name, path string) {
 
 // nameTaken reports whether name, at this point of the file, means something
 // other than a package: a binding in scope, a type parameter, or a function
-// or type of the package.
+// or type of the package. In another package's default, a val or var of this
+// file's package counts: the default does not see it, but the generated Go is
+// in its scope.
 func (t *galaASTTransformer) nameTaken(name string) bool {
 	if _, _, bound := t.scopeLookup(name); bound {
 		return true
+	}
+	if t.loweringForeignDefault() {
+		root := t.currentScope
+		for root != nil && root.parent != nil {
+			root = root.parent
+		}
+		if root != nil {
+			if _, bound := root.vals[name]; bound {
+				return true
+			}
+		}
 	}
 	return t.activeTypeParams[name] || t.isKnownFunctionName(name) || t.getTypeMeta(name) != nil
 }
