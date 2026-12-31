@@ -75,7 +75,8 @@ returned the zero value.
 **Scope.** A lambda's `return` leaves the lambda, so what counts is the
 lambda's own result, written or taken from the parameter it is passed to. A
 bare `return` in an arm of a `match` whose value is used is
-[GALA-E0015](/docs/errors/gala-e0015/).
+[GALA-E0015](/docs/errors/gala-e0015/), and a `return` with a value where the
+function has no result is [GALA-E0158](/docs/errors/gala-e0158/).
 
 ---
 

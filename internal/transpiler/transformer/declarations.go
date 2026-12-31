@@ -1121,6 +1121,7 @@ func (t *galaASTTransformer) lowerFuncDecl(d funcDecl) (ast.Decl, error) {
 		funcSlot.typ = t.astTypeToTranspilerType(funcType.Results.List[0].Type)
 		funcSlot.written = true
 	}
+	funcSlot.void = !hasResult
 	if goResults != nil {
 		if b := newGoResultsBody(t.fieldListTypes(goResults), nil, "function "+funcSlot.funcName); b != nil {
 			// A call of the function itself is its own Try (see selfCall).
