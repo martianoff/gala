@@ -76,7 +76,8 @@ func main() {
 
 **Rationale.** A function with no result type returns nothing: GALA does not
 infer one. Go rejects such a `return`; it used to pass GALA and fail
-`go build` with "too many return values" against the generated code.
+`go build` with "too many return values" against the generated code. In an arm
+of the `match` a lambda ends in, it compiled and the value was lost.
 
 **Scope.** A lambda's `return` leaves the lambda, so what counts is the
 lambda's own result: declared, taken from the parameter it is passed to, or

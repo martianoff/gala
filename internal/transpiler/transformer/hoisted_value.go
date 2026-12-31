@@ -355,6 +355,11 @@ func (t *galaASTTransformer) scopeReleases(stmts []ast.Stmt, line, col int) ([]a
 	}
 	out := []ast.Stmt{seqVarDecl(r.exit, ast.NewIdent("int"))}
 	if r.result != "" {
+		// A function or lambda with no result has no type for the value of a
+		// `return`, which it cannot take.
+		if site, ok := t.userReturns[r.leaving[exitReturn].(*ast.ReturnStmt)]; ok && transpiler.IsUnusable(retType) && t.returnSlot.returnsNothing() {
+			return nil, returnValueError(site, t.returnSlot.funcName == "")
+		}
 		// Only a lambda's result type can still be unknown here.
 		if transpiler.IsUnusable(retType) {
 			return nil, galaerr.NewSemanticErrorAt(line, col,

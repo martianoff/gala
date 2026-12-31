@@ -111,16 +111,17 @@ func (t *galaASTTransformer) checkReturnValues(file *ast.File) error {
 		return nil
 	}
 	var found error
-	// walk checks the body of a function with these results.
-	var walk func(body *ast.BlockStmt, results *ast.FieldList)
-	visit := func(results *ast.FieldList) func(ast.Node) bool {
+	// walk checks the body of a function with these results, lambda when it
+	// is one.
+	var walk func(body *ast.BlockStmt, results *ast.FieldList, lambda bool)
+	visit := func(results *ast.FieldList, lambda bool) func(ast.Node) bool {
 		return func(n ast.Node) bool {
 			switch x := n.(type) {
 			case *ast.FuncDecl:
-				walk(x.Body, x.Type.Results)
+				walk(x.Body, x.Type.Results, false)
 				return false
 			case *ast.FuncLit:
-				walk(x.Body, x.Type.Results)
+				walk(x.Body, x.Type.Results, true)
 				return false
 			case *ast.ReturnStmt:
 				pos, ok := t.userReturns[x]
@@ -129,18 +130,18 @@ func (t *galaASTTransformer) checkReturnValues(file *ast.File) error {
 				case hasResult && len(x.Results) == 0:
 					found = bareReturnError(pos, t.resultValueType(results))
 				case !hasResult && len(x.Results) > 0:
-					found = returnValueError(pos)
+					found = returnValueError(pos, lambda)
 				}
 			}
 			return found == nil
 		}
 	}
-	walk = func(body *ast.BlockStmt, results *ast.FieldList) {
+	walk = func(body *ast.BlockStmt, results *ast.FieldList, lambda bool) {
 		if body != nil {
-			ast.Inspect(body, visit(results))
+			ast.Inspect(body, visit(results, lambda))
 		}
 	}
-	ast.Inspect(file, visit(nil))
+	ast.Inspect(file, visit(nil, false))
 	return found
 }
 
@@ -182,14 +183,31 @@ func bareReturnError(pos loopControlSite, result transpiler.Type) error {
 		"give the `return` a value; only a function or lambda with no result returns nothing")
 }
 
+// holdsSourceReturnValue reports whether n holds a source `return` with a
+// value, not counting the function literals in it.
+func (t *galaASTTransformer) holdsSourceReturnValue(n ast.Node) bool {
+	return holdsOutsideFuncLit(n, func(m ast.Node) bool {
+		ret, ok := m.(*ast.ReturnStmt)
+		if !ok || len(ret.Results) == 0 {
+			return false
+		}
+		_, user := t.userReturns[ret]
+		return user
+	})
+}
+
 // returnValueError is GALA-E0158 for the `return` with a value at pos that
-// leaves a function or lambda with no result.
-func returnValueError(pos loopControlSite) error {
+// leaves a function with no result, or a lambda with none.
+func returnValueError(pos loopControlSite, lambda bool) error {
+	hint := "drop the value; a function that returns one declares its result type, as in `func f() int`"
+	if lambda {
+		hint = "drop the value; a lambda's result type is declared, as in `(x int) int => { ... }`, or comes from what it is passed to"
+	}
 	return galaerr.NewCodedSemanticError(
 		galaerr.CodeReturnValueNoResult,
 		pos.line, pos.col,
 		"`return` with a value in a function or lambda that has no result",
-		"drop the value; a function that returns one declares its result type, as in `func f() int`")
+		hint)
 }
 
 // trappingCall reports the recorded call a `return` — the top of stack, the

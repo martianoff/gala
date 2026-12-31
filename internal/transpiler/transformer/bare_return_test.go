@@ -93,6 +93,9 @@ func TestReturnValueWithoutResult(t *testing.T) {
 		{"lambda argument in a function with a result", run + "func f() int {\n    run((x) => {\n        if x > 0 { return x }\n        Println(x)\n    })\n    1\n}"},
 		{"Go callback", "import \"sync\"\n\nfunc f() {\n    var once sync.Once\n    once.Do(() => {\n        if true { return 5 }\n        Println(1)\n    })\n}"},
 		{"after a use", closer + "func f(n int) {\n    use r = R()\n    if n > 0 { return 5 }\n    Println(n)\n}"},
+		{"arm of a lambda's last match", "func f() {\n    val g = (n int) => {\n        n match {\n            case 1 => {\n                if n > 0 { return 5 }\n                Println(n)\n            }\n            case _ => Println(n)\n        }\n    }\n    g(1)\n}"},
+		{"untyped constructor", "func f(n int) {\n    if n > 0 { return None() }\n    Println(n)\n}"},
+		{"nil beside a use", closer + "func f(n int) {\n    n match {\n        case 0 => {\n            use r = R()\n            return nil\n        }\n        case _ => Println(n)\n    }\n}"},
 		{"beside a use and a bare return", closer + "func f(n int) {\n    n match {\n        case 0 => {\n            use r = R()\n            return\n        }\n        case 1 => { return 5 }\n        case _ => Println(n)\n    }\n}"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -122,6 +125,8 @@ func TestReturnValueAccepted(t *testing.T) {
 	for _, tc := range []struct{ name, input string }{
 		{"result inferred from the returns", "func f(n int) {\n    val g = (x int) => {\n        if x > 0 { return 5 }\n        return 6\n    }\n    Println(g(n))\n}"},
 		{"result inferred for a type parameter", "func f(o Option[int]) {\n    Println(o.Map((x) => {\n        if x > 1 { return \"big\" }\n        \"small\"\n    }))\n}"},
+		{"result inferred from a return in a loop", "import . \"martianoff/gala/go_builtins\"\n\nfunc f() {\n    val find = (n int) => {\n        for i := 0; i < n; i++ {\n            if i * i > 10 { return i }\n        }\n        Panic(\"none\")\n    }\n    Println(find(9))\n}"},
+		{"nil in an arm of a void lambda's last match", "func f() {\n    val g = (n int) => {\n        n match {\n            case 1 => {\n                if n > 0 { return nil }\n                Println(n)\n            }\n            case _ => Println(n)\n        }\n    }\n    g(1)\n}"},
 		{"Try thunk", "func f(b bool) {\n    val t = Try(() => {\n        if b { return 1 }\n        2\n    })\n    Println(t)\n}"},
 		{"Go callback with a result", "import (\n    \"sort\"\n    \"martianoff/gala/go_interop\"\n)\n\nfunc f() {\n    val xs = go_interop.SliceOf(3, 1, 2)\n    sort.Slice(xs, (i, j) => {\n        if i == j { return false }\n        return xs[i] < xs[j]\n    })\n    Println(xs)\n}"},
 		{"Void result", "func f(b bool) Void {\n    if b { return Void() }\n    Void()\n}"},

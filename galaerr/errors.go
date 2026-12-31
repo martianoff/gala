@@ -1333,7 +1333,7 @@ const (
 
 	// E0158: a `return` with a value in a function or lambda that has no
 	// result. Such code used to pass GALA and fail `go build` with "too many
-	// return values".
+	// return values", or, in the match a lambda ends in, lose the value.
 	CodeReturnValueNoResult ErrorCode = "GALA-E0158"
 )
 

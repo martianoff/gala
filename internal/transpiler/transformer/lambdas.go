@@ -519,6 +519,10 @@ func (t *galaASTTransformer) transformBlockLambdaBody(l lambdaSrc, block blockSr
 			if !isVoidTypeIdent(inferredType) {
 				retType = inferredType
 			}
+		} else if slotType := t.returnSlot.typ; !transpiler.IsUnusable(slotType) && t.holdsSourceReturnValue(b) {
+			// A `return` where the inference does not look (a loop), or of a
+			// name out of scope by now, still gave the slot its type.
+			retType = t.typeToExpr(slotType)
 		}
 		// If retType is still nil (void), strip trailing "return nil" from the block.
 		if retType == nil && len(b.List) > 0 {

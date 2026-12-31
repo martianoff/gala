@@ -37,6 +37,13 @@ type returnSlot struct {
 	goResults *goResultsBody
 }
 
+// returnsNothing reports whether s is the slot of a function or lambda known to
+// have no result, not that of a construct lowered to an IIFE or of a lambda
+// whose result type its values have yet to give.
+func (s returnSlot) returnsNothing() bool {
+	return !s.fillable && transpiler.IsUnusable(s.typ) && (s.funcName != "" || s.body.ok())
+}
+
 // deferredReturn is a result value (a `return` value or the body's trailing
 // value) in a fillable slot that had no settled type when it was reached.
 // value is the expression emitted for it so far, replaced wherever it appears
