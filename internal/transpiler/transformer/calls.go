@@ -4872,7 +4872,8 @@ func (t *galaASTTransformer) valueApplyType(fun ast.Expr) *transpiler.TypeMetada
 
 // valueApplyCallee is `fun.Apply`, the method a call of fun calls when fun is
 // a value whose type has an Apply: a val, var or literal (valueApplyType), a
-// call's result (resultApplyType), a read of an inout place (`(*k)`), and one
+// call's result (resultApplyType), an element, a read of an inout place
+// (`(*k)`), and one
 // with type arguments, `v[int](...)` for `v.Apply[int](...)` of a generic
 // Apply. A struct field is found once
 // its receiver's type is known (fieldApplyType). The call is lowered as
@@ -4896,13 +4897,13 @@ func (t *galaASTTransformer) valueApplyCallee(fun ast.Expr) (ast.Expr, bool) {
 }
 
 // calleeApplyType is the metadata of the type of fun, a val, var, literal,
-// call's result or read of an inout place (`(*k)`) whose type has an Apply
-// method; nil otherwise.
+// call's result, element of a slice, array or map, or read of an inout place
+// (`(*k)`) whose type has an Apply method; nil otherwise.
 func (t *galaASTTransformer) calleeApplyType(fun ast.Expr) *transpiler.TypeMetadata {
 	if meta := t.valueApplyType(fun); meta != nil {
 		return meta
 	}
-	if _, isInout := t.inoutAddr(fun); isInout {
+	if _, isInout := t.inoutAddr(fun); isInout || t.marked(ast.Unparen(fun), operandElement) {
 		return t.applyTypeOf(t.getExprTypeName(fun))
 	}
 	return t.resultApplyType(fun)

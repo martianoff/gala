@@ -1,0 +1,72 @@
+package main
+
+import . "martianoff/gala/go_interop"
+
+// A value whose type has an Apply method is called when it is read from a
+// slice or map, as one bound to a name is.
+
+struct Adder(K int)
+
+func (a Adder) Apply(n int) int = n + a.K
+
+struct Mapper(Times int)
+
+func (m Mapper) Apply(f func(int) int, or Option[int], extra int = 1) int = f(m.Times) + or.GetOrElse(100) + extra
+
+struct Lifter(Name string)
+
+func (l Lifter) Apply[T any](x T) Tuple[string, T] = (l.Name, x)
+
+struct Total(var Sum int)
+
+func (t *Total) Apply(n int) int {
+    t.Sum = t.Sum + n
+    return t.Sum
+}
+
+struct Hello(Name string)
+
+func (h Hello) Apply() string = s"hello ${h.Name}"
+
+struct Boxed[T any](V T)
+
+func (b Boxed[T]) Apply(f func(T) T) T = f(b.V)
+
+struct Held(
+    var Ops []Adder,
+    val Vals []Adder,
+    var Named map[string]Adder,
+    var Deep [][]Adder,
+    var Adder []Adder,
+)
+
+func add(n int) func(int) int = (x) => x + n
+
+func main() {
+    val ops = SliceOf(Adder(1), Adder(2))
+    val i = 1
+    Println(ops[0](3), ops[i](3), ops[0](ops[1](3)))
+
+    val h = Held(ops, ops, MapPut(MapEmpty[string, Adder](), "ten", Adder(10)), SliceOf(ops), ops)
+    Println(h.Ops[0](3), h.Vals[1](3), h.Named["ten"](3), h.Deep[0][1](3), h.Adder[0](3))
+
+    // Arguments take the parameters' types and defaults
+    val ms = SliceOf(Mapper(5))
+    Println(ms[0]((x) => x * 2, None()), ms[0](_ + 1, Some(1), extra = 0))
+
+    // A generic Apply, one of a generic type, one with no parameters
+    val ls = SliceOf(Lifter("l"))
+    Println(ls[0](7), ls[0]("s"))
+    val bs = SliceOf(Boxed("b"))
+    Println(bs[0]((s) => s + "!"), SliceOf(Hello("you"))[0]())
+
+    // An Apply that changes its receiver changes the element
+    var ts = SliceOf(Total(1), Total(5))
+    Println(ts[0](2), ts[0](3), ts[0].Sum, ts[1].Sum)
+    val ps = SliceOf(&Total(7))
+    Println(ps[0](1), ps[0].Sum)
+
+    // A function is still called as one
+    val fs = SliceOf(add(1), add(2))
+    Println(fs[0](1), fs[1](1))
+}
