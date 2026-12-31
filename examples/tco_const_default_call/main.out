@@ -15,3 +15,10 @@ None()
 float64 1
 float64 1.25
 int 0
+int std.Option[int]
+int std.Option[int]
+int
+float64 1
+int std.Option[int]
+int std.Option[int] int
+int int
