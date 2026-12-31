@@ -1,3 +1,4 @@
 string: hello
 unknown
 any: std.Option[int]
+func(int) int

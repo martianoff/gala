@@ -2,6 +2,8 @@ package main
 
 import "fmt"
 
+func fold[U any](z U, f func(U, int) U) U = f(z, 1)
+
 func main() {
     val x any = "hello"
 
@@ -29,4 +31,8 @@ func main() {
     }
 
     fmt.Println(res3)
+
+    // A call filling an `any` slot keeps the type its lambdas give (#1895)
+    val g any = fold((n int) => n, (acc, k) => (n int) => acc(n) + k)
+    fmt.Println(fmt.Sprintf("%T", g))
 }
