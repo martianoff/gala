@@ -322,7 +322,9 @@ func (t *galaASTTransformer) qualifyDefaultExpr(expr ast.Expr, src defaultSource
 	// arguments afterwards (see bindDefaultTypeParams).
 	bound := boundNames(expr)
 	for _, tp := range src.typeParams {
-		bound[tp] = true
+		if !slices.Contains(src.outerNames, tp) {
+			bound[tp] = true
+		}
 	}
 	for _, p := range src.params {
 		bound[p.name] = true

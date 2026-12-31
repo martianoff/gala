@@ -34,6 +34,7 @@ type defaultSource struct {
 	field       bool                       // param is a field: of a struct, or of a case (its companion Apply)
 	declared    transpiler.Type            // the parameter's or field's declared type, type arguments substituted; nil when unknown
 	typeParams  []string                   // type parameters of the declaration; a declared type still mentioning one is not threaded
+	outerNames  []string                   // those of typeParams the default's text means the package's declarations by (MethodMetadata.OuterNames)
 	typeArgs    map[string]transpiler.Type // the use site's type arguments for typeParams (see bindDefaultTypeParams)
 	carried     []string                   // the use site's type parameters the type arguments carry into declared (see carriedTypeParams)
 	unspellable []string                   // those of carried the default's source must not spell (see substituteDeclared)
@@ -791,7 +792,7 @@ func (t *galaASTTransformer) bindDefaultTypeParams(expr ast.Expr, src defaultSou
 		}
 		for _, slot := range referenceSlots(n) {
 			id, ok := (*slot).(*ast.Ident)
-			if !ok || bound[id.Name] || !slices.Contains(src.typeParams, id.Name) {
+			if !ok || bound[id.Name] || !slices.Contains(src.typeParams, id.Name) || slices.Contains(src.outerNames, id.Name) {
 				continue
 			}
 			arg := src.typeArgs[id.Name]

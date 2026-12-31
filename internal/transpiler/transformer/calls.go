@@ -2089,6 +2089,7 @@ func (t *galaASTTransformer) lowerMethodDefault(methodMeta *transpiler.MethodMet
 		owner:       stripPackagePrefix(recvType.BaseName()), // the case, for a case field
 		param:       paramName(methodMeta.ParamNames, i),
 		typeParams:  methodMeta.TypeParams,
+		outerNames:  methodMeta.OuterNames,
 		recv:        methodMeta.ReceiverName,
 		recvType:    recvType,
 		recvExpr:    callSiteReceiver,

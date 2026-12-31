@@ -35,6 +35,18 @@ struct Slot[T any](V T, O Option[T] = None[T]())
 func (s Slot[T]) Or(o Option[T] = None[T]()) Option[T] = o.OrElse(Some(s.V))
 
 func Keep[T any](v T, o Option[T] = None[T]()) Option[T] = o.OrElse(Some(v))
+
+struct Cell[Fn any](V Fn)
+
+func Fn(n int) int = n * 2
+
+func (c Cell[A]) Two(n int = Fn(3)) int = n
+
+val Lim = 10
+
+struct Page[Lim any](V Lim)
+
+func (p Page[A]) Size(n int = Lim) int = n
 `
 	tests := []struct {
 		name, main string
@@ -61,6 +73,31 @@ func first(v any) int = v match {
 }
 
 func main() = Println(first(Box(5)))`, []string{"std.As[Box[int]]", "std.As[Box[T]]"}},
+		{"a renamed receiver's default means the package's names", `package main
+
+import "example.com/own/lib"
+
+func main() = Println(lib.Cell(1).Two(), lib.Page("a").Size())`, []string{".Two(lib.Fn(3))", ".Size(lib.Lim.Get())"}},
+		{"typed patterns under any and an interface", `package main
+
+struct Bag[E any](V E)
+
+struct Fault(S string)
+
+func (f Fault) Error() string = f.S
+
+func open(v any) any = v match {
+    case b: Bag[int] => b.V
+    case b: Option[string] => b.Get()
+    case _ => nil
+}
+
+func fault(v any) error = v match {
+    case b: Bag[Fault] => b.V
+    case _ => nil
+}
+
+func main() = Println(open(Bag(1)), open(Some("a")), open(2), fault(Bag(Fault("x"))))`, []string{"return nil"}},
 		{"a type of the package's .go file named like it", `package main
 
 struct Pair[G any](V G)

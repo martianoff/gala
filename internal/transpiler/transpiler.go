@@ -884,6 +884,11 @@ type MethodMetadata struct {
 	// a case companion's Apply and Unapply. Collecting the declaration again
 	// gives them again, so an entry reset for it drops them.
 	OfTypeDecl bool
+	// OuterNames is those of the receiver type's parameter names that neither
+	// the receiver nor the method declares (the `T` of `func (b Box[A]) M()`
+	// on a `Box[T]`): its defaults, kept as written, mean the package's
+	// declarations by them. Nil when there is none.
+	OuterNames []string
 	// GoResults is the Go result list a GALA method declares,
 	// `Write(p []byte) (int, error)`; nil for a single result type. Go sees
 	// these results, and a call of the method is a Go call: ReturnType holds

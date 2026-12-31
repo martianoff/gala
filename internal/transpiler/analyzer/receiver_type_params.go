@@ -51,6 +51,7 @@ func renameReceiverTypeParams(meta *transpiler.MethodMetadata, recvNames, typeTy
 		// name in the signature is a type's.
 		if !slices.Contains(recvNames, name) && !slices.Contains(meta.TypeParams, name) {
 			renames[name] = transpiler.NamedType{Package: pkg, Name: name}
+			meta.OuterNames = append(meta.OuterNames, name)
 		}
 	}
 	methodParams := slices.Clone(meta.TypeParams)
