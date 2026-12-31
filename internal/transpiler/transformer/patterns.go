@@ -2012,6 +2012,11 @@ func (t *galaASTTransformer) stripReturnStatement(stmt ast.Stmt) ast.Stmt {
 		// a value-producing match arm), Go would reject it as an "expression evaluated but not
 		// used" expression statement. Drop such expressions and keep just the empty return.
 		if len(s.Results) > 0 {
+			if _, user := t.userReturns[s]; user && !isNilIdent(s.Results[0]) && !t.exprYieldsNoValue(s.Results[0]) {
+				// A `return` with a value from source: dropping the value
+				// would hide that nothing takes it (see checkReturnValues).
+				return s
+			}
 			list := []ast.Stmt{}
 			if isValidGoExprStatement(s.Results[0]) {
 				list = append(list, &ast.ExprStmt{X: s.Results[0]})

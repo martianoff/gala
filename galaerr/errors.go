@@ -1331,6 +1331,11 @@ const (
 	// result. Such code used to pass GALA and fail `go build` with "not enough
 	// return values", or, beside a `use`, return the zero value. One in an arm of a match whose value is used is E0015.
 	CodeBareReturn ErrorCode = "GALA-E0157"
+
+	// E0158: a `return` with a value in a function or lambda that has no
+	// result. Such code used to pass GALA and fail `go build` with "too many
+	// return values", or, in the match a lambda ends in, lose the value.
+	CodeReturnValueNoResult ErrorCode = "GALA-E0158"
 )
 
 // InternalTransformerPanicHint is the hint attached to every GALA-E0017.
