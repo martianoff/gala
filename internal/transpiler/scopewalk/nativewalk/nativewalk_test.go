@@ -2,6 +2,7 @@ package nativewalk
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 
 	"martianoff/gala/internal/parser"
@@ -11,7 +12,9 @@ import (
 )
 
 // recorder writes down everything a walk reports, in order: each reference
-// with its site and use, and each call of the EnterFunctionScope hook.
+// with its site and how it is used, and each call of the EnterFunctionScope
+// hook. The type of a literal a key belongs to is a node, which has no text
+// that stays the same from run to run; TestLiteralKeyType covers it.
 type recorder struct{ events []string }
 
 var (
@@ -20,7 +23,7 @@ var (
 )
 
 func (r *recorder) Reference(name string, at scopewalk.Site, use scopewalk.Use) {
-	r.events = append(r.events, fmt.Sprintf("%s at %d:%d %q %+v", name, at.Line, at.Column, at.Text, use))
+	r.events = append(r.events, fmt.Sprintf("%s at %d:%d %q {Path:%s Whole:%t}", name, at.Line, at.Column, at.Text, use.Path, use.Whole))
 }
 
 // optionSet is one set of options the walks run under, and its hook.
@@ -111,5 +114,52 @@ func BenchmarkWalk(b *testing.B) {
 			}
 			New(w, nil).Walk(tree.Root())
 		}
+	}
+}
+
+// keyTypes writes down the literal type each reported key has, and the string
+// literal it is written in.
+type keyTypes struct{ found []string }
+
+func (k *keyTypes) Reference(name string, _ scopewalk.Site, use scopewalk.Use) {
+	if !use.KeyOf.Ok() {
+		k.found = append(k.found, name)
+		return
+	}
+	found := name + " of " + parser.NativeText(use.KeyOf.GalaNodeRef)
+	if use.KeyIn.Ok() {
+		found += " in " + parser.NativeText(use.KeyIn)
+	}
+	k.found = append(k.found, found)
+}
+
+// TestLiteralKeyType: a bare key of a literal of a named type is reported with
+// that type, inside an interpolation with the string literal too, and a key of
+// a spelled-out map or a key that is no bare name is a plain reference.
+func TestLiteralKeyType(t *testing.T) {
+	cases := []struct {
+		expr string
+		want []string
+	}{
+		{`Node{a: b}`, []string{"a of Node", "b"}},
+		{`lib.Table[int, int]{a: 1}`, []string{"a of lib.Table[int,int]"}},
+		{`map[int]int{a: b}`, []string{"a", "b"}},
+		{`Counts{a + 1: b}`, []string{"a", "b"}},
+		{`s"${Node{a: b}}"`, []string{`a of Node in s"${Node{a: b}}"`, "b"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.expr, func(t *testing.T) {
+			expr, errs := parser.ParseExpressionTree(tc.expr)
+			if len(errs) > 0 {
+				t.Fatal(errs)
+			}
+			var keys keyTypes
+			w := scopewalk.New(&keys, scopewalk.Options{ParseInterpolations: true})
+			w.PushScope()
+			New(w, nil).Walk(expr.GalaNodeRef)
+			if !slices.Equal(keys.found, tc.want) {
+				t.Errorf("got %q, want %q", keys.found, tc.want)
+			}
+		})
 	}
 }
