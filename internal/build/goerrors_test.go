@@ -3,6 +3,7 @@ package build
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -133,6 +134,44 @@ This download does NOT match an earlier download recorded in go.sum.
 			},
 		},
 		{
+			name: "warnings and notes of a C compiler",
+			output: `# example.com/a
+a.c: In function 'f':
+a.c:3:5: warning: unused variable 'x'
+    3 |     int x;
+a.c:4:5: error: 'y' undeclared
+a.c:4:5: note: each undeclared identifier is reported only once
+`,
+			want: []galaerr.Diagnostic{
+				goDiag("a.c", 4, 5, "error: 'y' undeclared\na.c:4:5: note: each undeclared identifier is reported only once"),
+			},
+		},
+		{
+			name:   "a missing C header",
+			output: "# example.com/a\na.c:1:10: fatal error: 'foo.h' file not found\n1 error generated.\nb.c: In function 'g':\nb.c:2:3: error: 'y' undeclared\n",
+			want: []galaerr.Diagnostic{
+				goDiag("a.c", 1, 10, "fatal error: 'foo.h' file not found"),
+				goDiag("b.c", 2, 3, "error: 'y' undeclared"),
+			},
+		},
+		{
+			name: "remarks of clang, g++ and ld",
+			output: `# example.com/a
+a.cpp: In member function 'int A::f()':
+a.cpp: At global scope:
+a.cpp:9:7:   required from here
+a.c:3:5: warning: unused variable 'x' [-Wunused-variable]
+1 warning generated.
+ld: warning: ignoring duplicate libraries: '-lm'
+/usr/bin/ld: x.o: in function ` + "`f'" + `:
+x.c:(.text+0x9): undefined reference to 'g'
+cc1: note: unrecognized command-line option '-Wno-foo'
+`,
+			want: []galaerr.Diagnostic{
+				goDiag("", 0, 0, "x.c:(.text+0x9): undefined reference to 'g'\ncc1: note: unrecognized command-line option '-Wno-foo'"),
+			},
+		},
+		{
 			name:   "an import cycle",
 			output: "package a\n\timports b\n\timports a: import cycle not allowed\n",
 			want:   []galaerr.Diagnostic{goDiag("", 0, 0, "package a\nimports b\nimports a: import cycle not allowed")},
@@ -145,12 +184,28 @@ This download does NOT match an earlier download recorded in go.sum.
 	}
 }
 
+func TestRenameGoErrorFiles(t *testing.T) {
+	diags := []galaerr.Diagnostic{
+		{File: "gen/b.go", Line: 3, Message: "f redeclared in this block\ngen/a.go:3:6: other declaration of f"},
+		{Message: "gen/a.go: too many errors"},
+	}
+	renameGoErrorFiles(diags, func(file string) string { return strings.Replace(file, "gen/", "/src/", 1) })
+	assert.Equal(t, []galaerr.Diagnostic{
+		{File: "/src/b.go", Line: 3, Message: "f redeclared in this block\n/src/a.go:3:6: other declaration of f"},
+		{Message: "gen/a.go: too many errors"},
+	}, diags)
+}
+
 func TestGoErrorFile(t *testing.T) {
 	project, workspace, pkgDir := t.TempDir(), t.TempDir(), t.TempDir()
+	depGo := filepath.Join(pkgDir, "example.com", "dep@v1.0.0", "sub", "dep.go")
+	depOut := filepath.Join(workspace, "deps", "example.com", "dep@v1.0.0")
 	cached := filepath.Join(pkgDir, "example.com", "dep@v1.0.0", "dep.gala")
 	stale := filepath.Join(project, "main.gen.go")
 	for _, f := range []string{
 		cached,
+		depGo,
+		filepath.Join(depOut, "sub", "dep.go"),
 		stale,
 		filepath.Join(project, "gen", "main.gen.go"),
 		filepath.Join(project, "main.gala"),
@@ -175,14 +230,19 @@ func TestGoErrorFile(t *testing.T) {
 		{"generated Go", "example.com/u1", filepath.Join("gen", "main.gen.go"), filepath.Join(workspace, "gen", "main.gen.go")},
 		{"generated Go without a gala.mod", standaloneModulePath, "gen/main.gen.go", filepath.Join(workspace, "gen", "main.gen.go")},
 		{"a dependency's .gala file", "example.com/u1", "example.com/dep@v1.0.0/dep.gala", cached},
+		{"a dependency's own Go file", "example.com/u1", "deps/example.com/dep@v1.0.0/sub/dep.go", depGo},
 		{"a file that is not there", "example.com/u1", "example.com/dep@v2.0.0/dep.gala", "example.com/dep@v2.0.0/dep.gala"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			b := &Builder{
-				galaMod:   &mod.File{Module: mod.Module{Path: tc.module}},
-				workspace: &Workspace{ProjectDir: project, Dir: workspace},
-				config:    &Config{GalaPkgDir: pkgDir},
+				galaMod: &mod.File{
+					Module:  mod.Module{Path: tc.module},
+					Require: []mod.Require{{Path: "example.com/dep", Version: "v1.0.0"}},
+				},
+				workspace: &Workspace{ProjectDir: project, Dir: workspace,
+					GenDir: filepath.Join(workspace, "gen"), DepsDir: filepath.Join(workspace, "deps")},
+				config: &Config{GalaPkgDir: pkgDir},
 			}
 			assert.Equal(t, tc.want, b.goErrorFile(tc.file))
 		})
@@ -207,9 +267,11 @@ func TestBuild_GoErrorsAreDiagnostics(t *testing.T) {
 			"helper.go": "package lib" + helper,
 		}, "go build (compile check): exit status 1"},
 	}
+	goCache := t.TempDir() // the builds share the compiled standard library
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			projectDir := newForeignGenGoProject(t, "example.com/goerr", tc.files)
+			setEnvForTest(t, "GOCACHE", goCache)
 			chdirForTest(t, projectDir)
 			b, err := NewBuilder(projectDir, "test", false)
 			require.NoError(t, err)

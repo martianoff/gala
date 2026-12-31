@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // TestEvent is one event of the `go test -json` / `go tool test2json` stream
@@ -55,8 +56,13 @@ type packageResult struct {
 	byName  map[string]*testResult // by full name, the latest run
 	reruns  map[string]int         // runs after the first, by name
 	// cutNames maps a name test2json cut short on a result line to the
-	// test's full name (see resolveCutName).
+	// test's full name (see noteCutName).
 	cutNames map[string]string
+	// splitFraming is the start of a framing line that came in several
+	// events (see joinFraming).
+	splitFraming string
+	// last is the last event that named a test.
+	last TestEvent
 	// buildFailure is the compiler output of a package that did not build.
 	buildFailure *string
 	// failedParents caches hasFailedSubtest.
@@ -69,7 +75,8 @@ type testResult struct {
 	action   string // pass, fail or skip; "" while still running
 	elapsed  float64
 	output   strings.Builder
-	reported bool // the test printed its own "--- PASS/FAIL/SKIP" line
+	reported bool       // the test printed its own "--- PASS/FAIL/SKIP" line
+	printed  resultLine // that line
 }
 
 // NewTestReport returns an empty report. pkgName maps reported package paths
@@ -99,112 +106,116 @@ func (r *TestReport) pkg(path string) *packageResult {
 // "--- PASS: " and the rest.
 const framingMarkerLen = 10
 
-// framing reports whether line is a line the test runner printed around the
-// test named name, not one the test logged, and whether it is the test's
-// own result line ("--- PASS: name (0.00s)"). Framing is unindented, as
-// GALA's test framework prints it, and names the whole test: a name may
-// hold spaces.
-func framing(line, name string) (isFraming, isResult bool) {
-	if res, ok := parseResultLine(line); ok {
-		isResult = res.name == name || res.rest == name
-		return isResult, isResult
-	}
+// startMarkers and resultMarkers start the lines the test runner prints
+// around a test, not the ones the test logs: unindented, as GALA's test
+// framework prints them. A result marker maps to its outcome.
+var (
+	startMarkers  = map[string]bool{"=== RUN   ": true, "=== PAUSE ": true, "=== CONT  ": true, "=== NAME  ": true}
+	resultMarkers = map[string]string{"--- PASS: ": "pass", "--- FAIL: ": "fail", "--- SKIP: ": "skip"}
+)
+
+func isFramingMarker(line string) bool {
 	if len(line) < framingMarkerLen {
-		return false, false
+		return false
 	}
-	switch line[:framingMarkerLen] {
-	case "=== RUN   ", "=== PAUSE ", "=== CONT  ", "=== NAME  ":
-		return strings.TrimSpace(line[framingMarkerLen:]) == name, false
-	}
-	return false, false
+	marker := line[:framingMarkerLen]
+	return startMarkers[marker] || resultMarkers[marker] != ""
+}
+
+// isStartLine reports whether line announces the test named name. It names
+// the whole test: a name may hold spaces.
+func isStartLine(line, name string) bool {
+	return len(line) >= framingMarkerLen && startMarkers[line[:framingMarkerLen]] &&
+		strings.TrimSpace(line[framingMarkerLen:]) == name
 }
 
 // elapsedSuffix is what ends a result line: " (0.012s)".
 var elapsedSuffix = regexp.MustCompile(` \(([0-9]+(?:\.[0-9]+)?)s\)$`)
 
-// resultLine is a parsed "--- PASS: name (0.012s)" line. Its names are
-// trimmed, as test2json trims the one it reports a started test under.
+// resultLine is a parsed "--- PASS: name (0.012s)" line. The name is trimmed,
+// as test2json trims the one it reports a started test under.
 type resultLine struct {
-	action string // pass, fail or skip
-	// name is the line's test without the elapsed time: only the last
-	// parentheses, as the name may hold some of its own.
+	action  string // pass, fail or skip
 	name    string
 	elapsed float64
-	// rest is all that follows the marker. It is the name when that has a
-	// line break: the line then ends before the elapsed time.
-	rest string
 }
 
-// parseResultLine parses an unindented result line.
-func parseResultLine(line string) (res resultLine, ok bool) {
-	if len(line) < framingMarkerLen {
+// parseResultLine parses a result line of one of p's tests. Only the last
+// parentheses are the elapsed time: the name may hold some of its own. When
+// the name has a line break, the line ends before the elapsed time, and all
+// of it names the running test.
+func (p *packageResult) parseResultLine(line string) (res resultLine, ok bool) {
+	if len(line) < framingMarkerLen || resultMarkers[line[:framingMarkerLen]] == "" {
 		return res, false
 	}
-	switch line[:framingMarkerLen] {
-	case "--- PASS: ":
-		res.action = "pass"
-	case "--- FAIL: ":
-		res.action = "fail"
-	case "--- SKIP: ":
-		res.action = "skip"
-	default:
-		return res, false
+	res.action = resultMarkers[line[:framingMarkerLen]]
+	res.name = strings.TrimSpace(line[framingMarkerLen:])
+	if t, ok := p.byName[res.name]; ok && !t.reported {
+		return res, true
 	}
-	res.rest = strings.TrimSpace(line[framingMarkerLen:])
-	res.name = res.rest
-	if m := elapsedSuffix.FindStringSubmatchIndex(res.rest); m != nil {
-		res.elapsed, _ = strconv.ParseFloat(res.rest[m[2]:m[3]], 64)
-		res.name = strings.TrimSpace(res.rest[:m[0]])
+	if m := elapsedSuffix.FindStringSubmatchIndex(res.name); m != nil {
+		res.elapsed, _ = strconv.ParseFloat(res.name[m[2]:m[3]], 64)
+		res.name = strings.TrimSpace(res.name[:m[0]])
 	}
 	return res, true
 }
 
-// resolveCutName returns the full name of the test ev is about. test2json
-// ends the name on a result line at its first " (": Go's own test names hold
-// no spaces, but GALA's do, so the result of "T/case (60)" is reported under
-// "T/case". The result line comes first, as an output event, and has the
-// whole name; what follows under the cut name, up to another test's framing,
-// is that test's too.
-func (p *packageResult) resolveCutName(ev TestEvent) string {
-	switch ev.Action {
-	case "run", "pause", "cont":
-		// From a line with nothing after the name: never cut.
-		delete(p.cutNames, ev.Test)
-		return ev.Test
-	case "output":
-		if res, ok := parseResultLine(ev.Output); ok {
-			name := res.name
-			if t, ok := p.byName[res.rest]; ok && !t.reported {
-				name = res.rest
-			}
-			_, known := p.byName[name]
-			switch {
-			case name == ev.Test:
-				delete(p.cutNames, ev.Test)
-			case known && (strings.HasPrefix(name, ev.Test+" (") || name == strings.TrimSpace(ev.Test)):
-				p.cutNames[ev.Test] = name
-			}
-		}
+// noteCutName records the full name of a test whose result line test2json
+// reported under reported. It ends the name on such a line at its first " (":
+// Go's own test names hold no spaces, but GALA's do, so the result of
+// "T/case (60)" goes by "T/case". The line comes first, as an output event,
+// and has the whole name; what follows under the cut name, up to another
+// test's framing, is that test's too.
+func (p *packageResult) noteCutName(reported, name string) {
+	_, known := p.byName[name]
+	if name == reported || known && (strings.HasPrefix(name, reported+" (") || name == strings.TrimSpace(reported)) {
+		p.cutNames[reported] = name
 	}
-	if name, ok := p.cutNames[ev.Test]; ok {
-		return name
-	}
-	return ev.Test
 }
 
-// fixPackagePass returns ev, or the package's own pass event when that is
-// what ev is. A test process that exits with status 0 in the middle of a test
-// prints no closing PASS, and test2json then gives the package's event the
-// name of that test. A test's own pass always follows its result line.
-func (r *TestReport) fixPackagePass(ev TestEvent) TestEvent {
-	if ev.Action != "pass" || ev.Test == "" {
-		return ev
+// fullName returns the full name of the test an event reports as name.
+func (p *packageResult) fullName(name string) string {
+	if full, ok := p.cutNames[name]; ok {
+		return full
 	}
-	p := r.pkg(ev.Package)
-	if t, ok := p.byName[p.resolveCutName(ev)]; ok && !t.reported {
-		ev.Test = ""
+	return name
+}
+
+// closePackages returns the pass events of packages whose stream ended
+// without one. A test process that exits with status 0 in the middle of a
+// test prints no closing PASS, and test2json then gives the package's event,
+// the last of the stream, the name of the test it saw last. That test's
+// result is the one it printed, if any.
+func (r *TestReport) closePackages() []TestEvent {
+	var closed []TestEvent
+	for path, p := range r.packages {
+		last := p.last
+		if p.action != "" || last.Action != "pass" {
+			continue
+		}
+		if t := p.byName[p.fullName(last.Test)]; t != nil {
+			t.action, t.elapsed = t.printed.action, t.printed.elapsed
+		}
+		closed = append(closed, TestEvent{Action: "pass", Package: path, Elapsed: last.Elapsed})
 	}
-	return ev
+	sort.Slice(closed, func(i, j int) bool { return closed[i].Package < closed[j].Package })
+	return closed
+}
+
+// joinFraming puts a framing line back together: test2json splits a line
+// longer than its output buffer into several events, and a test's name can
+// make one that long. It returns false for an event that only starts or
+// continues such a line.
+func (p *packageResult) joinFraming(ev *TestEvent) bool {
+	const outBuffer = 1024 // test2json's; it splits between characters
+	split := len(ev.Output) > outBuffer-utf8.UTFMax && !strings.HasSuffix(ev.Output, "\n")
+	ev.Output = p.splitFraming + ev.Output
+	p.splitFraming = ""
+	if split && isFramingMarker(ev.Output) {
+		p.splitFraming = ev.Output
+		return false
+	}
+	return true
 }
 
 // Add records one event.
@@ -241,13 +252,28 @@ func (r *TestReport) Add(ev TestEvent) {
 		}
 		return
 	}
-	reportedName := ev.Test
-	ev.Test = p.resolveCutName(ev)
+	p.last = ev
+	var result resultLine
+	var hasResult bool
+	switch ev.Action {
+	case "run", "pause", "cont":
+		// From a line with nothing after the name: never cut.
+		delete(p.cutNames, ev.Test)
+	case "output":
+		if !p.joinFraming(&ev) {
+			return
+		}
+		if result, hasResult = p.parseResultLine(ev.Output); hasResult {
+			p.noteCutName(ev.Test, result.name)
+		}
+	}
+	reported := ev.Test
+	ev.Test = p.fullName(reported)
 	t, ok := p.byName[ev.Test]
 	// A second run under a name already used (two t.Run calls with the
 	// same name) is a test case of its own, numbered as `go test` numbers
 	// them: "case#01".
-	if !ok || (ev.Action == "run" && (t.action != "" || t.reported)) {
+	if !ok || (ev.Action == "run" && t.action != "") {
 		name := ev.Test
 		if ok {
 			p.reruns[ev.Test]++
@@ -268,24 +294,22 @@ func (r *TestReport) Add(ev TestEvent) {
 			p.output.WriteString(ev.Output)
 			return
 		}
-		isFraming, isResult := framing(ev.Output, ev.Test)
-		if isResult && owner == t {
+		if hasResult && result.name == ev.Test {
 			// test2json holds the result's own event back until the next
 			// framing, and drops it when the process ends first.
-			res, _ := parseResultLine(ev.Output)
-			if res.rest == t.key {
-				res.elapsed = 0 // the parentheses are the name's
+			if owner == t {
+				t.reported, t.printed = true, result
+				t.action, t.elapsed = result.action, result.elapsed
 			}
-			t.reported, t.action, t.elapsed = true, res.action, res.elapsed
+			return
 		}
-		if !isFraming {
+		if !isStartLine(ev.Output, ev.Test) {
 			owner.output.WriteString(ev.Output)
 		}
 	case "pass", "fail", "skip":
 		t.action = ev.Action
-		// With a cut name, test2json missed the elapsed time as well: keep
-		// the one from the result line.
-		if ev.Test == reportedName {
+		// Where the name was cut, only the result line had the time.
+		if !t.reported || ev.Test == reported {
 			t.elapsed = ev.Elapsed
 		}
 	}
@@ -359,10 +383,7 @@ func (r *TestReport) failureCount() int {
 	return n
 }
 
-func (p *packageResult) failureCount() int {
-	c := p.counts()
-	return c.failures + c.errors
-}
+func (p *packageResult) failureCount() int { return p.counts().failed() }
 
 // Empty reports whether no package has a result.
 func (r *TestReport) Empty() bool {
@@ -428,6 +449,8 @@ func (p *packageResult) counts() packageCounts {
 	}
 	return c
 }
+
+func (c packageCounts) failed() int { return c.failures + c.errors }
 
 func (c *packageCounts) add(o packageCounts) {
 	c.tests += o.tests
@@ -645,14 +668,14 @@ func (r *TestReport) WriteSummary(w io.Writer) {
 		// A package that never finished (an interrupted run) has
 		// unfinished tests counted as failures, and is no "ok" either.
 		status := "ok  "
-		if p.action == "fail" || c.failures+c.errors > 0 {
+		if p.action == "fail" || c.failed() > 0 {
 			status = "FAIL"
 		}
 		if p.buildFailure != nil {
 			fmt.Fprintf(w, "%s  %-*s  build failed\n", status, width, p.name)
 			continue
 		}
-		fmt.Fprintf(w, "%s  %-*s  %d passed, %d failed, %d skipped\n", status, width, p.name, c.passed, c.failures+c.errors, c.skipped)
+		fmt.Fprintf(w, "%s  %-*s  %d passed, %d failed, %d skipped\n", status, width, p.name, c.passed, c.failed(), c.skipped)
 	}
 
 	var failures []string
@@ -685,7 +708,7 @@ func (r *TestReport) WriteSummary(w io.Writer) {
 	}
 	fmt.Fprintln(w)
 	fmt.Fprintf(w, "%d passed, %d failed, %d skipped in %d package(s)\n",
-		total.passed, total.failures+total.errors, total.skipped, len(pkgs))
+		total.passed, total.failed(), total.skipped, len(pkgs))
 }
 
 func indent(s, prefix string) string {
@@ -731,8 +754,12 @@ func (pr *testEventPrinter) print(ev TestEvent, report *TestReport) {
 	case ev.Test == "" && !pr.stream && (ev.Action == "pass" || ev.Action == "fail" || ev.Action == "skip"):
 		held := pr.held[ev.Package]
 		delete(pr.held, ev.Package)
-		if ev.Action != "fail" && len(held) > 0 && report.pkg(ev.Package).failureCount() == 0 {
-			held = held[len(held)-1:]
+		if last := len(held) - 1; ev.Action != "fail" && last >= 0 {
+			if report.pkg(ev.Package).failureCount() == 0 {
+				held = held[last:]
+			} else if strings.HasPrefix(held[last], "ok  \t") {
+				held = held[:last] // the package did not pass
+			}
 		}
 		for _, line := range held {
 			fmt.Fprint(pr.stdout, line)
@@ -754,12 +781,15 @@ func consumeTestEvents(r io.Reader, report *TestReport, pr *testEventPrinter) er
 			if len(line) == 0 || line[0] != '{' || json.Unmarshal(line, &ev) != nil {
 				fmt.Fprintln(pr.stdout, string(line))
 			} else {
-				ev = report.fixPackagePass(ev)
 				report.Add(ev)
 				pr.print(ev, report)
 			}
 		}
 		if err == io.EOF {
+			for _, ev := range report.closePackages() {
+				report.Add(ev)
+				pr.print(ev, report)
+			}
 			return nil
 		}
 		if err != nil {
