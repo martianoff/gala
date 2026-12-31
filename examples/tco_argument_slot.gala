@@ -73,6 +73,16 @@ func fn(n int, g func(float64) float64) float64 = if (n == 0) g(1) else fn(n - 1
 
 func lambda(n int, g func(int) int) int = if (n == 0) g(1) else lambda(n - 1, ((x) => x + n))
 
+// A function value of a named thunk type, passed through a generic call, stays
+// that value, and the call a loop.
+type Thunk[A any] func() A
+
+func through[A any](f Thunk[A]) Thunk[A] = f
+
+func thunk[T any](n int, f Thunk[T], d T) T = if (n == 0) f() else thunk(n - 1, through(f), d)
+
+func plainThunk[T any](n int, f func() T) T = if (n == 0) f() else plainThunk(n - 1, through(f))
+
 // Arguments whose type the parameter does not change.
 func pointer(n int, p Ptr[Cell]) int = if (n == 0) p.N else pointer(n - 1, p)
 
@@ -90,6 +100,7 @@ func main() {
     Println(ofConstant(depth, None()), leftOf(3, Right(1)), empty(3, ArrayOf(1)))
     Println(pair(3, (2, Some(1))), box(depth, Box(1)), generic(3, "a", Some("b")))
     Println(fn(3, (x) => x), lambda(3, (x) => x))
+    Println(thunk(depth, () => 3, 4), plainThunk(depth, () => "end"))
     var c = Cell(4)
     Println(pointer(3, &c), shape(3, Square(9)), anything(3, "x"), branches(3, 0), parsed(3, Success(0)))
 }

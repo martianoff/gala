@@ -48,6 +48,10 @@ val ints = ArrayOf(1)
 		{"an alias of the parameter's type", "type Maybe Option[int]\n\nfunc f(n int, acc Maybe) Maybe = if (n == 0) acc else f(n - 1, None())", "std.None[int]{}"},
 		{"a type parameter inside the parameter's type", "func f[T any](n int, d T, acc Option[T]) Option[T] = if (n == 0) acc else f(n - 1, d, None())", "std.None[T]{}"},
 		{"a type parameter only the result gives", "func f[T any](n int, acc Option[T]) Option[T] = if (n == 0) acc else f(n - 1, None())", "std.None[T]{}"},
+		{"a named thunk through a generic call", "type GThunk[A any] func() A\n\nfunc wm[A any](g GThunk[A]) GThunk[A] = g\n\nfunc f[T any](n int, g GThunk[T], d T) T = if (n == 0) g() else f(n - 1, wm(g), d)", "wm(g)"},
+		{"a named thunk for a func() T", "type GThunk[A any] func() A\n\nfunc wm[A any](g GThunk[A]) GThunk[A] = g\n\nfunc f[T any](n int, g func() T) T = if (n == 0) g() else f(n - 1, wm(g))", "wm(g)"},
+		{"a named thunk of an Option in a match arm", "type Mk[A any] func() Option[A]\n\nfunc wo[A any](g Mk[A]) Mk[A] = g\n\nfunc f[T any](n int, g func() Option[T]) Option[T] = n match {\n    case 0 => g()\n    case _ => f(n - 1, wo(g))\n}", "wo(g)"},
+		{"None in parentheses", "func f(n int, acc Option[int]) Option[int] = if (n == 0) acc else f(n - 1, (None()))", "std.None[int]{}"},
 		{"written type arguments", "func f[T any](n int, d T, acc Option[T]) string = if (n == 0) s\"$d$acc\" else f[T](n - 1, d, None())", "std.None[T]{}"},
 	}
 	for _, tt := range tests {

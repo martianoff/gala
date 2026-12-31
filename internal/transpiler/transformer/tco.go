@@ -698,7 +698,7 @@ func (t *galaASTTransformer) buildTailCallStep(
 		// type (`None()` for an Option[T]) keeps the real call, which types
 		// it by the instantiation it is of.
 		isOpen := typeMentionsTypeParam(paramType, open)
-		if isOpen && !slices.Contains(open, paramType.String()) && t.consumesSlotType(v.expr, t.followAliasChain(paramType)) {
+		if isOpen && !slices.Contains(open, paramType.String()) && t.takesTailSlot(v.expr, paramType) {
 			return nil, false, nil
 		}
 		// Nor does one whose type another parameter hides: it could not be
@@ -707,6 +707,11 @@ func (t *galaASTTransformer) buildTailCallStep(
 		arg, err := t.lowerTailArg(v.expr, paramType, !hidden[i] && !isOpen, hiding)
 		if err != nil {
 			return nil, false, err
+		}
+		// A constant passed by name (`1` for a func() T) is a closure of the
+		// instantiation the call is of.
+		if isOpen && t.isUntypedConstArg(arg) && t.resolveTranspilerTypeAsFuncType(paramType) != nil {
+			return nil, false, nil
 		}
 		// The argument rebinds the parameter: a nil, or a pointer that may be
 		// nil, never fills a Ptr parameter.
@@ -865,23 +870,23 @@ func nilPtrAsAny(typ string) ast.Expr {
 // hide a type or package) names, it could not be written in the body, and the
 // nil is passed as it is. Any other value is passed on as it is.
 func (t *galaASTTransformer) lowerTailArg(e exprSrc, paramType transpiler.Type, typed bool, hiding []string) (ast.Expr, error) {
+	// Every type parameter paramType names is the function's own.
+	in := slot{typ: paramType, enclosingTypeParams: true}
 	ft := t.resolveTranspilerTypeAsFuncType(paramType)
 	if ft == nil {
 		if !typed {
 			return t.lowerExpr(e)
 		}
-		return t.transformArgument(e, slot{typ: paramType}, false)
+		return t.transformArgument(e, in, false)
 	}
-	takesSlot := typed && (t.needsExpectedType(e) || t.consumesSlotType(e, t.followAliasChain(paramType)) ||
-		len(ft.Params) == 0 && len(ft.Results) == 1 && t.consumesSlotType(e, t.followAliasChain(ft.Results[0])))
-	if takesSlot || len(newPlaceholderTakes(e).index) > 0 {
-		return t.transformArgument(e, slot{typ: paramType}, false)
+	if typed && (t.needsExpectedType(e) || t.takesTailSlot(e, paramType)) || len(newPlaceholderTakes(e).index) > 0 {
+		return t.transformArgument(e, in, false)
 	}
 	if t.isParenthesizedNil(e) {
 		// The thunk, when dropped, takes back what spelling it recorded: the
 		// imports its type named among them.
 		undoImports, undo := t.snapshotCodecImports(), t.snapshotTrialLowering()
-		arg, err := t.transformArgument(e, slot{typ: paramType}, false)
+		arg, err := t.transformArgument(e, in, false)
 		if err != nil || !namesAny(arg, hiding) {
 			return arg, err
 		}
@@ -893,7 +898,21 @@ func (t *galaASTTransformer) lowerTailArg(e exprSrc, paramType transpiler.Type, 
 	if err != nil || !t.byNameValue(arg, ft) {
 		return arg, err
 	}
-	return t.transformArgument(e, slot{typ: paramType}, false)
+	return t.transformArgument(e, in, false)
+}
+
+// takesTailSlot reports whether e, a tail call's argument for a parameter of
+// type paramType, takes its type arguments from that type
+// (consumesSlotType), or, passed by name, from a thunk's result.
+func (t *galaASTTransformer) takesTailSlot(e exprSrc, paramType transpiler.Type) bool {
+	for f := t.classifyExpr(e); f.grouped.ok(); f = t.classifyExpr(e) {
+		e = f.grouped
+	}
+	if t.consumesSlotType(e, t.followAliasChain(paramType)) {
+		return true
+	}
+	ft := t.resolveTranspilerTypeAsFuncType(paramType)
+	return ft != nil && len(ft.Params) == 0 && len(ft.Results) == 1 && t.consumesSlotType(e, t.followAliasChain(ft.Results[0]))
 }
 
 // byNameValue reports whether arg, an argument for a parameter of the

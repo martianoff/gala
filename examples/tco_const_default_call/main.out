@@ -19,3 +19,5 @@ int std.Option[int]
 int std.Option[int]
 int
 float64 1
+int std.Option[int]
+int std.Option[int] int
