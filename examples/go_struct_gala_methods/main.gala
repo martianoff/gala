@@ -36,6 +36,9 @@ func main() {
     val box = lib.Box[int](V = 3)
     Println(box.V, box.Peek(), lib.Peeked(box))
 
+    // A call of a Go type on one value converts it (#1921).
+    Println(lib.Level(5).Down(), lib.Handler((n) => n * 3).Twice(2))
+
     // These compiled before, and still do.
     var q = lib.MakePlain(7)
     q.Bump()

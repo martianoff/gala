@@ -233,12 +233,21 @@ func TestGoTypeWithGalaMethods(t *testing.T) {
 		{"a generic GALA method beside a Go method of its name", `func f() string = QMakePlain().Map((n) => s"n$n")`, ""},
 		{"a field of a GALA struct", `func f() int = QWrap(QMakePlain(), "a").P.N`, ""},
 
+		{"a conversion of a lambda", `func f() int = QHandler((n) => n + 1).Twice(1)`, ""},
+		{"a match on a conversion", "func f() string = QLevel(2) match {\n    case 2 => \"two\"\n    case _ => \"other\"\n}", ""},
+		{"a local alias that hides a Go type", "func f() string {\n    Println(QNames().Count())\n    type Level string\n    val x = Level(\"a\")\n    return string(x + \"b\")\n}", ""},
+		{"a method through a local alias that hides a Go type", "func f() int {\n    type Level QNames\n    val x = Level(QNames())\n    return x.Count()\n}", ""},
+		{"a conversion to a slice type", `func f(xs []string) int = QNames(xs).Count()`, ""},
+		{"a conversion of a struct of the same fields", `func f(o QAdder) int = QOther(o).N`, ""},
 		{"a call of the value just constructed", `func f() int = QAdder(N = 3)(4)`, ""},
 
 		{"an unknown field", `func f() int = QPlain(Zed = 1).N`, "GALA-E0045"},
 		// A local type hides the Go one of its name, and has none of its side.
 		{"a field of the Go type a local type hides", "func f() {\n    type Plain struct {}\n    Println(Plain(N = 1))\n}", "GALA-E0045"},
 		{"a Go method of the type a local type hides", "func f() {\n    type Plain struct { Q int }\n    Println(shut(Plain(Q = 1)))\n}", "it has no method Close"},
+		{"a struct called on what no struct converts from", `func f() QHolder = QHolder(3)`, "GALA-E0082"},
+		{"a generic type without its type arguments", `func f() int = QOrer((n int) => n).V`, "GALA-E0082"},
+		{"a conversion of two values", `func f() QLevel = QLevel(1, 2)`, "GALA-E0082"},
 		{"Copy with a field", `func f() int = QMakePlain().Copy(N = 2).N`, "is declared in Go"},
 		{"an unknown method", `func f() int = QMakePlain().Extr()`, "did you mean `Extra`?"},
 		// In its own package the value has a Go type, whose missing methods
@@ -246,16 +255,18 @@ func TestGoTypeWithGalaMethods(t *testing.T) {
 		{"a missing interface method", `func f() int = quack(QMakePlain())`, "it has no method Quack"},
 		{"a pointer method for an interface", `func f() = bump(QMakePlain())`, "it has no method Bump"},
 	}
-	// The importers a program is not run in: a conversion is still rejected in
-	// both, a local alias of an imported type under a qualified import, and a
-	// bare name std has is std's.
+	// The layouts a program is not run in: a local alias of an imported type
+	// is still rejected under a qualified import, a bare name std has is std's,
+	// the type of a conversion is not inferred under a dot import (#1921),
+	// and a conversion in the type's own package is left to Go.
 	notIn := map[string][]string{
-		"a defined type over a basic type":                      {"imported", "dot-imported"},
-		"a function type with a Go Apply":                       {"imported", "dot-imported"},
 		"fields by name through a local alias of the name":      {"imported"},
 		"fields by name through a local alias of an alias":      {"imported"},
 		"an interface filled through a local alias of the name": {"imported"},
+		"a match on a conversion":                               {"dot-imported"},
 		"a type named like a std type":                          {"dot-imported"},
+		"a struct called on what no struct converts from":       {"own package"},
+		"a generic type without its type arguments":             {"own package"},
 	}
 	for _, tc := range cases {
 		check := func(t *testing.T, files map[string]string, file string) {
@@ -280,7 +291,7 @@ func TestGoTypeWithGalaMethods(t *testing.T) {
 				check(t, files, "main.gala")
 			})
 		}
-		if strings.HasPrefix(tc.want, "it has no method") {
+		if strings.HasPrefix(tc.want, "it has no method") || slices.Contains(notIn[tc.name], "own package") {
 			continue
 		}
 		t.Run(tc.name+", own package", func(t *testing.T) {

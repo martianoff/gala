@@ -2833,6 +2833,34 @@ func (t *galaASTTransformer) ownGoTypeConversion(typeName string, meta *transpil
 		len(meta.FieldNames) == 0 && meta.Methods["Apply"] == nil
 }
 
+// convertsToGoTypeWithGalaMethods reports whether a call of fun, a type of an
+// imported package whose metadata is meta, on arg is a Go conversion, as
+// ownGoTypeConversion does for the package's own types: hand-written Go
+// declares the type, and GALA only gives it methods. A generic one converts
+// with its type arguments written, and a struct only from what may be a struct.
+func (t *galaASTTransformer) convertsToGoTypeWithGalaMethods(fun ast.Expr, meta *transpiler.TypeMetadata, arg ast.Expr) bool {
+	data := t.goDataWithGalaMethods(fun, meta)
+	if _, written := splitCallFunTypeArgs(fun); data != nil && len(data.TypeParams) > 0 && len(written) == 0 {
+		return false
+	}
+	return data != nil && (data.Kind != "struct" || !t.noStructConvertsFrom(t.getExprTypeName(arg)))
+}
+
+// goDataWithGalaMethods is the Go type info of the type fun names, whose
+// metadata is meta, when hand-written Go declares it and GALA only gives it
+// methods; nil otherwise.
+func (t *galaASTTransformer) goDataWithGalaMethods(fun ast.Expr, meta *transpiler.TypeMetadata) *transpiler.GoTypeData {
+	_, name := extractTypeNameFromExpr(fun)
+	if t.goTypeInfo == nil || name == "" || meta == nil || meta.IsSealed || len(meta.FieldNames) > 0 ||
+		declaredInGala(meta) || goDeclared(meta) || t.isLocalTypeName(name) {
+		return nil
+	}
+	if data := t.goTypeInfo.GetTypeData(t.goTypeKey(name)); data != nil {
+		return data
+	}
+	return t.dotImportedGoTypeWithGalaMethods(name)
+}
+
 // tryTransformCompanionApplyOrStructCtor handles Section 10 of the call
 // dispatcher. When the call target is a registered type with either:
 //
@@ -2965,6 +2993,9 @@ func (t *galaASTTransformer) tryTransformCompanionApplyOrStructCtor(
 		// by the type-used-as-constructor check, whose hint says why.
 		fields, ok := t.structFields[resolvedTypeName]
 		if ok && len(args) > len(fields) && !typeMeta.IsSealed && !t.positionalCtorIsUnavailable(typeMeta, fields, len(fields)) {
+			if len(args) == 1 && !spread && t.convertsToGoTypeWithGalaMethods(fun, typeMeta, args[0]) {
+				return true, &ast.CallExpr{Fun: fun, Args: args}, nil
+			}
 			return true, nil, structTooManyArgsError(origTypeName, fields, len(args), line, col)
 		}
 		if ok && t.positionalCallBuildsStructLiteral(typeMeta, fields, len(args)) {
@@ -8914,7 +8945,19 @@ func (t *galaASTTransformer) conversionFuncType(fun ast.Expr) *transpiler.FuncTy
 		}
 		return nil
 	}
-	return t.goNamedFuncType(name)
+	if ft := t.goNamedFuncType(name); ft != nil {
+		return ft
+	}
+	// A dot-imported one that GALA gives methods has metadata, which hides its
+	// Go type info from goNamedFuncType.
+	// A call of one with a companion Apply is Apply's.
+	meta := t.getTypeMeta(name)
+	if data := t.goDataWithGalaMethods(fun, meta); data != nil && data.Kind == "named" && len(data.TypeParams) == 0 && meta.Methods["Apply"] == nil {
+		if ft, isFunc := data.Underlying.(transpiler.FuncType); isFunc {
+			return &ft
+		}
+	}
+	return nil
 }
 
 // goNamedFuncType returns the underlying function type of the non-generic Go

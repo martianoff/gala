@@ -18,4 +18,5 @@ func main() {
 
     Println(Holder(Base = Base(3), Tag = "held").FromBase(), Holder(Tag = "t").Own())
     Println(Box[int](V = 3).Peek())
+    Println(Level(5).Down(), Handler((n) => n * 3).Twice(2))
 }
