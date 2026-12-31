@@ -1,0 +1,23 @@
+package main
+
+import "martianoff/gala/examples/foreign_default_names/lib"
+
+// Another package's default argument means what its names mean there (#1914),
+// whatever this package declares under them.
+
+var Limit = 10
+
+val Up = "up"
+
+func Base() string = "base"
+
+val Count = "count"
+
+val Run = 1.5
+
+func main() {
+    Println(lib.Run(), lib.Reads(), lib.Calls(), lib.Outer(), lib.Named())
+    Println(lib.Or("v"), lib.Or(1, Some(2)))
+    Println(lib.Config().N, lib.Config().S, lib.Config(N = 1).Plus())
+    Println(Limit, Up, Base(), Count, Run)
+}
