@@ -7359,7 +7359,10 @@ gala_exec_test(
     name = "function_value_argument_type",
     src = "function_value_argument_type.gala",
     expected = "function_value_argument_type.out",
-    deps = ["//collection_immutable"],
+    deps = [
+        "//collection_immutable",
+        "//go_interop",
+    ],
 )
 
 # A function in a `var` field types a call's arguments as one in a `val` field

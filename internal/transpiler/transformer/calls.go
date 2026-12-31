@@ -8997,12 +8997,19 @@ func (t *galaASTTransformer) calleeFuncType(fun ast.Expr) *transpiler.FuncType {
 }
 
 // valueCalleeParam is the type of the parameter argument argIdx of a call of
-// fun fills, when fun is a value of function type: a name, a field, a call's
-// result or a lambda called at once. Nil otherwise.
+// fun fills, when fun is a value of function type: a name, a field, an element,
+// what a pointer points to, a call's result or a lambda called at once. Nil
+// otherwise.
 func (t *galaASTTransformer) valueCalleeParam(fun ast.Expr, argIdx int) transpiler.Type {
 	ft := t.calleeFuncType(fun)
-	if lit, isLit := ast.Unparen(fun).(*ast.FuncLit); isLit {
-		ft = t.resolveTranspilerTypeAsFuncType(t.lambdaActualFuncType(lit))
+	switch f := ast.Unparen(fun).(type) {
+	case *ast.FuncLit:
+		ft = t.resolveTranspilerTypeAsFuncType(t.lambdaActualFuncType(f))
+	case *ast.IndexExpr, *ast.StarExpr:
+		// A slice's or map's element, or what a pointer points to.
+		if ft == nil {
+			ft = t.resolveTranspilerTypeAsFuncType(t.probeExprType(f))
+		}
 	}
 	if ft == nil {
 		return nil
@@ -9114,7 +9121,16 @@ func (t *galaASTTransformer) transformArgument(e exprSrc, s slot, strict bool) (
 	expr, ok := t.byNameCallValue(e, s, byName, nilFunc)
 	var err error
 	if !ok {
-		expr, err = t.lowerAgainst(e, s, strict)
+		lower := func() (ast.Expr, error) { return t.lowerAgainst(e, s, strict) }
+		if f := t.classifyExpr(e); byName == nil && (f.grouped.ok() || f.ifExpr.ok() || f.match.ok()) {
+			// An if or match passed by name (`if (b) None() else Some(1)` for
+			// a `func() Option[int]`) is the thunk's value where its branches
+			// find no type against the function type.
+			expr, err = t.lowerOrTypeBy(lower, func() transpiler.Type { return byNameResult(s.typ) },
+				func(typ transpiler.Type) (ast.Expr, error) { return t.lowerAgainst(e, slot{typ: typ}, strict) })
+		} else {
+			expr, err = lower()
+		}
 	}
 	if err != nil {
 		return nil, err
@@ -11774,6 +11790,15 @@ func (t *galaASTTransformer) ownByNameType(expr exprSrc, lowered ast.Expr, weakS
 		}
 	}
 	return true
+}
+
+// byNameResult is R for a slot type `func() R`, which a value may fill by name,
+// or nil.
+func byNameResult(typ transpiler.Type) transpiler.Type {
+	if ft, ok := thunkFuncType(typ); ok {
+		return ft.Results[0]
+	}
+	return nil
 }
 
 // byNameCallValue lowers e, an argument in a by-name slot s (`func() R`), as
