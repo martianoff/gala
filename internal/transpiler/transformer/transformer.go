@@ -681,6 +681,12 @@ func (t *galaASTTransformer) transform(richAST *transpiler.RichAST, collectLSPMe
 		return nil, nil, nil
 	}
 	t.fileAliasDecls, t.genericAliasDecls = t.aliasDeclsNative(decls)
+	// Read here, where no local type or type parameter hides a name of theirs.
+	for _, aliases := range []map[string]typeDecl{t.fileAliasDecls, t.genericAliasDecls} {
+		for name, d := range aliases {
+			t.writtenAliasTarget(name, d)
+		}
+	}
 	t.forwardAliases = nil
 	t.forwardTargets = nil
 

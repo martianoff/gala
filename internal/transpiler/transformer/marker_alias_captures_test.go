@@ -30,6 +30,20 @@ sealed type Job {
     case Work(Run Sendable[func(int) int], K int)
 }
 
+struct Cell1(var V Sendable[int], K int)
+
+struct Lazy(var Make Sendable[func() int], K int)
+
+struct Slot[Task any](V Task)
+
+func (s Slot[Task]) take(b Task) int = 1
+
+func runTask(b Task) int = b()
+
+func runMark[F any](f Mark[F]) int = 1
+
+type Mark[F any] Sendable[F]
+
 type SafePoint Sendable[Point]
 
 struct Safe(At SafePoint, K int)
@@ -82,6 +96,11 @@ func TestMarkedFieldSet(t *testing.T) {
 		{"a bare function value", "val g = (x int) => x + 1\n    v.Run = g", `function value "g"`},
 		{"an assignment in parentheses", `(v.Run) = (x int) => x + n`, `var "n"`},
 		{"an inferred type parameter's field", "Println(Cell(() => n, 1).K)", `var "n"`},
+		{"a value field read by name", "var c = Cell1(1, 1)\n    c = Cell1(2, 2)\n    val l = Lazy(c.V, 1)\n    c.V = 5\n    Println(l.K)", `var "c"`},
+		{"a value field read by name in a Copy", "var c = Cell1(1, 1)\n    c = Cell1(2, 2)\n    Println(Lazy(() => 1, 1).Copy(Make = c.V).K)", `var "c"`},
+		{"an alias a local type hides", "type Task struct {\n        X int\n    }\n    Println(runTask(() => n))", `var "n"`},
+		{"a function value for an inferred field", "val g = () => n\n    Println(Cell(g, 1).K)", `"g"`},
+		{"a function value for an inferred parameter", "val g = () => n\n    Println(runMark(g))", `"g"`},
 		{"a sealed case's Copy", "val j Job = Work(one, 1)\n    Println(j.Copy(Run = (x int) => x + n))", `var "n"`},
 		{"a type parameter's field", "val g = Any[func() int]{Run: () => n, K: 1}\n    Println(g.K)", `var "n"`},
 		{"a type parameter's field in block form", "var g = AnyBlock[func() int](() => 1, 1)\n    g.Run = () => n\n    Println(g.K)", `var "n"`},
@@ -106,6 +125,7 @@ func TestMarkedFieldSet(t *testing.T) {
 		{"a shorthand struct's marked field", "Println(Hook(v.Run, v.Then, 3).K)"},
 		{"an alias of a marked value", "Println(Safe(Point(n), 1).K)"},
 		{"a type parameter named like an alias", "Println(same(() => n)())"},
+		{"a receiver's type parameter named like an alias", "val s = Slot(() => 1)\n    Println(s.take(() => n), s.take(b = () => n))"},
 		{"an unmarked field", "Println(h.Copy(K = n).K)"},
 	}
 	for _, tc := range accepted {

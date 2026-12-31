@@ -11012,19 +11012,19 @@ func literalField(callCtx functionCallContext, at argPlace, spread bool) (field 
 
 // checkSendablePlace runs the capture-safety check for v, the argument filling
 // at, where that is a concurrency boundary: in a struct literal, the field it
-// fills being a `Sendable[F]` (literalField), unless v moves the value of
-// another such field, checked when that was given it; else boundary's parameter there
+// fills being a `Sendable[F]` (literalField), unless v moves the function
+// of another such field, checked when that was given it; else boundary's parameter there
 // (checkSendableArg, checkSendableNamedArg).
 func (t *galaASTTransformer) checkSendablePlace(callCtx functionCallContext, boundary callContext, at argPlace, v argValue) error {
 	if field, literal := literalField(callCtx, at, v.spread); literal {
 		name := callCtx.structFieldNames[at.index(callCtx.structFieldNames, func(slot int) int { return slot })]
 		if written := t.writtenFieldType(callCtx.structName, name, nil); written != nil {
-			return t.enforceFieldCaptures(t.substituteInType(written, callCtx.structTypeSubst), v)
+			return t.enforceFieldCaptures(callCtx.structName, t.substituteInType(written, callCtx.structTypeSubst), v)
 		}
-		if slices.Contains(callCtx.structTypeParams, field.BaseName()) || t.readsSendableField(v.expr) {
+		if slices.Contains(callCtx.structTypeParams, field.BaseName()) || t.movesSendableField(v) {
 			return nil
 		}
-		return t.enforceBoundaryCaptures(field, v)
+		return t.enforceSlotCaptures(field, t.fieldSlotIn(callCtx.structName, field), v)
 	}
 	if at.name != "" {
 		return t.checkSendableNamedArg(boundary, at.name, v)

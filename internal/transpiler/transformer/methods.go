@@ -335,7 +335,7 @@ func (t *galaASTTransformer) transformCopyCall(receiver ast.Expr, args argsSrc) 
 		if typeArgs != nil {
 			declared = t.substituteInType(declared, typeArgs)
 		}
-		if err := t.enforceFieldCaptures(declared, v); err != nil {
+		if err := t.enforceFieldCaptures(typeName, declared, v); err != nil {
 			return nil, err
 		}
 		var val ast.Expr

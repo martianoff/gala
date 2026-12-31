@@ -818,7 +818,7 @@ func (t *galaASTTransformer) lowerFieldValue(s *compositeStruct, name string, va
 		if typeArgs := t.compositeTypeArgs(s); typeArgs != nil {
 			declared = t.substituteInType(declared, typeArgs)
 		}
-		if err := t.enforceFieldCaptures(declared, argValue{expr: value, lambda: t.lambdaIn(value)}); err != nil {
+		if err := t.enforceFieldCaptures(s.name, declared, argValue{expr: value, lambda: t.lambdaIn(value)}); err != nil {
 			return nil, err
 		}
 	}
