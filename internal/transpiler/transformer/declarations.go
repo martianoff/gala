@@ -1867,6 +1867,7 @@ func (t *galaASTTransformer) lowerTypeDecl(d typeDecl, local bool) ([]ast.Decl, 
 					fType = t.astTypeToTranspilerType(typeExpr)
 				}
 				t.structFieldTypes[name][n.Name] = fType
+				t.noteWrittenField(name, n.Name, fd.typ)
 			}
 		}
 		t.structFields[name] = fieldNames

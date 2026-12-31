@@ -158,3 +158,200 @@ func main() {
 	assert.Equal(t, galaerr.CodeUnshareableCapture, semErr.Code, "%v", err)
 	assert.Contains(t, semErr.Msg, `reassignable var "total"`)
 }
+
+// TestFieldCaptureForms checks the capture check on a function held in a
+// struct field, `var` or `val`, however the field and its type are declared,
+// and on any argument of a variadic parameter (#1934).
+func TestFieldCaptureForms(t *testing.T) {
+	const start = "func(Sendable[func() int]) int"
+	const viaStart = "val r = R(Start = (b) => b())\n    Println(r.Start(CLOSURE))"
+	const viaAll = "val r = R(All = (bs) => 0)\n    Println(r.All(CLOSURE))"
+	forms := []struct{ name, above, below, body string }{
+		{"block form", "type R struct {\n    KW Start " + start + "\n}", "", viaStart},
+		{"block form below", "", "type R struct {\n    KW Start " + start + "\n}", viaStart},
+		{"block form, callback", "type R struct {\n    KW Start func(AsyncCallback[func() int]) int\n}", "", viaStart},
+		{"local struct", "", "", "type R struct {\n        KW Start " + start + "\n    }\n    " + viaStart},
+		{"alias", "type Starter " + start + "\n\nstruct R(KW Start Starter)", "", viaStart},
+		{"alias below", "struct R(KW Start Starter)", "type Starter " + start, viaStart},
+		{"alias of an alias", "type Base " + start + "\n\ntype Starter Base\n\nstruct R(KW Start Starter)", "", viaStart},
+		{"alias in block form", "type Starter " + start + "\n\ntype R struct {\n    KW Start Starter\n}", "", viaStart},
+		{"a function the field's function returns", "type R struct {\n    KW Make func() func(Sendable[func() int]) int\n}", "",
+			"val r = R(Make = () => (b) => b())\n    Println(r.Make()(CLOSURE))"},
+		{"generic struct", "type R[T any] struct {\n    KW Start func(Sendable[func() T]) T\n}", "",
+			"val r = R[int](Start = (b) => b())\n    Println(r.Start(CLOSURE))"},
+		{"generic struct, marked type argument", "struct R[F any](KW Start func(AsyncCallback[F]) int)", "",
+			"val r = R[func() int](Start = (b) => b())\n    Println(r.Start(CLOSURE))"},
+		{"alias a function returns", "type Starter " + start + "\n\nfunc mk() Starter = (b) => b()\n\nstruct R(KW N int)", "", "Println(mk()(CLOSURE), R(1).N)"},
+		{"later variadic argument", "struct R(KW All func(...Sendable[func() int]) int)", "", strings.Replace(viaAll, "CLOSURE", "() => 1, CLOSURE", 1)},
+	}
+	trans := newConcurrencyTranspiler()
+	for _, form := range forms {
+		for _, kw := range []string{"var", "val"} {
+			t.Run(kw+" field/"+form.name, func(t *testing.T) {
+				source := func(closure string) string {
+					src := "package main\n\n" + form.above + "\n\nfunc main() {\n    var n = 1\n    n = n + 1\n    val k = n\n    " +
+						form.body + "\n    Println(n, k)\n}\n\n" + form.below + "\n"
+					return strings.NewReplacer("KW ", kw+" ", "CLOSURE", closure).Replace(src)
+				}
+				_, err := trans.Transpile(source("() => n"), "")
+				var semErr *galaerr.SemanticError
+				require.ErrorAs(t, err, &semErr)
+				assert.Equal(t, galaerr.CodeUnshareableCapture, semErr.Code, "%v", err)
+				assert.Contains(t, semErr.Msg, `"n"`)
+				_, err = trans.Transpile(source("() => k"), "")
+				require.NoError(t, err)
+			})
+		}
+	}
+}
+
+// TestWrittenTypeOnlyChecked checks that a boundary parameter in a same-file
+// alias or a block-form field is its function type to everything but the
+// capture check: a lambda forwards it, reads its fields and yields it, and a
+// match or if picks between it and a function of the plain type.
+func TestWrittenTypeOnlyChecked(t *testing.T) {
+	out, err := newConcurrencyTranspiler().Transpile(`package main
+
+struct Point(X int, Y int)
+
+type Starter func(Sendable[func() int]) int
+
+type Reader func(Sendable[Point]) int
+
+type Getter func() func(Sendable[func() int]) int
+
+type Q struct {
+    Start func(Sendable[func() int]) int
+    Make func() Sendable[Point]
+}
+
+func run(f func() int) int = f()
+
+func plain(b func() int) int = b()
+
+func pick(q Q, n int) func(func() int) int = n match {
+    case 0 => q.Start
+    case _ => plain
+}
+
+func choose(q Q, c bool) func(func() int) int = if (c) q.Start else plain
+
+func call(g Getter) int = g()(() => 1)
+
+func twice(g Getter) int = call(g) + call(g)
+
+func main() {
+    val s Starter = (b) => run(b)
+    val f Reader = (p) => p.X
+    val q = Q(Start = (b) => run(b), Make = () => Point(5, 6))
+    Println(s(() => 1), f(Point(3, 4)), pick(q, 0)(() => 2), choose(q, true)(() => 3), q.Make().X)
+    Println(twice(() => (b) => b()))
+}
+`, "")
+	require.NoError(t, err)
+	assert.Contains(t, out, "return run(b)")
+	assert.Contains(t, out, "return p.X.Get()")
+	assert.Contains(t, out, "q.Make.Get()().X.Get()")
+	assert.Contains(t, out, "return call(g) + call(g)")
+	assert.NotContains(t, out, "Sendable")
+}
+
+// TestPackageValLocalStruct checks that a val whose initializer declares a
+// block-form struct keeps its inferred type.
+func TestPackageValLocalStruct(t *testing.T) {
+	_, err := newConcurrencyTranspiler().Transpile(`package main
+
+import . "martianoff/gala/collection_immutable"
+
+val Sizes = ArrayOf(1, 2).Map((x int) int => {
+    type P struct {
+        V int
+    }
+    val p = P(x)
+    return p.V + 1
+})
+
+func main() {
+    Println(Sizes.Map((n) => n * 2).Size())
+}
+`, "")
+	require.NoError(t, err)
+}
+
+// TestLocalStructFieldCapture checks that a struct declared in a function does
+// not stand for the package's one of its name outside it.
+func TestLocalStructFieldCapture(t *testing.T) {
+	const program = `package main
+
+type R struct {
+    Start func(PACKAGE) int
+}
+
+func local() int {
+    type R struct {
+        Start func(LOCAL) int
+    }
+    val r = R(Start = (b) => b())
+    return r.Start(() => 1)
+}
+
+func main() {
+    var n = local()
+    n = n + 1
+    val r = R(Start = (b) => b())
+    Println(r.Start(() => n))
+}
+`
+	transpile := func(pkg, local string) error {
+		_, err := newConcurrencyTranspiler().Transpile(strings.NewReplacer("PACKAGE", pkg, "LOCAL", local).Replace(program), "")
+		return err
+	}
+	require.NoError(t, transpile("func() int", "Sendable[func() int]"))
+	require.ErrorContains(t, transpile("Sendable[func() int]", "func() int"), string(galaerr.CodeUnshareableCapture))
+}
+
+// TestMarkerIsWrappedType checks that a type that is itself a marker, an alias
+// declared in the same file or the type of a block-form field, still is the
+// type it wraps: a function type types a lambda and its value is called with a
+// known result, and a struct has its fields and default.
+func TestMarkerIsWrappedType(t *testing.T) {
+	out, err := newConcurrencyTranspiler().Transpile(`package main
+
+func apply(body Step, n int) int = body(n)
+
+struct Job(Run Step)
+
+type Step Sendable[func(int) int]
+
+type Thunk Sendable[func() int]
+
+func force(body Thunk) int = body()
+
+func name(body Thunk) string = body() match {
+    case 0 => "zero"
+    case _ => "other"
+}
+
+struct Point(X int = 3, Y int = 4)
+
+type Spot Sendable[Point]
+
+func x(s Spot) int = s.X
+
+type Hook struct {
+    Run Sendable[func(int) int]
+    At Sendable[Point]
+}
+
+func main() {
+    val twice Step = (x) => x * 2
+    Println(apply((x) => x + 1, 2), apply(_ * 3, 2), twice(4), force(() => 5), force(6))
+    Println(Job((x) => x - 1).Run(8), name(() => 0), x(Point(1, 2)))
+    val h = Hook(Run = (x) => x + 1)
+    Println(h.Copy(Run = (x) => x + 2).Run(1), h.At.X)
+}
+`, "")
+	require.NoError(t, err)
+	assert.NotContains(t, out, "Sendable")
+	assert.Contains(t, out, "func(x int) int")
+}

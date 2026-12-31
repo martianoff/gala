@@ -3471,6 +3471,12 @@ func (t *galaASTTransformer) transformFunctionArgs(
 	genericGo := goSig != nil && len(goSig.TypeParams) > 0
 	var namedSpreads map[string]bool // the arguments passed by name that spread
 
+	// The callee's function type as written, when it is a function value.
+	var writtenFunc *transpiler.FuncType
+	if len(args) > 0 && callCtx.funcMeta == nil && callCtx.applyMethodMeta == nil && goSig == nil && callCtx.structFieldExpectedTypes == nil {
+		writtenFunc = t.writtenCalleeType(fun)
+	}
+
 	// lowerSlot lowers v, the argument filling parameter slotIdx of a Go
 	// function or any positional argument, against that parameter.
 	lowerSlot := func(v argValue, argName string, slotIdx int) (ast.Expr, error) {
@@ -3482,7 +3488,14 @@ func (t *galaASTTransformer) transformFunctionArgs(
 		funcCallCtx.structLiteral = callCtx.structLiteral
 		place := argPlace{slot: slotIdx, name: argName}
 		litField, literal := literalField(callCtx, place, v.spread)
-		if cerr := t.checkSendablePlace(callCtx, funcCallCtx, place, v); cerr != nil {
+		if writtenFunc != nil && argName == "" {
+			// A function value: its parameters are read as written.
+			if i := paramIndex(slotIdx, writtenFunc.Params, writtenFunc.Variadic); i >= 0 {
+				if cerr := t.enforceBoundaryCaptures(writtenFunc.Params[i], v); cerr != nil {
+					return nil, cerr
+				}
+			}
+		} else if cerr := t.checkSendablePlace(callCtx, funcCallCtx, place, v); cerr != nil {
 			return nil, cerr
 		}
 		expectedType := t.expectedArgType(funcCallCtx, slotIdx, v.spread)

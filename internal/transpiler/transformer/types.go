@@ -145,7 +145,11 @@ func (t *galaASTTransformer) lowerType(s typeSrc) (ast.Expr, error) {
 			// metadata, which is what drives the capture-safety check at call
 			// sites; codegen (here) is the point that makes it disappear.
 			if len(identifiers) == 1 && transpiler.IsBoundaryMarker(identifiers[0]) && len(args) == 1 {
-				return t.lowerType(args[0])
+				inner, err := t.lowerType(args[0])
+				if err == nil && t.droppedMarkers != nil && inner != nil {
+					t.droppedMarkers[inner] = identifiers[0]
+				}
+				return inner, err
 			}
 
 			// Generic type: T[A, B] -> *ast.IndexExpr or *ast.IndexListExpr
@@ -656,6 +660,12 @@ func (t *galaASTTransformer) astTypeToTranspilerType(expr ast.Expr) transpiler.T
 	if expr == nil {
 		return transpiler.NilType{}
 	}
+	return t.withDroppedMarker(expr, t.unmarkedAstType(expr))
+}
+
+// unmarkedAstType is astTypeToTranspilerType of expr, not nil, without a marker
+// lowering dropped around expr itself (withDroppedMarker).
+func (t *galaASTTransformer) unmarkedAstType(expr ast.Expr) transpiler.Type {
 	switch e := expr.(type) {
 	case *ast.Ident:
 		if e.Name == emptyStructSpelling {
