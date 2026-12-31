@@ -4779,7 +4779,17 @@ func (t *galaASTTransformer) compositeLitApplyType(fun ast.Expr) *transpiler.Typ
 	if litTypeName == "" {
 		return nil
 	}
-	return t.applyTypeMeta(litTypeName)
+	if meta := t.applyTypeMeta(litTypeName); meta != nil {
+		return meta
+	}
+	// Package main keys its types bare, but a type its .go files declare
+	// resolves to `main.T`: its GALA methods are under the bare name.
+	if _, isIdent := compLit.Type.(*ast.Ident); isIdent && t.isOwnGoType(litTypeName) {
+		if meta := t.typeMetas[litTypeName]; meta != nil && meta.Methods["Apply"] != nil {
+			return meta
+		}
+	}
+	return nil
 }
 
 // applyTypeMeta is the metadata of the type named name when it has an Apply

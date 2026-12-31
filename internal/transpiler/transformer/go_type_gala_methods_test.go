@@ -2,6 +2,7 @@ package transformer_test
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -27,6 +28,8 @@ type Plain struct {
 }
 
 type Other struct{ N int }
+
+type Adder struct{ N int }
 
 func (o Other) Close() error { return nil }
 
@@ -93,6 +96,8 @@ struct Base(Id int)
 func (b Base) Quack() int = b.Id
 
 func (p Plain) Extra() int = p.N
+
+func (a Adder) Apply(n int) int = a.N + n
 
 func (h Holder) Own() int = 3
 
@@ -228,23 +233,29 @@ func TestGoTypeWithGalaMethods(t *testing.T) {
 		{"a generic GALA method beside a Go method of its name", `func f() string = QMakePlain().Map((n) => s"n$n")`, ""},
 		{"a field of a GALA struct", `func f() int = QWrap(QMakePlain(), "a").P.N`, ""},
 
+		{"a call of the value just constructed", `func f() int = QAdder(N = 3)(4)`, ""},
+
 		{"an unknown field", `func f() int = QPlain(Zed = 1).N`, "GALA-E0045"},
 		// A local type hides the Go one of its name, and has none of its side.
 		{"a field of the Go type a local type hides", "func f() {\n    type Plain struct {}\n    Println(Plain(N = 1))\n}", "GALA-E0045"},
 		{"a Go method of the type a local type hides", "func f() {\n    type Plain struct { Q int }\n    Println(shut(Plain(Q = 1)))\n}", "it has no method Close"},
+		{"Copy with a field", `func f() int = QMakePlain().Copy(N = 2).N`, "is declared in Go"},
 		{"an unknown method", `func f() int = QMakePlain().Extr()`, "did you mean `Extra`?"},
 		// In its own package the value has a Go type, whose missing methods
 		// are left to Go.
 		{"a missing interface method", `func f() int = quack(QMakePlain())`, "it has no method Quack"},
 		{"a pointer method for an interface", `func f() = bump(QMakePlain())`, "it has no method Bump"},
 	}
-	// Conversions and local aliases that are still rejected in an importer.
-	ownPackageOnly := map[string]bool{
-		"a defined type over a basic type":                      true,
-		"a function type with a Go Apply":                       true,
-		"fields by name through a local alias of the name":      true,
-		"fields by name through a local alias of an alias":      true,
-		"an interface filled through a local alias of the name": true,
+	// The importers a program is not run in: a conversion is still rejected in
+	// both, a local alias of an imported type under a qualified import, and a
+	// bare name std has is std's.
+	notIn := map[string][]string{
+		"a defined type over a basic type":                      {"imported", "dot-imported"},
+		"a function type with a Go Apply":                       {"imported", "dot-imported"},
+		"fields by name through a local alias of the name":      {"imported"},
+		"fields by name through a local alias of an alias":      {"imported"},
+		"an interface filled through a local alias of the name": {"imported"},
+		"a type named like a std type":                          {"dot-imported"},
 	}
 	for _, tc := range cases {
 		check := func(t *testing.T, files map[string]string, file string) {
@@ -256,20 +267,18 @@ func TestGoTypeWithGalaMethods(t *testing.T) {
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tc.want)
 		}
-		if !ownPackageOnly[tc.name] {
-			for layout, spelled := range map[string]struct{ dot, qualifier string }{
-				"imported":     {"", "lib."},
-				"dot-imported": {". ", ""},
-			} {
-				if layout == "dot-imported" && tc.name == "a type named like a std type" {
-					continue // the bare name is std's type
-				}
-				t.Run(tc.name+", "+layout, func(t *testing.T) {
-					files, _ := samePackageModule("lib", goTypesWithGalaMethods, "package lib\n"+galaMethodsOnGoTypes)
-					files["main.gala"] = "package main\n\nimport " + spelled.dot + "\"example.com/sibs/lib\"\n" + strconvImport(tc.body) + goTypeInterfaces + "\n" + qualify(tc.body, spelled.qualifier) + "\n"
-					check(t, files, "main.gala")
-				})
+		for layout, spelled := range map[string]struct{ dot, qualifier string }{
+			"imported":     {"", "lib."},
+			"dot-imported": {". ", ""},
+		} {
+			if slices.Contains(notIn[tc.name], layout) {
+				continue
 			}
+			t.Run(tc.name+", "+layout, func(t *testing.T) {
+				files, _ := samePackageModule("lib", goTypesWithGalaMethods, "package lib\n"+galaMethodsOnGoTypes)
+				files["main.gala"] = "package main\n\nimport " + spelled.dot + "\"example.com/sibs/lib\"\n" + strconvImport(tc.body) + goTypeInterfaces + "\n" + qualify(tc.body, spelled.qualifier) + "\n"
+				check(t, files, "main.gala")
+			})
 		}
 		if strings.HasPrefix(tc.want, "it has no method") {
 			continue
@@ -286,8 +295,10 @@ func TestGoTypeWithGalaMethods(t *testing.T) {
 // metadata keys without the package.
 func TestMainPackageGoTypeWithGalaMethods(t *testing.T) {
 	files, galaFile := samePackageModule(".",
-		"package main\n\ntype Plain struct{ N int }\n\nfunc (p Plain) Load() int { return p.N }\n\ntype Names []string\n\ntype Level int\n",
+		"package main\n\ntype Plain struct{ N int }\n\nfunc (p Plain) Load() int { return p.N }\n\ntype Names []string\n\ntype Level int\n\ntype Adder struct{ N int }\n",
 		`package main
+
+func (a Adder) Apply(n int) int = a.N + n
 
 func (p Plain) Extra() int = p.N + 1
 
@@ -297,13 +308,14 @@ func (l Level) Down() Level = l - 1
 
 func main() {
     val n = Names()
-    Println(Plain(N = 1).Extra(), Plain().Load(), n.Count(), Level(2).Down())
+    Println(Plain(N = 1).Extra(), Plain().Load(), n.Count(), Level(2).Down(), Adder(N = 3)(4))
 }
 `)
 	out, err := transpileInModule(t, files, galaFile)
 	require.NoError(t, err)
 	assert.Contains(t, out, "Plain{N: 1}")
 	assert.Contains(t, out, "Names{}")
+	assert.Contains(t, out, "Adder{N: 3}.Apply(4)")
 }
 
 // TestGoFileOutsideTheBuild covers a .go file in the package's directory that
