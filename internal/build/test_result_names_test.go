@@ -5,6 +5,7 @@ import (
 	"encoding/xml"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -16,6 +17,7 @@ import (
 // cases were reported as "the test did not finish".
 const resultNameTests = `
 
+import "strings"
 import . "martianoff/gala/test"
 
 func TestNames(t T) T = RunCases[int, int](t,
@@ -31,26 +33,28 @@ func TestNames(t T) T = RunCases[int, int](t,
     Case[int, int](Name = "holds --- PASS: other (0.00s)", Input = 1, Expected = 1),
     Case[int, int](Name = "--- FAIL: starts like a result", Input = 1, Expected = 1),
     Case[int, int](Name = "trailing space ", Input = 1, Expected = 1),
+    Case[int, int](Name = strings.Repeat("long ", 250) + "(1)", Input = 1, Expected = 1),
 )
 
 func TestParent(t T) T = t.Run("sub (1)", (s) => s).Error("parent (2) broke")
 `
 
 var wantResultNames = map[string]string{
-	"TestNames":                                "fail a subtest failed",
-	"TestNames/plain":                          "pass ",
-	"TestNames/ends with a number (60)":        "pass ",
-	"TestNames/a number (61) in the middle":    "pass ",
-	"TestNames/same prefix (1)":                "pass ",
-	"TestNames/same prefix (2)":                "fail expected 2, got 1",
-	"TestNames/same prefix":                    "pass ",
-	"TestNames/elapsed (0.00s)":                "pass ",
-	"TestNames/words (in parentheses)":         "pass ",
-	"TestNames/holds --- PASS: other (0.00s)":  "pass ",
-	"TestNames/--- FAIL: starts like a result": "pass ",
-	"TestNames/trailing space":                 "pass ",
-	"TestParent":                               "fail parent (2) broke",
-	"TestParent/sub (1)":                       "pass ",
+	"TestNames":                                         "fail a subtest failed",
+	"TestNames/plain":                                   "pass ",
+	"TestNames/ends with a number (60)":                 "pass ",
+	"TestNames/a number (61) in the middle":             "pass ",
+	"TestNames/same prefix (1)":                         "pass ",
+	"TestNames/same prefix (2)":                         "fail expected 2, got 1",
+	"TestNames/same prefix":                             "pass ",
+	"TestNames/elapsed (0.00s)":                         "pass ",
+	"TestNames/words (in parentheses)":                  "pass ",
+	"TestNames/holds --- PASS: other (0.00s)":           "pass ",
+	"TestNames/--- FAIL: starts like a result":          "pass ",
+	"TestNames/trailing space":                          "pass ",
+	"TestNames/" + strings.Repeat("long ", 250) + "(1)": "pass ",
+	"TestParent":                                        "fail parent (2) broke",
+	"TestParent/sub (1)":                                "pass ",
 }
 
 // runTestProject runs `gala test` on a project, with goCache as the Go build
@@ -194,15 +198,19 @@ func TestTestReport_ExitAfterSubtest(t *testing.T) {
 		`{"Action":"run",`+pkgMain+`,"Test":"TestT/setup"}`,
 		`{"Action":"output",`+pkgMain+`,"Test":"TestT/setup","Output":"--- PASS: TestT/setup (0.001s)\n"}`,
 		`{"Action":"output",`+pkgMain+`,"Test":"TestT/setup","Output":"about to exit\n"}`,
-		`{"Action":"output",`+pkgMain+`,"Output":"ok  \tgala-build-workspace/gen\t0.1s\n"}`,
-		`{"Action":"pass",`+pkgMain+`,"Elapsed":0.1}`,
+		`{"Action":"output",`+pkgMain+`,"Test":"TestT/setup","Output":"ok  \tgala-build-workspace/gen\t0.1s\n"}`,
+		`{"Action":"pass",`+pkgMain+`,"Test":"TestT/setup","Elapsed":0.1}`,
 	), false)
 	assert.Equal(t, 1, report.failureCount())
 	assert.Contains(t, stdout, "about to exit\n")
-	cases := decodeJUnit(t, report).Suites[0].TestCases
+	assert.NotContains(t, stdout, "ok  \t", "the package did not pass")
+	suite := decodeJUnit(t, report).Suites[0]
+	assert.Equal(t, "0.100", suite.Time)
+	cases := suite.TestCases
 	require.NotNil(t, cases[0].Failure)
 	assert.Equal(t, "the test did not finish", cases[0].Failure.Message)
 	assert.Nil(t, cases[1].Failure)
+	assert.Equal(t, "0.001", cases[1].Time)
 }
 
 // Under go test, a process that exits with status 0 inside a test has its
@@ -221,6 +229,45 @@ func TestTestReport_ExitUnderGoTest(t *testing.T) {
 	assert.Equal(t, "0.100", suite.Time)
 	require.NotNil(t, suite.TestCases[0].Failure)
 	assert.Equal(t, "the test did not finish", suite.TestCases[0].Failure.Message)
+}
+
+// A test can print a line that reads as its own result (output of a child
+// process, say). The outcome is still the one test2json gives.
+func TestTestReport_PrintedResultLine(t *testing.T) {
+	report, _, _ := readReport(t, eventStream(
+		`{"Action":"run",`+pkgMain+`,"Test":"TestT"}`,
+		`{"Action":"output",`+pkgMain+`,"Test":"TestT","Output":"--- FAIL: TestT (0.00s)\n"}`,
+		`{"Action":"output",`+pkgMain+`,"Test":"TestT","Output":"--- PASS: TestT (0.002s)\n"}`,
+		`{"Action":"pass",`+pkgMain+`,"Test":"TestT","Elapsed":0.002}`,
+		`{"Action":"pass",`+pkgMain+`,"Elapsed":0.1}`,
+	), false)
+	assert.Zero(t, report.failureCount())
+	assert.Equal(t, "0.002", decodeJUnit(t, report).Suites[0].TestCases[0].Time)
+}
+
+// test2json splits a line longer than 1024 bytes, so the framing of a test
+// with a name that long comes in several events.
+func TestTestReport_LongName(t *testing.T) {
+	name := "TestT/" + strings.Repeat("long ", 250) + "(1)"
+	line := "--- PASS: " + name + " (0.002s)"
+	report, _, _ := readReport(t, eventStream(
+		`{"Action":"run",`+pkgMain+`,"Test":"TestT"}`,
+		`{"Action":"run",`+pkgMain+`,"Test":"`+name+`"}`,
+		`{"Action":"output",`+pkgMain+`,"Test":"`+name+`","Output":"`+("=== RUN   " + name)[:1024]+`"}`,
+		`{"Action":"output",`+pkgMain+`,"Test":"`+name+`","Output":"`+("=== RUN   " + name)[1024:]+`\n"}`,
+		`{"Action":"output",`+pkgMain+`,"Test":"`+strings.TrimSuffix(name, " (1)")+`","Output":"`+line[:1024]+`"}`,
+		`{"Action":"output",`+pkgMain+`,"Test":"`+strings.TrimSuffix(name, " (1)")+`","Output":"`+line[1024:]+`\n"}`,
+		`{"Action":"pass",`+pkgMain+`,"Test":"`+strings.TrimSuffix(name, " (1)")+`"}`,
+		`{"Action":"output",`+pkgMain+`,"Test":"TestT","Output":"--- PASS: TestT (0.003s)\n"}`,
+		`{"Action":"pass",`+pkgMain+`,"Test":"TestT","Elapsed":0.003}`,
+		`{"Action":"pass",`+pkgMain+`,"Elapsed":0.1}`,
+	), false)
+	assert.Zero(t, report.failureCount())
+	cases := decodeJUnit(t, report).Suites[0].TestCases
+	require.Len(t, cases, 2)
+	assert.Equal(t, name, cases[1].Name)
+	assert.Equal(t, "0.002", cases[1].Time)
+	assert.Empty(t, cases[1].SystemOut, "framing is not the test's output")
 }
 
 // A failure only the report knows of still fails the run.
