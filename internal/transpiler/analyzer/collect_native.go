@@ -11,6 +11,7 @@ import (
 	galaparser "martianoff/gala/internal/parser"
 	"martianoff/gala/internal/parser/native"
 	"martianoff/gala/internal/transpiler"
+	"martianoff/gala/internal/transpiler/concurrency"
 )
 
 // The collection of a file's own declarations on galop's native tree
@@ -1031,6 +1032,9 @@ func (a *galaAnalyzer) extractPackageValsNative(nf nativeFile, pkgName string, r
 				Doc:       doc,
 				Pos:       nativePos(idCtx.GalaNodeRef),
 				DefinedIn: absFilePath,
+			}
+			if len(exprs) == len(names) {
+				pv.Captures, pv.Values = concurrency.FunctionValueNative(exprs[i])
 			}
 			if transpiler.PreferPackageVal(richAST.PackageVals[name], pv) {
 				richAST.PackageVals[name] = pv
