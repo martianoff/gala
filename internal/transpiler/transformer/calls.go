@@ -11017,14 +11017,19 @@ func literalField(callCtx functionCallContext, at argPlace, spread bool) (field 
 // (checkSendableArg, checkSendableNamedArg).
 func (t *galaASTTransformer) checkSendablePlace(callCtx functionCallContext, boundary callContext, at argPlace, v argValue) error {
 	if field, literal := literalField(callCtx, at, v.spread); literal {
-		name := callCtx.structFieldNames[at.index(callCtx.structFieldNames, func(slot int) int { return slot })]
-		if written := t.writtenFieldType(callCtx.structName, name, nil); written != nil {
-			return t.enforceFieldCaptures(callCtx.structName, t.substituteInType(written, callCtx.structTypeSubst), v)
+		i := at.index(callCtx.structFieldNames, func(slot int) int { return slot })
+		name, declared := callCtx.structFieldNames[i], callCtx.structFieldDeclared[i]
+		slot := t.substituteInType(t.fieldSlotOf(callCtx.structName, name, declared), callCtx.structTypeSubst)
+		if t.writtenFieldType(callCtx.structName, name, nil) != nil {
+			return t.enforceFieldCaptures(slot, v)
 		}
-		if slices.Contains(callCtx.structTypeParams, field.BaseName()) || t.movesSendableField(v) {
+		if t.movesSendableField(v) {
 			return nil
 		}
-		return t.enforceSlotCaptures(field, t.fieldSlotIn(callCtx.structName, field), v)
+		if _, direct := transpiler.UnwrapSendable(field); direct {
+			slot = field
+		}
+		return t.enforceSlotCaptures(declared, slot, v)
 	}
 	if at.name != "" {
 		return t.checkSendableNamedArg(boundary, at.name, v)

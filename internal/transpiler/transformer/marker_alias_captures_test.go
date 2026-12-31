@@ -36,6 +36,22 @@ struct Lazy(var Make Sendable[func() int], K int)
 
 struct Slot[Task any](V Task)
 
+func (s Slot[Task]) with(x Task) Slot[Task] = s.Copy(V = x)
+
+struct Holder[T any](var V T)
+
+func hold[Task any](x Task) Holder[Task] = Holder[Task](x)
+
+func holdBraces[Task any](x Task) Holder[Task] = Holder[Task]{V: x}
+
+func rehold[Task any](h Holder[Task], x Task) Holder[Task] = h.Copy(V = x)
+
+func reset[Task any](x Task) Task {
+    var h = Holder(x)
+    h.V = x
+    return h.V
+}
+
 func (s Slot[Task]) take(b Task) int = 1
 
 func runTask(b Task) int = b()
@@ -126,6 +142,7 @@ func TestMarkedFieldSet(t *testing.T) {
 		{"an alias of a marked value", "Println(Safe(Point(n), 1).K)"},
 		{"a type parameter named like an alias", "Println(same(() => n)())"},
 		{"a receiver's type parameter named like an alias", "val s = Slot(() => 1)\n    Println(s.take(() => n), s.take(b = () => n))"},
+		{"a type argument named like an alias", "type Task func() int\n    var s = Holder[Task](() => n)\n    s.V = () => n + 1\n    Println(s.Copy(V = () => n).V())"},
 		{"an unmarked field", "Println(h.Copy(K = n).K)"},
 	}
 	for _, tc := range accepted {

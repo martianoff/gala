@@ -136,31 +136,49 @@ func (t *galaASTTransformer) enforceSendableCapturesInArg(v argValue) error {
 
 // takesFunction reports whether v fills a slot of type inner, a boundary
 // marker's, as a function: inner is a function type, or v is a function, which
-// says so where inner is a type parameter still to be inferred.
+// says so where inner is a type parameter still to be inferred, or a name a
+// local type hides here.
 func (t *galaASTTransformer) takesFunction(inner transpiler.Type, v argValue) bool {
-	return v.lambda.ok() || t.resolveTranspilerTypeAsFuncType(inner) != nil ||
+	if v.lambda.ok() || t.resolveTranspilerTypeAsFuncType(inner) != nil {
+		return true
+	}
+	if transpiler.IsUnusable(inner) {
+		return false
+	}
+	name := inner.BaseName()
+	return (t.getTypeMeta(name) == nil || t.isLocalTypeName(name)) &&
 		t.resolveTranspilerTypeAsFuncType(t.trialArgType(v.expr)) != nil
 }
 
 // enforceFieldCaptures runs the check of enforceBoundaryCaptures for v, a value
-// given to a field of the struct named structName, declared as field, when that
-// is not an argument of the constructor of a struct declared in shorthand: by
-// an assignment, a Copy override or a braced literal. A value of a field that
-// holds no function (`Sendable[Point]`) is no closure, and a function moved from
+// given to a field whose slot is slot (fieldSlotOf), when that is not an
+// argument of the constructor of a struct declared in shorthand: by an
+// assignment, a Copy override or a braced literal. A value of a field that holds
+// no function (`Sendable[Point]`) is no closure, and a function moved from
 // another marked field was checked when that was given it.
-func (t *galaASTTransformer) enforceFieldCaptures(structName string, field transpiler.Type, v argValue) error {
-	field = t.fieldSlotIn(structName, field)
-	inner, marked := transpiler.UnwrapSendable(field)
+func (t *galaASTTransformer) enforceFieldCaptures(slot transpiler.Type, v argValue) error {
+	inner, marked := transpiler.UnwrapSendable(slot)
 	if !marked || !t.takesFunction(inner, v) || t.movesSendableField(v) {
 		return nil
 	}
-	return t.enforceBoundaryCaptures(field, v)
+	return t.enforceSlotCaptures(slot, slot, v)
 }
 
-// fieldSlotIn is boundarySlot for field, the type of a field of the struct
-// named structName, read where that struct is declared.
-func (t *galaASTTransformer) fieldSlotIn(structName string, field transpiler.Type) transpiler.Type {
-	return t.boundarySlot(field, t.isLocalTypeName(strings.TrimPrefix(structName, t.packageName+".")))
+// fieldSlotOf is what the capture check reads a field of the struct named
+// structName as: recorded, the field's type as the struct declares it, with the
+// marker the record may have lost, followed through its aliases where the
+// struct is declared. The caller substitutes the struct's type arguments after,
+// for they are named where the value is given: a field typed by a type
+// parameter is no boundary, whatever that is given.
+func (t *galaASTTransformer) fieldSlotOf(structName, field string, recorded transpiler.Type) transpiler.Type {
+	typ := t.writtenFieldType(structName, field, recorded)
+	if transpiler.IsUnusable(typ) {
+		return typ
+	}
+	if meta := t.getTypeMeta(structName); meta != nil && slices.Contains(meta.TypeParams, typ.BaseName()) {
+		return typ
+	}
+	return t.boundarySlot(typ, t.isLocalTypeName(strings.TrimPrefix(structName, t.packageName+".")))
 }
 
 // movesSendableField reports whether v is the function a field declared
@@ -172,36 +190,36 @@ func (t *galaASTTransformer) movesSendableField(v argValue) bool {
 		return false
 	}
 	typ, _ := t.lookupLocalBinding(name)
-	owner := ""
+	var slot transpiler.Type
 	for _, field := range members {
-		if owner, typ, ok = t.declaredFieldType(typ, field); !ok {
+		if typ, slot, ok = t.declaredFieldType(typ, field); !ok {
 			return false
 		}
 	}
-	slot := t.fieldSlotIn(owner, typ)
 	inner, _ := transpiler.UnwrapSendable(slot)
 	return transpiler.IsSendable(slot) && t.resolveTranspilerTypeAsFuncType(inner) != nil
 }
 
-// declaredFieldType is the type the field of owner, a GALA struct or a pointer
-// to one, is declared with, its marker kept, and that struct's name.
-func (t *galaASTTransformer) declaredFieldType(owner transpiler.Type, field string) (structName string, typ transpiler.Type, ok bool) {
+// declaredFieldType is the type of the field of owner, a GALA struct or a
+// pointer to one, and its slot (fieldSlotOf), with owner's type arguments.
+func (t *galaASTTransformer) declaredFieldType(owner transpiler.Type, field string) (typ, slot transpiler.Type, ok bool) {
 	owner = t.followAliasChain(owner)
 	if ptr, isPtr := owner.(transpiler.PointerType); isPtr {
 		owner = t.followAliasChain(ptr.Elem)
 	}
 	if transpiler.IsUnusable(owner) {
-		return "", nil, false
+		return nil, nil, false
 	}
 	meta := t.getTypeMeta(owner.BaseName())
 	if meta == nil {
-		return "", nil, false
+		return nil, nil, false
 	}
-	typ, ok = meta.Fields[field]
+	declared, ok := meta.Fields[field]
 	if !ok {
-		return "", nil, false
+		return nil, nil, false
 	}
-	return owner.BaseName(), t.substituteOwnerArgs(owner, meta, t.writtenFieldType(owner.BaseName(), field, typ)), true
+	return t.substituteOwnerArgs(owner, meta, declared),
+		t.substituteOwnerArgs(owner, meta, t.fieldSlotOf(owner.BaseName(), field, declared)), true
 }
 
 // boundarySlot is slot followed through its aliases to the boundary marker one

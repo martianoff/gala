@@ -340,8 +340,8 @@ func (t *galaASTTransformer) lowerAssignment(d assignDecl) (ast.Stmt, error) {
 					captured[i] = t.closureVarIn(t.getValType(name), value)
 				}
 				if field, ok := ast.Unparen(lhsExprs[i]).(*ast.SelectorExpr); ok {
-					if owner, typ, found := t.declaredFieldType(t.getExprTypeName(field.X), field.Sel.Name); found {
-						if err := t.enforceFieldCaptures(owner, typ, argValue{expr: value, lambda: t.lambdaIn(value)}); err != nil {
+					if _, slot, found := t.declaredFieldType(t.getExprTypeName(field.X), field.Sel.Name); found {
+						if err := t.enforceFieldCaptures(slot, argValue{expr: value, lambda: t.lambdaIn(value)}); err != nil {
 							return nil, err
 						}
 					}
