@@ -1,0 +1,9 @@
+load("@rules_gala//gala:defs.bzl", "gala_exec_test")
+
+# Functions a Go struct's slice, array and map fields hold (#1943)
+gala_exec_test(
+    name = "go_element_function_call",
+    src = "main.gala",
+    expected = "main.out",
+    deps = ["//examples/go_struct_bridge"],
+)

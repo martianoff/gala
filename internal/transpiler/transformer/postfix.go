@@ -537,7 +537,11 @@ func (t *galaASTTransformer) namesGenericMethod(expr ast.Expr) bool {
 		return false
 	}
 	recvType, lookupBaseName := t.resolveReceiverTypeAndLookupKey(sel.X, sel.Sel.Name)
-	return t.isGenericMethodWithImports(lookupBaseName, recvType.GetPackage(), sel.Sel.Name)
+	// A field of the receiver's type is no method, whatever a type of that
+	// name in an import declares.
+	pkg := recvType.GetPackage()
+	return t.mayDeclareGenericMethod(lookupBaseName, pkg, sel.Sel.Name) &&
+		t.isGenericMethodWithImports(lookupBaseName, pkg, sel.Sel.Name)
 }
 
 // applyCallSuffix moved to calls.go

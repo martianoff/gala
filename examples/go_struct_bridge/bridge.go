@@ -96,3 +96,20 @@ func (p *Pipeline) Run(n int) string {
 	}
 	return p.Format(m)
 }
+
+// Table holds functions in a slice, an array and a map.
+type Table struct {
+	Hs    []func(int) int
+	Pair  [2]func(int) int
+	Named map[string]func(int) int
+}
+
+// NewTable returns a Table of functions adding 1, 2 and so on.
+func NewTable() Table {
+	add := func(k int) func(int) int { return func(n int) int { return n + k } }
+	return Table{
+		Hs:    []func(int) int{add(1), add(2)},
+		Pair:  [2]func(int) int{add(3), add(4)},
+		Named: map[string]func(int) int{"five": add(5)},
+	}
+}
