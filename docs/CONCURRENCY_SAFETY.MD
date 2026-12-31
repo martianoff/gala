@@ -484,8 +484,9 @@ The check covers what a function shows about itself:
 
 - a `var` it names, in the body, in a nested lambda, in an interpolated string
   or in a by-name argument;
-- a `var` captured by a local function value (`val g = (x int) => x + n`) that
-  the callback calls or that is passed as the callback;
+- a `var` captured by a function value (`val g = (x int) => x + n`) that the
+  callback calls or that is passed as the callback, whether the value is local
+  or declared anywhere in the package;
 - a pointer-receiver method value of a `var` (`fut.Map(counter.Inc)`), which
   keeps the variable's address;
 - the statements after a `bind` over a `Future`, which are the callback of its

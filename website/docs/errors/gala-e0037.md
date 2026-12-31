@@ -49,7 +49,7 @@ error[GALA-E0037]: closure crossing a concurrency boundary captures reassignable
 
 The by-name form `Future(counter + 1)` desugars to the same closure and reports the same error.
 
-A `Future`'s callback may not capture the `var` through a local function value either, and the statements after a `bind` over a `Future` are such a callback:
+A `Future`'s callback may not capture the `var` through a function value either, and the statements after a `bind` over a `Future` are such a callback:
 
 ```gala
 var hits = 0

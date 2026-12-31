@@ -969,11 +969,15 @@ func (a *galaAnalyzer) extractPackageValsNative(nf nativeFile, pkgName string, r
 			vc := native.VarDeclarationNode{GalaNodeRef: decl}
 			idList, typeCtx, exprList, tp = vc.IdentifierList(), vc.Type_(), vc.ExpressionList(), vc.TuplePattern()
 		}
+		var elems []native.ExpressionNode // what each name of a written tuple takes
 		if tp.Ok() {
 			// A tuple destructuring (`val (a, b) = pair`) records its names
 			// with no type: each is one component of the initializer, which
 			// the cross-file unwrap does not need to infer, since it needs
 			// only the val/var classification.
+			if exprList.Ok() && len(exprList.AllExpression()) == 1 {
+				elems = concurrency.TupleElementsNative(exprList.AllExpression()[0])
+			}
 			idList, typeCtx, exprList = tp.IdentifierList(), native.TypeNode{}, native.ExpressionListNode{}
 		}
 		if !idList.Ok() {
@@ -984,6 +988,7 @@ func (a *galaAnalyzer) extractPackageValsNative(nf nativeFile, pkgName string, r
 		var exprs []native.ExpressionNode
 		if exprList.Ok() {
 			exprs = exprList.AllExpression()
+			elems = exprs
 		}
 
 		// The declaration's doc, shared by every name it binds (`val a, b =
@@ -1033,8 +1038,8 @@ func (a *galaAnalyzer) extractPackageValsNative(nf nativeFile, pkgName string, r
 				Pos:       nativePos(idCtx.GalaNodeRef),
 				DefinedIn: absFilePath,
 			}
-			if len(exprs) == len(names) {
-				pv.Captures, pv.Values = concurrency.FunctionValueNative(exprs[i])
+			if len(elems) == len(names) {
+				pv.Captures, pv.Values = concurrency.FunctionValueNative(elems[i])
 			}
 			if transpiler.PreferPackageVal(richAST.PackageVals[name], pv) {
 				richAST.PackageVals[name] = pv

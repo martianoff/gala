@@ -977,7 +977,7 @@ file checks: keyword struct field: main.gala	50cecee98d5e4416	787cb7cf085a73e9
 file checks: keyword type parameter constraint: main.gala	f91d0a253c03b35e	b89e915a9943ebfc
 file checks: keyword type parameter: main.gala	c80428bb511c8d24	b7ecc334df0fc93d
 file checks: keyword use after multibyte text: main.gala	c3c9b3710288384e	968452de6828fdcb
-undefined: binders: main.gala	90a0015682a698ae	d8dd23e2a55e2080
+undefined: binders: main.gala	90a0015682a698ae	41a5e17cbf38c21a
 undefined: method signature allowance: a.gala	dc45b72813b797a9	c96146c72d8e0dd6
 undefined: method signature allowance: b.gala	dc45b72813b797a9	cdc276e56970b633
 undefined: types: main.gala	d75eaefed1cb4072	120dbe92b481f107
