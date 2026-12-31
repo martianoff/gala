@@ -4,4 +4,5 @@ Some(1) Left(x) Array()
 (1, None()) 7 None()
 2 2
 3 end
+Success(4) 1 n o
 4 1 1 2 Success(42)

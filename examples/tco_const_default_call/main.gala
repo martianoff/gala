@@ -96,6 +96,9 @@ func grouped[T bridge.IntOrFloat](n int, d T, acc Option[T]) string =
 func byName[T bridge.IntOrFloat](n int, d T, acc func() Option[T], e func() T) string =
     if (n == 0) f"$d%T ${acc()}%T ${e()}%T" else byName(n - 1, 1, None(), 2)
 
+func tupleByName[T bridge.IntOrFloat](n int, d T, p func() Tuple[T, T]) string =
+    if (n == 0) f"$d%T ${p().V1}%T" else tupleByName(n - 1, 1, (1, 2))
+
 // Written type arguments keep T, and type the constants.
 func own[T bridge.IntOrFloat](n int, d T) string = if (n == 0) f"$d%T $d" else own[T](n - 1, first(1, 2))
 
@@ -125,4 +128,5 @@ func main() {
     Println(own(1, 2.5))
     Println(grouped(1, 2.5, None()))
     Println(byName(1, 2.5, None(), 3.5))
+    Println(tupleByName(1, 2.5, (1.5, 2.5)))
 }

@@ -94,6 +94,33 @@ func branches(n int, acc int64) int64 = if (n == 0) acc else branches(n - 1, if 
 
 func parsed(n int, acc Try[int]) Try[int] = if (n == 0) acc else parsed(n - 1, strconv.Atoi("42"))
 
+type Checked Try[int]
+
+func checked(n int, v Checked) string = if (n == 0) s"$v" else checked(n - 1, strconv.Atoi("4"))
+
+// The type parameter only an interface names: the argument has a type of its
+// own, so the call is still a loop. That another type has a generic method
+// Next says nothing of Item's.
+type Container[T any] interface {
+    Value() T
+}
+
+struct Item[T any](V T)
+
+func (i Item[T]) Value() T = i.V
+
+func (i Item[T]) Next() Item[T] = i
+
+struct Other(N int)
+
+func (o Other) Next[B any](b B) B = b
+
+func item[A any](v A) Item[A] = Item(v)
+
+func contained[T any](n int, c Container[T]) string = if (n == 0) s"${c.Value()}" else contained(n - 1, item(c.Value()))
+
+func nexts[T any](n int, c Container[T]) string = if (n == 0) s"${c.Value()}" else nexts(n - 1, item(c.Value()).Next())
+
 func main() {
     Println(inIf(depth, 0.5), inMatch(depth, 0.5), inBlock(depth, 0.5))
     Println(noneInIf(depth, Some(1)), noneInMatch(depth, Some(1)), reset(Some(1), 3))
@@ -101,6 +128,7 @@ func main() {
     Println(pair(3, (2, Some(1))), box(depth, Box(1)), generic(3, "a", Some("b")))
     Println(fn(3, (x) => x), lambda(3, (x) => x))
     Println(thunk(depth, () => 3, 4), plainThunk(depth, () => "end"))
+    Println(checked(3, Success(1)), contained[int](depth, Item(1)), nexts[string](depth, Item("n")), Other(1).Next("o"))
     var c = Cell(4)
     Println(pointer(3, &c), shape(3, Square(9)), anything(3, "x"), branches(3, 0), parsed(3, Success(0)))
 }
