@@ -642,6 +642,7 @@ func (t *galaASTTransformer) extractTypeParams(typ ast.Expr) []*ast.Field {
 		args = e.Indices
 	}
 	var params []*ast.Field
+	inGo := t.goReceiverConstraints(typ, args)
 	for _, arg := range args {
 		id, ok := arg.(*ast.Ident)
 		if !ok {
@@ -650,10 +651,41 @@ func (t *galaASTTransformer) extractTypeParams(typ ast.Expr) []*ast.Field {
 		constraint := ast.Expr(ast.NewIdent("any"))
 		if c, ok := t.typeParamConstraints[id.Name]; ok {
 			constraint = t.typeToExpr(c)
+		} else if c := inGo[id.Name]; c != nil {
+			constraint = t.typeToExpr(c)
 		}
 		params = append(params, &ast.Field{Names: []*ast.Ident{id}, Type: constraint})
 	}
 	return params
+}
+
+// goReceiverConstraints are the constraints a hand-written .go file of the
+// package declares for the type parameters of the receiver type typ, whose type
+// arguments are args, by the receiver's names for them.
+func (t *galaASTTransformer) goReceiverConstraints(typ ast.Expr, args []ast.Expr) map[string]transpiler.Type {
+	name := t.getBaseTypeName(typ)
+	if t.goTypeInfo == nil || !t.isOwnGoType(name) {
+		return nil
+	}
+	data := t.goTypeInfo.GetTypeData(t.ownGoTypeKey(name))
+	if data == nil || len(data.TypeParamConstraints) == 0 || len(data.TypeParams) != len(args) {
+		return nil
+	}
+	renames := make(map[string]transpiler.Type, len(args))
+	for i, arg := range args {
+		if id, ok := arg.(*ast.Ident); ok && id.Name != "_" {
+			renames[data.TypeParams[i]] = transpiler.BasicType{Name: id.Name}
+		}
+	}
+	out := make(map[string]transpiler.Type)
+	for i, arg := range args {
+		if id, ok := arg.(*ast.Ident); ok {
+			if c := data.TypeParamConstraints[data.TypeParams[i]]; c != nil {
+				out[id.Name] = transpiler.SubstituteTypeParams(c, renames)
+			}
+		}
+	}
+	return out
 }
 
 func (t *galaASTTransformer) astTypeToTranspilerType(expr ast.Expr) transpiler.Type {

@@ -36,6 +36,9 @@ func main() {
     val box = lib.Box[int](V = 3)
     Println(box.V, box.Peek(), lib.Peeked(box))
 
+    // A method lowered to a function keeps the constraint Go declares (#1923).
+    Println(lib.MakeSet().First((n int) => s"first $n"))
+
     // These compiled before, and still do.
     var q = lib.MakePlain(7)
     q.Bump()

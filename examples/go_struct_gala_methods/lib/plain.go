@@ -32,6 +32,11 @@ func MakeSlot() Slot[int, func() int] {
 	return Slot[int, func() int]{Run: func() int { return 6 }}
 }
 
+// Set has a constraint that a method of it lowered to a function repeats.
+type Set[T comparable] struct{ Items []T }
+
+func MakeSet() Set[int] { return Set[int]{Items: []int{3, 4}} }
+
 type Names []string
 
 type Level int
