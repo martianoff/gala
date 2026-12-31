@@ -327,6 +327,20 @@ func (t *galaASTTransformer) lowerAssignment(d assignDecl) (ast.Stmt, error) {
 	switch op {
 	case "=":
 		tok = token.ASSIGN
+		if len(rhsExprs) == len(targets) {
+			// Every value is read before any target is written (`g, h = h, g`).
+			captured := make([]string, len(targets))
+			for i, value := range d.rhs.exprs() {
+				if name := targets[i].bareIdent(); name != "" {
+					captured[i] = t.closureVarIn(t.getValType(name), value)
+				}
+			}
+			for i, target := range targets {
+				if name := target.bareIdent(); name != "" {
+					t.recordClosureVar(name, captured[i])
+				}
+			}
+		}
 	case "+=":
 		tok = token.ADD_ASSIGN
 	case "-=":
@@ -387,6 +401,7 @@ func (t *galaASTTransformer) lowerShortVarDecl(d shortVarDecl, mutable bool) (as
 		return nil, t.semanticErrorAtNode(d.at, "assignment mismatch")
 	}
 
+	inits := d.exprs.exprs()
 	lhs := make([]ast.Expr, 0)
 	rhs := make([]ast.Expr, 0)
 	for i, idCtx := range idsCtx {
@@ -395,12 +410,14 @@ func (t *galaASTTransformer) lowerShortVarDecl(d shortVarDecl, mutable bool) (as
 		if qName := t.lookupTypeName(typeName.String()); !qName.IsNil() {
 			typeName = qName
 		}
+		captured := t.closureVarIn(typeName, inits[i])
 		if mutable {
 			t.addVar(name, typeName)
 			t.markMutable(name)
 		} else {
 			t.addVal(name, typeName)
 		}
+		t.recordClosureVar(name, captured)
 		lhs = append(lhs, ast.NewIdent(name))
 
 		val := t.unwrapImmutable(rhsExprs[i])

@@ -327,6 +327,7 @@ GALA ships with a standard library of type-safe data structures and monads, all 
 | `Try[T]` | Failable computation — `Success(value)` / `Failure(err)` | [Monadic types]({{ '/features/error-handling/' | relative_url }}) |
 | `Future[T]` | Async computation with `Map`, `FlatMap`, `Zip`, `Await`, `Cancel`, `WithTimeout` | [Concurrency]({{ '/features/concurrency/' | relative_url }}) |
 | `Sendable[F]` | Transparent concurrency-boundary marker — compile-time capture safety | [Concurrency safety]({{ '/features/concurrency-safety/' | relative_url }}) |
+| `AsyncCallback[F]` | Weaker marker for functions run later on another goroutine — no captured `var` | [Concurrency safety]({{ '/features/concurrency-safety/#the-weaker-asynccallbackf-boundary' | relative_url }}) |
 | `Validated[E, A]` | Accumulating validation — `Valid` / `Invalid`, `Zip2`…`Zip10` | [Monadic binding]({{ '/features/monadic-binding/' | relative_url }}) |
 | `Tuple[A, B]` | Tuples with `(a, b)` syntax and destructuring, up to `Tuple10` | [Language spec]({{ '/features/pattern-matching/' | relative_url }}) |
 | `Codec[T]` | Zero-reflection JSON codec — `Encode`, `Decode`, `Rename`, `Omit`, pattern matching | [JSON codec]({{ '/docs/json/' | relative_url }}) |

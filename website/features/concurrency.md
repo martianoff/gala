@@ -203,6 +203,11 @@ f.OnFailure((e) => Println(s"Error: $e"))
 f.OnComplete((r) => Println(s"Result: $r"))
 ```
 
+These functions, and those passed to `Map`, `FlatMap` and the other combinators, run on the Future's `ExecutionContext`, so they may not capture a
+reassignable `var` ([GALA-E0037]({{ '/docs/errors/gala-e0037/' | relative_url }})). They may capture a `val` of any type; a
+mutable object held in a `val` is **not** checked here, unlike in the body of
+`Future(...)`. See [the `AsyncCallback[F]` marker]({{ '/features/concurrency-safety/#the-weaker-asynccallbackf-boundary' | relative_url }}).
+
 ---
 
 ## Pattern Matching on Futures

@@ -317,8 +317,9 @@ const (
 	// scope reassigns it while the goroutine runs) and capturing a `val` whose
 	// type is not deeply immutable (a race on the shared mutable pointee, e.g.
 	// a collection_mutable value, a struct with a `var` field, or a Go-interop
-	// reference type). The fix is to snapshot the value into an immutable `val`,
-	// switch to an immutable collection, or restructure so the closure returns
+	// reference type). The weaker boundary `AsyncCallback[F]`, as used by the
+	// callbacks of Future's methods, rejects only the first. The fix is to
+	// snapshot the value into an immutable `val`, switch to an immutable collection, or restructure so the closure returns
 	// the value instead of capturing it. The advanced escape hatch is raw
 	// go_interop / goroutines, which opt out of the check.
 	CodeUnshareableCapture ErrorCode = "GALA-E0037"

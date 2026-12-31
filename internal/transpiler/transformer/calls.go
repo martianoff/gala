@@ -1128,7 +1128,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 				// A closure over its receiver crossing a Sendable boundary
 				// is checked as a lambda there is, however it is lowered.
 				if sendable {
-					if err := t.enforceSendableCapturesInArg(v); err != nil {
+					if err := t.enforceBoundaryCaptures(substitutedParamType, v); err != nil {
 						return true, nil, err
 					}
 				}
@@ -1214,7 +1214,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 					expr, txErr = lower()
 				}
 				if _, lifted := expr.(*ast.FuncLit); txErr == nil && lifted && sendable {
-					if err := t.enforceSendableCapturesInArg(v); err != nil {
+					if err := t.enforceBoundaryCaptures(substitutedParamType, v); err != nil {
 						return true, nil, err
 					}
 				}
@@ -10885,10 +10885,7 @@ func literalField(callCtx functionCallContext, at argPlace, spread bool) (field 
 // (checkSendableArg, checkSendableNamedArg).
 func (t *galaASTTransformer) checkSendablePlace(callCtx functionCallContext, boundary callContext, at argPlace, v argValue) error {
 	if field, literal := literalField(callCtx, at, v.spread); literal {
-		if !transpiler.IsSendable(field) {
-			return nil
-		}
-		return t.enforceSendableCapturesInArg(v)
+		return t.enforceBoundaryCaptures(field, v)
 	}
 	if at.name != "" {
 		return t.checkSendableNamedArg(boundary, at.name, v)

@@ -1844,6 +1844,8 @@ val result = async.Await()           // Returns Try[int]
 val doubled = async.Map((v) => v * 2)
 ```
 
+A `Future` body is a `Sendable[func() T]` concurrency boundary: it may capture only immutable, shareable values ([GALA-E0037](/docs/errors/gala-e0037/)). The functions passed to a `Future`'s methods (`Map`, `FlatMap`, `OnComplete`, …) run on another goroutine too. They are the weaker boundary `AsyncCallback[F]`: capturing a reassignable `var` is GALA-E0037 there as well, but a captured `val` of any type is allowed, so **a mutable object held in a `val` is not checked in these callbacks**. See [Concurrency Safety](/features/concurrency-safety/).
+
 ### Slices and Maps (Go Interop)
 **Prefer GALA collections** over Go slices for most use cases. See [Immutable Collections](/docs/immutable-collections/).
 
@@ -2272,7 +2274,7 @@ func main() {
 }
 ```
 
-A few std names are reserved and cannot be redeclared, because the language gives them built-in meaning: `Option`, `Either`, `Try`, `Immutable`, `Tuple`…`Tuple10`, `Traversable`, `Iterable`, `Sendable`, `Ptr`, `EmbeddedFS`, the companions `Some`, `None`, `Left`, `Right`, `Success`, `Failure`, and helpers such as `Copy` and `Equal`. A `type`, `struct` or top-level function under one of them is an error, and a sealed variant named like a companion draws a warning.
+A few std names are reserved and cannot be redeclared, because the language gives them built-in meaning: `Option`, `Either`, `Try`, `Immutable`, `Tuple`…`Tuple10`, `Traversable`, `Iterable`, `Sendable`, `AsyncCallback`, `Ptr`, `EmbeddedFS`, the companions `Some`, `None`, `Left`, `Right`, `Success`, `Failure`, and helpers such as `Copy` and `Equal`. A `type`, `struct` or top-level function under one of them is an error, and a sealed variant named like a companion draws a warning.
 
 A package-level declaration whose name a dot-imported package also exports is rejected with [GALA-E0066](/docs/errors/gala-e0066/), because Go forbids it; import that package under a name, or rename the declaration.
 
