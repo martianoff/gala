@@ -51,6 +51,10 @@ type galaASTTransformer struct {
 	// (`Run Sendable[F]`), structName -> fieldName -> the type as written:
 	// structFieldTypes holds them without it.
 	markedFields map[string]map[string]transpiler.Type
+	// markedAliases is the aliases declared in a function that name a boundary
+	// marker (`type Thunk Sendable[F]`), as written: typeAliases holds them
+	// without it.
+	markedAliases map[string]transpiler.Type
 	genericMethods   map[string]map[string]bool            // receiverType -> methodName -> isGeneric
 	// ptrStars holds the `*T` expressions emitted for a non-null `Ptr[T]`, so a
 	// type read back from generated Go keeps the marker (see ptr.go).
@@ -131,6 +135,7 @@ type galaASTTransformer struct {
 	typeAliases            map[string]transpiler.Type                    // type alias name -> underlying type (e.g., "Handler" -> func(string) Future[string])
 	fileTypeDeclTargets    map[string]transpiler.Type                    // this file's `type X Y` declarations, name -> target parsed as written; complete before any declaration is transformed
 	fileAliasDecls         map[string]typeDecl                           // this file's top-level non-generic `type X Y` declarations by name; see bindForwardAliases
+	genericAliasDecls      map[string]typeDecl                           // the generic ones; see boundarySlot
 	forwardAliases         map[string]bool                               // the names of fileAliasDecls bound for the declaration being lowered though declared further down; see bindAllForwardAliases
 	forwardTargets         map[string]transpiler.Type                    // the targets of fileAliasDecls, lowered once per file; see bindAllForwardAliases
 	hasOpaque              bool                                          // some known type is an opaque type; gates every opaque-type check
@@ -280,6 +285,7 @@ func NewGalaASTTransformer(opts ...Option) transpiler.ASTTransformer {
 		structFields:      make(map[string][]string, 32),
 		structFieldTypes:  make(map[string]map[string]transpiler.Type, 32),
 		markedFields:      make(map[string]map[string]transpiler.Type),
+		markedAliases:     make(map[string]transpiler.Type),
 		genericMethods:    make(map[string]map[string]bool, 16),
 		functions:         make(map[string]*transpiler.FunctionMetadata, 64),
 		galaPkgPaths:      make(map[string]bool, 16),
@@ -484,6 +490,7 @@ func (t *galaASTTransformer) transform(richAST *transpiler.RichAST, collectLSPMe
 	t.structFields = make(map[string][]string)
 	t.structFieldTypes = make(map[string]map[string]transpiler.Type)
 	t.markedFields = make(map[string]map[string]transpiler.Type)
+	t.markedAliases = make(map[string]transpiler.Type)
 	t.ptrStars = nil
 	t.inoutNames, t.inoutTypesSeen = collectInoutNames(richAST)
 	t.inoutLends, t.inoutApproved, t.inoutWrapper = false, nil, nil
@@ -674,7 +681,7 @@ func (t *galaASTTransformer) transform(richAST *transpiler.RichAST, collectLSPMe
 		t.recordPackageValTypes(decls)
 		return nil, nil, nil
 	}
-	t.fileAliasDecls = t.aliasDeclsNative(decls)
+	t.fileAliasDecls, t.genericAliasDecls = t.aliasDeclsNative(decls)
 	t.forwardAliases = nil
 	t.forwardTargets = nil
 

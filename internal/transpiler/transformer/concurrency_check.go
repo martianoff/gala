@@ -156,52 +156,113 @@ func (t *galaASTTransformer) declaredFieldType(owner transpiler.Type, field stri
 	if meta == nil {
 		return nil, false
 	}
-	typ, ok := t.metaFieldType(owner, meta, field)
-	return t.writtenFieldType(owner.BaseName(), field, typ), ok
+	typ, ok := meta.Fields[field]
+	if !ok {
+		return nil, false
+	}
+	return t.substituteOwnerArgs(owner, meta, t.writtenFieldType(owner.BaseName(), field, typ)), true
 }
 
 // boundarySlot is slot followed through its aliases to the boundary marker one
 // of them names (`type Thunk Sendable[func() int]`), or to the end of the
 // chain. typeAliases holds an alias this file declares without its marker, and
-// may not hold one declared further down yet, so these are read from the
-// analyzer's record.
+// may not hold one declared further down yet, so these are read as written.
 func (t *galaASTTransformer) boundarySlot(slot transpiler.Type) transpiler.Type {
-	var marker transpiler.Type
-	end := t.walkAliasChain(slot, func(typ transpiler.Type) bool {
-		marker = t.ownAliasMarker(typ)
-		return marker != nil
-	})
-	if marker == nil {
-		marker = t.ownAliasMarker(end)
+	for range len(t.typeAliases) + len(t.fileAliasDecls) + len(t.genericAliasDecls) + 1 {
+		if transpiler.IsUnusable(slot) {
+			break
+		}
+		name := strings.TrimPrefix(slot.BaseName(), t.packageName+".")
+		if marked := t.fileAliasMarker(slot, name); marked != nil {
+			return marked
+		}
+		next, ok := t.aliasTarget(slot)
+		if !ok {
+			next, ok = t.fileAliasTarget(slot, name)
+		}
+		if !ok || next.BaseName() == slot.BaseName() {
+			break
+		}
+		slot = next
 	}
-	if marker != nil {
-		return marker
-	}
-	return end
+	return slot
 }
 
-// ownAliasMarker is the marked type typ, an alias this package declares, names
-// as it is written, directly or through further aliases of the package; nil for
-// any other type.
-func (t *galaASTTransformer) ownAliasMarker(typ transpiler.Type) transpiler.Type {
-	if t.richAST == nil || transpiler.IsUnusable(typ) {
+// fileAliasMarker is the marked type that typ, an alias this file declares by
+// name, is written as; nil for any other type. A local alias hides a top-level
+// one.
+func (t *galaASTTransformer) fileAliasMarker(typ transpiler.Type, name string) transpiler.Type {
+	if t.activeTypeParams[name] {
 		return nil
 	}
-	name := strings.TrimPrefix(typ.BaseName(), t.packageName+".")
+	if marked := t.markedAliases[name]; marked != nil {
+		return marked
+	}
+	d, declared := t.fileAlias(name)
+	if !declared {
+		return nil
+	}
+	marker := d.aliasType.boundaryMarker()
+	if marker == "" {
+		return nil
+	}
+	target, ok := t.fileAliasTarget(typ, name)
+	if !ok {
+		return nil
+	}
+	return markedType(marker, target)
+}
+
+// fileAlias is the declaration of name, an alias this file declares at its top
+// level, above or below, that nothing in scope hides.
+func (t *galaASTTransformer) fileAlias(name string) (typeDecl, bool) {
 	if t.activeTypeParams[name] || t.isLocalTypeName(name) {
-		return nil
+		return typeDecl{}, false
 	}
-	for hop := 0; hop < len(t.richAST.TypeAliases); hop++ {
-		target, ok := t.richAST.TypeAliases[t.packageName+"."+name]
-		if !ok || transpiler.IsUnusable(target) {
-			return nil
-		}
-		if _, marked := transpiler.UnwrapSendable(target); marked {
-			return target
-		}
-		name = strings.TrimPrefix(target.BaseName(), t.packageName+".")
+	if d, ok := t.fileAliasDecls[name]; ok {
+		return d, true
 	}
-	return nil
+	d, ok := t.genericAliasDecls[name]
+	return d, ok
+}
+
+// fileAliasTarget is what typ, naming the alias name of fileAlias, stands for,
+// as lowered, with typ's type arguments in place of the alias's parameters.
+func (t *galaASTTransformer) fileAliasTarget(typ transpiler.Type, name string) (transpiler.Type, bool) {
+	d, declared := t.fileAlias(name)
+	if !declared {
+		return nil, false
+	}
+	names := make([]string, len(d.typeParams))
+	if len(names) > 0 {
+		t.pushScope()
+		defer t.popScope()
+		params, err := t.lowerTypeParams(d.typeParams)
+		if err != nil {
+			return nil, false
+		}
+		defer t.bindTypeParams(params.List...)()
+		for i, p := range d.typeParams {
+			names[i] = p.name
+		}
+	}
+	lowered, err := t.aliasTargetExpr(d)
+	if err != nil || lowered == nil {
+		return nil, false
+	}
+	target := t.astTypeToTranspilerType(lowered)
+	if g, ok := typ.(transpiler.GenericType); ok && len(g.Params) == len(names) {
+		target = t.substituteConcreteTypes(target, names, g.Params)
+	}
+	return target, !target.IsNil()
+}
+
+// markedType is typ under the boundary marker named marker.
+func markedType(marker string, typ transpiler.Type) transpiler.Type {
+	return transpiler.GenericType{
+		Base:   transpiler.NamedType{Package: registry.StdPackageName, Name: marker},
+		Params: []transpiler.Type{typ},
+	}
 }
 
 // writtenFieldType is typ, the recorded type of a field of the struct named
@@ -224,10 +285,7 @@ func (t *galaASTTransformer) recordMarkedField(structName, field string, written
 	if t.markedFields[structName] == nil {
 		t.markedFields[structName] = make(map[string]transpiler.Type)
 	}
-	t.markedFields[structName][field] = transpiler.GenericType{
-		Base:   transpiler.NamedType{Package: registry.StdPackageName, Name: marker},
-		Params: []transpiler.Type{typ},
-	}
+	t.markedFields[structName][field] = markedType(marker, typ)
 }
 
 // boundaryParamByName returns the declared parameter type for the named
@@ -601,10 +659,16 @@ func (t *galaASTTransformer) metaFieldType(owner transpiler.Type, meta *transpil
 	if !ok {
 		return nil, false
 	}
+	return t.substituteOwnerArgs(owner, meta, ft), true
+}
+
+// substituteOwnerArgs is ft, the type of a field meta declares, with owner's
+// type arguments in place of the declaration's type parameters.
+func (t *galaASTTransformer) substituteOwnerArgs(owner transpiler.Type, meta *transpiler.TypeMetadata, ft transpiler.Type) transpiler.Type {
 	if g, isGeneric := owner.(transpiler.GenericType); isGeneric && len(meta.TypeParams) > 0 && len(g.Params) > 0 {
-		ft = t.substituteConcreteTypes(ft, meta.TypeParams, g.Params)
+		return t.substituteConcreteTypes(ft, meta.TypeParams, g.Params)
 	}
-	return ft, true
+	return ft
 }
 
 // unshareableVarCaptureError builds the GALA-E0037 error for a captured

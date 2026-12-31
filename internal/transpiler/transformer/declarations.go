@@ -1968,6 +1968,9 @@ func (t *galaASTTransformer) lowerTypeDecl(d typeDecl, local bool) ([]ast.Decl, 
 					)
 				}
 				t.typeAliases[name] = underlyingType
+				if marker := d.aliasType.boundaryMarker(); local && marker != "" {
+					t.markedAliases[name] = markedType(marker, underlyingType)
+				}
 			}
 		}
 

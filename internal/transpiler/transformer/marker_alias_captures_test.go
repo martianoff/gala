@@ -19,6 +19,22 @@ struct Box[T any](var Make Sendable[func() T], K int)
 
 struct Outer(var In Hook)
 
+struct Any[F any](Run Sendable[F], K int)
+
+type AnyBlock[F any] struct {
+    var Run Sendable[F]
+    K int
+}
+
+sealed type Job {
+    case Work(Run Sendable[func(int) int], K int)
+}
+
+type BlockHook struct {
+    Run Sendable[func(int) int]
+    At Sendable[Point]
+}
+
 struct Point(X int)
 
 struct Pin(var At Sendable[Point], K int)
@@ -51,6 +67,10 @@ func TestMarkedFieldSet(t *testing.T) {
 		{"a generic struct's field", "var b = Box(() => 1, 1)\n    b.Make = () => n\n    Println(b.K)", `var "n"`},
 		{"a by-name value", "var b = Box(() => 1, 1)\n    b.Make = n + 1\n    Println(b.K)", `var "n"`},
 		{"a bare function value", "val g = (x int) => x + 1\n    v.Run = g", `function value "g"`},
+		{"an assignment in parentheses", `(v.Run) = (x int) => x + n`, `var "n"`},
+		{"a sealed case's Copy", "val j Job = Work(one, 1)\n    Println(j.Copy(Run = (x int) => x + n))", `var "n"`},
+		{"a type parameter's field", "val g = Any[func() int]{Run: () => n, K: 1}\n    Println(g.K)", `var "n"`},
+		{"a type parameter's field in block form", "var g = AnyBlock[func() int](() => 1, 1)\n    g.Run = () => n\n    Println(g.K)", `var "n"`},
 		{"a struct literal", `Println(Hook{Run: (x int) => x + n, Then: one, K: 1}.K)`, `var "n"`},
 	}
 	for _, tc := range rejected {
@@ -68,6 +88,7 @@ func TestMarkedFieldSet(t *testing.T) {
 		{"a callback field given a Sendable one", "v.Then = h.Run"},
 		{"a function value in a callback field", "val g = (x int) => x + 1\n    v.Then = g"},
 		{"a value that is no function", "var p = Pin(Point(1), 1)\n    p.At = Point(n)\n    Println(p.Copy(At = Point(n)).K)"},
+		{"a block-form struct's marked fields", "val b = BlockHook(one, Point(n))\n    val c = BlockHook(b.Run, b.At)\n    Println(c.At)"},
 		{"an unmarked field", "Println(h.Copy(K = n).K)"},
 	}
 	for _, tc := range accepted {
@@ -81,7 +102,7 @@ func TestMarkedFieldSet(t *testing.T) {
 // TestMarkerAlias: a parameter or field whose type is an alias of the marker is
 // the boundary the marker is, whichever file or package declares the alias.
 func TestMarkerAlias(t *testing.T) {
-	const aliases = "type Thunk Sendable[func() int]\n\ntype Later AsyncCallback[func(int) int]\n\ntype Make[T any] Sendable[func() T]\n\ntype Thunk2 Thunk\n\ntype Make2[T any] Make[T]\n"
+	const aliases = "type Thunk Sendable[func() int]\n\ntype Later AsyncCallback[func(int) int]\n\ntype Make[T any] Sendable[func() T]\n\ntype Thunk2 Thunk\n\ntype Make2[T any] Make[T]\n\ntype Mark[F any] Sendable[F]\n"
 	const uses = `
 struct Hook(Run %Thunk, K int)
 
@@ -95,6 +116,8 @@ func make[T any](body %Make[T]) T = body()
 
 func make2[T any](body %Make2[T]) T = body()
 
+struct MarkHook(var Run %Mark[func() int], K int)
+
 func forward(body %Thunk) Future[int] = Future(body)
 
 func forwardIn(body %Thunk) Future[int] = Future(() => body())
@@ -107,17 +130,21 @@ func forwardIn(body %Thunk) Future[int] = Future(() => body())
 		{"a generic alias", "make(() => n)"},
 		{"an alias of a generic alias", "make2(() => n)"},
 		{"a struct's field", "Hook(() => n, 1).K"},
+		{"a generic marker's field", "MarkHook(() => 1, 1).Copy(Run = () => n).K"},
 		{"a field's Copy", "Hook(() => 1, 1).Copy(Run = () => n).K"},
 	}
 	layouts := []struct {
 		name  string
+		pkg   string
 		qual  string
 		files map[string]string
 	}{
-		{"above in the file", "", nil},
-		{"below in the file", "", nil},
-		{"another file", "", map[string]string{"alias.gala": "package app\n\n" + aliases}},
-		{"another package", "lib.", map[string]string{"lib/lib.gala": "package lib\n\n" + aliases}},
+		{"above in the file", "app", "", nil},
+		{"below in the file", "app", "", nil},
+		{"above in the file", "main", "", nil},
+		{"below in the file", "main", "", nil},
+		{"another file", "app", "", map[string]string{"alias.gala": "package app\n\n" + aliases}},
+		{"another package", "app", "lib.", map[string]string{"lib/lib.gala": "package lib\n\n" + aliases}},
 	}
 	for _, l := range layouts {
 		source := func(call, n string) (map[string]string, string) {
@@ -136,12 +163,12 @@ func forwardIn(body %Thunk) Future[int] = Future(() => body())
 			case "below in the file":
 				below = "\n" + aliases
 			}
-			files["run.gala"] = "package app\n\n" + imports + above + strings.ReplaceAll(uses, "%", l.qual) +
-				"\nfunc Run() {\n    " + n + "\n    Println(" + call + ")\n}\n" + below
+			files["run.gala"] = "package " + l.pkg + "\n\n" + imports + above + strings.ReplaceAll(uses, "%", l.qual) +
+				"\nfunc " + map[string]string{"app": "Run", "main": "main"}[l.pkg] + "() {\n    " + n + "\n    Println(" + call + ")\n}\n" + below
 			return files, "run.gala"
 		}
 		for _, tc := range calls {
-			t.Run(l.name+", "+tc.name, func(t *testing.T) {
+			t.Run(l.pkg+", "+l.name+", "+tc.name, func(t *testing.T) {
 				files, main := source(tc.call, "var n = 1\n    n = n + 1")
 				_, err := transpileInModule(t, files, main)
 				require.Error(t, err)
@@ -172,6 +199,7 @@ func TestBlockFormMarkedField(t *testing.T) {
 		{"positional", "Println(%Hook(() => n, one, 1).K)"},
 		{"by name", "Println(%Hook(Run = one, Then = () => n, K = 1).K)"},
 		{"braces", "Println(%Hook{Run: () => n, Then: one, K: 1}.K)"},
+		{"Copy", "Println(%Hook(one, one, 1).Copy(Run = () => n).K)"},
 		{"assignment", "var h = %Hook(one, one, 1)\n    h.Then = () => n\n    Println(h.K)"},
 	}
 	for _, pkg := range []string{"main", "app"} {
@@ -208,4 +236,19 @@ func TestBlockFormMarkedField(t *testing.T) {
 			}
 		}
 	}
+}
+
+// TestLocalMarkerAlias: an alias of the marker declared in a function is the
+// marker in that function, and hides a top-level alias of its name.
+func TestLocalMarkerAlias(t *testing.T) {
+	trans := newConcurrencyTranspiler()
+	source := func(top, local string) string {
+		return "package main\n\n" + top + "\n\nfunc main() {\n    var n = 1\n    n = n + 1\n    " + local +
+			"\n    type Hook struct {\n        Run Thunk\n        K int\n    }\n    Println(Hook(() => n, 1).K)\n}\n"
+	}
+	_, err := trans.Transpile(source("", "type Thunk Sendable[func() int]"), "")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "GALA-E0037")
+	_, err = trans.Transpile(source("type Thunk Sendable[func() int]", "type Thunk func() int"), "")
+	require.NoError(t, err)
 }

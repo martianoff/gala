@@ -11007,7 +11007,10 @@ func literalField(callCtx functionCallContext, at argPlace, spread bool) (field 
 func (t *galaASTTransformer) checkSendablePlace(callCtx functionCallContext, boundary callContext, at argPlace, v argValue) error {
 	if field, literal := literalField(callCtx, at, v.spread); literal {
 		name := callCtx.structFieldNames[at.index(callCtx.structFieldNames, func(slot int) int { return slot })]
-		return t.enforceBoundaryCaptures(t.writtenFieldType(callCtx.structName, name, field), v)
+		if written := t.writtenFieldType(callCtx.structName, name, nil); written != nil {
+			return t.enforceFieldCaptures(t.substituteInType(written, callCtx.structTypeSubst), v)
+		}
+		return t.enforceBoundaryCaptures(field, v)
 	}
 	if at.name != "" {
 		return t.checkSendableNamedArg(boundary, at.name, v)
