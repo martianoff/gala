@@ -1,0 +1,52 @@
+package lib
+
+// Base is a GALA struct that the Go struct Holder embeds.
+struct Base(Id int)
+
+// FromBase is promoted to Holder.
+func (b Base) FromBase() int = b.Id
+
+// Extra reads a Go field.
+func (p Plain) Extra() int = p.N + 100
+
+// Map is lowered to a function, beside the Go method of its name.
+func (p Plain) Map[U any](f func(int) U) U = f(p.N)
+
+// Own reads a field beside an embedded struct.
+func (h Holder) Own() string = s"${h.Tag}!"
+
+// Peek names another generic type, and Go calls it as a method.
+func (b Box[T]) Peek() Option[T] = Some(b.V)
+
+// F is named like a type parameter of the Go struct Slot.
+struct F(N int)
+
+// Id makes Slot a type with GALA methods.
+func (s Slot[A, B]) Id() int = 1
+
+// Count is a method of a Go slice type.
+func (n Names) Count() int = n.Size()
+
+// Down is a method of a Go type that is not a struct.
+func (l Level) Down() Level = l - 1
+
+// Twice is a method of a Go function type that has an Apply in Go.
+func (h Handler) Twice(n int) int = h(h(n))
+
+// Wrap holds a Go struct with GALA methods.
+struct Wrap(P Plain, Name string)
+
+// Noted sets an unexported field, which only the struct's package can.
+func Noted(n int) Plain = Plain(N = n, note = "noted")
+
+// Held sets an embedded struct by its type's name.
+func Held(id int) Holder = Holder(Base = Base(id), Tag = "held")
+
+// Lowered converts to a Go type that is not a struct.
+func Lowered(n int) Level = Level(n).Down()
+
+// Doubled converts a lambda to a Go function type.
+func Doubled(n int) int = Handler((x) => x * 2).Twice(n)
+
+// RunSlot calls a function held in a field typed by a type parameter.
+func RunSlot() int = MakeSlot().Run()

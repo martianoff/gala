@@ -46,6 +46,7 @@ type implType struct {
 	meta    *transpiler.TypeMetadata
 	args    []transpiler.Type
 	pointer bool
+	base    transpiler.Type // the type itself, without its type arguments
 }
 
 // checkInterfaceSlot rejects expr, the lowered value written at at that fills
@@ -280,6 +281,7 @@ func (t *galaASTTransformer) implTypeOf(typ transpiler.Type) (implType, bool) {
 	if n, ok := base.(transpiler.NamedType); ok && t.isGoTyped(n) {
 		return implType{}, false
 	}
+	out.base = base
 	out.meta = t.getTypeMeta(base.BaseName())
 	if out.meta == nil || out.meta.IsInterface || goDeclared(out.meta) || len(out.args) != len(out.meta.TypeParams) || slices.ContainsFunc(out.args, transpiler.IsUnusable) {
 		return implType{}, false
@@ -298,7 +300,7 @@ func (t *galaASTTransformer) implMismatch(impl implType, want ifaceMethod) (why,
 		// Without Go type info, methods .go files of the package declare are
 		// not known.
 		_, inGo := t.goMethodsOnGalaType(impl.meta)[want.name]
-		if t.goTypeInfo == nil || inGo ||
+		if t.goTypeInfo == nil || inGo || t.goMayImplement(impl, want.name) ||
 			t.mayBeGeneratedMethod(impl.meta, want.name) || t.declaredOnAlias(impl.meta, want.name) {
 			return "", ""
 		}
@@ -329,6 +331,27 @@ func (t *galaASTTransformer) implMismatch(impl implType, want ifaceMethod) (why,
 		return why, signatureHint
 	}
 	return "", ""
+}
+
+// goMayImplement reports whether impl's type, when hand-written Go declares it
+// and GALA only gives it methods, has or may have the method name from Go. Its
+// metadata, created for the GALA methods, holds those alone. A method Go
+// declares there on the pointer is not a value's. One of an embedded type or an
+// alias's target may be GALA's, which Go type information does not see, and an
+// unexported one of another package is not recorded. What such a method's
+// signature is, is left to Go.
+func (t *galaASTTransformer) goMayImplement(impl implType, name string) bool {
+	if declaredInGala(impl.meta) {
+		return false
+	}
+	_, data := t.goTypeDataFor(impl.base)
+	if data == nil {
+		return false
+	}
+	if data.Methods[name] != nil {
+		return impl.pointer || !data.PointerMethods[name]
+	}
+	return data.Embeds || data.Kind == "alias" || !visibleFrom(name, impl.meta, t.packageName)
 }
 
 // signatureMismatch says how the signature of have, a method, differs from

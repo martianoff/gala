@@ -83,6 +83,32 @@ func main() {
 			hint:   "call it as `go_interop.SliceOf`",
 		},
 		{
+			name: "Panic as an argument",
+			src: `package main
+
+func run(f func(any)) = f("x")
+
+func main() {
+    run(Panic)
+}
+`,
+			symbol: "Panic",
+			hint:   "Add `import . \"martianoff/gala/go_builtins\"` to use it unqualified",
+		},
+		{
+			name: "Panic bound to a val, beside a call",
+			src: `package main
+
+func main() {
+    val f = Panic
+    f("x")
+    Panic("y")
+}
+`,
+			symbol: "Panic",
+			hint:   "which this file does not import",
+		},
+		{
 			name: "function from a package imported by name",
 			src: `package main
 
@@ -272,8 +298,42 @@ func main() {
 			name: "Panic, which is lowered to Go's builtin, without an import",
 			src: `package main
 
+func run(f func(any)) = f("x")
+
+func pick(n int) int = n match {
+    case 1 => 2
+    case _ => Panic("no")
+}
+
 func main() {
+    if (pick(1) == 1) { Panic("y") }
+    run((v) => Panic(v))
     Panic("x")
+}
+`,
+		},
+		{
+			name: "Panic as a value, dot-imported",
+			src: `package main
+
+import . "martianoff/gala/go_builtins"
+
+func run(f func(any)) = f("x")
+
+func main() {
+    run(Panic)
+}
+`,
+		},
+		{
+			name: "a Panic the package declares, as a value",
+			src: `package main
+
+func Panic(v any) = Println(v)
+
+func main() {
+    val f = Panic
+    f("x")
 }
 `,
 		},

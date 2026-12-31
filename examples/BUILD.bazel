@@ -597,6 +597,13 @@ gala_exec_test(
 )
 
 gala_exec_test(
+    name = "tco_argument_slot",
+    src = "tco_argument_slot.gala",
+    expected = "tco_argument_slot.out",
+    deps = ["//collection_immutable"],
+)
+
+gala_exec_test(
     name = "tco_deep_sum",
     src = "tco_deep_sum.gala",
     expected = "tco_deep_sum.out",
@@ -7352,6 +7359,23 @@ gala_exec_test(
     name = "function_value_argument_type",
     src = "function_value_argument_type.gala",
     expected = "function_value_argument_type.out",
+    deps = ["//collection_immutable"],
+)
+
+# A function in a `var` field types a call's arguments as one in a `val` field
+# does (#1892)
+gala_exec_test(
+    name = "var_field_function_call",
+    src = "var_field_function_call.gala",
+    expected = "var_field_function_call.out",
+)
+
+# A lambda is typed by another of the call's lambdas wherever each is written,
+# and the call still evaluates its arguments in written order (#1889, #1890)
+gala_exec_test(
+    name = "lambda_argument_order",
+    src = "lambda_argument_order.gala",
+    expected = "lambda_argument_order.out",
     deps = ["//collection_immutable"],
 )
 

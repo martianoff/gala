@@ -80,6 +80,10 @@ import (
 //   - Path is the dotted pure field-read chain applied to the name (`x.a.b` →
 //     "a.b"), set only when Whole is false.
 //
+//   - Called is true when the call directly follows the name (`f(x)`): a
+//     whole use that takes nothing of the name as a value. A call with
+//     written type arguments, `f[int](x)`, is not one.
+//
 //   - KeyOf is the type of the composite literal the name is a bare key of
 //     (`T{Field: v}`), set only when that is a named type: the name is then a
 //     field of a struct T, or a value when T is a map or a slice, which only
@@ -87,9 +91,10 @@ import (
 //
 // A consumer that only needs "was this name referenced at all" ignores them.
 type Use struct {
-	Path  string
-	Whole bool
-	KeyOf native.TypeNode
+	Path   string
+	Whole  bool
+	Called bool
+	KeyOf  native.TypeNode
 	// KeyIn is the string literal a KeyOf inside an interpolation is written
 	// in: KeyOf is then a node of the embedded expression's own tree.
 	KeyIn native.GalaNodeRef

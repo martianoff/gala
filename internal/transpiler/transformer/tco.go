@@ -406,8 +406,16 @@ func (t *galaASTTransformer) instantiatesAnother(call callPat, tc *tailCtx) (ano
 	if fm == nil || call.hasTypeArgList() {
 		return false, nil
 	}
+	args := t.callArgs(call.args, fm.ParamNames)
+	for _, a := range args {
+		// A lambda filling a bare type parameter makes it a function type,
+		// which is no type parameter of this one.
+		if pi := paramIndex(a.slot, fm.ParamTypes, fm.Variadic); pi >= 0 && a.lambda.ok() && slices.Contains(fm.TypeParams, fm.ParamTypes[pi].String()) {
+			return true, nil
+		}
+	}
 	typed := map[string]transpiler.Type{}
-	inferred := t.inferTypeArgsFromNonLambdaArgs(fm.TypeParams, fm.ParamTypes, fm.TypeParamConstraints, nil, fm.Variadic, t.callArgs(call.args, fm.ParamNames), typed)
+	inferred := t.inferTypeArgsFromNonLambdaArgs(fm.TypeParams, fm.ParamTypes, fm.TypeParamConstraints, nil, fm.Variadic, args, typed)
 	for tp, typ := range typed {
 		if typ.String() != tp {
 			return true, nil
@@ -459,6 +467,29 @@ func (t *galaASTTransformer) instantiatesAnother(call callPat, tc *tailCtx) (ano
 		}
 	}
 	return false, defaults
+}
+
+// openTypeParams names the type parameters of tc.generic that call, a self
+// call instantiatesAnother does not tell to be of another instantiation, may
+// still bind to another type than itself: all but one a typed argument binds
+// to itself (`d` for a `d T`), and one no argument binds that the result
+// names, which the value the call fills gives. None for a call that writes
+// its own type arguments. `desc(n - 1, 1, None())` for `(n int, d T, acc
+// Option[T])` is a desc[int] whatever T is, so its None() is no None[T]().
+func (t *galaASTTransformer) openTypeParams(call callPat, tc *tailCtx) []string {
+	fm := tc.generic
+	if fm == nil || call.hasTypeArgList() {
+		return nil
+	}
+	typed := map[string]transpiler.Type{}
+	inferred := t.inferTypeArgsFromNonLambdaArgs(fm.TypeParams, fm.ParamTypes, fm.TypeParamConstraints, nil, fm.Variadic, t.callArgs(call.args, fm.ParamNames), typed)
+	return slices.DeleteFunc(slices.Clone(fm.TypeParams), func(tp string) bool {
+		if typ := typed[tp]; typ != nil {
+			return typ.String() == tp
+		}
+		_, byConst := inferred[tp]
+		return !byConst && fm.ReturnType != nil && typeMentionsTypeParam(fm.ReturnType, []string{tp})
+	})
 }
 
 // plainArgs reports whether every argument of call is a positional
@@ -653,6 +684,7 @@ func (t *galaASTTransformer) buildTailCallStep(
 	if another {
 		return nil, false, nil
 	}
+	open := t.openTypeParams(call, tc)
 	lowered := make([]ast.Expr, len(args))
 	// nilThunk[i]: the argument is a `nil` lifted into a thunk (see
 	// lowerTailArg), which captures nothing.
@@ -669,7 +701,22 @@ func (t *galaASTTransformer) buildTailCallStep(
 		nilThunk[i] = t.isParenthesizedNil(v.expr)
 		t.nativeShape(v.expr.node, "tail call")
 		paramType := t.astTypeToTranspilerType(tc.paramTypes[i])
-		arg, err := t.lowerTailArg(v.expr, paramType, hiding)
+		// A parameter whose type names a type parameter the call may bind to
+		// another type types no argument.
+		isOpen := typeMentionsTypeParam(paramType, open)
+		// Nor does one whose type another parameter hides: it could not be
+		// spelled in the body.
+		hidden[i] = namesAny(tc.paramTypes[i], hiding)
+		undoImports, undo := t.snapshotCodecImports(), t.snapshotTrialLowering()
+		arg, err := t.lowerTailArg(v.expr, paramType, !hidden[i] && !isOpen, hiding)
+		// An argument only that type would type (`None()` or `(1, 2)` for an
+		// Option[T] or a Tuple[T, T], a constant for a func() T) keeps the
+		// real call, which types it by the instantiation it is of.
+		if isOpen && t.untypedAlone(v.expr, arg, paramType, open, err) {
+			undoImports()
+			undo()
+			return nil, false, nil
+		}
 		if err != nil {
 			return nil, false, err
 		}
@@ -678,7 +725,6 @@ func (t *galaASTTransformer) buildTailCallStep(
 		if err := t.checkSlotFill(arg, paramType, v.expr.at()); err != nil {
 			return nil, false, err
 		}
-		hidden[i] = namesAny(tc.paramTypes[i], hiding)
 		if asserted := t.wrapWithAssertion(arg, tc.paramTypes[i]); asserted != arg {
 			// The assertion spells the parameter's type in the body; where a
 			// parameter hides it, keep the real recursion.
@@ -817,28 +863,37 @@ func nilPtrAsAny(typ string) ast.Expr {
 }
 
 // lowerTailArg lowers e, a tail call's argument for a parameter of type
-// paramType. For a function parameter, a `_` placeholder expression becomes
-// its lambda and a by-name value (see byNameValue) is lifted into its thunk,
-// as in any call; either is a closure, which keeps the call a real call (see
-// buildTailCallStep). A `nil` is lowered as a call lowers it: for a func() R
-// whose R can be nil, a thunk returning nil, which captures nothing and so
-// keeps the loop; else the nil function. Where that thunk spells a name one of
-// hiding (the parameters that hide a type or package) names, it could not be
-// written in the body, and the nil is passed as it is. Anything else is passed
-// on as it is.
-func (t *galaASTTransformer) lowerTailArg(e exprSrc, paramType transpiler.Type, hiding []string) (ast.Expr, error) {
+// paramType. A generic call, a construction or `None()` takes its type
+// arguments from that type, as in any other call (takesTailSlot); with typed
+// false the type says nothing here (see buildTailCallStep). Anything else is
+// lowered on its own.
+//
+// For a function parameter, a `_` placeholder expression becomes its lambda
+// and a by-name value (see byNameValue) is lifted into its thunk, as in any
+// call; either is a closure, which keeps the call a real call. A `nil` is
+// lowered as a call lowers it: for a func() R whose R can be nil, a thunk
+// returning nil, which captures nothing and so keeps the loop; else the nil
+// function. Where that thunk spells a name one of hiding (the parameters that
+// hide a type or package) names, it could not be written in the body, and the
+// nil is passed as it is. Any other value is passed on as it is.
+func (t *galaASTTransformer) lowerTailArg(e exprSrc, paramType transpiler.Type, typed bool, hiding []string) (ast.Expr, error) {
+	// Every type parameter paramType names is the function's own.
+	in := slot{typ: paramType, enclosingTypeParams: true}
 	ft := t.resolveTranspilerTypeAsFuncType(paramType)
 	if ft == nil {
+		if typed && (t.needsExpectedType(e) || t.takesTailSlot(e, paramType)) {
+			return t.transformArgument(e, in, false)
+		}
 		return t.lowerExpr(e)
 	}
-	if len(newPlaceholderTakes(e).index) > 0 {
-		return t.transformArgument(e, slot{typ: paramType}, false)
+	if typed && (t.needsExpectedType(e) || t.takesTailSlot(e, paramType)) || len(newPlaceholderTakes(e).index) > 0 {
+		return t.transformArgument(e, in, false)
 	}
 	if t.isParenthesizedNil(e) {
 		// The thunk, when dropped, takes back what spelling it recorded: the
 		// imports its type named among them.
 		undoImports, undo := t.snapshotCodecImports(), t.snapshotTrialLowering()
-		arg, err := t.transformArgument(e, slot{typ: paramType}, false)
+		arg, err := t.transformArgument(e, in, false)
 		if err != nil || !namesAny(arg, hiding) {
 			return arg, err
 		}
@@ -850,7 +905,61 @@ func (t *galaASTTransformer) lowerTailArg(e exprSrc, paramType transpiler.Type, 
 	if err != nil || !t.byNameValue(arg, ft) {
 		return arg, err
 	}
-	return t.transformArgument(e, slot{typ: paramType}, false)
+	return t.transformArgument(e, in, false)
+}
+
+// ungrouped is e without the parentheses around it.
+func (t *galaASTTransformer) ungrouped(e exprSrc) exprSrc {
+	for f := t.classifyExpr(e); f.grouped.ok(); f = t.classifyExpr(e) {
+		e = f.grouped
+	}
+	return e
+}
+
+// untypedAlone reports whether e, an argument for a parameter of type
+// paramType lowered with no type to arg or the error err, has no type of its
+// own where paramType names one of open: a construction or generic call whose
+// type arguments nothing gives, a tuple literal with a constant there
+// (`(1, 2)` for a Tuple[T, T], or by name for a func() of one), or a constant
+// passed by name.
+func (t *galaASTTransformer) untypedAlone(e exprSrc, arg ast.Expr, paramType transpiler.Type, open []string, err error) bool {
+	if err != nil {
+		return isUninferredTypeArgError(err)
+	}
+	slotType := paramType
+	if ft := t.resolveTranspilerTypeAsFuncType(paramType); ft != nil {
+		if t.isUntypedConstArg(arg) || len(ft.Params) > 0 || len(ft.Results) != 1 {
+			return t.isUntypedConstArg(arg)
+		}
+		slotType = ft.Results[0]
+	}
+	slotType = t.followAliasChain(slotType)
+	if !t.isTupleLiteralFor(t.ungrouped(e), slotType) {
+		return false
+	}
+	want, _ := slotType.(transpiler.GenericType)
+	got, ok := t.typedPartType(ast.Unparen(arg), t.getExprTypeName(arg)).(transpiler.GenericType)
+	if !ok || len(got.Params) != len(want.Params) {
+		return false
+	}
+	for i, p := range want.Params {
+		if typeMentionsTypeParam(p, open) && transpiler.ContainsUnusable(got.Params[i]) {
+			return true
+		}
+	}
+	return false
+}
+
+// takesTailSlot reports whether e, a tail call's argument for a parameter of
+// type paramType, takes its type arguments from that type
+// (consumesSlotType), or, passed by name, from a thunk's result.
+func (t *galaASTTransformer) takesTailSlot(e exprSrc, paramType transpiler.Type) bool {
+	e = t.ungrouped(e)
+	if t.consumesSlotType(e, t.followAliasChain(paramType)) {
+		return true
+	}
+	ft := t.resolveTranspilerTypeAsFuncType(paramType)
+	return ft != nil && len(ft.Params) == 0 && len(ft.Results) == 1 && t.consumesSlotType(e, t.followAliasChain(ft.Results[0]))
 }
 
 // byNameValue reports whether arg, an argument for a parameter of the

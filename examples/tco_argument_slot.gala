@@ -1,0 +1,132 @@
+package main
+
+import (
+    . "martianoff/gala/collection_immutable"
+    "strconv"
+)
+
+// An argument of a self tail call takes its type from the parameter it fills,
+// as in any other call, and the call is still a loop: the deep calls below
+// would overflow the stack as real ones (#1888).
+
+struct Box[T any](V T)
+
+struct Cell(var N int)
+
+type Shape interface {
+    Area() int
+}
+
+struct Square(Side int)
+
+func (s Square) Area() int = s.Side * s.Side
+
+func same[T any](a T, b T) T = a
+
+func boxed[T any](v T) Box[T] = Box(v)
+
+func adder[T any](x T) func(T) T = (y) => x
+
+val depth = 20000000
+
+// A generic call over constants, in an if branch, a match arm and at the end
+// of a block body.
+func inIf(n int, acc float64) float64 = if (n == 0) acc else inIf(n - 1, same(1, 2))
+
+func inMatch(n int, acc float64) float64 = n match {
+    case 0 => acc
+    case _ => inMatch(n - 1, same(3, 4))
+}
+
+func inBlock(n int, acc float64) float64 {
+    val m = n - 1
+    if (m < 0) acc else inBlock(m, same(5, 6))
+}
+
+// A constructor whose type argument only the parameter gives.
+func noneInIf(n int, acc Option[int]) Option[int] = if (n == 0) acc else noneInIf(n - 1, None())
+
+func noneInMatch(n int, acc Option[int]) Option[int] = n match {
+    case 0 => acc
+    case _ => noneInMatch(n - 1, None())
+}
+
+func reset(o Option[int], n int) int =
+    if (!o.IsDefined()) n else if (n == 0) reset(None(), n + 5) else reset(o, n - 1)
+
+func ofConstant(n int, acc Option[float64]) Option[float64] = if (n == 0) acc else ofConstant(n - 1, Some(1))
+
+func leftOf(n int, acc Either[string, int]) Either[string, int] = if (n == 0) acc else leftOf(n - 1, Left("x"))
+
+func empty(n int, acc Array[int]) Array[int] = if (n == 0) acc else empty(n - 1, EmptyArray())
+
+func pair(n int, acc Tuple[float64, Option[int]]) Tuple[float64, Option[int]] =
+    if (n == 0) acc else pair(n - 1, (1, None()))
+
+func box(n int, acc Box[int64]) int64 = if (n == 0) acc.V else box(n - 1, boxed(7))
+
+func generic[T any](n int, d T, acc Option[T]) Option[T] = if (n == 0) acc else generic(n - 1, d, None())
+
+// A function a generic call returns, and a lambda: the lambda captures n, so
+// its call stays a real one.
+func fn(n int, g func(float64) float64) float64 = if (n == 0) g(1) else fn(n - 1, adder(2))
+
+func lambda(n int, g func(int) int) int = if (n == 0) g(1) else lambda(n - 1, ((x) => x + n))
+
+// A function value of a named thunk type, passed through a generic call, stays
+// that value, and the call a loop.
+type Thunk[A any] func() A
+
+func through[A any](f Thunk[A]) Thunk[A] = f
+
+func thunk[T any](n int, f Thunk[T], d T) T = if (n == 0) f() else thunk(n - 1, through(f), d)
+
+func plainThunk[T any](n int, f func() T) T = if (n == 0) f() else plainThunk(n - 1, through(f))
+
+// Arguments whose type the parameter does not change.
+func pointer(n int, p Ptr[Cell]) int = if (n == 0) p.N else pointer(n - 1, p)
+
+func shape(n int, s Shape) int = if (n == 0) s.Area() else shape(n - 1, Square(n))
+
+func branches(n int, acc int64) int64 = if (n == 0) acc else branches(n - 1, if (n > 2) 1 else 2)
+
+func parsed(n int, acc Try[int]) Try[int] = if (n == 0) acc else parsed(n - 1, strconv.Atoi("42"))
+
+type Checked Try[int]
+
+func checked(n int, v Checked) string = if (n == 0) s"$v" else checked(n - 1, strconv.Atoi("4"))
+
+// The type parameter only an interface names: the argument has a type of its
+// own, so the call is still a loop. That another type has a generic method
+// Next says nothing of Item's.
+type Container[T any] interface {
+    Value() T
+}
+
+struct Item[T any](V T)
+
+func (i Item[T]) Value() T = i.V
+
+func (i Item[T]) Next() Item[T] = i
+
+struct Other(N int)
+
+func (o Other) Next[B any](b B) B = b
+
+func item[A any](v A) Item[A] = Item(v)
+
+func contained[T any](n int, c Container[T]) string = if (n == 0) s"${c.Value()}" else contained(n - 1, item(c.Value()))
+
+func nexts[T any](n int, c Container[T]) string = if (n == 0) s"${c.Value()}" else nexts(n - 1, item(c.Value()).Next())
+
+func main() {
+    Println(inIf(depth, 0.5), inMatch(depth, 0.5), inBlock(depth, 0.5))
+    Println(noneInIf(depth, Some(1)), noneInMatch(depth, Some(1)), reset(Some(1), 3))
+    Println(ofConstant(depth, None()), leftOf(3, Right(1)), empty(3, ArrayOf(1)))
+    Println(pair(3, (2, Some(1))), box(depth, Box(1)), generic(3, "a", Some("b")))
+    Println(fn(3, (x) => x), lambda(3, (x) => x))
+    Println(thunk(depth, () => 3, 4), plainThunk(depth, () => "end"))
+    Println(checked(3, Success(1)), contained[int](depth, Item(1)), nexts[string](depth, Item("n")), Other(1).Next("o"))
+    var c = Cell(4)
+    Println(pointer(3, &c), shape(3, Square(9)), branches(3, 0), parsed(3, Success(0)))
+}
