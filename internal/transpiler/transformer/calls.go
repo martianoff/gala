@@ -2528,12 +2528,7 @@ func (t *galaASTTransformer) emitDirectMethodCall(c callSrc, receiver ast.Expr, 
 func handleNamedArgsGoCall(fun ast.Expr, sig *transpiler.GoFuncSignature, params paramList, positional []ast.Expr, named []namedArg[ast.Expr], spread bool, c callSrc) (ast.Expr, error) {
 	line, col := c.anchor().start()
 	if sig == nil {
-		// Named as the caret points: the first argument written by name.
-		first := named[0].name
-		if i := slices.IndexFunc(c.args.list, argSrc.named); i >= 0 {
-			first, _ = c.args.list[i].name()
-		}
-		return nil, unknownParamNamesError(first, params.callee, line, col)
+		return nil, unknownParamNamesError(named[0].name, params.callee, line, col)
 	}
 	if spread {
 		if err := params.checkSpreads(c.args); err != nil {
