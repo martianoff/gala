@@ -6,6 +6,8 @@
 package nativewalk
 
 import (
+	"go/token"
+
 	"martianoff/gala/internal/parser"
 	"martianoff/gala/internal/parser/native"
 	"martianoff/gala/internal/transpiler/scopewalk"
@@ -27,7 +29,7 @@ type Walker struct{ w walk }
 // New is w's walk on the native tree. enter, when not nil, is called for
 // each function declaration (see EnterFunctionScope).
 func New(w *scopewalk.Walker, enter EnterFunctionScope) Walker {
-	return Walker{walk{w, w.Options(), enter}}
+	return Walker{walk{Walker: w, opts: w.Options(), enter: enter}}
 }
 
 // Walk descends node n. Nodes that affect scoping or contribute references
@@ -101,6 +103,9 @@ type walk struct {
 	*scopewalk.Walker
 	opts  scopewalk.Options
 	enter EnterFunctionScope
+	// in is the outermost string literal whose embedded expression is walked,
+	// no node outside any.
+	in native.GalaNodeRef
 }
 
 // ---------------------------------------------------------------------------
@@ -423,6 +428,9 @@ func (w walk) walkLiteral(lit native.LiteralNode) {
 	if !tok.Ok() {
 		return
 	}
+	if !w.in.Ok() {
+		w.in = lit.GalaNodeRef
+	}
 	// Each embedded expression is parsed on its own, into a native tree
 	// (parser.ParseExpressionTree), and walked in the current scope.
 	w.WalkInterpolatedParts(siteOf(tok.Token(), tok.GetText()), func(part string) {
@@ -448,10 +456,35 @@ func (w walk) walkCompositeLiteral(cl native.CompositeLiteralNode) {
 		if w.opts.SkipCompositeLiteralKeys && len(exprs) > 1 {
 			exprs = exprs[len(exprs)-1:]
 		}
+		if len(exprs) > 1 {
+			if name, at, ok := bareName(exprs[0]); ok {
+				w.Report(name, at, scopewalk.Use{Whole: true, KeyOf: namedType(cl.Type_()), KeyIn: w.in})
+				exprs = exprs[1:]
+			}
+		}
 		for _, e := range exprs {
 			w.walk(e.GalaNodeRef)
 		}
 	}
+}
+
+// bareName is the name e is, a single identifier, and its site.
+func bareName(e native.ExpressionNode) (string, scopewalk.Site, bool) {
+	n := e.GalaNodeRef
+	if !n.Ok() || n.StartIndex() != n.StopIndex() {
+		return "", scopewalk.Site{}, false
+	}
+	name, at := IdentifierSite(n)
+	return name, at, token.IsIdentifier(name)
+}
+
+// namedType is typ when it is written as a name, with type arguments or
+// without, and no node when it is spelled out (`map[string]int`, `[]int`).
+func namedType(typ native.TypeNode) native.TypeNode {
+	if typ.QualifiedIdentifier().Ok() {
+		return typ
+	}
+	return native.TypeNode{}
 }
 
 func (w walk) walkPostfixSuffix(s native.PostfixSuffixNode) {

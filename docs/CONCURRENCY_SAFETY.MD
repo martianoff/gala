@@ -279,7 +279,9 @@ identifier over a missed capture:
 - the **callee of a bare call** `foo(…)` is reported as a free variable;
 - **bracketed arguments** `x[…]` (index vs. explicit type argument are
   syntactically indistinguishable) are walked as value references;
-- **composite-literal keys** are treated as value positions;
+- a **composite-literal key** is a value unless the literal's type is known to be
+  a struct, whose field it then names (`Node{Value: 7}` does not use a variable
+  `Value`);
 - a node reached only by **generic recursion** contributes every bare identifier
   it contains.
 
@@ -354,6 +356,7 @@ capture analysis and classifies every captured free variable:
 | Capture resolves to…                              | Result |
 |---------------------------------------------------|--------|
 | a top-level function, type, or package            | ignored — not per-goroutine state |
+| a `var` of another package, or declared in a `.go` file | not reported as a captured `var` |
 | a reassignable `var`, local or package-level      | **GALA-E0037** — reassignment race (even through an immutable field path) |
 | a binding declared `Sendable[F]`                  | allowed — a caller-vouched function value (see below) |
 | a `val` used **whole** of a non-`Shareable` type (incl. a bare `func`, or a method called on it) | **GALA-E0037** — mutable-pointee / unvouched-closure race |

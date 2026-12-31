@@ -42,6 +42,7 @@ package concurrency
 import (
 	"fmt"
 
+	"martianoff/gala/internal/parser/native"
 	"martianoff/gala/internal/transpiler"
 	"martianoff/gala/internal/transpiler/scopewalk"
 )
@@ -71,6 +72,22 @@ type Capture struct {
 	Pos   transpiler.SourcePos
 	Paths []string
 	Whole bool
+	// Keys is the uses of Name as a bare key of a composite literal of a named
+	// type (`T{Name: v}`): a field name where T is a struct, and a whole use
+	// where it is a map or a slice, which only type information tells apart
+	// (see scopewalk.Use.KeyOf). Paths, Whole and Pos leave them out, but for
+	// Pos when Name has no other use.
+	Keys []LiteralKey
+}
+
+// Used reports whether c has a use other than its Keys.
+func (c Capture) Used() bool { return c.Whole || len(c.Paths) > 0 }
+
+// LiteralKey is a bare key of a composite literal of the named type Type.
+type LiteralKey struct {
+	Type native.TypeNode
+	In   native.GalaNodeRef // the string literal Type is written in (scopewalk.Use.KeyIn)
+	Pos  transpiler.SourcePos
 }
 
 // captureOptions is the shared walker's configuration for capture analysis.
@@ -79,8 +96,9 @@ type Capture struct {
 //
 //   - ParseInterpolations: a variable referenced only inside `s"…$x"` is a real
 //     capture and must be seen.
-//   - SkipCompositeLiteralKeys stays false: walking a keyed element's key can
-//     only add a spurious name, never hide one.
+//   - SkipCompositeLiteralKeys stays false: a keyed element's key may be a
+//     value. It is kept apart (Capture.Keys), since it is a struct's field name
+//     otherwise, which the literal's type tells.
 //   - BindWholePattern stays false: the precise split reports a constructor
 //     name as a reference (harmless) while binding the names the pattern
 //     actually introduces (required for correctness).
@@ -132,11 +150,19 @@ func newCaptureCollector() *captureCollector {
 // marks the capture Whole (its entire type must be Shareable); a pure field
 // read accumulates the distinct access path instead.
 func (c *captureCollector) Reference(name string, at scopewalk.Site, use scopewalk.Use) {
+	pos := transpiler.SourcePos{Line: at.Line, Column: at.Column}
 	idx, ok := c.index[name]
 	if !ok {
-		c.out = append(c.out, Capture{Name: name, Pos: transpiler.SourcePos{Line: at.Line, Column: at.Column}})
+		c.out = append(c.out, Capture{Name: name, Pos: pos})
 		idx = len(c.out) - 1
 		c.index[name] = idx
+	}
+	if use.KeyOf.Ok() {
+		c.out[idx].Keys = append(c.out[idx].Keys, LiteralKey{Type: use.KeyOf, In: use.KeyIn, Pos: pos})
+		return
+	}
+	if !c.out[idx].Used() {
+		c.out[idx].Pos = pos
 	}
 	if use.Whole {
 		c.out[idx].Whole = true

@@ -59,14 +59,15 @@
 // THE TREE. This package holds what the walk shares whatever it walks: the
 // scope stack, the Visitor and its Options, interpolation splitting and the
 // classification of a postfix chain. Package nativewalk walks galop's native
-// tree for a Walker, entered with a native node; it imports this package, so
-// nothing here can name a tree.
+// tree for a Walker, entered with a native node. Nothing here reads a node; one
+// is only passed on, the type of a composite literal (Use.KeyOf).
 package scopewalk
 
 import (
 	"strings"
 
 	"martianoff/gala/internal/interpolation"
+	"martianoff/gala/internal/parser/native"
 )
 
 // Use records HOW a reference is used, so a consumer that cares can be
@@ -75,17 +76,28 @@ import (
 //   - Whole is true when the name is used AS A VALUE: referenced bare, passed
 //     as an argument, used as a call callee, a method receiver, an index or
 //     `match` subject — anything other than a pure field read.
+//
 //   - Path is the dotted pure field-read chain applied to the name (`x.a.b` →
 //     "a.b"), set only when Whole is false.
+//
 //   - Called is true when the call directly follows the name (`f(x)`): a
 //     whole use that takes nothing of the name as a value. A call with
 //     written type arguments, `f[int](x)`, is not one.
 //
-// A consumer that only needs "was this name referenced at all" ignores all three.
+//   - KeyOf is the type of the composite literal the name is a bare key of
+//     (`T{Field: v}`), set only when that is a named type: the name is then a
+//     field of a struct T, or a value when T is a map or a slice, which only
+//     type information tells apart. Whole is set as well.
+//
+// A consumer that only needs "was this name referenced at all" ignores them.
 type Use struct {
 	Path   string
 	Whole  bool
 	Called bool
+	KeyOf  native.TypeNode
+	// KeyIn is the string literal a KeyOf inside an interpolation is written
+	// in: KeyOf is then a node of the embedded expression's own tree.
+	KeyIn native.GalaNodeRef
 }
 
 // Site is the token a reference is reported at: normally the identifier

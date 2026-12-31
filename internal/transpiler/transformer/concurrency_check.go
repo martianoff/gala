@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"martianoff/gala/galaerr"
+	galaparser "martianoff/gala/internal/parser"
 	"martianoff/gala/internal/parser/native"
 	"martianoff/gala/internal/transpiler"
 	"martianoff/gala/internal/transpiler/concurrency"
@@ -211,16 +212,25 @@ func (t *galaASTTransformer) checkSendableCaptures(caps []concurrency.Capture) e
 	checker.SetGoUnderlyingResolver(t.shareableUnderlying)
 	checker.SetAliasResolver(t.unaliased)
 	for _, c := range caps {
+		if t.bindingScope(c.Name) == nil {
+			// A top-level function, type or package, or a field name: not a
+			// captured variable.
+			continue
+		}
+		c, isValue := t.valueUses(c)
+		if !isValue || t.isForeignDefaultName(c.Name) {
+			continue
+		}
+		// A reassignable `var` is a race even when only its immutable fields are
+		// read: the binding slot itself may be rebound while the goroutine runs.
+		if t.isReassignable(c.Name) {
+			return unshareableVarCaptureError(c)
+		}
 		typ, bound := t.lookupLocalBinding(c.Name)
 		if !bound {
 			// Resolves to a top-level function / type / package symbol — not a
 			// captured local, so not a capture race.
 			continue
-		}
-		// A reassignable `var` is a race even when only its immutable fields are
-		// read: the binding slot itself may be rebound while the goroutine runs.
-		if t.isMutableVar(c.Name) {
-			return unshareableVarCaptureError(c)
 		}
 		// A `Sendable[F]`-declared binding is a vouched-safe function value. The
 		// marker was erased from `typ` during inference (transformType unwraps
@@ -235,6 +245,146 @@ func (t *galaASTTransformer) checkSendableCaptures(caps []concurrency.Capture) e
 		}
 	}
 	return nil
+}
+
+// isForeignDefaultName reports whether name, found in this package's scope, is
+// written in another package's default argument being lowered: it means that
+// package's declaration, not this one's of the same name.
+func (t *galaASTTransformer) isForeignDefaultName(name string) bool {
+	if !t.loweringForeignDefault() {
+		return false
+	}
+	s := t.bindingScope(name)
+	return s != nil && s.parent == nil
+}
+
+// valueUses is c with only the uses that read a value, and false when it has
+// none: a struct literal's key (`Node{Value: 7}`) names a field, a map's or a
+// slice's is a value.
+func (t *galaASTTransformer) valueUses(c concurrency.Capture) (concurrency.Capture, bool) {
+	if c.Whole {
+		return c, true
+	}
+	for _, key := range c.Keys {
+		if t.writtenHasValueKeys(key.Type, key.In) {
+			if !c.Used() {
+				c.Pos = key.Pos
+			}
+			c.Whole = true
+			break
+		}
+	}
+	return c, c.Used()
+}
+
+// writtenHasValueKeys is hasValueKeys of typ, a literal's type as written, in
+// the string literal in when that is a node. A type declared in the function
+// around it is read off its declaration, which is not lowered yet when the
+// literal's closure is checked.
+func (t *galaASTTransformer) writtenHasValueKeys(typ native.TypeNode, in native.GalaNodeRef) bool {
+	name, at := galaparser.NativeText(typ.QualifiedIdentifier().GalaNodeRef), typ.GalaNodeRef
+	for {
+		decl, ok := localTypeDecl(name, at)
+		if !ok && in.Ok() {
+			// An interpolated expression has a tree of its own.
+			at, in = in, native.GalaNodeRef{}
+			decl, ok = localTypeDecl(name, at)
+		}
+		if !ok {
+			break
+		}
+		alias := decl.TypeAlias()
+		if !alias.Ok() {
+			return false // a struct
+		}
+		at = decl.GalaNodeRef
+		if id := alias.Identifier(); id.Ok() {
+			name, typ = galaparser.NativeText(id.GalaNodeRef), native.TypeNode{}
+			continue
+		}
+		if typ = alias.Type_(); !typ.QualifiedIdentifier().Ok() {
+			return true // spelled out: a map or a slice, for a literal of it
+		}
+		name = galaparser.NativeText(typ.QualifiedIdentifier().GalaNodeRef)
+	}
+	if !typ.Ok() {
+		// `type Tally Counts`: the target is a bare name.
+		if named := t.lookupTypeName(name); !named.IsNil() {
+			return t.hasValueKeys(named)
+		}
+		return t.hasValueKeys(transpiler.ParseType(name))
+	}
+	return t.hasValueKeys(t.trialWrittenType(nativeType(typ)))
+}
+
+// localTypeDecl is the declaration of the type name in a block around at and
+// before it.
+func localTypeDecl(name string, at native.GalaNodeRef) (native.TypeDeclarationNode, bool) {
+	for n := at; n.Ok(); n = n.Parent() {
+		if n.Kind() != native.GalaKIND_block {
+			continue
+		}
+		for _, stmt := range (blockSrc{node: n}).statements() {
+			if stmt.at.node.StopIndex() >= at.StartIndex() {
+				break
+			}
+			if stmt.kind != stmtType {
+				continue
+			}
+			decl := native.TypeDeclarationNode{GalaNodeRef: stmt.kid.node}
+			if galaparser.NativeText(decl.Identifier().GalaNodeRef) == name {
+				return decl, true
+			}
+		}
+	}
+	return native.TypeDeclarationNode{}, false
+}
+
+// trialWrittenType is the type s names, lowered as a trial (see trial): the
+// literal it is written in lowers it for good.
+func (t *galaASTTransformer) trialWrittenType(s typeSrc) transpiler.Type {
+	var typ transpiler.Type = transpiler.NilType{}
+	t.trial(func() {
+		if expr, err := t.lowerType(s); err == nil {
+			typ = t.astTypeToTranspilerType(expr)
+		}
+	})
+	return typ
+}
+
+// hasValueKeys reports whether the keys of a composite literal of the named
+// type typ are values: typ is a map or a slice, or nothing is known of it.
+func (t *galaASTTransformer) hasValueKeys(typ transpiler.Type) bool {
+	if transpiler.IsUnusable(typ) {
+		return true
+	}
+	under, _ := t.goUnderlying(typ)
+	switch under.(type) {
+	case transpiler.MapType, transpiler.ArrayType:
+		return true
+	}
+	named := t.followAliasChain(typ)
+	return t.getTypeMeta(named.BaseName()) == nil && t.goStructShape(named) == nil
+}
+
+// isReassignable reports whether name is a `var` the package may reassign: a
+// local one, or a package-level one of this package, whichever GALA file
+// declares it and wherever in the file. (A file's own package-level var is
+// marked mutable only once its declaration is lowered.) A var of another
+// package is none, nor is one a .go file declares.
+func (t *galaASTTransformer) isReassignable(name string) bool {
+	if t.isForeignDefaultName(name) {
+		return false
+	}
+	if t.isMutableVar(name) {
+		return true
+	}
+	s := t.bindingScope(name)
+	if s == nil || s.parent != nil || t.richAST == nil {
+		return false
+	}
+	meta := t.richAST.PackageVals[name]
+	return meta != nil && !meta.IsVal
 }
 
 // checkCaptureShareable enforces the shareability of a single non-var, non-

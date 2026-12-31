@@ -69,10 +69,12 @@ type innerScope struct {
 }
 
 // freeIn is parent inside n, an arm or a block.
-func (parent *innerScope) freeIn(n native.GalaNodeRef) *innerScope {
+func (t *galaASTTransformer) freeIn(parent *innerScope, n native.GalaNodeRef) *innerScope {
 	free := make(map[string]bool)
 	for _, c := range concurrency.FreeVariablesInSequenceNative(nil, []native.GalaNodeRef{n}) {
-		free[c.Name] = true
+		if _, isValue := t.valueUses(c); isValue {
+			free[c.Name] = true
+		}
 	}
 	return &innerScope{parent: parent, free: free}
 }
@@ -96,7 +98,14 @@ func (s *innerScope) lookup(name string) (init exprSrc, at *innerScope, hidden b
 // nil when there is none.
 func (t *galaASTTransformer) varInCaptures(caps []concurrency.Capture, s *innerScope) *varCapture {
 	for _, c := range caps {
-		if _, _, hidden := s.lookup(c.Name); !hidden && t.isMutableVar(c.Name) {
+		if s == nil && t.bindingScope(c.Name) == nil {
+			continue // no variable (see checkSendableCaptures)
+		}
+		c, isValue := t.valueUses(c)
+		if !isValue {
+			continue
+		}
+		if _, _, hidden := s.lookup(c.Name); !hidden && t.isReassignable(c.Name) {
 			return &varCapture{name: c.Name, at: c.Pos}
 		}
 		if v := t.varThrough(c.Name, c.Pos, s); v != nil {
@@ -115,7 +124,7 @@ func (t *galaASTTransformer) varThrough(name string, at transpiler.SourcePos, s 
 		}
 		return nil
 	}
-	if v := t.closureVarOf(name); v != "" {
+	if v := t.closureVarOf(name); v != "" && !t.isForeignDefaultName(name) {
 		return &varCapture{name: v, via: name, at: at}
 	}
 	return nil
@@ -158,7 +167,7 @@ func (t *galaASTTransformer) varInValue(e exprSrc, s *innerScope) *varCapture {
 			if body, ok := c.bodyStmt(); ok {
 				value = body.exprSrc()
 			}
-			if v := t.varInArm(value, c.bodyBlock(), s.freeIn(n)); v != nil {
+			if v := t.varInArm(value, c.bodyBlock(), t.freeIn(s, n)); v != nil {
 				return v
 			}
 		}
@@ -185,7 +194,7 @@ func (t *galaASTTransformer) varInArm(value exprSrc, b blockSrc, s *innerScope) 
 	if len(stmts) == 0 {
 		return nil
 	}
-	s = s.freeIn(b.node)
+	s = t.freeIn(s, b.node)
 	for _, stmt := range stmts[:len(stmts)-1] {
 		before := s
 		for _, bound := range t.boundValues(stmt) {
@@ -303,7 +312,7 @@ func (t *galaASTTransformer) varInNamedValue(e exprSrc, s *innerScope) *varCaptu
 // selected on is stored in the var itself, not behind a pointer. A value
 // receiver is copied where the method value is written.
 func (t *galaASTTransformer) bindsVarAddress(name string, p postfixSrc) bool {
-	if !t.isMutableVar(name) {
+	if !t.isReassignable(name) {
 		return false
 	}
 	typ, _ := t.lookupLocalBinding(name)
