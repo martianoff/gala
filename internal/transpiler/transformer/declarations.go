@@ -1658,7 +1658,7 @@ func (t *galaASTTransformer) lowerShorthandDecl(d shorthandDecl) ([]ast.Decl, er
 		if param.typ.ok() {
 			typeExpr, _ := t.lowerType(param.typ)
 			pType = transpiler.ShorthandFieldType(t.astTypeToTranspilerType(typeExpr), param.isVal || param.isVar)
-			t.recordMarkedField(name, pName, param.typ, pType)
+			t.noteMarkedField(name, pName, param.typ)
 		}
 		t.structFieldTypes[name][pName] = pType
 	}
@@ -1868,7 +1868,7 @@ func (t *galaASTTransformer) lowerTypeDecl(d typeDecl, local bool) ([]ast.Decl, 
 					fType = t.astTypeToTranspilerType(typeExpr)
 				}
 				t.structFieldTypes[name][n.Name] = fType
-				t.recordMarkedField(name, n.Name, fd.typ, fType)
+				t.noteWrittenField(name, n.Name, fd.typ)
 			}
 		}
 		t.structFields[name] = fieldNames
@@ -1968,8 +1968,8 @@ func (t *galaASTTransformer) lowerTypeDecl(d typeDecl, local bool) ([]ast.Decl, 
 					)
 				}
 				t.typeAliases[name] = underlyingType
-				if marker := d.aliasType.boundaryMarker(); local && marker != "" {
-					t.markedAliases[name] = markedType(marker, underlyingType)
+				if local && d.aliasType.boundaryMarker() != "" {
+					t.markedAliases[name] = t.lowerWithMarkers(func() (ast.Expr, error) { return t.aliasTargetExpr(d) })
 				}
 			}
 		}

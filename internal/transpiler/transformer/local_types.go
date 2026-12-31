@@ -80,7 +80,7 @@ func (t *galaASTTransformer) scopeLocalTypeName(name string) {
 	t.currentScope.onPop = append(t.currentScope.onPop,
 		saveEntry(t.structFields, name),
 		saveEntry(t.structFieldTypes, name),
-		saveEntry(t.markedFields, name),
+		saveEntry(t.writtenFields, name),
 		saveEntry(t.markedAliases, name),
 		saveEntry(t.structImmutFields, name),
 		saveEntry(t.typeMetas, name),

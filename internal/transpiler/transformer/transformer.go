@@ -47,10 +47,6 @@ type galaASTTransformer struct {
 	typeParamNames   map[string]bool // names declared as a type parameter by any known generic; built lazily per file, see declaredTypeParamNames
 	structFields     map[string][]string
 	structFieldTypes map[string]map[string]transpiler.Type // structName -> fieldName -> typeName
-	// markedFields is the fields this file declares with a boundary marker
-	// (`Run Sendable[F]`), structName -> fieldName -> the type as written:
-	// structFieldTypes holds them without it.
-	markedFields map[string]map[string]transpiler.Type
 	// markedAliases is the aliases declared in a function that name a boundary
 	// marker (`type Thunk Sendable[F]`), as written: typeAliases holds them
 	// without it.
@@ -137,6 +133,9 @@ type galaASTTransformer struct {
 	fileAliasDecls         map[string]typeDecl                           // this file's top-level non-generic `type X Y` declarations by name; see bindForwardAliases
 	genericAliasDecls      map[string]typeDecl                           // the generic ones; see boundarySlot
 	forwardAliases         map[string]bool                               // the names of fileAliasDecls bound for the declaration being lowered though declared further down; see bindAllForwardAliases
+	writtenFields          map[string]map[string]transpiler.Type         // this file's struct field types with their boundary markers: a block-form struct's, and any other that is itself a marker; see written_func_type.go
+	writtenAliases         map[string]transpiler.Type                    // the targets of fileAliasDecls and genericAliasDecls with their boundary markers; see writtenAliasTarget
+	droppedMarkers         map[ast.Expr]string                           // when set, the boundary marker lowerType dropped around each lowered type; see lowerWithMarkers
 	forwardTargets         map[string]transpiler.Type                    // the targets of fileAliasDecls, lowered once per file; see bindAllForwardAliases
 	hasOpaque              bool                                          // some known type is an opaque type; gates every opaque-type check
 	ptrReceiverMethods     map[string]bool                               // names of the known methods on a Ptr receiver; gates the receiver nullability checks
@@ -284,7 +283,6 @@ func NewGalaASTTransformer(opts ...Option) transpiler.ASTTransformer {
 		activeTypeParams:  make(map[string]bool, 16),
 		structFields:      make(map[string][]string, 32),
 		structFieldTypes:  make(map[string]map[string]transpiler.Type, 32),
-		markedFields:      make(map[string]map[string]transpiler.Type),
 		markedAliases:     make(map[string]transpiler.Type),
 		genericMethods:    make(map[string]map[string]bool, 16),
 		functions:         make(map[string]*transpiler.FunctionMetadata, 64),
@@ -489,7 +487,6 @@ func (t *galaASTTransformer) transform(richAST *transpiler.RichAST, collectLSPMe
 	t.typeParamNames = nil
 	t.structFields = make(map[string][]string)
 	t.structFieldTypes = make(map[string]map[string]transpiler.Type)
-	t.markedFields = make(map[string]map[string]transpiler.Type)
 	t.markedAliases = make(map[string]transpiler.Type)
 	t.ptrStars = nil
 	t.inoutNames, t.inoutTypesSeen = collectInoutNames(richAST)
@@ -516,6 +513,8 @@ func (t *galaASTTransformer) transform(richAST *transpiler.RichAST, collectLSPMe
 	t.cachedTypeResolver = nil
 	t.cachedTypeResolverRev = 0
 	t.typeAliases = make(map[string]transpiler.Type)
+	t.writtenFields = make(map[string]map[string]transpiler.Type)
+	t.writtenAliases = make(map[string]transpiler.Type)
 	// Load type aliases from sibling files, and imported packages' under
 	// their qualified names (extracted by analyzer)
 	for name, underlyingType := range richAST.TypeAliases {

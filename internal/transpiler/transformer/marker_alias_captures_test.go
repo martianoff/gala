@@ -30,6 +30,19 @@ sealed type Job {
     case Work(Run Sendable[func(int) int], K int)
 }
 
+type SafePoint Sendable[Point]
+
+struct Safe(At SafePoint, K int)
+
+type Cell[F any] struct {
+    Run Sendable[F]
+    K int
+}
+
+type Task Sendable[func() int]
+
+func same[Task any](b Task) Task = b
+
 type BlockHook struct {
     Run Sendable[func(int) int]
     At Sendable[Point]
@@ -68,6 +81,7 @@ func TestMarkedFieldSet(t *testing.T) {
 		{"a by-name value", "var b = Box(() => 1, 1)\n    b.Make = n + 1\n    Println(b.K)", `var "n"`},
 		{"a bare function value", "val g = (x int) => x + 1\n    v.Run = g", `function value "g"`},
 		{"an assignment in parentheses", `(v.Run) = (x int) => x + n`, `var "n"`},
+		{"an inferred type parameter's field", "Println(Cell(() => n, 1).K)", `var "n"`},
 		{"a sealed case's Copy", "val j Job = Work(one, 1)\n    Println(j.Copy(Run = (x int) => x + n))", `var "n"`},
 		{"a type parameter's field", "val g = Any[func() int]{Run: () => n, K: 1}\n    Println(g.K)", `var "n"`},
 		{"a type parameter's field in block form", "var g = AnyBlock[func() int](() => 1, 1)\n    g.Run = () => n\n    Println(g.K)", `var "n"`},
@@ -89,6 +103,9 @@ func TestMarkedFieldSet(t *testing.T) {
 		{"a function value in a callback field", "val g = (x int) => x + 1\n    v.Then = g"},
 		{"a value that is no function", "var p = Pin(Point(1), 1)\n    p.At = Point(n)\n    Println(p.Copy(At = Point(n)).K)"},
 		{"a block-form struct's marked fields", "val b = BlockHook(one, Point(n))\n    val c = BlockHook(b.Run, b.At)\n    Println(c.At)"},
+		{"a shorthand struct's marked field", "Println(Hook(v.Run, v.Then, 3).K)"},
+		{"an alias of a marked value", "Println(Safe(Point(n), 1).K)"},
+		{"a type parameter named like an alias", "Println(same(() => n)())"},
 		{"an unmarked field", "Println(h.Copy(K = n).K)"},
 	}
 	for _, tc := range accepted {
@@ -251,4 +268,17 @@ func TestLocalMarkerAlias(t *testing.T) {
 	assert.Contains(t, err.Error(), "GALA-E0037")
 	_, err = trans.Transpile(source("type Thunk Sendable[func() int]", "type Thunk func() int"), "")
 	require.NoError(t, err)
+}
+
+// TestBlockFormFieldMoved: a block-form struct's constructor takes a value
+// moved from another marked field, wherever the struct is declared.
+func TestBlockFormFieldMoved(t *testing.T) {
+	const block = "type Hook struct {\n    Run Sendable[func() int]\n    K int\n}\n"
+	const use = "func again(h Hook) Hook = Hook(h.Run, 2)\n"
+	for name, body := range map[string]string{"above": block + "\n" + use, "below": use + "\n" + block} {
+		t.Run(name, func(t *testing.T) {
+			_, err := newConcurrencyTranspiler().Transpile("package main\n\n"+body, "")
+			require.NoError(t, err)
+		})
+	}
 }

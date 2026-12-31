@@ -173,7 +173,7 @@ func (t *galaASTTransformer) lowerSealedDecl(d sealedDecl) ([]ast.Decl, error) {
 				t.immutFields[f.structFieldName] = true
 			}
 			t.structFieldTypes[name][f.structFieldName] = fType
-			t.recordMarkedField(name, f.structFieldName, f.typ, fType)
+			t.noteMarkedField(name, f.structFieldName, f.typ)
 		}
 	}
 
