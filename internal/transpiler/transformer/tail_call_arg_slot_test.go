@@ -47,6 +47,8 @@ val ints = ArrayOf(1)
 		{"a function a generic call returns", "func f(n int, g func(float64) float64) float64 = if (n == 0) g(1) else f(n - 1, adder(1))", "adder[float64](1)"},
 		{"an alias of the parameter's type", "type Maybe Option[int]\n\nfunc f(n int, acc Maybe) Maybe = if (n == 0) acc else f(n - 1, None())", "std.None[int]{}"},
 		{"a type parameter inside the parameter's type", "func f[T any](n int, d T, acc Option[T]) Option[T] = if (n == 0) acc else f(n - 1, d, None())", "std.None[T]{}"},
+		{"a type parameter only the result gives", "func f[T any](n int, acc Option[T]) Option[T] = if (n == 0) acc else f(n - 1, None())", "std.None[T]{}"},
+		{"written type arguments", "func f[T any](n int, d T, acc Option[T]) string = if (n == 0) s\"$d$acc\" else f[T](n - 1, d, None())", "std.None[T]{}"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -58,18 +60,28 @@ val ints = ArrayOf(1)
 	}
 }
 
-// TestTailCallLambdaArgument pins that a tail call passed a lambda keeps the
-// real call, and that the lambda takes its types from the parameter.
-func TestTailCallLambdaArgument(t *testing.T) {
+// TestTailCallClosureArgument pins that an argument lowered to a closure
+// keeps the call a real call, which a loop step reassigning what the closure
+// captures would not be, and that the parameter types it.
+func TestTailCallClosureArgument(t *testing.T) {
 	trans := newAliasExpectedTranspiler()
-	for _, src := range []string{
-		"func f(n int, g func(int) int) int = if (n == 0) g(1) else f(n - 1, (x) => x + n)",
-		"func f(n int, g func(int) int) int = if (n == 0) g(1) else f(n - 1, ((x) => x + n))",
-		"func f(n int, g func(int) int) int = n match {\n    case 0 => g(1)\n    case _ => f(n - 1, (x) => x + n)\n}",
-		"func f(n int, acc int64) int64 = if (n == 0) acc else f(n - 1, if (n > 2) 1 else 2)",
-		"func f(n int, acc Option[int]) Option[int] = if (n == 0) acc else f(n - 1, if (n > 2) Some(1) else None())",
-	} {
-		_, err := trans.Transpile("package main\n\n"+src+"\n", "")
-		require.NoError(t, err, src)
+	tests := []struct {
+		name, src, want string
+	}{
+		{"a lambda", "func f(n int, g func(int) int) int = if (n == 0) g(1) else f(n - 1, (x) => x + n)", "f(n-1, func(x int) int {"},
+		{"a lambda in parentheses", "func f(n int, g func(int) int) int = if (n == 0) g(1) else f(n - 1, ((x) => x + n))", "f(n-1, (func(x int) int {"},
+		{"a lambda in a match arm", "func f(n int, g func(int) int) int = n match {\n    case 0 => g(1)\n    case _ => f(n - 1, (x) => x + n)\n}", "f(n-1, func(x int) int {"},
+		{"constant branches", "func f(n int, acc int64) int64 = if (n == 0) acc else f(n - 1, if (n > 2) 1 else 2)", "func() int64 {"},
+		{"None in a branch", "func f(n int, acc Option[int]) Option[int] = if (n == 0) acc else f(n - 1, if (n > 2) Some(1) else None())", "std.None[int]{}"},
+		{"None by name", "func f(n int, g func() Option[int]) Option[int] = if (n == 0) g() else f(n - 1, None())", "std.None[int]{}"},
+		{"Some of a constant by name", "func f(n int, g func() Option[float64]) Option[float64] = if (n == 0) g() else f(n - 1, Some(1))", "std.Some[float64]{}"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := trans.Transpile("package main\n\n"+tt.src+"\n", "")
+			require.NoError(t, err)
+			assert.Contains(t, got, tt.want)
+			assert.NotContains(t, got, "continue")
+		})
 	}
 }

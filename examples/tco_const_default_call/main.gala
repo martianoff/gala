@@ -76,6 +76,25 @@ func sl[S bridge.SliceOf[E], E bridge.IntOrFloat](n int, s S, e E) string =
 func mixed[T bridge.IntOrFloat, U bridge.Int64ish](n int, a T, b U) string =
     if (n == 0) f"$a%T $b%T" else mixed(n - 1, 1, 1)
 
+// An argument only the parameter's type gives type arguments (None(), a tuple
+// of constants) is typed by the instantiation the constant binds, int, as
+// where the call is no tail call (#1888).
+func opt[T bridge.IntOrFloat](n int, d T, acc Option[T]) string =
+    if (n == 0) f"$d%T $acc%T" else opt(n - 1, 1, None())
+
+func optPlain[T bridge.IntOrFloat](n int, d T, acc Option[T]) string {
+    val r = if (n == 0) f"$d%T $acc%T" else optPlain(n - 1, 1, None())
+    r
+}
+
+func both2[T bridge.IntOrFloat](n int, p Tuple[T, T]) string =
+    if (n == 0) f"${p.V1}%T" else both2(n - 1, (1, 2))
+
+// Written type arguments keep T, and type the constants.
+func own[T bridge.IntOrFloat](n int, d T) string = if (n == 0) f"$d%T $d" else own[T](n - 1, first(1, 2))
+
+func first[A any](a A, b A) A = a
+
 func main() {
     Println(desc(1, 2.5))
     Println(desc(0, 2.5))
@@ -94,4 +113,8 @@ func main() {
     Println(sl(100000000, bridge.Floats(nil), 2.5))
     Println(alt(2, 1.5))
     Println(runs(100000000, 1.5))
+    Println(opt(1, 2.5, Some(2.5)))
+    Println(optPlain(1, 2.5, Some(2.5)))
+    Println(both2(1, (1.5, 2.5)))
+    Println(own(1, 2.5))
 }

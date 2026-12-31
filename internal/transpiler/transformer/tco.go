@@ -461,6 +461,29 @@ func (t *galaASTTransformer) instantiatesAnother(call callPat, tc *tailCtx) (ano
 	return false, defaults
 }
 
+// openTypeParams names the type parameters of tc.generic that call, a self
+// call instantiatesAnother does not tell to be of another instantiation, may
+// still bind to another type than itself: all but one a typed argument binds
+// to itself (`d` for a `d T`), and one no argument binds that the result
+// names, which the value the call fills gives. None for a call that writes
+// its own type arguments. `desc(n - 1, 1, None())` for `(n int, d T, acc
+// Option[T])` is a desc[int] whatever T is, so its None() is no None[T]().
+func (t *galaASTTransformer) openTypeParams(call callPat, tc *tailCtx) []string {
+	fm := tc.generic
+	if fm == nil || call.hasTypeArgList() {
+		return nil
+	}
+	typed := map[string]transpiler.Type{}
+	inferred := t.inferTypeArgsFromNonLambdaArgs(fm.TypeParams, fm.ParamTypes, fm.TypeParamConstraints, nil, fm.Variadic, t.callArgs(call.args, fm.ParamNames), typed)
+	return slices.DeleteFunc(slices.Clone(fm.TypeParams), func(tp string) bool {
+		if typ := typed[tp]; typ != nil {
+			return typ.String() == tp
+		}
+		_, byConst := inferred[tp]
+		return !byConst && fm.ReturnType != nil && typeMentionsTypeParam(fm.ReturnType, []string{tp})
+	})
+}
+
 // plainArgs reports whether every argument of call is a positional
 // expression: no named, spread or lambda argument, which keep a tail call a
 // real call (see buildTailCallStep).
@@ -653,6 +676,7 @@ func (t *galaASTTransformer) buildTailCallStep(
 	if another {
 		return nil, false, nil
 	}
+	open := t.openTypeParams(call, tc)
 	lowered := make([]ast.Expr, len(args))
 	// nilThunk[i]: the argument is a `nil` lifted into a thunk (see
 	// lowerTailArg), which captures nothing.
@@ -669,7 +693,18 @@ func (t *galaASTTransformer) buildTailCallStep(
 		nilThunk[i] = t.isParenthesizedNil(v.expr)
 		t.nativeShape(v.expr.node, "tail call")
 		paramType := t.astTypeToTranspilerType(tc.paramTypes[i])
-		arg, err := t.lowerTailArg(v.expr, paramType, tc.typeParams(), hiding)
+		// A parameter whose type names a type parameter the call may bind to
+		// another type types no argument. An argument only that type would
+		// type (`None()` for an Option[T]) keeps the real call, which types
+		// it by the instantiation it is of.
+		isOpen := typeMentionsTypeParam(paramType, open)
+		if isOpen && !slices.Contains(open, paramType.String()) && t.consumesSlotType(v.expr, t.followAliasChain(paramType)) {
+			return nil, false, nil
+		}
+		// Nor does one whose type another parameter hides: it could not be
+		// spelled in the body.
+		hidden[i] = namesAny(tc.paramTypes[i], hiding)
+		arg, err := t.lowerTailArg(v.expr, paramType, !hidden[i] && !isOpen, hiding)
 		if err != nil {
 			return nil, false, err
 		}
@@ -678,7 +713,6 @@ func (t *galaASTTransformer) buildTailCallStep(
 		if err := t.checkSlotFill(arg, paramType, v.expr.at()); err != nil {
 			return nil, false, err
 		}
-		hidden[i] = namesAny(tc.paramTypes[i], hiding)
 		if asserted := t.wrapWithAssertion(arg, tc.paramTypes[i]); asserted != arg {
 			// The assertion spells the parameter's type in the body; where a
 			// parameter hides it, keep the real recursion.
@@ -818,26 +852,29 @@ func nilPtrAsAny(typ string) ast.Expr {
 
 // lowerTailArg lowers e, a tail call's argument for a parameter of type
 // paramType, against that type, as any other call does: it gives a generic
-// call, a construction or `None()` its type arguments. A parameter whose type
-// is one of typeParams, the function's own type parameters, gives none: the
-// call binds it (see instantiatesAnother). For a function parameter, a `_` placeholder expression becomes
-// its lambda and a by-name value (see byNameValue) is lifted into its thunk,
-// as in any call; either is a closure, which keeps the call a real call (see
-// buildTailCallStep). A `nil` is lowered as a call lowers it: for a func() R
-// whose R can be nil, a thunk returning nil, which captures nothing and so
-// keeps the loop; else the nil function. Where that thunk spells a name one of
-// hiding (the parameters that hide a type or package) names, it could not be
-// written in the body, and the nil is passed as it is. Anything else is passed
-// on as it is.
-func (t *galaASTTransformer) lowerTailArg(e exprSrc, paramType transpiler.Type, typeParams, hiding []string) (ast.Expr, error) {
+// call, a construction or `None()` its type arguments. With typed false the
+// type says nothing here (see buildTailCallStep), and e is lowered on its
+// own.
+//
+// For a function parameter, a `_` placeholder expression becomes its lambda
+// and a by-name value (see byNameValue) is lifted into its thunk, as in any
+// call; either is a closure, which keeps the call a real call. A `nil` is
+// lowered as a call lowers it: for a func() R whose R can be nil, a thunk
+// returning nil, which captures nothing and so keeps the loop; else the nil
+// function. Where that thunk spells a name one of hiding (the parameters that
+// hide a type or package) names, it could not be written in the body, and the
+// nil is passed as it is. Any other value is passed on as it is.
+func (t *galaASTTransformer) lowerTailArg(e exprSrc, paramType transpiler.Type, typed bool, hiding []string) (ast.Expr, error) {
 	ft := t.resolveTranspilerTypeAsFuncType(paramType)
 	if ft == nil {
-		if slices.Contains(typeParams, paramType.String()) {
+		if !typed {
 			return t.lowerExpr(e)
 		}
 		return t.transformArgument(e, slot{typ: paramType}, false)
 	}
-	if len(newPlaceholderTakes(e).index) > 0 || t.needsExpectedType(e) || t.consumesSlotType(e, t.followAliasChain(paramType)) {
+	takesSlot := typed && (t.needsExpectedType(e) || t.consumesSlotType(e, t.followAliasChain(paramType)) ||
+		len(ft.Params) == 0 && len(ft.Results) == 1 && t.consumesSlotType(e, t.followAliasChain(ft.Results[0])))
+	if takesSlot || len(newPlaceholderTakes(e).index) > 0 {
 		return t.transformArgument(e, slot{typ: paramType}, false)
 	}
 	if t.isParenthesizedNil(e) {
