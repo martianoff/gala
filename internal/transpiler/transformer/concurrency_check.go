@@ -211,6 +211,9 @@ func (t *galaASTTransformer) checkSendableCaptures(caps []concurrency.Capture) e
 	checker.SetGoUnderlyingResolver(t.shareableUnderlying)
 	checker.SetAliasResolver(t.unaliased)
 	for _, c := range caps {
+		if t.isForeignDefaultName(c.Name) {
+			continue
+		}
 		// A reassignable `var` is a race even when only its immutable fields are
 		// read: the binding slot itself may be rebound while the goroutine runs.
 		if t.isReassignable(c.Name) {
@@ -237,17 +240,31 @@ func (t *galaASTTransformer) checkSendableCaptures(caps []concurrency.Capture) e
 	return nil
 }
 
+// isForeignDefaultName reports whether name, found in this package's scope, is
+// written in another package's default argument being lowered: it means that
+// package's declaration, not this one's of the same name.
+func (t *galaASTTransformer) isForeignDefaultName(name string) bool {
+	if !t.loweringForeignDefault() {
+		return false
+	}
+	s := t.bindingScope(name)
+	return s != nil && s.parent == nil
+}
+
 // isReassignable reports whether name is a `var` the package may reassign: a
-// local one, or a package-level one of this package, whichever file declares it
-// and wherever in the file. (A file's own package-level var is marked mutable
-// only once its declaration is lowered.) A var of another package is none, nor
-// is a name in another package's default argument, which means that package's.
+// local one, or a package-level one of this package, whichever GALA file
+// declares it and wherever in the file. (A file's own package-level var is
+// marked mutable only once its declaration is lowered.) A var of another
+// package is none, nor is one a .go file declares.
 func (t *galaASTTransformer) isReassignable(name string) bool {
+	if t.isForeignDefaultName(name) {
+		return false
+	}
 	if t.isMutableVar(name) {
 		return true
 	}
 	s := t.bindingScope(name)
-	if s == nil || s.parent != nil || t.richAST == nil || t.loweringForeignDefault() {
+	if s == nil || s.parent != nil || t.richAST == nil {
 		return false
 	}
 	meta := t.richAST.PackageVals[name]

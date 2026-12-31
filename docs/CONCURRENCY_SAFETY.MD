@@ -354,7 +354,7 @@ capture analysis and classifies every captured free variable:
 | Capture resolves to…                              | Result |
 |---------------------------------------------------|--------|
 | a top-level function, type, or package            | ignored — not per-goroutine state |
-| a `var` of another package, GALA or Go            | not reported as a captured `var` |
+| a `var` of another package, or declared in a `.go` file | not reported as a captured `var` |
 | a reassignable `var`, local or package-level      | **GALA-E0037** — reassignment race (even through an immutable field path) |
 | a binding declared `Sendable[F]`                  | allowed — a caller-vouched function value (see below) |
 | a `val` used **whole** of a non-`Shareable` type (incl. a bare `func`, or a method called on it) | **GALA-E0037** — mutable-pointee / unvouched-closure race |

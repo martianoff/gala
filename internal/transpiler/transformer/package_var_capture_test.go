@@ -65,15 +65,25 @@ func TestPackageVarCaptureAccepted(t *testing.T) {
 }
 
 // TestPackageVarCaptureForeignDefault: a name in another package's default
-// argument is that package's, not the calling package's var of the same name.
+// argument is that package's, not the calling package's of the same name.
 func TestPackageVarCaptureForeignDefault(t *testing.T) {
-	_, err := transpileInModule(t, map[string]string{
-		"gala.mod": "module example.com/app\n\ngala dev\n",
-		"lib/lib.gala": "package lib\n\nimport . \"martianoff/gala/concurrent\"\n\nfunc Step(x int) int = x + 1\n\n" +
-			"func Twice(g func(int) int) int = g(g(0))\n\n" +
-			"func Run(f Future[int] = Future(() => Twice(Step))) int = f.Get()\n",
-		"run.gala":   "package app\n\nimport \"example.com/app/lib\"\n\nfunc Run() int = lib.Run()\n",
-		"state.gala": "package app\n\nvar Step = 10\n",
-	}, "run.gala")
-	require.NoError(t, err)
+	const run = "func Run() int = lib.Run()\n"
+	cases := []struct{ name, run, state string }{
+		{"a var above the call", "var Step = 10\n\n" + run, ""},
+		{"a var in another file", run, "var Step = 10\n"},
+		{"a function val in another file", run, "val Step = (x int) => x\n"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := transpileInModule(t, map[string]string{
+				"gala.mod": "module example.com/app\n\ngala dev\n",
+				"lib/lib.gala": "package lib\n\nimport . \"martianoff/gala/concurrent\"\n\nfunc Step(x int) int = x + 1\n\n" +
+					"func Twice(g func(int) int) int = g(g(0))\n\n" +
+					"func Run(f Future[int] = Future(() => Twice(Step))) int = f.Get()\n",
+				"run.gala":   "package app\n\nimport \"example.com/app/lib\"\n\n" + tc.run,
+				"state.gala": "package app\n\n" + tc.state,
+			}, "run.gala")
+			require.NoError(t, err)
+		})
+	}
 }
