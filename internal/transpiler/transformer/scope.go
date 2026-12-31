@@ -118,12 +118,7 @@ func (t *galaASTTransformer) addVal(name string, typeName transpiler.Type) {
 	if t.currentScope != nil {
 		t.currentScope.vals[name] = true
 		t.currentScope.valTypes[name] = typeName
-		delete(t.currentScope.fixedParams, name)
-		delete(t.currentScope.boxedVals, name)
-		delete(t.currentScope.inout, name)
-		delete(t.currentScope.certain, name)
-		delete(t.currentScope.written, name)
-		delete(t.currentScope.wildcardOf, name)
+		t.currentScope.forgetBinding(name)
 	}
 	t.recordLSPVarType(name, typeName)
 }
@@ -145,14 +140,23 @@ func (t *galaASTTransformer) addVar(name string, typeName transpiler.Type) {
 	if t.currentScope != nil {
 		t.currentScope.vals[name] = false
 		t.currentScope.valTypes[name] = typeName
-		delete(t.currentScope.fixedParams, name)
-		delete(t.currentScope.boxedVals, name)
-		delete(t.currentScope.inout, name)
-		delete(t.currentScope.certain, name)
-		delete(t.currentScope.written, name)
-		delete(t.currentScope.wildcardOf, name)
+		t.currentScope.forgetBinding(name)
 	}
 	t.recordLSPVarType(name, typeName)
+}
+
+// forgetBinding drops what s records of the binding name had before it is
+// bound again (a `bind a` after a `var a`).
+func (s *scope) forgetBinding(name string) {
+	delete(s.mutable, name)
+	delete(s.sendable, name)
+	delete(s.closureVar, name)
+	delete(s.fixedParams, name)
+	delete(s.boxedVals, name)
+	delete(s.inout, name)
+	delete(s.certain, name)
+	delete(s.written, name)
+	delete(s.wildcardOf, name)
 }
 
 // markCertainType records that name, just bound in the current scope, has a
@@ -625,16 +629,18 @@ func (t *galaASTTransformer) markSendable(name string) {
 	}
 }
 
-// recordClosureVar records that name, just bound in the current scope to a
-// function value, captures the reassignable `var` v; nothing when v is "".
+// recordClosureVar records that name, bound or assigned a function value,
+// captures the reassignable `var` v; nothing when v is "", as an assignment may
+// be conditional and the value before it kept.
 func (t *galaASTTransformer) recordClosureVar(name, v string) {
-	if v == "" || t.currentScope == nil {
+	s := t.bindingScope(name)
+	if v == "" || s == nil {
 		return
 	}
-	if t.currentScope.closureVar == nil {
-		t.currentScope.closureVar = make(map[string]string)
+	if s.closureVar == nil {
+		s.closureVar = make(map[string]string)
 	}
-	t.currentScope.closureVar[name] = v
+	s.closureVar[name] = v
 }
 
 // closureVarOf is the reassignable `var` the function value name is bound to

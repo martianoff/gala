@@ -67,101 +67,182 @@ func (t *galaASTTransformer) varInCaptures(caps []concurrency.Capture) *varCaptu
 }
 
 // varInFuncValue is the reassignable `var` the function value e evaluates to
-// captures, as far as e shows it: e is a function literal, an if or match
-// choosing one, a local function value's name, or a method value bound to the
-// var's address. The rest of e runs where it is written, on the caller's
-// goroutine, so a var it reads (`adder(n)`) is no capture.
+// captures, as far as e shows it: e is a function literal, a local function
+// value's name, a method value bound to the var's address, or an if or match
+// choosing one of those. The rest of e runs where it is written, on the
+// caller's goroutine, so a var it reads (`adder(n)`) is no capture.
 func (t *galaASTTransformer) varInFuncValue(e exprSrc) *varCapture {
-	for {
-		first, n := t.parenthesized(e)
-		if n != 1 {
-			break
-		}
-		e = first
-	}
+	return t.varInChosenValue(e, nil)
+}
+
+// varInChosenValue is varInFuncValue of e, a value of an enclosing if or match
+// whose free names are free: any other name e uses is bound inside that
+// expression, whatever the enclosing scope calls by it. A nil free, for an e
+// enclosed by none, holds every name.
+func (t *galaASTTransformer) varInChosenValue(e exprSrc, free map[string]bool) *varCapture {
 	if !e.ok() {
 		return nil
 	}
-	if countPlaceholders(e) > 0 {
-		return t.varInCaptures(t.thunkCaptures(e))
+	if t.isPlaceholderFunc(e) {
+		return t.varInCaptures(onlyFree(t.thunkCaptures(e), free))
 	}
-	if p := e.solePostfix(); p.ok() && !p.hasCases() {
-		if name := p.primaryIdent(); name != "" {
-			line, col := e.at().start()
-			at := transpiler.SourcePos{Line: line, Column: col}
-			if t.bindsVarAddress(name, p) {
-				return &varCapture{name: name, at: at}
-			}
-			if v := t.closureVarOf(name); v != "" && !p.hasSuffixes() {
-				return &varCapture{name: v, via: name, at: at}
-			}
-			return nil
+	form := t.classifyNative(e)
+	if free == nil && (form.ifExpr.ok() || form.match.ok()) {
+		free = make(map[string]bool)
+		for _, c := range t.thunkCaptures(e) {
+			free[c.Name] = true
 		}
 	}
-	literals := funcLiteralsIn(e.node, nil)
-	if len(literals) == 0 {
+	switch {
+	case form.grouped.ok():
+		return t.varInChosenValue(form.grouped, free)
+	case form.lambda.ok(), form.partial.ok():
+		return t.varInLiterals([]native.GalaNodeRef{e.node}, free)
+	case form.ifExpr.ok():
+		for _, b := range form.ifExpr.branches() {
+			if v := t.varInArm(b.expr(), b.block(), free); v != nil {
+				return v
+			}
+		}
+	case form.match.ok():
+		for n := range galaparser.NativeKids(form.match.node, native.GalaKIND_caseClause) {
+			c := caseSrc{node: n}
+			var value exprSrc
+			if s, ok := c.bodyStmt(); ok {
+				value = s.exprSrc()
+			}
+			if v := t.varInArm(value, c.bodyBlock(), free); v != nil {
+				return v
+			}
+		}
+	default:
+		return t.varInNamedValue(e, free)
+	}
+	return nil
+}
+
+// isPlaceholderFunc reports whether e is a placeholder lambda (`_ + n`). A `_`
+// inside a call's argument may instead be that call's own (`adder(xs.Map(_ *
+// 2).Size())`): then e is a function value without it.
+func (t *galaASTTransformer) isPlaceholderFunc(e exprSrc) bool {
+	inArg, outside := placeholderSites(e)
+	return outside || inArg && t.resolveTranspilerTypeAsFuncType(t.trialArgType(e)) == nil
+}
+
+// varInArm is varInChosenValue of a branch or arm, the expression value or the
+// block b, which ends in its value.
+func (t *galaASTTransformer) varInArm(value exprSrc, b blockSrc, free map[string]bool) *varCapture {
+	if !b.node.Ok() {
+		return t.varInChosenValue(value, free)
+	}
+	stmts := b.statements()
+	if len(stmts) == 0 {
 		return nil
 	}
-	// A name e binds around a literal (a match arm's pattern) is free in the
-	// literal but not in e.
-	free := make(map[string]bool)
-	for _, c := range t.thunkCaptures(e) {
-		free[c.Name] = true
+	last := stmts[len(stmts)-1]
+	if value = last.valueExpr(); last.kind == stmtReturn {
+		value = last.returnExpr()
 	}
+	if name := value.bareIdent(); name != "" && !free[name] {
+		// A function value the block itself binds.
+		return t.varInLiterals(funcLiteralsIn(b.node, nil), free)
+	}
+	return t.varInChosenValue(value, free)
+}
+
+// varInLiterals is the first reassignable `var` the function literals capture.
+func (t *galaASTTransformer) varInLiterals(literals []native.GalaNodeRef, free map[string]bool) *varCapture {
 	for _, lit := range literals {
-		var caps []concurrency.Capture
-		for _, c := range concurrency.FreeVariablesInSequenceNative(nil, []native.GalaNodeRef{lit}) {
-			if free[c.Name] {
-				caps = append(caps, c)
-			}
-		}
-		if v := t.varInCaptures(caps); v != nil {
+		caps := concurrency.FreeVariablesInSequenceNative(nil, []native.GalaNodeRef{lit})
+		if v := t.varInCaptures(onlyFree(caps, free)); v != nil {
 			return v
 		}
 	}
 	return nil
 }
 
-// bindsVarAddress reports whether p, an expression starting from name, is a
-// method value `name.m` that keeps the address of the reassignable `var`
-// name: m has a pointer receiver and name holds a value. A value receiver is
-// copied where the method value is written.
-func (t *galaASTTransformer) bindsVarAddress(name string, p postfixSrc) bool {
-	var buf [2]suffixSrc
-	suffixes := p.appendSuffixes(buf[:0])
-	if len(suffixes) != 1 || !t.isMutableVar(name) {
-		return false
+// onlyFree is the captures of caps named in free, all of them for a nil free.
+func onlyFree(caps []concurrency.Capture, free map[string]bool) []concurrency.Capture {
+	if free == nil {
+		return caps
 	}
-	member, _, ok := suffixes[0].member()
-	if !ok {
+	var out []concurrency.Capture
+	for _, c := range caps {
+		if free[c.Name] {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// varInNamedValue is varInFuncValue of e, a name or a method value; nil when e
+// is anything else.
+func (t *galaASTTransformer) varInNamedValue(e exprSrc, free map[string]bool) *varCapture {
+	p := e.solePostfix()
+	if !p.ok() {
+		return nil
+	}
+	name := p.primaryIdent()
+	if name == "" || free != nil && !free[name] {
+		return nil
+	}
+	line, col := e.at().start()
+	at := transpiler.SourcePos{Line: line, Column: col}
+	if !p.hasSuffixes() {
+		if v := t.closureVarOf(name); v != "" {
+			return &varCapture{name: v, via: name, at: at}
+		}
+		return nil
+	}
+	if t.bindsVarAddress(name, p) {
+		return &varCapture{name: name, at: at}
+	}
+	return nil
+}
+
+// bindsVarAddress reports whether p, an expression starting from name, is a
+// method value `name.m` or `name.field.m` that keeps an address inside the
+// reassignable `var` name: m has a pointer receiver, and the value it is
+// selected on is stored in the var itself, not behind a pointer. A value
+// receiver is copied where the method value is written.
+func (t *galaASTTransformer) bindsVarAddress(name string, p postfixSrc) bool {
+	if !t.isMutableVar(name) {
 		return false
 	}
 	typ, _ := t.lookupLocalBinding(name)
-	if _, isPtr := typ.(transpiler.PointerType); isPtr || transpiler.IsUnusable(typ) {
-		return false
+	suffixes := p.appendSuffixes(nil)
+	for i, s := range suffixes {
+		member, _, ok := s.member()
+		if !ok || transpiler.IsUnusable(typ) {
+			return false
+		}
+		typ = t.followAliasChain(typ)
+		if _, isPtr := typ.(transpiler.PointerType); isPtr {
+			return false
+		}
+		meta := t.getTypeMeta(typ.BaseName())
+		if meta == nil {
+			return false
+		}
+		if i == len(suffixes)-1 {
+			method := meta.Methods[member]
+			return method != nil && method.PointerReceiver
+		}
+		if typ, ok = t.metaFieldType(typ, meta, member); !ok {
+			return false
+		}
 	}
-	meta := t.getTypeMeta(typ.BaseName())
-	return meta != nil && meta.Methods[member] != nil && meta.Methods[member].PointerReceiver
+	return false
 }
 
-// funcLiteralsIn appends to out the lambdas and partial functions below n that
-// may be n's value: none inside a call or index, whose value is its result,
-// nor in the subject of a match, whose value is one of its arms'.
+// funcLiteralsIn appends to out the lambdas and partial functions below n,
+// but for those inside a call or index, which that takes.
 func funcLiteralsIn(n native.GalaNodeRef, out []native.GalaNodeRef) []native.GalaNodeRef {
 	switch n.Kind() {
 	case native.GalaKIND_lambdaExpression, native.GalaKIND_partialFunctionLiteral:
 		return append(out, n)
-	case native.GalaKIND_postfixExpr:
-		p := postfixSrc{node: n}
-		if p.hasCases() {
-			for arm := range galaparser.NativeKids(n, native.GalaKIND_caseClause) {
-				out = funcLiteralsIn(arm, out)
-			}
-			return out
-		}
-		if p.hasSuffixes() {
-			return out
-		}
+	case native.GalaKIND_postfixSuffix:
+		return out
 	}
 	for i := range n.ChildCount() {
 		if c := n.Child(i).Node(); c.Ok() {

@@ -307,8 +307,8 @@ func (t *galaASTTransformer) resolveStructFieldType(owner transpiler.Type, field
 	if meta == nil || meta.DefinedIn == "" {
 		return transpiler.NilType{}, false, false
 	}
-	ft, found := meta.Fields[field]
-	if !found {
+	ft, ok := t.metaFieldType(owner, meta, field)
+	if !ok {
 		return transpiler.NilType{}, false, false
 	}
 	immutable = true
@@ -320,12 +320,20 @@ func (t *galaASTTransformer) resolveStructFieldType(owner transpiler.Type, field
 			break
 		}
 	}
-	if len(meta.TypeParams) > 0 {
-		if g, isGeneric := owner.(transpiler.GenericType); isGeneric && len(g.Params) > 0 {
-			ft = t.substituteConcreteTypes(ft, meta.TypeParams, g.Params)
-		}
-	}
 	return ft, immutable, true
+}
+
+// metaFieldType is the type of owner's field, whose metadata is meta, with
+// owner's type arguments substituted for the declaration's type parameters.
+func (t *galaASTTransformer) metaFieldType(owner transpiler.Type, meta *transpiler.TypeMetadata, field string) (transpiler.Type, bool) {
+	ft, ok := meta.Fields[field]
+	if !ok {
+		return nil, false
+	}
+	if g, isGeneric := owner.(transpiler.GenericType); isGeneric && len(meta.TypeParams) > 0 && len(g.Params) > 0 {
+		ft = t.substituteConcreteTypes(ft, meta.TypeParams, g.Params)
+	}
+	return ft, true
 }
 
 // unshareableVarCaptureError builds the GALA-E0037 error for a captured

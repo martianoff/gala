@@ -537,6 +537,9 @@ func (t *galaASTTransformer) lowerTupleDestructure(d bindingDecl, mutable bool) 
 
 	specs := []ast.Spec{tempSpec}
 
+	// The components of a tuple literal, for what a function one captures.
+	components, _ := patExpr{exprSrc: exprs[0]}.tupleElems()
+
 	// Create specs for each destructured variable; a `_` component needs none.
 	for i, id := range namesCtx {
 		name := id.text
@@ -571,6 +574,9 @@ func (t *galaASTTransformer) lowerTupleDestructure(d bindingDecl, mutable bool) 
 			t.markMutable(name)
 		} else {
 			t.addDeclaredVal(name, componentType)
+		}
+		if len(components) == len(namesCtx) {
+			t.recordClosureVar(name, t.closureVarIn(componentType, components[i].exprSrc))
 		}
 		if mutable || !t.valsAreBoxed() {
 			value = &ast.CallExpr{Fun: &ast.SelectorExpr{X: value, Sel: ast.NewIdent(transpiler.MethodGet)}}

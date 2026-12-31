@@ -23,6 +23,10 @@ func (c *Counter) Inc(x int) int = c.N + x
 
 func (c Counter) Plus(x int) int = c.N + x
 
+struct Holder(var C Counter)
+
+func plus(a int, b int) int = a + b
+
 struct Hook(Run AsyncCallback[func(int) int])
 
 func later(cb AsyncCallback[func() int]) int = cb()
@@ -91,6 +95,14 @@ func TestCallbackVarCapture(t *testing.T) {
 		{"a var holding a function value", "var g = (x int) => x + n\n    f.Map(g)", `function value "g"`},
 		{"a local function value chosen by an if", "val g = if (f.IsCompleted()) (x int) => x + n else (x int) => x\n    f.Map(g)", `function value "g"`},
 		{"a lambda chosen by a match", "f.Map(Some(1) match {\n        case Some(k) => (x int) => x + n + k\n        case None() => (x int) => x\n    })", ""},
+		{"a local function value the callback's if chooses", "val g = (x int) => x + n\n    f.Map(if (f.IsCompleted()) g else (x int) => x)", `function value "g"`},
+		{"a local function value the callback's match chooses", "val g = (x int) => x + n\n    f.Map(Some(1) match {\n        case Some(_) => g\n        case None() => (x int) => x\n    })", `function value "g"`},
+		{"a function value bound inside a match arm", "f.Map(Some(1) match {\n        case Some(_) => {\n            val h = (x int) => x + n\n            h\n        }\n        case None() => (x int) => x\n    })", ""},
+		{"a placeholder in a call", `f.Map(plus(_, n))`, ""},
+		{"a function value bound with :=", "g := (x int) => x + n\n    f.Map(g)", `function value "g"`},
+		{"a function value from a tuple", "val (g, h) = ((x int) => x + n, 1)\n    f.Map(g)\n    Println(h)", `function value "g"`},
+		{"a function value assigned later", "var g = (x int) => x\n    g = (x int) => x + n\n    f.Map(g)", `function value "g"`},
+		{"a pointer-receiver method value of a var's field", "var h = Holder(Counter(0))\n    h = Holder(Counter(1))\n    f.Map(h.C.Inc)", `var "h"`},
 		{"a pointer-receiver method value of a var", "var c = Counter(0)\n    c = Counter(1)\n    f.Map(c.Inc)", `var "c"`},
 	}
 	for _, tc := range cases {
@@ -134,7 +146,7 @@ func TestCallbackBindVarCapture(t *testing.T) {
 		{"a var read only by the first clause", "var n = 1\n    n = 2\n    bind a = FutureOf(n)\n    FutureOf(a)"},
 		{"a var of the statements after the last bind", "bind a = Future(2)\n    var n = a\n    n = n + 1\n    FutureOf(n)"},
 		{"a captured Future", "val later = Future(3)\n    bind a = Future(2)\n    bind b = later\n    FutureOf(a + b)"},
-		{"an outer var the bound name shadows", "var a = 1\n    a = 2\n    bind b = FutureOf(a)\n    FutureOf(b)"},
+		{"a var the bound name shadows", "var a = 1\n    a = 2\n    bind a = FutureOf(a)\n    bind b = FutureOf(3)\n    FutureOf(a + b)"},
 	}
 	for _, tc := range accepted {
 		t.Run(tc.name, func(t *testing.T) {
@@ -157,6 +169,8 @@ func TestCallbackValCapture(t *testing.T) {
 		{"an AsyncCallback parameter passed on", `marked(f, (x) => x + 1)`},
 		{"a Sendable where an AsyncCallback is expected", `strict(f, (x) => x + 1)`},
 		{"a type parameter's value", `keep(f, "v")`},
+		{"a call whose own argument is a placeholder lambda", `f.Map(adder(futures.Map(_.IsCompleted() && n > 0).Size()))`},
+		{"a pointer-receiver method value of a var pointer", "var c = &Counter(0)\n    c = &Counter(1)\n    f.Map(c.Inc)"},
 		{"a snapshot of the var", "val m = n\n    f.Map((x) => x + m)"},
 		{"a function the caller builds from the var", `f.Map(adder(n))`},
 		{"a thunk the caller builds from the var", `later(adder0(n))`},
