@@ -159,7 +159,7 @@ func TestElementFunctionCallUnknownMethod(t *testing.T) {
 		_, err := newTranspiler().Transpile("package main\n\nfunc main() {\n    Println("+call+")\n}\n", "")
 		var semErr *galaerr.SemanticError
 		require.ErrorAs(t, err, &semErr, call)
-		assert.Equal(t, galaerr.CodeUnknownMember, semErr.Code, "%v", err)
+		assert.Equal(t, galaerr.CodeUnknownMethod, semErr.Code, "%v", err)
 		assert.Contains(t, semErr.Msg, "Mapp")
 	}
 }
