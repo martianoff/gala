@@ -11,6 +11,7 @@ import (
 	galaparser "martianoff/gala/internal/parser"
 	"martianoff/gala/internal/parser/native"
 	"martianoff/gala/internal/transpiler"
+	"martianoff/gala/internal/transpiler/concurrency"
 )
 
 // The collection of a file's own declarations on galop's native tree
@@ -929,7 +930,10 @@ func (a *galaAnalyzer) fileTypeAliasesNative(nf nativeFile, pkgName string) map[
 		if target == "" {
 			continue
 		}
-		if resolved := a.resolveTypeWithParams(target, pkgName, nil); !resolved.IsNil() {
+		// Its own type parameters are names, not the package's types: the T
+		// of `type Alias[T any] Box[T]` beside a `struct T`.
+		typeParams, _ := a.nativeDeclaredTypeParams(typeDecl.TypeParameters(), pkgName)
+		if resolved := a.resolveTypeWithParams(target, pkgName, typeParams); !resolved.IsNil() {
 			aliases[id.GetText()] = resolved
 		}
 	}
@@ -968,11 +972,15 @@ func (a *galaAnalyzer) extractPackageValsNative(nf nativeFile, pkgName string, r
 			vc := native.VarDeclarationNode{GalaNodeRef: decl}
 			idList, typeCtx, exprList, tp = vc.IdentifierList(), vc.Type_(), vc.ExpressionList(), vc.TuplePattern()
 		}
+		var elems []native.ExpressionNode // what each name of a written tuple takes
 		if tp.Ok() {
 			// A tuple destructuring (`val (a, b) = pair`) records its names
 			// with no type: each is one component of the initializer, which
 			// the cross-file unwrap does not need to infer, since it needs
 			// only the val/var classification.
+			if exprList.Ok() && len(exprList.AllExpression()) == 1 {
+				elems = concurrency.TupleElementsNative(exprList.AllExpression()[0])
+			}
 			idList, typeCtx, exprList = tp.IdentifierList(), native.TypeNode{}, native.ExpressionListNode{}
 		}
 		if !idList.Ok() {
@@ -983,6 +991,7 @@ func (a *galaAnalyzer) extractPackageValsNative(nf nativeFile, pkgName string, r
 		var exprs []native.ExpressionNode
 		if exprList.Ok() {
 			exprs = exprList.AllExpression()
+			elems = exprs
 		}
 
 		// The declaration's doc, shared by every name it binds (`val a, b =
@@ -1031,6 +1040,9 @@ func (a *galaAnalyzer) extractPackageValsNative(nf nativeFile, pkgName string, r
 				Doc:       doc,
 				Pos:       nativePos(idCtx.GalaNodeRef),
 				DefinedIn: absFilePath,
+			}
+			if len(elems) == len(names) {
+				pv.Captures, pv.Values = concurrency.FunctionValueNative(elems[i])
 			}
 			if transpiler.PreferPackageVal(richAST.PackageVals[name], pv) {
 				richAST.PackageVals[name] = pv

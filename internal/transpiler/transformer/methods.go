@@ -297,6 +297,10 @@ func (t *galaASTTransformer) transformCopyCall(receiver ast.Expr, args argsSrc) 
 		if fieldName == "" {
 			return nil, galaerr.NewSemanticErrorAt(argLine, argCol, "Copy overrides must be named: Copy(field = value)")
 		}
+		if len(fields) == 0 && meta != nil && !declaredInGala(meta) && t.goStructData(typeObj) != nil {
+			return nil, galaerr.NewSemanticErrorAt(argLine, argCol,
+				fmt.Sprintf("Copy overrides only supported for structs declared in GALA: %s is declared in Go", shownName))
+		}
 		if (meta == nil || !meta.IsSealed) && !slices.Contains(fields, fieldName) {
 			return nil, galaerr.NewSemanticErrorAt(argLine, argCol, fmt.Sprintf("struct %s has no field %s", shownName, fieldName))
 		}
@@ -330,6 +334,13 @@ func (t *galaASTTransformer) transformCopyCall(receiver ast.Expr, args argsSrc) 
 			if typeArgs != nil {
 				expected = t.substituteInType(expected, typeArgs)
 			}
+		}
+		declared := t.fieldSlotOf(typeName, fieldName, fieldTypes[fieldName])
+		if typeArgs != nil {
+			declared = t.substituteInType(declared, typeArgs)
+		}
+		if err := t.enforceFieldCaptures(declared, v); err != nil {
+			return nil, err
 		}
 		var val ast.Expr
 		val, err = t.lowerArg(v, slot{typ: expected, settledResult: settledFields}, false)

@@ -1658,6 +1658,7 @@ func (t *galaASTTransformer) lowerShorthandDecl(d shorthandDecl) ([]ast.Decl, er
 		if param.typ.ok() {
 			typeExpr, _ := t.lowerType(param.typ)
 			pType = transpiler.ShorthandFieldType(t.astTypeToTranspilerType(typeExpr), param.isVal || param.isVar)
+			t.noteMarkedField(name, pName, param.typ)
 		}
 		t.structFieldTypes[name][pName] = pType
 	}
@@ -1867,6 +1868,7 @@ func (t *galaASTTransformer) lowerTypeDecl(d typeDecl, local bool) ([]ast.Decl, 
 					fType = t.astTypeToTranspilerType(typeExpr)
 				}
 				t.structFieldTypes[name][n.Name] = fType
+				t.noteWrittenField(name, n.Name, fd.typ)
 			}
 		}
 		t.structFields[name] = fieldNames
@@ -1966,6 +1968,9 @@ func (t *galaASTTransformer) lowerTypeDecl(d typeDecl, local bool) ([]ast.Decl, 
 					)
 				}
 				t.typeAliases[name] = underlyingType
+				if local && d.aliasType.boundaryMarker() != "" {
+					t.markedAliases[name] = t.lowerWithMarkers(func() (ast.Expr, error) { return t.aliasTargetExpr(d) })
+				}
 			}
 		}
 
@@ -2121,7 +2126,8 @@ func (t *galaASTTransformer) lowerParam(p paramDecl, requireType bool) (*ast.Fie
 	}
 	// A `Sendable[F]`-annotated lambda/function parameter: record the erased
 	// marker so a forwarded function value is accepted by the capture check.
-	lowered := loweredParam{paramDecl: p, declared: declared, sendable: p.typ.isSendable()}
+	lowered := loweredParam{paramDecl: p, declared: declared,
+		sendable: p.typ.isSendable() || transpiler.IsSendable(t.boundarySlot(declared, true))}
 	if lowered.sendable {
 		t.markSendable(name)
 	}

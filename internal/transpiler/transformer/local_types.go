@@ -84,6 +84,8 @@ func (t *galaASTTransformer) scopeLocalTypeName(name string) {
 	outer := t.typeEntries(name)
 	delete(t.structFields, name)
 	delete(t.structFieldTypes, name)
+	delete(t.writtenFields, name)
+	delete(t.markedAliases, name)
 	delete(t.structImmutFields, name)
 	delete(t.typeMetas, name)
 	delete(t.typeAliases, name)
@@ -117,6 +119,8 @@ func (t *galaASTTransformer) typeEntries(name string) func() {
 	restores := []func(){
 		keepEntry(t.structFields, name),
 		keepEntry(t.structFieldTypes, name),
+		keepEntry(t.writtenFields, name),
+		keepEntry(t.markedAliases, name),
 		keepEntry(t.structImmutFields, name),
 		keepEntry(t.typeMetas, name),
 		keepEntry(t.typeAliases, name),
@@ -159,19 +163,21 @@ const localTypePrefix = "_gala_local_"
 // call being lowered declares, by the type's, when the call gives a default
 // one of them, in its type arguments subst or those of its receiver's type:
 // while the default is lowered, the type's name means the package's type. Nil
-// when it gives none, and for a call in another default, whose types are the
-// default's.
+// when it gives none. A call in another default is given only the types that
+// default's own blocks declare: the use site's have their names already. The
+// names tell the two apart by how deep the call is nested in defaults.
 func (t *galaASTTransformer) localTypeNames(subst map[string]transpiler.Type, recvType transpiler.Type) map[string]string {
-	if t.loweringDefault != nil {
-		return nil
+	prefix := localTypePrefix
+	for l := t.loweringDefault; l != nil; l = l.outer {
+		prefix += localTypePrefix
 	}
 	var names map[string]string
-	for s := t.currentScope; s != nil; s = s.parent {
+	for s := t.skipUseSite(t.currentScope); s != nil; s = t.skipUseSite(s.parent) {
 		for name := range s.localTypes {
 			if names == nil {
 				names = map[string]string{}
 			}
-			names[name] = localTypePrefix + name
+			names[name] = prefix + name
 		}
 	}
 	if names == nil {
@@ -198,6 +204,15 @@ func renameTypes(typ transpiler.Type, renames map[string]string) transpiler.Type
 	return transpiler.SubstituteTypeParams(typ, subst)
 }
 
+// renameEach is fields, field types by name, each through renameTypes.
+func renameEach(fields map[string]transpiler.Type, renames map[string]string) map[string]transpiler.Type {
+	renamed := make(map[string]transpiler.Type, len(fields))
+	for field, typ := range fields {
+		renamed[field] = renameTypes(typ, renames)
+	}
+	return renamed
+}
+
 // bindLocalTypeNames registers the types names maps (localTypeNames) under
 // their other names too, and returns what undoes it.
 func (t *galaASTTransformer) bindLocalTypeNames(names map[string]string) (undo func()) {
@@ -211,22 +226,21 @@ func (t *galaASTTransformer) bindLocalTypeNames(names map[string]string) (undo f
 			t.structImmutFields[other] = v
 		}
 		if v, ok := t.structFieldTypes[name]; ok {
-			types := make(map[string]transpiler.Type, len(v))
-			for field, typ := range v {
-				types[field] = renameTypes(typ, names)
-			}
-			t.structFieldTypes[other] = types
+			t.structFieldTypes[other] = renameEach(v, names)
+		}
+		if v, ok := t.writtenFields[name]; ok {
+			t.writtenFields[other] = renameEach(v, names)
 		}
 		if v, ok := t.typeAliases[name]; ok {
 			t.typeAliases[other] = renameTypes(v, names)
 		}
+		if v, ok := t.markedAliases[name]; ok {
+			t.markedAliases[other] = renameTypes(v, names)
+		}
 		if v, ok := t.typeMetas[name]; ok && v != nil {
 			meta := *v
 			meta.Name = other
-			meta.Fields = make(map[string]transpiler.Type, len(v.Fields))
-			for field, typ := range v.Fields {
-				meta.Fields[field] = renameTypes(typ, names)
-			}
+			meta.Fields = renameEach(v.Fields, names)
 			t.typeMetas[other] = &meta
 		}
 	}

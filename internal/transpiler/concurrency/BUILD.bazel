@@ -11,6 +11,7 @@ go_library(
     importpath = "martianoff/gala/internal/transpiler/concurrency",
     visibility = ["//:__subpackages__"],
     deps = [
+        "//internal/parser",
         "//internal/parser/native",  # keep: generated, gazelle cannot resolve it
         "//internal/transpiler",
         "//internal/transpiler/scopewalk",

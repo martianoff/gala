@@ -508,7 +508,7 @@ func (t *galaASTTransformer) checkBindCaptures(group, later []preppedBind, rest 
 	if len(flatMap.ParamTypes) == 0 {
 		return nil
 	}
-	slot := flatMap.ParamTypes[0]
+	slot := t.boundarySlot(flatMap.ParamTypes[0], false)
 	if _, boundary := transpiler.UnwrapSendable(slot); !boundary {
 		return nil
 	}

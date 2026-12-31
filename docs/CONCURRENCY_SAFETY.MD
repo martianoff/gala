@@ -326,7 +326,8 @@ by-name / thunk argument such as `Future(counter + 1)`) passed to a `Sendable`
 parameter is subject to the capture-safety check.
 
 A struct field may be a boundary too: a closure given for a `Sendable[F]` field
-in a struct literal, positionally or by name, is checked the same way. A
+in a struct literal, positionally or by name, is checked the same way, and so is
+one given later, by an assignment (`h.Run = ...`) or a `Copy` override. A
 literal of a struct with a companion `Apply` of its own is checked against the
 field it fills, never against `Apply`'s parameter: the call builds the struct
 and calls no `Apply`.
@@ -484,8 +485,9 @@ The check covers what a function shows about itself:
 
 - a `var` it names, in the body, in a nested lambda, in an interpolated string
   or in a by-name argument;
-- a `var` captured by a local function value (`val g = (x int) => x + n`) that
-  the callback calls or that is passed as the callback;
+- a `var` captured by a function value (`val g = (x int) => x + n`) that the
+  callback calls or that is passed as the callback, whether the value is local
+  or declared anywhere in the package;
 - a pointer-receiver method value of a `var` (`fut.Map(counter.Inc)`), which
   keeps the variable's address;
 - the statements after a `bind` over a `Future`, which are the callback of its

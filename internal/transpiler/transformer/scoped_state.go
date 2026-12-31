@@ -68,6 +68,7 @@ func (t *galaASTTransformer) scopedStateChecks() []struct {
 		{"localDeclaration", t.localDeclaration},
 		{"ownArgTrial", t.ownArgTrial},
 		{"signatureDots", t.signatureDots != nil},
+		{"droppedMarkers", t.droppedMarkers != nil},
 		{"equalOwner", t.equalOwner != nil},
 		{"typeNameDepth", t.typeNameDepth != 0},
 		{"mismatchProbes", t.mismatchProbes != 0},
@@ -106,6 +107,7 @@ var accumulatedStateFields = []string{
 	"typeParamNames",
 	"structFields",
 	"structFieldTypes",
+	"markedAliases",
 	"ptrStars",
 	"inoutNames",
 	"inoutTypesSeen",
@@ -139,6 +141,9 @@ var accumulatedStateFields = []string{
 	"typeAliases",
 	"fileTypeDeclTargets",
 	"fileAliasDecls",
+	"genericAliasDecls",
+	"writtenAliases",
+	"writtenFields",
 	"forwardAliases",
 	"forwardTargets",
 	"goTypeInfo",
@@ -242,6 +247,7 @@ func (t *galaASTTransformer) captureScopedState() func() {
 	ownArgTrial, tailLoop := t.ownArgTrial, t.tailLoop
 	dots, owner, nameDepth, probes := t.signatureDots, t.equalOwner, t.typeNameDepth, t.mismatchProbes
 	calleeTypeParams, mismatchTypes := t.calleeTypeParams, slices.Clone(t.mismatchTypes)
+	markers := t.droppedMarkers
 	return func() {
 		// Pop the scopes the failure left open, running what each puts
 		// back on pop (a local type's metadata, see lowerLocalTypeDecl).
@@ -261,6 +267,7 @@ func (t *galaASTTransformer) captureScopedState() func() {
 		t.ownArgTrial, t.tailLoop = ownArgTrial, tailLoop
 		t.signatureDots, t.equalOwner, t.typeNameDepth, t.mismatchProbes = dots, owner, nameDepth, probes
 		t.calleeTypeParams, t.mismatchTypes = calleeTypeParams, mismatchTypes
+		t.droppedMarkers = markers
 	}
 }
 
@@ -273,6 +280,7 @@ func (t *galaASTTransformer) restoreScopedState(s scopedStateSnapshot) {
 	t.loweringDefault, t.tryThunkLambda, t.pendingMatchStmtBlock = nil, lambdaSrc{}, nil
 	t.goCtor = nil
 	t.calleeTypeParams = nil
+	t.droppedMarkers = nil
 	t.interpolationScope = nil
 	t.callFrames = nil
 	t.matchInStatementPos, t.localDeclaration, t.hoistedPre = false, false, nil

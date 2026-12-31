@@ -999,7 +999,9 @@ func (t *galaASTTransformer) collectReferencedParams(typ transpiler.Type, params
 	case transpiler.BasicType:
 		match(v.Name)
 	case transpiler.NamedType:
-		match(v.Name)
+		if t.mayNameTypeParam(v) {
+			match(v.Name)
+		}
 	case transpiler.GenericType:
 		t.collectReferencedParams(v.Base, params, out)
 		for _, p := range v.Params {
@@ -1113,7 +1115,9 @@ func (t *galaASTTransformer) widenConstBinding(arg ast.Expr, paramType transpile
 	case transpiler.BasicType:
 		tp = v.Name
 	case transpiler.NamedType:
-		tp = v.Name
+		if t.mayNameTypeParam(v) {
+			tp = v.Name
+		}
 	}
 	if !slices.Contains(typeParams, tp) {
 		return
@@ -1197,12 +1201,21 @@ func (t *galaASTTransformer) unifyForInference(pattern, concrete transpiler.Type
 		return t.unifyForInference(pattern, inner, typeParams, inferredMap)
 	}
 
-	// Check if pattern is one of the type parameters we're looking for
-	patternStr := pattern.String()
-	// Also try without package prefix (e.g., "collection_immutable.T" -> "T")
-	patternStrNoPackage := stripPackagePrefix(patternStr)
+	// Check if pattern is one of the type parameters we're looking for: a
+	// name, also without its package prefix ("collection_immutable.T" -> "T"),
+	// but not a type of that name (mayNameTypeParam), nor a type built from
+	// one (`*units.T`), whose spelling ends in it.
+	var patternName string
+	switch v := pattern.(type) {
+	case transpiler.BasicType:
+		patternName = v.Name
+	case transpiler.NamedType:
+		if t.mayNameTypeParam(v) {
+			patternName = v.Name
+		}
+	}
 	for _, tp := range typeParams {
-		if patternStr == tp || patternStrNoPackage == tp {
+		if patternName == tp {
 			// Found a type parameter - record the inferred type
 			if existing, ok := inferredMap[tp]; ok {
 				// Already have an inference - check consistency
@@ -1356,7 +1369,8 @@ func (t *galaASTTransformer) substituteGoTypeParams(typ transpiler.Type, paramMa
 
 // substituteInTypeDepth is the depth-tracked implementation of substituteInType.
 // qualifiedToo also substitutes a package-qualified NamedType whose bare name
-// is a key of paramMap.
+// is a key of paramMap, as an unbound type parameter may be spelled (`std.T`),
+// but not a type of that name (mayNameTypeParam).
 // It guards against pathological cycles (e.g., a type map that maps T -> Foo[T])
 // by bailing out past maxTypeSubstDepth levels and returning the un-substituted
 // subterm. A runtime-visible panic would mask the root cause; the defensive
@@ -1381,7 +1395,7 @@ func (t *galaASTTransformer) substituteInTypeDepth(typ transpiler.Type, paramMap
 		}
 		return v
 	case transpiler.NamedType:
-		if concrete, ok := paramMap[v.Name]; ok && (qualifiedToo || v.Package == "") {
+		if concrete, ok := paramMap[v.Name]; ok && (v.Package == "" || qualifiedToo && t.mayNameTypeParam(v)) {
 			return concrete
 		}
 		return v

@@ -1,6 +1,7 @@
 package main
 
 import . "martianoff/gala/collection_immutable"
+import . "martianoff/gala/go_interop"
 
 // A constructor whose type argument only its context gives takes it from the
 // parameter of the function value it is passed to.
@@ -18,6 +19,14 @@ func g(o Option[int]) int = o.GetOrElse(-1)
 func picker(d int) func(Option[int]) int = (o) => o.GetOrElse(d)
 
 func apply[T any](f func(Option[T], T) T, d T) T = f(None(), d)
+
+func byName(x func() Option[int]) int = x().GetOrElse(-5)
+
+func byNameOr[T any](x func() Option[T], d T) T = x().GetOrElse(d)
+
+struct Lazy(K int)
+
+func (l Lazy) Get(x func() Either[string, int]) string = x().Fold((s) => s, (n) => s"${n + l.K}")
 
 func main() {
     Println(g(None()))
@@ -56,6 +65,25 @@ func main() {
         case Some(n) if n > 5 => Some(n)
         case _ => None()
     }))
+
+    // A function read from a slice or a map, or through a pointer
+    val slice = SliceOf(f, g)
+    val byKey = MapPut(MapEmpty[string, func(Option[int]) int](), "g", g)
+    var last = f
+    val at = &last
+    Println(slice[0](None()), slice[1](Some(2)), byKey["g"](None()), (*at)(None()))
+
+    // An if or a match passed by name
+    val none = size(EmptyList()) == 0
+    Println(byName(if (none) None() else Some(1)), byName(if (!none) None() else Some(1)))
+    Println(byName(if (none) None() else None()), byNameOr(if (none) None() else Some(1), 8))
+    Println(byName(Some(3) match {
+        case Some(n) if n > 5 => Some(n)
+        case _ => None()
+    }))
+    Println(Lazy(4).Get(if (none) Right(2) else Left("x")), Lazy(4).Get((if (none) Left("y") else Right(1))))
+    val thunk = (x func() Option[int]) => x().IsDefined()
+    Println(thunk(if (none) None() else Some(1)), thunk(if (none) () => Some(1) else () => None()))
 
     // Values with a type of their own
     val wide = (x float64, unit string) => s"$x $unit"

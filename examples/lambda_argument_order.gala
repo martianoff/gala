@@ -15,6 +15,10 @@ func chain[A any, B any, C any, D any](h func(C) D, g func(B) C, f func(A) B, a 
 
 func both[A any, B any](h func(A) func(B) B, f func(A) B, a A) B = h(a)(f(a))
 
+func pipe3[A any, B any, C any](f func(A) B, h func(A) func(B) C, a A) C = h(a)(f(a))
+
+func deep[A any, B any, C any](f func() A, h func(A) func(A) func(A) B, k func(B) C) C = k(h(f())(f())(f()))
+
 func fold[U any](z U, f func(U, int) U) U = f(z, 1)
 
 func toF(n int) float64 = float64(n)
@@ -97,6 +101,11 @@ func main() {
 
     // A lambda returning one that needs the type
     Println(both((x) => (b) => b * 2 + x, (x) => x + 1, 3))
+
+    // One whose own result is left to it
+    Println(pipe3((x int) => x + 1, (x int) => (b) => b * 2, 3))
+    Println(pipe3((x int) => s"$x!", (x) => (b) => b.Size() + x, 10))
+    Println(deep(() => 2, (x) => (y) => (z) => s"${x + y * z}", (s) => s + "?"))
 
     // A bare type parameter
     Println(fold((x int) => x, (acc, n) => (y int) => acc(y) + n)(1))

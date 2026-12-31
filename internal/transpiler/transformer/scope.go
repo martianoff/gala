@@ -696,7 +696,40 @@ func (t *galaASTTransformer) closureVarOf(name string) string {
 			return v
 		}
 	}
-	return binding.closureVar[name]
+	if v := binding.closureVar[name]; v != "" || binding.parent != nil {
+		return v
+	}
+	return t.packageFuncVar(name, map[string]bool{})
+}
+
+// packageFuncVar is the reassignable `var` of this package that name, a
+// package-level function value, captures as its declaration shows it, directly
+// or through another one (PackageValMetadata.Captures, Values); "" for none. It
+// serves a declaration this file has not lowered: one further down, or in
+// another file. seen holds the names being followed.
+func (t *galaASTTransformer) packageFuncVar(name string, seen map[string]bool) string {
+	if t.richAST == nil || seen[name] {
+		return ""
+	}
+	seen[name] = true
+	meta := t.richAST.PackageVals[name]
+	if meta == nil {
+		return ""
+	}
+	for _, captured := range meta.Captures {
+		if m := t.richAST.PackageVals[captured]; m != nil && !m.IsVal {
+			return captured
+		}
+		if v := t.packageFuncVar(captured, seen); v != "" {
+			return v
+		}
+	}
+	for _, value := range meta.Values {
+		if v := t.packageFuncVar(value, seen); v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 // isSendableBinding reports whether name resolves to a binding DECLARED with a
