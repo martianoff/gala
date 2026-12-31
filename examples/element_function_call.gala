@@ -1,0 +1,52 @@
+package main
+
+import (
+    . "martianoff/gala/go_interop"
+    "martianoff/gala/examples/go_struct_bridge"
+)
+
+// A function read from a slice, array or map that a struct field holds is
+// called as one read from a local slice is.
+
+struct Handlers(
+    var OnInt []func(int) int,
+    val OnOption []func(Option[int]) int,
+    var ByName map[string]func(int, string) string,
+)
+
+struct Steps[T any](var All []func(T) T)
+
+struct Point(X int, Y int)
+
+struct Shapes(var Point []func(int, int) int, var Deep [][]func(int) int)
+
+func (h *Handlers) First(n int) int = h.OnInt[0](n)
+
+func apply[T any](x T, f func(T) T) T = f(x)
+
+func main() {
+    // A Go struct's fields
+    val t = go_struct_bridge.NewTable()
+    val i = 1
+    Println(t.Hs[0](3), t.Hs[i](3), t.Pair[1](3), t.Named["five"](3))
+    Println(go_struct_bridge.NewTable().Hs[0](10))
+
+    // A GALA struct's
+    var h = Handlers(
+        SliceOf((n int) => n * 2, (n int) => n * 3),
+        SliceOf((o Option[int]) => o.GetOrElse(-1)),
+        MapPut(MapEmpty[string, func(int, string) string](), "join", (n int, s string) => s"$s$n"),
+    )
+    val p = &h
+    Println(h.OnInt[1](5), h.First(6), p.OnInt[0](7), h.ByName["join"](1, "a"))
+    Println(h.OnOption[0](None()), h.OnOption[0](Some(4)))
+    Println(apply(2, (n) => h.OnInt[1](n)), h.OnInt[0](h.OnInt[1](1)))
+
+    // A field named like a type, and elements of elements
+    val s = Shapes(SliceOf((a int, b int) => a + b), SliceOf(SliceOf((n int) => n - 1)))
+    Println(s.Point[0](1, 2), s.Deep[0][0](9))
+
+    // A generic struct's, beside a method's own type arguments
+    val steps = Steps(SliceOf((w string) => w + "!"))
+    Println(steps.All[0]("hi"), Some(2).Map[string]((n) => s"n=$n"))
+}

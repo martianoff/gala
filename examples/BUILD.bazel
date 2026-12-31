@@ -7382,6 +7382,17 @@ gala_exec_test(
     deps = ["//collection_immutable"],
 )
 
+# A function in a slice, array or map field is called by its index (#1943)
+gala_exec_test(
+    name = "element_function_call",
+    src = "element_function_call.gala",
+    expected = "element_function_call.out",
+    deps = [
+        "//examples/go_struct_bridge",
+        "//go_interop",
+    ],
+)
+
 # time_utils.TimeOfDay: a time of day parsed from a date-less layout, ordered,
 # formatted and put on a date
 gala_exec_test(

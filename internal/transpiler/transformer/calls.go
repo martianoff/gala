@@ -5833,7 +5833,12 @@ func (t *galaASTTransformer) transformCallWithArgsCtx(fun ast.Expr, c callSrc) (
 	}
 
 	// Check for generic method - try all possible package lookups
-	isGenericMethod := len(typeArgs) > 0 || t.isGenericMethodWithImports(lookupBaseName, recvType.GetPackage(), method)
+	isGenericMethod := t.isGenericMethodWithImports(lookupBaseName, recvType.GetPackage(), method)
+	// `d.Hs[0](3)` calls an element of a slice, array or map field: brackets
+	// hold a method's type arguments only after a GALA method, as Go has no
+	// generic ones. The field's type need not be known.
+	element := receiver != nil && len(typeArgs) > 0 && !isGenericMethod && !t.isImportIdent(receiver) && !t.declaresMethod(lookupBaseName, method)
+	isGenericMethod = isGenericMethod || len(typeArgs) > 0 && !element
 
 	// --- Section 3: Generic method -> standalone function rewrite ---
 	if receiver != nil && isGenericMethod {
@@ -5849,7 +5854,7 @@ func (t *galaASTTransformer) transformCallWithArgsCtx(fun ast.Expr, c callSrc) (
 	// A `var` field of function type holds the callee, as a `val` one's
 	// `.Get()` reads it: a call of a function value (Section 5), not a method.
 	varField := receiver != nil && !isGenericMethod && t.isFuncField(fun, lookupBaseName)
-	if varField {
+	if varField || element {
 		// In parentheses it is a value whatever the field is named, never
 		// the type `h.Point` would name. The call is written without them.
 		callee := &ast.ParenExpr{X: fun}
@@ -8930,6 +8935,13 @@ func (t *galaASTTransformer) goNamedFuncSignature(name string) (*transpiler.Func
 		}
 	}
 	return nil, false
+}
+
+// declaresMethod reports whether the type whose metadata key is base
+// (resolveReceiverTypeAndLookupKey) is known to declare a method name.
+func (t *galaASTTransformer) declaresMethod(base, name string) bool {
+	meta, _ := t.getTypeMetaResolved(base)
+	return meta != nil && meta.Methods[name] != nil
 }
 
 // isFuncField reports whether fun is `x.f` for a field f, read as it is (a
