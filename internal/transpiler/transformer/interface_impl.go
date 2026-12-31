@@ -341,10 +341,14 @@ func (t *galaASTTransformer) implMismatch(impl implType, want ifaceMethod) (why,
 // unexported one of another package is not recorded. What such a method's
 // signature is, is left to Go.
 func (t *galaASTTransformer) goMayImplement(impl implType, name string) bool {
-	if declaredInGala(impl.meta) {
+	bare, isBare := bareTypeName(impl.base)
+	if declaredInGala(impl.meta) || isBare && t.isLocalStruct(bare) {
 		return false
 	}
 	_, data := t.goTypeDataFor(impl.base)
+	if data == nil && isBare {
+		data = t.dotImportedGoTypeWithGalaMethods(bare)
+	}
 	if data == nil {
 		return false
 	}
