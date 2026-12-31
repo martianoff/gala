@@ -1,8 +1,6 @@
 package build
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"io/fs"
 	"os"
@@ -231,12 +229,7 @@ func (g *GoModGenerator) GenerateGoMod(galaMod *mod.File, stdlibVersion string, 
 	// replace directives Go applies, so gala.mod's are written here.
 	for _, rep := range goReplacesOf(galaMod, g.galaManagedModules(galaReqs, internalModulePaths)) {
 		if rep.New.IsLocal() {
-			dir := replacementDir(g.projectDir, rep.New.Path)
-			rep.New.Path = filepath.ToSlash(dir)
-			// The workspace's go.mod does not change when the replacement's
-			// go.mod does, yet its requirements are the build's: a comment
-			// with its hash makes the build tidy the workspace again.
-			sb.WriteString(fmt.Sprintf("// %s go.mod %s\n", rep.Old.Path, fileFingerprint(filepath.Join(dir, "go.mod"))))
+			rep.New.Path = filepath.ToSlash(replacementDir(g.projectDir, rep.New.Path))
 		}
 		// Quoted where go.mod needs it (a project directory with a space).
 		rep.Old.Path, rep.New.Path = modfile.AutoQuote(rep.Old.Path), modfile.AutoQuote(rep.New.Path)
@@ -283,17 +276,6 @@ func (g *GoModGenerator) galaManagedModules(galaReqs []mod.Require, internalModu
 func (g *GoModGenerator) GoReplaces(galaMod *mod.File) []mod.Replace {
 	galaReqs, _ := g.workspaceRequires(galaMod)
 	return goReplacesOf(galaMod, g.galaManagedModules(galaReqs, g.resolveInternalModulePaths(galaMod, galaReqs)))
-}
-
-// fileFingerprint returns a short hash of the file at path, or "none" when it
-// cannot be read.
-func fileFingerprint(path string) string {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return "none"
-	}
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:8])
 }
 
 // workspaceRequires returns the GALA and the Go modules the build workspace
