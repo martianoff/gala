@@ -3482,11 +3482,8 @@ func (t *galaASTTransformer) transformFunctionArgs(
 		funcCallCtx.structLiteral = callCtx.structLiteral
 		place := argPlace{slot: slotIdx, name: argName}
 		litField, literal := literalField(callCtx, place, v.spread)
-		// A `var` field's Sendable parameter has not been checked so far.
-		if !callCtx.varField {
-			if cerr := t.checkSendablePlace(callCtx, funcCallCtx, place, v); cerr != nil {
-				return nil, cerr
-			}
+		if cerr := t.checkSendablePlace(callCtx, funcCallCtx, place, v); cerr != nil {
+			return nil, cerr
 		}
 		expectedType := t.expectedArgType(funcCallCtx, slotIdx, v.spread)
 		if callCtx.varField && v.expr.ok() && t.isParenthesizedNil(v.expr) {

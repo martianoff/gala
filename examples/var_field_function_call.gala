@@ -14,6 +14,8 @@ struct Holder[T any](var Fold func(T, func(T) T) T)
 
 struct Outer(var Inner Hook)
 
+struct Worker(var Run func(Sendable[func() int]) int)
+
 struct Point(X int, Y int)
 
 struct Named(var Point func(int, int) int, var Tuple func(int, int, int) int, var OnErr func(func() error) string)
@@ -51,6 +53,13 @@ func main() {
         OnErr = (f) => if (f == nil) "nil" else "set",
     )
     Println(n.Point(1, 2), n.Tuple(2, 3, 4), n.OnErr(nil), n.OnErr(() => nil))
+
+    // A closure for a Sendable parameter captures a snapshot, not the var
+    val w = Worker((body) => body())
+    var limit = 10
+    limit = limit * 2
+    val snapshot = limit
+    Println(w.Run(() => snapshot + 1))
 
     // A function passed as a value
     val inc = (x int) => x + 1
