@@ -1239,12 +1239,11 @@ func (b *Builder) generateGoMod() error {
 	// the gen tree is inconsistent, and the import resolves against the module
 	// proxy instead — downloading a *published* version of the module being
 	// built. `go mod tidy` fails on that with the unhelpful "found ... but does
-	// not contain package"; a build that skips tidy is worse, because
+	// not contain package"; a build without tidy would be worse, because
 	// `go build` can satisfy the import from an already-populated module cache
 	// and silently compile published sources in place of the ones on disk.
 	//
-	// Checked before the go.mod caching decision below for exactly that reason:
-	// it is a post-condition of transpilation, not of go.mod generation.
+	// It is a post-condition of transpilation, not of go.mod generation.
 	if err := b.verifyNoSelfImports(); err != nil {
 		return err
 	}
@@ -1255,30 +1254,20 @@ func (b *Builder) generateGoMod() error {
 	gen.SetProjectDir(b.workspace.ProjectDir)
 	newContent := gen.GenerateGoMod(b.galaMod, b.stdlibVersion, b.transpiledDeps)
 
-	// Check if go.mod content has changed
-	goModChanged := true
-	if existing, err := os.ReadFile(b.workspace.GoModPath); err == nil {
-		if string(existing) == newContent {
-			goModChanged = false
-		}
+	if err := os.WriteFile(b.workspace.GoModPath, []byte(newContent), 0644); err != nil {
+		return err
 	}
 
-	if goModChanged {
-		if err := os.WriteFile(b.workspace.GoModPath, []byte(newContent), 0644); err != nil {
-			return err
-		}
-
-		if b.verbose {
-			fmt.Println("Downloading Go dependencies...")
-		}
-
-		if err := b.runGoReportingErrors(b.workspaceGoCmd("mod", "tidy")); err != nil {
-			return fmt.Errorf("running go mod tidy: %w", err)
-		}
-	} else if b.verbose {
-		fmt.Println("  go.mod unchanged, skipping go mod tidy")
+	if b.verbose {
+		fmt.Println("Downloading Go dependencies...")
 	}
 
+	// Tidy runs on every build. The go.mod on disk is no sign that it is not
+	// needed: a successful tidy rewrites the file, dropping the requirements
+	// the program does not use, and a failed one leaves the generated content.
+	if err := b.runGoReportingErrors(b.workspaceGoCmd("mod", "tidy")); err != nil {
+		return fmt.Errorf("running go mod tidy: %w", err)
+	}
 	return nil
 }
 

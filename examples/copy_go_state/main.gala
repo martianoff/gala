@@ -1,0 +1,52 @@
+package main
+
+import (
+    "martianoff/gala/examples/copy_go_state/bridge"
+    "sync"
+    "time"
+)
+
+// Copy() of a struct keeps the unexported state of the Go structs it holds,
+// and a nil interface field of one stays nil (#1884).
+
+embed val files EmbeddedFS = "data/*"
+
+struct Event(At time.Time, Name string)
+
+struct Assets(fs EmbeddedFS, Name string)
+
+struct Job(Conn bridge.Session, Result bridge.Report, Name string)
+
+struct Guarded(var mu sync.Mutex, var n int)
+
+sealed type Slot {
+    case Taken(Until time.Time)
+    case Free()
+}
+
+func main() {
+    val launch = Event(time.Date(2024, time.March, 5, 0, 0, 0, 0, time.UTC), "launch")
+    val land = launch.Copy(Name = "land")
+    Println(land.Name, land.At.Year(), land.At == launch.At, launch.Copy() == launch)
+
+    val assets = Assets(files, "a").Copy(Name = "b")
+    Println(assets.Name, assets.fs.ReadString("data/x.txt"))
+
+    val job = Job(bridge.NewSession("tok"), bridge.NewReport(7, "x", "y"), "j").Copy(Name = "k")
+    Println(job.Name, job.Conn.Token(), job.Result.Id, job.Result.Tags(), job.Result.Err == nil)
+
+    // A lock must not be copied: the copy gets a new one, not a locked one.
+    var guarded = Guarded(sync.Mutex{}, 5)
+    guarded.mu.Lock()
+    var unlocked = guarded.Copy()
+    Println(unlocked.n, unlocked.mu.TryLock())
+
+    val slot = Taken(launch.At)
+    Println(slot.Copy() match {
+        case Taken(until) => until.Year()
+        case Free() => 0
+    })
+
+    val pair = (launch.At, 1)
+    Println(pair.Copy().V1.Year(), Some(launch.At).Copy().Map(_.Year()))
+}
