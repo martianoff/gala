@@ -69,6 +69,23 @@ func argument() string {
     o.Map((p) => p.S).GetOrElse("none")
 }
 
+var Shared = 3
+
+// The type argument is the local Plain, the default's Plain the package's.
+func both[T any](v T, p Plain = Plain(9), n int = Shared, o Option[T] = None[T]()) string =
+    s"${p.N} $n ${o.IsDefined()}"
+
+func mixed() string {
+    type Plain struct {
+        S string
+    }
+    type T struct {
+        S string
+    }
+    val Shared = 100
+    s"${both(Plain(S = "x"))} ${both(T(S = "y"))} ${both(lib.Point(1))} $Shared"
+}
+
 func nested() string {
     val f func() string = () => {
         type Plain struct {
@@ -95,4 +112,5 @@ func main() {
     Println(otherFields())
     Println(argument(), nested())
     Println(locals())
+    Println(mixed())
 }

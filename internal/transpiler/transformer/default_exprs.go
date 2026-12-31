@@ -35,6 +35,7 @@ type defaultSource struct {
 	declared    transpiler.Type            // the parameter's or field's declared type, type arguments substituted; nil when unknown
 	typeParams  []string                   // type parameters of the declaration; a declared type still mentioning one is not threaded
 	typeArgs    map[string]transpiler.Type // the use site's type arguments for typeParams (see bindDefaultTypeParams)
+	localTypes  map[string]string          // the names typeArgs gives the types the use site declares in a block, by their own (see localTypeNames)
 	carried     []string                   // the use site's type parameters the type arguments carry into declared (see carriedTypeParams)
 	unspellable []string                   // those of carried the default's source must not spell (see substituteDeclared)
 	written     map[string]bool            // those of typeParams the use site writes type arguments for: an inferred one may be an untyped constant's binding
@@ -217,6 +218,21 @@ func (t *galaASTTransformer) shadowedByUse(expr ast.Expr, useSite map[string]boo
 // arguments of subst substituted, and records those arguments and the use
 // site's type parameters they carry into it (see carriedTypeParams).
 func (t *galaASTTransformer) substituteDeclared(src *defaultSource, declared transpiler.Type, subst map[string]transpiler.Type) {
+	if src.localTypes = t.localTypeNames(subst, src.recvType); src.localTypes != nil {
+		renamed := make(map[string]transpiler.Type, len(subst))
+		for tp, arg := range subst {
+			renamed[tp] = renameTypes(arg, src.localTypes)
+		}
+		subst = renamed
+		// Only its type arguments: a type with methods is no local one.
+		if recv, ok := src.recvType.(transpiler.GenericType); ok {
+			params := make([]transpiler.Type, len(recv.Params))
+			for i, p := range recv.Params {
+				params[i] = renameTypes(p, src.localTypes)
+			}
+			src.recvType = transpiler.GenericType{Base: recv.Base, Params: params}
+		}
+	}
 	src.typeArgs = subst
 	fn := declared
 	if inner, isSendable := transpiler.UnwrapSendable(declared); isSendable {
@@ -546,6 +562,7 @@ func (t *galaASTTransformer) lowerDefaultExpr(src defaultSource, useLine, useCol
 		// package, only those.
 		t.pushScope()
 		defer t.popScope()
+		t.currentScope.defaultPackage = true
 		register := func(vals map[string]*transpiler.PackageValMetadata) {
 			for name, meta := range vals {
 				if _, bound := t.currentScope.vals[name]; !bound && meta != nil {
@@ -577,9 +594,9 @@ func (t *galaASTTransformer) lowerDefaultExpr(src defaultSource, useLine, useCol
 		}
 	}
 	useScope := t.loweringDefault.useScope
-	// The types a block of the use site declares were not in scope either. A
-	// type argument may name one: that name stays the use site's.
-	restoreTypes := t.hideUseSiteTypes(useScope, func(name string) bool { return useSiteSpells(src, name) })
+	// The types a block of the use site declares were not in scope either.
+	defer t.bindLocalTypeNames(src.localTypes)()
+	restoreTypes := t.hideUseSiteTypes(useScope)
 
 	// Reported at the use site, in the file being transformed, wherever the
 	// default was declared.
@@ -596,11 +613,6 @@ func (t *galaASTTransformer) lowerDefaultExpr(src defaultSource, useLine, useCol
 	if err == nil {
 		if name := spellsAny(def, src.unspellable); name != "" {
 			err = shadowed(name)
-		} else if name := spellsAny(def, t.ambiguousLocalTypes(src, useScope)); name != "" {
-			err = galaerr.NewSemanticErrorAt(useLine, useCol, fmt.Sprintf(
-				"the default value of a parameter names the type %[1]s, but this call gives it a type argument of another %[1]s, declared in this function; pass the argument explicitly or rename the local type",
-				name))
-			err.(*galaerr.SemanticError).FilePath = t.filePath
 		}
 	}
 	var expr ast.Expr
@@ -634,22 +646,25 @@ func (t *galaASTTransformer) lowerDefaultExpr(src defaultSource, useLine, useCol
 	}
 	var types map[string]*ast.FieldList
 	if err == nil {
-		types = t.shadowedTypes(expr, src, useScope)
+		types = t.shadowedTypes(expr, useScope)
 	}
 	restoreTypes()
 	if err != nil {
 		if !local {
 			err = placeForeignDefaultError(err, src, useLine, useCol)
 		}
-		return nil, err
+		return nil, spellLocalTypes(err)
 	}
-	expr, typeArgs, err := t.bindDefaultTypeParams(expr, src, useLine, useCol)
+	expr, err = t.bindDefaultTypeParams(expr, src, useLine, useCol)
 	if err != nil {
 		return nil, err
 	}
-	expr, err = t.bindDefaultNames(expr, src, useScope, types, typeArgs, useLine, useCol)
+	expr, err = t.bindDefaultNames(expr, src, useScope, types, useLine, useCol)
 	if err != nil {
 		return nil, err
+	}
+	if src.localTypes != nil {
+		t.unnameLocalTypes(expr, src.localTypes)
 	}
 	t.recordCallDefault(expr)
 	return expr, nil
@@ -790,10 +805,9 @@ func (t *galaASTTransformer) importedVals(path string) map[string]*transpiler.Pa
 // not subject to: they are already spelled in the use site's scope. A
 // substituted argument is not rewritten again, and the call-site receiver is
 // put in place only afterwards, so the use site's own code is never touched.
-// args are the substituted arguments, which name what they mean there.
-func (t *galaASTTransformer) bindDefaultTypeParams(expr ast.Expr, src defaultSource, useLine, useCol int) (_ ast.Expr, args map[ast.Node]bool, _ error) {
+func (t *galaASTTransformer) bindDefaultTypeParams(expr ast.Expr, src defaultSource, useLine, useCol int) (ast.Expr, error) {
 	if len(src.typeParams) == 0 {
-		return expr, nil, nil
+		return expr, nil
 	}
 	bound := boundNames(expr)
 	substituted := map[ast.Node]bool{}
@@ -824,11 +838,11 @@ func (t *galaASTTransformer) bindDefaultTypeParams(expr ast.Expr, src defaultSou
 		return true
 	})
 	if unbound != "" {
-		return nil, nil, galaerr.NewCodedSemanticError(galaerr.CodeUninferredTypeArgument, useLine, useCol, fmt.Sprintf(
+		return nil, galaerr.NewCodedSemanticError(galaerr.CodeUninferredTypeArgument, useLine, useCol, fmt.Sprintf(
 			"cannot infer type argument %s for a default value that names it; pass the argument, or the type arguments, explicitly",
 			unbound), "")
 	}
-	return holder.X, substituted, nil
+	return holder.X, nil
 }
 
 // recordDefaultLambdaHints records the LSP inlay hints for a lambda default's

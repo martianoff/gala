@@ -1,8 +1,12 @@
 package transformer
 
 import (
+	"errors"
 	"go/ast"
+	"slices"
+	"strings"
 
+	"martianoff/gala/galaerr"
 	"martianoff/gala/internal/transpiler"
 )
 
@@ -125,16 +129,14 @@ func (t *galaASTTransformer) typeEntries(name string) func() {
 }
 
 // hideUseSiteTypes makes each type name a block around the scope use declares
-// mean what it means outside every such block, but for those keep holds, and
-// returns what undoes it: a default is lowered at its use site, whose local
-// types were not in scope where it was written.
-func (t *galaASTTransformer) hideUseSiteTypes(use *scope, keep func(name string) bool) (undo func()) {
+// mean what it means outside every such block, and returns what undoes it: a
+// default is lowered at its use site, whose local types were not in scope
+// where it was written.
+func (t *galaASTTransformer) hideUseSiteTypes(use *scope) (undo func()) {
 	outermost := map[string]func(){}
 	for s := use; s != nil; s = s.parent {
 		for name, outer := range s.outerTypes {
-			if !keep(name) {
-				outermost[name] = outer
-			}
+			outermost[name] = outer
 		}
 	}
 	undos := make([]func(), 0, len(outermost))
@@ -147,6 +149,123 @@ func (t *galaASTTransformer) hideUseSiteTypes(use *scope, keep func(name string)
 			u()
 		}
 	}
+}
+
+// localTypePrefix starts the name a type declared in a block goes by while a
+// default a call gives it to is lowered (localTypeNames).
+const localTypePrefix = "_gala_local_"
+
+// localTypeNames returns a name of its own for each type a block around the
+// call being lowered declares, by the type's, when the call gives a default
+// one of them, in its type arguments subst or those of its receiver's type:
+// while the default is lowered, the type's name means the package's type. Nil
+// when it gives none, and for a call in another default, whose types are the
+// default's.
+func (t *galaASTTransformer) localTypeNames(subst map[string]transpiler.Type, recvType transpiler.Type) map[string]string {
+	if t.loweringDefault != nil {
+		return nil
+	}
+	var names map[string]string
+	for s := t.currentScope; s != nil; s = s.parent {
+		for name := range s.localTypes {
+			if names == nil {
+				names = map[string]string{}
+			}
+			names[name] = localTypePrefix + name
+		}
+	}
+	if names == nil {
+		return nil
+	}
+	isLocal := func(name string) bool { return names[name] != "" }
+	if gen, ok := recvType.(transpiler.GenericType); ok && slices.ContainsFunc(gen.Params, func(p transpiler.Type) bool { return typeNameMatches(p, isLocal) }) {
+		return names
+	}
+	for _, arg := range subst {
+		if typeNameMatches(arg, isLocal) {
+			return names
+		}
+	}
+	return nil
+}
+
+// renameTypes is typ with each bare type name renames maps replaced.
+func renameTypes(typ transpiler.Type, renames map[string]string) transpiler.Type {
+	subst := make(map[string]transpiler.Type, len(renames))
+	for from, to := range renames {
+		subst[from] = transpiler.NamedType{Name: to}
+	}
+	return transpiler.SubstituteTypeParams(typ, subst)
+}
+
+// bindLocalTypeNames registers the types names maps (localTypeNames) under
+// their other names too, and returns what undoes it.
+func (t *galaASTTransformer) bindLocalTypeNames(names map[string]string) (undo func()) {
+	var undos []func()
+	for name, other := range names {
+		undos = append(undos, t.typeEntries(other))
+		if v, ok := t.structFields[name]; ok {
+			t.structFields[other] = v
+		}
+		if v, ok := t.structImmutFields[name]; ok {
+			t.structImmutFields[other] = v
+		}
+		if v, ok := t.structFieldTypes[name]; ok {
+			types := make(map[string]transpiler.Type, len(v))
+			for field, typ := range v {
+				types[field] = renameTypes(typ, names)
+			}
+			t.structFieldTypes[other] = types
+		}
+		if v, ok := t.typeAliases[name]; ok {
+			t.typeAliases[other] = renameTypes(v, names)
+		}
+		if v, ok := t.typeMetas[name]; ok && v != nil {
+			meta := *v
+			meta.Name = other
+			meta.Fields = make(map[string]transpiler.Type, len(v.Fields))
+			for field, typ := range v.Fields {
+				meta.Fields[field] = renameTypes(typ, names)
+			}
+			t.typeMetas[other] = &meta
+		}
+	}
+	return func() {
+		for _, u := range undos {
+			u()
+		}
+	}
+}
+
+// unnameLocalTypes gives the types names maps (localTypeNames) their own names
+// back in expr, a lowered default, and in what is recorded of its types.
+func (t *galaASTTransformer) unnameLocalTypes(expr ast.Expr, names map[string]string) {
+	own := make(map[string]string, len(names))
+	for name, other := range names {
+		own[other] = name
+	}
+	ast.Inspect(expr, func(n ast.Node) bool {
+		if e, ok := n.(ast.Expr); ok {
+			if typ, cached := t.exprTypeCache[e]; cached && !transpiler.IsUnusable(typ) {
+				t.exprTypeCache[e] = renameTypes(typ, own)
+			}
+		}
+		if id, ok := n.(*ast.Ident); ok && own[id.Name] != "" {
+			id.Name = own[id.Name]
+		}
+		return true
+	})
+}
+
+// spellLocalTypes is err with the names localTypeNames gives in its text as
+// the source spells them.
+func spellLocalTypes(err error) error {
+	var se *galaerr.SemanticError
+	if errors.As(err, &se) {
+		se.Msg = strings.ReplaceAll(se.Msg, localTypePrefix, "")
+		se.Hint = strings.ReplaceAll(se.Hint, localTypePrefix, "")
+	}
+	return err
 }
 
 // localTypeAt reports whether a block of the scopes from s up declares a type

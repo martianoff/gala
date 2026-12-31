@@ -35,12 +35,22 @@ func Exported(n int = Limit() + Base) int = n
 func Typed(p Point = Point(1), u Unit = Unit(2)) int = p.X + u.X
 
 func Nested(n int = Exported()) int = n
+
+func For[T any](v T, p Point = Point(3)) int = p.X
+
+func Out(n int = For(Point(2))) int = n
+
+func Step(k int = Base) int = k + 1
+
+func Chain(n int = Step()) int = n
 `
 	const native = `package main
 
 type Native struct{ N int }
 
 type Num int
+
+type Gen[T any] struct{ V T }
 `
 	tests := []struct {
 		name, main   string
@@ -146,6 +156,79 @@ func main() {
     }
     Println(g(), f(), Point(S = "s"))
 }`, []string{"_gala_default_Point_"}, nil},
+		{"a local type as the type argument beside the package's in the default", `struct Point(X int)
+
+func origin() Point = Point(7)
+
+func f[T any](v T, p Point = Point(3), n int = origin().X, o Option[T] = None[T]()) string = s"$v ${p.X} $n $o"
+
+func main() {
+    type Point struct {
+        S string
+    }
+    Println(f(Point(S = "s")))
+}`, []string{"_gala_default_Point_", "origin().X.Get()", "std.None[Point]{}"}, []string{"_gala_local_"}},
+		{"a var named like another package's type argument", `import "example.com/def/lib"
+
+var Point = 3
+
+func f[T any](v T, n int = Point) int = n
+
+func main() {
+    var Point = 100
+    Println(f(lib.Point(1)), Point)
+}`, []string{"_gala_default_Point_"}, nil},
+		{"a local type named like the type parameter", `struct Holder[T any](V T, O Option[T] = None[T]())
+
+func (h Holder[T]) Or(o Option[T] = None[T]()) Option[T] = o.OrElse(Some(h.V))
+
+func pair[A any, B any](a A, b B, o Option[B] = None[B]()) Option[B] = o
+
+func main() {
+    type T struct {
+        S string
+    }
+    type B struct {
+        S string
+    }
+    Println(Holder(T(S = "a")).Or(), pair(B(S = "b"), 1))
+}`, []string{"std.None[T]{}", "std.None[int]{}"}, []string{"_gala_"}},
+		{"a parameter and a lambda parameter named like the local type", `func pick[T any](node T, other T = node) T = other
+
+func app[T any](v T, g func(T) T = (item) => item) T = g(v)
+
+func main() {
+    type node struct {
+        S string
+    }
+    type item struct {
+        S string
+    }
+    Println(pick(node(S = "a")).S, app(item(S = "b")).S)
+}`, nil, []string{"_gala_"}},
+		{"another package's default for a local type of its type's name", `import "example.com/def/lib"
+
+func main() {
+    type Point struct {
+        S string
+    }
+    Println(lib.For(Point(S = "s")), lib.For(lib.Point(1)), lib.Out())
+}`, []string{"lib.For(Point{", "lib.Point{"}, []string{"_gala_"}},
+		{"a default that calls a generic function with a default", `struct Plain(N int)
+
+func mk[T any](v T, q int = Plain(1).N) int = q
+
+func out(p int = mk(Plain(2))) int = p
+
+func main() {
+    type Plain struct {
+        N int
+    }
+    Println(out(), Plain(N = 9).N)
+}`, []string{"_gala_default_Plain_"}, nil},
+		{"a dot-imported default's package val", `import . "example.com/def/lib"
+
+func main() = Println(Chain())`, []string{"Chain("}, []string{"_gala_"}},
 		{"no local of the name", `struct Point(X int)
 
 func f(p Point = Point(3)) int = p.X
@@ -174,16 +257,12 @@ func main() = Println(f())`, []string{"f(Point{"}, []string{"_gala_default_"}},
 		})
 	}
 
-	// The package's Point and the local one cannot both be `Point` there.
-	_, err := transpileInModule(t, module(`struct Point(X int)
-
-func f[T any](v T, p any = Point(3)) string = s"$v $p"
+	// A generic Go type's constraints are not known, so no alias is made.
+	_, err := transpileInModule(t, module(`func f(p Gen[int] = Gen[int](V = 3)) int = p.V
 
 func main() {
-    type Point struct {
-        S string
-    }
-    Println(f(Point(S = "s")))
+    val Gen = 1
+    Println(f(), Gen)
 }`), "main.gala")
-	require.ErrorContains(t, err, "names the type Point, but this call gives it a type argument of another Point")
+	require.ErrorContains(t, err, "rename the local")
 }

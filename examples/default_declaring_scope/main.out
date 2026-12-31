@@ -5,3 +5,4 @@ plain 7 3 4 6 8 6
 local box 1 plain 7 3 4 6 8 6
 mine in 7
 lbp 3 4 4 3 9
+9 3 false 9 3 false 9 3 false 100

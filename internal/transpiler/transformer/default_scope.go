@@ -36,7 +36,9 @@ import (
 //     package-level name.
 //
 // The types the use site declares in a block give way to the package's while
-// the default is lowered (hideUseSiteTypes), and are back for the arguments.
+// the default is lowered (hideUseSiteTypes), and are back for the arguments. A
+// type argument may name one (`T` is the local Point): it goes by a name of
+// its own meanwhile (localTypeNames), so the two never mix.
 
 // defaultParam is an earlier parameter a default may read: its name and
 // declared type, and the argument the call passes for it.
@@ -78,7 +80,7 @@ func laterParamError(def exprSrc, later []string, lowered ast.Expr) error {
 	}
 	if lowered != nil {
 		reads := false
-		substituteFree(lowered, nil, func(name string) ast.Expr {
+		substituteFree(lowered, func(name string) ast.Expr {
 			reads = reads || slices.Contains(later, name)
 			return nil
 		})
@@ -149,10 +151,9 @@ func bindsNames(e exprSrc) bool {
 }
 
 // bindDefaultNames rewrites expr, the lowered default src, for its use site,
-// whose scope is useScope (see above). types are the package-level types expr
-// names that a local there shadows (shadowedTypes), and args the use site's
-// type arguments in expr, whose names are its own.
-func (t *galaASTTransformer) bindDefaultNames(expr ast.Expr, src defaultSource, useScope *scope, shadowedTypes map[string]*ast.FieldList, args map[ast.Node]bool, useLine, useCol int) (ast.Expr, error) {
+// whose scope is useScope (see above). shadowedTypes are the package-level
+// types expr names that a local there shadows.
+func (t *galaASTTransformer) bindDefaultNames(expr ast.Expr, src defaultSource, useScope *scope, shadowedTypes map[string]*ast.FieldList, useLine, useCol int) (ast.Expr, error) {
 	bound := map[string]ast.Expr{}
 	types := map[string]transpiler.Type{}
 	for _, p := range src.params {
@@ -165,7 +166,7 @@ func (t *galaASTTransformer) bindDefaultNames(expr ast.Expr, src defaultSource, 
 	}
 	var shadowErr error
 	values := map[string]ast.Expr{}
-	expr = substituteFree(expr, args, func(name string) ast.Expr {
+	expr = substituteFree(expr, func(name string) ast.Expr {
 		if arg, ok := bound[name]; ok {
 			if v, done := values[name]; done {
 				return v
@@ -186,7 +187,7 @@ func (t *galaASTTransformer) bindDefaultNames(expr ast.Expr, src defaultSource, 
 		if params, isType := shadowedTypes[name]; isType {
 			return t.packageTypeAlias(name, params)
 		}
-		if !shadowedAt(useScope, name) && !localTypeAt(useScope, name) || useSiteSpells(src, name) {
+		if !shadowedAt(useScope, name) && !localTypeAt(useScope, name) {
 			return nil
 		}
 		alias, err := t.packageNameAlias(name, src)
@@ -205,53 +206,21 @@ func (t *galaASTTransformer) bindDefaultNames(expr ast.Expr, src defaultSource, 
 // scope binds name.
 func shadowedAt(s *scope, name string) bool {
 	for ; s != nil && s.parent != nil; s = s.parent {
-		if _, ok := s.vals[name]; ok {
+		if _, ok := s.vals[name]; ok && !s.defaultPackage {
 			return true
 		}
 	}
 	return false
-}
-
-// useSiteSpells reports whether a type the use site gives the default src, a
-// type argument or the receiver's, names name: where a block there declares a
-// type of the name, the lowered default means that one by it.
-func useSiteSpells(src defaultSource, name string) bool {
-	match := func(n string) bool { return stripPackagePrefix(n) == name }
-	if typeNameMatches(src.recvType, match) {
-		return true
-	}
-	for _, arg := range src.typeArgs {
-		if typeNameMatches(arg, match) {
-			return true
-		}
-	}
-	return false
-}
-
-// ambiguousLocalTypes returns the names of the types a block around the scope
-// use declares that the use site also gives the default src (useSiteSpells):
-// one name cannot mean both that type and the package's in the lowered
-// default.
-func (t *galaASTTransformer) ambiguousLocalTypes(src defaultSource, use *scope) []string {
-	var names []string
-	for s := use; s != nil; s = s.parent {
-		for name := range s.localTypes {
-			if useSiteSpells(src, name) {
-				names = append(names, name)
-			}
-		}
-	}
-	return names
 }
 
 // shadowedTypes returns, by name, the package-level types the lowered default
-// expr of src names that a local of the use site's scopes shadows, with their
+// expr names that a local of the use site's scopes shadows, with their
 // type parameters, nil for none. It is asked while the use site's types are
 // hidden (hideUseSiteTypes), so a name means what it means to the default.
-func (t *galaASTTransformer) shadowedTypes(expr ast.Expr, src defaultSource, useScope *scope) map[string]*ast.FieldList {
+func (t *galaASTTransformer) shadowedTypes(expr ast.Expr, useScope *scope) map[string]*ast.FieldList {
 	var types map[string]*ast.FieldList
-	substituteFree(expr, nil, func(name string) ast.Expr {
-		if _, seen := types[name]; seen || !shadowedAt(useScope, name) && !localTypeAt(useScope, name) || useSiteSpells(src, name) {
+	substituteFree(expr, func(name string) ast.Expr {
+		if _, seen := types[name]; seen || !shadowedAt(useScope, name) && !localTypeAt(useScope, name) {
 			return nil
 		}
 		if t.isTopLevelBinding(name) || t.getFunction(name) != nil {
@@ -259,7 +228,16 @@ func (t *galaASTTransformer) shadowedTypes(expr ast.Expr, src defaultSource, use
 		}
 		_, isAlias := t.typeAliases[name]
 		meta := t.getTypeMeta(name)
-		if !isAlias && meta == nil && !t.packageDeclaresType(name) && t.dotImportedGoTypeKey(name) == "" {
+		dotKey := t.dotImportedGoTypeKey(name)
+		if !isAlias && meta == nil && !t.packageDeclaresType(name) && dotKey == "" {
+			return nil
+		}
+		// The constraints of a generic Go type's parameters are not known
+		// here: it is left to packageNameAlias to report.
+		if t.isOwnGoType(name) {
+			dotKey = t.ownGoKey(name)
+		}
+		if td := t.goTypeInfo.GetTypeData(dotKey); td != nil && len(td.TypeParams) > 0 {
 			return nil
 		}
 		if types == nil {
@@ -379,14 +357,14 @@ func (t *galaASTTransformer) packageNameAlias(name string, src defaultSource) (a
 // substituteFree replaces each free identifier of expr — a reference, not a
 // member or a name a function literal of expr binds — by what with returns
 // for its name, when that is not nil, in one pass: a replacement is not
-// itself searched, nor is a node of skip.
-func substituteFree(expr ast.Expr, skip map[ast.Node]bool, with func(name string) ast.Expr) ast.Expr {
+// itself searched.
+func substituteFree(expr ast.Expr, with func(name string) ast.Expr) ast.Expr {
 	inserted := map[ast.Node]bool{}
 	var walk func(n ast.Node, shadowed map[string]bool)
 	holder := &ast.ParenExpr{X: expr}
 	walk = func(n ast.Node, shadowed map[string]bool) {
 		ast.Inspect(n, func(c ast.Node) bool {
-			if c == nil || inserted[c] || skip[c] {
+			if c == nil || inserted[c] {
 				return false
 			}
 			if fl, ok := c.(*ast.FuncLit); ok && c != n {
@@ -402,7 +380,7 @@ func substituteFree(expr ast.Expr, skip map[ast.Node]bool, with func(name string
 			}
 			for _, slot := range referenceSlots(c) {
 				id, ok := (*slot).(*ast.Ident)
-				if !ok || shadowed[id.Name] || skip[id] {
+				if !ok || shadowed[id.Name] {
 					continue
 				}
 				if r := with(id.Name); r != nil {
