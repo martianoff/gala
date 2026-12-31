@@ -31,6 +31,10 @@ type scope struct {
 	// forwarded function value: a `Sendable`-typed capture is a caller-vouched
 	// safe closure (the `Send`-style bound), so it may cross a further boundary.
 	sendable map[string]bool
+	// closureVar records, for a local function value, the reassignable `var`
+	// its closure captures (see closureVarIn): capturing the value at an
+	// `AsyncCallback[F]` boundary captures the var. Allocated on first use.
+	closureVar map[string]string
 	// fixedParams records the parameters lowered to a plain Go parameter that
 	// GALA still forbids reassigning: every function, method or lambda
 	// parameter not marked `var`, and every receiver. A `val` is rejected
@@ -114,12 +118,7 @@ func (t *galaASTTransformer) addVal(name string, typeName transpiler.Type) {
 	if t.currentScope != nil {
 		t.currentScope.vals[name] = true
 		t.currentScope.valTypes[name] = typeName
-		delete(t.currentScope.fixedParams, name)
-		delete(t.currentScope.boxedVals, name)
-		delete(t.currentScope.inout, name)
-		delete(t.currentScope.certain, name)
-		delete(t.currentScope.written, name)
-		delete(t.currentScope.wildcardOf, name)
+		t.currentScope.forgetBinding(name)
 	}
 	t.recordLSPVarType(name, typeName)
 }
@@ -141,14 +140,23 @@ func (t *galaASTTransformer) addVar(name string, typeName transpiler.Type) {
 	if t.currentScope != nil {
 		t.currentScope.vals[name] = false
 		t.currentScope.valTypes[name] = typeName
-		delete(t.currentScope.fixedParams, name)
-		delete(t.currentScope.boxedVals, name)
-		delete(t.currentScope.inout, name)
-		delete(t.currentScope.certain, name)
-		delete(t.currentScope.written, name)
-		delete(t.currentScope.wildcardOf, name)
+		t.currentScope.forgetBinding(name)
 	}
 	t.recordLSPVarType(name, typeName)
+}
+
+// forgetBinding drops what s records of the binding name had before it is
+// bound again (a `bind a` after a `var a`).
+func (s *scope) forgetBinding(name string) {
+	delete(s.mutable, name)
+	delete(s.sendable, name)
+	delete(s.closureVar, name)
+	delete(s.fixedParams, name)
+	delete(s.boxedVals, name)
+	delete(s.inout, name)
+	delete(s.certain, name)
+	delete(s.written, name)
+	delete(s.wildcardOf, name)
 }
 
 // markCertainType records that name, just bound in the current scope, has a
@@ -619,6 +627,35 @@ func (t *galaASTTransformer) markSendable(name string) {
 	if t.currentScope != nil {
 		t.currentScope.sendable[name] = true
 	}
+}
+
+// recordClosureVar records the reassignable `var` v captured by the function
+// value name is bound to or assigned, "" for none. An assignment in a block of
+// its own may not run, so there a "" keeps the var recorded before.
+func (t *galaASTTransformer) recordClosureVar(name, v string) {
+	s := t.bindingScope(name)
+	if s == nil {
+		return
+	}
+	if v == "" {
+		if s == t.currentScope {
+			delete(s.closureVar, name)
+		}
+		return
+	}
+	if s.closureVar == nil {
+		s.closureVar = make(map[string]string)
+	}
+	s.closureVar[name] = v
+}
+
+// closureVarOf is the reassignable `var` the function value name is bound to
+// captures (recordClosureVar), "" for none known.
+func (t *galaASTTransformer) closureVarOf(name string) string {
+	if s := t.bindingScope(name); s != nil {
+		return s.closureVar[name]
+	}
+	return ""
 }
 
 // isSendableBinding reports whether name resolves to a binding DECLARED with a

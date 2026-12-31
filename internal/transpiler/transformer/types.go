@@ -137,13 +137,14 @@ func (t *galaASTTransformer) lowerType(s typeSrc) (ast.Expr, error) {
 			if len(args) == 0 {
 				return nil, t.semanticErrorAtNode(s.at(), "type "+s.nameText()+" has an empty type argument list")
 			}
-			// Transparent concurrency-boundary marker: `Sendable[F]` is exactly
-			// `F` in generated Go — it carries no runtime representation. Emit the
+			// Transparent concurrency-boundary marker: `Sendable[F]` (as
+			// `AsyncCallback[F]`) is exactly `F` in generated Go — it carries no
+			// runtime representation. Emit the
 			// inner type directly so the marker never leaks into the output. The
 			// analyzer still records the un-unwrapped `Sendable[F]` in parameter
 			// metadata, which is what drives the capture-safety check at call
 			// sites; codegen (here) is the point that makes it disappear.
-			if len(identifiers) == 1 && identifiers[0] == transpiler.TypeSendable && len(args) == 1 {
+			if len(identifiers) == 1 && transpiler.IsBoundaryMarker(identifiers[0]) && len(args) == 1 {
 				return t.lowerType(args[0])
 			}
 

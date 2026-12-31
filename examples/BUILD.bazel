@@ -805,6 +805,16 @@ gala_exec_test(
 )
 
 gala_exec_test(
+    name = "future_callback_captures",
+    src = "future_callback_captures.gala",
+    expected = "future_callback_captures.out",
+    deps = [
+        "//collection_immutable",
+        "//concurrent",
+    ],
+)
+
+gala_exec_test(
     name = "future_capture_safety",
     src = "future_capture_safety.gala",
     expected = "future_capture_safety.out",

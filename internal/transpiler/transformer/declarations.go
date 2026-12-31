@@ -382,7 +382,9 @@ func (t *galaASTTransformer) lowerValDecl(d bindingDecl) (ast.Decl, error) {
 		init := initializerOf(t.exprsOf(d.exprs), i, len(namesCtx))
 		certain := t.certainBinding(annotType, init, typeName, inits, i) ||
 			t.packageValCertain(name, typeName)
+		captured := t.closureVarIn(typeName, init)
 		t.addDeclaredVal(name, typeName)
+		t.recordClosureVar(name, captured)
 		if certain {
 			t.markCertainType(name)
 		}
@@ -535,6 +537,9 @@ func (t *galaASTTransformer) lowerTupleDestructure(d bindingDecl, mutable bool) 
 
 	specs := []ast.Spec{tempSpec}
 
+	// The components of a tuple literal, for what a function one captures.
+	components := tupleComponents(exprs[0])
+
 	// Create specs for each destructured variable; a `_` component needs none.
 	for i, id := range namesCtx {
 		name := id.text
@@ -569,6 +574,9 @@ func (t *galaASTTransformer) lowerTupleDestructure(d bindingDecl, mutable bool) 
 			t.markMutable(name)
 		} else {
 			t.addDeclaredVal(name, componentType)
+		}
+		if len(components) == len(namesCtx) {
+			t.recordClosureVar(name, t.closureVarIn(componentType, components[i]))
 		}
 		if mutable || !t.valsAreBoxed() {
 			value = &ast.CallExpr{Fun: &ast.SelectorExpr{X: value, Sel: ast.NewIdent(transpiler.MethodGet)}}
@@ -821,7 +829,9 @@ func (t *galaASTTransformer) lowerVarDecl(d bindingDecl) (ast.Decl, error) {
 		init := initializerOf(t.exprsOf(d.exprs), i, len(namesCtx))
 		certain := t.certainBinding(annot, init, typeName, inits, i) ||
 			t.packageValCertain(name, typeName)
+		captured := t.closureVarIn(typeName, init)
 		t.addVar(name, typeName)
+		t.recordClosureVar(name, captured)
 		t.markMutable(name) // genuine `var` declaration: reassignable
 		if certain {
 			t.markCertainType(name)
