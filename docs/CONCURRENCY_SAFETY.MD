@@ -509,9 +509,10 @@ It does **not** cover:
   in the order they are written, not along every path. One that a later loop
   iteration, a closure that runs after a reassignment, or a by-name argument
   that runs late gives a capturing function is missed. In the other direction,
-  once a branch or loop may have assigned a function capturing a `var`, the
-  variable stays rejected after it, even when the branch returned or put a safe
-  function back. Bind the callback to a `val` where you choose it.
+  once a branch, a loop or a closure may have assigned a function capturing a
+  `var`, the variable stays rejected after it, even when the branch returned or
+  put a safe function back, or the closure is never called. Bind the callback to
+  a `val` where you choose it.
 
 A `Sendable` function may be passed where an `AsyncCallback` is expected. The
 reverse is GALA-E0037: an `AsyncCallback` may have captured a mutable object, which
