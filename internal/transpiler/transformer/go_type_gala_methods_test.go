@@ -341,6 +341,14 @@ type Pair[K comparable, V any] struct { A K; B V }
 type Src[T any, C Iter[T]] struct { V T; C C }
 
 type Bag[T any] struct{ V T }
+
+type Elem interface{}
+
+type Box[T Elem] struct{ V T }
+
+type Of[X any] interface{}
+
+type Odd[T Of[struct{ x int }]] struct{ V T }
 `
 	for name, tc := range map[string]struct{ method, want string }{
 		"comparable":         {`func (s Set[T]) To[U any](f func(T) U) U = f(s.V)`, "func Set_To[U any, T comparable]("},
@@ -351,6 +359,10 @@ type Bag[T any] struct{ V T }
 		"by position":        {`func (p Pair[V, K]) To[U any](f func(V, K) U) U = f(p.A, p.B)`, "func Pair_To[U any, V comparable, K any]("},
 		"naming a parameter": {`func (s Src[X, Y]) To[U any](f func(X) U) U = f(s.V)`, "func Src_To[U any, X any, Y Iter[X]]("},
 		"none":               {`func (b Bag[T]) To[U any](f func(T) U) U = f(b.V)`, "func Bag_To[U any, T any]("},
+		// Every type satisfies these, so `any` stays: the name may be hidden or
+		// have no spelling.
+		"an empty interface":                   {`func (b Box[T]) To[Elem any](f func(T) Elem) Elem = f(b.V)`, "func Box_To[Elem any, T any]("},
+		"an empty interface GALA cannot spell": {`func (o Odd[T]) To[U any](f func(T) U) U = f(o.V)`, "func Odd_To[U any, T any]("},
 	} {
 		t.Run(name, func(t *testing.T) {
 			files, galaFile := samePackageModule("lib", goSrc, "package lib\n\n"+tc.method+"\n")

@@ -2749,10 +2749,14 @@ func hasArrayType(t types.Type) bool {
 }
 
 // namedConstraint is tp's constraint when it is a named interface Go written in
-// package home can spell, other than `any`; nil otherwise.
+// package home can spell. It is nil otherwise, and for one every type satisfies
+// (`any`, `type Elem interface{}`): `any` does as well as its name there.
 func namedConstraint(tp *types.TypeParam, home *types.Package) transpiler.Type {
 	c := tp.Constraint()
-	if named, ok := c.(*types.Named); !ok || named.Obj() == types.Universe.Lookup("any") {
+	if _, ok := c.(*types.Named); !ok {
+		return nil
+	}
+	if iface, ok := c.Underlying().(*types.Interface); !ok || iface.Empty() {
 		return nil
 	}
 	if !spellsExactlyWith(c, home, true) {
