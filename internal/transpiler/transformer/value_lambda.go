@@ -1,10 +1,12 @@
 package transformer
 
 import (
+	"errors"
 	"go/ast"
 	"maps"
 	"slices"
 
+	"martianoff/gala/galaerr"
 	"martianoff/gala/internal/transpiler"
 )
 
@@ -108,11 +110,13 @@ func (o *lambdaOrder) isWaiting(i int) bool {
 	return waits
 }
 
-// waitedFor is err, the error lowering argument i gave, or, where i needs a
-// type a lambda still waiting would give, what that one's lowering reported.
+// waitedFor is err, the error lowering argument i gave, or, where err is for
+// want of a type a lambda still waiting would give, what that one's lowering
+// reported.
 func (o *lambdaOrder) waitedFor(i int, err error) error {
-	if err == nil {
-		return nil
+	var se *galaerr.SemanticError
+	if !errors.As(err, &se) || se.Code != galaerr.CodeUntypedLambdaParam && !isUninferredTypeArgError(err) {
+		return err
 	}
 	needs := o.needs(i, o.open())
 	for j := range o.args {
