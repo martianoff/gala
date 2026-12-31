@@ -19,8 +19,6 @@ func fold[U any](z U, f func(U, int) U) U = f(z, 1)
 
 func toF(n int) float64 = float64(n)
 
-func isSet(a any) bool = a != nil
-
 func logged[T any](name string, v T) T {
     Println(name)
     v
@@ -39,6 +37,33 @@ func (s Seq) Late[U any](f func(U, int) U, z U) U = f(z, s.N)
 struct Stage[A any, B any](Show func(B) string, Make func(A) B, From A)
 
 func (s Stage[A, B]) Run() string = s.Show(s.Make(s.From))
+
+type Source[E any] interface {
+    Next() E
+}
+
+struct Nums(N int)
+
+func (n Nums) Next() int = n.N
+
+func drain[C Source[E], E any](mk func() C, g func(E) string) string = g(mk().Next())
+
+func (s Seq) Drain[C Source[E], E any](mk func() C, g func(E) string) string = g(mk().Next())
+
+func either[T any](a func() Option[T], b func() Option[T], c func(T) string) string =
+    c(a().OrElse(b()).Get())
+
+func add3[A any, T any](z A, a func(A) T, b func(A) T, c func(T, T) string) string = c(a(z), b(z))
+
+struct Mk[A any, B any](N int)
+
+func (m Mk[A, B]) Apply(z A, f func(A) B, g func(B) string) string = g(f(z))
+
+func widen[A any, B any](z A, g func(B) B, h func(A) B, k func(A, int) A) B = g(h(k(z, 1)))
+
+func ident[T any](x T) T = x
+
+func label[A any, B any](z A, g func(B, A) A, f func(A) B) string = s"${g(f(z), z)}"
 
 func main() {
     // The lambda that needs the type is written first
@@ -64,12 +89,28 @@ func main() {
     // A lambda returning one that needs the type
     Println(both((x) => (b) => b * 2 + x, (x) => x + 1, 3))
 
-    // A call filling an `any` slot
-    Println(isSet(fold((x int) => x, (acc, n) => (y int) => acc(y) + n)))
+    // A bare type parameter
+    Println(fold((x int) => x, (acc, n) => (y int) => acc(y) + n)(1))
 
     // A generic struct's fields
     Println(Stage((b) => b + "?", (a) => s"$a", 12).Run())
     Println(Stage(Show = (b) => s"${b + 1}", Make = (a int) => a * 2, From = 4).Run())
+
+    // A lambda with its parameter types written comes first, and one that
+    // cannot be typed yet waits for it
+    Println(either(() => None(), () => Some(4), (t) => s"${t + 1}"))
+    Println(add3(5, (x) => 1, (x int) => 2.5, (a, b) => s"${a + b}"))
+
+    // What a lambda gives a type argument, its constraint gives another
+    Println(drain(() => Nums(4), (e) => s"${e + 1}"))
+    Println(Seq(1).Drain(() => Nums(5), (e) => s"${e + 1}"))
+
+    // A companion Apply with some type arguments written
+    Println(Mk[int](1, (n int) => n + 1, (b) => s"${b + 1}"))
+
+    // A constant another lambda makes a float64
+    Println(widen(0, ident, (a) => a, (a, n) => a + toF(n) / 2))
+    Println(label(0, (b, a) => a + toF(b.Size()) / 2, (a) => s"$a"))
 
     // The arguments are evaluated in the order they are written
     Println(back(logged("a", 5), logged("g", (n int) => n * 7), logged("f", (n int) => n + 1)))

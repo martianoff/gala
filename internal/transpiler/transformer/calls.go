@@ -1632,7 +1632,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 		weak                 []string
 		hasSpread            bool
 		typeSubst            typeSubstMap
-		early                map[int]ast.Expr
+		early                map[int]ast.Expr // lambdaOrder.early
 		restore              func()
 	}
 	// readsWeakParam reports whether argument i fills a function-typed
@@ -1719,6 +1719,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 					if actualFT, isFT := t.lambdaActualFuncType(expr).(transpiler.FuncType); isFT {
 						inferredMap := make(map[string]transpiler.Type)
 						t.unifyForInference(substitutedParamFT, actualFT, methodMeta.TypeParams, inferredMap)
+						grew := false
 						for tp, inferred := range inferredMap {
 							if _, alreadySet := typeSubst[tp]; alreadySet {
 								continue
@@ -1732,6 +1733,11 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 								}
 							}
 							typeSubst[tp] = inferred
+							grew = true
+						}
+						// What the constraints of those it bound determine.
+						if grew {
+							t.inferMethodFromConstraints(methodMeta, methodMeta.TypeParams, typeMeta.TypeParams, recvTypeArgTypes, typeSubst)
 						}
 					}
 				}
@@ -1739,8 +1745,6 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 		}
 		return expr, nil
 	}
-	// The lambdas lowered ahead of an argument written before them.
-	early := make(map[int]ast.Expr)
 	var order lambdaOrder
 	if methodMeta != nil && typeMeta != nil && len(methodMeta.TypeParams) > 0 {
 		// The parameters read as their shapes (recvArgsOwn), as where a
@@ -1748,8 +1752,9 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 		order = t.newLambdaOrder(t.slotCallArgs(slots), len(slots), methodMeta.ParamTypes, methodMeta.Variadic, func() []string {
 			return unboundTypeParams(methodMeta.TypeParams, typeSubst)
 		})
+		order.constraints = methodMeta.TypeParamConstraints
+		order.skip = func(j int) bool { _, isPre := preTransformed[j]; return isPre || deferred[j] }
 	}
-	var aerr error
 	var rerun *methodRerun
 	for i := 0; ; i++ {
 		if rerun != nil && len(weakConst) < len(rerun.weak) {
@@ -1760,14 +1765,14 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 				}
 			}
 			switch {
-			case i-1 > rerun.from:
+			case i-1 > rerun.from || len(order.early) > len(rerun.early):
 				// The bindings are those the window started with, but the
 				// rebound type parameters'.
 				i = rerun.from
 				mArgs, funcRefs, hasSpread = mArgs[:rerun.args], funcRefs[:rerun.funcRefs], rerun.hasSpread
 				restoreSubstBut(typeSubst, rerun.typeSubst, rebound)
 				rerun.restore()
-				early = maps.Clone(rerun.early)
+				order.reset(rerun.early)
 				rerun = nil
 			case readsWeakParam(rerun.from):
 				// The window's first argument rebound one and still reads
@@ -1803,10 +1808,10 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 			// Lowered by the inference pre-pass, which a rerun does not
 			// lower again.
 			rerun = nil
-		} else if rerun == nil && !v.spread && len(deferredArgs) == 0 && !deferred[i] && readsWeakParam(i) {
+		} else if rerun == nil && !v.spread && len(deferredArgs) == 0 && !deferred[i] && (readsWeakParam(i) || len(weakConst) > 0 && order.before(i) >= 0) {
 			rerun = &methodRerun{
 				from: i, weak: slices.Collect(maps.Keys(weakConst)), args: len(mArgs), funcRefs: len(funcRefs),
-				hasSpread: hasSpread, typeSubst: maps.Clone(typeSubst), early: maps.Clone(early), restore: t.snapshotArgLowering(),
+				hasSpread: hasSpread, typeSubst: maps.Clone(typeSubst), early: maps.Clone(order.early), restore: t.snapshotArgLowering(),
 			}
 		}
 		if v.spread {
@@ -1832,31 +1837,19 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 			mArgs = append(mArgs, nil)
 			continue
 		}
-		// What the argument needs from a lambda not lowered yet comes first
-		// (lambdaOrder), a type argument one lambda gives another.
-		for {
-			j := order.before(i, func(j int) bool {
-				_, isPre := preTransformed[j]
-				_, isEarly := early[j]
-				return j < i || isPre || isEarly || deferred[j]
-			})
-			if j < 0 {
-				break
+		// What the argument needs of a lambda not lowered yet comes first.
+		expr, aerr := order.lower(i, func(j int) (ast.Expr, error) {
+			w := v
+			if j != i {
+				var err error
+				if w, err = t.argContent(slots[j]); err != nil {
+					return nil, err
+				}
 			}
-			w, werr := t.argContent(slots[j])
-			if werr != nil {
-				return true, nil, werr
-			}
-			if early[j], aerr = lowerOne(j, w, methodCtx()); aerr != nil {
-				return true, nil, aerr
-			}
-			genMethodCtx = methodCtx()
-		}
-		expr, ok := early[i]
-		if !ok {
-			if expr, aerr = lowerOne(i, v, genMethodCtx); aerr != nil {
-				return true, nil, aerr
-			}
+			return lowerOne(j, w, methodCtx())
+		})
+		if aerr != nil {
+			return true, nil, aerr
 		}
 		if !v.lambda.ok() && t.isGenericFuncRef(expr) {
 			funcRefs = append(funcRefs, funcRefArg{i, expr, v.expr.at()})
@@ -3670,8 +3663,6 @@ func (t *galaASTTransformer) transformFunctionArgs(
 		}
 		return expr, nil
 	}
-	// The lambdas lowered ahead of an argument written before them.
-	early := make(map[int]ast.Expr)
 	order := t.callLambdaOrder(c.args, &callCtx)
 	var rerun *argsRerun
 	for ai := 0; ; ai++ {
@@ -3688,14 +3679,14 @@ func (t *galaASTTransformer) transformFunctionArgs(
 				}
 			}
 			switch {
-			case ai-1 > rerun.from:
+			case ai-1 > rerun.from || len(order.early) > len(rerun.early):
 				// The bindings are those the window started with, but the
 				// rebound type parameters'.
 				ai = rerun.from
 				positional, argIdx, hasSpread = positional[:rerun.positional], rerun.argIdx, rerun.hasSpread
 				named, namedSpreads = maps.Clone(rerun.named), maps.Clone(rerun.namedSpreads)
 				deferred = deferred[:rerun.deferred]
-				early = maps.Clone(rerun.early)
+				order.reset(rerun.early)
 				rerun.restore()
 				restoreSubstBut(callCtx.inferredTypeSubst, rerun.inferred, rebound)
 				restoreSubstBut(callCtx.structTypeSubst, rerun.structSubst, rebound)
@@ -3722,40 +3713,16 @@ func (t *galaASTTransformer) transformFunctionArgs(
 		if extractErr != nil {
 			return nil, nil, false, extractErr
 		}
-		if name, _ := arg.name(); rerun == nil && !v.spread && len(weakKeys()) > 0 && readsWeakSlot(name, argIdx) {
+		if name, _ := arg.name(); rerun == nil && !v.spread && len(weakKeys()) > 0 && (readsWeakSlot(name, argIdx) || order.before(ai) >= 0) {
 			rerun = &argsRerun{
 				from: ai, name: name, weak: weakKeys(), restore: t.snapshotArgLowering(),
 				positional: len(positional), argIdx: argIdx, hasSpread: hasSpread,
-				named: maps.Clone(named), namedSpreads: maps.Clone(namedSpreads), deferred: len(deferred), early: maps.Clone(early),
+				named: maps.Clone(named), namedSpreads: maps.Clone(namedSpreads), deferred: len(deferred), early: maps.Clone(order.early),
 				inferred: maps.Clone(callCtx.inferredTypeSubst), structSubst: maps.Clone(callCtx.structTypeSubst), applySubst: maps.Clone(callCtx.applyTypeSubst),
 			}
 		}
 		if v.spread {
 			hasSpread = true
-		}
-
-		// What the argument needs from a lambda not lowered yet comes first
-		// (lambdaOrder), a type argument one lambda gives another.
-		for {
-			j := order.before(ai, func(j int) bool { _, isEarly := early[j]; return j < ai || isEarly })
-			if j < 0 {
-				break
-			}
-			w, werr := t.argContent(args[j])
-			if werr != nil {
-				return nil, nil, false, werr
-			}
-			var expr ast.Expr
-			if name, _ := args[j].name(); name != "" {
-				expr, err = lowerNamed(args[j], w, name)
-			} else {
-				expr, err = lowerSlot(w, "", order.args[j].slot)
-			}
-			if err != nil {
-				return nil, nil, false, err
-			}
-			early[j] = expr
-			t.bindFromLoweredLambda(&callCtx, &order, j, expr)
 		}
 
 		// An argument passed by name to a Go function fills the parameter of
@@ -3765,13 +3732,37 @@ func (t *galaASTTransformer) transformFunctionArgs(
 		if goSig != nil {
 			slotIdx = goParams.slotOf(argIdx, argName)
 		}
-		if argName != "" && (goSig == nil || slotIdx < 0) {
-			expr, isEarly := early[ai]
-			if !isEarly {
-				if expr, err = lowerNamed(arg, v, argName); err != nil {
-					return nil, nil, false, err
+		byName := argName != "" && (goSig == nil || slotIdx < 0)
+		// lower lowers the argument, or, for another j, a lambda it needs a
+		// type argument of (lambdaOrder; none for a Go callee).
+		lower := func(j int) (ast.Expr, error) {
+			var expr ast.Expr
+			var err error
+			switch name, _ := args[j].name(); {
+			case j == ai && byName:
+				expr, err = lowerNamed(arg, v, argName)
+			case j == ai:
+				expr, err = lowerSlot(v, argName, slotIdx)
+			default:
+				w, werr := t.argContent(args[j])
+				if werr != nil {
+					return nil, werr
 				}
-				t.bindFromLoweredLambda(&callCtx, &order, ai, expr)
+				if name != "" {
+					expr, err = lowerNamed(args[j], w, name)
+				} else {
+					expr, err = lowerSlot(w, "", order.args[j].slot)
+				}
+			}
+			if err == nil {
+				t.bindFromLoweredLambda(&callCtx, &order, j, expr)
+			}
+			return expr, err
+		}
+		if byName {
+			expr, aerr := order.lower(ai, lower)
+			if aerr != nil {
+				return nil, nil, false, aerr
 			}
 			named[argName] = expr
 			continue
@@ -3782,12 +3773,9 @@ func (t *galaASTTransformer) transformFunctionArgs(
 			deferred = append(deferred, deferredArg{v, argName, slotIdx})
 			continue
 		}
-		expr, isEarly := early[ai]
-		if !isEarly {
-			if expr, err = lowerSlot(v, argName, slotIdx); err != nil {
-				return nil, nil, false, err
-			}
-			t.bindFromLoweredLambda(&callCtx, &order, ai, expr)
+		expr, aerr := order.lower(ai, lower)
+		if aerr != nil {
+			return nil, nil, false, aerr
 		}
 		if argName != "" {
 			named[argName] = expr
@@ -4442,6 +4430,12 @@ type functionCallContext struct {
 	// them and would miss their expected type entirely.
 	applyMethodMeta *transpiler.MethodMetadata
 	applyTypeSubst  typeSubstMap
+	// applyPlaceholders names the type parameters applyTypeSubst fills with
+	// an `any` placeholder, under a partial type argument list.
+	applyPlaceholders map[string]bool
+	// typeParamConstraints are the constraints of the type parameters of the
+	// type constructed, or whose Apply is called.
+	typeParamConstraints map[string]transpiler.Type
 	// applyTypeParams carries the companion type's own type-param names so the
 	// argument pass can mask unresolved Apply parameter result types (see
 	// resolveExpectedArgType's companion-Apply branch).
@@ -4548,6 +4542,7 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 						typeParams, ctorFun, fromSlot, settled := t.structCtorSlotArgs(fun, funcName, resolved, typeMeta.TypeParams, slotType)
 						ctx.structTypeParams = typeParams
 						ctx.settledTypeParams = settled
+						ctx.typeParamConstraints = structMeta.TypeParamConstraints
 						ctx.structTypeSubst, ctx.structWeakTypeParams = t.structCtorTypeSubst(ctorFun, typeParams, fields, ctx.structFieldExpectedTypes, structMeta.TypeParamConstraints, args, fromSlot)
 						ctx.structFieldExpectedTypes = t.structFieldSlots(ctx.structFieldDeclared, ctx.structTypeSubst, typeParams)
 					}
@@ -4623,6 +4618,7 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 							Variadic:             ctx.applyMethodMeta.Variadic,
 						}, args, ctx.applyTypeSubst, fromSlot)
 						ctx.typeArgPlaceholders = len(placeholders) > 0
+						ctx.applyPlaceholders, ctx.typeParamConstraints = placeholders, typeMeta.TypeParamConstraints
 					}
 				}
 			}
@@ -4641,6 +4637,7 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 		if !ctx.applyViaAlias && len(ctx.applyMethodMeta.TypeParams) == 0 {
 			ctx.settledTypeParams = writtenTypeParamSet(parent.TypeParams, len(t.extractFuncCallTypeArgs(fun)))
 		}
+		ctx.typeParamConstraints = parent.TypeParamConstraints
 		ctx.structTypeSubst, ctx.structWeakTypeParams = t.structCtorTypeSubst(fun, parent.TypeParams, sv.FieldNames, sv.FieldTypes, parent.TypeParamConstraints, args, nil)
 		if len(ctx.applyTypeSubst) == 0 {
 			ctx.applyTypeSubst = ctx.structTypeSubst

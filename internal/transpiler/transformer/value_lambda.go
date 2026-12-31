@@ -13,10 +13,19 @@ import (
 // An argument may need a type parameter only one of the call's lambdas binds:
 // `convert(5, (n) => n * 7, (n) => n + 1)` with `g func(B) B, f func(A) B`
 // types the first lambda's n by the second one's result. Arguments are lowered
-// in the order they are written, except that such a lambda is lowered just
-// before the argument that needs it. Each is lowered once, and what a lambda
-// lowered to binds the type parameters still open for the arguments after it.
-// The call still evaluates its arguments in written order (call_order.go).
+// in the order they are written, except that a lambda one of them needs is
+// lowered ahead:
+//
+//   - first the lambdas that write every parameter's type, which need nothing:
+//     what one binds stands over what a lambda without them would;
+//   - then, just before the argument that needs it, the lambda that gives it
+//     its type, and what that one needs before it.
+//
+// What a lambda lowered to binds the type parameters still open for the
+// arguments after it, with what their constraints determine. One that needs a
+// type argument for its result (`() => None()`) waits for another to bind it.
+// Every argument is otherwise lowered once, and the call still evaluates its
+// arguments in written order (call_order.go).
 
 // lambdaOrder is what a generic call's arguments need of one another. The zero
 // lambdaOrder orders nothing.
@@ -27,8 +36,91 @@ type lambdaOrder struct {
 	args     []callArg
 	params   []transpiler.Type
 	variadic bool
-	// open is the type parameters nothing binds yet.
-	open func() []string
+	// open is the type parameters nothing binds yet, and constraints those of
+	// the callee's: binding one may bind what its constraint names.
+	open        func() []string
+	constraints map[string]transpiler.Type
+	// skip reports the arguments lowered elsewhere (may be nil).
+	skip func(int) bool
+	// early holds the arguments lowered ahead of their turn, and waits those
+	// whose lowering found no type argument for their result.
+	early map[int]ast.Expr
+	waits map[int]bool
+}
+
+// reset drops the arguments lowered ahead of their turn but those of early.
+func (o *lambdaOrder) reset(early map[int]ast.Expr) {
+	o.early, o.waits = maps.Clone(early), nil
+}
+
+// lower is argument i lowered by lowerOne, after the lambdas it needs
+// (before), or as it was lowered ahead of its turn. lowerOne(j) lowers argument
+// j as the bindings stand and adds those it makes.
+func (o *lambdaOrder) lower(i int, lowerOne func(int) (ast.Expr, error)) (ast.Expr, error) {
+	if o.open == nil {
+		return lowerOne(i)
+	}
+	if expr, ok := o.early[i]; ok {
+		return expr, nil
+	}
+	if err := o.lowerAhead(i, lowerOne); err != nil {
+		return nil, err
+	}
+	if !o.mayWait(i) {
+		return lowerOne(i)
+	}
+	expr, err := o.attempt(i, lowerOne)
+	if o.waits[i] && o.before(i) >= 0 {
+		if err := o.lowerAhead(i, lowerOne); err != nil {
+			return nil, err
+		}
+		return lowerOne(i)
+	}
+	return expr, err
+}
+
+// lowerAhead lowers the lambdas to lower before argument i.
+func (o *lambdaOrder) lowerAhead(i int, lowerOne func(int) (ast.Expr, error)) error {
+	for j := o.before(i); j >= 0; j = o.before(i) {
+		expr, err := o.attempt(j, lowerOne)
+		switch {
+		case err == nil:
+			if o.early == nil {
+				o.early = make(map[int]ast.Expr)
+			}
+			o.early[j] = expr
+		case !o.waits[j]:
+			return err
+		}
+	}
+	return nil
+}
+
+// attempt is lowerOne(i). An argument that fails for want of a type argument
+// (isUninferredTypeArgError) is noted in waits, and leaves nothing behind.
+func (o *lambdaOrder) attempt(i int, lowerOne func(int) (ast.Expr, error)) (ast.Expr, error) {
+	restore := o.t.trialCheckpoint()
+	expr, err := lowerOne(i)
+	if err != nil && isUninferredTypeArgError(err) {
+		restore()
+		if o.waits == nil {
+			o.waits = make(map[int]bool)
+		}
+		o.waits[i] = true
+	}
+	return expr, err
+}
+
+// mayWait reports whether argument i is a lambda whose result an open type
+// parameter types, so that lowering it may want one another lambda binds.
+func (o *lambdaOrder) mayWait(i int) bool {
+	a, param := o.args[i], o.param(i)
+	if param == nil || !a.lambda.ok() || o.waits[i] {
+		return false
+	}
+	param, _ = transpiler.UnwrapSendable(param)
+	ft := o.t.resolveTranspilerTypeAsFuncType(param)
+	return ft != nil && funcTypeParamsMentionTypeParams(ft.Results, o.open())
 }
 
 // newLambdaOrder is the lambdaOrder of n arguments, args being those written
@@ -64,23 +156,29 @@ func (t *galaASTTransformer) callLambdaOrder(args argsSrc, callCtx *functionCall
 	o := lambdaOrder{t: t}
 	switch fm := callCtx.funcMeta; {
 	case fm != nil:
-		names, o.params, o.variadic = fm.ParamNames, fm.ParamTypes, fm.Variadic
+		names, o.params, o.variadic, o.constraints = fm.ParamNames, fm.ParamTypes, fm.Variadic, fm.TypeParamConstraints
 		o.open = func() []string {
-			return slices.DeleteFunc(slices.Clone(fm.TypeParams), func(tp string) bool {
-				typ, bound := callCtx.inferredTypeSubst[tp]
-				return bound && !(callCtx.placeholderTypeParams[tp] && typ.IsAny())
-			})
+			return openPlaceholders(fm.TypeParams, callCtx.inferredTypeSubst, callCtx.placeholderTypeParams)
 		}
 	case callCtx.literalField():
 		names, o.params, o.open = callCtx.structFieldNames, callCtx.structFieldDeclared, callCtx.unboundStructTypeParams
 	case callCtx.applyMethodMeta != nil && callCtx.variant != nil:
 		mm := callCtx.applyMethodMeta
 		names, o.params, o.variadic, o.open = mm.ParamNames, mm.ParamTypes, mm.Variadic, callCtx.unboundStructTypeParams
+	case callCtx.applyMethodMeta != nil && callCtx.applyPlaceholders != nil:
+		mm := callCtx.applyMethodMeta
+		names, o.params, o.variadic = mm.ParamNames, mm.ParamTypes, mm.Variadic
+		o.open = func() []string {
+			return openPlaceholders(callCtx.applyTypeParams, callCtx.applyTypeSubst, callCtx.applyPlaceholders)
+		}
 	default:
 		return lambdaOrder{}
 	}
 	if len(o.open()) == 0 {
 		return lambdaOrder{}
+	}
+	if callCtx.funcMeta == nil {
+		o.constraints = callCtx.typeParamConstraints
 	}
 	o.args = t.callArgs(args, names)
 	if len(o.args) != len(args.list) || !slices.ContainsFunc(o.args, func(a callArg) bool { return t.takesLambda(a, o.paramOf(a)) }) {
@@ -89,20 +187,27 @@ func (t *galaASTTransformer) callLambdaOrder(args argsSrc, callCtx *functionCall
 	return o
 }
 
-// param is the declared type of the parameter argument i fills, nil for none.
-func (o lambdaOrder) param(i int) transpiler.Type { return o.paramOf(o.args[i]) }
+// openPlaceholders is those of typeParams subst leaves out, or fills with the
+// `any` of one of placeholders.
+func openPlaceholders(typeParams []string, subst typeSubstMap, placeholders map[string]bool) []string {
+	return slices.DeleteFunc(slices.Clone(typeParams), func(tp string) bool {
+		typ, bound := subst[tp]
+		return bound && !(placeholders[tp] && typ.IsAny())
+	})
+}
 
-func (o lambdaOrder) paramOf(a callArg) transpiler.Type {
+// param is the declared type of the parameter argument i fills, nil for none.
+func (o *lambdaOrder) param(i int) transpiler.Type { return o.paramOf(o.args[i]) }
+
+func (o *lambdaOrder) paramOf(a callArg) transpiler.Type {
 	if pi := paramIndex(a.slot, o.params, o.variadic); pi >= 0 {
 		return o.params[pi]
 	}
 	return nil
 }
 
-// before is the argument to lower before argument i, or -1: a lambda not done
-// yet that binds an open type parameter i needs, and itself needs none, or
-// first one that gives it what it needs.
-func (o lambdaOrder) before(i int, done func(int) bool) int {
+// before is the lambda to lower before argument i, or -1.
+func (o *lambdaOrder) before(i int) int {
 	if o.open == nil {
 		return -1
 	}
@@ -110,10 +215,35 @@ func (o lambdaOrder) before(i int, done func(int) bool) int {
 	if len(open) == 0 {
 		return -1
 	}
+	done := func(j int) bool {
+		_, isEarly := o.early[j]
+		return j < i || isEarly || o.waits[j] || o.skip != nil && o.skip(j)
+	}
+	if !writesParamTypes(o.args[i].lambda) || o.waits[i] {
+		for j := range o.args {
+			if j != i && !done(j) && writesParamTypes(o.args[j].lambda) && len(o.needs(j, open)) == 0 && o.givesAnother(j, open) {
+				return j
+			}
+		}
+	}
 	return o.giver(i, open, done, map[int]bool{})
 }
 
-func (o lambdaOrder) giver(i int, open []string, done func(int) bool, visiting map[int]bool) int {
+// givesAnother reports whether argument j binds a type parameter of open
+// another argument needs.
+func (o *lambdaOrder) givesAnother(j int, open []string) bool {
+	for k := range o.args {
+		if needs := o.needs(k, open); k != j && len(needs) > 0 && o.gives(j, needs) {
+			return true
+		}
+	}
+	return false
+}
+
+// giver is the lambda to lower for what argument i needs: one not done that
+// binds it and itself needs none of open, or first one that gives it what it
+// needs. -1 for none.
+func (o *lambdaOrder) giver(i int, open []string, done func(int) bool, visiting map[int]bool) int {
 	visiting[i] = true
 	needs := o.needs(i, open)
 	if len(needs) == 0 {
@@ -134,10 +264,13 @@ func (o lambdaOrder) giver(i int, open []string, done func(int) bool, visiting m
 }
 
 // needs is those of open argument i takes a type from its parameter by.
-func (o lambdaOrder) needs(i int, open []string) []string {
+func (o *lambdaOrder) needs(i int, open []string) []string {
 	if param := o.param(i); param != nil {
 		needed := make(map[string]bool)
 		o.t.neededTypeParams(o.args[i], param, open, needed)
+		if o.waits[i] {
+			o.t.collectReferencedParams(param, open, needed)
+		}
 		return slices.Sorted(maps.Keys(needed))
 	}
 	return nil
@@ -179,8 +312,17 @@ func (t *galaASTTransformer) neededTypeParams(a callArg, declared transpiler.Typ
 
 // gives reports whether argument j is a lambda or placeholder lambda that
 // binds one of tps: by its result, a parameter type it writes, or, where it
-// fills a bare type parameter, its own type.
-func (o lambdaOrder) gives(j int, tps []string) bool {
+// fills a bare type parameter, its own type. One it binds whose constraint
+// names one of tps gives that too (inferFromConstraints).
+func (o *lambdaOrder) gives(j int, tps []string) bool {
+	for grew := len(o.constraints) > 0; grew; {
+		grew = false
+		for tp, c := range o.constraints {
+			if !slices.Contains(tps, tp) && transpiler.IsInterfaceConstraint(c) && typeMentionsTypeParam(c, tps) {
+				tps, grew = append(slices.Clip(tps), tp), true
+			}
+		}
+	}
 	a, declared := o.args[j], o.param(j)
 	if declared == nil || !o.t.takesLambda(a, declared) {
 		return false
@@ -241,13 +383,37 @@ func (t *galaASTTransformer) bindFromLoweredLambda(callCtx *functionCallContext,
 	if len(bound) == 0 {
 		return
 	}
+	// With what the constraints of those it binds determine.
 	fm := callCtx.funcMeta
-	if fm != nil && callCtx.inferredTypeSubst != nil {
-		maps.Copy(callCtx.inferredTypeSubst, bound)
+	typeParams, subst := callCtx.structTypeParams, callCtx.structTypeSubst
+	switch {
+	case fm != nil:
+		typeParams, subst = fm.TypeParams, callCtx.inferredTypeSubst
+	case callCtx.applyPlaceholders != nil:
+		typeParams, subst = callCtx.applyTypeParams, callCtx.applyTypeSubst
+	}
+	view := maps.Clone(bound)
+	for tp, typ := range subst {
+		if !slices.Contains(open, tp) {
+			view[tp] = typ
+		}
+	}
+	t.inferFromConstraints(typeParams, o.constraints, view)
+	for _, tp := range open {
+		if typ := view[tp]; typ != nil {
+			bound[tp] = typ
+		}
+	}
+	switch {
+	case fm != nil && subst != nil:
+		maps.Copy(subst, bound)
 		// Typed now, they are no parameter of a lambda without a type.
 		isBound := func(tp string) bool { return bound[tp] != nil }
 		callCtx.untypedLambdaTypeParams = slices.DeleteFunc(slices.Clone(callCtx.untypedLambdaTypeParams), isBound)
 		callCtx.untypedPlaceholderTypeParams = slices.DeleteFunc(slices.Clone(callCtx.untypedPlaceholderTypeParams), isBound)
+		return
+	case fm == nil && callCtx.applyPlaceholders != nil:
+		maps.Copy(subst, bound)
 		return
 	}
 	if !o.readElsewhere(i, slices.Collect(maps.Keys(bound)), slices.Contains(open, param.String())) {
@@ -285,7 +451,7 @@ func (t *galaASTTransformer) bindFromLoweredLambda(callCtx *functionCallContext,
 // from its parameter, or, with mentions set, names one in it at all: the body
 // of a lambda that writes its own parameter types may read its result's
 // (`() => None()`).
-func (o lambdaOrder) readElsewhere(i int, tps []string, mentions bool) bool {
+func (o *lambdaOrder) readElsewhere(i int, tps []string, mentions bool) bool {
 	for j := range o.args {
 		param := o.param(j)
 		if j != i && param != nil && (mentions && typeMentionsTypeParam(param, tps) || len(o.needs(j, tps)) > 0) {
