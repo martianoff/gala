@@ -13,6 +13,12 @@ type Wrapper[T any] struct {}
 func (w Wrapper[T]) Apply(v T) Wrap[T] = Wrap[T](Value = v)
 func (w Wrapper[T]) Unapply(o Wrap[T]) Option[T] = Some[T](o.Value)
 
+func fold[U any](z U, f func(U, int) U) U = f(z, 1)
+
+struct Seq(N int)
+
+func (s Seq) Fold[U any](z U, f func(U, int) U) U = f(z, s.N)
+
 func main() {
     // Case 1: Matching specific generic type
     val w1 any = Wrap[int](Value = 42)
@@ -65,4 +71,10 @@ func main() {
         case _ => "Other"
     }
     fmt.Println(res6)
+
+    // Case 7: an expected type spelling `any` types the lambdas' results (#1891)
+    val r func(int) any = fold((x int) => x, (acc, n) => (y int) => acc(y + n))
+    fmt.Println(r(2))
+    val m func(int) any = Seq(3).Fold((x int) => s"<$x>", (acc, n) => (y int) => acc(y + n))
+    fmt.Println(m(2))
 }
