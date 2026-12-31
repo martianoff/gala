@@ -342,9 +342,7 @@ func (t *galaASTTransformer) lowerLambda(l lambdaSrc, expectedRetType ast.Expr, 
 	writtenResult = (writtenResult || explicitRetType != nil) && !t.isTryThunk(l)
 	lambdaSlot.written = writtenResult && isConcreteExpectedType
 	block := l.block()
-	if block.ok() && lambdaSlot.fillable {
-		lambdaSlot.body = block
-	}
+	lambdaSlot.body = block
 	defer t.enterReturnSlot(lambdaSlot)()
 
 	// The body is lowered in a fresh context: its expected type is this

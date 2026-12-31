@@ -168,6 +168,7 @@ rather than inventing an example — trust the notice at the top of the page.
 | `GALA-E0154` | A struct pattern that reads a field another package's struct does not export (`case shapes.Email(a, _)` for an `address` field) | [GALA-E0154.md](GALA-E0154.md) |
 | `GALA-E0155` | An assignment, increment or decrement as an expression lambda's body, `(x) => total += x` | [GALA-E0155.md](GALA-E0155.md) |
 | `GALA-E0156` | A value of one type where another is declared, such as an `Option[int]` for an `int`, or a lambda returning an `Option` to `Array.FlatMap` | [GALA-E0156.md](GALA-E0156.md) |
+| `GALA-E0157` | A `return` with no value in a function or lambda that has a result | [GALA-E0157.md](GALA-E0157.md) |
 
 ### Retired codes
 

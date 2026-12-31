@@ -306,6 +306,7 @@ const (
 	exitReturn = iota + 1
 	exitBreak
 	exitContinue
+	exitBareReturn // a `return` with no value
 )
 
 // releaseScope rewrites the statements scopeReleases runs in a function
@@ -318,7 +319,7 @@ type releaseScope struct {
 	t       *galaASTTransformer
 	exit    string
 	result  string
-	leaving [exitContinue + 1]ast.Stmt
+	leaving [exitBareReturn + 1]ast.Stmt
 }
 
 // scopeReleases runs stmts, the statements of a construct lowered as
@@ -341,7 +342,7 @@ func (t *galaASTTransformer) scopeReleases(stmts []ast.Stmt, line, col int) ([]a
 		Body: &ast.BlockStmt{List: r.rewriteList(stmts, false)},
 	}}}
 	var dispatch []ast.Stmt
-	for k := exitReturn; k <= exitContinue; k++ {
+	for k := exitReturn; k <= exitBareReturn; k++ {
 		if left := r.leaving[k]; left != nil {
 			dispatch = append(dispatch, &ast.IfStmt{
 				Cond: &ast.BinaryExpr{X: ast.NewIdent(r.exit), Op: token.EQL, Y: intLit(k)},
@@ -372,9 +373,9 @@ func (t *galaASTTransformer) scopeReleases(stmts []ast.Stmt, line, col int) ([]a
 // (see checkBranchingCalls and checkLoopControl).
 func (r *releaseScope) dispatch(k int, left ast.Stmt) ast.Stmt {
 	t := r.t
-	if k == exitReturn {
+	if k == exitReturn || k == exitBareReturn {
 		ret := &ast.ReturnStmt{}
-		if r.result != "" {
+		if k == exitReturn {
 			ret.Results = []ast.Expr{ast.NewIdent(r.result)}
 		}
 		if site, ok := t.userReturns[left.(*ast.ReturnStmt)]; ok {
@@ -402,14 +403,15 @@ func (r *releaseScope) rewriteList(stmts []ast.Stmt, inLoop bool) []ast.Stmt {
 func (r *releaseScope) rewrite(stmt ast.Stmt, inLoop bool) ast.Stmt {
 	switch s := stmt.(type) {
 	case *ast.ReturnStmt:
-		var store []ast.Stmt
-		if len(s.Results) == 1 {
-			if r.result == "" {
-				r.result = r.t.nextTempVar()
-			}
-			store = []ast.Stmt{assignStmt(r.result, s.Results[0])}
+		if len(s.Results) == 0 {
+			// Its own way to leave: the held value is another `return`'s, and
+			// must not stand for a missing one (see checkBareReturns).
+			return r.leave(exitBareReturn, s)
 		}
-		return r.leave(exitReturn, s, store...)
+		if r.result == "" {
+			r.result = r.t.nextTempVar()
+		}
+		return r.leave(exitReturn, s, assignStmt(r.result, s.Results[0]))
 	case *ast.BranchStmt:
 		if _, user := r.t.loopControlSites[s]; user && !inLoop {
 			k := exitBreak
