@@ -1,0 +1,46 @@
+package boxes
+
+import "martianoff/gala/examples/type_named_like_type_param/units"
+
+struct Box[T any](V T)
+
+func (b Box[T]) Tag(note string) units.T = units.T(1, note)
+
+func (b Box[T]) Tags(note string) Option[units.T] = Some(units.T(2, note))
+
+func (b Box[T]) Both(note string) Tuple[units.T, T] = (units.T(3, note), b.V)
+
+func (b Box[T]) Use(f func(units.T, T) string) string = f(units.T(4, "use"), b.V)
+
+func (b Box[T]) Fold[U any](zero U, f func(U, units.T, T) U) U = f(zero, units.T(5, "fold"), b.V)
+
+func (b Box[T]) Wrap() units.U[T] = units.U(b.V)
+
+func (b Box[T]) Pointer(t *units.T) *units.T = t
+
+// The same methods over a type parameter of another name.
+struct Plain[A any](V A)
+
+func (b Plain[A]) Tag(note string) units.T = units.T(1, note)
+
+struct Labeled[T any](Unit units.T, V T)
+
+sealed type Node[T any] {
+    case Leaf(Unit units.T, V T)
+    case Branch(Unit units.T, L Array2[T])
+}
+
+struct Array2[T any](A T, B T)
+
+// Functions: the type parameter comes from the other argument.
+func Second[T any](u units.T, v T) T = v
+
+func Same[T any](u units.T, v T) units.T = u
+
+func Apply[T any](v T, f func(units.T) T) T = f(units.T(6, "apply"))
+
+func Each[T any, U any](v T, f func(T, units.T) U) U = f(v, units.T(7, "each"))
+
+type Pair[T any] Tuple[units.T, T]
+
+func MkPair[T any](v T) Pair[T] = (units.T(8, "pair"), v)

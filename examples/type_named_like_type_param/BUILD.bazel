@@ -1,0 +1,13 @@
+load("@rules_gala//gala:defs.bzl", "gala_exec_test")
+
+# #1922: another package's type spelled like a type parameter (units.T in
+# Box[T]) is not the parameter.
+gala_exec_test(
+    name = "type_named_like_type_param",
+    src = "main.gala",
+    expected = "main.out",
+    deps = [
+        "//examples/type_named_like_type_param/boxes",
+        "//examples/type_named_like_type_param/units",
+    ],
+)

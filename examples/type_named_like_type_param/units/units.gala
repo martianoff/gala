@@ -1,0 +1,15 @@
+package units
+
+// Types spelled like the type parameters generic code usually has.
+
+struct T(N int, Note string)
+
+func (t T) Equal(o T) bool = t.N == o.N
+
+func (t T) Label() string = s"T(${t.N})"
+
+struct U[A any](Item A)
+
+func (u U[A]) Get() A = u.Item
+
+func Mk(n int) T = T(n, "made")

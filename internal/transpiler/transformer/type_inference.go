@@ -999,7 +999,9 @@ func (t *galaASTTransformer) collectReferencedParams(typ transpiler.Type, params
 	case transpiler.BasicType:
 		match(v.Name)
 	case transpiler.NamedType:
-		match(v.Name)
+		if t.mayNameTypeParam(v) {
+			match(v.Name)
+		}
 	case transpiler.GenericType:
 		t.collectReferencedParams(v.Base, params, out)
 		for _, p := range v.Params {
@@ -1197,11 +1199,16 @@ func (t *galaASTTransformer) unifyForInference(pattern, concrete transpiler.Type
 		return t.unifyForInference(pattern, inner, typeParams, inferredMap)
 	}
 
-	// Check if pattern is one of the type parameters we're looking for
+	// Check if pattern is one of the type parameters we're looking for.
+	// A type of its name (`units.T`) is not (mayNameTypeParam).
+	names := typeParams
+	if named, isNamed := pattern.(transpiler.NamedType); isNamed && !t.mayNameTypeParam(named) {
+		names = nil
+	}
 	patternStr := pattern.String()
 	// Also try without package prefix (e.g., "collection_immutable.T" -> "T")
 	patternStrNoPackage := stripPackagePrefix(patternStr)
-	for _, tp := range typeParams {
+	for _, tp := range names {
 		if patternStr == tp || patternStrNoPackage == tp {
 			// Found a type parameter - record the inferred type
 			if existing, ok := inferredMap[tp]; ok {
@@ -1356,7 +1363,8 @@ func (t *galaASTTransformer) substituteGoTypeParams(typ transpiler.Type, paramMa
 
 // substituteInTypeDepth is the depth-tracked implementation of substituteInType.
 // qualifiedToo also substitutes a package-qualified NamedType whose bare name
-// is a key of paramMap.
+// is a key of paramMap, as an unbound type parameter may be spelled (`std.T`),
+// but not a type of that name (mayNameTypeParam).
 // It guards against pathological cycles (e.g., a type map that maps T -> Foo[T])
 // by bailing out past maxTypeSubstDepth levels and returning the un-substituted
 // subterm. A runtime-visible panic would mask the root cause; the defensive
@@ -1381,7 +1389,7 @@ func (t *galaASTTransformer) substituteInTypeDepth(typ transpiler.Type, paramMap
 		}
 		return v
 	case transpiler.NamedType:
-		if concrete, ok := paramMap[v.Name]; ok && (qualifiedToo || v.Package == "") {
+		if concrete, ok := paramMap[v.Name]; ok && (v.Package == "" || qualifiedToo && t.mayNameTypeParam(v)) {
 			return concrete
 		}
 		return v

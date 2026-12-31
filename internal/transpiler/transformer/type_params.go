@@ -48,6 +48,17 @@ func (t *galaASTTransformer) isActiveTypeParam(name string) bool {
 	return !t.declaresType(qualifier, bare)
 }
 
+// mayNameTypeParam reports whether v may be the name of a type parameter: a
+// bare one, or one qualified by its declaration's package, as a callee's
+// unbound type parameter may be spelled (`std.T`). It is a type instead when
+// that package declares one of the name (`units.T`), or v carries an import
+// path, which a type parameter never does: `units.T` in a method of Box[T] is
+// not Box's T, whatever the type argument is (#1922). This package's own type
+// that a type parameter in scope hides is spelled so too (hiddenOwnType).
+func (t *galaASTTransformer) mayNameTypeParam(v transpiler.NamedType) bool {
+	return v.Package == "" || v.ImportPath == "" && !t.declaresType(v.Package, v.Name) && !t.hiddenOwnType(v)
+}
+
 // typeParamValue reports whether the bare name, read as a value, names a type
 // parameter of the enclosing declaration: one is bound, and no local binding
 // shadows it (see bindingScope).
@@ -436,11 +447,8 @@ func (t *galaASTTransformer) declaresType(qualifier, bare string) bool {
 		if transpiler.IsPrimitiveType(bare) {
 			return true
 		}
-		if _, ok := t.typeAliases[bare]; ok {
-			return true
-		}
 	}
-	if t.getTypeMeta(name) != nil {
+	if _, isAlias := t.typeAliases[name]; isAlias || t.getTypeMeta(name) != nil {
 		return true
 	}
 	if qualifier == "" || t.goTypeInfo == nil {

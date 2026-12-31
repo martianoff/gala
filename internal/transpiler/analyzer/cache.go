@@ -367,7 +367,11 @@ import (
 // hand-written Go (EmbeddedFS), synthesized from that Go. A v79 payload lacks
 // it, and the transformer no longer registers any. A Go struct records whether
 // it embeds a field (GoTypeData.Embeds).
-const CacheVersion = "v80"
+//
+// v81: a package-level binding inferred from another package's type spelled
+// like a type parameter (`units.T` from a method of Box[T]) is of that type. A
+// v80 payload may record the type argument (#1922).
+const CacheVersion = "v81"
 
 // CompilerVersion is set by the CLI to include the compiler version and git commit
 // in the cache directory path. When the transpiler binary is upgraded, the cache path

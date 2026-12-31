@@ -1,0 +1,48 @@
+package main
+
+import (
+    "martianoff/gala/examples/type_named_like_type_param/boxes"
+    "martianoff/gala/examples/type_named_like_type_param/units"
+)
+
+// Another package's type spelled like a type parameter (units.T in Box[T]) is
+// that type, not the parameter: the type argument never replaces it. Equal of
+// units.T ignores Note, so == is true only where it calls Equal (#1922).
+
+struct Local[T any](V T)
+
+func (l Local[T]) Tag(note string) units.T = units.T(9, note)
+
+func local[T any](u units.T, v T) string = s"${u.Label()} $v"
+
+func inner[T any](v T) string {
+    val t = units.Mk(10)
+    val u = boxes.Same(t, v)
+    s"${u == units.T(10, "other")} ${boxes.Second(t, v)}"
+}
+
+func node(n boxes.Node[string]) string = n match {
+    case boxes.Leaf(u, v) => s"leaf ${u.Label()} ${v.Size()}"
+    case boxes.Branch(u, l) => s"branch ${u == units.T(2, "x")} ${l.A.Size()}"
+}
+
+func main() {
+    val b = boxes.Box(3)
+    Println(b.Tag("a") == b.Tag("b"), boxes.Plain(3).Tag("a") == boxes.Plain(3).Tag("b"))
+    Println(b.Tag("a").Label(), b.Tags("a") == b.Tags("b"))
+    val both = b.Both("a")
+    Println(both.V1.Label(), both.V1 == units.T(3, "z"), both.V2 + 1)
+    Println(b.Use((u, v) => s"${u.Label()} ${v + 1}"))
+    Println(b.Fold("z", (acc, u, v) => s"$acc ${u.Label()} ${v + 1}"))
+    Println(b.Wrap().Get() + 1)
+    var t = units.T(1, "p")
+    Println(b.Pointer(&t).Label())
+    val l = boxes.Labeled(units.T(1, "a"), "v")
+    Println(l.Unit == units.T(1, "b"), l.V.Size(), l == boxes.Labeled(units.T(1, "c"), "v"))
+    Println(node(boxes.Leaf(units.T(1, "a"), "abc")), node(boxes.Branch(units.T(2, "a"), boxes.Array2("ab", "c"))))
+    Println(boxes.Second(units.T(1, "a"), "second").Size(), boxes.Same(units.T(1, "a"), "x") == units.T(1, "b"))
+    Println(boxes.Apply("v", (u) => u.Label()).Size(), boxes.Each(2, (v, u) => s"${v + 1} ${u.Label()}"))
+    val p = boxes.MkPair("m")
+    Println(p.V1 == units.T(8, "q"), p.V2.Size())
+    Println(Local("x").Tag("a") == Local("x").Tag("b"), local(units.T(11, "l"), 1.5), inner("in"))
+}
