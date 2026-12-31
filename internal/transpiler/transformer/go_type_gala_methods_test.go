@@ -35,6 +35,14 @@ func (o Other) Close() error { return nil }
 
 func MakePlain() Plain { return Plain{N: 1} }
 
+type Paper struct{ N int }
+
+func MakePaper() Paper { return Paper{N: 1} }
+
+func (p Paper) Copy(n int, label string) string { return label }
+
+type Copier interface{ Copy(n int, label string) string }
+
 func (p Plain) Close() error               { return nil }
 func (p Plain) Load() (int, error)         { return p.N, nil }
 func (p Plain) Next(f func(int) int) Plain { return p }
@@ -100,6 +108,10 @@ func (p Plain) Extra() int = p.N
 func (a Adder) Apply(n int) int = a.N + n
 
 func (h Holder) Own() int = 3
+
+func (p Paper) Pages() int = p.N
+
+func CopyOf[T Copier](x T) string = x.Copy(2, "t")
 
 func (b Box[U]) Twice(f func(U) U) U = f(f(b.V))
 
@@ -234,6 +246,9 @@ func TestGoTypeWithGalaMethods(t *testing.T) {
 		{"a field of a GALA struct", `func f() int = QWrap(QMakePlain(), "a").P.N`, ""},
 
 		{"a call of the value just constructed", `func f() int = QAdder(N = 3)(4)`, ""},
+
+		{"a Go Copy method with parameters", `func f() string = QMakePaper().Copy(3, "z") + QMakePaper().Copy(label = "z", n = 3)`, ""},
+		{"a Go Copy method of a constraint", `func f() string = QCopyOf(QMakePaper())`, ""},
 
 		{"an unknown field", `func f() int = QPlain(Zed = 1).N`, "GALA-E0045"},
 		// A local type hides the Go one of its name, and has none of its side.

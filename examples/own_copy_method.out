@@ -6,4 +6,4 @@ Dir(z, 1) Dir(y, 5)
 shape: Circle(2) Circle(3)
 called with m Named(m)
 Plain(1, 3) Plain(1, 2)
-a to i x4a to j x5
+a to i x4a to j x5 a to k x6a to l x7

@@ -40,6 +40,8 @@ type Copier interface {
 
 func copyBy(c Copier) string = c.Copy("i", 4) + c.Copy(to = "j", times = 5)
 
+func copyOf[T Copier](c T) string = c.Copy("k", 6) + c.Copy(to = "l", times = 7)
+
 func main() {
     val d = Dir("a", 1)
     Println(d.Copy("b"), d.Copy("b", 2), d.Copy(to = "c"), d.Copy(times = 3, to = "d"))
@@ -60,5 +62,5 @@ func main() {
     val n = Named("n")
     Println(n.Copy("m"), n.Copy(Name = "m"))
     Println(Plain(1, 2).Copy(Y = 3), Plain(1, 2).Copy())
-    Println(copyBy(d))
+    Println(copyBy(d), copyOf(d))
 }

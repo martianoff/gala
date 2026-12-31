@@ -11,5 +11,5 @@ func main() {
     val sheet = go_struct_bridge.Sheet(Name = "s")
     Println(sheet.Copy("x", "y"))
     val copier = go_struct_bridge.NewCopier()
-    Println(copier.Copy(4, (i) => i * i), copier.Copy(3, (i) => i + 1))
+    Println(copier.Copy(4, (i) => i * i), copier.Copy(f = (i) => i + 1, n = 3))
 }

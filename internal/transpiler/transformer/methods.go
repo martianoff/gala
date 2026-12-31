@@ -455,8 +455,8 @@ func (t *galaASTTransformer) copyStructKey(typeName string) string {
 // receiver's type declares, rather than copying a struct with overrides: an
 // argument is positional, or names a parameter of the method that is no field.
 // Arguments that all name fields are overrides, whatever the method's
-// parameters are named. Only a struct, or a type nothing is known of, has no
-// other reading of a positional argument than an override.
+// parameters are named. A struct takes a positional argument only where its
+// method has parameters; any other type has no overrides to mistake it for.
 func (t *galaASTTransformer) callsOwnCopy(receiver ast.Expr, args argsSrc) bool {
 	if len(args.list) == 0 {
 		return false
@@ -468,22 +468,16 @@ func (t *galaASTTransformer) callsOwnCopy(receiver ast.Expr, args argsSrc) bool 
 	}
 	key = t.copyStructKey(key)
 	fields, isStruct := t.structFields[key]
-	if isStruct && !t.declaresMethods(key, "Copy")["Copy"] {
+	params := t.ownCopyParams(receiver)
+	if isStruct && len(params) == 0 {
 		return false
 	}
-	var params []string
-	var variants []transpiler.SealedVariant
-	if meta := t.getTypeMeta(key); meta != nil {
-		variants = meta.SealedVariants
-		if own := meta.Methods["Copy"]; own != nil {
-			if isStruct && len(own.ParamTypes) == 0 {
-				return false
-			}
-			params = own.ParamNames
-		}
-	}
 	isField := func(name string) bool {
-		return slices.Contains(fields, name) || slices.ContainsFunc(variants, func(v transpiler.SealedVariant) bool {
+		if slices.Contains(fields, name) {
+			return true
+		}
+		meta := t.getTypeMeta(key)
+		return meta != nil && slices.ContainsFunc(meta.SealedVariants, func(v transpiler.SealedVariant) bool {
 			return slices.Contains(v.FieldNames, name)
 		})
 	}
@@ -491,6 +485,29 @@ func (t *galaASTTransformer) callsOwnCopy(receiver ast.Expr, args argsSrc) bool 
 		name, _ := arg.name()
 		return name == "" || slices.Contains(params, name) && !isField(name)
 	})
+}
+
+// ownCopyParams is the names of the parameters of the Copy method the type of
+// receiver declares, in GALA or in Go, or its constraint does when it is a type
+// parameter. Nil when it declares none, or one with no parameters.
+func (t *galaASTTransformer) ownCopyParams(receiver ast.Expr) []string {
+	typ, key := t.resolveReceiverTypeAndLookupKey(receiver, "Copy")
+	meta := t.getTypeMeta(key)
+	if meta != nil && meta.Methods["Copy"] != nil {
+		return meta.Methods["Copy"].ParamNames
+	}
+	sig := t.goMethodSignature(typ, "Copy")
+	if sig == nil && meta != nil {
+		sig = t.goMethodsOnGalaType(meta)["Copy"]
+	}
+	if sig == nil {
+		return nil
+	}
+	names := make([]string, len(sig.Params))
+	for i, p := range sig.Params {
+		names[i] = p.Name
+	}
+	return names
 }
 
 // copyReceiverType is a Copy receiver's type with an alias replaced by the
