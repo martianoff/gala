@@ -24,6 +24,9 @@ struct F(N int)
 // Id makes Slot a type with GALA methods.
 func (s Slot[A, B]) Id() int = 1
 
+// First is lowered to a function, for its own type parameter.
+func (s Set[E]) First[U any](f func(E) U) U = f(s.Items[0])
+
 // Count is a method of a Go slice type.
 func (n Names) Count() int = n.Size()
 

@@ -171,6 +171,11 @@ type GoTypeData struct {
 	Methods    map[string]*GoFuncSignature // method set (exported only)
 	Underlying Type                      // underlying type for aliases and named types
 	TypeParams []string                  // type parameter names for generic types (empty for non-generic)
+	// TypeParamConstraints are, by type parameter name, the constraints that are
+	// a named interface GALA can spell (`comparable`, `cmp.Ordered`). A
+	// parameter without one is constrained by `any`, by an interface literal
+	// (`~int | ~string`), or not known to be constrained.
+	TypeParamConstraints map[string]Type
 	// PointerMethods names the exported methods declared on *T only (in the
 	// method set of *T but not of T). Go calls these only on an addressable
 	// receiver.

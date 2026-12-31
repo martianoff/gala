@@ -2263,6 +2263,12 @@ func extractTypeData(tn *types.TypeName, forceKind string, own bool) *transpiler
 	}
 	for i := 0; i < tps.Len(); i++ {
 		data.TypeParams = append(data.TypeParams, tps.At(i).Obj().Name())
+		if c := namedConstraint(tps.At(i), ownPackage(tn.Pkg(), own)); c != nil {
+			if data.TypeParamConstraints == nil {
+				data.TypeParamConstraints = make(map[string]transpiler.Type)
+			}
+			data.TypeParamConstraints[tps.At(i).Obj().Name()] = c
+		}
 	}
 
 	// Extract method set (including pointer receiver methods)
@@ -2740,6 +2746,19 @@ func hasArrayType(t types.Type) bool {
 		}
 	}
 	return false
+}
+
+// namedConstraint is tp's constraint when it is a named interface Go written in
+// package home can spell, other than `any`; nil otherwise.
+func namedConstraint(tp *types.TypeParam, home *types.Package) transpiler.Type {
+	c := tp.Constraint()
+	if named, ok := c.(*types.Named); !ok || named.Obj() == types.Universe.Lookup("any") {
+		return nil
+	}
+	if !spellsExactlyWith(c, home, true) {
+		return nil
+	}
+	return convertGoType(c, true)
 }
 
 // constraintCoreType is the core type of tp's constraint (`~[]E` and `[]E`
