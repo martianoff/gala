@@ -2,6 +2,7 @@ package main
 
 import (
     "martianoff/gala/examples/copy_go_state/bridge"
+    "sync"
     "time"
 )
 
@@ -15,6 +16,8 @@ struct Event(At time.Time, Name string)
 struct Assets(fs EmbeddedFS, Name string)
 
 struct Job(Conn bridge.Session, Result bridge.Report, Name string)
+
+struct Guarded(var mu sync.Mutex, var n int)
 
 sealed type Slot {
     case Taken(Until time.Time)
@@ -32,12 +35,18 @@ func main() {
     val job = Job(bridge.NewSession("tok"), bridge.NewReport(7, "x", "y"), "j").Copy(Name = "k")
     Println(job.Name, job.Conn.Token(), job.Result.Id, job.Result.Tags(), job.Result.Err == nil)
 
-    val slot Slot = Taken(launch.At)
+    // A lock must not be copied: the copy gets a new one, not a locked one.
+    var guarded = Guarded(sync.Mutex{}, 5)
+    guarded.mu.Lock()
+    var unlocked = guarded.Copy()
+    Println(unlocked.n, unlocked.mu.TryLock())
+
+    val slot = Taken(launch.At)
     Println(slot.Copy() match {
         case Taken(until) => until.Year()
         case Free() => 0
     })
 
     val pair = (launch.At, 1)
-    Println(pair.Copy().V1.Year(), Some(launch.At).Copy().Map((t) => t.Year()))
+    Println(pair.Copy().V1.Year(), Some(launch.At).Copy().Map(_.Year()))
 }

@@ -169,22 +169,70 @@ func copyAny(v any, t reflect.Type) (any, bool) {
 		return nil, false
 	}
 
-	// Assigning the struct carries its unexported fields, which reflection
-	// cannot set one by one: a time.Time is made of them.
 	newStruct := reflect.New(val.Type()).Elem()
-	newStruct.Set(val)
+	// Assigning the struct carries its unexported fields, which reflection
+	// cannot set one by one: a time.Time is made of them. A value that must
+	// not be copied starts fresh instead, so that the copy of a locked mutex
+	// is not locked.
+	if !mustNotCopy(val.Type()) {
+		newStruct.Set(val)
+	}
 	for i := 0; i < val.NumField(); i++ {
 		newField := newStruct.Field(i)
 		if !newField.CanSet() {
 			continue
 		}
-		// A nil interface has no value to copy.
-		if copied := reflect.ValueOf(Copy(newField.Interface())); copied.IsValid() {
+		field := val.Field(i)
+		newField.Set(field)
+		// A nil interface has no value to copy, and a Copy that returns any may
+		// return what the field cannot hold.
+		if copied := reflect.ValueOf(Copy(field.Interface())); copied.IsValid() && copied.Type().AssignableTo(newField.Type()) {
 			newField.Set(copied)
 		}
 	}
 	return newStruct.Interface(), true
 }
+
+// noCopyTypes memoizes mustNotCopy by reflect.Type.
+var noCopyTypes sync.Map
+
+// mustNotCopy reports whether a value of the struct type t must not be copied,
+// by the rule the transpiler applies (GALA-E0053): go vet's copylocks set,
+// strings.Builder and bytes.Buffer, and any struct or array holding one by
+// value.
+func mustNotCopy(t reflect.Type) bool {
+	if known, ok := noCopyTypes.Load(t); ok {
+		return known.(bool)
+	}
+	found := findNoCopy(t)
+	noCopyTypes.Store(t, found)
+	return found
+}
+
+func findNoCopy(t reflect.Type) bool {
+	for t.Kind() == reflect.Array {
+		t = t.Elem()
+	}
+	if t.Kind() != reflect.Struct {
+		return false
+	}
+	switch path, name := t.PkgPath(), t.Name(); {
+	case path == "sync" && name != "", path == "sync/atomic" && name != "",
+		path == "strings" && name == "Builder",
+		path == "bytes" && name == "Buffer",
+		name == "noCopy",
+		reflect.PointerTo(t).Implements(lockerType) && !t.Implements(lockerType):
+		return true
+	}
+	for i := 0; i < t.NumField(); i++ {
+		if findNoCopy(t.Field(i).Type) {
+			return true
+		}
+	}
+	return false
+}
+
+var lockerType = reflect.TypeFor[sync.Locker]()
 
 // holds reports whether the type assertion v.(t) succeeds.
 func holds(v any, t reflect.Type) bool {
