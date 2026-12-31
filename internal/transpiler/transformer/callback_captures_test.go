@@ -127,6 +127,8 @@ func TestCallbackVarCapture(t *testing.T) {
 		{"a function value rebound by a tuple", "val g = (x int) => x + n\n    if n > 1 {\n        val (g, k) = (g, 1)\n        f.Map(g)\n        Println(k)\n    }", `function value "g"`},
 		{"function values a tuple swaps", "val g = (x int) => x + n\n    val h = (x int) => x\n    if n > 1 {\n        val (g, h) = (h, g)\n        f.Map(h)\n        Println(g(1))\n    }", `function value "h"`},
 		{"a function value a loop assigns after the callback", "var g = (x int) => x + n\n    if n > 1 {\n        g = (x int) => x\n        for i := 0; i < 3; i++ {\n            f.Map(g)\n            g = (x int) => x + n\n        }\n    }", `function value "g"`},
+		{"a function value a loop's header assigns", "var g = (x int) => x + n\n    for i := 0; i < 1; g = (x int) => x {\n        f.Map(g)\n        i = i + 1\n    }", `function value "g"`},
+		{"a function value read by a closure written before", "var g = (x int) => x + n\n    if n > 1 {\n        g = (x int) => x\n        val submit = () => f.Map(g)\n        g = (x int) => x + n\n        submit()\n    }", `function value "g"`},
 		{"a function value assigned in a branch", "var g = (x int) => x\n    if n > 1 {\n        g = (x int) => x + n\n    }\n    f.Map(g)", `function value "g"`},
 		{"a placeholder in a call", `f.Map(plus(_, n))`, ""},
 		{"a function value bound with :=", "g := (x int) => x + n\n    f.Map(g)", `function value "g"`},
@@ -284,4 +286,29 @@ func TestCallbackGoStructFieldMethodValue(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "GALA-E0037")
 	assert.Contains(t, err.Error(), `var "s"`)
+}
+
+// TestCallbackPackageFuncVar: any function may assign a package-level function
+// variable, so an assignment in the function at hand does not settle it.
+func TestCallbackPackageFuncVar(t *testing.T) {
+	_, err := newConcurrencyTranspiler().Transpile(`package main
+
+import . "martianoff/gala/concurrent"
+
+var n = 0
+
+var g = (x int) => x
+
+func taint() {
+    g = (x int) => x + n
+}
+
+func main() {
+    g = (x int) => x
+    taint()
+    Println(FutureOf(1).Map(g).Get())
+}
+`, "")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "GALA-E0037")
 }

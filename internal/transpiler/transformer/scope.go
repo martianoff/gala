@@ -42,8 +42,9 @@ type scope struct {
 	// in an inner block does not settle what they capture. Allocated on first
 	// use.
 	assignedInClosure map[string]bool
-	// loop marks the scope of a for statement: what its body assigns a name
-	// may hold already when the body starts.
+	// loop marks the scopes a for statement pushes around its body: what the
+	// body or the header assigns a name may hold already when the body starts,
+	// or not yet.
 	loop bool
 	// fixedParams records the parameters lowered to a plain Go parameter that
 	// GALA still forbids reassigning: every function, method or lambda
@@ -672,27 +673,24 @@ func (t *galaASTTransformer) recordClosureVar(name, v string) {
 }
 
 // closureVarOf is the reassignable `var` the function value name is bound to
-// captures (recordClosureVar), "" for none known.
+// captures (recordClosureVar), "" for none known. A "" an inner block recorded
+// is what name holds only for the code that follows it there: not across a
+// loop or a function literal, which run it again or later, nor for a
+// package-level name, which any function called may assign.
 func (t *galaASTTransformer) closureVarOf(name string) string {
 	binding := t.bindingScope(name)
 	if binding == nil {
 		return ""
 	}
-	if binding.assignedInClosure[name] {
-		return binding.closureVar[name]
-	}
-	inLoop := false
-	for s := t.skipUseSite(t.currentScope); s != nil; s = t.skipUseSite(s.parent) {
-		if v, ok := s.closureVar[name]; ok || s == binding {
-			if inLoop && v == "" {
-				// The loop may have assigned name since.
-				return binding.closureVar[name]
-			}
+	trusted := binding.parent != nil && !binding.assignedInClosure[name]
+	for s := t.skipUseSite(t.currentScope); s != nil && s != binding; s = t.skipUseSite(s.parent) {
+		trusted = trusted && !s.loop
+		if v, ok := s.closureVar[name]; ok && (v != "" || trusted) {
 			return v
 		}
-		inLoop = inLoop || s.loop
+		trusted = trusted && !s.lambda
 	}
-	return ""
+	return binding.closureVar[name]
 }
 
 // isSendableBinding reports whether name resolves to a binding DECLARED with a
