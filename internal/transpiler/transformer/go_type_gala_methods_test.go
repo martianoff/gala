@@ -222,6 +222,9 @@ func TestGoTypeWithGalaMethods(t *testing.T) {
 		{"a field of a GALA struct", `func f() int = QWrap(QMakePlain(), "a").P.N`, ""},
 
 		{"an unknown field", `func f() int = QPlain(Zed = 1).N`, "GALA-E0045"},
+		// A local type hides the Go one of its name, and has none of its side.
+		{"a field of the Go type a local type hides", "func f() {\n    type Plain struct {}\n    Println(Plain(N = 1))\n}", "GALA-E0045"},
+		{"a Go method of the type a local type hides", "func f() {\n    type Plain struct { Q int }\n    Println(shut(Plain(Q = 1)))\n}", "it has no method Close"},
 		{"an unknown method", `func f() int = QMakePlain().Extr()`, "did you mean `Extra`?"},
 		// In its own package the value has a Go type, whose missing methods
 		// are left to Go.

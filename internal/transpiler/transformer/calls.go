@@ -6320,13 +6320,13 @@ func spreadFieldError(a argSrc, field, qualifiedName string) error {
 // which holds no fields for it: they are Go's.
 func (t *galaASTTransformer) goStructWithGalaMethods(fun ast.Expr, key string) *transpiler.GoTypeData {
 	meta := t.typeMetas[key]
-	if meta == nil || declaredInGala(meta) || meta.IsSealed || len(meta.FieldNames) > 0 || goDeclared(meta) {
+	_, name := extractTypeNameFromExpr(fun)
+	if meta == nil || declaredInGala(meta) || meta.IsSealed || len(meta.FieldNames) > 0 || goDeclared(meta) || t.isLocalTypeName(name) {
 		return nil
 	}
 	if td := t.goStructTypeData(fun); td != nil {
 		return td
 	}
-	_, name := extractTypeNameFromExpr(fun)
 	if td := t.dotImportedGoTypeWithGalaMethods(name); td != nil && td.Kind == "struct" {
 		return td
 	}
