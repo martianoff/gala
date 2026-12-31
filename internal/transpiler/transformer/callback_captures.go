@@ -200,14 +200,32 @@ func (t *galaASTTransformer) varInValue(e exprSrc, s *innerScope) *varCapture {
 func (t *galaASTTransformer) isPlaceholderFunc(e exprSrc) bool {
 	read := false
 	visitPlaceholders(e, func(n native.GalaNodeRef) {
-		// A `_` a statement in e binds (`for _, x := range xs`) is none.
-		read = read || n.Parent().Kind() == native.GalaKIND_primary
+		// A `_` a statement in e binds (`for _, x := range xs`) is none, and one
+		// in a statement before the last of a block in e is that statement's.
+		read = read || n.Parent().Kind() == native.GalaKIND_primary && !inEarlierStatement(n, e.node)
 	})
 	if !read {
 		return false
 	}
 	inArg, outside := placeholderSites(e)
 	return outside || inArg && t.resolveTranspilerTypeAsFuncType(t.trialArgType(e)) == nil
+}
+
+// inEarlierStatement reports whether n, below top, is in a statement of a
+// block below top that another statement follows.
+func inEarlierStatement(n, top native.GalaNodeRef) bool {
+	for ; n.Ok() && n != top; n = n.Parent() {
+		if n.Kind() != native.GalaKIND_statement {
+			continue
+		}
+		if p := n.Parent(); p.Kind() == native.GalaKIND_block {
+			stmts := (native.BlockNode{GalaNodeRef: p}).AllStatement()
+			if stmts[len(stmts)-1].GalaNodeRef != n {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // varInArm is varInValue of a branch or arm: the expression value, or the
@@ -235,7 +253,8 @@ func (t *galaASTTransformer) varInArm(value exprSrc, b blockSrc, s *innerScope) 
 	return t.varInValue(value, s)
 }
 
-// after is s once stmts have run: with the names they bind and assign.
+// after is s once stmts have run: with the names they bind and assign, and
+// those a function literal in them assigns, which may have run by then.
 func (t *galaASTTransformer) after(s *innerScope, stmts []stmtSrc) *innerScope {
 	for _, stmt := range stmts {
 		before := s
@@ -244,8 +263,18 @@ func (t *galaASTTransformer) after(s *innerScope, stmts []stmtSrc) *innerScope {
 			for _, name := range headerNames(stmt) {
 				inside = &innerScope{parent: inside, boundValue: boundValue{name: name}}
 			}
+			for _, bound := range headerAssigns(stmt) {
+				if !inside.hidesUpTo(bound.name, before) {
+					s = &innerScope{parent: s, boundValue: bound, valueAt: inside, maybe: true}
+				}
+			}
 			for _, block := range blocks {
-				s = t.maybeAfter(s, before, inside, block)
+				s = t.maybeAfter(s, before, inside, block, false)
+			}
+		}
+		for _, lambda := range nestedLambdas(stmt.at.node, nil) {
+			if block := lambda.Block(); block.Ok() {
+				s = t.maybeAfter(s, before, t.freeIn(before, lambda.GalaNodeRef), block.GalaNodeRef, true)
 			}
 		}
 		for _, bound := range t.boundValues(stmt) {
@@ -270,12 +299,38 @@ func headerNames(stmt stmtSrc) []string {
 	return nil
 }
 
+// headerAssigns is the values the header of stmt, a for, assigns:
+// `for ; i < 3; h = g`.
+func headerAssigns(stmt stmtSrc) []boundValue {
+	if stmt.kind != stmtFor {
+		return nil
+	}
+	c, ok := stmt.forStmt().clause()
+	if !ok {
+		return nil
+	}
+	var out []boundValue
+	for _, part := range [2]simpleSrc{c.init, c.post} {
+		if part.kind == simpleAssign {
+			out = append(out, assignedValues(part.assign())...)
+		}
+	}
+	return out
+}
+
 // maybeAfter is s once block, nested in a statement that starts in before and
 // binds what inside adds to it, may have run: with the values the outer names
-// it assigns hold at its end. A block that returns has no code after it.
-func (t *galaASTTransformer) maybeAfter(s, before, inside *innerScope, block native.GalaNodeRef) *innerScope {
+// it assigns hold at its end. A block that returns has no code after it, unless
+// it is the body of a function literal, called before that code.
+func (t *galaASTTransformer) maybeAfter(s, before, inside *innerScope, block native.GalaNodeRef, funcBody bool) *innerScope {
 	stmts := blockStatements(block)
-	if len(stmts) == 0 || stmts[len(stmts)-1].kind == stmtReturn {
+	if len(stmts) > 0 && stmts[len(stmts)-1].kind == stmtReturn {
+		if !funcBody {
+			return s
+		}
+		stmts = stmts[:len(stmts)-1]
+	}
+	if len(stmts) == 0 {
 		return s
 	}
 	start := t.freeIn(inside, block)
@@ -302,6 +357,23 @@ func nestedBlocks(n native.GalaNodeRef, out []native.GalaNodeRef) []native.GalaN
 	for i := range n.ChildCount() {
 		if c := n.Child(i).Node(); c.Ok() {
 			out = nestedBlocks(c, out)
+		}
+	}
+	return out
+}
+
+// nestedLambdas appends to out the outermost lambdas at or below n, outside any
+// block or match arm.
+func nestedLambdas(n native.GalaNodeRef, out []native.LambdaExpressionNode) []native.LambdaExpressionNode {
+	switch n.Kind() {
+	case native.GalaKIND_lambdaExpression:
+		return append(out, native.LambdaExpressionNode{GalaNodeRef: n})
+	case native.GalaKIND_block, native.GalaKIND_caseClause:
+		return out
+	}
+	for i := range n.ChildCount() {
+		if c := n.Child(i).Node(); c.Ok() {
+			out = nestedLambdas(c, out)
 		}
 	}
 	return out

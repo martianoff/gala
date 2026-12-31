@@ -139,6 +139,13 @@ It does **not** cover:
   one assigned to a `var` further down the same loop body.
   Declare a parameter you forward as `AsyncCallback[F]`, and each caller's
   closure is checked where it is written.
+- **A function variable assigned out of order.** The check follows assignments
+  in the order they are written, not along every path. One that a later loop
+  iteration, a closure that runs after a reassignment, or a by-name argument
+  that runs late gives a capturing function is missed. In the other direction,
+  once a branch or loop may have assigned a function capturing a `var`, the
+  variable stays rejected after it, even when the branch returned or put a safe
+  function back. Bind the callback to a `val` where you choose it.
 
 A `Sendable` function may be passed where an `AsyncCallback` is expected; the reverse is GALA-E0037.
 

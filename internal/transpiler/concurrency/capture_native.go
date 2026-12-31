@@ -33,35 +33,68 @@ func FunctionValueNative(e native.ExpressionNode) (captures, values []string) {
 // functionValue collects FunctionValueNative's result.
 type functionValue struct{ captures, values []string }
 
-// read adds what n, an expression or a statement yielding one, captures or
-// names. hidden is the names n may see bound outside it: each is left out.
-func (v *functionValue) read(n native.GalaNodeRef, hidden []string) {
+// valueScope is what precedes an expression in e: the statements before it in
+// each block around it, and the patterns of the match arms around it, outermost
+// first.
+type valueScope []native.GalaNodeRef
+
+// and is s with n inside it.
+func (s valueScope) and(n native.GalaNodeRef) valueScope { return append(slices.Clip(s), n) }
+
+// bind walks s, binding the names it declares. A pattern binds every identifier
+// it spells: hiding too many can only miss a capture, never invent one.
+func (s valueScope) bind(w *scopewalk.Walker) {
+	for _, n := range s {
+		switch n.Kind() {
+		case native.GalaKIND_expressionPattern, native.GalaKIND_typedPattern, native.GalaKIND_restPattern:
+			nativewalk.BindIdentifiersIn(w, n)
+		default:
+			nativewalk.New(w, nil).Walk(n)
+		}
+	}
+}
+
+// free is the free variables of n, written in s.
+func (s valueScope) free(n native.GalaNodeRef) []Capture {
+	c := newCaptureCollector()
+	c.walker.PushScope()
+	s.bind(c.walker)
+	c.out, c.index = nil, map[string]int{} // the scope's own uses
+	nativewalk.New(c.walker, nil).Walk(n)
+	return c.result()
+}
+
+// read adds what n, an expression or a statement yielding one, written in s,
+// captures or names.
+func (v *functionValue) read(n native.GalaNodeRef, s valueScope) {
 	for n.Ok() {
 		switch n.Kind() {
 		case native.GalaKIND_lambdaExpression, native.GalaKIND_partialFunctionLiteral:
-			for _, c := range FreeVariablesInSequenceNative(hidden, []native.GalaNodeRef{n}) {
+			for _, c := range s.free(n) {
 				if c.Used() {
 					v.captures = append(v.captures, c.Name)
 				}
 			}
 			return
-		case native.GalaKIND_identifier:
-			if name := parser.NativeText(n); !slices.Contains(hidden, name) {
-				v.values = append(v.values, name)
-			}
-			return
 		case native.GalaKIND_ifExpression:
 			for branch := range parser.NativeKids(n, native.GalaKIND_ifExprBranch) {
-				v.read(branch, hidden)
+				v.read(branch, s)
 			}
 			return
+		case native.GalaKIND_ifStatement:
+			ifs := native.IfStatementNode{GalaNodeRef: n}
+			for _, b := range ifs.AllBlock() {
+				v.read(b.GalaNodeRef, s)
+			}
+			n = ifs.IfStatement().GalaNodeRef
+			continue
 		case native.GalaKIND_postfixExpr:
 			if clauses := (native.PostfixExprNode{GalaNodeRef: n}).AllCaseClause(); len(clauses) > 0 {
 				for _, cc := range clauses {
-					bound := identifiersIn(hidden, cc.Pattern().GalaNodeRef)
-					v.read(cc.GetBodyBlock().GalaNodeRef, bound)
-					v.read(cc.GetBodyReturn().GalaNodeRef, bound)
-					v.read(cc.GetBodyStmt().GalaNodeRef, bound)
+					arm := s.and(cc.Pattern().GalaNodeRef)
+					v.read(cc.GetBodyBlock().GalaNodeRef, arm)
+					v.read(cc.GetBodyReturn().GalaNodeRef, arm)
+					v.read(cc.GetBodyStmt().GalaNodeRef, arm)
 				}
 				return
 			}
@@ -71,8 +104,8 @@ func (v *functionValue) read(n native.GalaNodeRef, hidden []string) {
 				return
 			}
 			last := len(statements) - 1
-			for _, s := range statements[:last] {
-				hidden = identifiersIn(hidden, s.GalaNodeRef)
+			for _, before := range statements[:last] {
+				s = s.and(before.GalaNodeRef)
 			}
 			n = statements[last].GalaNodeRef
 			continue
@@ -80,7 +113,16 @@ func (v *functionValue) read(n native.GalaNodeRef, hidden []string) {
 			n = (native.ReturnStatementNode{GalaNodeRef: n}).Expression().GalaNodeRef
 			continue
 		case native.GalaKIND_primary:
-			if elems := (native.PrimaryNode{GalaNodeRef: n}).TupleExpressionList().AllExpression(); len(elems) > 0 {
+			prim := native.PrimaryNode{GalaNodeRef: n}
+			if prim.Identifier().Ok() {
+				if len(s.free(n)) > 0 {
+					v.values = append(v.values, parser.NativeText(n))
+					return
+				}
+				n, s = s.valOf(n)
+				continue
+			}
+			if elems := prim.TupleExpressionList().AllExpression(); len(elems) > 0 {
 				if len(elems) > 1 {
 					return // a tuple
 				}
@@ -88,26 +130,46 @@ func (v *functionValue) read(n native.GalaNodeRef, hidden []string) {
 				continue
 			}
 		}
-		if n.ChildCount() != 1 {
-			return
-		}
-		n = n.Child(0).Node()
+		n = soleChild(n)
 	}
 }
 
-// identifiersIn is names and every identifier n spells, a superset of the
-// names it binds: hiding too many can only miss a capture, never invent one.
-func identifiersIn(names []string, n native.GalaNodeRef) []string {
-	names = slices.Clip(names)
-	if n.Ok() {
-		n.Walk(func(n native.GalaNodeRef) bool {
-			if n.Kind() == native.GalaKIND_identifier {
-				names = append(names, parser.NativeText(n))
+// valOf is the initializer of the `val` that use, the expression naming what s
+// binds, reads, and the scope it is written in; no node when s binds the name
+// otherwise.
+func (s valueScope) valOf(use native.GalaNodeRef) (native.GalaNodeRef, valueScope) {
+	for i := len(s) - 1; i >= 0; i-- {
+		if len(s[i:i+1].free(use)) > 0 {
+			continue // bound further out
+		}
+		n := s[i]
+		for n.Ok() && n.Kind() != native.GalaKIND_valDeclaration {
+			n = soleChild(n)
+		}
+		if !n.Ok() {
+			break
+		}
+		d := native.ValDeclarationNode{GalaNodeRef: n}
+		names, inits := d.IdentifierList().AllIdentifier(), d.ExpressionList().AllExpression()
+		if len(names) != len(inits) {
+			break
+		}
+		for k, name := range names {
+			if name.GetText() == parser.NativeText(use) {
+				return inits[k].GalaNodeRef, s[:i]
 			}
-			return true
-		})
+		}
+		break
 	}
-	return names
+	return native.GalaNodeRef{}, nil
+}
+
+// soleChild is n's one child when that is a node, no node otherwise.
+func soleChild(n native.GalaNodeRef) native.GalaNodeRef {
+	if n.ChildCount() != 1 {
+		return native.GalaNodeRef{}
+	}
+	return n.Child(0).Node()
 }
 
 // TupleElementsNative is the elements of e when it is a written tuple
@@ -120,10 +182,7 @@ func TupleElementsNative(e native.ExpressionNode) []native.ExpressionNode {
 				return elems
 			}
 		}
-		if n.ChildCount() != 1 {
-			return nil
-		}
-		n = n.Child(0).Node()
+		n = soleChild(n)
 	}
 	return nil
 }

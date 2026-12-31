@@ -110,6 +110,11 @@ var captureOptions = scopewalk.Options{ParseInterpolations: true}
 func capturesOf(walk func(*scopewalk.Walker)) []Capture {
 	c := newCaptureCollector()
 	walk(c.walker)
+	return c.result()
+}
+
+// result is the captures c collected.
+func (c *captureCollector) result() []Capture {
 	if err := c.walker.Err(); err != nil {
 		// The captures are incomplete, and a safety check cannot rest on
 		// them: a transpiler defect, which the transformer reports as one
