@@ -234,6 +234,20 @@ func (t *galaASTTransformer) namesGoType(fun ast.Expr) bool {
 	return t.goTypeInfo.GetTypeData(t.goQualifiedName(pkg.Name, sel.Sel.Name)) != nil
 }
 
+// namesDotImportedGoTypeWithGalaMethods reports whether fun is the bare name of
+// a type a dot-imported package declares in Go and gives methods in GALA, no
+// companion Apply among them: a call of it on one value converts
+// (convertsToGoTypeWithGalaMethods). namesGoType takes its name for a GALA
+// type's.
+func (t *galaASTTransformer) namesDotImportedGoTypeWithGalaMethods(fun ast.Expr) bool {
+	id, ok := fun.(*ast.Ident)
+	if !ok || t.goTypeInfo == nil || t.dotImportedGoTypeKeyOf(id.Name) == "" || t.shadowingScope(id.Name) != nil || t.isActiveTypeParam(id.Name) {
+		return false
+	}
+	meta := t.getTypeMeta(id.Name)
+	return meta != nil && meta.Methods["Apply"] == nil && t.goDataWithGalaMethods(fun, meta) != nil
+}
+
 // inferCallExprType infers the return type of a call expression.
 // Extracted from getExprTypeNameManualUncached for readability.
 func (t *galaASTTransformer) inferCallExprType(e *ast.CallExpr) transpiler.Type {
@@ -259,7 +273,7 @@ func (t *galaASTTransformer) inferCallExprType(e *ast.CallExpr) transpiler.Type 
 	}
 	// So has a conversion to a Go type, `sort.StringSlice(xs)` or
 	// `pkg.Bag[string](xs)`.
-	if len(e.Args) == 1 && t.namesGoType(convFun) {
+	if len(e.Args) == 1 && (t.namesGoType(convFun) || t.namesDotImportedGoTypeWithGalaMethods(convFun)) {
 		return t.astTypeToTranspilerType(convFun)
 	}
 	// So has a conversion to a type parameter of the enclosing declaration,
