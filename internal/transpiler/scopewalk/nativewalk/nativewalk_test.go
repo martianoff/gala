@@ -2,6 +2,8 @@ package nativewalk
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"testing"
 
 	"martianoff/gala/internal/parser"
@@ -20,7 +22,8 @@ var (
 )
 
 func (r *recorder) Reference(name string, at scopewalk.Site, use scopewalk.Use) {
-	r.events = append(r.events, fmt.Sprintf("%s at %d:%d %q %+v", name, at.Line, at.Column, at.Text, use))
+	// Path and Whole, as the golden holds them; TestCalledNames covers Called.
+	r.events = append(r.events, fmt.Sprintf("%s at %d:%d %q {Path:%s Whole:%t}", name, at.Line, at.Column, at.Text, use.Path, use.Whole))
 }
 
 // optionSet is one set of options the walks run under, and its hook.
@@ -77,6 +80,52 @@ val h = { case n => n + k }
 
 struct Point(x int = origin, y int = x)
 `,
+}
+
+// calledNames records, for each name referenced, whether each use calls it.
+type calledNames map[string][]bool
+
+var _ scopewalk.Visitor = calledNames(nil)
+
+func (c calledNames) Reference(name string, _ scopewalk.Site, use scopewalk.Use) {
+	c[name] = append(c[name], use.Called)
+}
+
+// TestCalledNames covers Use.Called: true for the callee of a call alone, not
+// for a name passed, read, indexed, given type arguments or called through a
+// member.
+func TestCalledNames(t *testing.T) {
+	p := parser.NewAntlrGalaParser().ParseFile(`package main
+
+func f() {
+    a(1)
+    b()
+    c(d)
+    val x = e
+    g[0]
+    h[int](1)
+    i.j(2)
+    (k)(3)
+    l(4) match { case _ => m }
+    n("x")(o)
+}
+`)
+	if err := p.Err(); err != nil {
+		t.Fatal(err)
+	}
+	tree, err := p.Native.Tree()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := calledNames{}
+	New(scopewalk.New(got, scopewalk.Options{}), nil).Walk(tree.Root())
+	want := calledNames{
+		"a": {true}, "b": {true}, "c": {true}, "d": {false}, "e": {false}, "g": {false}, "h": {false},
+		"i": {false}, "int": {false}, "k": {false}, "l": {true}, "m": {false}, "n": {true}, "o": {false},
+	}
+	if !maps.EqualFunc(got, want, slices.Equal[[]bool]) {
+		t.Errorf("got %v, want %v", got, want)
+	}
 }
 
 // discard is a Visitor that drops what it is told.

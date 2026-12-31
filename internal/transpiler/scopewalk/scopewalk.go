@@ -77,11 +77,15 @@ import (
 //     `match` subject — anything other than a pure field read.
 //   - Path is the dotted pure field-read chain applied to the name (`x.a.b` →
 //     "a.b"), set only when Whole is false.
+//   - Called is true when the call directly follows the name (`f(x)`): a
+//     whole use that takes nothing of the name as a value. A call with
+//     written type arguments, `f[int](x)`, is not one.
 //
-// A consumer that only needs "was this name referenced at all" ignores both.
+// A consumer that only needs "was this name referenced at all" ignores all three.
 type Use struct {
-	Path  string
-	Whole bool
+	Path   string
+	Whole  bool
+	Called bool
 }
 
 // Site is the token a reference is reported at: normally the identifier

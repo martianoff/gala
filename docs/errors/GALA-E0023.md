@@ -200,8 +200,8 @@ for a guaranteed absence of false positives:
   every file in the compilation, not just files that import it
   directly. It has to be that broad: the missing package is usually one
   a *dependency* imported. `std` dot-imports `go_builtins`, so a file
-  that imports nothing at all still resolves bare `Panic` through
-  std's closure; if `go_builtins` did not load, that name goes missing
+  that imports nothing at all still resolves a bare `Panic(...)` call
+  through std's closure; if `go_builtins` did not load, that name goes missing
   with nothing in the file to hint why, and reporting it would blame
   the author for an environmental failure. The same applies to a *dot* import of a Go
   package that contributed no symbols at all — dot-importing is what

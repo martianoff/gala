@@ -462,7 +462,7 @@ func (a *galaAnalyzer) fileImportsFullyLoaded(imports []fileImport, richAST *tra
 	// in this compilation. The file's own import list is not enough to decide
 	// this: the missing package is usually one a DEPENDENCY imported. std
 	// dot-imports go_builtins, for instance, so a file that imports nothing
-	// still resolves bare `Panic` through std's closure — and if go_builtins
+	// still resolves a bare `Panic(...)` call through std's closure — and if go_builtins
 	// did not load, that name goes missing without anything in the file
 	// hinting why. Reporting it as undefined would blame the author for an
 	// environmental failure.
@@ -997,11 +997,10 @@ func addQualifierOf(q map[string]bool, qualified string) {
 // Reference implements scopewalk.Visitor. The shared walker calls it for every
 // value-position identifier no enclosing scope binds; anything that does not
 // then resolve through the compilation's symbol table is the error this pass
-// exists to raise. `use` describes how the name was used, which this pass does
-// not need — existence is existence however the name is spelled at the call
-// site.
+// exists to raise. Existence does not depend on how the name is used, but for a
+// bare call of `Panic` (see resolves), which use.Called tells.
 func (c *undefChecker) Reference(name string, at scopewalk.Site, use scopewalk.Use) {
-	if c.resolves(name) || c.fileVals[name] {
+	if c.resolves(name, use.Called) || c.fileVals[name] {
 		c.reportFieldNamedVal(name, at)
 		return
 	}
@@ -1013,8 +1012,9 @@ func (c *undefChecker) Reference(name string, at scopewalk.Site, use scopewalk.U
 
 // resolves reports whether `name` denotes anything at all. Scope is already
 // handled by the shared walker — it only reports names no scope binds — so this
-// consults the compilation's symbol table alone.
-func (c *undefChecker) resolves(name string) bool {
+// consults the compilation's symbol table alone. called reports whether the
+// name is a call's callee.
+func (c *undefChecker) resolves(name string, called bool) bool {
 	if name == "" {
 		return true
 	}
@@ -1033,8 +1033,8 @@ func (c *undefChecker) resolves(name string) bool {
 	}
 	if c.declared[name] {
 		// A bare call of go_builtins' Panic is lowered to Go's builtin, so it
-		// needs no import.
-		return name == transformer.PanicWrapperName || !c.scope.hides(name)
+		// needs no import. Used as a value, Panic is a name like any other.
+		return called && name == transformer.PanicWrapperName || !c.scope.hides(name)
 	}
 	return c.isGeneratedMethodForm(name)
 }
