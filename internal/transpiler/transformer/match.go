@@ -1283,6 +1283,10 @@ func (t *galaASTTransformer) inferCommonResultTypeAt(types []transpiler.Type, pa
 		if typ.IsNil() {
 			continue
 		}
+		if transpiler.SameButMarkers(refType, typ) {
+			refType = transpiler.UnionMarkers(refType, typ)
+			continue
+		}
 		// Note: NilType (from nil literal) is allowed and checked in typesCompatible
 		if t.typesCompatible(refType, typ) {
 			continue

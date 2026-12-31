@@ -192,9 +192,12 @@ func (t *galaASTTransformer) lowerLambda(l lambdaSrc, expectedRetType ast.Expr, 
 			var expType transpiler.Type
 			sendable := false
 			if i < len(expectedParamTypes) && expectedParamTypes[i] != nil {
-				// The body sees the type a boundary marker marks.
-				sendable = transpiler.IsSendable(expectedParamTypes[i])
-				expType = transpiler.WithoutMarkers(expectedParamTypes[i])
+				// The body sees the type a boundary marker marks. A function
+				// a Sendable slot takes was checked when it was passed; any
+				// other value was not.
+				expType, _ = transpiler.UnwrapSendable(expectedParamTypes[i])
+				sendable = transpiler.IsSendable(t.boundarySlot(expectedParamTypes[i], false)) &&
+					t.resolveTranspilerTypeAsFuncType(expType) != nil
 			}
 			// The slot names this parameter but (part of) its type could not be
 			// resolved: see the check below.
@@ -1043,7 +1046,7 @@ func (t *galaASTTransformer) unifyBlockReturnTypes(types []ast.Expr) ast.Expr {
 // Returns nil if neither is clearly more specific or the types are incompatible.
 func (t *galaASTTransformer) pickMoreSpecificType(a, b transpiler.Type) transpiler.Type {
 	if transpiler.SameButMarkers(a, b) {
-		return a
+		return transpiler.UnionMarkers(a, b)
 	}
 	genA, aIsGen := a.(transpiler.GenericType)
 	genB, bIsGen := b.(transpiler.GenericType)
@@ -1791,7 +1794,6 @@ func (t *galaASTTransformer) tryRewriteAsPlaceholderLambda(
 	if placeholderCount == 0 {
 		return nil, false, nil
 	}
-	ft = transpiler.WithoutMarkers(ft).(transpiler.FuncType)
 	if e.node.Ok() {
 		t.nativeShape(e.node, "placeholder")
 	}
@@ -1802,10 +1804,11 @@ func (t *galaASTTransformer) tryRewriteAsPlaceholderLambda(
 	paramTypes := make([]transpiler.Type, placeholderCount)
 	for i := 0; i < placeholderCount; i++ {
 		if i < len(ft.Params) && ft.Params[i] != nil && !ft.Params[i].IsNil() {
-			paramTypes[i] = ft.Params[i]
+			// The body sees the type a boundary marker marks.
+			paramTypes[i], _ = transpiler.UnwrapSendable(ft.Params[i])
 			// A variadic slot's `...T` parameter is a slice of T in the body.
 			if ft.IsVariadicParam(i) {
-				paramTypes[i] = transpiler.ArrayType{Elem: ft.Params[i]}
+				paramTypes[i] = transpiler.ArrayType{Elem: paramTypes[i]}
 			}
 		} else {
 			paramTypes[i] = transpiler.BasicType{Name: "any"}
