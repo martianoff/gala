@@ -292,6 +292,7 @@ go_test(
         "go_results_test.go",
         "go_sibling_methods_test.go",
         "go_subpackage_import_path_test.go",
+        "go_type_gala_methods_test.go",
         "go_unknown_method_test.go",
         "hidden_own_types_internal_test.go",
         "hidden_own_types_test.go",

@@ -15,6 +15,7 @@ go_library(
         "field_method_names.go",
         "file_checks_native.go",
         "go_builtin_names.go",
+        "go_declared_types.go",
         "go_export_importer.go",
         "go_export_table.go",
         "go_keyword_names.go",

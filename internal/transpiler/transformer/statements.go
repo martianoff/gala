@@ -1076,11 +1076,11 @@ func (t *galaASTTransformer) closeProblem(typ transpiler.Type) string {
 	}
 	if impl, ok := t.implTypeOf(typ); ok {
 		field, isField := impl.meta.Fields["Close"]
+		if inGo := t.goFieldType(typ, "Close"); impl.meta.DeclaredInGo && inGo != nil {
+			return t.closeFieldProblem(inGo, impl.meta.TypeParams)
+		}
 		if !isField {
-			// A struct declared in Go that has GALA methods too may have a
-			// Close its metadata does not record.
-			inGo := !declaredInGala(impl.meta) && t.goStructData(typ) != nil
-			if !inGo && t.canJudgeMembers(impl.meta, typ) && !t.hasMemberOrGoMethod(impl.meta, "Close") && !t.declaredOnAlias(impl.meta, "Close") {
+			if !impl.meta.MissesGoMethods && t.canJudgeMembers(impl.meta, typ) && !t.hasMemberOrGoMethod(impl.meta, "Close") && !t.declaredOnAlias(impl.meta, "Close") {
 				return closeMissing
 			}
 			return ""
@@ -1094,11 +1094,7 @@ func (t *galaASTTransformer) closeProblem(typ transpiler.Type) string {
 		return t.closeFieldProblem(field, impl.meta.TypeParams)
 	}
 	if data := t.goStructData(typ); data != nil && data.Methods["Close"] == nil {
-		field := data.Fields["Close"]
-		if field == nil {
-			field = data.PromotedFields["Close"]
-		}
-		return t.closeFieldProblem(field, data.TypeParams)
+		return t.closeFieldProblem(t.goFieldType(typ, "Close"), data.TypeParams)
 	}
 	return ""
 }
@@ -1185,7 +1181,7 @@ func (t *galaASTTransformer) goStructData(typ transpiler.Type) *transpiler.GoTyp
 func (t *galaASTTransformer) closableField(typ transpiler.Type) string {
 	var names []string
 	var types map[string]transpiler.Type
-	if impl, ok := t.implTypeOf(typ); ok {
+	if impl, ok := t.implTypeOf(typ); ok && !impl.meta.DeclaredInGo {
 		if impl.meta.IsSealed {
 			return ""
 		}

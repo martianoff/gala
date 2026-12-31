@@ -1356,7 +1356,8 @@ func (t *galaASTTransformer) substituteGoTypeParams(typ transpiler.Type, paramMa
 
 // substituteInTypeDepth is the depth-tracked implementation of substituteInType.
 // qualifiedToo also substitutes a package-qualified NamedType whose bare name
-// is a key of paramMap.
+// is a key of paramMap, unless it carries an import path, as no type parameter
+// does: `testing.T` in a method of `Box[T]` is not its T.
 // It guards against pathological cycles (e.g., a type map that maps T -> Foo[T])
 // by bailing out past maxTypeSubstDepth levels and returning the un-substituted
 // subterm. A runtime-visible panic would mask the root cause; the defensive
@@ -1381,7 +1382,7 @@ func (t *galaASTTransformer) substituteInTypeDepth(typ transpiler.Type, paramMap
 		}
 		return v
 	case transpiler.NamedType:
-		if concrete, ok := paramMap[v.Name]; ok && (qualifiedToo || v.Package == "") {
+		if concrete, ok := paramMap[v.Name]; ok && (v.Package == "" || qualifiedToo && v.ImportPath == "") {
 			return concrete
 		}
 		return v

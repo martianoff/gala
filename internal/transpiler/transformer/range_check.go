@@ -27,7 +27,7 @@ import (
 func (t *galaASTTransformer) rangeOverGalaTypeError(e exprSrc, xType transpiler.Type) error {
 	xType = unwrapValueMarkers(xType)
 	impl, ok := t.implTypeOf(xType)
-	if !ok || impl.meta.IsOpaque {
+	if !ok || impl.meta.IsOpaque || impl.meta.DeclaredInGo {
 		return nil
 	}
 	// A multi-line expression is spelled on one line in the message and in

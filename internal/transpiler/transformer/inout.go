@@ -706,7 +706,7 @@ func (t *galaASTTransformer) goDeclaredType(typ transpiler.Type, free []string) 
 		return "", nil, nil
 	}
 	ownGo := own && t.isOwnGoType(name)
-	if !ownGo && t.getTypeMeta(typ.BaseName()) != nil || !qualified && (slices.Contains(free, name) || t.isActiveTypeParam(name)) {
+	if !ownGo && t.isGalaDeclared(typ.BaseName()) || !qualified && (slices.Contains(free, name) || t.isActiveTypeParam(name)) {
 		return "", nil, nil
 	}
 	key, data = t.goTypeDataFor(typ)

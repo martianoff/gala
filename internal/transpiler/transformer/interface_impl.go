@@ -46,6 +46,7 @@ type implType struct {
 	meta    *transpiler.TypeMetadata
 	args    []transpiler.Type
 	pointer bool
+	base    transpiler.Type // the type itself, without its type arguments
 }
 
 // checkInterfaceSlot rejects expr, the lowered value written at at that fills
@@ -280,6 +281,7 @@ func (t *galaASTTransformer) implTypeOf(typ transpiler.Type) (implType, bool) {
 	if n, ok := base.(transpiler.NamedType); ok && t.isGoTyped(n) {
 		return implType{}, false
 	}
+	out.base = base
 	out.meta = t.getTypeMeta(base.BaseName())
 	if out.meta == nil || out.meta.IsInterface || goDeclared(out.meta) || len(out.args) != len(out.meta.TypeParams) || slices.ContainsFunc(out.args, transpiler.IsUnusable) {
 		return implType{}, false
@@ -294,6 +296,9 @@ func (t *galaASTTransformer) implTypeOf(typ transpiler.Type) (implType, bool) {
 func (t *galaASTTransformer) implMismatch(impl implType, want ifaceMethod) (why, hint string) {
 	signatureHint := "declare " + want.name + " with the interface's exact signature"
 	m := impl.meta.Methods[want.name]
+	if m == nil && impl.meta.DeclaredInGo {
+		return t.goImplMismatch(impl, want)
+	}
 	if m == nil {
 		// Without Go type info, methods .go files of the package declare are
 		// not known.
@@ -315,8 +320,7 @@ func (t *galaASTTransformer) implMismatch(impl implType, want ifaceMethod) (why,
 		return "", ""
 	}
 	if m.PointerReceiver && !impl.pointer {
-		return fmt.Sprintf("method %s has a pointer receiver, so only a pointer to the value implements it", want.name),
-			"pass a pointer to the value, or declare " + want.name + " on a value receiver"
+		return pointerMethodMismatch(want.name)
 	}
 	if !want.exact {
 		return "", ""
@@ -329,6 +333,31 @@ func (t *galaASTTransformer) implMismatch(impl implType, want ifaceMethod) (why,
 		return why, signatureHint
 	}
 	return "", ""
+}
+
+// goImplMismatch is implMismatch for a method that impl's type, one declared in
+// Go, does not declare in GALA. Whether the signature of one it has in Go fits
+// is left to Go, as for any Go type.
+func (t *galaASTTransformer) goImplMismatch(impl implType, want ifaceMethod) (why, hint string) {
+	_, data := t.goTypeDataFor(impl.base)
+	switch {
+	case data == nil || impl.meta.MissesGoMethods || t.declaredOnAlias(impl.meta, want.name):
+		return "", ""
+	case data.Methods[want.name] == nil && !visibleFrom(want.name, impl.meta, t.packageName):
+		return "", "" // Go's unexported methods are not recorded for an importer
+	case data.Methods[want.name] == nil:
+		return "it has no method " + want.name, "declare " + want.name + " with the interface's exact signature"
+	case data.PointerMethods[want.name] && !impl.pointer:
+		return pointerMethodMismatch(want.name)
+	}
+	return "", ""
+}
+
+// pointerMethodMismatch is implMismatch for a value whose method name is
+// declared on a pointer receiver.
+func pointerMethodMismatch(name string) (why, hint string) {
+	return fmt.Sprintf("method %s has a pointer receiver, so only a pointer to the value implements it", name),
+		"pass a pointer to the value, or declare " + name + " on a value receiver"
 }
 
 // signatureMismatch says how the signature of have, a method, differs from

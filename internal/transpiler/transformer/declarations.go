@@ -1481,7 +1481,7 @@ func (t *galaASTTransformer) goNamedFuncTypeOf(typ transpiler.Type) *transpiler.
 	// The Go lookup misses cheaply for most names; the GALA one runs only
 	// for a Go function type, to make sure no GALA type hides it.
 	ft := t.goNamedFuncType(name)
-	if ft == nil || len(ft.Results) > 1 || t.getTypeMeta(name) != nil {
+	if ft == nil || len(ft.Results) > 1 || t.isGalaDeclared(name) {
 		return nil
 	}
 	return ft
@@ -1506,7 +1506,14 @@ func (t *galaASTTransformer) isGoNamedFuncType(typ transpiler.Type) bool {
 		return false
 	}
 	ft, _ := t.goNamedFuncSignature(name)
-	return ft != nil && t.getTypeMeta(name) == nil
+	return ft != nil && !t.isGalaDeclared(name)
+}
+
+// isGalaDeclared reports whether name is a type with metadata that is not
+// declared in Go: one that hides a Go type of its name.
+func (t *galaASTTransformer) isGalaDeclared(name string) bool {
+	meta := t.getTypeMeta(name)
+	return meta != nil && !meta.DeclaredInGo
 }
 
 // shorthandDecl is a struct shorthand declaration as lowerShorthandDecl reads

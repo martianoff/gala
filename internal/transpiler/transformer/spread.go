@@ -226,7 +226,7 @@ func (t *galaASTTransformer) spreadNotSliceHint(argType, elem transpiler.Type, e
 		plain = "pass it as one argument, without `...`"
 	}
 	if impl, isGala := t.implTypeOf(argType); isGala {
-		if impl.meta.IsOpaque {
+		if impl.meta.IsOpaque || impl.meta.DeclaredInGo {
 			return "", false
 		}
 		if !same && t.hasMemberOrGoMethod(impl.meta, "ToGoSlice") && t.goSliceFits(impl, elem) {

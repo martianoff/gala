@@ -1,0 +1,42 @@
+package main
+
+import "martianoff/gala/examples/go_struct_gala_methods/lib"
+
+// A type declared in Go keeps its fields and methods when its package also
+// gives it methods in GALA: it can be constructed with its fields, and its Go
+// methods implement an interface or a constraint (#1885, #1887).
+
+type Closes interface {
+    Close() error
+}
+
+type Nexter[T any, C any] interface {
+    Next(f func(T) T) C
+}
+
+func shut(c Closes) bool = c.Close() == nil
+
+func advance[T any, C Nexter[T, C]](c C, f func(T) T) C = c.Next(f)
+
+func main() {
+    val p = lib.Plain(N = 1, Name = "a")
+    Println(p.N, p.Name, p.Extra(), p.Load())
+    Println(shut(p))
+    Println(advance(p, _ + 1).N)
+
+    val noted = lib.Noted(5)
+    Println(noted.N, noted.Note(), noted.Extra())
+
+    var q = lib.Plain(N = 7)
+    q.Bump()
+    Println(q.N)
+
+    val held = lib.Held(3)
+    Println(held.Tag, held.Own(), held.FromBase())
+
+    val box = lib.Box[int](V = 3)
+    Println(box.Get(), box.Twice(_ * 2))
+
+    val level = lib.Level(2)
+    Println(level.Up(), level.Down())
+}

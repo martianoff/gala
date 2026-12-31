@@ -191,10 +191,15 @@ func (t *galaASTTransformer) unknownMethodError(
 	// A hand-written .go file of the type's package may declare methods on it
 	// too: they are part of its method set as much as the GALA ones.
 	goMethods := t.goMethodsOnGalaType(typeMeta)
+	if typeMeta.DeclaredInGo {
+		if _, data := t.goTypeDataFor(receiverBase(derefType(recvType))); data != nil {
+			goMethods = data.Methods
+		}
+	}
 	if _, declared := goMethods[method]; declared {
 		return nil
 	}
-	if !t.canJudgeMembers(typeMeta, recvType) || t.mayHaveGoMember(typeMeta, recvType, method) {
+	if !t.canJudgeMembers(typeMeta, recvType) || typeMeta.MissesGoMethods {
 		return nil
 	}
 	// A field holding a function is called the same way a method is; the field
@@ -204,7 +209,12 @@ func (t *galaASTTransformer) unknownMethodError(
 	// receiver here is only a selector, and one resolved to the wrong type —
 	// a Go `fs.FileInfo` taken for a GALA struct of that name — must not be
 	// judged by that type's fields.
-	if fieldType, isField := typeMeta.Fields[method]; isField {
+	fieldType, isField := typeMeta.Fields[method]
+	if typeMeta.DeclaredInGo {
+		fieldType = t.goFieldType(recvType, method)
+		isField = fieldType != nil
+	}
+	if isField {
 		if t.nonCallableType(fieldType, typeMeta.TypeParams) {
 			return fieldNotCallableError(typeMeta, method, fieldType, line, col, exact)
 		}
@@ -222,30 +232,17 @@ func (t *galaASTTransformer) unknownMethodError(
 	return err
 }
 
-// mayHaveGoMember reports whether typ, a value of the type typeMeta describes,
-// has or may have a callable member name from hand-written Go that the
-// metadata does not record. That is a type its package declares in Go and
-// gives methods in GALA: the metadata holds those methods only. When the Go
-// struct embeds a type, or the type is an alias, a method may be unknown too.
-func (t *galaASTTransformer) mayHaveGoMember(typeMeta *transpiler.TypeMetadata, typ transpiler.Type, name string) bool {
-	if declaredInGala(typeMeta) {
-		return false
-	}
-	for _, m := range typeMeta.Methods {
-		if m.GoDeclared {
-			return false // synthesized from the Go type, whole method set and all
-		}
-	}
-	if p, ok := typ.(transpiler.PointerType); ok {
-		typ = p.Elem
-	}
-	_, data := t.goTypeDataFor(receiverBase(typ))
+// goFieldType is the type of the field name of typ, a Go struct or a pointer to
+// one, promoted ones included; nil when it has none.
+func (t *galaASTTransformer) goFieldType(typ transpiler.Type, name string) transpiler.Type {
+	data := t.goStructData(typ)
 	if data == nil {
-		return false
+		return nil
 	}
-	field := data.Fields[name]
-	return data.Embeds || data.Kind == "alias" || data.Methods[name] != nil ||
-		field != nil && !t.nonCallableType(field, data.TypeParams)
+	if field := data.Fields[name]; field != nil {
+		return field
+	}
+	return data.PromotedFields[name]
 }
 
 // checkMethodVisibility rejects a call of a method another package's GALA type

@@ -10,8 +10,8 @@ import (
 // TestGoMethodsOfTypeWithGalaMethods covers a Go struct that its package also
 // gives methods in GALA: the methods declared in Go, one returning
 // (int, error) included, and one promoted from an embedded GALA struct are
-// found beside those. A misspelled method, or a call of a field that is no
-// function, is still GALA-E0044 on a struct that embeds nothing.
+// found beside those. On a struct that embeds nothing a misspelled method is
+// still GALA-E0044, and a call of a field that is no function GALA-E0054.
 func TestGoMethodsOfTypeWithGalaMethods(t *testing.T) {
 	transpile := func(body string) error {
 		files, _ := samePackageModule("lib", `package lib
@@ -49,7 +49,7 @@ func (h Holder) Own() int = 3
 
 	err = transpile("func run(p lib.Plain) int = p.N()\n")
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "GALA-E0044")
+	assert.Contains(t, err.Error(), "GALA-E0054")
 }
 
 // TestEmbeddedFSMethods covers std's EmbeddedFS, a prelude type declared in Go:

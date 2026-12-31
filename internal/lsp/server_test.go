@@ -425,6 +425,50 @@ func TestCompletion_DotOnBindVar_NoContinuation(t *testing.T) {
 	}
 }
 
+// A value of a type declared in Go that its package also gives methods in GALA
+// completes with both sides, each member once.
+func TestCompletion_DotOnGoTypeWithGalaMethods(t *testing.T) {
+	h := newHarness(t)
+	src := "package main\n" +
+		"\n" +
+		"func (p Plain) Extra() int = 1\n" +
+		"\n" +
+		"func show(p Plain) {\n" +
+		"    p.\n" +
+		"}\n"
+	dir := t.TempDir()
+	goSrc := "package main\n\ntype Plain struct{ N int }\n\nfunc (p Plain) Load() (int, error) { return p.N, nil }\n"
+	if err := os.WriteFile(filepath.Join(dir, "plain.go"), []byte(goSrc), 0644); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "main.gala")
+	if err := os.WriteFile(path, []byte(src), 0644); err != nil {
+		t.Fatal(err)
+	}
+	uri := fileURIForPath(path)
+	if err := h.DidOpen(uri, "gala", src); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(300 * time.Millisecond)
+
+	list, err := h.Completion(uri, 5, 6) // past the dot of "    p."
+	if err != nil {
+		t.Fatal(err)
+	}
+	labels := labelSlice(list)
+	for _, want := range []string{"N", "Load", "Extra"} {
+		n := 0
+		for _, l := range labels {
+			if name, _, _ := strings.Cut(l, "("); name == want {
+				n++
+			}
+		}
+		if n != 1 {
+			t.Errorf("%s offered %d times, want once: %v", want, n, labels)
+		}
+	}
+}
+
 // Completion on a value whose type comes from a Go package (go_interop.Mutex
 // has Lock/Unlock methods defined in Go). Reproduces the "no suggestions on Go
 // native types" report.

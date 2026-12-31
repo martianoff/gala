@@ -495,6 +495,16 @@ func typeSpecificCompletions(richAST *transpiler.RichAST, typeName string, snipp
 			completionRef{Kind: refKindMember, Key: ownerKey, Name: name}))
 	}
 
+	// What Go declares of a type that has GALA methods too, but a method the
+	// GALA one shadows.
+	if tm.DeclaredInGo {
+		for _, item := range goTypeCompletions(richAST, typeName) {
+			if tm.Methods[item.FilterText] == nil {
+				items = append(items, item)
+			}
+		}
+	}
+
 	// Fields
 	for _, fn := range tm.FieldNames {
 		if !tm.IsGalaField(fn) {

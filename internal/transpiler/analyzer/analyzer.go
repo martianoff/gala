@@ -1164,6 +1164,7 @@ func (a *galaAnalyzer) analyzeFile(docs galaparser.Docs, handle *galaparser.Nati
 	// read (see AnalyzeOwnGoFiles), so .go files of another package in the
 	// directory, a `//go:build ignore` generator, or the output of an earlier
 	// `gala transpile -o main.go` contribute nothing.
+	var ownGo goFilesResult
 	if filePath != "" && pkgName != "" {
 		dirPath := filepath.Dir(filePath)
 		// The types declared here record this package's own import path; the
@@ -1175,8 +1176,8 @@ func (a *galaAnalyzer) analyzeFile(docs galaparser.Docs, handle *galaparser.Nati
 		}
 		richAST.OwnImportPath = goFilesImportPath(dirPath, ownImportPath)
 		richAST.OwnGoModImportPath = goModImportPath(dirPath)
-		own := analyzeGoFilesMemo(dirPath, richAST.OwnImportPath, pkgName, a.goSrcDirsFor(dirPath, pkgName))
-		goInfo, ownTypes, goImports := own.info, own.ownTypes, own.imports
+		ownGo = analyzeGoFilesMemo(dirPath, richAST.OwnImportPath, pkgName, a.goSrcDirsFor(dirPath, pkgName))
+		goInfo, ownTypes, goImports := ownGo.info, ownGo.ownTypes, ownGo.imports
 		if !goInfo.IsEmpty() {
 			if richAST.GoTypeInfo == nil {
 				richAST.GoTypeInfo = transpiler.NewGoTypeInfo()
@@ -1192,7 +1193,7 @@ func (a *galaAnalyzer) analyzeFile(docs galaparser.Docs, handle *galaparser.Nati
 		// GALA-E0107: hand-written Go cannot reach a declaration named like
 		// a Go builtin, which the transpiler renames.
 		if isTopLevel {
-			if err := checkBuiltinNamesReachedFromGo(root, own.builtinRefs); err != nil {
+			if err := checkBuiltinNamesReachedFromGo(root, ownGo.builtinRefs); err != nil {
 				return nil, err
 			}
 		}
@@ -1435,6 +1436,9 @@ func (a *galaAnalyzer) analyzeFile(docs galaparser.Docs, handle *galaparser.Nati
 		scopes.record(richAST, a.paths.canonical)
 	}
 
+	// 2.6 The types that hand-written Go declares, before the receivers of
+	// their methods are renamed to the type's own parameter names.
+	markGoDeclaredTypes(richAST, ownGo.info, pkgName)
 	decls.renameReceivers(richAST)
 
 	// Resolved here, while this file's imports are in effect: a target such
@@ -1466,6 +1470,15 @@ func (a *galaAnalyzer) analyzeFile(docs galaparser.Docs, handle *galaparser.Nati
 	// 2d. Methods of the package's generic types that would instantiate
 	// other generic types are functions (#872).
 	markFanOutMethods(richAST, pkgName)
+
+	// 2e. A method that hand-written Go declares too. After 2d, which decides
+	// which methods stay methods. Files of main and test may be of unrelated
+	// programs sharing a directory, unless the package's files are given.
+	if len(a.packageFiles) > 0 || (pkgName != "main" && pkgName != "test") {
+		if err := goMethodRedeclared(ownGo, richAST, decls, pkgName, filePath); err != nil {
+			return nil, err
+		}
+	}
 
 	// 3. Discover companion objects - types with Unapply methods that can be
 	// used for pattern matching.
@@ -3698,6 +3711,13 @@ func (d *packageDecls) markStoredAsDeclared(aliasStep func(transpiler.Type) (tra
 			f.meta.StoredAsDeclared[f.index] = true
 		}
 	}
+}
+
+// mainFileMethod is where the analyzed file declares the method key, the
+// receiver type's metadata key and the method's name.
+func (d *packageDecls) mainFileMethod(key string) (transpiler.SourcePos, bool) {
+	site, ok := d.methods[key]
+	return site.pos, ok && isSameFile(site.file, d.mainFile)
 }
 
 // receiverDecl is a method's metadata, the names its receiver gives its

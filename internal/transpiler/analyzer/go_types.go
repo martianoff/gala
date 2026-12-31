@@ -811,8 +811,38 @@ type goFilesResult struct {
 	// builtinRefs are the Go predeclared identifiers (`len`, `print`, …)
 	// the files refer to.
 	builtinRefs map[string]bool
+	// methods are the methods the files declare, by "Type.Method".
+	methods map[string]goMethodSite
 	// dirsUsed records how the type check resolved the imports it read.
 	dirsUsed moduleDirs
+}
+
+// goMethodSite is where a hand-written .go file declares a method.
+type goMethodSite struct {
+	file string
+	pos  transpiler.SourcePos
+}
+
+// goMethodSites lists the methods files declare. One in a file some platform
+// of portableTargets does not build is left out: the type may lack it there.
+func goMethodSites(files []*ast.File, fset *token.FileSet) map[string]goMethodSite {
+	sites := make(map[string]goMethodSite)
+	for _, f := range files {
+		if !newFileBuild(f, fset.Position(f.Package).Filename).portable() {
+			continue
+		}
+		for _, decl := range f.Decls {
+			fd, ok := decl.(*ast.FuncDecl)
+			if !ok || fd.Recv == nil || len(fd.Recv.List) != 1 {
+				continue
+			}
+			if recv, _ := receiverBaseName(fd.Recv.List[0].Type); recv != "" {
+				at := fset.Position(fd.Name.Pos())
+				sites[recv+"."+fd.Name.Name] = goMethodSite{file: at.Filename, pos: transpiler.SourcePos{Line: at.Line, Column: at.Column}}
+			}
+		}
+	}
+	return sites
 }
 
 // AnalyzeGoFiles parses and type-checks local .go files and extracts type info.
@@ -936,6 +966,7 @@ func analyzeGoFiles(dirPath, importPath, pkgName string, goSrcDirs map[string]st
 	if len(files) == 0 {
 		return result
 	}
+	result.methods = goMethodSites(files, fset)
 
 	// Type-check the parsed files, the imports the shared importer serves
 	// resolved in one batch first (a wired module's are read from source).
@@ -1091,6 +1122,13 @@ func (fb fileBuild) buildsOn(goos, goarch string, cgo bool) bool {
 		return buildsFor(fb.expr, goos, goarch, cgo)
 	}
 	return true
+}
+
+// portable reports whether every build for portableTargets compiles the file.
+func (fb fileBuild) portable() bool {
+	return !slices.ContainsFunc(portableTargets, func(target [2]string) bool {
+		return !fb.buildsOn(target[0], target[1], true) || !fb.buildsOn(target[0], target[1], false)
+	})
 }
 
 // buildConstraint is f's `//go:build` expression, nil when it has none,

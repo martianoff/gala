@@ -58,7 +58,8 @@ func (t *galaASTTransformer) checkTypeUsedAsConstructor(fun ast.Expr, line, col 
 	// Restricting the qualified case to types GALA knows under their qualified
 	// name is also what keeps Go type conversions out of this check entirely:
 	// `time.Duration(x)`, `int64(n)` and friends resolve to no GALA type
-	// metadata and are left alone.
+	// metadata and are left alone. So is a type declared in Go that has
+	// metadata for its methods in GALA: `lib.Level(2)` converts to it.
 	//
 	// A callee with type arguments (`Box[int](1)`) is checked only for a sealed
 	// type, which no call constructs; for any other generic type such a call
@@ -73,7 +74,7 @@ func (t *galaASTTransformer) checkTypeUsedAsConstructor(fun ast.Expr, line, col 
 	default:
 		return nil
 	}
-	if meta == nil || (len(written) > 0 && !meta.IsSealed) {
+	if meta == nil || meta.DeclaredInGo || (len(written) > 0 && !meta.IsSealed) {
 		return nil
 	}
 

@@ -2808,6 +2808,14 @@ func (t *galaASTTransformer) emitMethodCallWithFullTypes(
 	return &ast.CallExpr{Fun: methodFun, Args: mArgs, Ellipsis: ellipsisPos(hasSpread)}, nil
 }
 
+// constructsAsGo reports whether the type filed under key in structFields is
+// one declared in Go (TypeMetadata.DeclaredInGo). It has no fields there, and
+// is constructed from what Go declares.
+func (t *galaASTTransformer) constructsAsGo(key string) bool {
+	meta := t.typeMetas[key]
+	return meta != nil && meta.DeclaredInGo
+}
+
 // ownGoTypeConversion reports whether a call of typeName, whose GALA
 // metadata is meta, with nargs arguments is a Go conversion to a type of the
 // package's own .go files: a bare name of one, called on a single argument
@@ -2936,6 +2944,9 @@ func (t *galaASTTransformer) tryTransformCompanionApplyOrStructCtor(
 		return true, lit, err
 	}
 
+	if !hasApply && t.constructsAsGo(resolvedTypeName) {
+		return false, nil, nil
+	}
 	if !hasApply {
 		// No Apply method. Still emit a struct literal if this is a known
 		// struct layout — callers may supply a subset of fields.
@@ -4451,7 +4462,7 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 		typeMeta, resolvedTypeName := t.getTypeMetaResolved(funcName)
 		if typeMeta != nil {
 			resolved := t.resolveStructTypeName(resolvedTypeName)
-			if fields, ok := t.structFields[resolved]; ok {
+			if fields, ok := t.structFields[resolved]; ok && !t.constructsAsGo(resolved) {
 				if fieldTypes, ok := t.structFieldTypes[resolved]; ok {
 					if args.at.ok() {
 						// A call naming a field is a construction whatever its
@@ -5992,7 +6003,7 @@ func (t *galaASTTransformer) handleNamedArgsCall(fun ast.Expr, args []ast.Expr, 
 	// Go struct type (e.g., "go_struct_bridge.Cookie") does NOT resolve
 	// to a same-named GALA type.
 	resolvedTypeName := t.resolveStructTypeName(qualifiedName)
-	if fields, ok := t.structFields[resolvedTypeName]; ok {
+	if fields, ok := t.structFields[resolvedTypeName]; ok && !t.constructsAsGo(resolvedTypeName) {
 		meta := t.getTypeMeta(resolvedTypeName)
 		// Sealed variant companion (empty struct with Apply method).
 		// Variants are registered with nil fields because the companion

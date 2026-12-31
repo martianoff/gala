@@ -386,6 +386,8 @@ func (r *RichAST) Merge(other *RichAST) {
 			copied.Underlying = v.Underlying
 			copied.UnderlyingBase = v.UnderlyingBase
 		}
+		copied.DeclaredInGo = existing.DeclaredInGo || v.DeclaredInGo
+		copied.MissesGoMethods = existing.MissesGoMethods || v.MissesGoMethods
 		if docNeeded {
 			copied.Doc = v.Doc
 		}
@@ -581,6 +583,15 @@ type TypeMetadata struct {
 	// with `type Switch bool` has base bool), resolved by the analyzer in
 	// the declaring package. Nil when not resolved.
 	UnderlyingBase Type
+	// DeclaredInGo is true for a type its package declares in hand-written Go
+	// and gives methods in GALA. Methods holds the GALA ones only; the Go
+	// methods and fields are in GoTypeInfo, and a value is constructed as any Go type's.
+	DeclaredInGo bool
+	// MissesGoMethods is true for a DeclaredInGo type whose Go type
+	// information may lack methods: it embeds a type or is an alias, and that
+	// information cannot see the methods of a GALA type it gets them from, or
+	// an alias of it has methods in GALA.
+	MissesGoMethods bool
 }
 
 // HasDefaultCase reports whether m is a sealed type with a `default case`, its

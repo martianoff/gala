@@ -92,3 +92,21 @@ func bumpAt(p *Box[int], n int) int {
 		})
 	}
 }
+
+// TestQualifiedTypeNamedLikeATypeParameter covers a method of a generic type
+// whose signature names another package's type spelled like the type's
+// parameter: `testing.T` in a method of `Box[T]` is not the T of the call.
+func TestQualifiedTypeNamedLikeATypeParameter(t *testing.T) {
+	out, err := newDefaultsTranspiler().Transpile(`package main
+
+import "testing"
+
+struct Box[T any](V T)
+
+func (b Box[T]) Check(f func(*testing.T)) T = b.V
+
+func f() int = Box(3).Check((t) => t.Log("x"))
+`, "")
+	require.NoError(t, err)
+	assert.Contains(t, out, "func(t *testing.T)")
+}

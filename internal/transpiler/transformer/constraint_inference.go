@@ -183,6 +183,11 @@ func (t *galaASTTransformer) inferFromConstraint(c, arg transpiler.Type, typePar
 	}
 	method, ok := t.methodsOf(arg)
 	if !ok {
+		// A Go type: its methods bind type parameters, but one missing here
+		// may exist, so constraintMismatch does not judge it.
+		method, ok = t.goMethodsOf(arg)
+	}
+	if !ok {
 		return false
 	}
 	before := len(bound)
@@ -207,6 +212,9 @@ func (t *galaASTTransformer) methodsOf(typ transpiler.Type) (func(name string) (
 	if impl, ok := t.implTypeOf(typ); ok {
 		return func(name string) (ifaceMethod, bool) {
 			m := impl.meta.Methods[name]
+			if m == nil && impl.meta.DeclaredInGo {
+				return t.goIfaceMethod(typ, name)
+			}
 			if m == nil || len(m.TypeParams) > 0 || m.IsGeneric {
 				return ifaceMethod{}, false
 			}
@@ -225,6 +233,50 @@ func (t *galaASTTransformer) methodsOf(typ transpiler.Type) (func(name string) (
 		m, ok := byName[name]
 		return m, ok
 	}, true
+}
+
+// goMethodsOf is methodsOf for a value of a Go type, with the methods its
+// package gives it in GALA.
+func (t *galaASTTransformer) goMethodsOf(typ transpiler.Type) (func(name string) (ifaceMethod, bool), bool) {
+	base := receiverBase(derefType(typ))
+	if _, data := t.goTypeDataFor(base); data == nil {
+		return nil, false
+	}
+	return func(name string) (ifaceMethod, bool) {
+		if m, ok := t.goIfaceMethod(typ, name); ok {
+			return m, true
+		}
+		meta := t.getTypeMeta(base.BaseName())
+		if meta == nil || !meta.DeclaredInGo {
+			return ifaceMethod{}, false
+		}
+		var args []transpiler.Type
+		if gen, ok := derefType(typ).(transpiler.GenericType); ok {
+			args = gen.Params
+		}
+		if len(args) != len(meta.TypeParams) {
+			return ifaceMethod{}, false
+		}
+		m := meta.Methods[name]
+		if m == nil || m.IsGeneric || len(m.TypeParams) > 0 {
+			return ifaceMethod{}, false
+		}
+		return t.instantiateMethod(m, meta.TypeParams, args), true
+	}, true
+}
+
+// goIfaceMethod is the method name a value of type typ has from Go, as Go
+// declares it.
+func (t *galaASTTransformer) goIfaceMethod(typ transpiler.Type, name string) (ifaceMethod, bool) {
+	sig := t.goMethodSignature(typ, name)
+	if sig == nil {
+		return ifaceMethod{}, false
+	}
+	m := ifaceMethod{name: name, results: sig.Returns, variadic: sig.IsVariadic, exact: !sig.Inexact}
+	for _, p := range sig.Params {
+		m.params = append(m.params, p.Type)
+	}
+	return m, true
 }
 
 // checkConstraintTypeArgs rejects a call of a generic function (callCtx's)

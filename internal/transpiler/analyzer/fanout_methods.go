@@ -30,7 +30,8 @@ import (
 func markFanOutMethods(richAST *transpiler.RichAST, pkgName string) {
 	var interfaceMethods map[string]bool
 	for _, typeMeta := range richAST.Types {
-		if typeMeta.Package != pkgName || len(typeMeta.TypeParams) == 0 || typeMeta.IsInterface {
+		// The package's Go may call a method of a type it declares.
+		if typeMeta.Package != pkgName || len(typeMeta.TypeParams) == 0 || typeMeta.IsInterface || typeMeta.DeclaredInGo {
 			continue
 		}
 		for name, method := range typeMeta.Methods {

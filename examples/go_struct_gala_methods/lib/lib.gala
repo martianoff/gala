@@ -1,0 +1,25 @@
+package lib
+
+// Base is a GALA struct that the Go struct Holder embeds.
+struct Base(Id int)
+
+// FromBase is promoted to Holder.
+func (b Base) FromBase() int = b.Id
+
+// Extra reads a Go field.
+func (p Plain) Extra() int = p.N + 100
+
+// Own reads a field beside an embedded struct.
+func (h Holder) Own() string = s"${h.Tag}!"
+
+// Twice names the type parameter differently from the Go declaration.
+func (b Box[U]) Twice(f func(U) U) U = f(f(b.Get()))
+
+// Down is a method of a Go type that is not a struct.
+func (l Level) Down() Level = l - 1
+
+// Noted sets an unexported field, which only the struct's package can.
+func Noted(n int) Plain = Plain(N = n, note = "noted")
+
+// Held sets an embedded struct by its type's name.
+func Held(id int) Holder = Holder(Base = Base(id), Tag = "held")
