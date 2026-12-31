@@ -1110,10 +1110,15 @@ func (t *galaASTTransformer) functionForQualifier(qualifier, name string) (*tran
 
 // skipUseSite returns s, or, when s is the use site of the default being
 // lowered, the package scope: a default sees its own bindings and the package
-// scope, never the locals of the code it is lowered into.
+// scope, never the locals of the code it is lowered into. One declared in
+// another package does not see this package's scope either: its own package's
+// bindings are bound above the use site (see lowerDefaultExpr).
 func (t *galaASTTransformer) skipUseSite(s *scope) *scope {
 	if t.loweringDefault == nil || s == nil || s != t.loweringDefault.useScope {
 		return s
+	}
+	if t.loweringForeignDefault() {
+		return nil
 	}
 	for s.parent != nil {
 		s = s.parent

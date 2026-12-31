@@ -1,0 +1,27 @@
+package lib
+
+import "strings"
+
+val Base = 3
+
+var Count = 1
+
+func Limit() int = Base
+
+func Up(s string) string = strings.ToUpper(s)
+
+func Run(n int = Limit()) int = n
+
+func Reads(n int = Base + Count) int = n
+
+func Calls(f func(int) int = (x) => x + Limit()) int = f(1)
+
+func Outer(n int = Run() + Limit()) int = n
+
+func Named(s string = Up("ab")) string = s
+
+func Or[T any](v T, o Option[T] = None[T](), n int = Limit()) string = s"${o.OrElse(Some(v))} $n"
+
+struct Config(N int = Limit(), S string = Up("c"))
+
+func (c Config) Plus(n int = c.N + Limit()) int = c.N + n
