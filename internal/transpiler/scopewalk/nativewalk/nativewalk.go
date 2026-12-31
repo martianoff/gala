@@ -369,7 +369,8 @@ func (w walk) walkPostfixExpr(pf native.PostfixExprNode) {
 
 	if id := pe.Primary().Identifier(); id.Ok() {
 		path, whole := scopewalk.ClassifySuffixes(suffixes, len(caseClauses) > 0, nativeSuffix)
-		w.referenceID(id, scopewalk.Use{Path: path, Whole: whole})
+		called := len(suffixes) > 0 && nativeSuffix(suffixes[0]) == scopewalk.Suffix{}
+		w.referenceID(id, scopewalk.Use{Path: path, Whole: whole, Called: called})
 	} else {
 		w.walk(pe.GalaNodeRef)
 	}
@@ -382,7 +383,8 @@ func (w walk) walkPostfixExpr(pf native.PostfixExprNode) {
 	}
 }
 
-// nativeSuffix is the shape of a native postfix suffix (see scopewalk.ClassifySuffixes).
+// nativeSuffix is the shape of a native postfix suffix (see
+// scopewalk.ClassifySuffixes): the zero Suffix for a call.
 func nativeSuffix(s native.PostfixSuffixNode) scopewalk.Suffix {
 	if id := s.Identifier(); id.Ok() {
 		return scopewalk.Suffix{Selector: parser.NativeText(id.GalaNodeRef)}
