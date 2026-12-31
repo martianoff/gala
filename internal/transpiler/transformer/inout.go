@@ -219,7 +219,7 @@ func (t *galaASTTransformer) inoutCalleeOf(base ast.Expr, call *ast.CallExpr) (c
 	}
 	if ft, isFunc := t.followAliasChain(t.probeExprType(base)).(transpiler.FuncType); isFunc && ft.HasInout() {
 		name := t.extractFuncName(t.boxedField(base))
-		if name == "" {
+		if name == "" || t.marked(ast.Unparen(base), operandElement) {
 			name = "the function"
 		}
 		return inoutCallee{inout: ft.Inout, name: name, paramTypes: ft.Params}, true

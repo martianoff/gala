@@ -136,6 +136,49 @@ func main() {}
 	}
 }
 
+// TestInoutLambdaArgumentReads: a lambda argument reads a place its call lends
+// where it names the variable, not where a field has the variable's name.
+func TestInoutLambdaArgumentReads(t *testing.T) {
+	const program = `package main
+
+struct Point(X int, Y int)
+
+struct Line(var From Point, To Point)
+
+struct Ops(Fill func(inout int, func() Point) int)
+
+func fill(inout n int, f func() Point) int = n + f().X
+
+func run(o Ops, line Line) {
+    var X = 5
+    var From = 6
+    Println(CALL, X, From)
+}
+
+func main() {}
+`
+	for call, rejected := range map[string]bool{
+		"o.Fill(&X, () => Point(1, 2))":            false,
+		"o.Fill(&X, () => Point(Y = 1, X = 2))":    false,
+		"o.Fill(&X, () => Point(line.From.X, 2))":  false,
+		"fill(&From, () => Point(line.From.X, 2))": false,
+		"fill(&X, () => Point(1, 2))":              false,
+		"o.Fill(&X, () => Point(X, 2))":            true,
+		"fill(&X, () => Point(Y = X, X = 2))":      true,
+	} {
+		t.Run(call, func(t *testing.T) {
+			_, err := newTranspiler().Transpile(strings.Replace(program, "CALL", call, 1), "")
+			if !rejected {
+				require.NoError(t, err)
+				return
+			}
+			var semErr *galaerr.SemanticError
+			require.ErrorAs(t, err, &semErr)
+			assert.Equal(t, galaerr.CodeInoutOverlap, semErr.Code, "%v", err)
+		})
+	}
+}
+
 // TestElementFunctionCallOverImportedMethod: another package's type of the
 // receiver type's name declares a generic method of the field's name. The
 // field is still the receiver's own.

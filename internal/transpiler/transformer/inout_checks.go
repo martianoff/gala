@@ -411,24 +411,34 @@ func lambdaReadsPlace(lit *ast.FuncLit, lent []lentPlace) (lentPlace, bool) {
 	}
 	var hit lentPlace
 	found := false
-	ast.Inspect(lit.Body, func(n ast.Node) bool {
+	var visit func(n ast.Node) bool
+	visit = func(n ast.Node) bool {
 		if found {
 			return false
 		}
 		switch e := n.(type) {
 		case *ast.SelectorExpr:
-			ast.Inspect(e.X, func(m ast.Node) bool {
-				if id, ok := m.(*ast.Ident); ok && !found {
-					hit, found = readsLent(id.Name, params, lent)
+			// Its name is a member, not a variable.
+			ast.Inspect(e.X, visit)
+			return false
+		case *ast.CompositeLit:
+			if _, isMap := e.Type.(*ast.MapType); isMap {
+				return true
+			}
+			// So are the keys of a struct literal, `Point{X: 1}`.
+			for _, elt := range e.Elts {
+				if kv, keyed := elt.(*ast.KeyValueExpr); keyed {
+					elt = kv.Value
 				}
-				return !found
-			})
+				ast.Inspect(elt, visit)
+			}
 			return false
 		case *ast.Ident:
 			hit, found = readsLent(e.Name, params, lent)
 		}
 		return !found
-	})
+	}
+	ast.Inspect(lit.Body, visit)
 	return hit, found
 }
 
