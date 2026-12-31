@@ -98,6 +98,73 @@ func (t *galaASTTransformer) checkBranchingCalls(file *ast.File) error {
 	return found
 }
 
+// checkBareReturns reports the first source `return` with no value in file
+// that leaves a function with a result (GALA-E0157), which Go rejects with
+// "not enough return values". The file is walked, as in checkBranchingCalls:
+// whether a lambda has a result, and which function a `return` written in a
+// match arm or a branch leaves, show only once the code around it is lowered.
+func (t *galaASTTransformer) checkBareReturns(file *ast.File) error {
+	bare := false
+	for ret := range t.userReturns {
+		bare = bare || len(ret.Results) == 0
+	}
+	if !bare {
+		return nil
+	}
+	var found error
+	var walk func(body *ast.BlockStmt, fn *ast.FuncType)
+	walk = func(body *ast.BlockStmt, fn *ast.FuncType) {
+		if body == nil {
+			return
+		}
+		ast.Inspect(body, func(n ast.Node) bool {
+			switch x := n.(type) {
+			case *ast.FuncLit:
+				walk(x.Body, x.Type)
+				return false
+			case *ast.ReturnStmt:
+				pos, ok := t.userReturns[x]
+				if found == nil && ok && len(x.Results) == 0 && fn.Results != nil && len(fn.Results.List) > 0 {
+					found = t.bareReturnError(pos, fn.Results)
+				}
+			}
+			return found == nil
+		})
+	}
+	for _, d := range file.Decls {
+		ast.Inspect(d, func(n ast.Node) bool {
+			switch x := n.(type) {
+			case *ast.FuncDecl:
+				walk(x.Body, x.Type)
+				return false
+			case *ast.FuncLit:
+				walk(x.Body, x.Type)
+				return false
+			}
+			return found == nil
+		})
+	}
+	return found
+}
+
+// bareReturnError is GALA-E0157 for the `return` at pos that leaves a function
+// with results.
+func (t *galaASTTransformer) bareReturnError(pos loopControlSite, results *ast.FieldList) error {
+	types := make([]string, len(results.List))
+	for i, f := range results.List {
+		types[i] = displayType(t.astTypeToTranspilerType(f.Type))
+	}
+	result := strings.Join(types, ", ")
+	if len(types) > 1 {
+		result = "(" + result + ")"
+	}
+	return galaerr.NewCodedSemanticError(
+		galaerr.CodeBareReturn,
+		pos.line, pos.col,
+		fmt.Sprintf("`return` without a value in a function or lambda that returns %s", result),
+		"give the `return` a value; only a function or lambda with no result returns nothing")
+}
+
 // trappingCall reports the recorded call a `return` — the top of stack, the
 // path from the file to it — leaves without leaving the enclosing function:
 // the innermost function literal around it is a recorded call's (stack[j] the

@@ -1325,6 +1325,11 @@ const (
 	// GALA and fail `go build` with "cannot use std.Some[int]{}.Apply(1)
 	// (value of struct type std.Option[int]) as int value".
 	CodeTypeMismatch ErrorCode = "GALA-E0156"
+
+	// E0157: a `return` with no value in a function or lambda that has a
+	// result. Such code used to pass GALA and fail `go build` with "not enough
+	// return values". One in an arm of a match whose value is used is E0015.
+	CodeBareReturn ErrorCode = "GALA-E0157"
 )
 
 // InternalTransformerPanicHint is the hint attached to every GALA-E0017.

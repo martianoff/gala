@@ -2696,6 +2696,26 @@ func main() {
 			render: renderUnexportedPatternFieldRepro,
 		},
 		{
+			name: "return without a value in a function with a result",
+			code: galaerr.CodeBareReturn, // GALA-E0157
+			render: func(t *testing.T) string {
+				return renderRepro(t, "main.gala", `package main
+
+func sign(n int) string {
+    n match {
+        case 0 => return
+        case _ => Println(s"checking $n")
+    }
+    if (n < 0) "negative" else "positive"
+}
+
+func main() {
+    Println(sign(1))
+}
+`)
+			},
+		},
+		{
 			name: "a lambda returning another generic type than its parameter declares",
 			code: galaerr.CodeTypeMismatch, // GALA-E0156
 			render: func(t *testing.T) string {
