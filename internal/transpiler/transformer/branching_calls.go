@@ -99,17 +99,15 @@ func (t *galaASTTransformer) checkBranchingCalls(file *ast.File) error {
 	return found
 }
 
-// checkBareReturns reports the first source `return` with no value in file
-// that leaves a function with a result (GALA-E0157), which Go rejects with
-// "not enough return values". The file is walked, as in checkBranchingCalls:
-// whether a lambda has a result, and which function a `return` written in a
-// match arm or a branch leaves, show only once the code around it is lowered.
-func (t *galaASTTransformer) checkBareReturns(file *ast.File) error {
-	bare := false
-	for ret := range t.userReturns {
-		bare = bare || len(ret.Results) == 0
-	}
-	if !bare {
+// checkReturnValues reports the first source `return` in file that does not
+// fit the function it leaves: one with no value where the function has a
+// result (GALA-E0157), or one with a value where it has none (GALA-E0158),
+// which Go rejects with "not enough return values" and "too many return
+// values". The file is walked, as in checkBranchingCalls: whether a lambda has
+// a result, and which function a `return` written in a match arm or a branch
+// leaves, show only once the code around it is lowered.
+func (t *galaASTTransformer) checkReturnValues(file *ast.File) error {
+	if len(t.userReturns) == 0 {
 		return nil
 	}
 	var found error
@@ -126,8 +124,12 @@ func (t *galaASTTransformer) checkBareReturns(file *ast.File) error {
 				return false
 			case *ast.ReturnStmt:
 				pos, ok := t.userReturns[x]
-				if found == nil && ok && len(x.Results) == 0 && results.NumFields() > 0 {
+				switch hasResult := results.NumFields() > 0; {
+				case found != nil || !ok:
+				case hasResult && len(x.Results) == 0:
 					found = bareReturnError(pos, t.resultValueType(results))
+				case !hasResult && len(x.Results) > 0:
+					found = returnValueError(pos)
 				}
 			}
 			return found == nil
@@ -178,6 +180,16 @@ func bareReturnError(pos loopControlSite, result transpiler.Type) error {
 		pos.line, pos.col,
 		fmt.Sprintf("`return` without a value in a function or lambda that returns %s", returns),
 		"give the `return` a value; only a function or lambda with no result returns nothing")
+}
+
+// returnValueError is GALA-E0158 for the `return` with a value at pos that
+// leaves a function or lambda with no result.
+func returnValueError(pos loopControlSite) error {
+	return galaerr.NewCodedSemanticError(
+		galaerr.CodeReturnValueNoResult,
+		pos.line, pos.col,
+		"`return` with a value in a function or lambda that has no result",
+		"drop the value; a function that returns one declares its result type, as in `func f() int`")
 }
 
 // trappingCall reports the recorded call a `return` — the top of stack, the

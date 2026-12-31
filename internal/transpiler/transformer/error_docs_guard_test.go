@@ -2696,6 +2696,23 @@ func main() {
 			render: renderUnexportedPatternFieldRepro,
 		},
 		{
+			name: "return with a value in a function with no result",
+			code: galaerr.CodeReturnValueNoResult, // GALA-E0158
+			render: func(t *testing.T) string {
+				return renderRepro(t, "main.gala", `package main
+
+func check(n int) {
+    if n < 0 { return false }
+    Println(s"checking $n")
+}
+
+func main() {
+    check(1)
+}
+`)
+			},
+		},
+		{
 			name: "return without a value in a function with a result",
 			code: galaerr.CodeBareReturn, // GALA-E0157
 			render: func(t *testing.T) string {

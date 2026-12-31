@@ -405,7 +405,7 @@ func (r *releaseScope) rewrite(stmt ast.Stmt, inLoop bool) ast.Stmt {
 	case *ast.ReturnStmt:
 		if len(s.Results) == 0 {
 			// Its own way to leave: the held value is another `return`'s, and
-			// must not stand for a missing one (see checkBareReturns).
+			// must not stand for a missing one (see checkReturnValues).
 			return r.leave(exitBareReturn, s)
 		}
 		if r.result == "" {
