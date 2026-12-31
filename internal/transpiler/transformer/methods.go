@@ -297,6 +297,10 @@ func (t *galaASTTransformer) transformCopyCall(receiver ast.Expr, args argsSrc) 
 		if fieldName == "" {
 			return nil, galaerr.NewSemanticErrorAt(argLine, argCol, "Copy overrides must be named: Copy(field = value)")
 		}
+		if len(fields) == 0 && meta != nil && !declaredInGala(meta) && t.goStructData(typeObj) != nil {
+			return nil, galaerr.NewSemanticErrorAt(argLine, argCol,
+				fmt.Sprintf("Copy overrides only supported for structs declared in GALA: %s is declared in Go", shownName))
+		}
 		if (meta == nil || !meta.IsSealed) && !slices.Contains(fields, fieldName) {
 			return nil, galaerr.NewSemanticErrorAt(argLine, argCol, fmt.Sprintf("struct %s has no field %s", shownName, fieldName))
 		}
