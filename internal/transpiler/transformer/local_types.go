@@ -95,6 +95,12 @@ func (t *galaASTTransformer) scopeLocalTypeName(name string) {
 	t.currentScope.localTypes[name] = true
 }
 
+// isLocalStruct reports whether name is a struct declared in a block in scope,
+// not an alias, which has the fields and methods of the type it names.
+func (t *galaASTTransformer) isLocalStruct(name string) bool {
+	return t.isLocalTypeName(name) && t.typeMetas[name] != nil
+}
+
 // isLocalTypeName reports whether a type declaration in a block in scope
 // declares name.
 func (t *galaASTTransformer) isLocalTypeName(name string) bool {

@@ -26,6 +26,10 @@ type Plain struct {
 	hid  int
 }
 
+type Other struct{ N int }
+
+func (o Other) Close() error { return nil }
+
 func MakePlain() Plain { return Plain{N: 1} }
 
 func (p Plain) Close() error               { return nil }
@@ -200,6 +204,9 @@ func TestGoTypeWithGalaMethods(t *testing.T) {
 		{"a method with several results", `func f() Try[int] = QMakePlain().Load().Map((n) => n + QMakePlain().Extra())`, ""},
 		{"a Go method for the constraint of a written type argument", `func f() error = shutAs[QPlain](QMakePlain())`, ""},
 		{"a field holding a lambda", `func f() QCfg = QCfg(OnEvent = (n) => n + 1)`, ""},
+		{"fields by name through a local alias of the name", "func f() int {\n    type Plain QOther\n    return Plain(N = 3).N\n}", ""},
+		{"fields by name through a local alias of an alias", "type Al QPlain\n\nfunc f() int {\n    type Plain Al\n    return Plain(N = 3).N\n}", ""},
+		{"an interface filled through a local alias of the name", "func f() error {\n    type Plain QOther\n    return shut(Plain(N = 1))\n}", ""},
 		{"a GALA method for a constraint", `func f() int = extraOf(QMakePlain(), 0)`, ""},
 		{"a promoted GALA method for a constraint", `func f() int = quackOf(QHolder(Base = QBase(1)), 0)`, ""},
 		{"a function type with a Go Apply", `func f(g func(int) int) int = QHandler(g).Twice(1)`, ""},
@@ -231,8 +238,14 @@ func TestGoTypeWithGalaMethods(t *testing.T) {
 		{"a missing interface method", `func f() int = quack(QMakePlain())`, "it has no method Quack"},
 		{"a pointer method for an interface", `func f() = bump(QMakePlain())`, "it has no method Bump"},
 	}
-	// Conversions, which an importer of the package cannot write yet.
-	ownPackageOnly := map[string]bool{"a defined type over a basic type": true, "a function type with a Go Apply": true}
+	// Conversions and local aliases that are still rejected in an importer.
+	ownPackageOnly := map[string]bool{
+		"a defined type over a basic type":                      true,
+		"a function type with a Go Apply":                       true,
+		"fields by name through a local alias of the name":      true,
+		"fields by name through a local alias of an alias":      true,
+		"an interface filled through a local alias of the name": true,
+	}
 	for _, tc := range cases {
 		check := func(t *testing.T, files map[string]string, file string) {
 			_, err := transpileInModule(t, files, file)

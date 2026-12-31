@@ -342,7 +342,7 @@ func (t *galaASTTransformer) implMismatch(impl implType, want ifaceMethod) (why,
 // signature is, is left to Go.
 func (t *galaASTTransformer) goMayImplement(impl implType, name string) bool {
 	bare, isBare := bareTypeName(impl.base)
-	if declaredInGala(impl.meta) || isBare && t.isLocalTypeName(bare) {
+	if declaredInGala(impl.meta) || isBare && t.isLocalStruct(bare) {
 		return false
 	}
 	_, data := t.goTypeDataFor(impl.base)

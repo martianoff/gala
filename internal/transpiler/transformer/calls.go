@@ -6321,7 +6321,7 @@ func spreadFieldError(a argSrc, field, qualifiedName string) error {
 func (t *galaASTTransformer) goStructWithGalaMethods(fun ast.Expr, key string) *transpiler.GoTypeData {
 	meta := t.typeMetas[key]
 	_, name := extractTypeNameFromExpr(fun)
-	if meta == nil || declaredInGala(meta) || meta.IsSealed || len(meta.FieldNames) > 0 || goDeclared(meta) || t.isLocalTypeName(name) {
+	if meta == nil || declaredInGala(meta) || meta.IsSealed || len(meta.FieldNames) > 0 || goDeclared(meta) || t.isLocalStruct(name) {
 		return nil
 	}
 	if td := t.goStructTypeData(fun); td != nil {
