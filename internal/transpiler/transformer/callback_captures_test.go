@@ -321,3 +321,47 @@ func main() {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "GALA-E0037")
 }
+
+// TestCallbackUseRebindsVar: a `use` that rebinds the var's name from an
+// expression reading it hides the var from the code after it.
+func TestCallbackUseRebindsVar(t *testing.T) {
+	source := func(arm string) string {
+		return `package main
+
+import . "martianoff/gala/concurrent"
+
+struct Res(V int)
+
+func (r Res) Close() {
+}
+
+func reopen(r Res) Res = Res(r.V + 1)
+
+func main() {
+    var n = Res(1)
+    n = Res(2)
+    val big = n.V > 1
+    Println(FutureOf(1).Map(if (big) {
+` + arm + `
+    } else (x int) => x).Get())
+}
+`
+	}
+	nested := func(use string) string {
+		return "        var h = (x int) => x\n        if big {\n" + use + "            h = (x int) => x + n.V\n        }\n        h"
+	}
+	trans := newConcurrencyTranspiler()
+	for name, arm := range map[string]string{
+		"in a nested block": nested("            use n = reopen(n)\n"),
+		"in the arm":        "        use n = reopen(n)\n        (x int) => x + n.V",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := trans.Transpile(source(arm), "")
+			require.NoError(t, err)
+		})
+	}
+	// Without the `use`, the lambda captures the var.
+	_, err := trans.Transpile(source(nested("")), "")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `var "n"`)
+}

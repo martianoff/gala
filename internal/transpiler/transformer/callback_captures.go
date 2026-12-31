@@ -332,6 +332,11 @@ func (t *galaASTTransformer) boundValues(stmt stmtSrc) []boundValue {
 	var names []string
 	var values []exprSrc
 	switch {
+	case stmt.kind == stmtUse:
+		// The name is bound to a resource; it hides an outer var of the name.
+		names = []string{stmt.use().name}
+	case stmt.kind == stmtBind || stmt.kind == stmtAlso:
+		names = []string{stmt.bindClause().name}
 	case stmt.kind == stmtVal || stmt.kind == stmtVar:
 		d := stmt.binding(t)
 		names, values = declNameTexts(d.names), d.exprs.exprs()
