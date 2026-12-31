@@ -669,7 +669,7 @@ func (t *galaASTTransformer) buildTailCallStep(
 		nilThunk[i] = t.isParenthesizedNil(v.expr)
 		t.nativeShape(v.expr.node, "tail call")
 		paramType := t.astTypeToTranspilerType(tc.paramTypes[i])
-		arg, err := t.lowerTailArg(v.expr, paramType, hiding)
+		arg, err := t.lowerTailArg(v.expr, paramType, tc.typeParams(), hiding)
 		if err != nil {
 			return nil, false, err
 		}
@@ -817,7 +817,10 @@ func nilPtrAsAny(typ string) ast.Expr {
 }
 
 // lowerTailArg lowers e, a tail call's argument for a parameter of type
-// paramType. For a function parameter, a `_` placeholder expression becomes
+// paramType, against that type, as any other call does: it gives a generic
+// call, a construction or `None()` its type arguments. A parameter whose type
+// is one of typeParams, the function's own type parameters, gives none: the
+// call binds it (see instantiatesAnother). For a function parameter, a `_` placeholder expression becomes
 // its lambda and a by-name value (see byNameValue) is lifted into its thunk,
 // as in any call; either is a closure, which keeps the call a real call (see
 // buildTailCallStep). A `nil` is lowered as a call lowers it: for a func() R
@@ -826,12 +829,15 @@ func nilPtrAsAny(typ string) ast.Expr {
 // hiding (the parameters that hide a type or package) names, it could not be
 // written in the body, and the nil is passed as it is. Anything else is passed
 // on as it is.
-func (t *galaASTTransformer) lowerTailArg(e exprSrc, paramType transpiler.Type, hiding []string) (ast.Expr, error) {
+func (t *galaASTTransformer) lowerTailArg(e exprSrc, paramType transpiler.Type, typeParams, hiding []string) (ast.Expr, error) {
 	ft := t.resolveTranspilerTypeAsFuncType(paramType)
 	if ft == nil {
-		return t.lowerExpr(e)
+		if slices.Contains(typeParams, paramType.String()) {
+			return t.lowerExpr(e)
+		}
+		return t.transformArgument(e, slot{typ: paramType}, false)
 	}
-	if len(newPlaceholderTakes(e).index) > 0 {
+	if len(newPlaceholderTakes(e).index) > 0 || t.needsExpectedType(e) || t.consumesSlotType(e, t.followAliasChain(paramType)) {
 		return t.transformArgument(e, slot{typ: paramType}, false)
 	}
 	if t.isParenthesizedNil(e) {

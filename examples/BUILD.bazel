@@ -597,6 +597,13 @@ gala_exec_test(
 )
 
 gala_exec_test(
+    name = "tco_argument_slot",
+    src = "tco_argument_slot.gala",
+    expected = "tco_argument_slot.out",
+    deps = ["//collection_immutable"],
+)
+
+gala_exec_test(
     name = "tco_deep_sum",
     src = "tco_deep_sum.gala",
     expected = "tco_deep_sum.out",

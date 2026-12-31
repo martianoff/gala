@@ -438,6 +438,7 @@ go_test(
         "struct_mixed_args_test.go",
         "struct_pattern_interface_subject_test.go",
         "structs_test.go",
+        "tail_call_arg_slot_test.go",
         "tco_recursive_type_test.go",
         "tco_test.go",
         "test_helper_test.go",
