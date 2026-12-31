@@ -77,43 +77,62 @@ func main() = Println(SliceOf(1))
 	}
 }
 
-// TestElementFunctionCallInout checks the places lent to an `inout` function
-// held in a slice or map field.
-func TestElementFunctionCallInout(t *testing.T) {
+// TestInoutFunctionValueCalls checks the places lent to an `inout` function a
+// field holds, or a slice or map, wherever that is.
+func TestInoutFunctionValueCalls(t *testing.T) {
 	const program = `package main
 
-struct Table(var Fs []func(inout int, inout int), var Named map[string]func(inout int))
+type Two func(inout int, inout int)
 
-func run(t Table) {
+struct Table(
+    var Var Two,
+    val Val func(inout int, inout int),
+    var Vars []func(inout int, inout int),
+    val Vals []func(inout int, inout int),
+    val Named map[string]Two,
+    val Deep [][]func(inout int, inout int),
+)
+
+struct Holder(val T Table)
+
+type Block struct {
+    F func(inout int, inout int)
+}
+
+func run(t Table, h Holder, b Block, p *Table, fs []func(inout int, inout int), m map[string]Two) {
     var x = 1
     var y = 2
+    val local = fs
     CALL
-    Println(x, y)
+    Println(x, y, local.Size())
 }
 
 func main() {}
 `
-	cases := []struct {
-		call string
-		code galaerr.ErrorCode // "" when the program is accepted
-	}{
-		{"t.Fs[0](&x, &x)", galaerr.CodeInoutOverlap},
-		{"t.Fs[0](x, &y)", galaerr.CodeInoutArgument},
-		{`t.Named["a"](x)`, galaerr.CodeInoutArgument},
-		{"t.Fs[0](&x, &y)", ""},
-		{`t.Named["a"](&x)`, ""},
-	}
-	for _, tc := range cases {
-		t.Run(tc.call, func(t *testing.T) {
-			_, err := newTranspiler().Transpile(strings.Replace(program, "CALL", tc.call, 1), "")
-			if tc.code == "" {
-				require.NoError(t, err)
-				return
-			}
-			var semErr *galaerr.SemanticError
-			require.ErrorAs(t, err, &semErr)
-			assert.Equal(t, tc.code, semErr.Code, "%v", err)
-		})
+	for _, callee := range []string{
+		"t.Var", "t.Val", "t.Vars[0]", "t.Vals[0]", `t.Named["a"]`, "t.Deep[0][1]", "h.T.Val", "h.T.Vals[0]",
+		"b.F", "p.Val", "p.Vals[0]", "fs[0]", "local[0]", `m["a"]`, "(t.Val)", "(fs[0])",
+	} {
+		cases := []struct {
+			args string
+			code galaerr.ErrorCode // "" when the program is accepted
+		}{
+			{"(&x, &y)", ""},
+			{"(&x, &x)", galaerr.CodeInoutOverlap},
+			{"(x, &y)", galaerr.CodeInoutArgument},
+		}
+		for _, tc := range cases {
+			t.Run(callee+tc.args, func(t *testing.T) {
+				_, err := newTranspiler().Transpile(strings.Replace(program, "CALL", callee+tc.args, 1), "")
+				if tc.code == "" {
+					require.NoError(t, err)
+					return
+				}
+				var semErr *galaerr.SemanticError
+				require.ErrorAs(t, err, &semErr)
+				assert.Equal(t, tc.code, semErr.Code, "%v", err)
+			})
+		}
 	}
 }
 
