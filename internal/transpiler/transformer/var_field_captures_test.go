@@ -29,6 +29,12 @@ struct Pool(var Runner Runner)
 
 func plus(a int, b int) int = a + b
 
+func one() int = 1
+
+func constant(n int) func() int = () => n
+
+func forward(r Runner, work Sendable[func() int]) int = r.Start(work, 0)
+
 func (r *Runner) Go(k int) int = r.Start(() => k, 0)
 
 func main() {
@@ -70,6 +76,11 @@ func TestVarFieldCaptures(t *testing.T) {
 		{"a callback's reassigned var", "Println(r.After((x) => x + n))", `"n"`},
 		{"a callback's placeholder lambda", "Println(r.After(_ + n))", `"n"`},
 
+		{"a function value", "val work = () => 1\n    Println(r.Start(work, 0))", `"work"`},
+		{"a function a call makes of a var", "Println(r.Start(constant(n), 0))", `"n"`},
+
+		{"a function marked Sendable", "Println(forward(r, () => 1))", ""},
+		{"a declared function", "Println(r.Start(one, 0))", ""},
 		{"a snapshot", "Println(r.Start(() => k, 0))", ""},
 		{"no capture", "Println(r.Start(() => 1, 0), r.Start(2, 0))", ""},
 		{"a parameter that is no boundary", "Println(r.Plain(() => n), r.Start(() => 1, n))", ""},
