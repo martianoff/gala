@@ -1,6 +1,8 @@
 package transformer_test
 
 import (
+	"path"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -72,6 +74,7 @@ func TestPackageVarCaptureForeignDefault(t *testing.T) {
 		{"a var above the call", "var Step = 10\n\n" + run, ""},
 		{"a var in another file", run, "var Step = 10\n"},
 		{"a function val in another file", run, "val Step = (x int) => x\n"},
+		{"a function val that captures a var", "var total = 1\n\nval Step = (x int) => x + total\n\n" + run, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -79,7 +82,7 @@ func TestPackageVarCaptureForeignDefault(t *testing.T) {
 				"gala.mod": "module example.com/app\n\ngala dev\n",
 				"lib/lib.gala": "package lib\n\nimport . \"martianoff/gala/concurrent\"\n\nfunc Step(x int) int = x + 1\n\n" +
 					"func Twice(g func(int) int) int = g(g(0))\n\n" +
-					"func Run(f Future[int] = Future(() => Twice(Step))) int = f.Get()\n",
+					"func Run(f Future[int] = Future(() => Twice(Step)), g Future[int] = FutureOf(1).Map(Step)) int = f.Get() + g.Get()\n",
 				"run.gala":   "package app\n\nimport \"example.com/app/lib\"\n\n" + tc.run,
 				"state.gala": "package app\n\n" + tc.state,
 			}, "run.gala")
@@ -89,32 +92,49 @@ func TestPackageVarCaptureForeignDefault(t *testing.T) {
 }
 
 // TestCaptureLiteralKeys: a struct literal's field name is no capture of a var
-// of that name, while a map literal's key is a value.
+// of that name, whatever declares the struct, while a map literal's key is a
+// value.
 func TestCaptureLiteralKeys(t *testing.T) {
 	cases := []struct {
-		name, body string
-		rejected   bool
+		name, body, want string // want is what the GALA-E0037 names, "" for none
 	}{
-		{"a Future body", `Println(Future(() => Node{Value: 7}).Get().Value)`, false},
-		{"a callback", `Println(FutureOf(1).Map((x) => Node{Value: x}).Get().Value)`, false},
-		{"a named argument", `Println(FutureOf(1).Map((x) => Node(Value = x)).Get().Value)`, false},
-		{"a field name that is also read", `Println(FutureOf(1).Map((x) => Node{Value: Value}).Get().Value)`, true},
-		{"a map key", `Println(FutureOf(1).Map((x) => map[int]int{Value: x}).Get())`, true},
+		{"a Future body", `Println(Future(() => Node{Value: 7}).Get().Value)`, ""},
+		{"a callback", `Println(FutureOf(1).Map((x) => Node{Value: x}).Get().Value)`, ""},
+		{"a named argument", `Println(FutureOf(1).Map((x) => Node(Value = x)).Get().Value)`, ""},
+		{"a type over a struct", `Println(FutureOf(1).Map((x) => Leaf{Value: x}).Get().Value)`, ""},
+		{"a Go struct", `Println(FutureOf("a").Map((x) => http.Cookie{Name: x}).Get().Name)`, ""},
+		{"the package's own Go struct", `Println(FutureOf(1).Map((x) => GoPoint{Value: x}).Get().Value)`, ""},
+		{"a local struct", "type Spot struct { Value int }\n    Println(FutureOf(1).Map((x) => Spot{Value: x}).Get().Value)", ""},
+		{"a field read beside a key of the same name", `Println(Future(() => View{model: model.team}).Get().model)`, ""},
+		{"a field name that is also read", `Println(FutureOf(1).Map((x) => Node{Value: Value}).Get().Value)`, `var "Value"`},
+		{"a map key", `Println(FutureOf(1).Map((x) => map[int]int{Value: x}).Get())`, `var "Value"`},
+		{"a named map's key", `Println(FutureOf(1).Map((x) => Counts{Value: x}).Get())`, `var "Value"`},
+		{"a Go map's key", `Println(FutureOf("a").Map((x) => url.Values{Name: go_interop.SliceOf(x)}).Get())`, `var "Name"`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			imports := "import (\n    . \"martianoff/gala/concurrent\"\n"
+			for _, pkg := range []string{"martianoff/gala/go_interop", "net/http", "net/url"} {
+				if strings.Contains(tc.body, path.Base(pkg)+".") {
+					imports += "    \"" + pkg + "\"\n"
+				}
+			}
 			_, err := transpileInModule(t, map[string]string{
-				"gala.mod":   "module example.com/app\n\ngala dev\n",
-				"run.gala":   packageVarRun(tc.body, ""),
-				"state.gala": "package app\n\nvar Value = 3\n\nstruct Node(Value int)\n",
+				"go.mod":   "module example.com/app\n\ngo 1.25\n",
+				"gala.mod": "module example.com/app\n\ngala dev\n",
+				"run.gala": "package app\n\n" + imports + ")\n\nfunc Run(model AppModel) {\n    " + tc.body + "\n}\n",
+				"state.gala": "package app\n\nvar Value = 3\n\nvar Name = \"n\"\n\nstruct Node(Value int)\n\n" +
+					"type Leaf Node\n\ntype Counts map[int]int\n\nstruct View(model string)\n\n" +
+					"struct AppModel(team string, var attempts int)\n",
+				"point.go": "package app\n\ntype GoPoint struct{ Value int }\n",
 			}, "run.gala")
-			if !tc.rejected {
+			if tc.want == "" {
 				require.NoError(t, err)
 				return
 			}
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), "GALA-E0037")
-			assert.Contains(t, err.Error(), `var "Value"`)
+			assert.Contains(t, err.Error(), tc.want)
 		})
 	}
 }

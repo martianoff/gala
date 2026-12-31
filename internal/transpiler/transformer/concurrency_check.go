@@ -211,7 +211,8 @@ func (t *galaASTTransformer) checkSendableCaptures(caps []concurrency.Capture) e
 	checker.SetGoUnderlyingResolver(t.shareableUnderlying)
 	checker.SetAliasResolver(t.unaliased)
 	for _, c := range caps {
-		if t.isForeignDefaultName(c.Name) || t.isFieldKey(c) {
+		c, isValue := t.valueUses(c)
+		if !isValue || t.isForeignDefaultName(c.Name) {
 			continue
 		}
 		// A reassignable `var` is a race even when only its immutable fields are
@@ -251,19 +252,35 @@ func (t *galaASTTransformer) isForeignDefaultName(name string) bool {
 	return s != nil && s.parent == nil
 }
 
-// isFieldKey reports whether c is no capture but a field name, written only as
-// the key of struct literals (`Node{Value: 7}`).
-func (t *galaASTTransformer) isFieldKey(c concurrency.Capture) bool {
-	for _, typ := range c.KeyOf {
-		meta := t.getTypeMeta(typ)
-		if meta == nil {
-			return false
-		}
-		if _, ok := meta.Fields[c.Name]; !ok {
-			return false
+// valueUses is c with only the uses that read a value, and false when it has
+// none: a struct literal's key (`Node{Value: 7}`) names a field, a map's or a
+// slice's is a value.
+func (t *galaASTTransformer) valueUses(c concurrency.Capture) (concurrency.Capture, bool) {
+	for _, key := range c.Keys {
+		if t.hasValueKeys(transpiler.ParseType(key.Type)) {
+			if !c.Used() {
+				c.Pos = key.Pos
+			}
+			c.Whole = true
 		}
 	}
-	return len(c.KeyOf) > 0
+	return c, c.Used()
+}
+
+// hasValueKeys reports whether the keys of a composite literal of the named
+// type typ are values: typ is a map or a slice, or a type of another package
+// nothing is known of.
+func (t *galaASTTransformer) hasValueKeys(typ transpiler.Type) bool {
+	under, _ := t.goUnderlying(typ)
+	switch under.(type) {
+	case transpiler.MapType, transpiler.ArrayType:
+		return true
+	}
+	if under.GetPackage() == "" || t.getTypeMeta(under.BaseName()) != nil {
+		return false
+	}
+	_, data, _ := t.goDeclaredType(under, nil)
+	return data == nil
 }
 
 // isReassignable reports whether name is a `var` the package may reassign: a

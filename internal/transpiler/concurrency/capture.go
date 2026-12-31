@@ -71,11 +71,21 @@ type Capture struct {
 	Pos   transpiler.SourcePos
 	Paths []string
 	Whole bool
-	// KeyOf is set when every use of Name is a bare key of a composite literal
-	// of a named type (`T{Name: v}`), to those types: where each is a struct,
-	// Name is a field and no capture (see scopewalk.Use.KeyOf). Pos is then the
-	// first key's.
-	KeyOf []string
+	// Keys is the uses of Name as a bare key of a composite literal of a named
+	// type (`T{Name: v}`): a field name where T is a struct, and a whole use
+	// where it is a map or a slice, which only type information tells apart
+	// (see scopewalk.Use.KeyOf). Paths, Whole and Pos leave them out, but for
+	// Pos when Name has no other use.
+	Keys []LiteralKey
+}
+
+// Used reports whether c has a use other than its Keys.
+func (c Capture) Used() bool { return c.Whole || len(c.Paths) > 0 }
+
+// LiteralKey is a bare key of a composite literal of the named type Type.
+type LiteralKey struct {
+	Type string
+	Pos  transpiler.SourcePos
 }
 
 // captureOptions is the shared walker's configuration for capture analysis.
@@ -144,13 +154,12 @@ func (c *captureCollector) Reference(name string, at scopewalk.Site, use scopewa
 		idx = len(c.out) - 1
 		c.index[name] = idx
 	}
-	if !ok || len(c.out[idx].KeyOf) > 0 {
-		if use.KeyOf != "" {
-			c.out[idx].KeyOf = append(c.out[idx].KeyOf, use.KeyOf)
-		} else if ok {
-			// The first use that is no literal's key: a capture for certain.
-			c.out[idx].KeyOf, c.out[idx].Pos = nil, pos
-		}
+	if use.KeyOf != "" {
+		c.out[idx].Keys = append(c.out[idx].Keys, LiteralKey{Type: use.KeyOf, Pos: pos})
+		return
+	}
+	if !c.out[idx].Used() {
+		c.out[idx].Pos = pos
 	}
 	if use.Whole {
 		c.out[idx].Whole = true

@@ -96,7 +96,8 @@ func (s *innerScope) lookup(name string) (init exprSrc, at *innerScope, hidden b
 // nil when there is none.
 func (t *galaASTTransformer) varInCaptures(caps []concurrency.Capture, s *innerScope) *varCapture {
 	for _, c := range caps {
-		if t.isFieldKey(c) {
+		c, isValue := t.valueUses(c)
+		if !isValue {
 			continue
 		}
 		if _, _, hidden := s.lookup(c.Name); !hidden && t.isReassignable(c.Name) {
@@ -118,7 +119,7 @@ func (t *galaASTTransformer) varThrough(name string, at transpiler.SourcePos, s 
 		}
 		return nil
 	}
-	if v := t.closureVarOf(name); v != "" {
+	if v := t.closureVarOf(name); v != "" && !t.isForeignDefaultName(name) {
 		return &varCapture{name: v, via: name, at: at}
 	}
 	return nil
