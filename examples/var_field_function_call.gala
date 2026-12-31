@@ -1,0 +1,46 @@
+package main
+
+// A function held in a `var` field gives the arguments of a call their
+// parameter types, as one held in a `val` field does.
+
+struct Hook(
+    var OnInt func(func(int) int) int,
+    var OnOption func(func() Option[int]) bool,
+    var OnBoth func(Option[string], float64, func(int) int) string,
+    val Fixed func(func(int) int) int,
+)
+
+struct Holder[T any](var Fold func(T, func(T) T) T)
+
+struct Outer(var Inner Hook)
+
+func (h *Hook) Call() int = h.OnInt((x) => x * 100)
+
+func main() {
+    var h = Hook(
+        OnInt = (f) => f(1),
+        OnOption = (o) => o().IsDefined(),
+        OnBoth = (s, x, op) => s"${s.GetOrElse("none")} $x ${op(4)}",
+        Fixed = (f) => f(2),
+    )
+    Println(h.OnInt((x) => x + 1), h.OnInt(_ + 2), h.Fixed((x) => x + 1))
+    Println(h.OnOption(Some(1)), h.OnOption(None()), h.OnOption(() => Some(2)))
+    Println(h.OnBoth(None(), 2, (x) => x * x))
+    Println(h.OnBoth(Some("a"), 2.5, _ + 1))
+    Println(h.Call())
+
+    // Reassigned, through a pointer, and nested
+    h.OnInt = (f) => f(10)
+    val p = &h
+    Println(h.OnInt((x) => x + 1), p.OnInt((x) => x + 2))
+    val o = Outer(h)
+    Println(o.Inner.OnInt((x) => x - 1))
+
+    // A generic struct's field, typed by the struct's type argument
+    val holder = Holder[string]((s, f) => f(f(s)))
+    Println(holder.Fold("a", (s) => s + "b"))
+
+    // A function passed as a value
+    val inc = (x int) => x + 1
+    Println(h.OnInt(inc))
+}

@@ -2468,22 +2468,7 @@ func (t *galaASTTransformer) emitDirectMethodCall(c callSrc, receiver ast.Expr, 
 		}
 		s := typedSlot(expected)
 		s.settledResult = typed && goSig != nil && len(goSig.TypeParams) == 0
-		lower := func() (ast.Expr, error) { return t.lowerArg(v, s, false) }
-		var expr ast.Expr
-		var err error
-		if goSig == nil && name == "" && !v.spread {
-			// The "method" may be a `var` field of function type.
-			expr, err = t.lowerOrTypeBy(lower,
-				func() transpiler.Type {
-					return t.valueCalleeParam(&ast.SelectorExpr{X: receiver, Sel: ast.NewIdent(method)}, i)
-				},
-				func(typ transpiler.Type) (ast.Expr, error) {
-					s = typedSlot(typ)
-					return lower()
-				})
-		} else {
-			expr, err = lower()
-		}
+		expr, err := t.lowerArg(v, s, false)
 		if err != nil {
 			return nil, err
 		}
@@ -5749,6 +5734,12 @@ func (t *galaASTTransformer) transformCallWithArgsCtx(fun ast.Expr, c callSrc) (
 		}
 	}
 
+	// A `var` field of function type holds the callee, as a `val` one's
+	// `.Get()` reads it: a call of a function value (Section 5), not a method.
+	if !isGenericMethod && t.isFuncField(fun) {
+		receiver, method = nil, ""
+	}
+
 	// --- Section 4: Regular method call (non-generic method or generic-method
 	// lookup fell through). Covers both the path with method metadata and the
 	// fallback when metadata cannot be resolved.
@@ -8800,10 +8791,25 @@ func (t *galaASTTransformer) goNamedFuncSignature(name string) (*transpiler.Func
 	return nil, false
 }
 
+// isFuncField reports whether fun is `x.f` for a field f, read as it is (a
+// `var` one), of function type of x's struct.
+func (t *galaASTTransformer) isFuncField(fun ast.Expr) bool {
+	sel, ok := fun.(*ast.SelectorExpr)
+	if !ok || t.isImportIdent(sel.X) {
+		return false
+	}
+	_, base := t.resolveReceiverTypeAndLookupKey(sel.X, sel.Sel.Name)
+	meta := t.getTypeMeta(base)
+	if meta == nil || meta.Methods[sel.Sel.Name] != nil || meta.Fields[sel.Sel.Name] == nil {
+		return false
+	}
+	return t.resolveTranspilerTypeAsFuncType(t.probeExprType(sel)) != nil
+}
+
 // calleeFuncType returns the function type of the value a call's callee reads
 // when the callee is a value rather than a declared function: a val, var or
-// parameter (the val through its `.Get()` unwrap), or the result of another
-// call, parenthesized or not. A value typed by an alias of a function type has
+// parameter (the val through its `.Get()` unwrap), a struct's field (a val one
+// likewise), or the result of another call, parenthesized or not. A value typed by an alias of a function type has
 // that function type, a generic alias's type arguments substituted, and one
 // typed by a Go named function type has its underlying signature. It returns
 // nil for any other callee, and for a value whose parameter types name a type
@@ -8848,6 +8854,8 @@ func (t *galaASTTransformer) calleeFuncType(fun ast.Expr) *transpiler.FuncType {
 				}
 			}
 		}
+	} else if t.isFuncField(fun) {
+		typ = t.getExprTypeName(fun)
 	} else {
 		return nil
 	}
@@ -8872,13 +8880,8 @@ func (t *galaASTTransformer) calleeFuncType(fun ast.Expr) *transpiler.FuncType {
 // result or a lambda called at once. Nil otherwise.
 func (t *galaASTTransformer) valueCalleeParam(fun ast.Expr, argIdx int) transpiler.Type {
 	ft := t.calleeFuncType(fun)
-	if ft == nil {
-		switch f := ast.Unparen(fun).(type) {
-		case *ast.SelectorExpr:
-			ft = t.resolveTranspilerTypeAsFuncType(t.probeExprType(f))
-		case *ast.FuncLit:
-			ft = t.resolveTranspilerTypeAsFuncType(t.lambdaActualFuncType(f))
-		}
+	if lit, isLit := ast.Unparen(fun).(*ast.FuncLit); isLit {
+		ft = t.resolveTranspilerTypeAsFuncType(t.lambdaActualFuncType(lit))
 	}
 	if ft == nil {
 		return nil
