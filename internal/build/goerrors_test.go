@@ -267,11 +267,9 @@ func TestBuild_GoErrorsAreDiagnostics(t *testing.T) {
 			"helper.go": "package lib" + helper,
 		}, "go build (compile check): exit status 1"},
 	}
-	goCache := t.TempDir() // the builds share the compiled standard library
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			projectDir := newForeignGenGoProject(t, "example.com/goerr", tc.files)
-			setEnvForTest(t, "GOCACHE", goCache)
 			chdirForTest(t, projectDir)
 			b, err := NewBuilder(projectDir, "test", false)
 			require.NoError(t, err)

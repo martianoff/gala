@@ -64,7 +64,7 @@ func TestTest_EmbedFromTestdata(t *testing.T) {
 	// One user state and Go build cache for both runs, so the second one
 	// compiles warm.
 	isolateUserState(t)
-	setEnvForTest(t, "GOCACHE", filepath.Join(t.TempDir(), "gocache"))
+	useSharedGoCache(t)
 	alignGorootWithPathGo(t)
 
 	for _, tc := range cases {

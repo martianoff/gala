@@ -70,7 +70,7 @@ func twice(n int) int = n * 2
 			}
 
 			isolateUserState(t)
-			setEnvForTest(t, "GOCACHE", filepath.Join(t.TempDir(), "gocache"))
+			useSharedGoCache(t)
 			alignGorootWithPathGo(t)
 			chdirForTest(t, projectDir)
 

@@ -61,7 +61,7 @@ func TestSquare(t T) T = Eq(t, Square(4), 16)
 	}
 
 	isolateUserState(t)
-	setEnvForTest(t, "GOCACHE", filepath.Join(t.TempDir(), "gocache"))
+	useSharedGoCache(t)
 	alignGorootWithPathGo(t)
 	chdirForTest(t, projectDir)
 
@@ -140,7 +140,7 @@ func twice(n int) int = n * 2
 	}
 
 	isolateUserState(t)
-	setEnvForTest(t, "GOCACHE", filepath.Join(t.TempDir(), "gocache"))
+	useSharedGoCache(t)
 	alignGorootWithPathGo(t)
 	chdirForTest(t, projectDir)
 

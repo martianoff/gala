@@ -1,14 +1,18 @@
 package build
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"martianoff/gala/internal/transpiler/analyzer"
 )
 
 // TestBuild_StackTracesMapToGalaSource_UserAndImportedPackage is the end-to-end
@@ -131,6 +135,37 @@ func isolateUserState(t *testing.T) {
 			}
 		})
 	}
+}
+
+// sharedGoCache makes the Go build cache the tests of this process share, once.
+var sharedGoCache = sync.OnceValues(func() (string, error) {
+	return os.MkdirTemp(os.Getenv("TEST_TMPDIR"), "gocache")
+})
+
+// useSharedGoCache points GOCACHE at sharedGoCache. isolateUserState takes the
+// default location away with HOME, and a go build needs a writable one; an
+// empty one for each test would compile the Go standard library each time. The
+// cache is keyed by what is compiled, so tests sharing it stay independent. A
+// test about the cache itself uses one of its own.
+func useSharedGoCache(t *testing.T) {
+	t.Helper()
+	dir, err := sharedGoCache()
+	require.NoError(t, err)
+	setEnvForTest(t, "GOCACHE", dir)
+}
+
+func TestMain(m *testing.M) {
+	// The first transpile of a process points GOROOT at the SDK the type
+	// importer uses. Done here, it does not undo alignGorootWithPathGo in
+	// whichever test a process, or a Bazel shard, happens to run first.
+	analyzer.GoSDKRoot()
+	code := m.Run()
+	if dir, err := sharedGoCache(); err == nil {
+		if err := os.RemoveAll(dir); err != nil {
+			fmt.Fprintf(os.Stderr, "removing the shared Go build cache: %v\n", err)
+		}
+	}
+	os.Exit(code)
 }
 
 // alignGorootWithPathGo sets GOROOT to the PATH `go`'s intrinsic root so the
@@ -280,10 +315,7 @@ func setUpBoomProject(t *testing.T) (tmp, consumerDir string) {
 		0o644))
 
 	isolateUserState(t)
-	// Isolating HOME/USERPROFILE removes the default GOCACHE location
-	// (%LocalAppData% on Windows), so point GOCACHE at a throwaway dir — the
-	// `go build` inside Builder.Build needs a writable build cache.
-	setEnvForTest(t, "GOCACHE", filepath.Join(t.TempDir(), "gocache"))
+	useSharedGoCache(t)
 	// Align GOROOT with the PATH `go`'s own root BEFORE building. Builder.Build
 	// runs its OWN internal `go build`, inheriting os.Environ(); in the bazel
 	// test sandbox GOROOT is forced to the hermetic rules_go SDK (go1.25.5, for

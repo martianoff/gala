@@ -55,7 +55,7 @@ func main() {
 	}
 
 	isolateUserState(t)
-	setEnvForTest(t, "GOCACHE", filepath.Join(t.TempDir(), "gocache"))
+	useSharedGoCache(t)
 	alignGorootWithPathGo(t)
 	chdirForTest(t, projectDir)
 

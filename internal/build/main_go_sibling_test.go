@@ -153,7 +153,7 @@ func main() {
 	}
 
 	isolateUserState(t)
-	setEnvForTest(t, "GOCACHE", filepath.Join(t.TempDir(), "gocache"))
+	useSharedGoCache(t)
 	alignGorootWithPathGo(t)
 	chdirForTest(t, projectDir)
 
@@ -246,7 +246,7 @@ func describe(info fs.FileInfo) string {
 	}
 
 	isolateUserState(t)
-	setEnvForTest(t, "GOCACHE", filepath.Join(t.TempDir(), "gocache"))
+	useSharedGoCache(t)
 	alignGorootWithPathGo(t)
 	chdirForTest(t, projectDir)
 
@@ -313,7 +313,7 @@ func main() {
 	}
 
 	isolateUserState(t)
-	setEnvForTest(t, "GOCACHE", filepath.Join(t.TempDir(), "gocache"))
+	useSharedGoCache(t)
 	alignGorootWithPathGo(t)
 	chdirForTest(t, projectDir)
 
