@@ -1,0 +1,45 @@
+package main
+
+import (
+    "martianoff/gala/examples/go_struct_gala_methods/lib"
+    "strconv"
+)
+
+// A type declared in Go keeps its fields and methods when its package also
+// gives it methods in GALA: its fields can be set by name, and its Go methods
+// implement an interface (#1885, #1887).
+
+type Closes interface {
+    Close() error
+}
+
+type Based interface {
+    FromBase() int
+}
+
+func shut(c Closes) bool = c.Close() == nil
+
+func base(b Based) int = b.FromBase()
+
+func main() {
+    val p = lib.Plain(N = 1, Name = "a")
+    Println(p.N, p.Name, p.Extra(), p.Load())
+    Println(shut(p), shut(lib.MakePlain(2)))
+
+    val noted = lib.Noted(5)
+    Println(noted.N, noted.Note(), noted.Extra())
+
+    val held = lib.Held(3)
+    Println(held.Tag, held.Own(), base(held))
+    Println(lib.Holder(Tag = "t").Own())
+
+    val box = lib.Box[int](V = 3)
+    Println(box.V, box.Peek(), lib.Peeked(box))
+
+    // These compiled before, and still do.
+    var q = lib.MakePlain(7)
+    q.Bump()
+    Println(q.N, q.Take(strconv.Atoi("1")), q.Map((n) => s"n$n"))
+    Println(lib.Names().Count(), lib.Lowered(2), lib.Doubled(1), lib.RunSlot())
+    Println(lib.Wrap(q, "w").P.N)
+}
