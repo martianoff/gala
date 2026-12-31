@@ -1,0 +1,9 @@
+load("@rules_gala//gala:defs.bzl", "gala_exec_test")
+
+# #1930: a package's type named like a type parameter of its generic types.
+gala_exec_test(
+    name = "own_type_named_like_type_param",
+    src = "main.gala",
+    expected = "main.out",
+    deps = ["//examples/own_type_named_like_type_param/lib"],
+)

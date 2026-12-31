@@ -126,6 +126,7 @@ func (t *galaASTTransformer) popScope() {
 // addVal binds a val declared as a plain Go variable: a local val. A val
 // declared in a std.Immutable[T] box is bound with addBoxedVal.
 func (t *galaASTTransformer) addVal(name string, typeName transpiler.Type) {
+	typeName = t.shownOwnNames(typeName)
 	if t.currentScope != nil {
 		t.currentScope.vals[name] = true
 		t.currentScope.valTypes[name] = typeName
@@ -148,6 +149,7 @@ func (t *galaASTTransformer) addBoxedVal(name string, typeName transpiler.Type) 
 }
 
 func (t *galaASTTransformer) addVar(name string, typeName transpiler.Type) {
+	typeName = t.shownOwnNames(typeName)
 	if t.currentScope != nil {
 		t.currentScope.vals[name] = false
 		t.currentScope.valTypes[name] = typeName

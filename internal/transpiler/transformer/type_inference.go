@@ -432,7 +432,7 @@ func (t *galaASTTransformer) resolveMethodCallTypeWithParams(
 	if result == nil {
 		return transpiler.NilType{}
 	}
-	return result
+	return t.shownOwnNames(result)
 }
 
 // stdCallTypeArgsAreParentParams reports whether the explicit type args on a

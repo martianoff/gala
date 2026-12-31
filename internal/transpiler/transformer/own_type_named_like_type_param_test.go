@@ -1,0 +1,85 @@
+package transformer_test
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// TestOwnTypeNamedLikeTypeParam pins that a package's type named like a type
+// parameter of its own generic types is told from it: in a method whose
+// receiver names the parameter differently, in a default an importer leaves
+// out, and in a typed pattern (#1930).
+func TestOwnTypeNamedLikeTypeParam(t *testing.T) {
+	const decls = `package main
+
+struct T(N int)
+
+struct Box[T any](V T)
+
+func mk(n int) T = T(n)
+
+func (b Box[E]) Raw() T = T(4)
+
+func (b Box[E]) Opt() Option[T] = Some(T(5))
+
+func (b Box[E]) With[U any](f func(T, E) U) U = f(T(6), b.V)
+`
+	const lib = `package lib
+
+struct T(N int)
+
+struct Slot[T any](V T, O Option[T] = None[T]())
+
+func (s Slot[T]) Or(o Option[T] = None[T]()) Option[T] = o.OrElse(Some(s.V))
+
+func Keep[T any](v T, o Option[T] = None[T]()) Option[T] = o.OrElse(Some(v))
+`
+	tests := []struct {
+		name, main string
+		want       []string
+	}{
+		{"a renamed receiver's result in a lambda", decls + `
+func main() {
+    val f = () => Box("abc").Raw()
+    Println(f().N)
+}`, []string{"func() T {"}},
+		{"a renamed receiver's callback parameters", decls + `
+func main() = Println(Box("a").With((x, e) => s"$e${x.N}"))`, []string{"func(x T, e string) string"}},
+		{"branches of the type from a method and from a function", decls + `
+func main() {
+    val t = if (Box(1).V > 0) Box("a").Raw() else mk(3)
+    val o = if (t.N > 0) Box("a").Opt() else Some(mk(1))
+    Println(t == T(4), o)
+}`, []string{"std.Option[T]"}},
+		{"a typed pattern on a generic struct", decls + `
+func first(v any) int = v match {
+    case x: Box[int] => x.V
+    case x: Box[T] => x.V.N
+    case _ => 0
+}
+
+func main() = Println(first(Box(5)))`, []string{"std.As[Box[int]]", "std.As[Box[T]]"}},
+		{"a default an importer leaves out", `package main
+
+import "example.com/own/lib"
+
+func main() = Println(lib.Slot("abc").O, lib.Slot(1).Or(), lib.Keep(true), lib.Keep(lib.T(1)))`,
+			[]string{"std.None[string]{}", "std.None[int]{}", "std.None[bool]{}", "std.None[lib.T]{}"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := transpileInModule(t, map[string]string{
+				"go.mod":       "module example.com/own\n\ngo 1.25\n",
+				"gala.mod":     "module example.com/own\n",
+				"lib/lib.gala": lib,
+				"main.gala":    tt.main + "\n",
+			}, "main.gala")
+			require.NoError(t, err)
+			for _, want := range tt.want {
+				assert.Contains(t, got, want)
+			}
+		})
+	}
+}

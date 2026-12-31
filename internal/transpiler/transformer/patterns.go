@@ -783,6 +783,12 @@ func (t *galaASTTransformer) transformTypedPattern(pat patSrc, objExpr ast.Expr,
 			return nil, nil, err
 		}
 	}
+	// A generic type keeps its type arguments, which the base name above
+	// dropped: a member is typed by them, not by the names of the type's
+	// parameters.
+	if full, generic := t.astTypeToTranspilerType(typeExpr).(transpiler.GenericType); generic {
+		typeName = full
+	}
 	// If the type expression is a pointer (*T), wrap the resolved type
 	// in PointerType so the pattern variable has the correct pointer type.
 	if star, isPtr := typeExpr.(*ast.StarExpr); isPtr {

@@ -671,6 +671,46 @@ func MapMembers(t Type, f func(Type) Type) Type {
 	return t
 }
 
+// MapTypes is t with each named or basic type inside it, t itself included,
+// replaced by f of it.
+func MapTypes(t Type, f func(Type) Type) Type {
+	if t == nil {
+		return nil
+	}
+	sub := func(x Type) Type { return MapTypes(x, f) }
+	all := func(types []Type) []Type {
+		if types == nil {
+			return nil
+		}
+		out := make([]Type, len(types))
+		for i, x := range types {
+			out[i] = sub(x)
+		}
+		return out
+	}
+	switch v := t.(type) {
+	case BasicType, NamedType:
+		return f(v)
+	case PointerType:
+		v.Elem = sub(v.Elem)
+		return v
+	case ArrayType:
+		v.Elem = sub(v.Elem)
+		return v
+	case ChanType:
+		v.Elem = sub(v.Elem)
+		return v
+	case MapType:
+		return MapType{Key: sub(v.Key), Elem: sub(v.Elem)}
+	case GenericType:
+		return GenericType{Base: sub(v.Base), Params: all(v.Params)}
+	case FuncType:
+		v.Params, v.Results = all(v.Params), all(v.Results)
+		return v
+	}
+	return MapMembers(t, sub)
+}
+
 // spellInterface is t as go/types prints it, `interface{M(int) string; N()}`,
 // with each method's signature spelled by sig less its `func` keyword.
 func spellInterface(t InterfaceType, sig func(Type) string) string {

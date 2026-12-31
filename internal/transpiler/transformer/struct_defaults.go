@@ -318,7 +318,12 @@ func (t *galaASTTransformer) qualifyDefaultExpr(expr ast.Expr, src defaultSource
 	// those bindings, not to the declaring package, whatever they are called.
 	// So do the earlier parameters and the receiver it reads, bound at the
 	// use site (see bindDefaultNames).
+	// And its declaration's type parameters, replaced by the use site's type
+	// arguments afterwards (see bindDefaultTypeParams).
 	bound := boundNames(expr)
+	for _, tp := range src.typeParams {
+		bound[tp] = true
+	}
 	for _, p := range src.params {
 		bound[p.name] = true
 	}

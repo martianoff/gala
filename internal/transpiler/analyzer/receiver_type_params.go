@@ -28,9 +28,12 @@ func methodTypeParamScope(recvNames, typeTypeParams, methodTypeParams []string) 
 // receiver's names recvNames, to the names typeTypeParams its type declares.
 // A type parameter of the method the type's names would capture (the `T` of
 // `func (b Box[U]) M[T any]` on a `Box[T]`) gets a name no other parameter
-// has. meta is left as is when the receiver names none of the type's
+// has. One of the package's types they would capture (the `T` of `func (b
+// Box[U]) Raw() T` beside a `struct T`, which package main records by its
+// bare name) is spelled with pkg, the package's name.
+// meta is left as is when the receiver names none of the type's
 // parameters differently, or does not name as many as the type declares.
-func renameReceiverTypeParams(meta *transpiler.MethodMetadata, recvNames, typeTypeParams []string) {
+func renameReceiverTypeParams(meta *transpiler.MethodMetadata, recvNames, typeTypeParams []string, pkg string) {
 	if len(recvNames) != len(typeTypeParams) {
 		return
 	}
@@ -42,6 +45,13 @@ func renameReceiverTypeParams(meta *transpiler.MethodMetadata, recvNames, typeTy
 	}
 	if len(renames) == 0 {
 		return
+	}
+	for _, name := range typeTypeParams {
+		// Neither the receiver nor the method declares it here, so a bare
+		// name in the signature is a type's.
+		if !slices.Contains(recvNames, name) && !slices.Contains(meta.TypeParams, name) {
+			renames[name] = transpiler.NamedType{Package: pkg, Name: name}
+		}
 	}
 	methodParams := slices.Clone(meta.TypeParams)
 	taken := slices.Concat(recvNames, typeTypeParams, meta.TypeParams)

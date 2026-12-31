@@ -1,0 +1,9 @@
+package lib
+
+struct T(N int)
+
+struct Slot[T any](V T, O Option[T] = None[T]())
+
+func (s Slot[T]) Or(o Option[T] = None[T]()) Option[T] = o.OrElse(Some(s.V))
+
+func Keep[T any](v T, o Option[T] = None[T]()) Option[T] = o.OrElse(Some(v))
