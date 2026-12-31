@@ -356,8 +356,10 @@ func (t *galaASTTransformer) lowerLambda(l lambdaSrc, expectedRetType ast.Expr, 
 			bodySlot = slot{typ: rt, written: writtenResult && goResults == nil}
 		}
 	}
+	returnsLambda := false
 	if bodySlot.typ == nil && explicitRetType == nil {
 		bodySlot = t.returnedLambdaSlot(l, expectedRetType)
+		returnsLambda = bodySlot.typ != nil
 	}
 	bodySlot.goResults = goResults
 
@@ -385,6 +387,12 @@ func (t *galaASTTransformer) lowerLambda(l lambdaSrc, expectedRetType ast.Expr, 
 		b, inferredRet, err := t.transformExpressionLambdaBody(l, expr, isVoidExpected, isConcreteExpectedType, bodySlot)
 		if err != nil {
 			return nil, nil, err
+		}
+		if returnsLambda {
+			// Its slot takes a result, which only its body can give.
+			if lit, ok := soleReturnValue(b).(*ast.FuncLit); ok && (lit.Type.Results == nil || len(lit.Type.Results.List) == 0) {
+				return nil, nil, t.valuelessLambdaError(t.lambdaIn(expr))
+			}
 		}
 		body = b
 		if inferredRet != nil {
