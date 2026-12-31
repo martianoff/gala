@@ -61,9 +61,11 @@ type innerScope struct {
 	// free, when set, is the names free in the arm or block: any other name
 	// used in it is one it binds.
 	free map[string]bool
-	// name is a binding of the block, and init its initializer.
-	name string
-	init exprSrc
+	// name is a binding of the block, and init the value it is given,
+	// written in initAt.
+	name   string
+	init   exprSrc
+	initAt *innerScope
 }
 
 // freeIn is parent inside n, an arm or a block.
@@ -80,7 +82,7 @@ func (parent *innerScope) freeIn(n native.GalaNodeRef) *innerScope {
 func (s *innerScope) lookup(name string) (init exprSrc, at *innerScope, hidden bool) {
 	for ; s != nil; s = s.parent {
 		if s.free == nil && s.name == name {
-			return s.init, s.parent, true
+			return s.init, s.initAt, true
 		}
 		if s.free != nil && !s.free[name] {
 			return exprSrc{}, nil, true
@@ -176,7 +178,7 @@ func (t *galaASTTransformer) isPlaceholderFunc(e exprSrc) bool {
 // varInArm is varInValue of a branch or arm: the expression value, or the
 // block b, which ends in its value.
 func (t *galaASTTransformer) varInArm(value exprSrc, b blockSrc, s *innerScope) *varCapture {
-	if !b.node.Ok() {
+	if !b.ok() {
 		return t.varInValue(value, s)
 	}
 	stmts := b.statements()
@@ -185,22 +187,86 @@ func (t *galaASTTransformer) varInArm(value exprSrc, b blockSrc, s *innerScope) 
 	}
 	s = s.freeIn(b.node)
 	for _, stmt := range stmts[:len(stmts)-1] {
-		if stmt.kind != stmtVal && stmt.kind != stmtVar {
-			continue
-		}
-		d := stmt.binding(t)
-		if d.tuple.ok() {
-			continue
-		}
-		for i, id := range d.names {
-			s = &innerScope{parent: s, name: id.text, init: initializerOf(d.exprs.exprs(), i, len(d.names))}
+		before := s
+		for _, bound := range t.boundValues(stmt) {
+			s = &innerScope{parent: s, name: bound.name, init: bound.init, initAt: before}
 		}
 	}
 	last := stmts[len(stmts)-1]
+	for ifS := last.ifStmt(); ifS.ok(); ifS = ifS.elseIf() {
+		for _, inner := range [2]blockSrc{ifS.block(0), ifS.block(1)} {
+			if v := t.varInArm(exprSrc{}, inner, s); v != nil {
+				return v
+			}
+		}
+	}
 	if value = last.valueExpr(); last.kind == stmtReturn {
 		value = last.returnExpr()
 	}
 	return t.varInValue(value, s)
+}
+
+// boundValue is a name a statement binds or assigns, and the value it gives.
+type boundValue struct {
+	name string
+	init exprSrc
+}
+
+// boundValues is the names stmt, a declaration or an assignment, gives a
+// value of their own.
+func (t *galaASTTransformer) boundValues(stmt stmtSrc) []boundValue {
+	var names []string
+	var values []exprSrc
+	switch {
+	case stmt.kind == stmtVal || stmt.kind == stmtVar:
+		d := stmt.binding(t)
+		names, values = declNameTexts(d.names), d.exprs.exprs()
+		if d.tuple.ok() && len(values) == 1 {
+			values = tupleComponents(values[0])
+		}
+	case stmt.simpleS.kind == simpleShortVar:
+		d := stmt.simpleS.shortVar()
+		names, values = declNameTexts(d.names), d.exprs.exprs()
+	case stmt.simpleS.kind == simpleAssign:
+		d := stmt.simpleS.assign()
+		if d.op != "=" {
+			return nil
+		}
+		for _, target := range d.lhs.exprs() {
+			names = append(names, target.bareIdent())
+		}
+		values = d.rhs.exprs()
+	}
+	if len(names) != len(values) {
+		return nil
+	}
+	var out []boundValue
+	for i, name := range names {
+		if name != "" {
+			out = append(out, boundValue{name: name, init: values[i]})
+		}
+	}
+	return out
+}
+
+// declNameTexts is the names of names.
+func declNameTexts(names []declName) []string {
+	out := make([]string, len(names))
+	for i, n := range names {
+		out[i] = n.text
+	}
+	return out
+}
+
+// tupleComponents is the components of the tuple literal e, nil when e is
+// none.
+func tupleComponents(e exprSrc) []exprSrc {
+	elems, _ := patExpr{exprSrc: e}.tupleElems()
+	out := make([]exprSrc, len(elems))
+	for i, el := range elems {
+		out[i] = el.exprSrc
+	}
+	return out
 }
 
 // varInNamedValue is varInFuncValue of e, a name or a method value written in
@@ -211,9 +277,15 @@ func (t *galaASTTransformer) varInNamedValue(e exprSrc, s *innerScope) *varCaptu
 		return nil
 	}
 	name := p.primaryIdent()
-	if name == "" {
-		return nil
+	for name == "" {
+		// A receiver in parentheses, `(c).Inc`.
+		inner, n := p.parenFirst()
+		if p = inner.solePostfix(); n != 1 || !p.ok() || p.hasSuffixes() || p.hasCases() {
+			return nil
+		}
+		name = p.primaryIdent()
 	}
+	p = e.solePostfix()
 	line, col := e.at().start()
 	at := transpiler.SourcePos{Line: line, Column: col}
 	if !p.hasSuffixes() {

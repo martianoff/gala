@@ -328,9 +328,16 @@ func (t *galaASTTransformer) lowerAssignment(d assignDecl) (ast.Stmt, error) {
 	case "=":
 		tok = token.ASSIGN
 		if len(rhsExprs) == len(targets) {
+			// Every value is read before any target is written (`g, h = h, g`).
+			captured := make([]string, len(targets))
 			for i, value := range d.rhs.exprs() {
 				if name := targets[i].bareIdent(); name != "" {
-					t.recordClosureVar(name, t.closureVarIn(t.getValType(name), value))
+					captured[i] = t.closureVarIn(t.getValType(name), value)
+				}
+			}
+			for i, target := range targets {
+				if name := target.bareIdent(); name != "" {
+					t.recordClosureVar(name, captured[i])
 				}
 			}
 		}
