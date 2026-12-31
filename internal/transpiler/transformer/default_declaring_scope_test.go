@@ -43,6 +43,28 @@ func Out(n int = For(Point(2))) int = n
 func Step(k int = Base) int = k + 1
 
 func Chain(n int = Step()) int = n
+
+func Pick[T any](a T, b T = a, f func(T) T = (x) => x) T = f(b)
+
+func Or[T any](v T, o Option[T] = None[T]()) Option[T] = o.OrElse(Some(v))
+
+struct Box[T any](V T, O Option[T] = None[T]())
+
+func (b Box[T]) Or(o Option[T] = None[T]()) Option[T] = o.OrElse(Some(b.V))
+
+func Newtype() string {
+    type Point int
+    val p Point = 3
+    s"${Pick(p)} ${Or(p)} ${Box(p).Or()} ${For(p)}"
+}
+
+func Own(f func(int) string = (n) => {
+    type Point struct {
+        N int
+    }
+    val p = Or(Point(N = n)).Get()
+    s"${p.N}"
+}) string = f(3)
 `
 	const native = `package main
 
@@ -229,6 +251,92 @@ func main() {
 		{"a dot-imported default's package val", `import . "example.com/def/lib"
 
 func main() = Println(Chain())`, []string{"Chain("}, []string{"_gala_"}},
+		{"a local type of an int, dot-imported", `import . "example.com/def/lib"
+
+func main() {
+    type Point int
+    val p Point = 3
+    Println(Pick(p), Or(p), Box(p).Or(), For(p))
+}`, []string{"std.None[Point]{}"}, []string{"_gala_local_"}},
+		{"a local type named like a type of the package's .go file", `func or[T any](v T, o Option[T] = None[T]()) Option[T] = o.OrElse(Some(v))
+
+func nat(n Native = Native(N = 4)) int = n.N
+
+func main() {
+    type Native struct {
+        S string
+    }
+    Println(or(Native(S = "s")).Map((x) => x.S), nat())
+}`, []string{"std.None[Native]{}", "_gala_default_Native_"}, []string{"_gala_local_"}},
+		{"a type a lambda default declares", `func g(f func(int) string = (n) => {
+    type Row struct {
+        N int
+    }
+    val r = Row(N = n)
+    s"${r.N}"
+}) string = f(3)
+
+func main() {
+    type Row struct {
+        S string
+    }
+    Println(g(), Row(S = "s").S)
+}`, nil, []string{"_gala_"}},
+		{"a type a lambda default declares over the package's", `struct Row(X int)
+
+func g(f func(int) string = (n) => {
+    type Row struct {
+        N int
+    }
+    val r = Row(N = n)
+    s"${r.N}"
+}) string = f(3)
+
+func main() {
+    type Row struct {
+        S string
+    }
+    Println(g(), Row(S = "s").S)
+}`, nil, []string{"_gala_"}},
+		{"a type another package's lambda default declares", `import "example.com/def/lib"
+
+func main() {
+    type Point struct {
+        S string
+    }
+    Println(lib.Own(), Point(S = "s").S)
+}`, []string{"None[Point]{}"}, []string{"_gala_"}},
+		{"a lambda default's own type as the type argument", `func or[T any](v T, o Option[T] = None[T]()) Option[T] = o.OrElse(Some(v))
+
+func pick[T any](v T, f func(T) T = (x) => x) T = f(v)
+
+func g(f func() string = () => {
+    type Q struct {
+        S string
+    }
+    s"${or(Q(S = "a")).Get().S}${pick(Q(S = "b")).S}"
+}) string = f()
+
+func main() = Println(g())`, []string{"std.None[Q]{}"}, []string{"_gala_"}},
+		{"a lambda default's own type and the caller's, each as the type argument", `struct Q(X int)
+
+func or[T any](v T, o Option[T] = None[T]()) Option[T] = o.OrElse(Some(v))
+
+func pick[T any](v T, f func(T) T = (x) => x) T = f(v)
+
+func g(f func() string = () => {
+    type Q struct {
+        S string
+    }
+    s"${or(Q(S = "a")).Get().S}${pick(Q(S = "b")).S}"
+}) string = f()
+
+func main() {
+    type Q struct {
+        B bool
+    }
+    Println(g(), or(Q(B = true)).Map((q) => q.B))
+}`, []string{"std.None[Q]{}"}, []string{"_gala_"}},
 		{"no local of the name", `struct Point(X int)
 
 func f(p Point = Point(3)) int = p.X
@@ -257,8 +365,14 @@ func main() = Println(f())`, []string{"f(Point{"}, []string{"_gala_default_"}},
 		})
 	}
 
+	// Inside the package that declares the type.
+	got, err := transpileInModule(t, module("func main() = Println(1)"), "lib/lib.gala")
+	require.NoError(t, err)
+	assert.Contains(t, got, "std.None[Point]{}")
+	assert.NotContains(t, got, "_gala_local_")
+
 	// A generic Go type's constraints are not known, so no alias is made.
-	_, err := transpileInModule(t, module(`func f(p Gen[int] = Gen[int](V = 3)) int = p.V
+	_, err = transpileInModule(t, module(`func f(p Gen[int] = Gen[int](V = 3)) int = p.V
 
 func main() {
     val Gen = 1

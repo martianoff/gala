@@ -491,8 +491,8 @@ func referenceSlots(n ast.Node) []*ast.Expr {
 }
 
 // boundNames collects every name a lowered expression declares for itself:
-// function-literal parameters and results, `var` names, `:=` targets and range
-// variables. Scoping is ignored — a name bound anywhere in the expression is
+// function-literal parameters and results, `var` and type names, `:=` targets
+// and range variables. Scoping is ignored — a name bound anywhere in the expression is
 // never qualified — which errs toward leaving a name as written.
 func boundNames(expr ast.Expr) map[string]bool {
 	bound := map[string]bool{}
@@ -513,6 +513,8 @@ func boundNames(expr ast.Expr) map[string]bool {
 			for _, name := range n.Names {
 				bound[name.Name] = true
 			}
+		case *ast.TypeSpec:
+			bound[n.Name.Name] = true
 		case *ast.AssignStmt:
 			if n.Tok == token.DEFINE {
 				addIdents(n.Lhs...)

@@ -104,6 +104,25 @@ func locals() string {
     s"$Limit$Base$Point ${lib.Run()} ${lib.Reads()} ${lib.Calls()} ${lib.At()} ${lib.Config().Plus()}"
 }
 
+func pick[T any](v T, f func(T) T = (x) => x) T = f(v)
+
+// A type a lambda default declares is its own, for it and for the defaults of
+// the calls it makes.
+func rows(f func(int) string = (n) => {
+    type Plain struct {
+        S string
+    }
+    val r = or(Plain(S = s"row $n")).Get()
+    s"${r.S}, ${pick(r).S}"
+}) string = f(3)
+
+func ownTypes() string {
+    type Plain struct {
+        B bool
+    }
+    s"${rows()} ${lib.Rows()} ${pick(Plain(B = true)).B} ${size()}"
+}
+
 func main() {
     Println(lib.Run(), lib.Reads(), lib.Calls(), lib.Named(), lib.At(), lib.Generic(), lib.In())
     Println(lib.Config().N, lib.Config().P.X, lib.Config(N = 1).Plus(), Limit, Base, Count)
@@ -113,4 +132,5 @@ func main() {
     Println(argument(), nested())
     Println(locals())
     Println(mixed())
+    Println(ownTypes(), lib.Newtype())
 }

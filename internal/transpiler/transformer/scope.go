@@ -417,6 +417,12 @@ func (t *galaASTTransformer) lookupTypeName(name string) transpiler.Type {
 	// 2. Use unified type resolution for type metadata lookup
 	resolved := t.resolveTypeMetaName(name)
 	if resolved != "" {
+		// A type a block in scope declares is no package's: one without
+		// metadata of its own (`type Point int`) is not the package-level
+		// type of its name.
+		if t.isLocalTypeName(name) {
+			resolved = name
+		}
 		result := transpiler.ParseType(resolved)
 		t.traceType(nil, result, "scope:type-meta:"+name)
 		return result

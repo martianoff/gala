@@ -1048,8 +1048,9 @@ func (t *galaASTTransformer) resolveTypeName(typeName string, exists func(string
 
 	// 1. Try exact match first — except a bare name in a foreign default
 	// lowered at a bare-keyed use site, which never resolves to the use
-	// site's own declarations (see useSiteBareKeysForeign).
-	if exists(typeName) && (strings.Contains(typeName, ".") || !t.useSiteBareKeysForeign()) {
+	// site's own declarations (see useSiteBareKeysForeign), unless the
+	// default itself declares it in a block.
+	if exists(typeName) && (strings.Contains(typeName, ".") || !t.useSiteBareKeysForeign() || t.isLocalTypeName(typeName)) {
 		return typeName, true
 	}
 

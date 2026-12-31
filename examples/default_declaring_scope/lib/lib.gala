@@ -39,3 +39,19 @@ func In(m Mode = Slow(Limit())) string = m match {
 struct Config(N int = Limit(), P Point = Point(Base))
 
 func (c Config) Plus(n int = c.N + Limit()) int = c.N + n
+
+func Or[T any](v T, o Option[T] = None[T]()) Option[T] = o.OrElse(Some(v))
+
+func Rows(f func(int) string = (n) => {
+    type Point struct {
+        S string
+    }
+    Or(Point(S = s"lib row $n")).Get().S
+}) string = f(4)
+
+// A type a function declares without fields of its own is not the package's.
+func Newtype() string {
+    type Point int
+    val p Point = 3
+    s"${Or(p).Get()} ${At()}"
+}
