@@ -47,6 +47,10 @@ type galaASTTransformer struct {
 	typeParamNames   map[string]bool // names declared as a type parameter by any known generic; built lazily per file, see declaredTypeParamNames
 	structFields     map[string][]string
 	structFieldTypes map[string]map[string]transpiler.Type // structName -> fieldName -> typeName
+	// markedAliases is the aliases declared in a function that name a boundary
+	// marker (`type Thunk Sendable[F]`), as written: typeAliases holds them
+	// without it.
+	markedAliases map[string]transpiler.Type
 	genericMethods   map[string]map[string]bool            // receiverType -> methodName -> isGeneric
 	// ptrStars holds the `*T` expressions emitted for a non-null `Ptr[T]`, so a
 	// type read back from generated Go keeps the marker (see ptr.go).
@@ -127,9 +131,10 @@ type galaASTTransformer struct {
 	typeAliases            map[string]transpiler.Type                    // type alias name -> underlying type (e.g., "Handler" -> func(string) Future[string])
 	fileTypeDeclTargets    map[string]transpiler.Type                    // this file's `type X Y` declarations, name -> target parsed as written; complete before any declaration is transformed
 	fileAliasDecls         map[string]typeDecl                           // this file's top-level non-generic `type X Y` declarations by name; see bindForwardAliases
+	genericAliasDecls      map[string]typeDecl                           // the generic ones; see boundarySlot
 	forwardAliases         map[string]bool                               // the names of fileAliasDecls bound for the declaration being lowered though declared further down; see bindAllForwardAliases
-	writtenFields          map[string]map[string]transpiler.Type         // this file's block-form structs' field types with their boundary markers; see written_func_type.go
-	writtenAliases         map[string]transpiler.Type                    // the targets of fileAliasDecls with their boundary markers, as calls read them; see asWrittenFunc
+	writtenFields          map[string]map[string]transpiler.Type         // this file's struct field types with their boundary markers: a block-form struct's, and any other that is itself a marker; see written_func_type.go
+	writtenAliases         map[string]transpiler.Type                    // the targets of fileAliasDecls and genericAliasDecls with their boundary markers; see writtenAliasTarget
 	droppedMarkers         map[ast.Expr]string                           // when set, the boundary marker lowerType dropped around each lowered type; see lowerWithMarkers
 	forwardTargets         map[string]transpiler.Type                    // the targets of fileAliasDecls, lowered once per file; see bindAllForwardAliases
 	hasOpaque              bool                                          // some known type is an opaque type; gates every opaque-type check
@@ -278,6 +283,7 @@ func NewGalaASTTransformer(opts ...Option) transpiler.ASTTransformer {
 		activeTypeParams:  make(map[string]bool, 16),
 		structFields:      make(map[string][]string, 32),
 		structFieldTypes:  make(map[string]map[string]transpiler.Type, 32),
+		markedAliases:     make(map[string]transpiler.Type),
 		genericMethods:    make(map[string]map[string]bool, 16),
 		functions:         make(map[string]*transpiler.FunctionMetadata, 64),
 		galaPkgPaths:      make(map[string]bool, 16),
@@ -481,6 +487,7 @@ func (t *galaASTTransformer) transform(richAST *transpiler.RichAST, collectLSPMe
 	t.typeParamNames = nil
 	t.structFields = make(map[string][]string)
 	t.structFieldTypes = make(map[string]map[string]transpiler.Type)
+	t.markedAliases = make(map[string]transpiler.Type)
 	t.ptrStars = nil
 	t.inoutNames, t.inoutTypesSeen = collectInoutNames(richAST)
 	t.inoutLends, t.inoutApproved, t.inoutWrapper = false, nil, nil
@@ -673,7 +680,13 @@ func (t *galaASTTransformer) transform(richAST *transpiler.RichAST, collectLSPMe
 		t.recordPackageValTypes(decls)
 		return nil, nil, nil
 	}
-	t.fileAliasDecls = t.aliasDeclsNative(decls)
+	t.fileAliasDecls, t.genericAliasDecls = t.aliasDeclsNative(decls)
+	// Read here, where no local type or type parameter hides a name of theirs.
+	for _, aliases := range []map[string]typeDecl{t.fileAliasDecls, t.genericAliasDecls} {
+		for name, d := range aliases {
+			t.writtenAliasTarget(name, d)
+		}
+	}
 	t.forwardAliases = nil
 	t.forwardTargets = nil
 

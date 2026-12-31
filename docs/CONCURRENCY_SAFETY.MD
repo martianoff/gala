@@ -326,7 +326,8 @@ by-name / thunk argument such as `Future(counter + 1)`) passed to a `Sendable`
 parameter is subject to the capture-safety check.
 
 A struct field may be a boundary too: a closure given for a `Sendable[F]` field
-in a struct literal, positionally or by name, is checked the same way. A
+in a struct literal, positionally or by name, is checked the same way, and so is
+one given later, by an assignment (`h.Run = ...`) or a `Copy` override. A
 literal of a struct with a companion `Apply` of its own is checked against the
 field it fills, never against `Apply`'s parameter: the call builds the struct
 and calls no `Apply`.

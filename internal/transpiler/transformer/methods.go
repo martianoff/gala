@@ -335,6 +335,13 @@ func (t *galaASTTransformer) transformCopyCall(receiver ast.Expr, args argsSrc) 
 				expected = t.substituteInType(expected, typeArgs)
 			}
 		}
+		declared := t.fieldSlotOf(typeName, fieldName, fieldTypes[fieldName])
+		if typeArgs != nil {
+			declared = t.substituteInType(declared, typeArgs)
+		}
+		if err := t.enforceFieldCaptures(declared, v); err != nil {
+			return nil, err
+		}
 		var val ast.Expr
 		val, err = t.lowerArg(v, slot{typ: expected, settledResult: settledFields}, false)
 		if err != nil {

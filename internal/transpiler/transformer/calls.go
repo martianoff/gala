@@ -4398,6 +4398,7 @@ type functionCallContext struct {
 	// declared types, type parameters unsubstituted (settledFuncResult).
 	structFieldNames    []string
 	structFieldDeclared []transpiler.Type
+	structName          string // the constructed struct's resolved name
 	// A generic struct / sealed-variant constructor's type parameters and the
 	// type arguments known before its lambdas are lowered (structCtorTypeSubst).
 	structTypeParams []string
@@ -4548,6 +4549,7 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 						}
 					}
 					ctx.structFieldNames = fields
+					ctx.structName = resolved
 					ctx.structByName = !typeMeta.IsSealed && t.knownGalaType(transpiler.BasicType{Name: funcName}) == typeMeta
 					ctx.structFieldDeclared = slices.Clone(ctx.structFieldExpectedTypes)
 					// Generic struct: a lambda for a `func(T) T` field must see
@@ -11040,11 +11042,24 @@ func literalField(callCtx functionCallContext, at argPlace, spread bool) (field 
 
 // checkSendablePlace runs the capture-safety check for v, the argument filling
 // at, where that is a concurrency boundary: in a struct literal, the field it
-// fills being a `Sendable[F]` (literalField); else boundary's parameter there
+// fills being a `Sendable[F]` (literalField), unless v moves the function
+// of another such field, checked when that was given it; else boundary's parameter there
 // (checkSendableArg, checkSendableNamedArg).
 func (t *galaASTTransformer) checkSendablePlace(callCtx functionCallContext, boundary callContext, at argPlace, v argValue) error {
 	if field, literal := literalField(callCtx, at, v.spread); literal {
-		return t.enforceBoundaryCaptures(field, v)
+		i := at.index(callCtx.structFieldNames, func(slot int) int { return slot })
+		name, declared := callCtx.structFieldNames[i], callCtx.structFieldDeclared[i]
+		slot := t.substituteInType(t.fieldSlotOf(callCtx.structName, name, declared), callCtx.structTypeSubst)
+		if t.writtenFieldType(callCtx.structName, name, nil) != nil {
+			return t.enforceFieldCaptures(slot, v)
+		}
+		if t.movesSendableField(v) {
+			return nil
+		}
+		if _, direct := transpiler.UnwrapSendable(field); direct {
+			slot = field
+		}
+		return t.enforceSlotCaptures(declared, slot, v)
 	}
 	if at.name != "" {
 		return t.checkSendableNamedArg(boundary, at.name, v)
