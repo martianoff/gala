@@ -512,6 +512,13 @@ gala_exec_test(
     deps = ["//go_interop"],
 )
 
+# The error of a function field of a Go struct (#2011)
+gala_exec_test(
+    name = "go_func_field_error",
+    src = "go_func_field_error.gala",
+    expected = "go_func_field_error.out",
+)
+
 # A method of a local named like a package gives one value (#1989)
 gala_exec_test(
     name = "go_method_on_package_named_local",

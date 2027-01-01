@@ -1,0 +1,44 @@
+package main
+
+import (
+    "errors"
+    "os/exec"
+)
+
+// The error that a function field of a Go struct returns is the Failure of its
+// Try, as a method's is.
+
+struct Job(Cmd *exec.Cmd)
+
+func command(err error) *exec.Cmd {
+    val cmd = exec.Command("x")
+    cmd.Cancel = () => err
+    cmd
+}
+
+func describe(t Try[Void]) string = t match {
+    case Success(_) => "Success"
+    case Failure(err) => s"Failure($err)"
+}
+
+func main() {
+    val bad = command(errors.New("no"))
+    val good = command(nil)
+    Println(describe(Try(() => bad.Cancel())), describe(Try(() => good.Cancel())))
+    Println(describe(Try(bad.Cancel())), describe(Try(bad.Cancel)))
+    Println(describe(Try(() => {
+        good.Cancel()
+        bad.Cancel()
+    })), describe(Try(() => Job(bad).Cmd.Cancel())))
+    Println(describe(Try(() => if (bad.Path == "") good.Cancel() else bad.Cancel())))
+
+    // A method that fails
+    Println(Try(() => bad.Wait()).IsFailure())
+
+    // Written Try[error] keeps the error as the value
+    Println(Try[error](() => bad.Cancel()).IsSuccess())
+
+    // Elsewhere the call is its error
+    val err = bad.Cancel()
+    Println(err == nil, err.Error())
+}
