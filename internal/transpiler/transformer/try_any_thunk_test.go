@@ -41,6 +41,7 @@ func TestTryThunkKeepsTheTryItsResultTakes(t *testing.T) {
 
 import (
     "errors"
+    "os"
     "strconv"
 )
 
@@ -63,8 +64,33 @@ func parse(s string) string {
     return s"$r"
 }
 
+func early(s string) string {
+    val r = Try(() => {
+        s match {
+            case "" => {
+                use f = os.Stdin
+                return Success(0)
+            }
+            case _ => {}
+        }
+        (strconv.Atoi("7"))
+    })
+    return s"$r"
+}
+
+// No Try beside it: the call's own value is the thunk's
+func read(path string) string {
+    val r = Try(() => {
+        if (path == "") {
+            return nil
+        }
+        (os.ReadFile(path))
+    })
+    return s"$r"
+}
+
 func main() {
-    Println(parse("3"))
+    Println(parse("3"), early("x"), read("x"))
     Println(attempt(() => strconv.Atoi("3")).IsSuccess(), orElse(false, 1, () => strconv.Atoi("3")).IsSuccess())
 }
 `
@@ -72,4 +98,6 @@ func main() {
 	require.NoError(t, err)
 	assert.Equal(t, 2, strings.Count(out, "GoTry(f())"), out)
 	assert.Contains(t, out, "GoTry(strconv.Atoi(s))")
+	assert.Contains(t, out, "GoTry(strconv.Atoi(\"7\"))")
+	assert.NotContains(t, out, "GoTry(os.ReadFile")
 }

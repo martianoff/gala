@@ -102,8 +102,8 @@ func (t *galaASTTransformer) lambdaArgCall(l lambdaSrc) (callSrc, bool) {
 // error-only calls returned beside it stay values too: lowering them to Void
 // would give the thunk two result types. So do the Go calls in parentheses
 // where the thunk gives a Try: by its expected result, or, that not being
-// known, by another return, a deferred one (`return Failure(e)`) included.
-func (t *galaASTTransformer) lowerTryThunkReturns(b *ast.BlockStmt, resultKnown bool) {
+// known, by another return (returnSlot.givesTry).
+func (t *galaASTTransformer) lowerTryThunkReturns(b *ast.BlockStmt) {
 	var returns []*ast.ReturnStmt
 	ast.Inspect(b, func(n ast.Node) bool {
 		switch n := n.(type) {
@@ -117,13 +117,9 @@ func (t *galaASTTransformer) lowerTryThunkReturns(b *ast.BlockStmt, resultKnown 
 		return true
 	})
 	errorValue := false
-	givesTry := t.returnSlot.givesTry || !resultKnown && len(t.returnSlot.deferred) > 0
 	for _, ret := range returns {
 		value := ret.Results[0]
-		if !resultKnown && t.goResultFails(value) == nil {
-			_, isTry := transpiler.TryElem(t.followAliasChain(t.getExprTypeName(value)))
-			givesTry = givesTry || isTry
-		}
+		t.noteTryValue(value)
 		if !t.isErrorOnlyCall(value) && (isNilIdent(value) || isErrorType(t.getExprTypeName(value))) {
 			errorValue = true
 		}
@@ -132,7 +128,7 @@ func (t *galaASTTransformer) lowerTryThunkReturns(b *ast.BlockStmt, resultKnown 
 		if errorValue && t.isErrorOnlyCall(ret.Results[0]) {
 			continue
 		}
-		if givesTry && t.isParenthesizedFallible(ret.Results[0]) {
+		if t.returnSlot.givesTry && t.isParenthesizedFallible(ret.Results[0]) {
 			continue
 		}
 		ret.Results[0] = t.tryThunkIIFE(ret.Results[0])
@@ -563,7 +559,7 @@ func (t *galaASTTransformer) transformBlockLambdaBody(l lambdaSrc, block blockSr
 	// tryThunkValue), not a Try inside the Try. Every return of the thunk is
 	// lowered alike, so an early `return f()` agrees with the trailing one.
 	if t.isTryThunk(l) {
-		t.lowerTryThunkReturns(b, isConcreteExpectedType)
+		t.lowerTryThunkReturns(b)
 	}
 	// Returns deferred until the slot was known are lowered now, before the
 	// result type is read off the body.

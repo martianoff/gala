@@ -36,8 +36,10 @@ type returnSlot struct {
 	// goResults follows the result values of a body Go calls with results
 	// ending in `error` (see resultSlot); nil for any other body.
 	goResults *goResultsBody
-	// givesTry is set for the thunk of a Try whose result is itself to be a
-	// Try, its type argument known or not.
+	// givesTry is set for a lambda whose result is to be a Try, its type
+	// argument known or not, or, with no expected result, one of whose values
+	// is a Try other than a fallible Go call's (noteTryValue). Read for the
+	// thunk of a Try (see lowerTryThunkReturns).
 	givesTry bool
 }
 
@@ -178,7 +180,18 @@ func (t *galaASTTransformer) lowerReturnValue(e exprSrc) (*ast.ReturnStmt, error
 	if err != nil {
 		return nil, err
 	}
-	return &ast.ReturnStmt{Results: []ast.Expr{t.unwrapImmutable(expr)}}, nil
+	expr = t.unwrapImmutable(expr)
+	t.noteTryValue(expr)
+	return &ast.ReturnStmt{Results: []ast.Expr{expr}}, nil
+}
+
+// noteTryValue records on a fillable slot that value, one of the lambda's, is
+// a Try (returnSlot.givesTry).
+func (t *galaASTTransformer) noteTryValue(value ast.Expr) {
+	if !t.returnSlot.fillable || t.returnSlot.givesTry || t.goResultFails(value) != nil {
+		return
+	}
+	_, t.returnSlot.givesTry = transpiler.TryElem(t.followAliasChain(t.getExprTypeName(value)))
 }
 
 // resultSlot is the slot of type typ a result value of the current function
@@ -212,6 +225,7 @@ func (t *galaASTTransformer) lowerFillingValue(e exprSrc, deferUnsettled bool) (
 	expr, err := t.lowerAgainst(e, t.resultSlot(nil), false)
 	if err == nil {
 		expr = t.unwrapImmutable(expr)
+		t.noteTryValue(expr)
 		// A diverging call (`Panic(...)`) yields no value to type the slot
 		// with, and none to settle later: it lowers to a statement.
 		if t.isNoReturnCallExpr(expr) || t.tryFillReturnSlot(t.getExprTypeName(expr)) || !deferUnsettled {
@@ -221,6 +235,7 @@ func (t *galaASTTransformer) lowerFillingValue(e exprSrc, deferUnsettled bool) (
 		return nil, err
 	} else {
 		expr = ast.NewIdent("nil")
+		t.returnSlot.givesTry = true // a `Failure(e)`, or no value a Go call goes with
 	}
 	t.returnSlot.deferred = append(t.returnSlot.deferred, deferredReturn{
 		value: expr, expr: e, scope: t.currentScope,
