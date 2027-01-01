@@ -2,6 +2,9 @@ package main
 
 import "martianoff/gala/examples/go_generic_type_methods/lib"
 
+// Named like a type parameter of the receivers
+struct A(X int)
+
 func main() {
     val box = lib.MakeBox(3)
     Println(box.Fold(0, (acc, x) => acc + x), box.Fold("n", (acc, x) => s"$acc$x"))
@@ -29,4 +32,10 @@ func main() {
     val conv = box.Conv[string]
     Println(conv((x) => s"c$x"), box.Value((x) => s"v$x"), lib.ValueOf(box, (x) => s"w$x"))
     Println(p.ShowSwapped(p.Swap()), lib.TagNested(lib.MakeBox(Some(1))), p.Show(3), box.Tag(4), box.Same[int](6))
+    val q = lib.Pair[int, A](Key = 3, Val = A(1))
+    Println(q.Opt(3), q.Again(4), q.GetOr(A(2)), lib.OptOf(q))
+
+    // A rune prints as the character it is, as of a type GALA declares
+    val letter = lib.MakeBox('b')
+    Println(s"${letter.Twice((r) => r)}")
 }

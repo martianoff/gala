@@ -2109,7 +2109,10 @@ func (t *galaASTTransformer) lowerMethodDefault(methodMeta *transpiler.MethodMet
 			// default, they would be mixed up: Go infers them instead.
 			typeSubst = maps.Clone(typeSubst)
 			for _, name := range own.TypeParams {
-				delete(typeSubst, name)
+				// One the method declares again is its own, bound by the call.
+				if !slices.Contains(methodMeta.TypeParams, name) {
+					delete(typeSubst, name)
+				}
 			}
 		} else {
 			recvMeta = own

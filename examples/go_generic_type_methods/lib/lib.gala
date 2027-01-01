@@ -71,6 +71,15 @@ func (b Box[A]) Tag(n int, t Tuple[A, int] = (b.V, 1)) string = s"$n ${t.V2}"
 
 func TagNested[A any](b Box[Option[A]]) string = b.Tag(7)
 
+// A type parameter of the receiver's that the method declares again
+func (p Pair[A, B]) Opt[A any](x A, f func(A) int = (a) => 5) int = f(x)
+
+func (p Pair[A, B]) Again[A any](x A, o Option[A] = Some(x)) A = o.GetOrElse(x)
+
+func (p Pair[K, V]) GetOr[V any](d V, pick func(V) V = (v) => v) V = pick(d)
+
+func OptOf[A any](p Pair[int, A]) int = p.Opt(1)
+
 func (b Box[E]) Same[E any](e E) E = e
 
 // Calls in the package itself
