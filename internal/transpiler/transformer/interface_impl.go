@@ -418,13 +418,14 @@ func (t *galaASTTransformer) identicalTypeLists(as, bs []transpiler.Type) (same,
 // identicalTypes reports whether a and b are the same Go type, and whether
 // that is known. Aliases are followed; a named type is told by its name
 // alone (two types of one name in different packages count as the same, which
-// leaves such a mismatch to Go). A channel, an anonymous struct or interface,
-// an Immutable or a Sendable marker, or an unresolved type is not compared.
+// leaves such a mismatch to Go). A boundary marker is the type it marks. A
+// channel, an anonymous struct or interface, an Immutable marker, or an
+// unresolved type is not compared.
 func (t *galaASTTransformer) identicalTypes(a, b transpiler.Type) (same, known bool) {
 	if transpiler.IsUnusable(a) || transpiler.IsUnusable(b) {
 		return false, false
 	}
-	a, b = t.followAliasChain(a), t.followAliasChain(b)
+	a, b = t.unmarkedAliasEnd(a), t.unmarkedAliasEnd(b)
 	switch x := a.(type) {
 	case transpiler.PointerType:
 		if y, ok := b.(transpiler.PointerType); ok {
@@ -457,6 +458,18 @@ func (t *galaASTTransformer) identicalTypes(a, b transpiler.Type) (same, known b
 		return false, true
 	}
 	return t.identicalTypeLists(argsA, argsB)
+}
+
+// unmarkedAliasEnd is typ followed through aliases and boundary markers, in
+// any order (`Sendable[Id]`, `type Thunk Sendable[Work]`).
+func (t *galaASTTransformer) unmarkedAliasEnd(typ transpiler.Type) transpiler.Type {
+	for {
+		inner, marked := transpiler.UnwrapSendable(t.followAliasChain(typ))
+		if !marked {
+			return inner
+		}
+		typ = inner
+	}
 }
 
 // nominal splits a type named by a name (with type arguments, for a generic
