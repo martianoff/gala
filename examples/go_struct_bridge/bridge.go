@@ -2,7 +2,10 @@
 // and Go interop patterns (method calls, pointer receivers, multi-return).
 package go_struct_bridge
 
-import "fmt"
+import (
+	"fmt"
+	"strconv"
+)
 
 // Cookie represents a simple HTTP cookie for testing.
 type Cookie struct {
@@ -113,6 +116,25 @@ func NewTable() Table {
 		Named: map[string]func(int) int{"five": add(5)},
 	}
 }
+
+// Parser holds functions with several results in a slice, an array and a map.
+type Parser struct {
+	Steps []func(string) (int, error)
+	Pair  [1]func(string) (int, error)
+	Named map[string]func(string) (int, string)
+}
+
+// NewParser returns a Parser of decimal numbers.
+func NewParser() Parser {
+	return Parser{
+		Steps: []func(string) (int, error){strconv.Atoi},
+		Pair:  [1]func(string) (int, error){strconv.Atoi},
+		Named: map[string]func(string) (int, string){"len": func(s string) (int, string) { return len(s), s }},
+	}
+}
+
+// Both takes a number and its error.
+func Both(n int, err error) string { return fmt.Sprint(n, err == nil) }
 
 // Sheet declares a Copy method with parameters of its own.
 type Sheet struct{ Name string }

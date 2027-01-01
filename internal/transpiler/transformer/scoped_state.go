@@ -164,6 +164,7 @@ var accumulatedStateFields = []string{
 	"exprTypeCache",
 	"goResults",
 	"goResultsByRaw",
+	"soleArgs",
 	"constThunks",
 	"ptrCopies",
 	"genericGoResultCalls",
