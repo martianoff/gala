@@ -1,0 +1,9 @@
+load("@rules_gala//gala:defs.bzl", "gala_exec_test")
+
+# Size() of an alias of a type declared in Go (#1983)
+gala_exec_test(
+    name = "size_of_go_type_alias",
+    src = "main.gala",
+    expected = "main.out",
+    deps = ["//examples/size_of_go_type_alias/lib"],
+)
