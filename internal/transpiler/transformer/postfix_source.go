@@ -232,7 +232,7 @@ func (t *galaASTTransformer) lowerSuffix(base ast.Expr, p postfixSrc, suffixes [
 			t.suffixShape(s, "call")
 			args := s.args()
 			sel, isSel := base.(*ast.SelectorExpr)
-			copyCall := i > 0 && suffixes[i-1].ident() == "Copy" && isSel && len(t.ownCopyParams(sel.X)) == 0
+			copyCall := i > 0 && suffixes[i-1].ident() == "Copy" && isSel && !t.isImportIdent(sel.X) && len(t.ownCopyParams(sel.X)) == 0
 			if err := checkPositionalAfterNamed(args, copyCall); err != nil {
 				return nil, err
 			}

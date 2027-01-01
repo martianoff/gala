@@ -279,6 +279,17 @@ val p2 = Person("Alice", 1).Copy(name = "Bob", 3)`,
 			expectedError: "Copy overrides are all named",
 		},
 		{
+			name: "Positional after named, for a package's Copy",
+			input: `package main
+
+import "maps"
+
+func f(a map[string]int) {
+    maps.Copy(dst = a, a)
+}`,
+			expectedError: "name it, or move it before the named arguments",
+		},
+		{
 			name: "Positional after named, for the type's own Copy",
 			input: `package main
 
