@@ -32,6 +32,9 @@ func main() {
     })), describe(Try(() => Job(bad).Cmd.Cancel())))
     Println(describe(Try(() => if (bad.Path == "") good.Cancel() else bad.Cancel())))
 
+    Println(Try(() => (bad.Cancel())).IsFailure(), describe(Try(() => if (bad.Path == "") (good.Cancel()) else (bad.Cancel()))))
+    Println(Try[any](() => bad.Cancel()).IsFailure())
+
     // A method that fails
     Println(Try(() => bad.Wait()).IsFailure())
 

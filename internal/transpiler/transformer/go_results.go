@@ -10,7 +10,6 @@ import (
 	"martianoff/gala/galaerr"
 	"martianoff/gala/internal/transpiler"
 	"martianoff/gala/internal/transpiler/registry"
-	"slices"
 )
 
 // A Go call's results as one GALA value
@@ -723,8 +722,9 @@ func (t *galaASTTransformer) errorBranches(expr ast.Expr) (lit *ast.FuncLit, ret
 	// Branches that call function fields of Go structs have no type, so the
 	// result is what is expected of it, or an `any`.
 	if (result == nil || result.Name != "error") && !slices.ContainsFunc(returns, func(ret *ast.ReturnStmt) bool {
-		nested, _ := t.errorBranches(ret.Results[0])
-		return nested != nil || t.isGoErrorFieldCall(ret.Results[0])
+		branch := ast.Unparen(ret.Results[0])
+		nested, _ := t.errorBranches(branch)
+		return nested != nil || t.isGoErrorFieldCall(branch)
 	}) {
 		return nil, nil
 	}

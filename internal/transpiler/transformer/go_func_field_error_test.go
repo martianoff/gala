@@ -58,6 +58,24 @@ func skip(cmd *exec.Cmd) {
     one(1)
 }
 
+type Fault error
+
+func values(c bool, cmd *exec.Cmd, other Described) bool {
+    val one = Try[Described](() => cmd.Cancel())
+    val two = Try[Described](cmd.Cancel())
+    val three = Try(() error => cmd.Cancel())
+    val four = Try(() Fault => cmd.Cancel())
+    val five = Try[error](() => cmd.Cancel())
+    val six = Try(() => {
+        if (c) {
+            return cmd.Cancel()
+        }
+        return other
+    })
+    val seven = Try[Described](() => if (c) cmd.Cancel() else cmd.Cancel())
+    return one.IsSuccess() && two.IsSuccess() && three.IsSuccess() && four.IsSuccess() && five.IsSuccess() && six.IsSuccess() && seven.IsSuccess()
+}
+
 func run(cmd *exec.Cmd) {
     BODY
 }
