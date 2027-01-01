@@ -709,7 +709,8 @@ func (t *galaASTTransformer) errorBranches(expr ast.Expr) (lit *ast.FuncLit, ret
 // of expr, an IIFE returning a Try, its returns, each a converted Go call that
 // can fail or a nested if or match of them, and the type of the value they all
 // have. lit is nil otherwise: beside a branch that gives a Try of its own the
-// calls stay the Trys they are.
+// calls stay the Trys they are, as does one whose callee is known only inside
+// its branch.
 func (t *galaASTTransformer) goCallBranches(expr ast.Expr) (lit *ast.FuncLit, returns []*ast.ReturnStmt, value transpiler.Type) {
 	if len(t.goResults) == 0 {
 		return nil, nil, nil
@@ -717,14 +718,19 @@ func (t *galaASTTransformer) goCallBranches(expr ast.Expr) (lit *ast.FuncLit, re
 	lit, returns = iifeReturns(expr, func(branch ast.Expr) bool {
 		var typ transpiler.Type
 		if res := t.goResultFails(branch); res != nil {
+			if len(t.resolveGoCallReturnTypes(t.rawGoCall(ast.Unparen(branch)))) < 2 {
+				return false
+			}
 			typ, _ = transpiler.TryElem(res.Type)
 		} else if nested, _, of := t.goCallBranches(branch); nested != nil {
 			typ = of
 		}
-		if transpiler.IsUnusable(typ) || value != nil && value.String() != typ.String() {
+		if transpiler.IsUnusable(typ) || value != nil && !t.sameGoType(value, typ) {
 			return false
 		}
-		value = typ
+		if value == nil {
+			value = typ
+		}
 		return true
 	})
 	return lit, returns, value
@@ -959,6 +965,29 @@ func (t *galaASTTransformer) tryThunkTakes(expr ast.Expr, result transpiler.Type
 	return !t.cannotHold(result, elem)
 }
 
+// sameGoType reports whether a and b are one type to Go, through the aliases
+// that GALA and Go declare (`os.FileInfo` is `fs.FileInfo`, `byte` is `uint8`).
+func (t *galaASTTransformer) sameGoType(a, b transpiler.Type) bool {
+	spelling := func(typ transpiler.Type) string {
+		typ = t.followAliasChain(typ)
+		if target, isAlias := t.goAliasTarget(typ); isAlias && target != nil {
+			typ = target
+		}
+		return goTypeSpelling(typ.String())
+	}
+	return spelling(a) == spelling(b)
+}
+
+// branchesRun reports whether the thunk of a Try that is to give result, nil
+// when that is not known, runs the if or match expr of Go calls for the value
+// of its branches: that is result, or result holds any value. Any other result
+// is one the calls fill as the Trys they are, a Try or an interface of its
+// methods, or none at all.
+func (t *galaASTTransformer) branchesRun(expr ast.Expr, result transpiler.Type) bool {
+	lit, _, value := t.goCallBranches(expr)
+	return lit != nil && (transpiler.IsUnusableOrAny(result) || t.sameGoType(result, value))
+}
+
 // givesTryValue reports whether expr is a converted Go call in parentheses
 // that can fail, or an if or match of such calls (goCallBranches). In a Try
 // thunk whose result is itself a Try (`Try[Try[int]](() =>
@@ -969,6 +998,21 @@ func (t *galaASTTransformer) givesTryValue(expr ast.Expr) bool {
 	}
 	lit, _, _ := t.goCallBranches(expr)
 	return lit != nil
+}
+
+// staysThunkValue reports whether expr is the value of the Try thunk being
+// lowered as it is, not a call the thunk runs (see returnSlot).
+func (t *galaASTTransformer) staysThunkValue(expr ast.Expr) bool {
+	if t.returnSlot.writtenError && t.isErrorOnlyCall(expr) {
+		return true
+	}
+	if t.returnSlot.givesTry && t.givesTryValue(expr) {
+		return true
+	}
+	if lit, _, _ := t.goCallBranches(expr); lit != nil && !t.returnSlot.fillable {
+		return !t.branchesRun(expr, t.returnSlot.typ)
+	}
+	return false
 }
 
 // goResultFails is expr's converted Go call that can fail, parentheses

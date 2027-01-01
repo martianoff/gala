@@ -9736,10 +9736,13 @@ func (t *galaASTTransformer) wrapExprAsThunkIfNeeded(expr ast.Expr, expectedType
 	// strconv.Atoi(s))` — not a Try of the Try the call converts to.
 	// A fallible Go call whose value is not the thunk's result is no such
 	// thunk: it is lifted as it is (an alias of its very Try), or reported.
-	// An if or match of such calls is one too, but where the result is a Try.
-	_, givesTry := transpiler.TryElem(t.followAliasChain(resultType))
-	branches, _, _ := t.goCallBranches(expr)
-	if tryThunk && (!concreteResult || t.goResultFails(expr) == nil || t.tryThunkTakes(expr, resultType)) && !(givesTry && branches != nil) {
+	// An if or match of such calls is one too, where its value fits.
+	runs := !concreteResult || t.goResultFails(expr) == nil || t.tryThunkTakes(expr, resultType)
+	if branches, _, _ := t.goCallBranches(expr); branches != nil {
+		_, givesTry := transpiler.TryElem(t.followAliasChain(resultType))
+		runs = !givesTry && (!concreteResult || t.branchesRun(expr, resultType))
+	}
+	if tryThunk && runs {
 		if thunkBody, thunkType, ok := t.tryThunkValue(ast.Unparen(expr)); ok {
 			retTypeExpr := thunkType
 			if concreteResult {

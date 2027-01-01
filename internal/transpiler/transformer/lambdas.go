@@ -128,7 +128,7 @@ func (t *galaASTTransformer) lowerTryThunkReturns(b *ast.BlockStmt) {
 		if errorValue && t.isErrorOnlyCall(ret.Results[0]) {
 			continue
 		}
-		if t.returnSlot.givesTry && t.givesTryValue(ret.Results[0]) {
+		if t.staysThunkValue(ret.Results[0]) {
 			continue
 		}
 		ret.Results[0] = t.tryThunkIIFE(ret.Results[0])
@@ -361,6 +361,9 @@ func (t *galaASTTransformer) lowerLambda(l lambdaSrc, expectedRetType ast.Expr, 
 		result := explicitRetType
 		if result == nil {
 			result = expectedRetType
+		}
+		if explicitRetType != nil {
+			lambdaSlot.writtenError = isErrorType(lambdaSlot.typ)
 		}
 		if result != nil {
 			_, lambdaSlot.givesTry = transpiler.TryElem(t.followAliasChain(t.astTypeToTranspilerType(result)))
@@ -682,7 +685,7 @@ func (t *galaASTTransformer) transformExpressionLambdaBody(l lambdaSrc, bodyExpr
 	// The thunk of Try(...): a Go call's error is the Failure, so the body runs
 	// the call and panics on the error (see tryThunkValue). Anywhere else the
 	// body's value is the call converted to a Try or Tuple, like any value.
-	if t.isTryThunk(l) && !(t.returnSlot.givesTry && t.givesTryValue(expr)) {
+	if t.isTryThunk(l) && !t.staysThunkValue(expr) {
 		if thunkBody, thunkType, ok := t.tryThunkValue(expr); ok {
 			if !isConcreteExpectedType {
 				retType = thunkType

@@ -101,3 +101,52 @@ func main() {
 	assert.Contains(t, out, "GoTry(strconv.Atoi(\"7\"))")
 	assert.NotContains(t, out, "GoTry(os.ReadFile")
 }
+
+// TestTryBranchesKeepWhatTheirThunkTakes: an if or match of Go calls, or an
+// error-only call in parentheses, stays the value of a thunk that is to give
+// that, and is run for its own value in any other.
+func TestTryBranchesKeepWhatTheirThunkTakes(t *testing.T) {
+	const program = `package main
+
+import (
+    "errors"
+    "io/fs"
+    "os"
+    "strconv"
+)
+
+type Outcome interface {
+    IsFailure() bool
+}
+
+func fail() error = errors.New("boom")
+
+func outcome(c bool) Try[Outcome] = Try[Outcome](if (c) strconv.Atoi("1") else strconv.Atoi("2"))
+
+func outcomeLambda(c bool) Try[Outcome] = Try[Outcome](() => if (c) strconv.Atoi("1") else strconv.Atoi("2"))
+
+func written(c bool) bool {
+    val one = Try(() error => (fail()))
+    val two = Try(() error => {
+        (fail())
+    })
+    val three = Try(() error => if (c) (fail()) else (fail()))
+    return one.IsSuccess() && two.IsSuccess() && three.IsSuccess()
+}
+
+func bound(opt Option[func(string) (int, error)]) bool = Try(() => opt match {
+    case Some(f) => f("1")
+    case None() => strconv.Atoi("2")
+}).IsSuccess()
+
+func info(c bool, files fs.FS) bool = Try(() => if (c) os.Stat("x") else fs.Stat(files, "x")).IsSuccess()
+
+func main() = Println(outcome(true), outcomeLambda(true), written(true), bound(None[func(string) (int, error)]()), info(true, os.DirFS(".")))
+`
+	out, err := newTranspiler().Transpile(program, "")
+	require.NoError(t, err)
+	// Two in each Outcome, and the one beside a function bound in its branch,
+	// whose results are not known once the branch is closed.
+	assert.Equal(t, 5, strings.Count(out, "GoTry(strconv.Atoi("), out)
+	assert.NotContains(t, out, "GoTry(os.Stat(")
+}

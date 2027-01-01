@@ -41,6 +41,9 @@ type returnSlot struct {
 	// is a Try other than a fallible Go call's (noteTryValue). Read for the
 	// thunk of a Try (see lowerTryThunkReturns).
 	givesTry bool
+	// writtenError is set for the thunk of a Try written with the result type
+	// `error`: an error-only call is that value.
+	writtenError bool
 }
 
 // deferredReturn is a result value (a `return` value or the body's trailing
