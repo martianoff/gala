@@ -907,7 +907,7 @@ func (t *galaASTTransformer) transformCompositeLiteral(c compositeSrc) (ast.Expr
 			if name == "" && t.goStructShape(t.followAliasChain(t.astTypeToTranspilerType(typeExpr))) == nil {
 				t.markOperand(elt, operandKeyExpr)
 			}
-			if isMap {
+			if name == "" && isMap {
 				t.markOperand(elt, operandMapEntry)
 			}
 			elts = append(elts, elt)

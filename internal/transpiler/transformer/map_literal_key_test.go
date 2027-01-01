@@ -66,3 +66,50 @@ func main() {
 		})
 	}
 }
+
+// TestLiteralKeysOfGalaStruct: the field names of a GALA struct are none of the
+// keys of the map type that a Go package of the same name declares.
+func TestLiteralKeysOfGalaStruct(t *testing.T) {
+	out, err := newTranspiler().Transpile(`package http
+
+import nh "net/http"
+
+struct Header(Name string, Value string)
+
+var Name = "n"
+
+func mk() string {
+    Name = "m"
+    nh.MethodGet
+}
+
+func Make() Header = Header{Name: "a", Value: mk()}
+`, "")
+	require.NoError(t, err)
+	assert.NotContains(t, out, "EvalOperand")
+}
+
+// TestLiteralKeysOfTypeParam: a literal of a type parameter constrained to a
+// map type is a map literal.
+func TestLiteralKeysOfTypeParam(t *testing.T) {
+	out, err := newTranspiler().Transpile(`package main
+
+import (
+    . "martianoff/gala/go_interop"
+    "net/url"
+)
+
+var Name = "n"
+
+func mk() string {
+    Name = "m"
+    "v"
+}
+
+func build[M url.Values]() M = M{Name: SliceOf(mk())}
+
+func main() = Println(build[url.Values]().Encode())
+`, "")
+	require.NoError(t, err)
+	assert.Contains(t, out, "M{std.EvalOperand(Name):")
+}
