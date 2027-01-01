@@ -444,15 +444,19 @@ func (t *galaASTTransformer) lambdaReadsPlace(lit *ast.FuncLit, lent []lentPlace
 }
 
 // isStructLiteral reports whether lit is known to be a literal of a struct
-// type, whose keys are field names.
+// type, GALA's or Go's, or of an alias of one, whose keys are field names. An
+// alias of a map has a structFields entry too, with no fields.
 func (t *galaASTTransformer) isStructLiteral(lit *ast.CompositeLit) bool {
 	if lit.Type == nil {
 		return false
 	}
-	if _, isStruct := t.structFields[t.resolveStructTypeName(t.getBaseTypeName(lit.Type))]; isStruct {
-		return true
+	typ := t.astTypeToTranspilerType(lit.Type)
+	for _, typ := range []transpiler.Type{typ, t.followAliasChain(typ)} {
+		if len(t.structFields[t.resolveStructTypeName(typ.BaseName())]) > 0 || t.goStructShape(typ) != nil {
+			return true
+		}
 	}
-	return t.goStructData(t.astTypeToTranspilerType(lit.Type)) != nil
+	return false
 }
 
 // readsLent reports the place of lent whose root is name, unless a

@@ -161,6 +161,22 @@ func fillClient(inout k string, f func() http.Client) int = k.Size()
 
 func values() []string = SliceOf("v")
 
+type Counts map[string]int
+
+type Values url.Values
+
+type Spot Point
+
+type Web http.Client
+
+func fillCounts(inout k string, f func() Counts) int = MapLen(f())
+
+func fillSpot(inout n int, f func() Spot) int = n + f().X
+
+func fillWeb(inout k string, f func() Web) int = k.Size()
+
+func noCounts() Counts = MapEmpty[string, int]()
+
 func run(o Ops, line Line) {
     var X = 5
     var From = 6
@@ -182,6 +198,12 @@ func main() {}
 		`fillValues(&key, () => url.Values{key: SliceOf("z")})`: true,
 		`fillValues(&key, () => url.Values{"q": SliceOf(key)})`: true,
 		`fillValues(&key, () => url.Values{"q": SliceOf("z")})`: false,
+		`fillCounts(&key, () => Counts{key: 1})`:                true,
+		`fillCounts(&key, () => Counts{"q": 1})`:                false,
+		`fillValues(&key, () => Values{key: SliceOf("z")})`:     true,
+		`fillSpot(&X, () => Spot{X: 1, Y: 2})`:                  false,
+		`fillSpot(&X, () => Spot{Y: X, X: 2})`:                  true,
+		`fillWeb(&Jar, () => Web{Jar: nil})`:                    false,
 		`fillClient(&Jar, () => http.Client{Jar: nil})`:         false,
 	} {
 		t.Run(call, func(t *testing.T) {
@@ -312,4 +334,23 @@ func main() {}
 `, "")
 		require.ErrorContains(t, err, "RequirePtr(np)", callee)
 	}
+}
+
+// TestInoutLambdaArgumentDotImportedStruct: a Go struct written by its bare
+// name has field names for keys too.
+func TestInoutLambdaArgumentDotImportedStruct(t *testing.T) {
+	_, err := newTranspiler().Transpile(`package main
+
+import . "net/http"
+
+func fill(inout k string, f func() Client) int = k.Size()
+
+func run() {
+    var Jar = "j"
+    Println(fill(&Jar, () => Client{Jar: nil}), Jar)
+}
+
+func main() {}
+`, "")
+	require.NoError(t, err)
 }
