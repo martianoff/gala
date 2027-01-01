@@ -50,4 +50,5 @@ func main() {
     Println(lib.ShowSwapped(1, lib.Mark(5)), lib.LookSwapped(1, lib.Spot(3, 4)), lib.LookSwapped(1, lib.Plus(6)))
     Println(lib.LookSwapped("s", Some(7)), lib.LookSwapped("s", 8))
     Println(lib.Duo(1, lib.Spot(9, 0)).LookSwapped(lib.Duo(lib.Spot(9, 0), 1)), duo.LookSwapped(lib.Duo(4, "e")))
+    Println(lib.MeSwapped(lib.Kg(1), lib.Lb(2)), lib.HeadSwapped("x", lib.Row("first")))
 }

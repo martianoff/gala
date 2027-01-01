@@ -21,3 +21,4 @@ std.Option[int] std.Option[string] std.Option[martianoff/gala/std.Option[int]] s
 <5> spot 3 plus 6
 some 7 other
 spot 9 key 4
+Lb(2) true first

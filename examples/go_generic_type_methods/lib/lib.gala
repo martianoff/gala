@@ -154,6 +154,37 @@ func (p Duo[A, B]) Look(n int, t string = p.Key match {
 
 func (p Duo[A, B]) LookSwapped(q Duo[B, A]) string = q.Look(1)
 
+// Defaults that call a method of the type parameters' constraints
+type Self[T any] interface {
+    Me() T
+}
+
+type First[T any] interface {
+    Head() T
+}
+
+struct Kg(N int)
+
+func (k Kg) Me() Kg = k
+
+struct Row(Name string)
+
+func (r Row) Head() string = r.Name
+
+func force[T any](x func() T) string = s"${x()}"
+
+func me[A Self[A], B Self[B]](a A, b B, t string = force(() => a.Me())) string = t
+
+func MeSwapped[A Self[A], B Self[B]](a A, b B) string = me(b, a)
+
+func head[A First[B], B any](a A, b B, ok bool = Try(() => a.Head()).IsSuccess(), h B = a.Head()) string = s"$ok $h"
+
+func HeadSwapped[A any, B First[A]](a A, b B) string = head(b, a)
+
+struct Lb(N int)
+
+func (l Lb) Me() Lb = l
+
 func OptOf[A any](p Pair[int, A]) int = p.Opt(1)
 
 func (b Box[E]) Same[E any](e E) E = e

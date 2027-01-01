@@ -629,13 +629,18 @@ func (t *galaASTTransformer) lowerDefaultExpr(src defaultSource, useLine, useCol
 	// in a default of another package, which would read the constraints,
 	// spelled in the use site's package, in its own.
 	if !t.loweringDefault.unconstrained && (t.goCtor != nil || !t.loweringForeignDefault()) {
+		// Spelled as the type arguments are, `Cmp[B]` for a `B Cmp[B]`.
+		spelling := typeSubstMap{}
+		for spelled, name := range src.respelled {
+			spelling[name] = transpiler.BasicType{Name: spelled}
+		}
 		for _, name := range bound {
 			use := name
 			if src.respelled[name] != "" {
 				use = src.respelled[name]
 			}
 			if c, ok := useConstraints[use]; ok {
-				t.typeParamConstraints[name] = c
+				t.typeParamConstraints[name] = t.substituteInType(c, spelling)
 			}
 		}
 	}
