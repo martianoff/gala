@@ -2102,7 +2102,20 @@ func (t *galaASTTransformer) lowerMethodDefault(methodMeta *transpiler.MethodMet
 	}
 	// The receiver's own type arguments (`T` of a Box[int] receiver) are bound
 	// by the receiver, whichever call form reached here.
-	if recvMeta := withReceiverTypeParams(t.getTypeMeta(t.resolveStructTypeName(recvType.BaseName())), methodMeta); recvMeta != nil && len(recvMeta.TypeParams) > 0 {
+	recvMeta := t.getTypeMeta(t.resolveStructTypeName(recvType.BaseName()))
+	if own := withReceiverTypeParams(recvMeta, methodMeta); own != recvMeta {
+		if respellsTypeParams(own.TypeParams, t.getReceiverTypeArgTypes(recvType)) {
+			// Substituted in the declared type and again in the lowered
+			// default, they would be mixed up: Go infers them instead.
+			typeSubst = maps.Clone(typeSubst)
+			for _, name := range own.TypeParams {
+				delete(typeSubst, name)
+			}
+		} else {
+			recvMeta = own
+		}
+	}
+	if recvMeta != nil && len(recvMeta.TypeParams) > 0 {
 		typeSubst = receiverTypeSubst(recvMeta.TypeParams, recvType, typeSubst)
 		src.typeParams = append(slices.Clone(recvMeta.TypeParams), src.typeParams...)
 		// A case field's companion is no receiver a certain type settles:
@@ -2116,6 +2129,19 @@ func (t *galaASTTransformer) lowerMethodDefault(methodMeta *transpiler.MethodMet
 		t.substituteDeclared(&src, methodMeta.ParamTypes[i], typeSubst)
 	}
 	return t.transformDefaultExpr(src, line, col)
+}
+
+// respellsTypeParams reports whether one of args, the type arguments for
+// params, names one of params other than as itself (`B` and `A` for A and B, or
+// `Option[A]` for A).
+func respellsTypeParams(params []string, args []transpiler.Type) bool {
+	for i, arg := range args {
+		if i < len(params) && arg.String() != params[i] &&
+			typeNameMatches(arg, func(name string) bool { return slices.Contains(params, name) }) {
+			return true
+		}
+	}
+	return false
 }
 
 // receiverTypeSubst maps a generic receiver type's parameters to the type
@@ -2213,7 +2239,7 @@ func (t *galaASTTransformer) appendedReceiverTypeArgs(recvType transpiler.Type, 
 	var shared map[int]int
 	if methodMeta != nil {
 		if recvMeta, _ := t.getTypeMetaResolved(lookupBaseName); recvMeta != nil {
-			shared = sharedTypeParams(methodMeta, recvMeta)
+			shared = sharedTypeParams(methodMeta, withReceiverTypeParams(recvMeta, methodMeta))
 		}
 	}
 	var out []ast.Expr

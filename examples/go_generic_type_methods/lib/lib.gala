@@ -62,6 +62,17 @@ func ValueOf[E any](b Box[E], f func(E) string) string {
 
 func TryOf[T any](b Box[T]) Try[T] = b.Plain().Map((x) => x)
 
+// A receiver whose type arguments reuse the names in another place
+func (p Pair[A, B]) Show(n int, t Tuple[A, B] = (p.Key, p.Val)) string = s"$n ${t.V1} ${t.V2}"
+
+func (p Pair[A, B]) ShowSwapped(q Pair[B, A]) string = q.Show(1)
+
+func (b Box[A]) Tag(n int, t Tuple[A, int] = (b.V, 1)) string = s"$n ${t.V2}"
+
+func TagNested[A any](b Box[Option[A]]) string = b.Tag(7)
+
+func (b Box[E]) Same[E any](e E) E = e
+
 // Calls in the package itself
 func SumTwice() int = MakeBox(3).Twice((x) => x * 2) + MakeBox(1).Fold(0, (acc, x) => acc + x)
 
