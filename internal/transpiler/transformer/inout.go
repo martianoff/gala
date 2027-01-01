@@ -218,8 +218,8 @@ func (t *galaASTTransformer) inoutCalleeOf(base ast.Expr, call *ast.CallExpr) (c
 		return c, false
 	}
 	if ft, isFunc := t.followAliasChain(t.probeExprType(base)).(transpiler.FuncType); isFunc && ft.HasInout() {
-		name := t.extractFuncName(base)
-		if name == "" {
+		name := t.extractFuncName(t.boxedField(base))
+		if name == "" || t.marked(ast.Unparen(base), operandElement) {
 			name = "the function"
 		}
 		return inoutCallee{inout: ft.Inout, name: name, paramTypes: ft.Params}, true
@@ -228,20 +228,29 @@ func (t *galaASTTransformer) inoutCalleeOf(base ast.Expr, call *ast.CallExpr) (c
 }
 
 // mayBeFuncValue reports whether base, a callee, can be a function value: a
-// local binding, a selector that is not a package's member (a field), or an
-// element of the slice, array or map such a selector reads.
+// local binding, a selector that is not a package's member (a field, of a val
+// one the read out of its box), or an element of a slice, array or map.
 func (t *galaASTTransformer) mayBeFuncValue(base ast.Expr) bool {
-	switch b := ast.Unparen(base).(type) {
+	switch b := ast.Unparen(t.boxedField(base)).(type) {
 	case *ast.Ident:
 		return t.bindingScope(b.Name) != nil
 	case *ast.SelectorExpr:
 		pkg, isIdent := b.X.(*ast.Ident)
 		return !isIdent || t.bindingScope(pkg.Name) != nil || !t.importManager.IsPackage(pkg.Name)
 	case *ast.IndexExpr:
-		_, field := ast.Unparen(b.X).(*ast.SelectorExpr)
-		return field && t.marked(b, operandElement) && t.mayBeFuncValue(b.X)
+		return t.marked(b, operandElement)
 	}
 	return false
+}
+
+// boxedField is the field `x.f` of `x.f.Get()`, a val field read out of its
+// box (operandBoxGet), and any other expression as it is.
+func (t *galaASTTransformer) boxedField(e ast.Expr) ast.Expr {
+	call, isCall := ast.Unparen(e).(*ast.CallExpr)
+	if !isCall || !t.marked(call, operandBoxGet) {
+		return e
+	}
+	return call.Fun.(*ast.SelectorExpr).X
 }
 
 // collectInoutNames is the names of the functions and methods of r that
@@ -492,6 +501,10 @@ func (t *galaASTTransformer) checkInoutLentPtr(arg ast.Expr, have transpiler.Poi
 // `type GP = *T`), it is lent with `&`.
 func (t *galaASTTransformer) inoutTakesPointee(have transpiler.PointerType, callee inoutCallee, i int) bool {
 	want, free, known := t.inoutLentType(callee, i)
+	if callee.fm == nil && callee.method == nil && i < len(callee.paramTypes) {
+		// A function value's parameters are written as they are.
+		want, known = derefType(callee.paramTypes[i]), callee.paramTypes[i] != nil
+	}
 	if !known {
 		return false
 	}
