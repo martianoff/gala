@@ -1003,14 +1003,25 @@ func (t *galaASTTransformer) sameGoType(a, b transpiler.Type) bool {
 }
 
 // takesError reports whether a Try thunk that is to give result takes an
-// error-only call as its value, as it does for a written `error`: result is
-// known, and is neither Void nor an `any`, which the Failure fits too.
+// error-only call as its value, as it does for a written `error`: result is an
+// `error`, or an interface whose one method is its `Error`. An `any` holds the
+// Void of a call that did not fail too, so the thunk runs the call for it.
 func (t *galaASTTransformer) takesError(result transpiler.Type) bool {
-	if transpiler.IsUnusableOrAny(result) || result.IsVoid() {
+	if transpiler.IsUnusable(result) {
 		return false
 	}
-	named, ok := t.followAliasChain(result).(transpiler.NamedType)
-	return !ok || named.Name != "Void" || named.Package != registry.StdPackageName && named.Package != ""
+	if result, _ = t.unaliasedType(result, nil); isErrorType(result) {
+		return true
+	}
+	methods, ok := t.interfaceMethodNames(result)
+	return ok && len(methods) == 1 && methods[0] == "Error"
+}
+
+// holdsAny reports whether result is an interface any value fills.
+func (t *galaASTTransformer) holdsAny(result transpiler.Type) bool {
+	result, _ = t.unaliasedType(result, nil)
+	methods, _ := t.interfaceMethodNames(result)
+	return t.isInterfaceType(result) && len(methods) == 0
 }
 
 // branchesRun reports whether the thunk of a Try that is to give result, nil
@@ -1020,7 +1031,7 @@ func (t *galaASTTransformer) takesError(result transpiler.Type) bool {
 // methods, or none at all.
 func (t *galaASTTransformer) branchesRun(expr ast.Expr, result transpiler.Type) bool {
 	lit, _, value := t.goCallBranches(expr)
-	return lit != nil && (transpiler.IsUnusableOrAny(result) || t.sameGoType(result, value))
+	return lit != nil && (transpiler.IsUnusable(result) || t.holdsAny(result) || t.sameGoType(result, value))
 }
 
 // givesTryValue reports whether expr is a converted Go call in parentheses

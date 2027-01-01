@@ -179,3 +179,45 @@ func main() = Println(coded(true, errors.New("o")), outer((s) => os.Readlink(s),
 	assert.NotContains(t, out, "GoTry(os.Stat(")
 	assert.NotContains(t, out, "GoTry(os.ReadDir(")
 }
+
+// TestTryOfAnythingRunsItsCall: a thunk that is to give an `any`, under any
+// name, or an empty interface, runs its call for the error too.
+func TestTryOfAnythingRunsItsCall(t *testing.T) {
+	const program = `package main
+
+import (
+    "os"
+    "strconv"
+)
+
+type Value any
+
+type Empty interface {}
+
+func beside(s string) Try[any] = Try[any](() => {
+    if (s == "") {
+        return 0
+    }
+    os.Remove(s)
+})
+
+func all(c bool) {
+    val one = Try[Value](() => os.Remove("x"))
+    val two = Try[Value](os.Remove("x"))
+    val three = Try[Empty](() => os.Remove("x"))
+    val four = Try[Empty](os.Remove("x"))
+    val five = Try[Value](() => if (c) strconv.Atoi("x") else strconv.Atoi("y"))
+    val six = Try[Empty](if (c) strconv.Atoi("x") else strconv.Atoi("y"))
+    Println(one, two, three, four, five, six)
+}
+
+func main() {
+    Println(beside("x"))
+    all(true)
+}
+`
+	out, err := newTranspiler().Transpile(program, "")
+	require.NoError(t, err)
+	assert.NotContains(t, out, "return os.Remove(")
+	assert.NotContains(t, out, "GoTry(")
+}
