@@ -2633,7 +2633,7 @@ func (t *galaASTTransformer) genericGoLambdaSlot(sig *transpiler.GoFuncSignature
 }
 
 // boundGoFuncSlot is the function type explicit type arguments and the
-// arguments prior bind param, a type parameter of sig, to; NilType when they
+// arguments prior, each at its parameter, bind param, a type parameter of sig, to; NilType when they
 // bind it to none.
 func (t *galaASTTransformer) boundGoFuncSlot(sig *transpiler.GoFuncSignature, param string, prior []ast.Expr, fun ast.Expr) transpiler.Type {
 	bound := t.inferGoSignatureTypeArgs(sig, prior, t.callSiteTypeArgs(&ast.CallExpr{Fun: fun}), false)[param]
@@ -3546,6 +3546,9 @@ func (t *galaASTTransformer) transformFunctionArgs(
 		writtenFunc = t.writtenCalleeType(fun)
 	}
 
+	// The arguments of a generic Go function but its spreads, as lowered.
+	var genericGoArgs []genericGoArg
+
 	// lowerSlot lowers v, the argument filling parameter slotIdx of a Go
 	// function or any positional argument, against that parameter.
 	lowerSlot := func(v argValue, argName string, slotIdx int) (ast.Expr, error) {
@@ -3644,12 +3647,8 @@ func (t *galaASTTransformer) transformFunctionArgs(
 			if cerr := t.checkGoResultGoArg(goSig, slotIdx, expr, v.at()); cerr != nil {
 				return nil, cerr
 			}
-			if param := goSigParamType(goSig, slotIdx); genericGo && t.inoutTypesSeen && !transpiler.IsUnusable(param) && slices.Contains(goSig.TypeParams, param.String()) {
-				// A function for a type parameter the arguments before it
-				// bind to an `inout` function type, or the other way round.
-				if cerr := t.checkInoutFuncSlot(expr, t.boundGoFuncSlot(goSig, param.String(), positional, fun), v.at()); cerr != nil {
-					return nil, cerr
-				}
+			if genericGo {
+				genericGoArgs = append(genericGoArgs, genericGoArg{expr, slotIdx, v.at()})
 			}
 		}
 		return expr, nil
@@ -3880,7 +3879,45 @@ func (t *galaASTTransformer) transformFunctionArgs(
 		}
 		named[l.name] = expr
 	}
+	if err := t.checkGenericGoInoutArgs(goSig, genericGoArgs, fun); err != nil {
+		return nil, nil, false, err
+	}
 	return positional, named, hasSpread, nil
+}
+
+// genericGoArg is an argument of a generic Go function, written at at and
+// lowered to expr, which fills the function's parameter slot.
+type genericGoArg struct {
+	expr ast.Expr
+	slot int
+	at   srcNode
+}
+
+// checkGenericGoInoutArgs checks each of args, those of the call of fun, a
+// generic Go function of signature sig, whose parameter is a type parameter
+// the call binds to a function type: the two must agree on which parameters
+// are `inout` (checkInoutFuncSlot).
+func (t *galaASTTransformer) checkGenericGoInoutArgs(sig *transpiler.GoFuncSignature, args []genericGoArg, fun ast.Expr) error {
+	if len(args) == 0 || !t.inoutTypesSeen {
+		return nil
+	}
+	var filled []ast.Expr // by parameter, nil for one no argument here fills
+	for _, a := range args {
+		if a.slot >= len(filled) {
+			filled = append(filled, make([]ast.Expr, a.slot+1-len(filled))...)
+		}
+		filled[a.slot] = a.expr
+	}
+	for _, a := range args {
+		param := goSigParamType(sig, a.slot)
+		if transpiler.IsUnusable(param) || !slices.Contains(sig.TypeParams, param.String()) {
+			continue
+		}
+		if err := t.checkInoutFuncSlot(a.expr, t.boundGoFuncSlot(sig, param.String(), filled, fun), a.at); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // argsRerun is where transformFunctionArgs lowers its arguments again from

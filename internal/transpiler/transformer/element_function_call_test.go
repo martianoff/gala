@@ -424,6 +424,10 @@ import . "martianoff/gala/go_interop"
 
 struct Counter(var N int)
 
+func (c Counter) putIn[T any](inout x T, v T) {
+    x = v
+}
+
 struct Held[T any](F T)
 
 func one(inout a int) {
@@ -461,6 +465,9 @@ func main() = applyPtr(viaPtr)
 		{"ps[0](&n)", ""},
 		{"rs[0](&n, () => 1)", ""},
 		{"Println(SliceAppend(fs, one).Size(), SliceAppend(ps, viaPtr).Size())", ""},
+		{"Println(SliceAppend(s = fs, value = one).Size(), SliceAppend(value = one, s = fs).Size())", ""},
+		{"Println(SliceAppend(SliceEmpty[func(inout int, int)](), Counter(1).putIn[int]).Size())", ""},
+		{"Println(SliceOf(one, one).Size(), SliceOf(viaPtr, viaPtr).Size())", ""},
 		{"fs[0](np)", galaerr.CodeInoutArgument},
 		{"fs[0](&xs[0])", galaerr.CodeInoutArgument},
 		{"rs[0](&n, () => n)", galaerr.CodeInoutOverlap},
@@ -470,6 +477,8 @@ func main() = applyPtr(viaPtr)
 		{"Println(SliceAppend(SliceEmpty[func(inout int)](), viaPtr).Size())", galaerr.CodeInoutEscape},
 		{"Println(SliceAppend(fs, (p) => { *p = 1 }).Size())", galaerr.CodeInoutEscape},
 		{"Println(SliceAppend(ps, one).Size())", galaerr.CodeInoutEscape},
+		{"Println(SliceAppend(s = fs, value = viaPtr).Size())", galaerr.CodeInoutEscape},
+		{"Println(SliceAppend(value = viaPtr, s = fs).Size())", galaerr.CodeInoutEscape},
 		{"Println(SliceOf(one, viaPtr).Size())", galaerr.CodeInoutEscape},
 	}
 	for _, tc := range cases {
