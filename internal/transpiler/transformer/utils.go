@@ -313,7 +313,11 @@ func (t *galaASTTransformer) qualifyTypeExpr(expr ast.Expr) ast.Expr {
 			Indices: indices,
 		}
 	case *ast.StarExpr:
-		// Pointer type: *T, a Ptr[T] staying one.
+		// Pointer type: *T, a Ptr[T] staying one, and the type of an `inout`
+		// parameter that.
+		if t.marked(e, operandInoutParam) {
+			return t.inoutParamType(t.qualifyTypeExpr(e.X))
+		}
 		if t.isPtrTypeExpr(e) {
 			return t.ptrStar(t.qualifyTypeExpr(e.X))
 		}

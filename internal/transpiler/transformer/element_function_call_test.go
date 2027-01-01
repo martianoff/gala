@@ -357,3 +357,185 @@ func main() {}
 `, "")
 	require.NoError(t, err)
 }
+
+// TestInoutInTypeArgument: an `inout` function type written as a type argument,
+// of a call or a type, keeps its parameters `inout` for the value it types.
+func TestInoutInTypeArgument(t *testing.T) {
+	const program = `package main
+
+import (
+    "martianoff/gala/collection_immutable"
+    . "martianoff/gala/go_interop"
+)
+
+type Two func(inout int, inout int)
+
+struct Held[T any](val F T, var Fs []T)
+
+func two(inout a int, inout b int) {
+    a = a + 1
+    b = b + 1
+}
+
+func empty[T any]() []T = SliceEmpty[T]()
+
+func main() {
+    DECL
+    var n = 1
+    var m = 2
+    CALL
+    Println(n, m, collection_immutable.EmptyArray[int]().Size(), SliceOf(1).Size())
+}
+`
+	decls := []struct{ decl, callee string }{
+		{`val fs = MapPut(MapEmpty[string, func(inout int, inout int)](), "a", two)`, `fs["a"]`},
+		{`val fs = SliceAppend(SliceEmpty[func(inout int, inout int)](), two)`, "fs[0]"},
+		{`val fs = SliceAppend(SliceEmpty[Two](), two)`, "fs[0]"},
+		{`val fs = SliceAppend(empty[func(inout int, inout int)](), two)`, "fs[0]"},
+		{`val fs = SliceOf[func(inout int, inout int)](two)`, "fs[0]"},
+		{`val h = Held[Two](two, SliceOf(two))`, "h.F"},
+		{`val h = Held[func(inout int, inout int)](two, SliceOf(two))`, "h.F"},
+		{`val h = Held[func(inout int, inout int)](two, SliceOf(two))`, "h.Fs[0]"},
+		{`val fs = collection_immutable.ArrayOf[func(inout int, inout int)](two).ToGoSlice()`, "fs[0]"},
+		{`val fs = SliceOf(two)`, "fs[0]"},
+	}
+	for _, d := range decls {
+		for args, code := range map[string]galaerr.ErrorCode{"(&n, &m)": "", "(&n, &n)": galaerr.CodeInoutOverlap, "(n, &m)": galaerr.CodeInoutArgument} {
+			t.Run(d.decl+"; "+d.callee+args, func(t *testing.T) {
+				_, err := newTranspiler().Transpile(strings.NewReplacer("DECL", d.decl, "CALL", d.callee+args).Replace(program), "")
+				if code == "" {
+					require.NoError(t, err)
+					return
+				}
+				var semErr *galaerr.SemanticError
+				require.ErrorAs(t, err, &semErr)
+				assert.Equal(t, code, semErr.Code, "%v", err)
+			})
+		}
+	}
+}
+
+// TestInoutTypeArgumentRules: a value typed by an `inout` function type written
+// as a type argument is held to every rule of such a type.
+func TestInoutTypeArgumentRules(t *testing.T) {
+	const program = `package main
+
+import (
+    . "martianoff/gala/go_interop"
+    "slices"
+)
+
+struct Counter(var N int)
+
+func (c Counter) putIn[T any](inout x T, v T) {
+    x = v
+}
+
+struct Held[T any](F T)
+
+func one(inout a int) {
+    a = a + 1
+}
+
+func viaPtr(p Ptr[int]) {
+    *p = *p + 10
+}
+
+func applyPtr(f func(Ptr[int])) = Println(1)
+
+func reads(inout a int, f func() int) {
+    a = a + f()
+}
+
+func run(np *int) {
+    var n = 1
+    var xs = SliceOf(1, 2)
+    val fs = SliceAppend(SliceEmpty[func(inout int)](), one)
+    val rs = SliceAppend(SliceEmpty[func(inout int, func() int)](), reads)
+    val ps = SliceAppend(SliceEmpty[func(Ptr[int])](), viaPtr)
+    BODY
+    Println(n, xs.Size(), fs.Size(), rs.Size(), ps.Size(), np == nil, slices.Contains(xs, 1))
+}
+
+func main() = applyPtr(viaPtr)
+`
+	cases := []struct {
+		body string
+		code galaerr.ErrorCode // "" when the program is accepted
+	}{
+		{"fs[0](&n)", ""},
+		{"fs[0](RequirePtr(np))", ""},
+		{"ps[0](&n)", ""},
+		{"rs[0](&n, () => 1)", ""},
+		{"Println(SliceAppend(fs, one).Size(), SliceAppend(ps, viaPtr).Size())", ""},
+		{"Println(SliceAppend(s = fs, value = one).Size(), SliceAppend(value = one, s = fs).Size())", ""},
+		{"Println(SliceAppend(SliceEmpty[func(inout int, int)](), Counter(1).putIn[int]).Size())", ""},
+		{"Println(SliceOf(nil, one, one).Size(), SliceOf(nil, viaPtr).Size(), slices.Insert(fs, 0, nil, one).Size())", ""},
+		{"Println(SliceOf[any](one, viaPtr).Size(), SliceOf[any](nil, one, viaPtr).Size())", ""},
+		{"Println(SliceOf(one, one).Size(), SliceOf(viaPtr, viaPtr).Size())", ""},
+		{"Println(slices.Insert(fs, 0, one).Size(), slices.Insert(ps, 0, viaPtr, viaPtr).Size())", ""},
+		{"Println(SliceOf(one).Size(), SliceOf(viaPtr).Size(), SliceOf[func(inout int)](one).Size())", ""},
+		{"fs[0](np)", galaerr.CodeInoutArgument},
+		{"fs[0](&xs[0])", galaerr.CodeInoutArgument},
+		{"rs[0](&n, () => n)", galaerr.CodeInoutOverlap},
+		{"applyPtr(fs[0])", galaerr.CodeInoutEscape},
+		{"Println(Held[func(inout int)](viaPtr))", galaerr.CodeInoutEscape},
+		{"Println(SliceAppend(fs, viaPtr).Size())", galaerr.CodeInoutEscape},
+		{"Println(SliceAppend(SliceEmpty[func(inout int)](), viaPtr).Size())", galaerr.CodeInoutEscape},
+		{"Println(SliceAppend(fs, (p) => { *p = 1 }).Size())", galaerr.CodeInoutEscape},
+		{"Println(SliceAppend(ps, one).Size())", galaerr.CodeInoutEscape},
+		{"Println(SliceAppend(s = fs, value = viaPtr).Size())", galaerr.CodeInoutEscape},
+		{"Println(SliceAppend(value = viaPtr, s = fs).Size())", galaerr.CodeInoutEscape},
+		{"Println(slices.Insert(fs, 0, viaPtr).Size())", galaerr.CodeInoutEscape},
+		{"Println(slices.Insert(fs, 0, one, viaPtr).Size())", galaerr.CodeInoutEscape},
+		{"Println(slices.Insert(ps, 0, one).Size())", galaerr.CodeInoutEscape},
+		{"Println(slices.Insert(fs, 0, viaPtr, viaPtr).Size())", galaerr.CodeInoutEscape},
+		{"Println(slices.Insert(ps, 0, one, one).Size())", galaerr.CodeInoutEscape},
+		{"Println(slices.Replace(fs, 0, 1, viaPtr).Size())", galaerr.CodeInoutEscape},
+		{"Println(SliceOf[func(inout int)](viaPtr).Size())", galaerr.CodeInoutEscape},
+		{"Println(SliceOf(one, viaPtr).Size())", galaerr.CodeInoutEscape},
+	}
+	for _, tc := range cases {
+		t.Run(tc.body, func(t *testing.T) {
+			_, err := newTranspiler().Transpile(strings.Replace(program, "BODY", tc.body, 1), "")
+			if tc.code == "" {
+				require.NoError(t, err)
+				return
+			}
+			var semErr *galaerr.SemanticError
+			require.ErrorAs(t, err, &semErr)
+			assert.Equal(t, tc.code, semErr.Code, "%v", err)
+		})
+	}
+}
+
+// TestInoutTypeArgumentBlamesTheMismatch: the error is at the function that
+// does not fit the slice, or the functions before it, not at one that does.
+func TestInoutTypeArgumentBlamesTheMismatch(t *testing.T) {
+	const program = `package main
+
+import (
+    . "martianoff/gala/go_interop"
+    "slices"
+)
+
+func one(inout a int) {
+    a = a + 1
+}
+
+func viaPtr(p Ptr[int]) {
+    *p = *p + 10
+}
+
+func main() {
+    Println(CALL.Size(), slices.Contains(SliceOf(1), 1))
+}
+`
+	for _, call := range []string{"slices.Insert(SliceOf(one), 0, one, viaPtr)", "SliceOf(one, viaPtr)", "SliceOf(one, one, viaPtr)", "SliceOf(nil, one, viaPtr)", "SliceOf(nil, nil, one, nil, viaPtr)"} {
+		t.Run(call, func(t *testing.T) {
+			_, err := newTranspiler().Transpile(strings.Replace(program, "CALL", call, 1), "")
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "a func(Ptr[int]) cannot fill a func(inout int)")
+		})
+	}
+}

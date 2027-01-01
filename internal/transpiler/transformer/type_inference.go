@@ -1633,6 +1633,9 @@ func (t *galaASTTransformer) fieldTypeStrings(fl *ast.FieldList) ([]string, bool
 		if ft == "" {
 			return nil, false
 		}
+		if t.marked(f.Type, operandInoutParam) {
+			ft = transpiler.InoutPrefix + ft
+		}
 		for range max(1, len(f.Names)) {
 			out = append(out, ft)
 		}

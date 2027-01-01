@@ -165,6 +165,9 @@ func (t *galaASTTransformer) loweredMethodValue(base ast.Expr, xType transpiler.
 	for i, p := range ft.Params {
 		name := t.freshTempName("__arg_", &t.tempVarCount)
 		var typ ast.Expr = t.typeToExpr(p)
+		if ft.IsInout(i) {
+			t.markOperand(typ, operandInoutParam)
+		}
 		if ft.IsVariadicParam(i) {
 			typ = &ast.Ellipsis{Elt: typ}
 		}
