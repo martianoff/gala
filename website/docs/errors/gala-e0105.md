@@ -42,7 +42,7 @@ error[GALA-E0105]: positional argument `4` follows named argument `dividend`
 ```
 
 **Fix.** Name the argument too, or move it before the named arguments. A
-`Copy()` takes named overrides only, so name the argument there:
+`Copy()` that replaces fields takes named arguments only, so name the argument there:
 
 ```gala
 package main

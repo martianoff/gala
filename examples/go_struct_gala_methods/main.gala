@@ -36,10 +36,17 @@ func main() {
     val box = lib.Box[int](V = 3)
     Println(box.V, box.Peek(), lib.Peeked(box))
 
+    // A call of a Go type on one value converts it (#1921).
+    Println(lib.Level(5).Down(), lib.Handler((n) => n * 3).Twice(2))
+
     // These compiled before, and still do.
     var q = lib.MakePlain(7)
     q.Bump()
     Println(q.N, q.Take(strconv.Atoi("1")), q.Map((n) => s"n$n"))
     Println(lib.Names().Count(), lib.Lowered(2), lib.Doubled(1), lib.RunSlot())
     Println(lib.Wrap(q, "w").P.N)
+
+    // An element of a function type is called as the function, not its Apply
+    val ops = lib.MakeOps()
+    Println(ops[0](3), ops[0].Apply(3))
 }

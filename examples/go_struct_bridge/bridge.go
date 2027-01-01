@@ -96,3 +96,57 @@ func (p *Pipeline) Run(n int) string {
 	}
 	return p.Format(m)
 }
+
+// Table holds functions in a slice, an array and a map.
+type Table struct {
+	Hs    []func(int) int
+	Pair  [2]func(int) int
+	Named map[string]func(int) int
+}
+
+// NewTable returns a Table of functions adding 1, 2 and so on.
+func NewTable() Table {
+	add := func(k int) func(int) int { return func(n int) int { return n + k } }
+	return Table{
+		Hs:    []func(int) int{add(1), add(2)},
+		Pair:  [2]func(int) int{add(3), add(4)},
+		Named: map[string]func(int) int{"five": add(5)},
+	}
+}
+
+// Sheet declares a Copy method with parameters of its own.
+type Sheet struct{ Name string }
+
+// Copy names the copies made of s.
+func (s Sheet) Copy(names ...string) string {
+	return fmt.Sprintf("%s%v", s.Name, names)
+}
+
+// Tags is a named slice with a variadic Copy method.
+type Tags []string
+
+// NewTags returns the tags given.
+func NewTags(tags ...string) Tags { return tags }
+
+// Copy lists t followed by more.
+func (t Tags) Copy(more ...string) string {
+	return fmt.Sprint(append(t[:len(t):len(t)], more...))
+}
+
+// Copier copies n values by a function of each.
+type Copier interface {
+	Copy(n int, f func(int) int) int
+}
+
+type summer struct{}
+
+func (summer) Copy(n int, f func(int) int) int {
+	sum := 0
+	for i := range n {
+		sum += f(i)
+	}
+	return sum
+}
+
+// NewCopier returns a Copier adding what the function gives.
+func NewCopier() Copier { return summer{} }

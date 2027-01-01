@@ -1,0 +1,9 @@
+load("@rules_gala//gala:defs.bzl", "gala_exec_test")
+
+# A Go type's own Copy method, called with its arguments (#1942)
+gala_exec_test(
+    name = "go_own_copy_method",
+    src = "main.gala",
+    expected = "main.out",
+    deps = ["//examples/go_struct_bridge"],
+)

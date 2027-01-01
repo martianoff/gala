@@ -1,0 +1,8 @@
+load("@rules_gala//gala:defs.bzl", "gala_library")
+
+gala_library(
+    name = "lib",
+    srcs = ["lib.gala"],
+    importpath = "martianoff/gala/examples/foreign_default_names/lib",
+    visibility = ["//visibility:public"],
+)

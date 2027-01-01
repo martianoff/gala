@@ -342,7 +342,7 @@ func (t *galaASTTransformer) getType(name string) transpiler.Type {
 	if !strings.Contains(name, ".") {
 		// Local variables have the highest priority in expression position.
 		for s := t.skipUseSite(t.currentScope); s != nil; s = t.skipUseSite(s.parent) {
-			if typeName, ok := s.valTypes[name]; ok {
+			if typeName, ok := s.valTypes[name]; ok && !t.hiddenFromDefault(s, name) {
 				t.traceType(nil, typeName, "scope:local:"+name)
 				return typeName
 			}
@@ -434,11 +434,33 @@ func (t *galaASTTransformer) bindingScope(name string) *scope {
 		if t.typeParamHides(s, name) {
 			return nil
 		}
-		if _, ok := s.vals[name]; ok {
+		if _, ok := s.vals[name]; ok && !t.hiddenFromDefault(s, name) {
 			return s
 		}
 	}
 	return nil
+}
+
+// hiddenFromDefault reports whether s's binding of name is one of this
+// package's own while a default of another package is lowered: s is the
+// package scope, which such a default was not written in. Its own package's
+// vals and vars are bound above the use site (see lowerDefaultExpr); one the
+// package scope holds for a dot import of that package, or of one its file
+// dot-imports too (an embed val), is what the default names.
+func (t *galaASTTransformer) hiddenFromDefault(s *scope, name string) bool {
+	if s.parent != nil || !t.loweringForeignDefault() {
+		return false
+	}
+	entry := t.dotImportedVals[name]
+	if entry == nil {
+		return true
+	}
+	src := t.loweringDefault.src
+	if src.Scope == nil || src.Scope.PkgPath == "" {
+		return entry.PkgName != src.pkg
+	}
+	_, dotted := src.Scope.DotImports[entry.Path]
+	return !dotted && entry.Path != src.Scope.PkgPath
 }
 
 // typeParamHides reports whether a type parameter of the enclosing generic

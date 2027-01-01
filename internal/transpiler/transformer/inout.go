@@ -228,7 +228,8 @@ func (t *galaASTTransformer) inoutCalleeOf(base ast.Expr, call *ast.CallExpr) (c
 }
 
 // mayBeFuncValue reports whether base, a callee, can be a function value: a
-// local binding, or a selector that is not a package's member (a field).
+// local binding, a selector that is not a package's member (a field), or an
+// element of the slice, array or map such a selector reads.
 func (t *galaASTTransformer) mayBeFuncValue(base ast.Expr) bool {
 	switch b := ast.Unparen(base).(type) {
 	case *ast.Ident:
@@ -236,6 +237,9 @@ func (t *galaASTTransformer) mayBeFuncValue(base ast.Expr) bool {
 	case *ast.SelectorExpr:
 		pkg, isIdent := b.X.(*ast.Ident)
 		return !isIdent || t.bindingScope(pkg.Name) != nil || !t.importManager.IsPackage(pkg.Name)
+	case *ast.IndexExpr:
+		_, field := ast.Unparen(b.X).(*ast.SelectorExpr)
+		return field && t.marked(b, operandElement) && t.mayBeFuncValue(b.X)
 	}
 	return false
 }

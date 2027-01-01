@@ -5863,13 +5863,15 @@ gala_exec_test(
     ],
 )
 
-# =============================================================================
+# ======================================================================)
+
 # Per-bug multi-file library regression tests.
 # These bugs ONLY manifest in multi-file batch transpilation (gala_library).
 # Each test is commented out on master and uncommented on its fix branch.
 # After the fix PR merges, the test stays uncommented on master.
 # Source files live in if_expr_batch_regress/, when_flatmap_regress/, go_struct_named_arg_regress/.
-# =============================================================================
+# ======================================================================)
+
 
 gala_library(
     name = "if_expr_batch_regress",
@@ -7380,6 +7382,40 @@ gala_exec_test(
     src = "lambda_argument_order.gala",
     expected = "lambda_argument_order.out",
     deps = ["//collection_immutable"],
+)
+
+# A type's own Copy method with parameters (#1942)
+gala_exec_test(
+    name = "own_copy_method",
+    src = "own_copy_method.gala",
+    expected = "own_copy_method.out",
+)
+
+# A lambda for a type parameter of a generic Go function (#1953)
+gala_exec_test(
+    name = "go_generic_lambda_type_param",
+    src = "go_generic_lambda_type_param.gala",
+    expected = "go_generic_lambda_type_param.out",
+    deps = [
+        "//collection_immutable",
+        "//go_interop",
+    ],
+)
+
+# A value with an Apply method in a slice or map is called by its index (#1950)
+gala_exec_test(
+    name = "element_apply",
+    src = "element_apply.gala",
+    expected = "element_apply.out",
+    deps = ["//go_interop"],
+)
+
+# A function in a slice or map field is called by its index (#1943)
+gala_exec_test(
+    name = "element_function_call",
+    src = "element_function_call.gala",
+    expected = "element_function_call.out",
+    deps = ["//go_interop"],
 )
 
 # time_utils.TimeOfDay: a time of day parsed from a date-less layout, ordered,

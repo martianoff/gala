@@ -78,6 +78,9 @@ const (
 	// value of the parameter's type (atParamType): a call that does
 	// nothing.
 	operandConstRead
+	// operandElement is `x[i]`, an element of a slice, array or map x, not
+	// type arguments `f[T]`.
+	operandElement
 )
 
 func (t *galaASTTransformer) markOperand(n ast.Node, mark operandMark) {
@@ -147,9 +150,10 @@ func (t *galaASTTransformer) isPackageVar(name string) bool {
 	return false
 }
 
-// markIndex marks idx, an element read `x[i]` lowered from the source, for
-// orderOperands when x is a slice, a map or a pointer to an array: its
-// elements are shared storage any call may change, as through a pointer. A
+// markIndex marks idx, an element read `x[i]` lowered from the source, as an
+// element (operandElement) when x is a slice, a map, an array or a pointer to
+// one, and for orderOperands unless x is an array value: the elements of the
+// others are shared storage any call may change, as through a pointer. A
 // string or an array value holds its own elements.
 //
 // written is the base as written, before its Immutable box, if any, was
@@ -161,6 +165,7 @@ func (t *galaASTTransformer) markIndex(idx *ast.IndexExpr, written ast.Expr) {
 	switch typ := t.followAliasChain(t.elementBaseType(ast.Unparen(written))).(type) {
 	case transpiler.ArrayType:
 		if typ.Fixed {
+			t.markOperand(idx, operandElement)
 			return
 		}
 	case transpiler.MapType:
@@ -171,7 +176,7 @@ func (t *galaASTTransformer) markIndex(idx *ast.IndexExpr, written ast.Expr) {
 	default:
 		return
 	}
-	t.markOperand(idx, operandThroughPointer)
+	t.markOperand(idx, operandElement|operandThroughPointer)
 }
 
 // recordMutableVar records the local `var` or `var` parameter name, of type
