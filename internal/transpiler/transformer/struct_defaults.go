@@ -358,7 +358,7 @@ func (t *galaASTTransformer) qualifyDefaultExpr(expr ast.Expr, src defaultSource
 				}
 			}
 		}
-		for _, slot := range referenceSlots(n) {
+		for _, slot := range t.defaultReferenceSlots(n) {
 			id, ok := (*slot).(*ast.Ident)
 			if !ok {
 				continue
@@ -526,6 +526,16 @@ func referenceSlots(n ast.Node) []*ast.Expr {
 		slots = append(slots, &n.X)
 	case *ast.ForStmt:
 		slots = append(slots, &n.Cond)
+	}
+	return slots
+}
+
+// defaultReferenceSlots is referenceSlots for n of a lowered default, with the
+// key of a map literal's entry, which is an expression as its value is.
+func (t *galaASTTransformer) defaultReferenceSlots(n ast.Node) []*ast.Expr {
+	slots := referenceSlots(n)
+	if kv, ok := n.(*ast.KeyValueExpr); ok && t.marked(kv, operandMapEntry) {
+		slots = append(slots, &kv.Key)
 	}
 	return slots
 }

@@ -1,0 +1,9 @@
+load("@rules_gala//gala:defs.bzl", "gala_exec_test")
+
+# The keys of a map literal in a default value (#2000)
+gala_exec_test(
+    name = "default_map_literal_key",
+    src = "main.gala",
+    expected = "main.out",
+    deps = ["//examples/default_map_literal_key/lib"],
+)

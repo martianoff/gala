@@ -159,11 +159,17 @@ func (t *galaASTTransformer) atParamType(read ast.Expr, typ transpiler.Type, con
 		return read
 	}
 	if constant {
-		call := &ast.CallExpr{Fun: thunkLit(&ast.BlockStmt{List: []ast.Stmt{&ast.ReturnStmt{Results: []ast.Expr{read}}}}, ast.NewIdent(basic.Name))}
-		t.markOperand(call, operandConstRead)
-		return call
+		return t.constantRead(read, basic.Name)
 	}
 	return &ast.CallExpr{Fun: ast.NewIdent(basic.Name), Args: []ast.Expr{read}}
+}
+
+// constantRead is the constant c as a value of the predeclared type typ that is
+// no constant to Go: `func() typ { return c }()` (operandConstRead).
+func (t *galaASTTransformer) constantRead(c ast.Expr, typ string) ast.Expr {
+	call := &ast.CallExpr{Fun: thunkLit(&ast.BlockStmt{List: []ast.Stmt{&ast.ReturnStmt{Results: []ast.Expr{c}}}}, ast.NewIdent(typ))}
+	t.markOperand(call, operandConstRead)
+	return call
 }
 
 // isConstantArg reports whether arg, a lowered argument, is a Go constant

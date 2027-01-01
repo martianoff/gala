@@ -1,0 +1,17 @@
+package lib
+
+import (
+    . "martianoff/gala/go_interop"
+    "net/url"
+)
+
+val Key = "lib"
+
+func KeyOf(s string) string = s"<$s>"
+
+// Keyed by a parameter, by the package's val, and by a call of its function
+func Send(k string, m url.Values = url.Values{k: SliceOf("v")}) string = m.Encode()
+
+func Named(m url.Values = url.Values{Key: SliceOf("v")}) string = m.Encode()
+
+func Called(k string, m url.Values = url.Values{KeyOf(k): SliceOf(k)}) string = m.Get(s"<$k>")

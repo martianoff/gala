@@ -369,7 +369,33 @@ func Ready(ok bool = Try(() => NewClient()).IsSuccess()) bool = ok
 
 func Shown(s string = s"${Try(() => Hidden)}") string = s
 
+func Mapped(s string = s"${Some(1).Map((x) => Hidden)}") string = s
+
+func Generic(s string = s"${Try(() => MakeBox(4).V)}") string = s
+
+func Listed(s string = s"${Try(() => Hiddens)} ${Try(() => Lvl)} ${Try(() => Anon)}") string = s
+
+func Table(d Future[int] = Future(() => Ages["a"] + Nums[1] + Inc(1) + *Ptr)) int = d.Await().Get()
+
+func Failed(d Future[string] = Future(() => Err.Error())) string = d.Await().Get()
+
+func ByName(d Future[int] = Future(Conf.N)) int = d.Await().Get()
+
+func run(f Sendable[func() int]) int = f()
+
+func Run(f Sendable[func() int] = () => Ages["a"]) int = run(f)
+
+struct Job(D Future[int] = Future(() => Nums[0]))
+
+func (j Job) Again(d Future[int] = Future(() => Nums[2])) int = d.Await().Get()
+
 func Opt[text any](v text, o Option[text] = Some[text](v)) string = s"$o"
+
+struct Held[text any](V text, O Option[text] = None[text]())
+
+func Hold[A any](text A) Option[A] = Some(text)
+
+func Label[A any](v A, o Option[A] = Hold(text = v).Map((x) => x)) string = s"$o"
 
 func Keep[A any](v A, f func(A) Option[A] = (x) => {
     // no banner here
@@ -379,6 +405,7 @@ func Keep[A any](v A, f func(A) Option[A] = (x) => {
 		"lib/names.go": `package lib
 
 import (
+	"errors"
 	"log"
 	"os"
 )
@@ -390,20 +417,54 @@ type client struct{ N int }
 func NewClient() *client { return &client{9} }
 
 var Hidden = client{8}
+
+var Hiddens = []client{{1}}
+
+type level int
+
+var Lvl level = 2
+
+var Anon = struct{ n int }{3}
+
+type box[T any] struct{ V T }
+
+func MakeBox[T any](v T) box[T] { return box[T]{V: v} }
+
+var Ages = map[string]int{"a": 1}
+
+var Nums = []int{1, 2, 3}
+
+var Inc = func(n int) int { return n + 1 }
+
+var Ptr = &Nums[0]
+
+var Err = errors.New("no")
+
+type conf struct{ N int }
+
+var Conf = &conf{5}
 `,
 		"lib/t.txt": "emb",
 	}
 	for name, main := range map[string]string{
 		"a dot import": `import . "example.com/def/lib"
 
-func main() = Println(Logged(), Ready(), Shown(), Opt(1))`,
+func main() {
+    Println(Logged(), Ready(), Shown(), Opt(1), Held("a").O)
+    Println(Mapped(), Generic(), Listed(), Table(), Failed(), ByName(), Run(), Job().D.Await(), Job().Again())
+}`,
 		"a named import": `import "example.com/def/lib"
 
 var Log = "mine"
 
 struct banner(S string)
 
-func main() = Println(lib.Logged(), lib.Opt(1), lib.Keep(banner("a")), Log)`,
+struct text(S string)
+
+func main() {
+    Println(lib.Logged(), lib.Opt(1), lib.Held("a").O, lib.Keep(banner("a")), lib.Label(text("b")), Log)
+    Println(lib.Table(), lib.Failed(), lib.ByName(), lib.Run(), lib.Job().D.Await(), lib.Job().Again())
+}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			files["main.gala"] = "package main\n\n" + main + "\n"
@@ -411,6 +472,38 @@ func main() = Println(lib.Logged(), lib.Opt(1), lib.Keep(banner("a")), Log)`,
 			require.NoError(t, err)
 		})
 	}
+}
+
+// TestPlainNamesAsMapKeys pins that the keys of a map literal in a library's
+// default are the library's names too (#2000).
+func TestPlainNamesAsMapKeys(t *testing.T) {
+	got, err := transpileInModule(t, map[string]string{
+		"go.mod":   "module example.com/def\n\ngo 1.25\n",
+		"gala.mod": "module example.com/def\n",
+		"lib/lib.gala": `package lib
+
+import "net/url"
+
+embed val Mark = "t.txt"
+
+func Query(k string, m url.Values = url.Values{k: Words, Key: Words, Mark: Words}) string = k + m.Encode()
+`,
+		"lib/names.go": "package lib\n\nvar Key = \"key\"\n\nvar Words = []string{\"w\"}\n",
+		"lib/t.txt":    "mark",
+		"main.gala": `package main
+
+import "example.com/def/lib"
+
+var Key = "mine"
+
+var Mark = "my mark"
+
+func main() = Println(lib.Query("id"), Key, Mark)
+`,
+	}, "main.gala")
+	require.NoError(t, err)
+	assert.Contains(t, got, "lib.Key: lib.Words")
+	assert.Contains(t, got, "lib.Mark: lib.Words")
 }
 
 // TestNestedDefaultEmbedVal pins that a default which calls for a default of a
