@@ -421,19 +421,15 @@ func (t *galaASTTransformer) lambdaReadsPlace(lit *ast.FuncLit, lent []lentPlace
 			// Its name is a member, not a variable.
 			ast.Inspect(e.X, visit)
 			return false
-		case *ast.CompositeLit:
-			if !t.isStructLiteral(e) {
-				// The keys of a map, `url.Values{key: v}`, are read.
-				return true
-			}
-			// So are the keys of a struct literal, `Point{X: 1}`.
-			for _, elt := range e.Elts {
-				if kv, keyed := elt.(*ast.KeyValueExpr); keyed {
-					elt = kv.Value
-				}
-				ast.Inspect(elt, visit)
-			}
+		case *ast.TypeSpec, *ast.Field:
+			// A type and the names it declares read nothing.
 			return false
+		case *ast.KeyValueExpr:
+			if !t.marked(e, operandKeyExpr) {
+				// So is the key of a struct literal, `Point{X: 1}`.
+				ast.Inspect(e.Value, visit)
+				return false
+			}
 		case *ast.Ident:
 			hit, found = readsLent(e.Name, params, lent)
 		}
@@ -441,22 +437,6 @@ func (t *galaASTTransformer) lambdaReadsPlace(lit *ast.FuncLit, lent []lentPlace
 	}
 	ast.Inspect(lit.Body, visit)
 	return hit, found
-}
-
-// isStructLiteral reports whether lit is known to be a literal of a struct
-// type, GALA's or Go's, or of an alias of one, whose keys are field names. An
-// alias of a map has a structFields entry too, with no fields.
-func (t *galaASTTransformer) isStructLiteral(lit *ast.CompositeLit) bool {
-	if lit.Type == nil {
-		return false
-	}
-	typ := t.astTypeToTranspilerType(lit.Type)
-	for _, typ := range []transpiler.Type{typ, t.followAliasChain(typ)} {
-		if len(t.structFields[t.resolveStructTypeName(typ.BaseName())]) > 0 || t.goStructShape(typ) != nil {
-			return true
-		}
-	}
-	return false
 }
 
 // readsLent reports the place of lent whose root is name, unless a

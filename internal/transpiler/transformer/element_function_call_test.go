@@ -201,10 +201,13 @@ func main() {}
 		`fillCounts(&key, () => Counts{key: 1})`:                true,
 		`fillCounts(&key, () => Counts{"q": 1})`:                false,
 		`fillValues(&key, () => Values{key: SliceOf("z")})`:     true,
-		`fillSpot(&X, () => Spot{X: 1, Y: 2})`:                  false,
-		`fillSpot(&X, () => Spot{Y: X, X: 2})`:                  true,
-		`fillWeb(&Jar, () => Web{Jar: nil})`:                    false,
-		`fillClient(&Jar, () => http.Client{Jar: nil})`:         false,
+		"fill(&X, () => {\n        type P struct { X int }\n        val p = P(1)\n        return Point(p.X, 2)\n    })":    false,
+		"fill(&X, () => {\n        type P struct { X int }\n        val p = P{X: 1}\n        return Point(p.X, 2)\n    })": false,
+		"fillCounts(&key, () => {\n        type Point map[string]int\n        return Point{key: 1}\n    })":                true,
+		`fillSpot(&X, () => Spot{X: 1, Y: 2})`:          false,
+		`fillSpot(&X, () => Spot{Y: X, X: 2})`:          true,
+		`fillWeb(&Jar, () => Web{Jar: nil})`:            false,
+		`fillClient(&Jar, () => http.Client{Jar: nil})`: false,
 	} {
 		t.Run(call, func(t *testing.T) {
 			_, err := newTranspiler().Transpile(strings.Replace(program, "CALL", call, 1), "")
