@@ -158,6 +158,7 @@ type galaASTTransformer struct {
 	mismatchTypes          []transpiler.Type                             // the number types those mismatches met, candidates for the binding a probe tries (see lowerLambdaOverWeakConst)
 	goResults              map[*ast.CallExpr]*goResult                   // Go calls converted to one GALA value, keyed by the wrapping helper call (see go_results.go)
 	goResultsByRaw         map[*ast.CallExpr]*goResult                   // the same conversions keyed by the raw call each wraps, the Go call or the literal sequencing it (see goCallResults)
+	soleArgs               map[[2]int]ast.Expr                           // the callee of a call, by the line and column of its only argument (see noteSoleArg)
 	ptrCopies              map[ast.Expr]bool                             // Copy calls on a pointer to a struct, whose value is the struct (see checkCopyForPointer)
 	constThunks            map[*ast.FuncLit]ast.Expr                     // by-name thunks of an untyped constant, to the constant, whose result type the call's type arguments fix (see constThunkArg)
 	genericGoResultCalls   map[*ast.CallExpr]*transpiler.GoFuncSignature // calls of a generic method lowered to a free function that declares a Go result list, with that function's signature (see declaredGoResultsSignature)
@@ -223,6 +224,11 @@ type galaASTTransformer struct {
 	// val/var declarations are lowered, and the element type each binding
 	// takes is recorded here.
 	valTypes map[string]PackageValType
+
+	// valsByGoMethods has that mode type the bindings whose initializer fails at
+	// a call its Go methods settle, and no others; settleableVal is set when there
+	// is one.
+	valsByGoMethods, settleableVal bool
 
 	// onNativeDecl, when set, is told of each top-level declaration the
 	// native walk lowers. It observes and changes nothing;
@@ -364,13 +370,18 @@ func (t *galaASTTransformer) Transform(richAST *transpiler.RichAST) (*token.File
 // unknown or void. richAST is read, not written: the caller passes a copy whose
 // Types map the transform may extend.
 //
+// With byGoMethods, a binding whose initializer fails at a call that its Go
+// methods settle is typed by them, and only such a binding is in the result.
+// Without, settleable tells whether the file has such an initializer.
+//
 // The file is walked as its transform walks it (see newWalkSource), on its
 // native tree; the result is empty when it has none.
-func InferPackageValTypes(richAST *transpiler.RichAST) map[string]PackageValType {
+func InferPackageValTypes(richAST *transpiler.RichAST, byGoMethods bool) (types map[string]PackageValType, settleable bool) {
 	t := NewGalaASTTransformer().(*galaASTTransformer)
 	t.valTypes = make(map[string]PackageValType)
+	t.valsByGoMethods = byGoMethods
 	_, _, _ = t.transform(richAST, false)
-	return t.valTypes
+	return t.valTypes, t.settleableVal
 }
 
 // PackageValType is the type InferPackageValTypes gives a package-level
@@ -386,25 +397,28 @@ func (t *galaASTTransformer) inferringPackageVals() bool {
 	return t.valTypes != nil
 }
 
-// lowersCleanly lowers one top-level declaration, reporting whether it lowered
-// without an error. A diagnostic raised as a panic counts as an error, so one
+// lowersCleanly lowers one top-level declaration and returns the error it fails
+// with. A diagnostic raised as a panic is an error too, so one
 // failing initializer does not cost the declarations after it their types.
 // A failed lowering, by panic or by an early error return, can skip the
 // manual restores of the scoped state it had set (see scoped_state.go), so
 // that state is put back here: otherwise the next declaration would be
 // lowered with it, e.g. a match lowered as a discarded statement.
-func (t *galaASTTransformer) lowersCleanly(decl native.GalaNodeRef) (ok bool) {
+func (t *galaASTTransformer) lowersCleanly(decl native.GalaNodeRef) (err error) {
 	saved := t.saveScopedState()
 	defer func() {
 		if r := recover(); r != nil {
-			ok = false
+			var raised bool
+			if err, raised = r.(*galaerr.SemanticError); !raised {
+				err = fmt.Errorf("internal transpiler panic: %v", r)
+			}
 		}
-		if !ok {
+		if err != nil {
 			t.restoreScopedState(saved)
 		}
 	}()
-	_, err := t.transformTopLevelDeclarationNative(decl)
-	return err == nil
+	_, err = t.transformTopLevelDeclarationNative(decl)
+	return err
 }
 
 // recordPackageValTypes lowers the package-level val/var declarations among
@@ -413,7 +427,15 @@ func (t *galaASTTransformer) lowersCleanly(decl native.GalaNodeRef) (ok bool) {
 func (t *galaASTTransformer) recordPackageValTypes(decls []native.GalaNodeRef) {
 	for _, decl := range decls {
 		names, ok := bindingNames(decl)
-		if !ok || !t.lowersCleanly(decl) {
+		if !ok {
+			continue
+		}
+		if err := t.lowersCleanly(decl); err != nil {
+			t.settleableVal = t.settleableVal || t.failedAtCandidate(err)
+			if !t.valsByGoMethods || !t.settlesPackageVal(decl, err) {
+				continue
+			}
+		} else if t.valsByGoMethods {
 			continue
 		}
 		for _, name := range names {
@@ -459,6 +481,7 @@ func (t *galaASTTransformer) transform(richAST *transpiler.RichAST, collectLSPMe
 	t.resetExprTypeCache()
 	t.goResults = nil
 	t.goResultsByRaw = nil
+	t.soleArgs = nil
 	t.constThunks = nil
 	t.ptrCopies = nil
 	t.genericGoResultCalls = nil
@@ -687,6 +710,9 @@ func (t *galaASTTransformer) transform(richAST *transpiler.RichAST, collectLSPMe
 
 	decls := src.topDecls()
 	if t.inferringPackageVals() {
+		if t.valsByGoMethods {
+			t.fileAliasDecls, t.genericAliasDecls = t.aliasDeclsNative(decls)
+		}
 		t.recordPackageValTypes(decls)
 		return nil, nil, nil
 	}

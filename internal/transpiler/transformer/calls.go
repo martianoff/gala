@@ -758,6 +758,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 	typeMeta, resolvedName := t.getTypeMetaResolved(lookupBaseName)
 	var methodMeta *transpiler.MethodMetadata
 	if typeMeta != nil {
+		typeMeta = withReceiverTypeParams(typeMeta, typeMeta.Methods[method])
 		methodMeta = t.hiddenSignatureMethod(typeMeta, typeMeta.Methods[method])
 		// Update lookupBaseName to the resolved name for later use.
 		lookupBaseName = resolvedName
@@ -2103,7 +2104,13 @@ func (t *galaASTTransformer) lowerMethodDefault(methodMeta *transpiler.MethodMet
 	}
 	// The receiver's own type arguments (`T` of a Box[int] receiver) are bound
 	// by the receiver, whichever call form reached here.
-	if recvMeta := t.getTypeMeta(t.resolveStructTypeName(recvType.BaseName())); recvMeta != nil && len(recvMeta.TypeParams) > 0 {
+	typeMeta := t.getTypeMeta(t.resolveStructTypeName(recvType.BaseName()))
+	if bare := strings.TrimPrefix(recvType.BaseName(), t.packageName+"."); typeMeta == nil {
+		// A type of package main's own .go files is filed by its bare name.
+		typeMeta = t.typeMetas[bare]
+	}
+	recvMeta := withReceiverTypeParams(typeMeta, methodMeta)
+	if recvMeta != nil && len(recvMeta.TypeParams) > 0 {
 		typeSubst = receiverTypeSubst(recvMeta.TypeParams, recvType, typeSubst)
 		src.typeParams = append(slices.Clone(recvMeta.TypeParams), src.typeParams...)
 		// A case field's companion is no receiver a certain type settles:
@@ -2214,7 +2221,7 @@ func (t *galaASTTransformer) appendedReceiverTypeArgs(recvType transpiler.Type, 
 	var shared map[int]int
 	if methodMeta != nil {
 		if recvMeta, _ := t.getTypeMetaResolved(lookupBaseName); recvMeta != nil {
-			shared = sharedTypeParams(methodMeta, recvMeta)
+			shared = sharedTypeParams(methodMeta, withReceiverTypeParams(recvMeta, methodMeta))
 		}
 	}
 	var out []ast.Expr
@@ -2296,7 +2303,7 @@ func (t *galaASTTransformer) checkMethodTypeArgsMatchReceiver(at func() srcNode,
 // lifted to one GALA value as other calls of such functions are: the
 // receiver's type arguments substituted, and the receiver its first parameter.
 func (t *galaASTTransformer) recordGenericGoResultCall(call *ast.CallExpr, recvType transpiler.Type, baseName string, m *transpiler.MethodMetadata) {
-	subst := t.receiverTypeArgSubst(recvType, t.getTypeMeta(baseName))
+	subst := t.receiverTypeArgSubst(recvType, withReceiverTypeParams(t.getTypeMeta(baseName), m))
 	// A receiver type argument spelled like one of the method's own type
 	// parameters (`U` of an enclosing `Box[U]`) must not be taken for it when
 	// the call instantiates them: the method's are then renamed in the same
@@ -2403,6 +2410,7 @@ func (t *galaASTTransformer) transformRegularMethodCall(
 	// lambda arguments.
 	typeMeta := t.getTypeMeta(lookupBaseName)
 	if typeMeta != nil {
+		typeMeta = withReceiverTypeParams(typeMeta, typeMeta.Methods[method])
 		methodMeta = t.hiddenSignatureMethod(typeMeta, typeMeta.Methods[method])
 		if methodMeta == nil {
 			methodMeta = t.synthesizedEqualMeta(typeMeta, method)
@@ -2446,6 +2454,21 @@ func (t *galaASTTransformer) transformRegularMethodCall(
 	// Fully concrete receiver type: transform args (named + positional), then
 	// dispatch through named-args / default-args fillers if needed.
 	return t.emitMethodCallWithFullTypes(c, receiver, method, methodMeta, typeSubst, typeMeta.TypeParams, recvType)
+}
+
+// withReceiverTypeParams is meta, the type of the receiver of its method m,
+// with the type parameters m's signature names where meta has none, a generic
+// type declared in Go (MethodMetadata.ReceiverTypeParams), for a use of m to
+// substitute the receiver's type arguments for. They are left out of the shared
+// metadata, whose readers take a type with type parameters for one GALA
+// declares.
+func withReceiverTypeParams(meta *transpiler.TypeMetadata, m *transpiler.MethodMetadata) *transpiler.TypeMetadata {
+	if meta == nil || m == nil || len(meta.TypeParams) > 0 || len(m.ReceiverTypeParams) == 0 {
+		return meta
+	}
+	full := *meta
+	full.TypeParams = m.ReceiverTypeParams
+	return &full
 }
 
 // emitDirectMethodCall is the fallback used when the method's metadata
@@ -11706,7 +11729,7 @@ func (t *galaASTTransformer) lookupGoCallSignature(callExpr *ast.CallExpr) *tran
 	if t.goTypeInfo == nil {
 		return nil
 	}
-	funExpr, _ := splitCallFunTypeArgs(callExpr.Fun)
+	funExpr, _ := t.splitCallee(callExpr.Fun)
 	switch fun := funExpr.(type) {
 	case *ast.SelectorExpr:
 		if id, ok := fun.X.(*ast.Ident); ok {
@@ -11806,6 +11829,16 @@ func splitCallFunTypeArgs(fun ast.Expr) (ast.Expr, []ast.Expr) {
 	return fun, nil
 }
 
+// splitCallee is splitCallFunTypeArgs for the callee of a call as lowered,
+// where the index of a function read from a slice, array or map (`ps[0](x)`,
+// operandElement) is no type argument.
+func (t *galaASTTransformer) splitCallee(fun ast.Expr) (ast.Expr, []ast.Expr) {
+	if t.marked(ast.Unparen(fun), operandElement) {
+		return fun, nil
+	}
+	return splitCallFunTypeArgs(fun)
+}
+
 // resolveGoCallReturnTypes resolves a Go call's return types with the callee's
 // own type parameters instantiated to whatever the call binds them to. A
 // generic callee's recorded signature still names its declared type parameters
@@ -11837,7 +11870,7 @@ func (t *galaASTTransformer) resolveGoCallReturnTypes(expr ast.Expr) []transpile
 
 // callSiteTypeArgs converts a call's explicit type arguments to transpiler types.
 func (t *galaASTTransformer) callSiteTypeArgs(callExpr *ast.CallExpr) []transpiler.Type {
-	_, typeArgExprs := splitCallFunTypeArgs(callExpr.Fun)
+	_, typeArgExprs := t.splitCallee(callExpr.Fun)
 	if len(typeArgExprs) == 0 {
 		return nil
 	}

@@ -35,6 +35,8 @@ type defaultSource struct {
 	declared    transpiler.Type            // the parameter's or field's declared type, type arguments substituted; nil when unknown
 	typeParams  []string                   // type parameters of the declaration; a declared type still mentioning one is not threaded
 	typeArgs    map[string]transpiler.Type // the use site's type arguments for typeParams (see bindDefaultTypeParams)
+	respelled   map[string]string          // names the type arguments use that are typeParams too, by the spelling they have while the default is lowered (see respellTypeArgs)
+	boundArgs   map[string]transpiler.Type // typeArgs with the names of respelled, nil when there are none
 	carried     []string                   // the use site's type parameters the type arguments carry into declared (see carriedTypeParams)
 	unspellable []string                   // those of carried the default's source must not spell (see substituteDeclared)
 	written     map[string]bool            // those of typeParams the use site writes type arguments for: an inferred one may be an untyped constant's binding
@@ -129,7 +131,16 @@ func (t *galaASTTransformer) emitsTypeParam(typ transpiler.Type) bool {
 		params = t.loweringDefault.emitTypeParams
 	}
 	param, ok := typ.(transpiler.BasicType)
-	return ok && params[param.Name]
+	if !ok {
+		return false
+	}
+	name := param.Name
+	for l := t.loweringDefault; l != nil; l = l.outer {
+		if own := l.src.respelled[name]; own != "" {
+			name = own
+		}
+	}
+	return params[name]
 }
 
 // trialCheckpoint returns what puts back the scoped state and what a trial
@@ -149,17 +160,21 @@ func (t *galaASTTransformer) trialCheckpoint() func() {
 // that does not fail the same way, they made it fail, and it is reported at
 // the use site (useSiteDefaultError).
 func (t *galaASTTransformer) transformDefaultExpr(src defaultSource, useLine, useCol int) (ast.Expr, error) {
+	lower := func(unconstrained bool) (ast.Expr, error) {
+		expr, err := t.lowerDefaultExpr(src, useLine, useCol, unconstrained)
+		return expr, src.restoreInError(err)
+	}
 	if t.loweringDefault != nil || t.goCtor != nil || len(src.carried) == 0 {
-		return t.lowerDefaultExpr(src, useLine, useCol, false)
+		return lower(false)
 	}
 	reset := t.trialCheckpoint()
-	expr, err := t.lowerDefaultExpr(src, useLine, useCol, false)
+	expr, err := lower(false)
 	var se *galaerr.SemanticError
 	if err == nil || isDefaultCycle(err) || !errors.As(err, &se) {
 		return expr, err
 	}
 	reset()
-	_, retryErr := t.lowerDefaultExpr(src, useLine, useCol, true)
+	_, retryErr := lower(true)
 	reset()
 	var retrySe *galaerr.SemanticError
 	if errors.As(retryErr, &retrySe) && retrySe.Code == se.Code && retrySe.Msg == se.Msg {
@@ -218,6 +233,7 @@ func (t *galaASTTransformer) shadowedByUse(expr ast.Expr, useSite map[string]boo
 // site's type parameters they carry into it (see carriedTypeParams).
 func (t *galaASTTransformer) substituteDeclared(src *defaultSource, declared transpiler.Type, subst map[string]transpiler.Type) {
 	src.typeArgs = subst
+	subst = src.respellTypeArgs(t, subst)
 	fn := declared
 	if inner, isSendable := transpiler.UnwrapSendable(declared); isSendable {
 		fn = inner
@@ -226,7 +242,7 @@ func (t *galaASTTransformer) substituteDeclared(src *defaultSource, declared tra
 		src.ownResult = !typeMentionsTypeParam(ft.Results[0], unwrittenTypeParams(src.typeParams, src.written))
 	}
 	src.declared = t.substituteInType(declared, subst)
-	src.carried = t.carriedTypeParams(src.declared, subst)
+	src.carried = t.carriedTypeParams(src.declared, subst, src.respelled)
 	for _, name := range src.carried {
 		// A default may spell its own type parameter that the call binds to
 		// the use site's type parameter of the same name: in the generated Go
@@ -238,19 +254,97 @@ func (t *galaASTTransformer) substituteDeclared(src *defaultSource, declared tra
 	}
 }
 
+// respellTypeArgs returns subst, the type arguments for src.typeParams, with a
+// spelling of its own for each name in them that is one of src.typeParams and
+// stands for another type there: the A and B of a `Pair[B, A]` whose type
+// declares A and B, or the A of an `Option[A]` given for A. The lowered default
+// names type parameters of the declaration as well as what the arguments put
+// in its declared type, and bindDefaultTypeParams could not tell the two apart.
+// restoreTypeArgs puts the names back after it.
+func (src *defaultSource) respellTypeArgs(t *galaASTTransformer, subst map[string]transpiler.Type) map[string]transpiler.Type {
+	// A default lowered in another takes type arguments that may hold that
+	// one's spellings, so its own are told apart by the nesting.
+	depth := 0
+	for l := t.loweringDefault; l != nil; l = l.outer {
+		depth++
+	}
+	prefix := fmt.Sprintf("%suse%d_", transpiler.ReservedNamePrefix, depth)
+	rename := typeSubstMap{}
+	for _, arg := range subst {
+		typeNameMatches(arg, func(name string) bool {
+			if own := subst[name]; own != nil && slices.Contains(src.typeParams, name) && own.String() != name {
+				if src.respelled == nil {
+					src.respelled = map[string]string{}
+				}
+				src.respelled[prefix+name] = name
+				rename[name] = transpiler.BasicType{Name: prefix + name}
+			}
+			return false
+		})
+	}
+	if len(rename) == 0 {
+		return subst
+	}
+	out := make(map[string]transpiler.Type, len(subst))
+	for name, arg := range subst {
+		out[name] = t.substituteInType(arg, rename)
+	}
+	if src.recvType != nil {
+		src.recvType = t.substituteInType(src.recvType, rename)
+	}
+	src.boundArgs = out
+	return out
+}
+
+// restoreInError is err, a failure to lower src, with the names respellTypeArgs
+// respelled put back in its text.
+func (src defaultSource) restoreInError(err error) error {
+	var se *galaerr.SemanticError
+	if len(src.respelled) == 0 || !errors.As(err, &se) {
+		return err
+	}
+	for spelled, name := range src.respelled {
+		se.Msg, se.Hint = strings.ReplaceAll(se.Msg, spelled, name), strings.ReplaceAll(se.Hint, spelled, name)
+	}
+	return err
+}
+
+// restoreTypeArgs puts back the names respellTypeArgs respelled in expr, the
+// lowered default, and in the types recorded for it.
+func (t *galaASTTransformer) restoreTypeArgs(expr ast.Expr, src defaultSource) {
+	if len(src.respelled) == 0 {
+		return
+	}
+	back := typeSubstMap{}
+	for spelled, name := range src.respelled {
+		back[spelled] = transpiler.BasicType{Name: name}
+	}
+	ast.Inspect(expr, func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok && src.respelled[id.Name] != "" {
+			id.Name = src.respelled[id.Name]
+		}
+		if e, ok := n.(ast.Expr); ok {
+			if typ := t.exprTypeCache[e]; typ != nil {
+				t.exprTypeCache[e] = t.substituteInType(typ, back)
+			}
+		}
+		return true
+	})
+}
+
 // carriedTypeParams returns, sorted, the use site's type parameters that the
 // type arguments of subst carry into a default's declared type. The default
 // is lowered against them — `(a) => a` for a `func(A) A` parameter, at a call
 // inside `func g[Some any]` that binds A to Some, is `func(a Some) Some` — so
 // they are bound while it is, alongside its own declaration's.
-func (t *galaASTTransformer) carriedTypeParams(declared transpiler.Type, subst map[string]transpiler.Type) []string {
+func (t *galaASTTransformer) carriedTypeParams(declared transpiler.Type, subst map[string]transpiler.Type, respelled map[string]string) []string {
 	if len(t.activeTypeParams) == 0 {
 		return nil
 	}
 	inArgs := map[string]bool{}
 	for _, arg := range subst {
 		typeNameMatches(arg, func(name string) bool {
-			inArgs[name] = t.activeTypeParams[name]
+			inArgs[name] = t.activeTypeParams[name] || t.activeTypeParams[respelled[name]]
 			return false
 		})
 	}
@@ -514,7 +608,19 @@ func (t *galaASTTransformer) lowerDefaultExpr(src defaultSource, useLine, useCol
 	// The use-site type parameters its declared type carries are the
 	// exception: they are bound, and the default must not read their names.
 	useConstraints := t.typeParamConstraints
-	defer t.onlyTypeParams(append(slices.Clip(src.typeParams), src.carried...))()
+	// So are the names its type arguments have while it is lowered: a value of
+	// one, an earlier parameter say, is of no known type, as one typed by the
+	// declaration's own is.
+	bound := slices.Clone(src.carried)
+	for l := t.loweringDefault; l != nil; l = l.outer {
+		for spelled := range l.src.respelled {
+			if !slices.Contains(bound, spelled) {
+				bound = append(bound, spelled)
+			}
+		}
+	}
+	slices.Sort(bound)
+	defer t.onlyTypeParams(append(slices.Clip(src.typeParams), bound...))()
 	// The carried ones keep their constraints: the default is lowered
 	// against them, so what Go cannot write for every type argument of the
 	// use site (`Some(1)` for an `Option[T]` of a `T any`) is reported at the
@@ -523,9 +629,18 @@ func (t *galaASTTransformer) lowerDefaultExpr(src defaultSource, useLine, useCol
 	// in a default of another package, which would read the constraints,
 	// spelled in the use site's package, in its own.
 	if !t.loweringDefault.unconstrained && (t.goCtor != nil || !t.loweringForeignDefault()) {
-		for _, name := range src.carried {
-			if c, ok := useConstraints[name]; ok {
-				t.typeParamConstraints[name] = c
+		// Spelled as the type arguments are, `Cmp[B]` for a `B Cmp[B]`.
+		spelling := typeSubstMap{}
+		for spelled, name := range src.respelled {
+			spelling[name] = transpiler.BasicType{Name: spelled}
+		}
+		for _, name := range bound {
+			use := name
+			if src.respelled[name] != "" {
+				use = src.respelled[name]
+			}
+			if c, ok := useConstraints[use]; ok {
+				t.typeParamConstraints[name] = t.substituteInType(c, spelling)
 			}
 		}
 	}
@@ -572,8 +687,12 @@ func (t *galaASTTransformer) lowerDefaultExpr(src defaultSource, useLine, useCol
 		// The earlier parameters are bound as in the callee's body.
 		t.pushScope()
 		defer t.popScope()
+		args := src.typeArgs
+		if src.boundArgs != nil {
+			args = src.boundArgs
+		}
 		for _, p := range src.params {
-			t.addVal(p.name, t.substituteInType(p.typ, src.typeArgs))
+			t.addVal(p.name, t.substituteInType(p.typ, args))
 		}
 	}
 	useScope := t.loweringDefault.useScope
@@ -634,6 +753,7 @@ func (t *galaASTTransformer) lowerDefaultExpr(src defaultSource, useLine, useCol
 	if err != nil {
 		return nil, err
 	}
+	t.restoreTypeArgs(expr, src)
 	expr, err = t.bindDefaultNames(expr, src, useScope, useLine, useCol)
 	if err != nil {
 		return nil, err

@@ -906,6 +906,11 @@ type MethodMetadata struct {
 	// method whose body only reads its receiver, or that has a value
 	// receiver.
 	ReceiverEffects []ReceiverEffect
+	// ReceiverTypeParams is the names the receiver gives the type parameters
+	// of its type (`E` of `func (b Box[E]) Get() E`), which the signature
+	// uses, where the type is a generic one declared in Go: its metadata has
+	// no type parameters to spell the signature with. Nil otherwise.
+	ReceiverTypeParams []string
 }
 
 // ReceiverEffectKind is what a ReceiverEffect does with its place.

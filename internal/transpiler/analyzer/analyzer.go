@@ -1571,7 +1571,9 @@ type valFile struct {
 //
 // files are the package's files, the analyzed one first. A binding can read
 // another file's binding, so files are revisited while a pass still types
-// something: each pass types at least one more binding or ends the loop.
+// something: each pass types at least one more binding or ends the loop. Only
+// then is a binding typed by the Go methods of its initializer's calls, which
+// its file's transform also turns to last.
 func (a *galaAnalyzer) inferPackageValTypes(richAST *transpiler.RichAST, files []valFile) {
 	untyped := func(path string) bool {
 		for _, pv := range richAST.PackageVals {
@@ -1581,8 +1583,10 @@ func (a *galaAnalyzer) inferPackageValTypes(richAST *transpiler.RichAST, files [
 		}
 		return false
 	}
-	for progress := true; progress; {
-		progress = false
+	settleable, byGoMethods := false, false
+	for progress := true; progress || settleable && !byGoMethods; {
+		byGoMethods = !progress
+		progress, settleable = false, false
 		for _, f := range files {
 			if !untyped(f.path) {
 				continue
@@ -1594,7 +1598,9 @@ func (a *galaAnalyzer) inferPackageValTypes(richAST *transpiler.RichAST, files [
 			view.Native = f.handle
 			view.FilePath = f.path
 			view.Types = maps.Clone(richAST.Types)
-			for name, inferred := range transformer.InferPackageValTypes(&view) {
+			types, fails := transformer.InferPackageValTypes(&view, byGoMethods)
+			settleable = settleable || fails
+			for name, inferred := range types {
 				if pv := richAST.PackageVals[name]; pv != nil && pv.Type.IsNil() {
 					typed := *pv
 					typed.Type = inferred.Type
@@ -3717,11 +3723,16 @@ func (d *packageDecls) recordReceiver(meta *transpiler.MethodMetadata, recvNames
 }
 
 // renameReceivers gives each queued method's signature its type's parameter
-// names (renameReceiverTypeParams). It runs after the sibling pass, so a
-// receiver type declared in any file of the package is known.
+// names (renameReceiverTypeParams), or records those its receiver gives when
+// the type has none, being declared in Go (ReceiverTypeParams). It runs after
+// the sibling pass, so a receiver type declared in any file of the package is
+// known.
 func (d *packageDecls) renameReceivers(richAST *transpiler.RichAST) {
 	for _, r := range d.receivers {
 		if typeMeta, ok := richAST.Types[r.typeKey]; ok {
+			if len(typeMeta.TypeParams) == 0 {
+				r.meta.ReceiverTypeParams = r.recvNames
+			}
 			renameReceiverTypeParams(r.meta, r.recvNames, typeMeta.TypeParams)
 		}
 	}

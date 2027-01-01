@@ -7,6 +7,7 @@ import (
 	"maps"
 
 	"martianoff/gala/galaerr"
+	"martianoff/gala/internal/parser/native"
 	"martianoff/gala/internal/transpiler"
 )
 
@@ -47,8 +48,7 @@ func (t *galaASTTransformer) transformWithGoMethods(richAST *transpiler.RichAST,
 	fresh := *richAST
 	fresh.Types = maps.Clone(richAST.Types)
 	fset, file, err := t.transform(richAST, collectLSPMetadata)
-	var se *galaerr.SemanticError
-	if err == nil || !errors.As(err, &se) || !t.goMethodCandidates[inferenceSite{se.Code, se.Line, se.Column}] {
+	if !t.failedAtCandidate(err) {
 		return fset, file, err
 	}
 	second := t.again()
@@ -58,7 +58,34 @@ func (t *galaASTTransformer) transformWithGoMethods(richAST *transpiler.RichAST,
 	}
 	*richAST = fresh
 	*t = *second
+	// The next file t lowers starts with a first run.
+	t.settlesByGoMethods = false
 	return secondSet, secondFile, nil
+}
+
+// failedAtCandidate reports whether err, what lowering failed with, is at a call
+// that its Go methods settle.
+func (t *galaASTTransformer) failedAtCandidate(err error) bool {
+	var se *galaerr.SemanticError
+	return errors.As(err, &se) && t.goMethodCandidates[inferenceSite{se.Code, se.Line, se.Column}]
+}
+
+// settlesPackageVal lowers decl, a package-level val or var that failed to lower
+// with err, by the Go methods of its calls, and reports whether that settles it.
+// The declaration is lowered once more without them first, now as its file's own
+// transform does it, with every alias of the file in scope: one that lowers so
+// has a type that does not come from a Go method.
+func (t *galaASTTransformer) settlesPackageVal(decl native.GalaNodeRef, err error) bool {
+	if !t.failedAtCandidate(err) {
+		return false
+	}
+	defer t.bindAllForwardAliases()()
+	if err := t.lowersCleanly(decl); !t.failedAtCandidate(err) {
+		return false
+	}
+	t.settlesByGoMethods = true
+	defer func() { t.settlesByGoMethods = false }()
+	return t.lowersCleanly(decl) == nil
 }
 
 // again is a transformer configured as t is, with none of its state, that
@@ -139,11 +166,21 @@ func (t *galaASTTransformer) hasMethodsOf(typ, constraint transpiler.Type) bool 
 }
 
 // spellableHere reports whether the generated Go can name typ in this package.
+// It cannot where the file does not import the type's package and the package is
+// not named by the last segment of its path: the import GALA adds is dropped
+// again (#1995).
 func (t *galaASTTransformer) spellableHere(typ transpiler.Type) bool {
 	if transpiler.ContainsUnusable(typ) || transpiler.ContainsHiddenStruct(typ) {
 		return false
 	}
 	if _, internal := t.unimportableType(typ); internal {
+		return false
+	}
+	if transpiler.FirstType(typ, func(x transpiler.Type) bool {
+		nt, isNamed := x.(transpiler.NamedType)
+		return isNamed && nt.ImportPath != "" && !t.isOwnPackageType(nt) && !t.importsGoPath(nt.ImportPath) &&
+			transpiler.LastPathSegment(nt.ImportPath) != nt.Package
+	}) != nil {
 		return false
 	}
 	return !transpiler.ContainsUnexportedOf(typ, func(pkg string) bool { return pkg != "" && !t.isLocalPackage(pkg) })

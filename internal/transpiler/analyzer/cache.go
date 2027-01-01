@@ -374,9 +374,13 @@ import (
 // names the alias's own type parameters bare, also beside a type of the
 // package named like one (#1922).
 //
-// v82: a Go type records the methods it is not known to have in every build
+// v82: a GALA method of a generic type declared in Go records the names its
+// receiver gives the type parameters (MethodMetadata.ReceiverTypeParams). A v81
+// payload lacks them, so a call would not substitute the type arguments.
+//
+// v83: a Go type records the methods it is not known to have in every build
 // (GoTypeData.UnsureMethods).
-const CacheVersion = "v82"
+const CacheVersion = "v83"
 
 // CompilerVersion is set by the CLI to include the compiler version and git commit
 // in the cache directory path. When the transpiler binary is upgraded, the cache path

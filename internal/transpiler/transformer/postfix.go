@@ -34,9 +34,15 @@ func (t *galaASTTransformer) applyGoCallSuffix(base ast.Expr, c callSrc) (ast.Ex
 			return nil, err
 		}
 	}
+	if !isPrint {
+		t.noteSoleArg(base, c)
+	}
 	call, err := t.applyCallSuffix(base, c)
 	if err != nil {
 		return call, err
+	}
+	if ce, ok := call.(*ast.CallExpr); ok && !isPrint {
+		t.spreadElementResults(ce)
 	}
 	if isPrint {
 		if ce, ok := call.(*ast.CallExpr); ok {
