@@ -308,9 +308,13 @@ func (t *galaASTTransformer) inferCallExprType(e *ast.CallExpr) transpiler.Type 
 		// field's result. Only on a receiver already typed (the cache holds
 		// only successes): typing an untyped receiver again would query, and
 		// report, sub-expressions the method path never asked about.
-		if xType, typed := t.exprTypeCache[sel.X]; typed && len(typeArgs) == 0 && t.isStructField(xType, sel.Sel.Name) {
-			if result, ok := t.funcValueCallResult(t.inferSelectorExprType(sel)); ok {
-				return result
+		if xType, typed := t.exprTypeCache[sel.X]; typed && len(typeArgs) == 0 {
+			if t.isStructField(xType, sel.Sel.Name) {
+				if result, ok := t.funcValueCallResult(t.inferSelectorExprType(sel)); ok {
+					return result
+				}
+			} else if result, ok := t.funcValueCallResult(t.getGoFieldType(t.unboxedExprType(sel.X), sel.Sel.Name)); ok {
+				return result // of a Go struct
 			}
 		}
 	}

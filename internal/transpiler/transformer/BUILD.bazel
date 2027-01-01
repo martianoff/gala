@@ -371,6 +371,7 @@ go_test(
         "option_test.go",
         "oracle_findings_test.go",
         "oracle_test.go",
+        "package_named_local_test.go",
         "package_val_inferred_type_test.go",
         "package_var_capture_test.go",
         "panic_audit_test.go",
