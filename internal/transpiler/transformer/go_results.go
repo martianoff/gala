@@ -406,6 +406,15 @@ func (t *galaASTTransformer) rawGoCall(expr ast.Expr) ast.Expr {
 	return expr
 }
 
+// rawBoundCall is rawGoCall for expr, what several names are bound to, through
+// parentheses: `val n, err = (ps[0](s))`.
+func (t *galaASTTransformer) rawBoundCall(expr ast.Expr) ast.Expr {
+	if raw := t.rawGoCall(ast.Unparen(expr)); raw != ast.Unparen(expr) {
+		return raw
+	}
+	return expr
+}
+
 // goResultOf returns the conversion expr carries: expr is a converted Go call,
 // or reads a val bound to one. nil otherwise, and nil when the converted
 // value's type is unknown, since no misuse can then be judged.

@@ -4,6 +4,7 @@ import (
     "fmt"
     "martianoff/gala/examples/go_struct_bridge"
     "strconv"
+    "strings"
 )
 
 // A call of a Go function with several results that a slice, array or map holds
@@ -12,6 +13,10 @@ import (
 func parse(s string) (int, error) = go_struct_bridge.NewParser().Steps[0](s)
 
 func count(xs ...any) int = xs.Size()
+
+// A parameter named like an imported package
+func titled(strings go_struct_bridge.Sink, step func(string) (int, error)) string =
+    strings.Title(go_struct_bridge.NewParser().Steps[0]("3"))
 
 func labeled(n int, rest ...any) string = s"$n and ${rest.Size()}"
 
@@ -49,4 +54,10 @@ func main() {
     // A lambda Go calls with several results
     Println(go_struct_bridge.Parse((s) => steps[0](s), "7"), go_struct_bridge.Parse((s) => { return steps[0](s) }, "x"))
     Println(go_struct_bridge.Parse((s) => { return strconv.Atoi(s) }, "8"))
+
+    // Several names bound to a call in parentheses
+    val x, xErr = (steps[0]("3"))
+    var y, yErr = ((steps[0]("4")))
+    y, yErr = (steps[0]("5"))
+    Println(x, xErr == nil, y, yErr == nil, titled(sink, steps[0]), strings.ToUpper("ok"))
 }

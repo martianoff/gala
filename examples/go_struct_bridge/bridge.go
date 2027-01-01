@@ -141,6 +141,9 @@ type Sink struct {
 // NewSink returns a Sink of Both.
 func NewSink() Sink { return Sink{Put: Both} }
 
+// Title is a method named like strings.Title, with other parameters.
+func (s Sink) Title(n int, err error) string { return s.Put(n, err) }
+
 // Wide holds a function with more results than a Tuple.
 var Wide = []func() (int, int, int, int, int, int, int, int, int, int, int){
 	func() (int, int, int, int, int, int, int, int, int, int, int) {
