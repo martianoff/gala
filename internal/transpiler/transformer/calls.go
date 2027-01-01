@@ -2569,7 +2569,8 @@ func (t *galaASTTransformer) goParamSlot(sig *transpiler.GoFuncSignature, i int,
 // the lambda's body to give (`sync.OnceValues(() => strconv.Atoi(s))`). Go
 // then infers the rest from the lambda. NilType when the parameter is not a
 // function type, or when one of its parameters still names a type parameter,
-// which the lambda's parameters cannot be typed by.
+// which the lambda's parameters cannot be typed by. A parameter typed by a type
+// parameter itself (`v V`) is of the function type the others bind it to.
 func (t *galaASTTransformer) genericGoLambdaSlot(sig *transpiler.GoFuncSignature, i int, prior []ast.Expr, fun ast.Expr) transpiler.Type {
 	raw := goSigParamType(sig, i)
 	var ft *transpiler.FuncType
@@ -2583,6 +2584,9 @@ func (t *galaASTTransformer) genericGoLambdaSlot(sig *transpiler.GoFuncSignature
 	}
 	if ft == nil {
 		ft = t.resolveTranspilerTypeAsFuncType(raw)
+	}
+	if ft == nil && !transpiler.IsUnusable(raw) && slices.Contains(sig.TypeParams, raw.String()) {
+		return t.boundGoFuncSlot(sig, raw.String(), prior, fun)
 	}
 	if ft == nil {
 		return transpiler.NilType{}
@@ -2603,6 +2607,17 @@ func (t *galaASTTransformer) genericGoLambdaSlot(sig *transpiler.GoFuncSignature
 	}
 	inst.Results = maskOpenResults(ft.Results, inst.Results, open)
 	return inst
+}
+
+// boundGoFuncSlot is the function type explicit type arguments and the
+// arguments prior bind param, a type parameter of sig, to; NilType when they
+// bind it to none.
+func (t *galaASTTransformer) boundGoFuncSlot(sig *transpiler.GoFuncSignature, param string, prior []ast.Expr, fun ast.Expr) transpiler.Type {
+	bound := t.inferGoSignatureTypeArgs(sig, prior, t.callSiteTypeArgs(&ast.CallExpr{Fun: fun}), false)[param]
+	if ft := t.resolveTranspilerTypeAsFuncType(bound); ft != nil {
+		return *ft
+	}
+	return transpiler.NilType{}
 }
 
 // maskOpenResults is results, the substituted form of declared, with each
@@ -2833,6 +2848,34 @@ func (t *galaASTTransformer) ownGoTypeConversion(typeName string, meta *transpil
 		len(meta.FieldNames) == 0 && meta.Methods["Apply"] == nil
 }
 
+// convertsToGoTypeWithGalaMethods reports whether a call of fun, a type of an
+// imported package whose metadata is meta, on arg is a Go conversion, as
+// ownGoTypeConversion does for the package's own types: hand-written Go
+// declares the type, and GALA only gives it methods. A generic one converts
+// with its type arguments written, and a struct only from what may be a struct.
+func (t *galaASTTransformer) convertsToGoTypeWithGalaMethods(fun ast.Expr, meta *transpiler.TypeMetadata, arg ast.Expr) bool {
+	data := t.goDataWithGalaMethods(fun, meta)
+	if _, written := splitCallFunTypeArgs(fun); data != nil && len(data.TypeParams) > 0 && len(written) == 0 {
+		return false
+	}
+	return data != nil && (data.Kind != "struct" || !t.noStructConvertsFrom(t.getExprTypeName(arg)))
+}
+
+// goDataWithGalaMethods is the Go type info of the type fun names, whose
+// metadata is meta, when hand-written Go declares it and GALA only gives it
+// methods; nil otherwise.
+func (t *galaASTTransformer) goDataWithGalaMethods(fun ast.Expr, meta *transpiler.TypeMetadata) *transpiler.GoTypeData {
+	_, name := extractTypeNameFromExpr(fun)
+	if t.goTypeInfo == nil || name == "" || meta == nil || meta.IsSealed || len(meta.FieldNames) > 0 ||
+		declaredInGala(meta) || goDeclared(meta) || t.isLocalTypeName(name) {
+		return nil
+	}
+	if data := t.goTypeInfo.GetTypeData(t.goTypeKey(name)); data != nil {
+		return data
+	}
+	return t.dotImportedGoTypeWithGalaMethods(name)
+}
+
 // tryTransformCompanionApplyOrStructCtor handles Section 10 of the call
 // dispatcher. When the call target is a registered type with either:
 //
@@ -2965,6 +3008,9 @@ func (t *galaASTTransformer) tryTransformCompanionApplyOrStructCtor(
 		// by the type-used-as-constructor check, whose hint says why.
 		fields, ok := t.structFields[resolvedTypeName]
 		if ok && len(args) > len(fields) && !typeMeta.IsSealed && !t.positionalCtorIsUnavailable(typeMeta, fields, len(fields)) {
+			if len(args) == 1 && !spread && t.convertsToGoTypeWithGalaMethods(fun, typeMeta, args[0]) {
+				return true, &ast.CallExpr{Fun: fun, Args: args}, nil
+			}
 			return true, nil, structTooManyArgsError(origTypeName, fields, len(args), line, col)
 		}
 		if ok && t.positionalCallBuildsStructLiteral(typeMeta, fields, len(args)) {
@@ -4841,7 +4887,8 @@ func (t *galaASTTransformer) valueApplyType(fun ast.Expr) *transpiler.TypeMetada
 
 // valueApplyCallee is `fun.Apply`, the method a call of fun calls when fun is
 // a value whose type has an Apply: a val, var or literal (valueApplyType), a
-// call's result (resultApplyType), a read of an inout place (`(*k)`), and one
+// call's result (resultApplyType), an element, a read of an inout place
+// (`(*k)`), and one
 // with type arguments, `v[int](...)` for `v.Apply[int](...)` of a generic
 // Apply. A struct field is found once
 // its receiver's type is known (fieldApplyType). The call is lowered as
@@ -4865,8 +4912,8 @@ func (t *galaASTTransformer) valueApplyCallee(fun ast.Expr) (ast.Expr, bool) {
 }
 
 // calleeApplyType is the metadata of the type of fun, a val, var, literal,
-// call's result or read of an inout place (`(*k)`) whose type has an Apply
-// method; nil otherwise.
+// call's result, element of a slice, array or map, or read of an inout place
+// (`(*k)`) whose type has an Apply method; nil otherwise.
 func (t *galaASTTransformer) calleeApplyType(fun ast.Expr) *transpiler.TypeMetadata {
 	if meta := t.valueApplyType(fun); meta != nil {
 		return meta
@@ -4874,7 +4921,27 @@ func (t *galaASTTransformer) calleeApplyType(fun ast.Expr) *transpiler.TypeMetad
 	if _, isInout := t.inoutAddr(fun); isInout {
 		return t.applyTypeOf(t.getExprTypeName(fun))
 	}
+	if t.marked(ast.Unparen(fun), operandElement) {
+		// An element of a function type is called as the function it is,
+		// whatever methods the type has.
+		typ := t.getExprTypeName(fun)
+		if t.isFuncTyped(typ) {
+			return nil
+		}
+		return t.applyTypeOf(typ)
+	}
 	return t.resultApplyType(fun)
+}
+
+// isFuncTyped reports whether typ is a function type, or a GALA alias or a Go
+// type that names one.
+func (t *galaASTTransformer) isFuncTyped(typ transpiler.Type) bool {
+	if t.resolveTranspilerTypeAsFuncType(typ) != nil {
+		return true
+	}
+	under, _ := t.goNamedUnderlying(typ)
+	_, isFunc := under.(transpiler.FuncType)
+	return isFunc
 }
 
 // fieldApplyCallee is `fun.Apply` when fun is `recv.field` of the receiver
@@ -5769,14 +5836,14 @@ func (t *galaASTTransformer) transformCallWithArgsCtx(fun ast.Expr, c callSrc) (
 		// receiver unknown".
 		if id, ok := sel.X.(*ast.Ident); ok && t.importManager.IsPackage(id.Name) {
 			// Fall through to package-qualified function dispatch.
-		} else {
+		} else if !t.callsOwnCopy(sel.X, c.args) {
 			return t.transformCopyCall(sel.X, c.args)
 		}
 	}
 
 	// --- Section 1.5: a value called through its Apply ---
 	// A value whose type has an Apply (a val, var, literal, struct field, call
-	// result or inout place) is called as `v.Apply(...)` written out is
+	// result, element or inout place) is called as `v.Apply(...)` written out is
 	// (valueApplyCallee): a generic Apply lowers to its free function (Section
 	// 3), any other is a method call whose arguments take its parameters'
 	// types (Section 4). The zero-argument call does the same in
@@ -8914,7 +8981,19 @@ func (t *galaASTTransformer) conversionFuncType(fun ast.Expr) *transpiler.FuncTy
 		}
 		return nil
 	}
-	return t.goNamedFuncType(name)
+	if ft := t.goNamedFuncType(name); ft != nil {
+		return ft
+	}
+	// A dot-imported one that GALA gives methods has metadata, which hides its
+	// Go type info from goNamedFuncType.
+	// A call of one with a companion Apply is Apply's.
+	meta := t.getTypeMeta(name)
+	if data := t.goDataWithGalaMethods(fun, meta); data != nil && data.Kind == "named" && len(data.TypeParams) == 0 && meta.Methods["Apply"] == nil {
+		if ft, isFunc := data.Underlying.(transpiler.FuncType); isFunc {
+			return &ft
+		}
+	}
+	return nil
 }
 
 // goNamedFuncType returns the underlying function type of the non-generic Go

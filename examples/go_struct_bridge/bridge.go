@@ -113,3 +113,40 @@ func NewTable() Table {
 		Named: map[string]func(int) int{"five": add(5)},
 	}
 }
+
+// Sheet declares a Copy method with parameters of its own.
+type Sheet struct{ Name string }
+
+// Copy names the copies made of s.
+func (s Sheet) Copy(names ...string) string {
+	return fmt.Sprintf("%s%v", s.Name, names)
+}
+
+// Tags is a named slice with a variadic Copy method.
+type Tags []string
+
+// NewTags returns the tags given.
+func NewTags(tags ...string) Tags { return tags }
+
+// Copy lists t followed by more.
+func (t Tags) Copy(more ...string) string {
+	return fmt.Sprint(append(t[:len(t):len(t)], more...))
+}
+
+// Copier copies n values by a function of each.
+type Copier interface {
+	Copy(n int, f func(int) int) int
+}
+
+type summer struct{}
+
+func (summer) Copy(n int, f func(int) int) int {
+	sum := 0
+	for i := range n {
+		sum += f(i)
+	}
+	return sum
+}
+
+// NewCopier returns a Copier adding what the function gives.
+func NewCopier() Copier { return summer{} }

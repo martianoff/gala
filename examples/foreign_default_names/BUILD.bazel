@@ -1,0 +1,9 @@
+load("@rules_gala//gala:defs.bzl", "gala_exec_test")
+
+# #1914: another package's default argument reads its own package's names.
+gala_exec_test(
+    name = "foreign_default_names",
+    src = "main.gala",
+    expected = "main.out",
+    deps = ["//examples/foreign_default_names/lib"],
+)
