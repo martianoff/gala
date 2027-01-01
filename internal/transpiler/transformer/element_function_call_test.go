@@ -471,6 +471,7 @@ func main() = applyPtr(viaPtr)
 		{"Println(SliceAppend(s = fs, value = one).Size(), SliceAppend(value = one, s = fs).Size())", ""},
 		{"Println(SliceAppend(SliceEmpty[func(inout int, int)](), Counter(1).putIn[int]).Size())", ""},
 		{"Println(SliceOf(nil, one, one).Size(), SliceOf(nil, viaPtr).Size(), slices.Insert(fs, 0, nil, one).Size())", ""},
+		{"Println(SliceOf[any](one, viaPtr).Size(), SliceOf[any](nil, one, viaPtr).Size())", ""},
 		{"Println(SliceOf(one, one).Size(), SliceOf(viaPtr, viaPtr).Size())", ""},
 		{"Println(slices.Insert(fs, 0, one).Size(), slices.Insert(ps, 0, viaPtr, viaPtr).Size())", ""},
 		{"Println(SliceOf(one).Size(), SliceOf(viaPtr).Size(), SliceOf[func(inout int)](one).Size())", ""},

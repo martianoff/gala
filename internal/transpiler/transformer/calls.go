@@ -3898,7 +3898,7 @@ type genericGoArg struct {
 // the call binds to a function type: the two must agree on which parameters
 // are `inout` (checkInoutFuncSlot). The written type arguments and the
 // arguments of other parameters bind it (`fs` in `slices.Insert(fs, 0, f)`),
-// else the first function that fills it (`SliceOf(nil, f, g)`).
+// else the first argument with a type that fills it (`SliceOf(nil, f, g)`).
 func (t *galaASTTransformer) checkGenericGoInoutArgs(sig *transpiler.GoFuncSignature, args []genericGoArg, fun ast.Expr) error {
 	if len(args) == 0 || !t.inoutTypesSeen {
 		return nil
@@ -3922,15 +3922,20 @@ func (t *galaASTTransformer) checkGenericGoInoutArgs(sig *transpiler.GoFuncSigna
 		if len(fills) == 0 {
 			continue
 		}
-		slot := t.boundGoFuncSlot(sig, param, others, fun)
-		for i := 0; i < len(fills) && transpiler.IsUnusable(slot); i++ {
+		typeArgs := t.callSiteTypeArgs(&ast.CallExpr{Fun: fun})
+		bound := t.inferGoSignatureTypeArgs(sig, others, typeArgs, false)[param]
+		for i := 0; i < len(fills) && transpiler.IsUnusable(bound); i++ {
 			// Each in turn at the first one's parameter, of the same type.
 			first := genericGoArg{expr: fills[i].expr, slot: fills[0].slot}
 			others = putArg(others, first)
-			slot = t.boundGoFuncSlot(sig, param, others, fun)
+			bound = t.inferGoSignatureTypeArgs(sig, others, typeArgs, false)[param]
+		}
+		slot := t.resolveTranspilerTypeAsFuncType(bound)
+		if slot == nil {
+			continue // an `any` holds functions of either kind
 		}
 		for _, a := range fills {
-			if err := t.checkInoutFuncSlot(a.expr, slot, a.at); err != nil {
+			if err := t.checkInoutFuncSlot(a.expr, *slot, a.at); err != nil {
 				return err
 			}
 		}
