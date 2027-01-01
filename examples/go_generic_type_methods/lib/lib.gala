@@ -1,0 +1,28 @@
+package lib
+
+// Each receiver names the type parameters its own way.
+
+func (b Box[T]) Fold[U any](zero U, f func(U, T) U) U = f(zero, b.V)
+
+func (b Box[E]) Twice(f func(E) E) E = f(f(b.V))
+
+func (b Box[A]) Or(other Option[A], extra int = 1) Tuple[A, int] = (other.GetOrElse(b.V), extra)
+
+func (b *Box[E]) Update(f func(E) E) {
+    b.V = f(b.V)
+}
+
+func (p Pair[A, B]) Swap() Pair[B, A] = Pair[B, A](Key = p.Val, Val = p.Key)
+
+func (p Pair[V, K]) Both[R any](f func(V, K) R) R = f(p.Key, p.Val)
+
+func (b Bag[X]) Each(f func(X)) {
+    for _, x := range b {
+        f(x)
+    }
+}
+
+// Calls in the package itself
+func SumTwice() int = MakeBox(3).Twice((x) => x * 2) + MakeBox(1).Fold(0, (acc, x) => acc + x)
+
+func Same[E any](x E) E = MakeBox(x).Twice((y) => y)

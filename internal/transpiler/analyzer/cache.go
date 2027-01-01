@@ -373,7 +373,11 @@ import (
 // v80 payload may record the type argument. A generic alias's target
 // names the alias's own type parameters bare, also beside a type of the
 // package named like one (#1922).
-const CacheVersion = "v81"
+//
+// v82: a method GALA gives a generic type declared in Go spells its signature
+// with the type parameters of the Go declaration, as of a GALA type. A v81
+// payload spells it with those its receiver names.
+const CacheVersion = "v82"
 
 // CompilerVersion is set by the CLI to include the compiler version and git commit
 // in the cache directory path. When the transpiler binary is upgraded, the cache path

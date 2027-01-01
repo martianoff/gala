@@ -1,0 +1,26 @@
+package main
+
+import "martianoff/gala/examples/go_generic_type_methods/lib"
+
+func main() {
+    val box = lib.MakeBox(3)
+    Println(box.Fold(0, (acc, x) => acc + x), box.Fold("n", (acc, x) => s"$acc$x"))
+    Println(box.Twice((x) => x * 2), box.Twice((x int) => x + 1), box.Twice(_ * 3))
+
+    // The results are typed, and by-name and default arguments fill in
+    val text = lib.MakeBox("ab").Twice((s) => s + "!")
+    Println(text.Size(), box.Or(None()), box.Or(Some(5), extra = 2).V1)
+    val folded = box.Fold(None[int](), (acc, x) => Some(acc.GetOrElse(1) + x))
+    Println(folded.Map((n) => n + 1))
+
+    var changing = lib.MakeBox(10)
+    changing.Update((x) => x + 1)
+    Println(changing.Get())
+
+    // Two parameters, which a receiver may name the other way round
+    val p = lib.Pair[string, int](Key = "k", Val = 2)
+    Println(p.Both((k, v) => s"$k=$v"), p.Swap().Both((v, k) => v * k.Size()))
+
+    lib.MakeBag("a", "bcd").Each((x) => Println(x.Size()))
+    Println(lib.SumTwice(), lib.Same("same"))
+}

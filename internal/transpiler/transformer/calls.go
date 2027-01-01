@@ -758,6 +758,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 	typeMeta, resolvedName := t.getTypeMetaResolved(lookupBaseName)
 	var methodMeta *transpiler.MethodMetadata
 	if typeMeta != nil {
+		typeMeta = t.withDeclaredTypeParams(typeMeta)
 		methodMeta = t.hiddenSignatureMethod(typeMeta, typeMeta.Methods[method])
 		// Update lookupBaseName to the resolved name for later use.
 		lookupBaseName = resolvedName
@@ -2401,6 +2402,7 @@ func (t *galaASTTransformer) transformRegularMethodCall(
 	// lambda arguments.
 	typeMeta := t.getTypeMeta(lookupBaseName)
 	if typeMeta != nil {
+		typeMeta = t.withDeclaredTypeParams(typeMeta)
 		methodMeta = t.hiddenSignatureMethod(typeMeta, typeMeta.Methods[method])
 		if methodMeta == nil {
 			methodMeta = t.synthesizedEqualMeta(typeMeta, method)
@@ -2444,6 +2446,21 @@ func (t *galaASTTransformer) transformRegularMethodCall(
 	// Fully concrete receiver type: transform args (named + positional), then
 	// dispatch through named-args / default-args fillers if needed.
 	return t.emitMethodCallWithFullTypes(c, receiver, method, methodMeta, typeSubst, typeMeta.TypeParams, recvType)
+}
+
+// withDeclaredTypeParams is meta with the type parameters a generic type
+// declared in Go has (GoTypeInfo.DeclaredTypeParams), which the signatures of
+// the methods GALA gives it name, for a call to substitute. They are left out
+// of the shared metadata, whose readers take a type with type parameters for
+// one GALA declares.
+func (t *galaASTTransformer) withDeclaredTypeParams(meta *transpiler.TypeMetadata) *transpiler.TypeMetadata {
+	params := t.goTypeInfo.DeclaredTypeParams(meta)
+	if len(params) == len(meta.TypeParams) {
+		return meta
+	}
+	full := *meta
+	full.TypeParams = params
+	return &full
 }
 
 // emitDirectMethodCall is the fallback used when the method's metadata

@@ -3722,7 +3722,7 @@ func (d *packageDecls) recordReceiver(meta *transpiler.MethodMetadata, recvNames
 func (d *packageDecls) renameReceivers(richAST *transpiler.RichAST) {
 	for _, r := range d.receivers {
 		if typeMeta, ok := richAST.Types[r.typeKey]; ok {
-			renameReceiverTypeParams(r.meta, r.recvNames, typeMeta.TypeParams)
+			renameReceiverTypeParams(r.meta, r.recvNames, richAST.GoTypeInfo.DeclaredTypeParams(typeMeta))
 		}
 	}
 }
