@@ -1,0 +1,31 @@
+package lib
+
+// Size() of an alias of a type a .go file declares is the type's own Size
+// method where one is declared, on any of its aliases, else the length.
+
+type Bag Inner
+
+func (b Bag) Size() int = 42
+
+type Sack Inner
+
+type Words Raw
+
+type Kept Sized
+
+type Names []string
+
+type HasSize interface {
+    Size() int
+}
+
+// Names the type parameter, not the alias above
+func SizeOf[Names HasSize](x Names) int = x.Size()
+
+func BagSize(b Bag) int = b.Size()
+
+func SackSize(s Sack) int = s.Size()
+
+func WordsSize(w Words) int = w.Size()
+
+func KeptSize(k Kept) int = k.Size()

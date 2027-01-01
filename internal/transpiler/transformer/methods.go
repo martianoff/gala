@@ -24,7 +24,7 @@ import (
 // falls through to normal method dispatch. `sel.X` is already the transformed
 // Go receiver expression at this point, so it can be wrapped directly.
 func (t *galaASTTransformer) tryTransformSizeSugar(sel *ast.SelectorExpr) (ast.Expr, bool) {
-	recvType := t.sizeSugarReceiverType(sel.X)
+	recvType := t.sizeSugarReceiverType(sel.X, sel.Sel.Name)
 	// Read through an Immutable[T] val wrapper (`val s = "x"` -> `s.Get()`).
 	recv := t.unwrapImmutable(sel.X)
 	basic, isString := recvType.(transpiler.BasicType)
@@ -59,11 +59,33 @@ func (t *galaASTTransformer) tryTransformSizeSugar(sel *ast.SelectorExpr) (ast.E
 	return nil, false
 }
 
-// sizeSugarReceiverType returns the effective type of a .Size()/.ByteSize()
-// receiver, reading through an Immutable[T] wrapper so `val s = "x"` (typed
-// Immutable[string]) resolves to string, and through type aliases.
-func (t *galaASTTransformer) sizeSugarReceiverType(recv ast.Expr) transpiler.Type {
-	return t.resolveNamedGoCollectionUnderlying(t.followAliasChain(t.unboxedExprType(recv)))
+// sizeSugarReceiverType returns the effective type of the receiver of a call
+// of method, Size or ByteSize, reading through an Immutable[T] wrapper so
+// `val s = "x"` (typed Immutable[string]) resolves to string, and through the
+// package's type aliases.
+func (t *galaASTTransformer) sizeSugarReceiverType(recv ast.Expr, method string) transpiler.Type {
+	typ := t.unboxedExprType(recv)
+	if name, bare := bareTypeName(typ); bare && t.isActiveTypeParam(name) {
+		return typ
+	}
+	if named, ok := typ.(transpiler.NamedType); !ok || !t.isGoTyped(named) {
+		if end, ok := t.unaliased(typ); ok && !t.aliasDeclaresMethod(end, method) {
+			typ = end
+		}
+	}
+	return t.resolveNamedGoCollectionUnderlying(typ)
+}
+
+// aliasDeclaresMethod reports whether method is declared on an alias of end,
+// a type of a .go file of the package: to Go it is a method of end's.
+func (t *galaASTTransformer) aliasDeclaresMethod(end transpiler.Type, method string) bool {
+	for alias, target := range t.typeAliases {
+		if meta := t.getTypeMeta(alias); meta != nil && t.hasMemberOrGoMethod(meta, method) &&
+			t.followAliasChain(target).BaseName() == end.BaseName() {
+			return true
+		}
+	}
+	return false
 }
 
 // elementBaseType is the type of x in an element read `x[i]`: read through

@@ -1,0 +1,8 @@
+package main
+
+import "martianoff/gala/examples/size_of_go_type_alias/lib"
+
+func main() {
+    Println(lib.BagSize(lib.NewInner()), lib.SackSize(lib.NewInner()), lib.SizeOf(lib.NewInner()))
+    Println(lib.WordsSize(lib.NewRaw()), lib.KeptSize(lib.NewSized()), lib.SizeOf(lib.NewSized()))
+}
