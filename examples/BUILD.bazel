@@ -7417,6 +7417,13 @@ gala_exec_test(
     deps = ["//go_interop"],
 )
 
+# A Go call in parentheses fails its Try as one without them does (#1988)
+gala_exec_test(
+    name = "try_parenthesized_go_call",
+    src = "try_parenthesized_go_call.gala",
+    expected = "try_parenthesized_go_call.out",
+)
+
 # A function in a slice or map field is called by its index (#1943)
 gala_exec_test(
     name = "element_function_call",

@@ -629,6 +629,9 @@ func (t *galaASTTransformer) noteSoleArg(base ast.Expr, c callSrc) {
 // panicking on the error; for a call returning only `error`, Go or GALA, one
 // that yields Void. ok is false when expr is neither.
 func (t *galaASTTransformer) tryThunkValue(expr ast.Expr) (body *ast.BlockStmt, resultType ast.Expr, ok bool) {
+	if bare := ast.Unparen(expr); t.goResults[asCall(bare)] != nil {
+		expr = bare
+	}
 	if res := t.goResults[asCall(expr)]; res != nil && !res.Fails {
 		// A Tuple of values that cannot fail is the thunk's value as it is.
 		return nil, nil, false
