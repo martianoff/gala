@@ -1,0 +1,37 @@
+package main
+
+import (
+    . "martianoff/gala/go_interop"
+    "martianoff/gala/examples/default_map_literal_key/lib"
+    "net/http"
+    "net/url"
+)
+
+// The keys of a map literal in a default value are expressions, like its
+// values: a parameter is the argument, and a library's name is the library's.
+
+type Counts map[string]int
+
+struct Query(Name string, Args url.Values = url.Values{Base: SliceOf("1")})
+
+val Base = "base"
+
+func (q Query) With(k string, m url.Values = url.Values{k: SliceOf(q.Name)}) string = m.Encode()
+
+func send(k string, m url.Values = url.Values{k: SliceOf("v")}) string = m.Encode()
+
+func count(k string, n int = 2, m Counts = Counts{k: n, "all": n + 1}) int = m[k] + m["all"]
+
+func lazy(k string, f func() url.Values = () => url.Values{k: SliceOf("l")}) string = f().Encode()
+
+// The key of a struct literal is a field's name
+func cookie(Name string, c http.Cookie = http.Cookie{Name: "c", Value: Name}) string = s"${c.Name}=${c.Value}"
+
+func main() {
+    val Key = "main"
+    val k = "caller"
+    Println(send("id"), send(Key), send(k + "s"))
+    Println(Query("q").Args.Encode(), Query("q").With("w"), count("one"), count("one", 5), lazy("z"))
+    Println(cookie("n"))
+    Println(lib.Send("id"), lib.Named(), lib.Called(Key))
+}

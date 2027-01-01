@@ -214,7 +214,7 @@ func (t *galaASTTransformer) shadowedByUse(expr ast.Expr, useSite map[string]boo
 	bound := boundNames(expr)
 	found := ""
 	ast.Inspect(&ast.ParenExpr{X: expr}, func(n ast.Node) bool {
-		for _, slot := range referenceSlots(n) {
+		for _, slot := range t.defaultReferenceSlots(n) {
 			id, ok := (*slot).(*ast.Ident)
 			if !ok || found != "" || !useSite[id.Name] || bound[id.Name] || slices.Contains(carried, id.Name) {
 				continue
@@ -719,13 +719,13 @@ func (t *galaASTTransformer) lowerDefaultExpr(src defaultSource, useLine, useCol
 		expr, err = t.lowerDefault(def, src)
 		switch {
 		case err == nil:
-			err = laterParamError(def, src.later, expr)
+			err = t.laterParamError(def, src.later, expr)
 		case isDefaultCycle(err):
 			// A cycle a nested default found is reported as it is.
 		default:
 			// What it failed on may be a later parameter, or a name only
 			// this file's imports declare: report that, at the name.
-			if laterErr := laterParamError(def, src.later, nil); laterErr != nil {
+			if laterErr := t.laterParamError(def, src.later, nil); laterErr != nil {
 				err = laterErr
 			} else if scopeErr := t.outOfLexicalScope(def, nil, src); scopeErr != nil {
 				err = scopeErr
@@ -909,7 +909,7 @@ func (t *galaASTTransformer) bindDefaultTypeParams(expr ast.Expr, src defaultSou
 		if substituted[n] {
 			return false
 		}
-		for _, slot := range referenceSlots(n) {
+		for _, slot := range t.defaultReferenceSlots(n) {
 			id, ok := (*slot).(*ast.Ident)
 			if !ok || bound[id.Name] || !slices.Contains(src.typeParams, id.Name) {
 				continue
