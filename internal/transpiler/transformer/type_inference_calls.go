@@ -313,15 +313,9 @@ func (t *galaASTTransformer) inferCallExprType(e *ast.CallExpr) transpiler.Type 
 				if result, ok := t.funcValueCallResult(t.inferSelectorExprType(sel)); ok {
 					return result
 				}
-			} else if field := t.getGoFieldType(t.unboxedExprType(sel.X), sel.Sel.Name); !field.IsNil() {
-				// Of a Go struct: its error, which a Try must see and a
-				// statement must not drop. Another result is left untyped,
-				// as an if or match with a branch of an interface needs it.
-				if ft := t.resolveTranspilerTypeAsFuncType(field); ft != nil && len(ft.Results) == 1 && isErrorType(ft.Results[0]) {
-					return ft.Results[0]
-				}
-				if result, ok := t.funcValueCallResult(field); ok && t.hidesGoFunction(sel) {
-					return result
+			} else if t.hidesGoFunction(sel) {
+				if result, ok := t.funcValueCallResult(t.getGoFieldType(t.unboxedExprType(sel.X), sel.Sel.Name)); ok {
+					return result // of a Go struct
 				}
 			}
 		}
@@ -612,7 +606,9 @@ func (t *galaASTTransformer) inferCallSelectorType(e *ast.CallExpr, sel *ast.Sel
 }
 
 // hidesGoFunction reports whether sel selects from a local named like a Go
-// package that has a function of sel's name.
+// package that has a function of sel's name. The call of a Go struct's
+// function field on any other local has no type: what reads its error knows it
+// by isGoErrorFieldCall.
 func (t *galaASTTransformer) hidesGoFunction(sel *ast.SelectorExpr) bool {
 	id, ok := sel.X.(*ast.Ident)
 	return ok && t.goTypeInfo != nil && t.bindingScope(id.Name) != nil &&

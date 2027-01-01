@@ -9,6 +9,7 @@ import (
 	"martianoff/gala/galaerr"
 	"martianoff/gala/internal/transpiler"
 	"martianoff/gala/internal/transpiler/registry"
+	"slices"
 )
 
 // A Go call's results as one GALA value
@@ -673,7 +674,24 @@ func (t *galaASTTransformer) isErrorOnlyCall(expr ast.Expr) bool {
 // `error`: a Go call (isGoErrorOnlyCall) or a GALA one (isErrorCall).
 func (t *galaASTTransformer) isErrorReturningCall(expr ast.Expr) bool {
 	_, ok := expr.(*ast.CallExpr)
-	return ok && (t.isGoErrorOnlyCall(expr) || t.isErrorCall(expr))
+	return ok && (t.isGoErrorOnlyCall(expr) || t.isErrorCall(expr) || t.isGoErrorFieldCall(expr))
+}
+
+// isGoErrorFieldCall reports whether expr calls a field of a Go struct, of a
+// function type that returns only an `error` (`cmd.Cancel()`). The call itself
+// has no type (see hidesGoFunction): with one, an if or match that has it in
+// one branch and an `any` in another would take the branch's.
+func (t *galaASTTransformer) isGoErrorFieldCall(expr ast.Expr) bool {
+	call, ok := expr.(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || t.isImportIdent(sel.X) {
+		return false
+	}
+	ft := t.resolveTranspilerTypeAsFuncType(t.getGoFieldType(t.unboxedExprType(sel.X), sel.Sel.Name))
+	return ft != nil && len(ft.Results) == 1 && isErrorType(ft.Results[0])
 }
 
 // errorBranches returns the func literal of expr, an IIFE returning `error`
@@ -691,10 +709,17 @@ func (t *galaASTTransformer) errorBranches(expr ast.Expr) (lit *ast.FuncLit, ret
 	if !ok || lit.Type.Results == nil || len(lit.Type.Results.List) != 1 || len(lit.Type.Results.List[0].Names) > 1 {
 		return nil, nil
 	}
-	if id, ok := lit.Type.Results.List[0].Type.(*ast.Ident); !ok || id.Name != "error" {
+	result, _ := lit.Type.Results.List[0].Type.(*ast.Ident)
+	lit, returns = iifeReturns(expr, t.isErrorOnlyCall)
+	// Branches that call function fields of Go structs have no type, so the
+	// result is what is expected of it, or an `any`.
+	if (result == nil || result.Name != "error") && !slices.ContainsFunc(returns, func(ret *ast.ReturnStmt) bool {
+		nested, _ := t.errorBranches(ret.Results[0])
+		return nested != nil || t.isGoErrorFieldCall(ret.Results[0])
+	}) {
 		return nil, nil
 	}
-	return iifeReturns(expr, t.isErrorOnlyCall)
+	return lit, returns
 }
 
 // iifeReturns returns the func literal of expr, one called in place (an if,

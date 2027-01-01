@@ -39,6 +39,25 @@ func armed(n int, cfg *tls.Config, other fmt.Stringer) string {
     return s.String()
 }
 
+type Described interface {
+    Error() string
+}
+
+func orAny(c bool, cmd *exec.Cmd, other any) any = if (c) cmd.Cancel() else other
+
+func orDescribed(c bool, cmd *exec.Cmd, other Described) string {
+    val e = if (c) cmd.Cancel() else other
+    return e.Error()
+}
+
+func skip(cmd *exec.Cmd) {
+    val one = (n int) => n match {
+        case 0 => cmd.Cancel()
+        case _ => Println("skip")
+    }
+    one(1)
+}
+
 func run(cmd *exec.Cmd) {
     BODY
 }
