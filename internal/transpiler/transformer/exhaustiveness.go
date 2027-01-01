@@ -234,7 +234,7 @@ func (c *coverage) constructors(typ transpiler.Type, nested bool) ([]covCtor, bo
 		return nil, false
 	}
 	typ = c.t.followAliasChain(typ)
-	if bt, ok := typ.(transpiler.BasicType); ok && bt.Name == "bool" {
+	if c.t.isBoolType(typ) {
 		return []covCtor{{name: "true"}, {name: "false"}}, true
 	}
 	if gen, ok := typ.(transpiler.GenericType); ok && gen.Base != nil && c.t.isTupleTypeName(gen.Base.BaseName()) {
@@ -253,6 +253,39 @@ func (c *coverage) constructors(typ transpiler.Type, nested bool) ([]covCtor, bo
 		return nil, false // a struct is enumerated only inside another pattern
 	}
 	return ctors, ctors != nil
+}
+
+// isBoolType reports whether typ, no alias, is bool or certainly a Go named type
+// over it, whose only values are true and false too. A type that GALA or a block
+// declares is none, though a Go type may have its name.
+func (t *galaASTTransformer) isBoolType(typ transpiler.Type) bool {
+	if bt, ok := typ.(transpiler.BasicType); ok && bt.Name == "bool" {
+		return true
+	}
+	pkg, name := splitPackageQualifier(typ.BaseName())
+	if own := pkg == "" || pkg == t.packageName; own {
+		if t.isLocalTypeName(name) || !t.isOwnGoType(name) && !t.carriesImportPath(typ) {
+			return false
+		}
+	} else if !t.carriesImportPath(typ) {
+		return false
+	}
+	if meta := t.getTypeMeta(typ.BaseName()); meta != nil && declaredInGala(meta) {
+		return false
+	}
+	u, ok := t.goNamedUnderlying(typ)
+	if !ok {
+		return false
+	}
+	bt, ok := u.(transpiler.BasicType)
+	return ok && bt.Name == "bool"
+}
+
+// carriesImportPath reports whether typ is a named type that records the path of
+// the Go package declaring it, which tells it from another of its name.
+func (t *galaASTTransformer) carriesImportPath(typ transpiler.Type) bool {
+	nt, ok := typ.(transpiler.NamedType)
+	return ok && nt.ImportPath != ""
 }
 
 // typeConstructors returns the variants of the sealed type typ, or the one constructor of a struct whose pattern reads its
@@ -332,7 +365,7 @@ func (c *coverage) constructorOf(cell covCell, typ transpiler.Type) (string, []c
 	inner := unparenPattern(*cell)
 	cell = &inner
 	typ = c.t.followAliasChain(typ)
-	if bt, ok := typ.(transpiler.BasicType); ok && bt.Name == "bool" {
+	if c.t.isBoolType(typ) {
 		if text := cell.text(); text == "true" || text == "false" {
 			return text, nil
 		}

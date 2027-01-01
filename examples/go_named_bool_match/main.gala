@@ -1,0 +1,33 @@
+package main
+
+import "martianoff/gala/examples/go_named_bool_match/lib"
+
+// true and false are all the values of a Go named bool, as of a bool (#2012)
+func word(f lib.Flag) string = f match {
+    case true => "on"
+    case false => "off"
+}
+
+func maybe(f Option[lib.Flag]) string = f match {
+    case Some(true) => "yes"
+    case Some(false) => "no"
+    case None() => "unknown"
+}
+
+func main() {
+    Println(word(lib.On()), word(lib.Off()))
+    Println(maybe(Some(lib.On())), maybe(Some(lib.Off())), maybe(None()))
+
+    // A type of its own that only shares the name
+    type Flag struct {
+        X bool
+        Y int
+    }
+    val own Option[Flag] = Some(Flag(X = false, Y = 4))
+    val n = own match {
+        case Some(Flag(true, y)) => y
+        case Some(Flag(false, y)) => y + 1
+        case None() => 0
+    }
+    Println(n)
+}

@@ -1,0 +1,9 @@
+load("@rules_gala//gala:defs.bzl", "gala_exec_test")
+
+# Matches on Go named bools (#2012)
+gala_exec_test(
+    name = "go_named_bool_match",
+    src = "main.gala",
+    expected = "main.out",
+    deps = ["//examples/go_named_bool_match/lib"],
+)
