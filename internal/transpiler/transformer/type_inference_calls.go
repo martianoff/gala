@@ -634,7 +634,9 @@ func (t *galaASTTransformer) funcValueCallResult(fnType transpiler.Type) (transp
 		funcType = *goFunc
 	}
 	if len(funcType.Results) > 0 {
-		return funcType.Results[0], true
+		// So is the F a `Sendable[F]` result marks.
+		result, _ := transpiler.UnwrapSendable(funcType.Results[0])
+		return result, true
 	}
 	return transpiler.VoidType{}, true
 }

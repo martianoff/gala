@@ -302,6 +302,7 @@ func (t *galaASTTransformer) lowerIfExpression(e ifExprSrc, s slot) (ast.Expr, e
 		},
 	}
 	t.recordBranchingCall(call, "if-expression", e.at())
+	t.recordMarkedType(call, retType)
 	return call, nil
 }
 

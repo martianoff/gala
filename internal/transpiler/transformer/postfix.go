@@ -1004,6 +1004,7 @@ func (t *galaASTTransformer) buildMatchExpressionFromClauses(subject ast.Expr, p
 	call := &ast.CallExpr{Fun: funcLit}
 	if !stmtPosition {
 		t.recordBranchingCall(call, "match", at)
+		t.recordMarkedType(call, resultType)
 	}
 	return call, nil
 }

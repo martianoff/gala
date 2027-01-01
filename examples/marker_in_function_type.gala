@@ -1,0 +1,47 @@
+package main
+
+// `Sendable[F]` and `AsyncCallback[F]` inside a function type are F, for a
+// lambda filling a slot of the type and for a value read from one.
+
+struct Point(X int, Y int)
+
+struct Runner(
+    Start func(Sendable[func() int]) int,
+    var Later func(AsyncCallback[func(int) int]) int,
+)
+
+struct Reader(Read func(Sendable[Point]) int)
+
+struct Maker(Make func(int) Sendable[func() int])
+
+func plain(f func() int) int = f()
+
+func marked(f Sendable[func() int]) int = f()
+
+func constant() int = 9
+
+func main() {
+    // The lambda's parameter is a function, passed on as one
+    val r = Runner((b) => plain(b) + b(), (cb) => cb(1))
+    val s = Runner((b) => marked(b), _(2))
+    Println(r.Start(() => 1), s.Start(() => 2), r.Later((x) => x + 1), s.Later((x) => x * 5))
+
+    // A struct's fields are read as its own
+    val x = Reader((p) => p.X)
+    val y = Reader(_.Y)
+    Println(x.Read(Point(1, 2)), y.Read(Point(1, 2)))
+
+    // The branches of an if or a match are of one type
+    val first = if (x.Read(Point(1, 2)) == 1) r.Start else plain
+    val second = 2 match {
+        case 1 => r.Start
+        case _ => plain
+    }
+    Println(first(() => 5), second(() => 5))
+
+    // So is a marked result
+    val m = Maker((n) => () => n)
+    val made = m.Make(7)
+    val chosen = if (made() == 0) made else constant
+    Println(plain(made), plain(m.Make(8)), chosen())
+}

@@ -151,6 +151,84 @@ func UnwrapSendable(t Type) (Type, bool) {
 	return t, false
 }
 
+// WithoutMarkers is t with every boundary marker in it, a function type's
+// parameters and results included, read as the type it marks (UnwrapSendable).
+func WithoutMarkers(t Type) Type {
+	t, _ = UnwrapSendable(t)
+	switch v := t.(type) {
+	case GenericType:
+		v.Params = withoutMarkersAll(v.Params)
+		return v
+	case FuncType:
+		v.Params, v.Results = withoutMarkersAll(v.Params), withoutMarkersAll(v.Results)
+		return v
+	case ArrayType:
+		v.Elem = WithoutMarkers(v.Elem)
+		return v
+	case MapType:
+		v.Key, v.Elem = WithoutMarkers(v.Key), WithoutMarkers(v.Elem)
+		return v
+	case PointerType:
+		v.Elem = WithoutMarkers(v.Elem)
+		return v
+	}
+	return MapMembers(t, WithoutMarkers)
+}
+
+func withoutMarkersAll(types []Type) []Type {
+	if types == nil {
+		return nil
+	}
+	bare := make([]Type, len(types))
+	for i, t := range types {
+		bare[i] = WithoutMarkers(t)
+	}
+	return bare
+}
+
+// SameButMarkers reports whether a and b differ in boundary markers at most:
+// one type, to all but the capture check.
+func SameButMarkers(a, b Type) bool {
+	return a != nil && b != nil && WithoutMarkers(a).String() == WithoutMarkers(b).String()
+}
+
+// HasMarkers reports whether a boundary marker occurs in t.
+func HasMarkers(t Type) bool {
+	return t != nil && WithoutMarkers(t).String() != t.String()
+}
+
+// UnionMarkers is the type of a value that is an a or a b, types that differ
+// in boundary markers at most (SameButMarkers): each parameter and result of a
+// function has the stricter marker of the two, Sendable before AsyncCallback
+// before none, so that a call of the value is checked as one of either.
+func UnionMarkers(a, b Type) Type {
+	innerA, markedA := UnwrapSendable(a)
+	innerB, markedB := UnwrapSendable(b)
+	if markedA || markedB {
+		marked := a
+		if !markedA || IsSendable(b) {
+			marked = b
+		}
+		g := marked.(GenericType)
+		g.Params = []Type{UnionMarkers(innerA, innerB)}
+		return g
+	}
+	fa, isFuncA := a.(FuncType)
+	fb, isFuncB := b.(FuncType)
+	if !isFuncA || !isFuncB || len(fa.Params) != len(fb.Params) || len(fa.Results) != len(fb.Results) {
+		return a
+	}
+	union := func(as, bs []Type) []Type {
+		out := make([]Type, len(as))
+		for i := range as {
+			out[i] = UnionMarkers(as[i], bs[i])
+		}
+		return out
+	}
+	fa.Params, fa.Results = union(fa.Params, fb.Params), union(fa.Results, fb.Results)
+	return fa
+}
+
 // IsBoundaryMarker reports whether name, a type's name without its package,
 // is that of a boundary marker (see UnwrapSendable).
 func IsBoundaryMarker(name string) bool {
