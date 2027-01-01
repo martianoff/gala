@@ -37,7 +37,7 @@ corpus/collection_mutable/list.gala	6ab90dd12d34bbe3	c198c5f697a72f9c
 corpus/collection_mutable/treemap.gala	6ab90dd12d34bbe3	3e60706f09a8f18b
 corpus/collection_mutable/treeset.gala	6ab90dd12d34bbe3	8df56b5ef5a389b6
 corpus/concurrent/event_bus.gala	e262e1ea292ca8f5	bb655c149c3ae292
-corpus/concurrent/future.gala	e262e1ea292ca8f5	260b39ce9fb34915
+corpus/concurrent/future.gala	e262e1ea292ca8f5	59da8c13de86f722
 corpus/concurrent/retry.gala	e262e1ea292ca8f5	c932f48863809674
 corpus/crypto/crypto.gala	39cf2c73886d1ea6	c2a459400881cc7d
 corpus/examples/alias_expected_type/checks/checks.gala	2572618b659a8cca	ac70d3b6396d68f5
@@ -90,7 +90,7 @@ corpus/examples/cross_file_import_lib/ops.gala	c16f5866a99bca33	e3157c9a1e51688e
 corpus/examples/cross_file_import_lib/types.gala	c16f5866a99bca33	779c455a88c91a7b
 corpus/examples/cross_file_method_default.gala	47d7cf5c882cfe37	8c376fc4f9cb3d26
 corpus/examples/cross_file_method_default_lib/a.gala	b4b2b32a31f60bda	f13c72207cde5779
-corpus/examples/cross_file_method_default_lib/b.gala	b4b2b32a31f60bda	288136f299037ae4
+corpus/examples/cross_file_method_default_lib/b.gala	b4b2b32a31f60bda	6d89972e10b5b49a
 corpus/examples/cross_file_unwrap/main.gala	d13e14808934b9fb	0843ff6d3bd83da6
 corpus/examples/cross_file_unwrap/types.gala	d13e14808934b9fb	34649e97a55db6d7
 corpus/examples/cross_file_unwrap_lib/ops.gala	49a2cc611a227123	6e5c42a8f134d0fd
@@ -124,7 +124,7 @@ corpus/examples/crosspkg_package_val/palette/palette.gala	8d8e2e6a00b3494a	a3478
 corpus/examples/custom_seq_pattern.gala	47d7cf5c882cfe37	969f3f3a4db1b5a3
 corpus/examples/deeply_nested_pattern.gala	47d7cf5c882cfe37	94bca4fe94d55eb0
 corpus/examples/default_go_dot_import/caller/caller.gala	a804c792454f41bf	35a273b1a71eb7d6
-corpus/examples/default_go_dot_import/lib/a.gala	18d854494ddd7bfd	ba95a2901f6f3962
+corpus/examples/default_go_dot_import/lib/a.gala	18d854494ddd7bfd	0fb68ee513f30fdc
 corpus/examples/default_go_dot_import/lib/b.gala	18d854494ddd7bfd	31533365bf1c98fb
 corpus/examples/default_go_dot_import_test.gala	47d7cf5c882cfe37	d2c3f24842c2437b
 corpus/examples/default_params.gala	47d7cf5c882cfe37	bb6644042be96f0f
@@ -175,7 +175,7 @@ corpus/examples/for_loops.gala	47d7cf5c882cfe37	a8ff1c244e2d37f6
 corpus/examples/for_range_groupby_key_type.gala	47d7cf5c882cfe37	188f5fa864da6519
 corpus/examples/foreach_void_lambda.gala	47d7cf5c882cfe37	d2d0a2af41d808ba
 corpus/examples/foreign_default_dot_scope/lib/inside.gala	0b9434a32f4b1355	4c7815f9ee5a8a2f
-corpus/examples/foreign_default_dot_scope/lib/lib.gala	0b9434a32f4b1355	a690d1555e05a858
+corpus/examples/foreign_default_dot_scope/lib/lib.gala	0b9434a32f4b1355	7779c9fc45c441ec
 corpus/examples/foreign_default_dot_scope/pa/pa.gala	0f451a5875c77b09	1492d81e85ad139f
 corpus/examples/foreign_default_dot_scope/pb/pb.gala	17acdc6d59726e04	7df3c4d0e52e5692
 corpus/examples/foreign_default_dot_scope_test.gala	47d7cf5c882cfe37	cfc6856041d1e195
@@ -526,7 +526,7 @@ corpus/examples/sourcemap_imports_demo.gala	47d7cf5c882cfe37	4288d200f0dcb68b
 corpus/examples/spread_operator.gala	47d7cf5c882cfe37	041d86745d64f7b1
 corpus/examples/stable_identifier_pattern.gala	47d7cf5c882cfe37	a876a09d1bb4bdaf
 corpus/examples/std_shadow_lib/types.gala	df8e2cfeeb9ffab7	149350bef564b262
-corpus/examples/std_shadow_lib/use.gala	df8e2cfeeb9ffab7	a001d2325f437f7f
+corpus/examples/std_shadow_lib/use.gala	df8e2cfeeb9ffab7	35b5e85e3b3ca6b2
 corpus/examples/std_type_in_lambda.gala	47d7cf5c882cfe37	1e7d1eaf2ecaf4af
 corpus/examples/std_type_qualified.gala	47d7cf5c882cfe37	63ada926884fe73c
 corpus/examples/string_builder.gala	47d7cf5c882cfe37	1d48718d84eff3cf
