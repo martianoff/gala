@@ -118,10 +118,12 @@ func (t *galaASTTransformer) lowerTryThunkReturns(b *ast.BlockStmt) {
 		return true
 	})
 	errorValue := false
+	// An `any` holds the Void of a call beside any value but an `error`.
+	givesAny := !t.returnSlot.fillable && t.holdsAny(t.returnSlot.typ)
 	for _, ret := range returns {
 		value := ret.Results[0]
 		t.noteTryValue(value)
-		if !t.isErrorOnlyCall(value) && (isNilIdent(value) || t.takesError(t.getExprTypeName(value))) {
+		if !t.isErrorOnlyCall(value) && (isNilIdent(value) || isErrorType(t.getExprTypeName(value)) || !givesAny && t.takesError(t.getExprTypeName(value))) {
 			errorValue = true
 		}
 	}

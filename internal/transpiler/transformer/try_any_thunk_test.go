@@ -201,6 +201,17 @@ func beside(s string) Try[any] = Try[any](() => {
     os.Remove(s)
 })
 
+type Coded interface {
+    Error() string
+}
+
+func besideCoded(c bool, other Coded) Try[any] = Try[any](() => {
+    if (c) {
+        return other
+    }
+    os.Remove("x")
+})
+
 func all(c bool) {
     val one = Try[Value](() => os.Remove("x"))
     val two = Try[Value](os.Remove("x"))
@@ -212,7 +223,7 @@ func all(c bool) {
 }
 
 func main() {
-    Println(beside("x"))
+    Println(beside("x"), besideCoded(false, os.ErrExist))
     all(true)
 }
 `

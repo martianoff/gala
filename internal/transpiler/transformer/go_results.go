@@ -1019,6 +1019,9 @@ func (t *galaASTTransformer) takesError(result transpiler.Type) bool {
 
 // holdsAny reports whether result is an interface any value fills.
 func (t *galaASTTransformer) holdsAny(result transpiler.Type) bool {
+	if transpiler.IsUnusable(result) {
+		return false
+	}
 	result, _ = t.unaliasedType(result, nil)
 	methods, _ := t.interfaceMethodNames(result)
 	return t.isInterfaceType(result) && len(methods) == 0
