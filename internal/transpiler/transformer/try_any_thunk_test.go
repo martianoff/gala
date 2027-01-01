@@ -141,12 +141,41 @@ func bound(opt Option[func(string) (int, error)]) bool = Try(() => opt match {
 
 func info(c bool, files fs.FS) bool = Try(() => if (c) os.Stat("x") else fs.Stat(files, "x")).IsSuccess()
 
-func main() = Println(outcome(true), outcomeLambda(true), written(true), bound(None[func(string) (int, error)]()), info(true, os.DirFS(".")))
+type Fault error
+
+type Coded interface {
+    Error() string
+}
+
+func coded(c bool, other Coded) bool {
+    val one = Try(() Fault => (fail()))
+    val two = Try[Coded](() => (fail()))
+    val three = Try(() => {
+        if (c) {
+            return (fail())
+        }
+        return other
+    })
+    return one.IsSuccess() && two.IsSuccess() && three.IsSuccess()
+}
+
+func outer(f func(string) (string, error), opt Option[func(string) (int, error)]) bool = Try(() => opt match {
+    case Some(f) => f("1")
+    case None() => strconv.Atoi("2")
+}).IsSuccess()
+
+// A lambda written and called in place is no branch
+func inPlace() bool = Try(() => (() => strconv.Atoi("x"))()).IsSuccess()
+
+func list(c bool) Try[[]os.DirEntry] = Try(() => if (c) os.ReadDir("a") else os.ReadDir("b"))
+
+func main() = Println(coded(true, errors.New("o")), outer((s) => os.Readlink(s), None[func(string) (int, error)]()), inPlace(), list(true).IsFailure(), outcome(true), outcomeLambda(true), written(true), bound(None[func(string) (int, error)]()), info(true, os.DirFS(".")))
 `
 	out, err := newTranspiler().Transpile(program, "")
 	require.NoError(t, err)
-	// Two in each Outcome, and the one beside a function bound in its branch,
-	// whose results are not known once the branch is closed.
-	assert.Equal(t, 5, strings.Count(out, "GoTry(strconv.Atoi("), out)
+	// Two in each Outcome, one beside each function bound in its branch, whose
+	// results are not known once the branch is closed, and the one in place.
+	assert.Equal(t, 7, strings.Count(out, "GoTry(strconv.Atoi("), out)
 	assert.NotContains(t, out, "GoTry(os.Stat(")
+	assert.NotContains(t, out, "GoTry(os.ReadDir(")
 }

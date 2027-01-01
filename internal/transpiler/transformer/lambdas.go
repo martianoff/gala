@@ -97,9 +97,10 @@ func (t *galaASTTransformer) lambdaArgCall(l lambdaSrc) (callSrc, bool) {
 }
 
 // lowerTryThunkReturns lowers each return of the block body of a Try thunk
-// with tryThunkValue. When some return yields an `error` that is a plain
-// value (or nil), not an error-only call, the thunk's value is that error, so the
-// error-only calls returned beside it stay values too: lowering them to Void
+// with tryThunkValue. When some return yields a plain value that is no Void (an
+// `error`, an interface of its method, nil), not an error-only call, the
+// thunk's value is that, so the error-only calls returned beside it stay values
+// too: lowering them to Void
 // would give the thunk two result types. So do the Go calls in parentheses,
 // and an if or match of Go calls, where the thunk gives a Try: by its expected result, or, that not being
 // known, by another return (returnSlot.givesTry).
@@ -120,7 +121,7 @@ func (t *galaASTTransformer) lowerTryThunkReturns(b *ast.BlockStmt) {
 	for _, ret := range returns {
 		value := ret.Results[0]
 		t.noteTryValue(value)
-		if !t.isErrorOnlyCall(value) && (isNilIdent(value) || isErrorType(t.getExprTypeName(value))) {
+		if !t.isErrorOnlyCall(value) && (isNilIdent(value) || t.takesError(t.getExprTypeName(value))) {
 			errorValue = true
 		}
 	}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
+	"slices"
 	"strings"
 
 	"martianoff/gala/galaerr"
@@ -712,13 +713,17 @@ func (t *galaASTTransformer) errorBranches(expr ast.Expr) (lit *ast.FuncLit, ret
 // calls stay the Trys they are, as does one whose callee is known only inside
 // its branch.
 func (t *galaASTTransformer) goCallBranches(expr ast.Expr) (lit *ast.FuncLit, returns []*ast.ReturnStmt, value transpiler.Type) {
-	if len(t.goResults) == 0 {
+	if call := asCall(ast.Unparen(expr)); len(t.goResults) == 0 || call == nil {
 		return nil, nil, nil
+	} else if _, made := call.Fun.(*ast.FuncLit); !made {
+		return nil, nil, nil // a lambda written and called in place is in parentheses
 	}
 	lit, returns = iifeReturns(expr, func(branch ast.Expr) bool {
 		var typ transpiler.Type
 		if res := t.goResultFails(branch); res != nil {
-			if len(t.resolveGoCallReturnTypes(t.rawGoCall(ast.Unparen(branch)))) < 2 {
+			// Another binding of the callee's name may be in scope here.
+			recorded, _ := transpiler.GoResultsOf(res.Type, res.count())
+			if results := t.resolveGoCallReturnTypes(res.raw); len(results) < 2 || !slices.EqualFunc(results, recorded, t.sameGoType) {
 				return false
 			}
 			typ, _ = transpiler.TryElem(res.Type)
@@ -966,16 +971,46 @@ func (t *galaASTTransformer) tryThunkTakes(expr ast.Expr, result transpiler.Type
 }
 
 // sameGoType reports whether a and b are one type to Go, through the aliases
-// that GALA and Go declare (`os.FileInfo` is `fs.FileInfo`, `byte` is `uint8`).
+// that GALA and Go declare (`os.FileInfo` is `fs.FileInfo`, `byte` is `uint8`),
+// in the types it is made of too.
 func (t *galaASTTransformer) sameGoType(a, b transpiler.Type) bool {
-	spelling := func(typ transpiler.Type) string {
-		typ = t.followAliasChain(typ)
-		if target, isAlias := t.goAliasTarget(typ); isAlias && target != nil {
-			typ = target
+	var resolve func(typ transpiler.Type) transpiler.Type
+	resolve = func(typ transpiler.Type) transpiler.Type {
+		typ, _ = t.unaliasedType(typ, nil)
+		switch v := typ.(type) {
+		case transpiler.ArrayType:
+			v.Elem = resolve(v.Elem)
+			return v
+		case transpiler.PointerType:
+			v.Elem = resolve(v.Elem)
+			return v
+		case transpiler.MapType:
+			v.Key, v.Elem = resolve(v.Key), resolve(v.Elem)
+			return v
+		case transpiler.GenericType:
+			v.Params = slices.Clone(v.Params)
+			for i, p := range v.Params {
+				v.Params[i] = resolve(p)
+			}
+			return v
 		}
-		return goTypeSpelling(typ.String())
+		return typ
 	}
-	return spelling(a) == spelling(b)
+	if transpiler.IsUnusable(a) || transpiler.IsUnusable(b) {
+		return false
+	}
+	return goTypeSpelling(resolve(a).String()) == goTypeSpelling(resolve(b).String())
+}
+
+// takesError reports whether a Try thunk that is to give result takes an
+// error-only call as its value, as it does for a written `error`: result is
+// known, and is neither Void nor an `any`, which the Failure fits too.
+func (t *galaASTTransformer) takesError(result transpiler.Type) bool {
+	if transpiler.IsUnusableOrAny(result) || result.IsVoid() {
+		return false
+	}
+	named, ok := t.followAliasChain(result).(transpiler.NamedType)
+	return !ok || named.Name != "Void" || named.Package != registry.StdPackageName && named.Package != ""
 }
 
 // branchesRun reports whether the thunk of a Try that is to give result, nil
@@ -1003,7 +1038,9 @@ func (t *galaASTTransformer) givesTryValue(expr ast.Expr) bool {
 // staysThunkValue reports whether expr is the value of the Try thunk being
 // lowered as it is, not a call the thunk runs (see returnSlot).
 func (t *galaASTTransformer) staysThunkValue(expr ast.Expr) bool {
-	if t.returnSlot.writtenError && t.isErrorOnlyCall(expr) {
+	// An `error` the Try's own slot expects is not one the thunk is written to
+	// give (checkSlotTryError).
+	if !t.returnSlot.fillable && t.takesError(t.returnSlot.typ) && (t.returnSlot.writtenError || !isErrorType(t.returnSlot.typ)) && t.isErrorOnlyCall(expr) {
 		return true
 	}
 	if t.returnSlot.givesTry && t.givesTryValue(expr) {

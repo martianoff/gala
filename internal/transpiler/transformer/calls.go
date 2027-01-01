@@ -9741,6 +9741,8 @@ func (t *galaASTTransformer) wrapExprAsThunkIfNeeded(expr ast.Expr, expectedType
 	if branches, _, _ := t.goCallBranches(expr); branches != nil {
 		_, givesTry := transpiler.TryElem(t.followAliasChain(resultType))
 		runs = !givesTry && (!concreteResult || t.branchesRun(expr, resultType))
+	} else if concreteResult && t.takesError(resultType) && !isErrorType(resultType) && t.isErrorOnlyCall(expr) {
+		runs = false
 	}
 	if tryThunk && runs {
 		if thunkBody, thunkType, ok := t.tryThunkValue(ast.Unparen(expr)); ok {
