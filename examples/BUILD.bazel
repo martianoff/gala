@@ -7417,6 +7417,17 @@ gala_exec_test(
     deps = ["//go_interop"],
 )
 
+# Size() sees through a GALA alias of a Go map, slice or string (#1983)
+gala_exec_test(
+    name = "size_of_type_alias",
+    src = "size_of_type_alias.gala",
+    expected = "size_of_type_alias.out",
+    deps = [
+        "//collection_immutable",
+        "//go_interop",
+    ],
+)
+
 # A function in a slice or map field is called by its index (#1943)
 gala_exec_test(
     name = "element_function_call",

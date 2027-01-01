@@ -1,0 +1,49 @@
+package main
+
+import (
+    . "martianoff/gala/collection_immutable"
+    . "martianoff/gala/go_interop"
+    "net/url"
+)
+
+// Size() of a value typed by an alias of a Go map, slice or string is the
+// size of what the alias names, wherever the value comes from.
+
+type Counts map[string]int
+
+type Tally Counts
+
+type Names []string
+
+type Title string
+
+type Query url.Values
+
+type Ints Array[int]
+
+struct Report(Counts Counts, Names Names, Title Title)
+
+func counts() Counts = MapPut(MapEmpty[string, int](), "a", 1)
+
+func names() Names = SliceOf("x", "y")
+
+func title() Title = "héllo"
+
+func tally() Tally = counts()
+
+func query() Query = url.Values{"q": SliceOf("v")}
+
+func ints() Ints = ArrayOf(1, 2, 3)
+
+func sizes(m func() Counts, s func() Names, t func() Title) string = s"${m().Size()} ${s().Size()} ${t().Size()} ${t().ByteSize()}"
+
+func main() {
+    Println(sizes(counts, names, title))
+    Println(counts().Size(), names().Size(), title().Size(), title().ByteSize())
+    Println(tally().Size(), query().Size(), ints().Size())
+
+    val m = counts()
+    val r = Report(counts(), names(), title())
+    Println(m.Size(), r.Counts.Size(), r.Names.Size(), r.Title.Size())
+    Println(SliceOf(counts, counts)[1]().Size() + 1, Some(names()).Map((n) => n.Size()).GetOrElse(0))
+}

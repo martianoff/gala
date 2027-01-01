@@ -61,9 +61,9 @@ func (t *galaASTTransformer) tryTransformSizeSugar(sel *ast.SelectorExpr) (ast.E
 
 // sizeSugarReceiverType returns the effective type of a .Size()/.ByteSize()
 // receiver, reading through an Immutable[T] wrapper so `val s = "x"` (typed
-// Immutable[string]) resolves to string.
+// Immutable[string]) resolves to string, and through type aliases.
 func (t *galaASTTransformer) sizeSugarReceiverType(recv ast.Expr) transpiler.Type {
-	return t.resolveNamedGoCollectionUnderlying(t.unboxedExprType(recv))
+	return t.resolveNamedGoCollectionUnderlying(t.followAliasChain(t.unboxedExprType(recv)))
 }
 
 // elementBaseType is the type of x in an element read `x[i]`: read through
