@@ -21,6 +21,10 @@ type Holder struct {
 	Tag string
 }
 
+func (h Holder) Next(f func(string) string) Holder { return Holder{Tag: f(h.Tag)} }
+
+func (p Plain) Next(f func(int) int) Plain { return Plain{N: f(p.N)} }
+
 type Box[T any] struct{ V T }
 
 // Peeked calls a GALA method from Go.

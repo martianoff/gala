@@ -142,6 +142,11 @@ type galaASTTransformer struct {
 	ptrConstraintMethods   map[string][]string                           // memo of ptrConstraint: a type-parameter constraint to its methods on a Ptr receiver
 	inoutConstraints       bool                                          // some interface declares an inout method; gates GALA-E0116 on type arguments
 	goTypeInfo             *transpiler.GoTypeInfo                        // type info from Go packages (stdlib, local Go files, third-party)
+	// The calls reported for want of a type argument that their Go methods
+	// would give, whether this run takes it from them, and whether it is
+	// reading them now (see constraint_go_method.go).
+	goMethodCandidates                 map[inferenceSite]bool
+	settlesByGoMethods, readsGoMethods bool
 	lookupGoReadOnly       func(importPath, typeName string) map[string]bool // RichAST.GoReadOnlyMethods
 	filePath               string                                        // source file path (for error reporting)
 	richAST                *transpiler.RichAST                           // reference to the primary RichAST for live metadata access
@@ -223,6 +228,8 @@ type galaASTTransformer struct {
 	// native walk lowers. It observes and changes nothing;
 	// the walk tests set it to prove which tree each file's walk read.
 	onNativeDecl func()
+	// onRun, set by a test, is called each time the lowering of a file starts.
+	onRun func()
 	// onNativeStmt, when set, is told of each statement the native walk
 	// lowers in a block, by its node. It observes
 	// and changes nothing; the walk tests set it to count them.
@@ -314,7 +321,7 @@ func ForDependency() Option {
 }
 
 func (t *galaASTTransformer) TransformForLSP(richAST *transpiler.RichAST) (*transpiler.TransformResult, error) {
-	fset, file, transformErr := t.transform(richAST, true)
+	fset, file, transformErr := t.transformWithGoMethods(richAST, true)
 	// Always return collected var types, even on error (partial results)
 	varTypes := make(map[string]transpiler.Type, len(t.lspVarTypes))
 	for name, typ := range t.lspVarTypes {
@@ -339,7 +346,7 @@ func (t *galaASTTransformer) resetExprTypeCache() {
 }
 
 func (t *galaASTTransformer) Transform(richAST *transpiler.RichAST) (*token.FileSet, *ast.File, error) {
-	return t.transform(richAST, false)
+	return t.transformWithGoMethods(richAST, false)
 }
 
 // InferPackageValTypes infers the element type of each package-level val and
@@ -445,6 +452,9 @@ func (t *galaASTTransformer) transform(richAST *transpiler.RichAST, collectLSPMe
 			)
 		}
 	}()
+	if t.onRun != nil {
+		t.onRun()
+	}
 	t.currentScope = nil
 	t.resetExprTypeCache()
 	t.goResults = nil

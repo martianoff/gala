@@ -17,6 +17,13 @@ type Based interface {
     FromBase() int
 }
 
+type Nexts[T any, C any] interface {
+    Next(f func(T) T) C
+}
+
+// T appears only in the constraint of C: a Go method determines it (#1920).
+func advance[T any, C Nexts[T, C]](c C, f func(T) T) C = c.Next(f)
+
 func shut(c Closes) bool = c.Close() == nil
 
 func base(b Based) int = b.FromBase()
@@ -38,6 +45,8 @@ func main() {
 
     // A call of a Go type on one value converts it (#1921).
     Println(lib.Level(5).Down(), lib.Handler((n) => n * 3).Twice(2))
+
+    Println(advance(lib.MakePlain(4), (n) => n + 1).N, advance(held, (s) => s + "!").Tag)
 
     // These compiled before, and still do.
     var q = lib.MakePlain(7)

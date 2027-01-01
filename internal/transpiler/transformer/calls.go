@@ -1467,8 +1467,10 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 		if len(pending) < len(bareFuncRefs) {
 			t.inferMethodFromConstraints(methodMeta, methodMeta.TypeParams, typeMeta.TypeParams, recvTypeArgTypes, typeSubst)
 		}
-		if err := t.checkMethodConstraintInference(c, typeMeta.Name, methodMeta, typeMeta.TypeParams, recvTypeArgTypes, typeSubst); err != nil {
+		if settled, err := t.checkMethodConstraintInference(c, typeMeta.Name, methodMeta, typeMeta.TypeParams, recvTypeArgTypes, typeSubst); err != nil {
 			return true, nil, err
+		} else if settled != nil {
+			return t.tryTransformGenericMethodAsFunction(c, receiver, method, settled, recvType, lookupBaseName, pendingExpected)
 		}
 	}
 	// The method's type parameters nothing but unannotated lambda
@@ -5971,8 +5973,12 @@ func (t *galaASTTransformer) transformCallWithArgsCtx(fun ast.Expr, c callSrc) (
 			}
 		}()
 	}
-	if err := t.checkConstraintInference(c, callCtx); err != nil {
+	if typeArgs, err := t.checkConstraintInference(c, callCtx); err != nil {
 		return nil, err
+	} else if typeArgs != nil {
+		base, _ := splitCallFunTypeArgs(fun)
+		fun = withTypeArgs(base, typeArgs)
+		callCtx = t.collectFunctionCallContext(fun, c.args, pendingExpected, pendingByName)
 	}
 
 	// --- Section 5.5: a value whose type is not a function, called anyway ---

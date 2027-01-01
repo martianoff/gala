@@ -22,6 +22,7 @@ go_library(
         "go_nocopy.go",
         "go_receiver_effects.go",
         "go_types.go",
+        "go_unsure_methods.go",
         "infer_native.go",
         "internal_error.go",
         "opaque.go",

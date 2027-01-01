@@ -955,9 +955,15 @@ generic struct's type arguments at a construction (`Box(nums)` for
 `struct Box[T any, C Seq[T, C]](inner C)`).
 
 When a lambda argument needs a parameter that only a constraint mentions and
-the methods of the bound type argument do not determine it (no method
-mentions it, or the type has no GALA metadata), the call is
-[GALA-E0104](errors/GALA-E0104.md), with the type arguments to write. With the
+the methods of the bound type argument do not determine it, the call is
+[GALA-E0104](errors/GALA-E0104.md), with the type arguments to write. Methods
+that Go declares are not read until then: a file rejected so, or with
+[GALA-E0067](errors/GALA-E0067.md) for a function, whose call they would settle,
+is transformed a second time, from scratch, with that call taking the type
+arguments they give (`constraint_go_method.go`). A file that is accepted never
+is, so they change no program that compiles without them. Only a method a
+`.go` file declares on the type itself counts, once, in a file every platform
+builds (`GoTypeData.UnsureMethods` has the others). With the
 call's type arguments known, each one must implement its constraint,
 instantiated with them; one that does not is
 [GALA-E0100](errors/GALA-E0100.md).

@@ -50,6 +50,15 @@ func HasResult(t Type) bool {
 // would let `[]<nothing>` through.
 func ContainsUnusable(t Type) bool { return containsType(t, IsUnusable) }
 
+// ContainsUnexportedOf reports whether t is, or holds anywhere inside it, a type
+// with an unexported name of a package foreign holds for.
+func ContainsUnexportedOf(t Type, foreign func(pkg string) bool) bool {
+	return containsType(t, func(t Type) bool {
+		n, ok := t.(NamedType)
+		return ok && foreign(n.Package) && !token.IsExported(n.Name)
+	})
+}
+
 // ContainsHiddenStruct reports whether t is, or holds anywhere inside it, an
 // anonymous Go struct type (StructType) the generated Go cannot write
 // (StructType.Hidden).

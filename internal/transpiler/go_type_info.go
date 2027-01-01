@@ -183,6 +183,11 @@ type GoTypeData struct {
 	// compiles; an imported Go package is read on demand instead (see
 	// RichAST.GoReadOnlyMethods).
 	ReadOnlyMethods map[string]bool
+	// UnsureMethods names the methods of a type of hand-written .go files that it
+	// may not have as Methods records them: one the files may declare differently
+	// for another platform, and a promoted one, which a method GALA declares may
+	// hide. Empty for a compiled Go package's type.
+	UnsureMethods map[string]bool
 	// NoCopy names the type that makes a value of this type unsafe to copy
 	// ("sync.Mutex" for a struct holding one), or "" when copying is fine.
 	// See noCopyReason in the analyzer.

@@ -9,6 +9,11 @@ parameter's type argument: for `C Seq[T, C]` and an argument of type `Nums`,
 mention it, nothing determines it, and the lambda would have no parameter
 type.
 
+A type declared in a `.go` file counts too, with a method that `.go` files
+declare on the type itself, once, for every platform. One it gets from an
+embedded type, or that differs per platform, does not: GALA cannot tell which
+method the value has, and the type arguments have to be written.
+
 **Minimal repro.**
 
 ```gala

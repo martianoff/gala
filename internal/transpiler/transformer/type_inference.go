@@ -861,6 +861,11 @@ func (t *galaASTTransformer) injectFuncPhantomTypeArgs(fun ast.Expr, funcMeta *t
 		return nil
 	}, resolved)
 	instantiated, missing := t.completeTypeArgs(fun, spelled, nil, resolved)
+	if missing != nil && !slices.ContainsFunc(missing, func(tp string) bool { return argBound[tp] }) {
+		if typeArgs := t.goMethodTypeArgs(uninferredSite(line, col), funcMeta.TypeParams, funcMeta.TypeParamConstraints, resolved); typeArgs != nil {
+			return withTypeArgs(fun, typeArgs), nil
+		}
+	}
 	if slices.ContainsFunc(missing, func(tp string) bool { return argBound[tp] }) {
 		// No slot fixes an argument whose type is unknown.
 		return nil, t.unknownArgTypeError(line, col, t.argCalleeName(fun), missing, args, true)

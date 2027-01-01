@@ -2,6 +2,7 @@ package transformer
 
 import (
 	"fmt"
+	"go/ast"
 	"maps"
 	"slices"
 	"strings"
@@ -181,13 +182,16 @@ func (t *galaASTTransformer) inferFromConstraint(c, arg transpiler.Type, typePar
 	if !ok {
 		return false
 	}
-	method, ok := t.methodsOf(arg)
-	if !ok {
-		return false
-	}
+	method, listed := t.methodsOf(arg)
 	before := len(bound)
 	for _, want := range required() {
-		have, ok := method(want.name)
+		var have ifaceMethod
+		if ok = false; listed {
+			have, ok = method(want.name)
+		}
+		if !ok {
+			have, ok = t.goMethodOf(arg, want.name)
+		}
 		if !ok || !want.exact || !have.exact {
 			continue
 		}
@@ -321,11 +325,11 @@ func (t *galaASTTransformer) constraintMismatch(typeArg transpiler.Type, require
 // `func f[T any, C Seq[T, C]](xs C, p func(T) bool)` with an `s` whose type's
 // methods do not reveal T. The lambda would otherwise be lowered against
 // `any`. The diagnostic names the type arguments to write.
-func (t *galaASTTransformer) checkConstraintInference(c callSrc, callCtx functionCallContext) error {
+func (t *galaASTTransformer) checkConstraintInference(c callSrc, callCtx functionCallContext) ([]ast.Expr, error) {
 	fm := callCtx.funcMeta
 	placeholder := callCtx.placeholderTypeParams
 	if fm == nil || len(placeholder) == 0 {
-		return nil
+		return nil, nil
 	}
 	sig := genericSignature{name: fm.Name, typeParams: fm.TypeParams, constraints: fm.TypeParamConstraints, paramTypes: fm.ParamTypes, paramNames: fm.ParamNames, variadic: fm.Variadic}
 	return t.constraintInferenceError(c, sig, fm.Name, func(tp string) bool { return placeholder[tp] }, callCtx.inferredTypeSubst)
@@ -337,10 +341,10 @@ func (t *galaASTTransformer) checkConstraintInference(c callSrc, callCtx functio
 // `func (o Ops) Keep[T any, C Seq[T, C]](xs C, p func(T) bool)`. m's
 // constraints are read with the receiver's type parameters, recvParams,
 // bound to its type arguments, recvArgs.
-func (t *galaASTTransformer) checkMethodConstraintInference(c callSrc, owner string, m *transpiler.MethodMetadata, recvParams []string, recvArgs []transpiler.Type, subst typeSubstMap) error {
+func (t *galaASTTransformer) checkMethodConstraintInference(c callSrc, owner string, m *transpiler.MethodMetadata, recvParams []string, recvArgs []transpiler.Type, subst typeSubstMap) ([]ast.Expr, error) {
 	unbound := func(tp string) bool { return subst[tp] == nil || subst[tp].IsNil() }
 	if !slices.ContainsFunc(m.TypeParams, unbound) {
-		return nil
+		return nil, nil
 	}
 	constraints := make(map[string]transpiler.Type, len(m.TypeParamConstraints))
 	for tp, ct := range m.TypeParamConstraints {
@@ -365,8 +369,9 @@ type genericSignature struct {
 // hint spells as callee, when inference left a type parameter unbound (as
 // unbound reports; subst holds the bound ones) that appears only in the
 // constraint of a bound one and that a lambda argument needs. It is nil when
-// there is none.
-func (t *galaASTTransformer) constraintInferenceError(c callSrc, sig genericSignature, callee string, unbound func(string) bool, subst map[string]transpiler.Type) error {
+// there is none. Where the call's Go methods settle it instead, the result is
+// the type arguments to take as written (goMethodTypeArgs).
+func (t *galaASTTransformer) constraintInferenceError(c callSrc, sig genericSignature, callee string, unbound func(string) bool, subst map[string]transpiler.Type) ([]ast.Expr, error) {
 	for _, tp := range sig.typeParams {
 		if !unbound(tp) {
 			continue
@@ -392,12 +397,17 @@ func (t *galaASTTransformer) constraintInferenceError(c callSrc, sig genericSign
 			}
 		}
 		r := c.anchor().rng()
-		return spanErrorAt(galaerr.CodeConstraintInference, r, r,
+		bound := maps.Clone(subst)
+		maps.DeleteFunc(bound, func(p string, _ transpiler.Type) bool { return unbound(p) })
+		if typeArgs := t.goMethodTypeArgs(inferenceSite{galaerr.CodeConstraintInference, r.line, r.col}, sig.typeParams, sig.constraints, bound); typeArgs != nil {
+			return typeArgs, nil
+		}
+		return nil, spanErrorAt(galaerr.CodeConstraintInference, r, r,
 			fmt.Sprintf("cannot infer %s in this call of %s: %s appears only in %s, the constraint of %s, and the methods of %s's type argument %s do not determine it",
 				tp, sig.name, tp, displayType(constraint), owner, owner, displayType(subst[owner])),
 			fmt.Sprintf("write the type arguments: %s[%s](...)", callee, strings.Join(spelled, ", ")))
 	}
-	return nil
+	return nil, nil
 }
 
 // lambdaNeedsTypeParam reports whether a lambda among args with a parameter
