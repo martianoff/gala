@@ -407,18 +407,41 @@ func (t *galaASTTransformer) transformCopyCall(receiver ast.Expr, args argsSrc) 
 	}
 
 	// A kept field this package cannot name cannot be read into a new
-	// literal, so copy the receiver with its own Copy() and assign the
-	// overrides — every one of them visible, as checked above — to the copy.
+	// literal, so copy the receiver with the Copy() generated for its type, or
+	// by value where the type's own Copy method is in its place, and assign
+	// the overrides — every one of them visible, as checked above — to the copy.
 	if meta != nil && slices.ContainsFunc(fields, func(f string) bool { return !visibleFrom(f, meta, t.packageName) }) {
 		cp := ast.NewIdent(t.nextTempVar())
 		var body []ast.Stmt
+		byValue := t.declaresOtherCopy(meta)
+		_, isPtr := typeObj.(transpiler.PointerType)
+		// A Copy of a pointer receiver is called on the parameter where
+		// receiver has no address.
+		onCopy := !byValue && !isPtr && t.hasPointerReceiverMethod(typeObj, "Copy") && !t.isAddressable(receiver) && !readsVariable(receiver)
+		if onCopy {
+			body = append(body, &ast.AssignStmt{
+				Lhs: []ast.Expr{cp}, Tok: token.ASSIGN,
+				Rhs: []ast.Expr{&ast.CallExpr{Fun: &ast.SelectorExpr{X: cp, Sel: ast.NewIdent("Copy")}}},
+			})
+		}
 		for _, fn := range fields {
-			if val, ok := overrides[fn]; ok {
-				body = append(body, &ast.AssignStmt{
-					Lhs: []ast.Expr{&ast.SelectorExpr{X: cp, Sel: ast.NewIdent(fn)}},
-					Tok: token.ASSIGN,
-					Rhs: []ast.Expr{val},
-				})
+			val, overridden := overrides[fn]
+			if !overridden && byValue && visibleFrom(fn, meta, t.packageName) {
+				val = &ast.CallExpr{Fun: t.stdIdent(transpiler.FuncCopy), Args: []ast.Expr{&ast.SelectorExpr{X: cp, Sel: ast.NewIdent(fn)}}}
+			} else if !overridden {
+				continue
+			}
+			body = append(body, &ast.AssignStmt{
+				Lhs: []ast.Expr{&ast.SelectorExpr{X: cp, Sel: ast.NewIdent(fn)}},
+				Tok: token.ASSIGN,
+				Rhs: []ast.Expr{val},
+			})
+		}
+		var source ast.Expr = &ast.CallExpr{Fun: &ast.SelectorExpr{X: receiver, Sel: ast.NewIdent("Copy")}}
+		if byValue || onCopy {
+			source = receiver
+			if isPtr {
+				source = &ast.StarExpr{X: receiver}
 			}
 		}
 		body = append(body, &ast.ReturnStmt{Results: []ast.Expr{cp}})
@@ -430,7 +453,7 @@ func (t *galaASTTransformer) transformCopyCall(receiver ast.Expr, args argsSrc) 
 				},
 				Body: &ast.BlockStmt{List: body},
 			},
-			Args: []ast.Expr{&ast.CallExpr{Fun: &ast.SelectorExpr{X: receiver, Sel: ast.NewIdent("Copy")}}},
+			Args: []ast.Expr{source},
 		}, nil
 	}
 
@@ -505,9 +528,91 @@ func (t *galaASTTransformer) copyStructKey(typeName string) string {
 	return typeName
 }
 
+// readsVariable reports whether expr is a variable or a field path from one,
+// which Go can take the address of, also where it is a local val.
+func readsVariable(expr ast.Expr) bool {
+	switch e := ast.Unparen(expr).(type) {
+	case *ast.Ident:
+		return true
+	case *ast.SelectorExpr:
+		return readsVariable(e.X)
+	}
+	return false
+}
+
+// declaresOtherCopy reports whether the type meta describes declares a Copy
+// method, in GALA or in a .go file of its package, which is no copy of the
+// value: one that needs an argument, or whose result is not the type. One with
+// type parameters of its own is lowered to a function, so no method is there.
+func (t *galaASTTransformer) declaresOtherCopy(meta *transpiler.TypeMetadata) bool {
+	var result transpiler.Type
+	params, variadic := 0, false
+	if own := meta.Methods["Copy"]; own != nil {
+		if len(own.TypeParams) > 0 {
+			return true
+		}
+		result, params, variadic = own.ReturnType, len(own.ParamTypes), own.Variadic
+	} else if sig := t.goMethodsOnGalaType(meta)["Copy"]; sig != nil {
+		if len(sig.Returns) != 1 {
+			return true
+		}
+		result, params, variadic = sig.Returns[0], len(sig.Params), sig.IsVariadic
+	} else {
+		return false // the generated one
+	}
+	if params > 1 || params == 1 && !variadic {
+		return true
+	}
+	return !transpiler.IsUnusable(result) && !t.isTypeOf(result, meta)
+}
+
+// isTypeOf reports whether typ, as the package of the type meta describes
+// spells it, is that type or an instance of it, through the package's aliases.
+// A name of the package that nothing is known of counts as it: an alias its
+// .go files declare may be recorded without its target, or not at all.
+func (t *galaASTTransformer) isTypeOf(typ transpiler.Type, meta *transpiler.TypeMetadata) bool {
+	own := func(typ transpiler.Type) (name string, ok bool) {
+		switch base := receiverBase(typ).(type) {
+		case transpiler.BasicType:
+			return base.Name, true
+		case transpiler.NamedType:
+			return base.Name, base.Package == "" || base.Package == meta.Package
+		}
+		return "", false
+	}
+	for hop := 0; hop < 16; hop++ {
+		name, ok := own(typ)
+		if !ok || name == meta.Name {
+			return ok
+		}
+		next, isAlias := t.aliasTargetByKey(meta.Package+"."+name, typ)
+		if !isAlias && t.goTypeInfo != nil {
+			// One its .go files declare.
+			next = t.goTypeInfo.ResolveTypeAlias(meta.Package + "." + name)
+			isAlias = next != nil && !next.IsNil()
+		}
+		if !isAlias {
+			return !isPrimitiveType(name) && !t.isKnownStdType(name) && t.getTypeMeta(meta.Package+"."+name) == nil && !t.isGoDefinedType(meta.Package+"."+name)
+		}
+		typ = next
+	}
+	return false
+}
+
+// isGoDefinedType reports whether Go type info records key as a type that is
+// no alias.
+func (t *galaASTTransformer) isGoDefinedType(key string) bool {
+	if t.goTypeInfo == nil {
+		return false
+	}
+	data := t.goTypeInfo.GetTypeData(key)
+	return data != nil && data.Kind != "alias"
+}
+
 // callsOwnCopy reports whether `receiver.Copy(args)` calls a Copy method the
 // receiver's type declares, rather than copying a struct with overrides: an
-// argument is positional, or names a parameter of the method that is no field.
+// argument is positional, or names a parameter of the method that is no field
+// this package can name.
 // Arguments that all name fields are overrides, whatever the method's
 // parameters are named. A struct takes a positional argument only where its
 // method has parameters; any other type has no overrides to mistake it for.
@@ -527,10 +632,13 @@ func (t *galaASTTransformer) callsOwnCopy(receiver ast.Expr, args argsSrc) bool 
 		return false
 	}
 	isField := func(name string) bool {
+		meta := t.getTypeMeta(key)
+		if meta != nil && !visibleFrom(name, meta, t.packageName) {
+			return false
+		}
 		if slices.Contains(fields, name) {
 			return true
 		}
-		meta := t.getTypeMeta(key)
 		return meta != nil && slices.ContainsFunc(meta.SealedVariants, func(v transpiler.SealedVariant) bool {
 			return slices.Contains(v.FieldNames, name)
 		})

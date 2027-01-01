@@ -1000,7 +1000,7 @@ val p2 = p1.Copy(age = 31) // p2 is Person("Alice", 31)
 
 If no overrides are provided, it performs a complete copy of the original object.
 
-A type may declare a `Copy` method of its own with parameters. A call with a positional argument, or one named after a parameter that is no field, calls that method. A call whose arguments all name fields still copies the value with those fields replaced.
+A type may declare a `Copy` method of its own with parameters. A call with a positional argument, or one named after a parameter that is no field the calling package can name, calls that method. A call whose arguments all name fields still copies the value with those fields replaced.
 
 An override can be any expression, including a lambda, a partial function, or an `if`/`match` expression. The overridden field's declared type is the expected type, the same as for a named constructor argument, so a lambda's parameter types are inferred from the field. On a generic struct, the receiver's type arguments fill in the field type. The receiver is evaluated exactly once:
 

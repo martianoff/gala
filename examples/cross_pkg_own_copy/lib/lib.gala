@@ -1,0 +1,125 @@
+package lib
+
+import . "martianoff/gala/collection_immutable"
+
+// Each type has a field the importer cannot name and a Copy method that is no
+// copy of the value.
+
+struct Doc(Name string, Tags Array[string], n int)
+
+func (d Doc) Copy(n int) string = s"copy $n"
+
+func (d Doc) Show() string = s"${d.Name} ${d.Tags} ${d.n}"
+
+func MakeDoc() Doc = Doc("d", ArrayOf("a"), 1)
+
+struct Box[T any](Value T, label string)
+
+func (b Box[T]) Copy(label string, times int) string = s"$label$times"
+
+func (b Box[T]) Show() string = s"${b.Value} ${b.label}"
+
+func MakeBox[T any](v T) Box[T] = Box(v, "l")
+
+sealed type Shape {
+    case Circle(R int)
+    case Square(S int)
+}
+
+func (s Shape) Copy(label string) string = s"shape $label"
+
+struct Plain(Name string, n int)
+
+func (p Plain) Copy() string = "text"
+
+func (p Plain) Show() string = s"${p.Name} ${p.n}"
+
+func MakePlain() Plain = Plain("p", 2)
+
+// One with a Copy that is a copy of the value
+struct Own(Name string, n int)
+
+func (o Own) Copy() Own = Own(o.Name, o.n + 10)
+
+func (o Own) Show() string = s"${o.Name} ${o.n}"
+
+func MakeOwn() Own = Own("o", 1)
+
+type Self Aliased
+
+struct Aliased(Name string, n int)
+
+func (a Aliased) Copy() Self = Aliased(a.Name, a.n + 10)
+
+func (a Aliased) Show() string = s"${a.Name} ${a.n}"
+
+func MakeAliased() Aliased = Aliased("a", 1)
+
+struct Extra(Name string, n int)
+
+func (e Extra) Copy(more ...int) Extra = Extra(e.Name, e.n + 10 + more.Size())
+
+func (e Extra) Show() string = s"${e.Name} ${e.n}"
+
+func MakeExtra() Extra = Extra("e", 1)
+
+// A Copy of a pointer, one that gives a pointer, and one declared in Go
+struct ByPtr(Name string, n int)
+
+func (b *ByPtr) Copy() ByPtr = ByPtr(b.Name, b.n + 10)
+
+func (b ByPtr) Show() string = s"${b.Name} ${b.n}"
+
+func MakeByPtr() ByPtr = ByPtr("b", 1)
+
+struct ToPtr(Name string, n int)
+
+func (p ToPtr) Copy() *ToPtr = &ToPtr(p.Name, p.n + 10)
+
+func (p ToPtr) Show() string = s"${p.Name} ${p.n}"
+
+func MakeToPtr() ToPtr = ToPtr("t", 1)
+
+struct InGo(Name string, n int)
+
+func (g InGo) Show() string = s"${g.Name} ${g.n}"
+
+func MakeInGo() InGo = InGo("g", 1)
+
+// Copies of a variable are counted on it
+struct Counted(Name string, var made int)
+
+func (c *Counted) Copy() Counted {
+    c.made = c.made + 1
+    Counted(c.Name, 0)
+}
+
+func (c Counted) Made() int = c.made
+
+func MakeCounted() Counted = Counted("c", 0)
+
+// The alias of its result is declared in Go
+struct Named(Name string, n int)
+
+func (n Named) Copy() NamedSelf = Named(n.Name, n.n + 10)
+
+func (n Named) Show() string = s"${n.Name} ${n.n}"
+
+func MakeNamed() Named = Named("n", 1)
+
+struct Wide(Name string, n int)
+
+func (w Wide) Copy[U any](more ...U) Wide = Wide(w.Name, w.n + more.Size())
+
+func (w Wide) Show() string = s"${w.Name} ${w.n}"
+
+func MakeWide() Wide = Wide("w", 1)
+
+// So is this one, unexported
+struct Hidden(Name string, n int)
+
+func (h Hidden) Copy() hiddenSelf = Hidden(h.Name, h.n + 10)
+
+func (h Hidden) Show() string = s"${h.Name} ${h.n}"
+
+func MakeHidden() Hidden = Hidden("h", 1)
