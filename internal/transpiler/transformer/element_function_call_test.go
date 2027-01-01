@@ -470,6 +470,7 @@ func main() = applyPtr(viaPtr)
 		{"Println(SliceAppend(fs, one).Size(), SliceAppend(ps, viaPtr).Size())", ""},
 		{"Println(SliceAppend(s = fs, value = one).Size(), SliceAppend(value = one, s = fs).Size())", ""},
 		{"Println(SliceAppend(SliceEmpty[func(inout int, int)](), Counter(1).putIn[int]).Size())", ""},
+		{"Println(SliceOf(nil, one, one).Size(), SliceOf(nil, viaPtr).Size(), slices.Insert(fs, 0, nil, one).Size())", ""},
 		{"Println(SliceOf(one, one).Size(), SliceOf(viaPtr, viaPtr).Size())", ""},
 		{"Println(slices.Insert(fs, 0, one).Size(), slices.Insert(ps, 0, viaPtr, viaPtr).Size())", ""},
 		{"Println(SliceOf(one).Size(), SliceOf(viaPtr).Size(), SliceOf[func(inout int)](one).Size())", ""},
@@ -529,7 +530,7 @@ func main() {
     Println(CALL.Size(), slices.Contains(SliceOf(1), 1))
 }
 `
-	for _, call := range []string{"slices.Insert(SliceOf(one), 0, one, viaPtr)", "SliceOf(one, viaPtr)", "SliceOf(one, one, viaPtr)"} {
+	for _, call := range []string{"slices.Insert(SliceOf(one), 0, one, viaPtr)", "SliceOf(one, viaPtr)", "SliceOf(one, one, viaPtr)", "SliceOf(nil, one, viaPtr)", "SliceOf(nil, nil, one, nil, viaPtr)"} {
 		t.Run(call, func(t *testing.T) {
 			_, err := newTranspiler().Transpile(strings.Replace(program, "CALL", call, 1), "")
 			require.Error(t, err)
