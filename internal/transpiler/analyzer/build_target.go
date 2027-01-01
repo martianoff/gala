@@ -1,17 +1,17 @@
 package analyzer
 
 import (
-	"cmp"
+	"context"
 	"fmt"
 	"go/ast"
+	"go/build/constraint"
 	"go/token"
 	"os"
-	"path/filepath"
-	"runtime"
+	"os/exec"
 	"slices"
-	"strconv"
 	"strings"
 	"sync/atomic"
+	"time"
 )
 
 // BuildTarget is the platform a build is for, which decides the .go files Go
@@ -30,27 +30,44 @@ var buildTarget atomic.Pointer[BuildTarget]
 // UseBuildTarget makes the analyzer read hand-written Go as `go build` run from
 // this process compiles it: of two declarations of a name, one for each of two
 // platforms, it takes the target's (see preferBuilt). A command that knows
-// what it builds for calls it before the first analysis. Without it the target
-// is not known, as in a transpile action of a build system, and the first
-// declaration read is taken whatever its platform.
+// what it builds for calls it before the first analysis. Without it, or when
+// the go command does not say, the target is not known, as in a transpile
+// action of a build system, and the first declaration read is taken whatever
+// its platform.
 func UseBuildTarget() {
-	t := goBuildTarget(GoEnvValue, runtime.GOOS, runtime.GOARCH, GoCgoEnabled)
-	buildTarget.Store(&t)
+	buildTarget.Store(goCommandTarget())
 }
 
-// goBuildTarget is the target of a `go build` on the platform hostOS/hostArch,
-// as the go command reads it: GOOS and GOARCH from goenv, else the host's; cgo
-// as CGO_ENABLED says, else as hostCgo for the host and off for another target.
-func goBuildTarget(goenv func(string) string, hostOS, hostArch string, hostCgo func() bool) BuildTarget {
-	t := BuildTarget{GOOS: cmp.Or(goenv("GOOS"), hostOS), GOARCH: cmp.Or(goenv("GOARCH"), hostArch)}
-	switch strings.TrimSpace(goenv("CGO_ENABLED")) {
-	case "0":
-	case "1":
-		t.Cgo = true
-	default:
-		t.Cgo = t.GOOS == hostOS && t.GOARCH == hostArch && hostCgo()
+// goCommandTarget is the target the go command on PATH builds for: GOOS, GOARCH
+// and CGO_ENABLED of the environment or `go env -w`, else its defaults. Nil
+// when it does not say. It is asked outside any module, which has no say in
+// the target but may ask for another toolchain.
+func goCommandTarget() *BuildTarget {
+	goBin, err := exec.LookPath("go")
+	if err != nil {
+		return nil
 	}
-	return t
+	ctx, cancel := context.WithTimeout(context.Background(), goEnvTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, goBin, "env", "GOOS", "GOARCH", "CGO_ENABLED")
+	cmd.WaitDelay = 5 * time.Second
+	cmd.Dir = os.TempDir()
+	cmd.Env = append(os.Environ(), "GOTOOLCHAIN=local", "GOWORK=off")
+	out, err := cmd.Output()
+	if err != nil {
+		return nil
+	}
+	return parseBuildTarget(string(out))
+}
+
+// parseBuildTarget reads the output of `go env GOOS GOARCH CGO_ENABLED`, one
+// value a line; nil when it is anything else.
+func parseBuildTarget(out string) *BuildTarget {
+	f := strings.Fields(out)
+	if len(f) != 3 || !knownGOOS[f[0]] || !knownGOARCH[f[1]] || f[2] != "0" && f[2] != "1" {
+		return nil
+	}
+	return &BuildTarget{GOOS: f[0], GOARCH: f[1], Cgo: f[2] == "1"}
 }
 
 // buildTargetKey names the target for a cache key, "" when it is not known.
@@ -61,36 +78,72 @@ func buildTargetKey() string {
 	return ""
 }
 
-// inBuild says whether a build for t compiles the file fb describes. sure is
-// false when that cannot be told: a legacy build line, a release tag with no
-// Go version to hold it against (goMinor 0), or a tag of the user's own while
-// GOFLAGS sets some (userTags).
-func (fb fileBuild) inBuild(t BuildTarget, goMinor int, userTags bool) (built, sure bool) {
-	if fb.ignored {
-		return false, true
+// truth is what is known of a condition.
+type truth int
+
+const (
+	unknown truth = iota
+	no
+	yes
+)
+
+func truthOf(b bool) truth {
+	if b {
+		return yes
 	}
-	if fb.unknown {
-		return false, false
-	}
-	if fb.expr == nil {
-		return fb.buildsOn(t.GOOS, t.GOARCH, t.Cgo), true
-	}
-	sure = true
-	holds := fb.expr.Eval(func(tag string) bool {
-		if minor, isRelease := strings.CutPrefix(tag, "go1."); isRelease {
-			n, err := strconv.Atoi(minor)
-			sure = sure && err == nil && goMinor > 0
-			return n <= goMinor
-		}
-		if tag == "gc" || tag == "cgo" || tag == "unix" || knownGOOS[tag] || knownGOARCH[tag] {
-			return targetHasTag(tag, t.GOOS, t.GOARCH, t.Cgo)
-		}
-		sure = sure && !userTags
-		return false
-	})
+	return no
+}
+
+// inBuild says whether a build for t compiles the file fb describes. It is
+// unknown when that hangs on anything but the target: a build tag of the
+// user's own, a release or toolchain one (`go1.26`, `race`, `amd64.v1`), which
+// the go command sets by rules of its own, or a legacy build line.
+func (fb fileBuild) inBuild(t BuildTarget) truth {
 	byName := fb
-	byName.expr = nil
-	return holds && byName.buildsOn(t.GOOS, t.GOARCH, t.Cgo), sure
+	byName.expr, byName.unknown = nil, false
+	switch {
+	case !byName.buildsOn(t.GOOS, t.GOARCH, t.Cgo):
+		return no
+	case fb.unknown:
+		return unknown
+	case fb.expr == nil:
+		return yes
+	}
+	return evalForTarget(fb.expr, t)
+}
+
+// evalForTarget is the value of the build constraint expr for t, whatever the
+// tags that are not the target's are: `linux && purego` is no on windows, and
+// `!amd64 || purego` unknown on amd64.
+func evalForTarget(expr constraint.Expr, t BuildTarget) truth {
+	switch e := expr.(type) {
+	case *constraint.TagExpr:
+		if e.Tag == "cgo" || e.Tag == "unix" || knownGOOS[e.Tag] || knownGOARCH[e.Tag] {
+			return truthOf(targetHasTag(e.Tag, t.GOOS, t.GOARCH, t.Cgo))
+		}
+	case *constraint.NotExpr:
+		switch evalForTarget(e.X, t) {
+		case yes:
+			return no
+		case no:
+			return yes
+		}
+	case *constraint.AndExpr:
+		x, y := evalForTarget(e.X, t), evalForTarget(e.Y, t)
+		if x == no || y == no {
+			return no
+		}
+		return min(x, y)
+	case *constraint.OrExpr:
+		x, y := evalForTarget(e.X, t), evalForTarget(e.Y, t)
+		if x == yes || y == yes {
+			return yes
+		}
+		if x == no && y == no {
+			return no
+		}
+	}
+	return unknown
 }
 
 // preferBuilt removes from files each declaration of a name that a file built
@@ -98,17 +151,16 @@ func (fb fileBuild) inBuild(t BuildTarget, goMinor int, userTags bool) (built, s
 // of h_linux.go or _old.go beside h_windows.go's. Read together, one of the two
 // would stand for the name whatever the target. A name no built file declares
 // stays, and so does every declaration of a file that may or may not be built.
-func preferBuilt(files []*ast.File, fset *token.FileSet, t BuildTarget, goMinor int, userTags bool) {
+func preferBuilt(files []*ast.File, fset *token.FileSet, t BuildTarget) {
 	built := make(map[string]bool)
 	var others []*ast.File
 	for _, f := range files {
-		switch in, sure := newFileBuild(f, fset.Position(f.Package).Filename).inBuild(t, goMinor, userTags); {
-		case !sure:
-		case in:
+		switch newFileBuild(f, fset.Position(f.Package).Filename).inBuild(t) {
+		case yes:
 			for _, name := range append(topLevelNames(f), methodNames(f)...) {
 				built[name] = name != ""
 			}
-		default:
+		case no:
 			others = append(others, f)
 		}
 	}
@@ -171,34 +223,4 @@ func funcDeclKey(fd *ast.FuncDecl) string {
 		return ""
 	}
 	return recv + "." + name
-}
-
-// goSDKMinor is N of the Go SDK's release go1.N, 0 when it is not known.
-func goSDKMinor() int {
-	root := GoSDKRoot()
-	if root == "" {
-		return 0
-	}
-	data, err := os.ReadFile(filepath.Join(root, "VERSION"))
-	if err != nil {
-		return 0
-	}
-	rest, ok := strings.CutPrefix(strings.TrimSpace(string(data)), "go1.")
-	if !ok {
-		return 0
-	}
-	end := strings.IndexFunc(rest, func(r rune) bool { return r < '0' || r > '9' })
-	if end >= 0 {
-		rest = rest[:end]
-	}
-	n, _ := strconv.Atoi(rest)
-	return n
-}
-
-// goFlagsSetTags reports whether the go command gets build tags from GOFLAGS.
-func goFlagsSetTags() bool {
-	return slices.ContainsFunc(strings.Fields(GoEnvValue("GOFLAGS")), func(f string) bool {
-		f = strings.TrimPrefix(strings.TrimPrefix(f, "-"), "-")
-		return f == "tags" || strings.HasPrefix(f, "tags=")
-	})
 }

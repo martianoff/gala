@@ -4,6 +4,7 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -11,32 +12,31 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestGoBuildTarget(t *testing.T) {
-	cases := []struct {
-		name    string
-		env     map[string]string
-		hostCgo bool
-		want    BuildTarget
-	}{
-		{"the host", nil, true, BuildTarget{"linux", "amd64", true}},
-		{"the host without a C compiler", nil, false, BuildTarget{"linux", "amd64", false}},
-		{"another target has no cgo", map[string]string{"GOOS": "windows"}, true, BuildTarget{"windows", "amd64", false}},
-		{"another architecture has none either", map[string]string{"GOARCH": "arm64"}, true, BuildTarget{"linux", "arm64", false}},
-		{"unless CGO_ENABLED turns it on", map[string]string{"GOOS": "windows", "CGO_ENABLED": "1"}, false, BuildTarget{"windows", "amd64", true}},
-		{"CGO_ENABLED turns it off", map[string]string{"CGO_ENABLED": "0"}, true, BuildTarget{"linux", "amd64", false}},
+func TestParseBuildTarget(t *testing.T) {
+	assert.Equal(t, &BuildTarget{"windows", "amd64", false}, parseBuildTarget("windows\namd64\n0\n"))
+	assert.Equal(t, &BuildTarget{"linux", "arm64", true}, parseBuildTarget("linux\r\narm64\r\n1\r\n"))
+	for _, out := range []string{"", "linux\namd64\n", "linux\n\n1\n", "warning: x\nlinux\namd64\n1\n", "linux\namd64\nyes\n", "beos\namd64\n0\n"} {
+		assert.Nil(t, parseBuildTarget(out), "%q", out)
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := goBuildTarget(func(k string) string { return tc.env[k] }, "linux", "amd64", func() bool { return tc.hostCgo })
-			assert.Equal(t, tc.want, got)
-		})
+}
+
+// TestUseBuildTarget: the target is the go command's own, set by the
+// environment, whatever the host.
+func TestUseBuildTarget(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("no go command")
 	}
-	t.Run("a fully named target does not depend on the host", func(t *testing.T) {
-		env := map[string]string{"GOOS": "darwin", "GOARCH": "arm64", "CGO_ENABLED": "0"}
-		goenv := func(k string) string { return env[k] }
-		assert.Equal(t, goBuildTarget(goenv, "linux", "amd64", func() bool { return true }),
-			goBuildTarget(goenv, "windows", "arm64", func() bool { return false }))
-	})
+	withBuildTarget(t, nil)
+	t.Setenv("CGO_ENABLED", "0")
+	t.Setenv("GOARCH", "arm64")
+	for _, goos := range []string{"windows", "linux", "darwin"} {
+		t.Setenv("GOOS", goos)
+		UseBuildTarget()
+		assert.Equal(t, &BuildTarget{goos, "arm64", false}, buildTarget.Load())
+	}
+	t.Setenv("PATH", "")
+	UseBuildTarget()
+	assert.Nil(t, buildTarget.Load(), "no go command to ask")
 }
 
 func TestFileInBuild(t *testing.T) {
@@ -44,41 +44,40 @@ func TestFileInBuild(t *testing.T) {
 	cases := []struct {
 		name, file, header string
 		target             BuildTarget
-		userTags           bool
-		built, sure        bool
+		want               truth
 	}{
-		{name: "no constraint", file: "a.go", target: windows, built: true, sure: true},
-		{name: "a name of the target", file: "a_windows.go", target: windows, built: true, sure: true},
-		{name: "a name of another", file: "a_windows.go", target: linux, sure: true},
-		{name: "an architecture", file: "a_linux_amd64.go", target: linux, sure: true},
-		{name: "a constraint", file: "a.go", header: "//go:build unix && arm64\n\n", target: linux, built: true, sure: true},
-		{name: "a constraint and a name", file: "a_windows.go", header: "//go:build amd64\n\n", target: windows, built: true, sure: true},
-		{name: "cgo", file: "a.go", header: "//go:build cgo\n\n", target: windows, sure: true},
-		{name: "a release to come", file: "a.go", header: "//go:build go1.99\n\n", target: windows, sure: true},
-		{name: "a release past", file: "a.go", header: "//go:build !go1.20\n\n", target: windows, sure: true},
-		{name: "a tag nothing sets", file: "a.go", header: "//go:build !mytag\n\n", target: windows, built: true, sure: true},
-		{name: "a tag GOFLAGS may set", file: "a.go", header: "//go:build !mytag\n\n", target: windows, userTags: true, built: true},
-		{name: "a legacy line", file: "a.go", header: "// +build linux\n\n", target: windows},
-		{name: "ignored by name", file: "_a.go", target: windows, sure: true},
-		{name: "ignored by name, dot", file: ".a.go", target: windows, sure: true},
+		{"no constraint", "a.go", "", windows, yes},
+		{"a name of the target", "a_windows.go", "", windows, yes},
+		{"a name of another", "a_windows.go", "", linux, no},
+		{"an architecture", "a_linux_amd64.go", "", linux, no},
+		{"a constraint", "a.go", "//go:build unix && arm64\n\n", linux, yes},
+		{"a constraint and a name", "a_windows.go", "//go:build amd64\n\n", windows, yes},
+		{"cgo off", "a.go", "//go:build cgo\n\n", windows, no},
+		{"cgo on", "a.go", "//go:build cgo\n\n", linux, yes},
+		{"ignored by name", "_a.go", "", windows, no},
+		{"ignored by name, dot", ".a.go", "", windows, no},
+		{"a legacy line", "a.go", "// +build linux\n\n", windows, unknown},
+		{"a legacy line in a file of another platform", "a_linux.go", "// +build amd64\n\n", windows, no},
+		// What the go command sets by rules of its own, or the user sets.
+		{"a release", "a.go", "//go:build go1.26\n\n", windows, unknown},
+		{"a release to come", "a.go", "//go:build !go1.99\n\n", windows, unknown},
+		{"a custom tag", "a.go", "//go:build !mytag\n\n", windows, unknown},
+		{"an architecture level", "a.go", "//go:build amd64 && !amd64.v1\n\n", windows, unknown},
+		{"an experiment", "a.go", "//go:build goexperiment.jsonv2\n\n", windows, unknown},
+		{"a compiler", "a.go", "//go:build gc\n\n", windows, unknown},
+		{"assembly", "a.go", "//go:build amd64 && !race && !purego\n\n", windows, unknown},
+		{"its fallback", "a.go", "//go:build !amd64 || race || purego\n\n", windows, unknown},
+		// The target decides whatever the other tags are.
+		{"assembly for another architecture", "a.go", "//go:build amd64 && !race && !purego\n\n", linux, no},
+		{"its fallback there", "a.go", "//go:build !amd64 || race || purego\n\n", linux, yes},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			f, err := parser.ParseFile(token.NewFileSet(), tc.file, tc.header+"package p\n", parser.ParseComments)
 			require.NoError(t, err)
-			built, sure := newFileBuild(f, tc.file).inBuild(tc.target, 25, tc.userTags)
-			assert.Equal(t, tc.sure, sure, "sure")
-			if tc.sure {
-				assert.Equal(t, tc.built, built, "built")
-			}
+			assert.Equal(t, tc.want, newFileBuild(f, tc.file).inBuild(tc.target))
 		})
 	}
-	t.Run("a release tag without a known SDK", func(t *testing.T) {
-		f, err := parser.ParseFile(token.NewFileSet(), "a.go", "//go:build go1.20\n\npackage p\n", parser.ParseComments)
-		require.NoError(t, err)
-		_, sure := newFileBuild(f, "a.go").inBuild(windows, 0, false)
-		assert.False(t, sure)
-	})
 }
 
 // withBuildTarget sets the target for the test, nil for one not known.

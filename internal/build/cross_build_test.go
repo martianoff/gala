@@ -63,6 +63,46 @@ func TestBuildTakesTheTargetsGoFiles(t *testing.T) {
 	}
 }
 
+// TestBuildLeavesOtherTagsToGo: whether a file with a tag that is not the
+// target's is compiled is the go command's to say. Of two files split on one,
+// the first declaration is taken, as without a target, with a cache warm from a
+// build with other GOFLAGS too.
+func TestBuildLeavesOtherTagsToGo(t *testing.T) {
+	const program = "package main\n\nfunc main() {\n    val fd = Open().Fd\n    Println(Some(fd).Map((x) => Use(x)).GetOrElse(0))\n}\n"
+	split := func(t *testing.T, first, second string) string {
+		return newForeignGenGoProject(t, "example.com/tags", map[string]string{
+			"main.gala": program,
+			"a.go":      "//go:build " + first + "\n\npackage main\n\ntype Handle struct{ Fd string }\n\nfunc Open() Handle { return Handle{Fd: \"abc\"} }\n\nfunc Use(s string) int { return len(s) }\n",
+			"b.go":      "//go:build " + second + "\n\npackage main\n\ntype Handle struct{ Fd int }\n\nfunc Open() Handle { return Handle{Fd: 100} }\n\nfunc Use(n int) int { return n }\n",
+		})
+	}
+	build := func(t *testing.T, projectDir string) error {
+		t.Helper()
+		b, err := NewBuilder(projectDir, "test", false)
+		require.NoError(t, err)
+		_, err = b.Build(filepath.Join(projectDir, "out"))
+		return err
+	}
+	t.Setenv("GOOS", "linux")
+	t.Setenv("GOARCH", "amd64")
+	t.Setenv("GOAMD64", "v1")
+	t.Setenv("CGO_ENABLED", "0")
+	t.Run("an architecture level", func(t *testing.T) {
+		projectDir := split(t, "!amd64 || amd64.v1", "amd64 && !amd64.v1")
+		chdirForTest(t, projectDir)
+		require.NoError(t, build(t, projectDir))
+	})
+	for _, flags := range []string{"-tags=purego", "'-tags=purego'"} {
+		t.Run("GOFLAGS "+flags, func(t *testing.T) {
+			projectDir := split(t, "!amd64 || race || purego", "amd64 && !race && !purego")
+			chdirForTest(t, projectDir)
+			_ = build(t, projectDir) // the other file's: only to warm the cache
+			t.Setenv("GOFLAGS", flags)
+			require.NoError(t, build(t, projectDir))
+		})
+	}
+}
+
 func closeIf(f interface{ Close() error }, err error) {
 	if err == nil {
 		f.Close()

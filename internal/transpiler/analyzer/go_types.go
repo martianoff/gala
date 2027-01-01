@@ -952,7 +952,7 @@ func analyzeGoFiles(dirPath, importPath, pkgName string, goSrcDirs map[string]st
 
 	declaredIn := topLevelDeclarers(files, fset)
 	if t := buildTarget.Load(); t != nil {
-		preferBuilt(files, fset, *t, goSDKMinor(), goFlagsSetTags())
+		preferBuilt(files, fset, *t)
 	}
 
 	// Type-check the parsed files, the imports the shared importer serves
