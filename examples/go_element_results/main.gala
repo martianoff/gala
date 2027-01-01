@@ -18,6 +18,9 @@ func count(xs ...any) int = xs.Size()
 func titled(strings go_struct_bridge.Sink) string =
     strings.Title(go_struct_bridge.NewParser().Steps[0]("3"))
 
+func titledAs[S go_struct_bridge.Titler](strings S) string =
+    strings.Title(go_struct_bridge.NewParser().Steps[0]("4"))
+
 func labeled(n int, rest ...any) string = s"$n and ${rest.Size()}"
 
 func main() {
@@ -59,5 +62,5 @@ func main() {
     val x, xErr = (steps[0]("3"))
     var y, yErr = ((steps[0]("4")))
     y, yErr = (steps[0]("5"))
-    Println(x, xErr == nil, y, yErr == nil, titled(sink), strings.ToUpper("ok"))
+    Println(x, xErr == nil, y, yErr == nil, titled(sink), titledAs(sink), strings.ToUpper("ok"))
 }

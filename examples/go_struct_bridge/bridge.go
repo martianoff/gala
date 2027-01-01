@@ -141,6 +141,9 @@ type Sink struct {
 // NewSink returns a Sink of Both.
 func NewSink() Sink { return Sink{Put: Both} }
 
+// Titler is what has Sink's Title.
+type Titler interface{ Title(n int, err error) string }
+
 // Title is a method named like strings.Title, with other parameters.
 func (s Sink) Title(n int, err error) string { return s.Put(n, err) }
 

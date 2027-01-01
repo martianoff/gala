@@ -407,9 +407,13 @@ func (t *galaASTTransformer) rawGoCall(expr ast.Expr) ast.Expr {
 }
 
 // rawBoundCall is rawGoCall for expr, what several names are bound to, through
-// parentheses: `val n, err = (ps[0](s))`.
+// parentheses: `val n, err = (ps[0](s))`. Any other value keeps its own, as
+// `(m[k])` does, whose names then have no type.
 func (t *galaASTTransformer) rawBoundCall(expr ast.Expr) ast.Expr {
-	return t.rawGoCall(ast.Unparen(expr))
+	if raw := t.rawGoCall(ast.Unparen(expr)); raw != ast.Unparen(expr) {
+		return raw
+	}
+	return expr
 }
 
 // goResultOf returns the conversion expr carries: expr is a converted Go call,
@@ -560,12 +564,13 @@ func (t *galaASTTransformer) spreadElementResults(call *ast.CallExpr) {
 // that is not variadic takes the one value, which Go rejected n results for.
 func (t *galaASTTransformer) takesSpread(call *ast.CallExpr, n int) bool {
 	params, variadic := 0, false
+	shadows := false
 	sig := t.lookupGoCallSignature(call)
 	if sel, isSel := call.Fun.(*ast.SelectorExpr); isSel {
 		// A binding named like an imported package is the receiver, not the
 		// package.
 		if id, isIdent := sel.X.(*ast.Ident); isIdent && t.bindingScope(id.Name) != nil {
-			sig = t.goMethodSignature(t.getExprTypeNameManual(id), sel.Sel.Name)
+			sig, shadows = t.goMethodSignature(t.getExprTypeNameManual(id), sel.Sel.Name), true
 		}
 	}
 	if sig != nil {
@@ -574,6 +579,11 @@ func (t *galaASTTransformer) takesSpread(call *ast.CallExpr, n int) bool {
 		params, variadic = len(m.ParamTypes), m.Variadic
 	} else if fn != nil {
 		params, variadic = len(fn.ParamTypes), fn.Variadic
+	} else if ft := t.calleeFuncType(call.Fun); ft != nil {
+		params, variadic = len(ft.Params), ft.Variadic
+	} else if shadows {
+		// Its type would be probed as the package's function.
+		return true
 	} else if ft := t.valueFuncType(call.Fun); ft != nil {
 		params, variadic = len(ft.Params), ft.Variadic
 	} else {
