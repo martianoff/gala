@@ -39,7 +39,10 @@ func main() = Println(parse("x").IsFailure())
 func TestTryThunkKeepsTheTryItsResultTakes(t *testing.T) {
 	const program = `package main
 
-import "strconv"
+import (
+    "errors"
+    "strconv"
+)
 
 func attempt[T any](f func() (T, error)) Try[Try[T]] = Try[Try[T]](() => (f()))
 
@@ -50,11 +53,23 @@ func orElse[T any](c bool, x T, f func() (T, error)) Try[Try[T]] = Try(() => {
     (f())
 })
 
+func parse(s string) string {
+    val r = Try(() => {
+        if (s == "") {
+            return Failure(errors.New("empty"))
+        }
+        (strconv.Atoi(s))
+    })
+    return s"$r"
+}
+
 func main() {
+    Println(parse("3"))
     Println(attempt(() => strconv.Atoi("3")).IsSuccess(), orElse(false, 1, () => strconv.Atoi("3")).IsSuccess())
 }
 `
 	out, err := newTranspiler().Transpile(program, "")
 	require.NoError(t, err)
 	assert.Equal(t, 2, strings.Count(out, "GoTry(f())"), out)
+	assert.Contains(t, out, "GoTry(strconv.Atoi(s))")
 }

@@ -926,15 +926,13 @@ func (t *galaASTTransformer) tryThunkTakes(expr ast.Expr, result transpiler.Type
 	return !t.cannotHold(result, elem)
 }
 
-// tryThunkReturnsTry reports whether expr, a converted Go call in parentheses
-// that can fail, is the value of a Try thunk whose result is itself a Try
-// (`Try[Try[int]](() => (strconv.Atoi(s)))`), not the call the thunk runs.
-func (t *galaASTTransformer) tryThunkReturnsTry(expr ast.Expr, result transpiler.Type) bool {
-	if _, inParens := expr.(*ast.ParenExpr); !inParens || transpiler.IsUnusable(result) || t.goResultFails(expr) == nil {
-		return false
-	}
-	_, isTry := transpiler.TryElem(t.followAliasChain(result))
-	return isTry
+// isParenthesizedFallible reports whether expr is a converted Go call in
+// parentheses that can fail. In a Try thunk whose result is itself a Try
+// (`Try[Try[int]](() => (strconv.Atoi(s)))`) it is that value, not the call
+// the thunk runs.
+func (t *galaASTTransformer) isParenthesizedFallible(expr ast.Expr) bool {
+	_, inParens := expr.(*ast.ParenExpr)
+	return inParens && t.goResultFails(expr) != nil
 }
 
 // goResultFails is expr's converted Go call that can fail, parentheses

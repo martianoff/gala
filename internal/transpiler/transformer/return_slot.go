@@ -36,6 +36,9 @@ type returnSlot struct {
 	// goResults follows the result values of a body Go calls with results
 	// ending in `error` (see resultSlot); nil for any other body.
 	goResults *goResultsBody
+	// givesTry is set for the thunk of a Try whose result is itself to be a
+	// Try, its type argument known or not.
+	givesTry bool
 }
 
 // deferredReturn is a result value (a `return` value or the body's trailing
