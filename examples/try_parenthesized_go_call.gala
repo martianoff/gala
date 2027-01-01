@@ -38,7 +38,7 @@ func main() {
     val slot Try[Try[int]] = Try(() => {
         (strconv.Atoi("3"))
     })
-    Println("slot", slot, Try[Try[int]](() => strconv.Atoi("3")))
+    Println("slot", slot)
     Println("beside", parse(""), parse("3"), parse("x").IsSuccess())
     Println("plain", Try(() => (strings.ToUpper("a"))))
 }

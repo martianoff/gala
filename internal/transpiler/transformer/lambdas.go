@@ -100,9 +100,9 @@ func (t *galaASTTransformer) lambdaArgCall(l lambdaSrc) (callSrc, bool) {
 // with tryThunkValue. When some return yields an `error` that is a plain
 // value (or nil), not an error-only call, the thunk's value is that error, so the
 // error-only calls returned beside it stay values too: lowering them to Void
-// would give the thunk two result types. So do the Go calls with a value where
-// the thunk gives a Try: by result, the type it is to give, or when that is not
-// known by another return.
+// would give the thunk two result types. So do the Go calls in parentheses
+// where the thunk gives a Try: by result, the type it is to give, or when that
+// is not known by another return.
 func (t *galaASTTransformer) lowerTryThunkReturns(b *ast.BlockStmt, result transpiler.Type) {
 	var returns []*ast.ReturnStmt
 	ast.Inspect(b, func(n ast.Node) bool {
