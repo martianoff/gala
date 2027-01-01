@@ -390,7 +390,7 @@ func (t *galaASTTransformer) checkInoutOverlap(call *ast.CallExpr, callee inoutC
 		if !ok || len(lent) == 0 {
 			continue
 		}
-		if p, reads := lambdaReadsPlace(lit, lent); reads {
+		if p, reads := t.lambdaReadsPlace(lit, lent); reads {
 			return inoutCodedError(galaerr.CodeInoutOverlap, c.at(), fmt.Sprintf("a lambda argument reads %s, which the same call lends", p.root),
 				"compute the value before the call, or pass it to the lambda as a parameter")
 		}
@@ -402,7 +402,7 @@ func (t *galaASTTransformer) checkInoutOverlap(call *ast.CallExpr, callee inoutC
 // of a place in lent by name: a reference that is not a field selector, in a
 // literal none of whose parameters takes that name. A local of the literal
 // with the same name counts too, which can only make the check stricter.
-func lambdaReadsPlace(lit *ast.FuncLit, lent []lentPlace) (lentPlace, bool) {
+func (t *galaASTTransformer) lambdaReadsPlace(lit *ast.FuncLit, lent []lentPlace) (lentPlace, bool) {
 	params := map[string]bool{}
 	for _, f := range lit.Type.Params.List {
 		for _, n := range f.Names {
@@ -422,7 +422,8 @@ func lambdaReadsPlace(lit *ast.FuncLit, lent []lentPlace) (lentPlace, bool) {
 			ast.Inspect(e.X, visit)
 			return false
 		case *ast.CompositeLit:
-			if _, isMap := e.Type.(*ast.MapType); isMap {
+			if !t.isStructLiteral(e) {
+				// The keys of a map, `url.Values{key: v}`, are read.
 				return true
 			}
 			// So are the keys of a struct literal, `Point{X: 1}`.
@@ -440,6 +441,18 @@ func lambdaReadsPlace(lit *ast.FuncLit, lent []lentPlace) (lentPlace, bool) {
 	}
 	ast.Inspect(lit.Body, visit)
 	return hit, found
+}
+
+// isStructLiteral reports whether lit is known to be a literal of a struct
+// type, whose keys are field names.
+func (t *galaASTTransformer) isStructLiteral(lit *ast.CompositeLit) bool {
+	if lit.Type == nil {
+		return false
+	}
+	if _, isStruct := t.structFields[t.resolveStructTypeName(t.getBaseTypeName(lit.Type))]; isStruct {
+		return true
+	}
+	return t.goStructData(t.astTypeToTranspilerType(lit.Type)) != nil
 }
 
 // readsLent reports the place of lent whose root is name, unless a

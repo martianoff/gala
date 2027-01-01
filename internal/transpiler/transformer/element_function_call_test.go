@@ -141,6 +141,12 @@ func main() {}
 func TestInoutLambdaArgumentReads(t *testing.T) {
 	const program = `package main
 
+import (
+    "net/http"
+    "net/url"
+    . "martianoff/gala/go_interop"
+)
+
 struct Point(X int, Y int)
 
 struct Line(var From Point, To Point)
@@ -149,22 +155,34 @@ struct Ops(Fill func(inout int, func() Point) int)
 
 func fill(inout n int, f func() Point) int = n + f().X
 
+func fillValues(inout k string, f func() url.Values) int = f().Size()
+
+func fillClient(inout k string, f func() http.Client) int = k.Size()
+
+func values() []string = SliceOf("v")
+
 func run(o Ops, line Line) {
     var X = 5
     var From = 6
-    Println(CALL, X, From)
+    var key = "k"
+    var Jar = "j"
+    Println(CALL, X, From, key, Jar)
 }
 
 func main() {}
 `
 	for call, rejected := range map[string]bool{
-		"o.Fill(&X, () => Point(1, 2))":            false,
-		"o.Fill(&X, () => Point(Y = 1, X = 2))":    false,
-		"o.Fill(&X, () => Point(line.From.X, 2))":  false,
-		"fill(&From, () => Point(line.From.X, 2))": false,
-		"fill(&X, () => Point(1, 2))":              false,
-		"o.Fill(&X, () => Point(X, 2))":            true,
-		"fill(&X, () => Point(Y = X, X = 2))":      true,
+		"o.Fill(&X, () => Point(1, 2))":                         false,
+		"o.Fill(&X, () => Point(Y = 1, X = 2))":                 false,
+		"o.Fill(&X, () => Point(line.From.X, 2))":               false,
+		"fill(&From, () => Point(line.From.X, 2))":              false,
+		"fill(&X, () => Point(1, 2))":                           false,
+		"o.Fill(&X, () => Point(X, 2))":                         true,
+		"fill(&X, () => Point(Y = X, X = 2))":                   true,
+		`fillValues(&key, () => url.Values{key: SliceOf("z")})`: true,
+		`fillValues(&key, () => url.Values{"q": SliceOf(key)})`: true,
+		`fillValues(&key, () => url.Values{"q": SliceOf("z")})`: false,
+		`fillClient(&Jar, () => http.Client{Jar: nil})`:         false,
 	} {
 		t.Run(call, func(t *testing.T) {
 			_, err := newTranspiler().Transpile(strings.Replace(program, "CALL", call, 1), "")
@@ -271,4 +289,27 @@ func f(js []Joiner, parts []string) int = js[0](parts...)
 func main() {}
 `, "")
 	require.ErrorContains(t, err, "Joiner.Apply")
+}
+
+// TestInoutFunctionValueNullablePointer: a pointer that may be nil, given to a
+// function value's inout parameter, is told of RequirePtr, as for a declared
+// function.
+func TestInoutFunctionValueNullablePointer(t *testing.T) {
+	for _, callee := range []string{"m.Run", "fs[0]", "bump"} {
+		_, err := newTranspiler().Transpile(`package main
+
+struct Move(Run func(inout int))
+
+func bump(inout n int) {
+    n = n + 1
+}
+
+func run(m Move, fs []func(inout int), np *int) {
+    `+callee+`(np)
+}
+
+func main() {}
+`, "")
+		require.ErrorContains(t, err, "RequirePtr(np)", callee)
+	}
 }

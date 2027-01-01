@@ -501,6 +501,10 @@ func (t *galaASTTransformer) checkInoutLentPtr(arg ast.Expr, have transpiler.Poi
 // `type GP = *T`), it is lent with `&`.
 func (t *galaASTTransformer) inoutTakesPointee(have transpiler.PointerType, callee inoutCallee, i int) bool {
 	want, free, known := t.inoutLentType(callee, i)
+	if callee.fm == nil && callee.method == nil && i < len(callee.paramTypes) {
+		// A function value's parameters are written as they are.
+		want, known = derefType(callee.paramTypes[i]), callee.paramTypes[i] != nil
+	}
 	if !known {
 		return false
 	}
