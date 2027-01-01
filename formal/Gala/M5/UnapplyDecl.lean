@@ -69,32 +69,45 @@ def unapplyCallee (C : String) : Expr := .selector (.composite (some (.ident C))
 /-! ## The standard library's `Option` and `Tuple` -/
 
 /-- `Some.Apply` and `None.Apply`, as GoCore's method table holds them. -/
-def someApplyMethod : Method :=
-  { file := 1, recvName := "_", ptr := false, recvTParams := ["T"], sig := someApplySig, body := some someApplyBody }
-def noneApplyMethod : Method :=
-  { file := 1, recvName := "_", ptr := false, recvTParams := ["T"], sig := noneApplySig, body := some noneApplyBody }
+def someApplyMethod (fi : Nat) : Method :=
+  { file := fi, recvName := "_", ptr := false, recvTParams := ["T"], sig := someApplySig, body := some someApplyBody }
+def noneApplyMethod (fi : Nat) : Method :=
+  { file := fi, recvName := "_", ptr := false, recvTParams := ["T"], sig := noneApplySig, body := some noneApplyBody }
 /-- `Option`'s `isSome` and `IsDefined`, as GoCore's method table holds them. -/
-def isSomeMethod : Method :=
-  { file := 1, recvName := "s", ptr := false, recvTParams := ["T"], sig := boolSig, body := some isSomeBody }
-def isDefinedMethod : Method :=
-  { file := 1, recvName := "o", ptr := false, recvTParams := ["T"], sig := boolSig, body := some isDefinedBody }
+def isSomeMethod (fi : Nat) : Method :=
+  { file := fi, recvName := "s", ptr := false, recvTParams := ["T"], sig := boolSig, body := some isSomeBody }
+def isDefinedMethod (fi : Nat) : Method :=
+  { file := fi, recvName := "o", ptr := false, recvTParams := ["T"], sig := boolSig, body := some isDefinedBody }
+
+/-- The file of `p` that declares `Option` (`option.gen.go`). -/
+def optFile (p : PkgCtx) : Nat :=
+  match p.objs.get? "Option" with
+  | some (.type fi _) => fi
+  | _ => 0
+
+/-- The file of `p` that declares `Tuple` (`tuple.gen.go`). -/
+def tupFile (p : PkgCtx) : Nat :=
+  match p.objs.get? "Tuple" with
+  | some (.type fi _) => fi
+  | _ => 0
 
 /-- **The standard library of `cx` holds `stdExcerptS`'s `Option` and `Tuple`** as declared
     there: `Option`, its tag constants, `Some` and `None` with their `Apply`, `Option`'s
-    `isSome` and `IsDefined` (file `1`), and `Tuple` (file `2`). -/
+    `isSome` and `IsDefined` (in `optFile p`), and `Tuple` (in `tupFile p`); the
+    package declares no `uint8` and no `bool`. -/
 structure StdOptOK (cx : Ctx) (p : PkgCtx) : Prop extends StdOK cx p where
-  opt : p.objs.get? "Option" = some (.type 1 optSpec)
-  some_ : p.objs.get? "Some" = some (.type 1 (optCaseSpec "Some"))
-  none_ : p.objs.get? "None" = some (.type 1 (optCaseSpec "None"))
-  tup : p.objs.get? "Tuple" = some (.type 2 tupleSpec)
-  kSome : p.objs.get? "_Option_Some" = some (.const 1 (some (.ident "uint8")) (some (.intLit 1)) 0)
-  kNone : p.objs.get? "_Option_None" = some (.const 1 (some (.ident "uint8")) (some (.intLit 0)) 1)
-  someA : p.methods.get? "Some.Apply" = some someApplyMethod
-  noneA : p.methods.get? "None.Apply" = some noneApplyMethod
+  opt : p.objs.get? "Option" = some (.type (optFile p) optSpec)
+  some_ : p.objs.get? "Some" = some (.type (optFile p) (optCaseSpec "Some"))
+  none_ : p.objs.get? "None" = some (.type (optFile p) (optCaseSpec "None"))
+  tup : p.objs.get? "Tuple" = some (.type (tupFile p) tupleSpec)
+  kSome : p.objs.get? "_Option_Some" = some (.const (optFile p) (some (.ident "uint8")) (some (.intLit 1)) 0)
+  kNone : p.objs.get? "_Option_None" = some (.const (optFile p) (some (.ident "uint8")) (some (.intLit 0)) 1)
+  someA : p.methods.get? "Some.Apply" = some (someApplyMethod (optFile p))
+  noneA : p.methods.get? "None.Apply" = some (noneApplyMethod (optFile p))
   u8 : p.objs.contains "uint8" = false
   /-- `Option`'s `isSome` and `IsDefined` (step 4c: a `match` arm's test). -/
-  isSomeA : p.methods.get? "Option.isSome" = some isSomeMethod
-  isDefA : p.methods.get? "Option.IsDefined" = some isDefinedMethod
+  isSomeA : p.methods.get? "Option.isSome" = some (isSomeMethod (optFile p))
+  isDefA : p.methods.get? "Option.IsDefined" = some (isDefinedMethod (optFile p))
   boolN : p.objs.contains "bool" = false
 
 /-- The payload of one or two fields. -/

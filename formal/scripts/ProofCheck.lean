@@ -312,7 +312,16 @@ def requiredTheorems : List Name := [
   `Gala.M5.resolveArgs_argSlots_error,
   `Gala.M5.initLoop_sim,
   `Gala.M6.initCheck_sound,
-  `Gala.M6.initCheck_cells
+  `Gala.M6.initCheck_cells,
+  `Gala.M6.funRel_tr,
+  `Gala.M6.stdOptOKb_sound,
+  `Gala.M6.mainEqb_sound,
+  `Gala.M6.buildPkg_names,
+  `Gala.M6.runProgramAt_init,
+  `Gala.M6.init_end,
+  `Gala.M6.validateStd_correct,
+  `Gala.M6.validateStd_diverge,
+  `Gala.M6.validateStd_of
 ]
 
 /-- The library's modules: `Gala` plus one module per `.lean` file under `Gala/`. -/

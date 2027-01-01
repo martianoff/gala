@@ -545,9 +545,9 @@ theorem field_opt_none {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) (n : Nat) (t 
 /-- **`v.m`, `m` a value method of `Option`** (`isSome`, `IsDefined`): the method value, its
     receiver saved in a new cell. -/
 theorem selectOn_optMeth {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) {m : String} {me : Method}
-    (hm : p.methods.get? ("Option." ++ m) = some me) (hr : me.ptr = false ∧ me.file = 1 ∧ me.recvTParams = ["T"])
+    (hm : p.methods.get? ("Option." ++ m) = some me) (hr : me.ptr = false ∧ me.file = optFile p ∧ me.recvTParams = ["T"])
     (hnm : m ≠ "Value" ∧ m ≠ "_variant") (n : Nat) (t : Ty) (ws : List Val) (l : Option Loc) (ft : Ty) (g : St)
-    (hsig : ∀ g', (evalType cx (n + 14) { pkg := stdPath, file := 1, tenv := [("T", t)] } (.funcType me.sig)).run.run g' =
+    (hsig : ∀ g', (evalType cx (n + 14) { pkg := stdPath, file := optFile p, tenv := [("T", t)] } (.funcType me.sig)).run.run g' =
       (.ok ft, g')) :
     (selectOn cx (n + 16) (.struct_ (optTy t) ws) l m).run.run g =
       (.ok (.func_ ft (some (.method stdPath "Option" m [t] g.cells.size))),
@@ -574,11 +574,11 @@ theorem selectOn_optMeth {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) {m : String
 /-- **The method value `v.m` called**, `m` a value method of `Option`: its body runs in
     `std`'s file with `T` bound to `t`, the receiver bound to its name. -/
 theorem callValue_optMeth {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) {m : String} {me : Method}
-    (hm : p.methods.get? ("Option." ++ m) = some me) (hr : me.ptr = false ∧ me.file = 1 ∧ me.recvTParams = ["T"])
+    (hm : p.methods.get? ("Option." ++ m) = some me) (hr : me.ptr = false ∧ me.file = optFile p ∧ me.recvTParams = ["T"])
     (n : Nat) (t ft : Ty) (cell : Nat) (ws : List Val) (g : St)
     (hcell : g.cells[cell]? = some (.struct_ (optTy t) ws)) :
     (callValue cx (n + 2) (.func_ ft (some (.method stdPath "Option" m [t] cell))) [] false).run.run g =
-      (callBody cx n (optEnv t) me.sig me.body (some (me.recvName, .struct_ (optTy t) ws)) [] false).run.run g := by
+      (callBody cx n ((optEnv (optFile p) t)) me.sig me.body (some (me.recvName, .struct_ (optTy t) ws)) [] false).run.run g := by
   have h1 := h.pkg; have hm' := hm
   simp only [Std.HashMap.get?_eq_getElem?] at h1 hm'
   obtain ⟨hr1, hr2, hr3⟩ := hr
@@ -609,15 +609,15 @@ theorem evalType_boolStd {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) (n : Nat) (
     `bool`. -/
 theorem callBody_bool {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) (n : Nat) (t : Ty) (rn : String) (_hrn : rn ≠ "_")
     (body : List Stmt) (r : Val) (g : St) (k : Nat) (hk : g.steps = k + 1) (rr rv : Val) (g2 : St)
-    (hb : (execStmts cx (n + 9) ((optEnv t).push.bind rn g.cells.size) body).run.run
+    (hb : (execStmts cx (n + 9) (((optEnv (optFile p) t)).push.bind rn g.cells.size) body).run.run
       { g with steps := k, cells := g.cells.push r, types := g.types.push r.ty, defers := [] :: g.defers } =
         (.error (.ret [rr]), g2))
     (hd : g2.defers = [] :: g.defers)
     (hcv : ∀ g', (convert cx (n + 9) .bool rr).run.run g' = (.ok rv, g')) :
-    (callBody cx (n + 10) (optEnv t) boolSig (some body) (some (rn, r)) [] false).run.run g =
+    (callBody cx (n + 10) ((optEnv (optFile p) t)) boolSig (some body) (some (rn, r)) [] false).run.run g =
       (.ok [rv], { g2 with defers := g.defers }) := by
-  have hB : ∀ g', (evalType cx (n + 9) (optEnv t) (.ident "bool")).run.run g' = (.ok .bool, g') :=
-    fun g' => evalType_boolStd h (n + 7) (optEnv t) g' rfl (by simp [optEnv, Env.lookup]) (by simp [optEnv])
+  have hB : ∀ g', (evalType cx (n + 9) ((optEnv (optFile p) t)) (.ident "bool")).run.run g' = (.ok .bool, g') :=
+    fun g' => evalType_boolStd h (n + 7) ((optEnv (optFile p) t)) g' rfl (by simp [optEnv, Env.lookup]) (by simp [optEnv])
   rw [show n + 10 = (n + 9).succ from rfl, boolSig, callBody.eq_2]
   simp only [grun_bind, gtick_succ g k hk, Bool.not_false, ite_true, Bool.false_and,
     Bool.false_eq_true, ite_false, run_pureM]
@@ -673,9 +673,9 @@ theorem isSome_body {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) (n : Nat) (t : T
 
 /-- `func() bool`, read in `std`'s file `1`. -/
 theorem evalType_boolSig {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) (n : Nat) (t : Ty) (g : St) :
-    (evalType cx (n + 5) { pkg := stdPath, file := 1, tenv := [("T", t)] } (.funcType boolSig)).run.run g =
+    (evalType cx (n + 5) { pkg := stdPath, file := optFile p, tenv := [("T", t)] } (.funcType boolSig)).run.run g =
       (.ok (.func_ [] [.bool] false), g) := by
-  have hB := evalType_boolStd h (n + 2) { pkg := stdPath, file := 1, tenv := [("T", t)] } g rfl
+  have hB := evalType_boolStd h (n + 2) { pkg := stdPath, file := optFile p, tenv := [("T", t)] } g rfl
     (by simp [Env.lookup]) (by simp)
   rw [evalType.eq_def]
   simp only [boolSig, fieldTypes, List.flatMap_cons, List.flatMap_nil, List.map_nil, 
@@ -691,11 +691,11 @@ def optCallSt (g : St) (k : Nat) (ov : Val) : St :=
 /-- **`isSome` called** on an `Option[t]` of tag `tag`: one step, `tag == 1`. -/
 theorem isSome_call {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) (n : Nat) (t : Ty) (iv : Val) (tag : Nat) (g : St)
     (k : Nat) (hk : g.steps = k + 1) :
-    (callBody cx (n + 30) (optEnv t) isSomeMethod.sig isSomeMethod.body (some ("s", optV t iv tag)) [] false).run.run g =
+    (callBody cx (n + 30) ((optEnv (optFile p) t)) (isSomeMethod (optFile p)).sig (isSomeMethod (optFile p)).body (some ("s", optV t iv tag)) [] false).run.run g =
       (.ok [.bool .bool ((tag : Int) == 1)],
         { g with steps := k, cells := g.cells.push (optV t iv tag), types := g.types.push (optTy t) }) := by
   have hs : ("s" : String) ≠ "_" := by decide
-  let E : Env := (optEnv t).push.bind "s" g.cells.size
+  let E : Env := ((optEnv (optFile p) t)).push.bind "s" g.cells.size
   let G : St :=
     { g with steps := k, cells := g.cells.push (optV t iv tag), types := g.types.push (optV t iv tag).ty, defers := [] :: g.defers }
   have hb := isSome_body h (n + 9) t E g.cells.size (by simp [E, Env.lookup_bind _ _ _ _ hs])
@@ -704,18 +704,18 @@ theorem isSome_call {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) (n : Nat) (t : T
   rw [show n + 9 + 20 = n + 20 + 9 from rfl] at hb
   have := callBody_bool h (n + 20) t "s" hs isSomeBody (optV t iv tag) g k hk _ _ G hb rfl
     (fun g' => convert_ubool cx (n + 27) _ g')
-  rw [show isSomeMethod.sig = boolSig from rfl, show isSomeMethod.body = some isSomeBody from rfl, this]
+  rw [show (isSomeMethod (optFile p)).sig = boolSig from rfl, show (isSomeMethod (optFile p)).body = some isSomeBody from rfl, this]
   have hty : (optV t iv tag).ty = optTy t := rfl
   simp only [G, hty]
 
 /-- **`x.m()`, `m` a method of `Option` of no parameter and result `bool`**, `x` a local
     holding an `Option[t]`: the method value's receiver saved, then the method's body run. -/
 theorem optMeth_go {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) {m : String} {me : Method}
-    (hm : p.methods.get? ("Option." ++ m) = some me) (hr : me.ptr = false ∧ me.file = 1 ∧ me.recvTParams = ["T"])
+    (hm : p.methods.get? ("Option." ++ m) = some me) (hr : me.ptr = false ∧ me.file = optFile p ∧ me.recvTParams = ["T"])
     (hnm : m ≠ "Value" ∧ m ≠ "_variant") (hsig : me.sig = boolSig) (n : Nat) (env : Env) (x : String) (cell : Nat)
     (t : Ty) (ws : List Val) (g : St) (hl : env.lookup x = some cell) (hc : g.cells[cell]? = some (.struct_ (optTy t) ws))
     (R : Val) (g2 : St)
-    (hb : (callBody cx (n + 16) (optEnv t) me.sig me.body (some (me.recvName, .struct_ (optTy t) ws)) [] false).run.run
+    (hb : (callBody cx (n + 16) ((optEnv (optFile p) t)) me.sig me.body (some (me.recvName, .struct_ (optTy t) ws)) [] false).run.run
       { g with cells := g.cells.push (.struct_ (optTy t) ws), types := g.types.push (optTy t) } = (.ok [R], g2)) :
     (evalExpr cx (n + 20) env (.call (.selector (.ident x) m) [] false)).run.run g = (.ok R, g2) := by
   have hs := selectOn_optMeth h hm hr hnm n t ws (some ⟨cell, []⟩) (.func_ [] [.bool] false) g
@@ -740,10 +740,10 @@ theorem isSome_go {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) (n : Nat) (env : E
 /-- **`IsDefined` called** on an `Option[t]` of tag `tag`: two steps (its own, `isSome`'s), `tag == 1`. -/
 theorem isDefined_call {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) (n : Nat) (t : Ty) (iv : Val) (tag : Nat) (g : St)
     (k : Nat) (hk : g.steps = k + 2) :
-    ∃ g', (callBody cx (n + 41) (optEnv t) isDefinedMethod.sig isDefinedMethod.body (some ("o", optV t iv tag)) [] false).run.run g =
+    ∃ g', (callBody cx (n + 41) ((optEnv (optFile p) t)) (isDefinedMethod (optFile p)).sig (isDefinedMethod (optFile p)).body (some ("o", optV t iv tag)) [] false).run.run g =
       (.ok [.bool .bool ((tag : Int) == 1)], g') ∧ GFrame g g' ∧ g'.steps = k := by
   have ho : ("o" : String) ≠ "_" := by decide
-  let E : Env := (optEnv t).push.bind "o" g.cells.size
+  let E : Env := ((optEnv (optFile p) t)).push.bind "o" g.cells.size
   let G : St :=
     { g with steps := k + 1, cells := g.cells.push (optV t iv tag), types := g.types.push (optV t iv tag).ty, defers := [] :: g.defers }
   have hi := isSome_go h (n + 3) E "o" g.cells.size t iv tag G (by simp [E, Env.lookup_bind _ _ _ _ ho])
@@ -756,7 +756,7 @@ theorem isDefined_call {cx : Ctx} {p : PkgCtx} (h : StdOptOK cx p) (n : Nat) (t 
     rfl
   have := callBody_bool h (n + 31) t "o" ho isDefinedBody (optV t iv tag) g (k + 1) hk _ _ _ hb rfl
     (fun g' => convert_same cx (n + 39) _ g' rfl)
-  refine ⟨_, by rw [show isDefinedMethod.sig = boolSig from rfl, show isDefinedMethod.body = some isDefinedBody from rfl]; exact this, ?_, rfl⟩
+  refine ⟨_, by rw [show (isDefinedMethod (optFile p)).sig = boolSig from rfl, show (isDefinedMethod (optFile p)).body = some isDefinedBody from rfl]; exact this, ?_, rfl⟩
   have h1 : GFrame g { G with defers := g.defers } :=
     gframe_trans (gframe_push g _ _) (gframe_refl' _ (k + 1) (by simp; omega))
   have h2 : GFrame { G with defers := g.defers } { optCallSt G k (optV t iv tag) with defers := g.defers } := by

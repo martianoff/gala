@@ -209,9 +209,9 @@ theorem contains_allMethods (c : Ctx)
 
 /-- The standard library excerpt's methods, keyed `T.m` as `buildPkg` keys them. -/
 def stdMeths (ses : List (String × Cases)) : List (String × Method) :=
-  ("Immutable.Get", getMethod) :: if ses.isEmpty then [] else
-    [("Some.Apply", someApplyMethod), ("None.Apply", noneApplyMethod), ("Option.isSome", isSomeMethod),
-     ("Option.IsDefined", isDefinedMethod)]
+  ("Immutable.Get", getMethod 0) :: if ses.isEmpty then [] else
+    [("Some.Apply", someApplyMethod 1), ("None.Apply", noneApplyMethod 1), ("Option.isSome", isSomeMethod 1),
+     ("Option.IsDefined", isDefinedMethod 1)]
 
 theorem buildPkg_std_methods_eq (names : Std.HashMap String String) (ses : List (String × Cases)) :
     (buildPkg names (stdOf ses)).methods = insAll ∅ (stdMeths ses) := by
