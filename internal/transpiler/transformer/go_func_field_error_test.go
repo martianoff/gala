@@ -88,6 +88,7 @@ func main() = run(exec.Command("x"))
 	}{
 		{"each(() => cmd.Cancel())", true},
 		{"each(() => cmd.Wait())", true},
+		{"each(() => {\n        val exec = cmd\n        exec.Cancel()\n    })", true},
 		{"each(() => {\n        val err = cmd.Cancel()\n        Println(err == nil)\n    })", false},
 		{"Println(Try(() => cmd.Cancel()).IsFailure())", false},
 	}

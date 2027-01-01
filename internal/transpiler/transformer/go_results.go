@@ -695,10 +695,29 @@ func (t *galaASTTransformer) isGoErrorFieldCall(expr ast.Expr) bool {
 		return false
 	}
 	sel, ok := call.Fun.(*ast.SelectorExpr)
-	if !ok || t.isImportIdent(sel.X) {
+	if !ok {
 		return false
 	}
-	ft := t.resolveTranspilerTypeAsFuncType(t.getGoFieldType(t.unboxedExprType(sel.X), sel.Sel.Name))
+	// A value already typed is none of the package of its name, also once the
+	// block that binds it is closed.
+	if _, isValue := t.exprTypeCache[sel.X]; !isValue && t.isImportIdent(sel.X) {
+		return false
+	}
+	recv, _ := t.unaliasedType(t.unboxedExprType(sel.X), nil)
+	if ptr, isPtr := recv.(transpiler.PointerType); isPtr {
+		recv, _ = t.unaliasedType(ptr.Elem, nil)
+	}
+	var field transpiler.Type = transpiler.NilType{}
+	if anonymous, isStruct := recv.(transpiler.StructType); isStruct {
+		for _, f := range anonymous.Fields {
+			if f.Name == sel.Sel.Name {
+				field = f.Type
+			}
+		}
+	} else {
+		field = t.getGoFieldType(recv, sel.Sel.Name)
+	}
+	ft := t.resolveTranspilerTypeAsFuncType(field)
 	return ft != nil && len(ft.Results) == 1 && isErrorType(ft.Results[0])
 }
 

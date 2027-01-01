@@ -21,6 +21,14 @@ func describe(t Try[Void]) string = t match {
     case Failure(err) => s"Failure($err)"
 }
 
+type Ref *exec.Cmd
+
+type Command exec.Cmd
+
+func aliased(r Ref) bool = Try(() => r.Cancel()).IsFailure() && pointed(r)
+
+func pointed(c *Command) bool = Try(() => c.Cancel()).IsFailure()
+
 func main() {
     val bad = command(errors.New("no"))
     val good = command(nil)
@@ -34,6 +42,12 @@ func main() {
 
     Println(Try(() => (bad.Cancel())).IsFailure(), describe(Try(() => if (bad.Path == "") (good.Cancel()) else (bad.Cancel()))))
     Println(Try[any](() => bad.Cancel()).IsFailure())
+
+    // Through an alias, and on a local named like its package
+    Println(aliased(bad), Try(() => {
+        val exec = command(errors.New("local"))
+        exec.Cancel()
+    }).IsFailure())
 
     // A method that fails
     Println(Try(() => bad.Wait()).IsFailure())
