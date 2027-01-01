@@ -1,0 +1,13 @@
+package lib
+
+// Inner gets a Size method in GALA, on an alias.
+type Inner []int
+
+// Sized has one of its own.
+type Sized []int
+
+func (s Sized) Size() int { return 7 }
+
+func NewInner() Inner { return Inner{1, 2, 3} }
+
+func NewSized() Sized { return Sized{1} }

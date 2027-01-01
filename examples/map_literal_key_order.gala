@@ -1,0 +1,52 @@
+package main
+
+import (
+    . "martianoff/gala/go_interop"
+    "net/url"
+)
+
+// The operands of a literal of a named Go map type, its keys included, are
+// evaluated left to right: a key does not see what a later value's call does.
+
+type Counts map[string]int
+
+struct Cell(var Name string)
+
+var key = "old"
+
+func change(to string) string {
+    key = to
+    "v"
+}
+
+func count(to string) int {
+    key = to
+    1
+}
+
+func main() {
+    Println(url.Values{key: SliceOf(change("new"))}.Encode(), key)
+
+    // A type declared here, several entries, a local and a field
+    key = "a"
+    val counts = Counts{key: count("b"), key: count("c")}
+    Println(MapLen(counts), counts["a"], counts["b"])
+    var local = "x"
+    val rename = () => {
+        local = "y"
+        return 2
+    }
+    val byLocal = Counts{local: rename()}
+    Println(byLocal["x"], byLocal["y"])
+    val cell = &Cell("first")
+    val byField = Counts{cell.Name: renameCell(cell)}
+    Println(byField["first"], byField["second"])
+
+    // A key that is a call itself, and keys that nothing changes
+    Println(Counts{change("k") + key: count("z")}["vk"], Counts{"p": 1, "q": 2}["q"])
+}
+
+func renameCell(c *Cell) int {
+    c.Name = "second"
+    3
+}

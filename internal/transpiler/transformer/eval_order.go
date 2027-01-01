@@ -88,6 +88,10 @@ const (
 	// operandKeyExpr is the `k: v` of a brace literal whose key is an
 	// expression, as of a map, not the name of a struct's field.
 	operandKeyExpr
+	// operandMapEntry is the `k: v` of a literal of a map type. Of the
+	// literals with operandKeyExpr only a map's keys are evaluated: a
+	// slice's are constants, and of an unresolved type they may be fields.
+	operandMapEntry
 )
 
 func (t *galaASTTransformer) markOperand(n ast.Node, mark operandMark) {
@@ -405,14 +409,13 @@ func (o *operandOrder) visit(n ast.Node) bool {
 			}
 		}
 	case *ast.CompositeLit:
-		_, isMap := n.Type.(*ast.MapType)
 		var slots []*ast.Expr
 		for i, elt := range n.Elts {
 			kv, ok := elt.(*ast.KeyValueExpr)
 			switch {
 			case !ok:
 				slots = append(slots, &n.Elts[i])
-			case isMap:
+			case o.t.marked(kv, operandMapEntry):
 				slots = append(slots, &kv.Key, &kv.Value)
 			default:
 				slots = append(slots, &kv.Value)
@@ -618,9 +621,8 @@ func (o *operandOrder) readsChangeable(e ast.Expr) (vars, pointers bool) {
 			ast.Inspect(n.X, walk)
 			return false
 		case *ast.CompositeLit:
-			_, isMap := n.Type.(*ast.MapType)
 			for _, elt := range n.Elts {
-				if kv, ok := elt.(*ast.KeyValueExpr); ok && !isMap {
+				if kv, ok := elt.(*ast.KeyValueExpr); ok && !o.t.marked(kv, operandMapEntry) {
 					elt = kv.Value
 				}
 				ast.Inspect(elt, walk)
