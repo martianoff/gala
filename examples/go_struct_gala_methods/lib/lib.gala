@@ -50,3 +50,5 @@ func Doubled(n int) int = Handler((x) => x * 2).Twice(n)
 
 // RunSlot calls a function held in a field typed by a type parameter.
 func RunSlot() int = MakeSlot().Run()
+
+func (o Op) Apply(n int) int = n * 1000

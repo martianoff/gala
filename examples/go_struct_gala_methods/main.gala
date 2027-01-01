@@ -45,4 +45,8 @@ func main() {
     Println(q.N, q.Take(strconv.Atoi("1")), q.Map((n) => s"n$n"))
     Println(lib.Names().Count(), lib.Lowered(2), lib.Doubled(1), lib.RunSlot())
     Println(lib.Wrap(q, "w").P.N)
+
+    // An element of a function type is called as the function, not its Apply
+    val ops = lib.MakeOps()
+    Println(ops[0](3), ops[0].Apply(3))
 }
