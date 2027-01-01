@@ -926,6 +926,17 @@ func (t *galaASTTransformer) tryThunkTakes(expr ast.Expr, result transpiler.Type
 	return !t.cannotHold(result, elem)
 }
 
+// tryThunkReturnsTry reports whether expr, a converted Go call that can fail,
+// is the value of a Try thunk whose result type is itself a Try
+// (`Try[Try[int]](() => strconv.Atoi(s))`), not the call it runs.
+func (t *galaASTTransformer) tryThunkReturnsTry(expr ast.Expr, result transpiler.Type) bool {
+	if transpiler.IsUnusable(result) || t.goResultFails(expr) == nil {
+		return false
+	}
+	_, isTry := transpiler.TryElem(t.followAliasChain(result))
+	return isTry && !t.tryThunkTakes(expr, result)
+}
+
 // goResultFails is expr's converted Go call that can fail, parentheses
 // aside; nil for anything else.
 func (t *galaASTTransformer) goResultFails(expr ast.Expr) *goResult {

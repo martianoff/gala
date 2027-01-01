@@ -100,8 +100,9 @@ func (t *galaASTTransformer) lambdaArgCall(l lambdaSrc) (callSrc, bool) {
 // with tryThunkValue. When some return yields an `error` that is a plain
 // value (or nil), not an error-only call, the thunk's value is that error, so the
 // error-only calls returned beside it stay values too: lowering them to Void
-// would give the thunk two result types.
-func (t *galaASTTransformer) lowerTryThunkReturns(b *ast.BlockStmt) {
+// would give the thunk two result types. So do the Go calls with a value
+// beside a return of a Try, or where result, the type the thunk is to give, is one.
+func (t *galaASTTransformer) lowerTryThunkReturns(b *ast.BlockStmt, result transpiler.Type) {
 	var returns []*ast.ReturnStmt
 	ast.Inspect(b, func(n ast.Node) bool {
 		switch n := n.(type) {
@@ -114,15 +115,21 @@ func (t *galaASTTransformer) lowerTryThunkReturns(b *ast.BlockStmt) {
 		}
 		return true
 	})
-	errorValue := false
+	errorValue, tryValue := false, false
 	for _, ret := range returns {
 		value := ret.Results[0]
+		if _, isTry := transpiler.TryElem(t.followAliasChain(t.getExprTypeName(value))); isTry && t.goResultFails(value) == nil {
+			tryValue = true
+		}
 		if !t.isErrorOnlyCall(value) && (isNilIdent(value) || isErrorType(t.getExprTypeName(value))) {
 			errorValue = true
 		}
 	}
 	for _, ret := range returns {
 		if errorValue && t.isErrorOnlyCall(ret.Results[0]) {
+			continue
+		}
+		if tryValue && t.goResultFails(ret.Results[0]) != nil || t.tryThunkReturnsTry(ret.Results[0], result) {
 			continue
 		}
 		ret.Results[0] = t.tryThunkIIFE(ret.Results[0])
@@ -544,7 +551,11 @@ func (t *galaASTTransformer) transformBlockLambdaBody(l lambdaSrc, block blockSr
 	// tryThunkValue), not a Try inside the Try. Every return of the thunk is
 	// lowered alike, so an early `return f()` agrees with the trailing one.
 	if t.isTryThunk(l) {
-		t.lowerTryThunkReturns(b)
+		var result transpiler.Type = transpiler.NilType{}
+		if isConcreteExpectedType {
+			result = t.returnSlot.typ // else a return may have given it
+		}
+		t.lowerTryThunkReturns(b, result)
 	}
 	// Returns deferred until the slot was known are lowered now, before the
 	// result type is read off the body.
@@ -666,7 +677,7 @@ func (t *galaASTTransformer) transformExpressionLambdaBody(l lambdaSrc, bodyExpr
 	// The thunk of Try(...): a Go call's error is the Failure, so the body runs
 	// the call and panics on the error (see tryThunkValue). Anywhere else the
 	// body's value is the call converted to a Try or Tuple, like any value.
-	if t.isTryThunk(l) {
+	if t.isTryThunk(l) && !t.tryThunkReturnsTry(expr, bodySlot.typ) {
 		if thunkBody, thunkType, ok := t.tryThunkValue(expr); ok {
 			if !isConcreteExpectedType {
 				retType = thunkType

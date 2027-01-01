@@ -6,4 +6,7 @@ return Success(3) true
 two Success((97, 1)) true
 cannot fail Success((a, b, true)) Success((a, b, true))
 own Success(Success(3))
+typed Success(Success(3)) true
+slot Success(Success(3)) Success(Success(3))
+beside Success(Success(0)) Success(Success(3)) true
 plain Success(A)
