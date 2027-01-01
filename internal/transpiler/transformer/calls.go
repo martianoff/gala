@@ -11703,8 +11703,7 @@ func (t *galaASTTransformer) lookupGoCallSignature(callExpr *ast.CallExpr) *tran
 	funExpr, _ := t.splitCallee(callExpr.Fun)
 	switch fun := funExpr.(type) {
 	case *ast.SelectorExpr:
-		// A binding named like an imported package is the receiver.
-		if id, ok := fun.X.(*ast.Ident); ok && t.bindingScope(id.Name) == nil {
+		if id, ok := fun.X.(*ast.Ident); ok {
 			if sig := t.goTypeInfo.GetFuncSignature(t.goQualifiedName(id.Name, fun.Sel.Name)); sig != nil {
 				return sig
 			}
