@@ -99,3 +99,101 @@ func main() = Println(Run(), Sum(), Size(), Same(), Far(), Nested())`,
 		})
 	}
 }
+
+// TestDefaultKeepsUseSiteNames pins what a library's default must not take for
+// its .go file's names: the caller's own types that reach the lowered default
+// through its type arguments, and an untyped constant's default type.
+func TestDefaultKeepsUseSiteNames(t *testing.T) {
+	const lib = `package lib
+
+embed val hidden = "t.txt"
+
+func Hold[A any](v A, o Option[A] = Some(v)) Option[A] = o
+
+func App[A any](v A, f func(A) A = (x) => x) A = f(v)
+
+func Tell[A any](v A, f func(A) string = (x) => s"User is $x") string = f(v)
+
+func Scaled(x float64 = Two * 1.5) float64 = x
+
+func Lift(o Option[int] = Some(Lim()).Map((x) => x + 1)) Option[int] = o
+
+func Secret(s string = hidden) string = s
+`
+	const goSide = `package lib
+
+type User struct{ N int }
+
+type user struct{ N int }
+
+var Item = 3
+
+const Two = 2
+
+func Lim() int { return 9 }
+`
+	tests := []struct {
+		name, main, goMain string
+		want               []string
+		err                string
+	}{
+		{name: "the caller's type", main: `import "example.com/def/lib"
+
+struct User(Name string)
+
+struct Item(Name string)
+
+struct user(Name string)
+
+func main() = Println(lib.Hold(User("a")), lib.Hold(Item("b")), lib.Hold(user("c")), lib.App(User("d")), lib.Tell(User("e")))`,
+			want: []string{"std.Some[User]{}", "std.Some[Item]{}", "std.Some[user]{}", "func(x User) User", "func(x User) string"}},
+		{name: "the caller's type, dot-imported", main: `import . "example.com/def/lib"
+
+struct user(Name string)
+
+func main() = Println(Hold(user("c")), App(user("d")))`, want: []string{"std.Some[user]{}", "func(x user) user"}},
+		{name: "the caller's type parameter", main: `import "example.com/def/lib"
+
+func wrap[User any](v User) Option[User] = lib.Hold(v)
+
+func main() = Println(wrap("a"))`, want: []string{"std.Some[User]{}"}},
+		{name: "an untyped constant", main: `import . "example.com/def/lib"
+
+func main() = Println(Scaled())`, want: []string{"Scaled(Two * 1.5)"}},
+		{name: "an untyped constant, named import", main: `import "example.com/def/lib"
+
+func main() = Println(lib.Scaled())`, want: []string{"lib.Scaled(lib.Two * 1.5)"}},
+		{name: "a variable of the caller's .go file", goMain: "package main\n\nvar Lim = func() string { return \"x\" }\n", main: `import "example.com/def/lib"
+
+func main() = Println(lib.Lift())`, want: []string{"func(x int) int"}},
+		{name: "an unexported embed val", main: `import "example.com/def/lib"
+
+var hidden = "mine"
+
+func main() = Println(lib.Secret())`, err: `refers to "hidden", which is unexported in package "lib"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			files := map[string]string{
+				"go.mod":       "module example.com/def\n\ngo 1.25\n",
+				"gala.mod":     "module example.com/def\n",
+				"lib/lib.gala": lib,
+				"lib/names.go": goSide,
+				"lib/t.txt":    "hey",
+				"main.gala":    "package main\n\n" + tt.main + "\n",
+			}
+			if tt.goMain != "" {
+				files["own.go"] = tt.goMain
+			}
+			got, err := transpileInModule(t, files, "main.gala")
+			if tt.err != "" {
+				require.ErrorContains(t, err, tt.err)
+				return
+			}
+			require.NoError(t, err)
+			for _, w := range tt.want {
+				assert.Contains(t, got, w)
+			}
+		})
+	}
+}

@@ -21,7 +21,7 @@ import (
 type defaultScopeRecorder struct {
 	pkgPath     string
 	quals       map[string]fileQualifiers // canonical file path -> its import table
-	privateVals map[string]bool           // the package's unexported package-level vals and vars
+	privateVals map[string]bool           // the package's unexported package-level vals, vars and embed vals
 	// keepRecorded leaves a default that already has a scope as it is: one
 	// recorded when its package was loaded as a dependency, which also
 	// knows the package's private vals.
@@ -42,6 +42,11 @@ func (r *defaultScopeRecorder) addFile(canonFile string, quals fileQualifiers, r
 	r.quals[canonFile] = quals
 	for name, pv := range res.PackageVals {
 		if pv != nil && !ast.IsExported(name) {
+			r.privateVals[name] = true
+		}
+	}
+	for name := range res.PackageEmbedVals {
+		if !ast.IsExported(name) {
 			r.privateVals[name] = true
 		}
 	}

@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"martianoff/gala/galaerr"
@@ -769,7 +768,6 @@ func (t *galaASTTransformer) registerPlainPackageVals(src defaultSource, own boo
 	if own && src.Scope.PkgPath != "" {
 		paths = slices.Insert(paths, 0, src.Scope.PkgPath)
 	}
-	notInName := func(r rune) bool { return r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r) }
 	for _, name := range strings.FieldsFunc(src.Text, notInName) {
 		if slices.Contains(src.typeParams, name) {
 			continue
@@ -782,7 +780,12 @@ func (t *galaASTTransformer) registerPlainPackageVals(src defaultSource, own boo
 				}
 			}
 			if typ == nil && own && path == src.Scope.PkgPath {
-				typ = t.goTypeInfo.ValueType(path + "." + name)
+				key := path + "." + name
+				if typ = t.goTypeInfo.ValueType(key); typ != nil && t.goTypeInfo.UntypedConstants[key] && typ.String() != "string" {
+					// A number takes its type from where it goes: it is bound,
+					// but with no type.
+					typ = transpiler.NilType{}
+				}
 			}
 			if typ == nil {
 				continue

@@ -349,7 +349,8 @@ func (t *galaASTTransformer) getType(name string) transpiler.Type {
 				return typeName
 			}
 		}
-		if typeName := t.ownGoValueType(name); typeName != nil {
+		// In another package's default the name is none of this package's.
+		if typeName := t.ownGoValueType(name); typeName != nil && !t.loweringForeignDefault() {
 			t.traceType(nil, typeName, "scope:own-go:"+name)
 			return typeName
 		}

@@ -6,10 +6,12 @@ import (
 	"go/ast"
 	"go/token"
 	"maps"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"martianoff/gala/galaerr"
 	"martianoff/gala/internal/transpiler"
@@ -294,7 +296,11 @@ func (t *galaASTTransformer) qualifyDefaultExpr(expr ast.Expr, src defaultSource
 			name, owningPkg))
 	}
 	qualified := map[ast.Node]bool{}
+	argNames := t.useSiteTypeNames(src)
 	rewriteIdent := func(id *ast.Ident) ast.Expr {
+		if argNames[id.Name] {
+			return id
+		}
 		if samePkg {
 			return t.qualifyDotImported(id, scope, qualified)
 		}
@@ -360,6 +366,61 @@ func (t *galaASTTransformer) qualifyDefaultExpr(expr ast.Expr, src defaultSource
 	})
 	return holder.X, err
 }
+
+// useSiteTypeNames returns the type names a lowered default src holds of its
+// use site alone: those of the type arguments and type parameters that fill
+// its declared type (`User` of `std.Some[User]{}.Apply(v)`, lowered from
+// `Some(v)` for a caller's User) and that its own text never names. They are
+// the use site's as written, whatever the default's package declares.
+func (t *galaASTTransformer) useSiteTypeNames(src defaultSource) map[string]bool {
+	names := map[string]bool{}
+	for _, name := range src.carried {
+		names[name] = true
+	}
+	for _, arg := range src.typeArgs {
+		typeNameMatches(arg, func(name string) bool {
+			names[stripPackagePrefix(name)] = true
+			return false
+		})
+	}
+	// A type of the default's own package is that package's here too.
+	for _, arg := range src.typeArgs {
+		typeNameMatches(arg, func(name string) bool {
+			if own, ok := strings.CutPrefix(name, src.pkg+"."); ok {
+				delete(names, own)
+			}
+			return false
+		})
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	def, err := t.parseExprAt(src.Text, src.Pos.Line, src.Pos.Column, "default value")
+	for name := range names {
+		if err != nil || spellsAny(def, []string{name}) != "" || interpolates(src.Text, name) {
+			delete(names, name)
+		}
+	}
+	return names
+}
+
+// interpolationPattern matches what an interpolated string's text reads: `$name` or
+// `${expression}`.
+var interpolationPattern = regexp.MustCompile(`\$(?:\{([^}]*)\}|([\p{L}_][\p{L}\p{Nd}_]*))`)
+
+// interpolates reports whether an interpolated string in text, a default's
+// source, reads name, as the parsed default does not show (see spellsAny).
+func interpolates(text, name string) bool {
+	for _, m := range interpolationPattern.FindAllStringSubmatch(text, -1) {
+		if m[2] == name || slices.Contains(strings.FieldsFunc(m[1], notInName), name) {
+			return true
+		}
+	}
+	return false
+}
+
+// notInName reports whether r ends an identifier.
+func notInName(r rune) bool { return r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r) }
 
 // qualifyDotImported qualifies id, a bare name of a lowered default from
 // another file, when it is a type, function, val or var of a package the
