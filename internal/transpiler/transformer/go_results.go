@@ -54,8 +54,10 @@ type goResult struct {
 	transpiler.GoResultValue
 	raw    *ast.CallExpr // the Go call itself, or the call of the function literal sequencing its arguments (sequenceGoResults), yielding every result
 	callee ast.Expr      // the Go call's callee as lowered, before sequencing may read it into a temporary
-	site   callSrc       // the call, for quoting the callee in a diagnostic
-	via    string        // the name the value was read through (`data` of `val data = os.ReadFile(p)`); "" for the call itself
+	// element is set for a call of a function read from a slice, array or map.
+	element bool
+	site    callSrc // the call, for quoting the callee in a diagnostic
+	via     string  // the name the value was read through (`data` of `val data = os.ReadFile(p)`); "" for the call itself
 }
 
 // count is the number of the call's results, a trailing error included.
@@ -117,9 +119,14 @@ func (t *galaASTTransformer) liftGoResults(expr ast.Expr, c callSrc) (ast.Expr, 
 	}
 	returns := t.instantiateGoSignatureReturns(sig, call.Args, t.callSiteTypeArgs(call), call.Ellipsis != token.NoPos)
 	value, _ := transpiler.GoResultValueOf(returns)
+	element := t.marked(ast.Unparen(call.Fun), operandElement)
+	if element && value.Values > transpiler.MaxGoResultValues {
+		// It can still be bound to names, or spread.
+		return expr, nil
+	}
 	// The call's source is kept by position (site): diagnostics quote the
 	// callee (source) or, for a hint to paste, the whole call (text).
-	res := &goResult{GoResultValue: value, raw: call, callee: calleeCopy(call.Fun), site: callSrc{post: c.post, suffix: c.suffix}}
+	res := &goResult{GoResultValue: value, raw: call, callee: calleeCopy(call.Fun), element: element, site: callSrc{post: c.post, suffix: c.suffix}}
 	if value.Values > transpiler.MaxGoResultValues {
 		line, col := c.start()
 		return nil, galaerr.NewCodedSemanticError(galaerr.CodeGoCallResultAsValue, line, col,
@@ -219,7 +226,7 @@ func (t *galaASTTransformer) galaCalleeResult(call *ast.CallExpr) (transpiler.Ty
 // is a function's name, bare or package-qualified (isFunc): no receiver's
 // type is asked.
 func (t *galaASTTransformer) galaFunc(call *ast.CallExpr) (fn *transpiler.FunctionMetadata, isFunc bool) {
-	fun, _ := splitCallFunTypeArgs(call.Fun)
+	fun, _ := t.splitCallee(call.Fun)
 	switch f := fun.(type) {
 	case *ast.Ident:
 		return t.getFunction(f.Name), true
@@ -244,7 +251,7 @@ func (t *galaASTTransformer) galaCallee(call *ast.CallExpr) (fn *transpiler.Func
 	if fn, isFunc := t.galaFunc(call); isFunc {
 		return fn, nil, nil
 	}
-	fun, _ := splitCallFunTypeArgs(call.Fun)
+	fun, _ := t.splitCallee(call.Fun)
 	if f, isSel := fun.(*ast.SelectorExpr); isSel {
 		_, key := t.resolveReceiverTypeAndLookupKey(f.X, f.Sel.Name)
 		if meta := t.getTypeMeta(key); meta != nil {
@@ -268,7 +275,7 @@ func (t *galaASTTransformer) declaredGoResultsSignature(call *ast.CallExpr) *tra
 	if sig := t.genericGoResultCalls[call]; sig != nil {
 		return sig
 	}
-	fun, _ := splitCallFunTypeArgs(call.Fun)
+	fun, _ := t.splitCallee(call.Fun)
 	// A boxed (package-level) val is called through its Immutable wrapper:
 	// `get.Get()()`.
 	if sel := immutableGetReceiver(fun); sel != nil {
@@ -399,6 +406,16 @@ func (t *galaASTTransformer) rawGoCall(expr ast.Expr) ast.Expr {
 	return expr
 }
 
+// rawBoundCall is rawGoCall for expr, what several names are bound to, through
+// parentheses: `val n, err = (ps[0](s))`. Any other value keeps its own, as
+// `(m[k])` does, whose names then have no type.
+func (t *galaASTTransformer) rawBoundCall(expr ast.Expr) ast.Expr {
+	if raw := t.rawGoCall(ast.Unparen(expr)); raw != ast.Unparen(expr) {
+		return raw
+	}
+	return expr
+}
+
 // goResultOf returns the conversion expr carries: expr is a converted Go call,
 // or reads a val bound to one. nil otherwise, and nil when the converted
 // value's type is unknown, since no misuse can then be judged.
@@ -514,10 +531,95 @@ func (t *galaASTTransformer) spreadGoResultArg(sig *transpiler.GoFuncSignature, 
 	if sig == nil || !spreadsSoleArg(argCount, len(sig.Params), sig.IsVariadic) {
 		return arg
 	}
-	if res := t.goResults[asCall(arg)]; res != nil && res.count() == len(sig.Params) {
+	if res := t.goResults[asCall(ast.Unparen(arg))]; res != nil && res.count() == len(sig.Params) {
 		return res.raw
 	}
 	return arg
+}
+
+// spreadElementResults passes the results of a call of a slice's, array's or
+// map's element one by one where it is the sole argument of call, as Go spreads
+// them: `f(ps[0](x))` for a function value f of as many parameters, or a variadic
+// function (takesSpread). A call of a function by its name is passed as its one
+// value there; a Println or Print takes one of either (#1951).
+func (t *galaASTTransformer) spreadElementResults(call *ast.CallExpr) {
+	if outer := t.goResults[call]; outer != nil {
+		// A call with several results of its own, `fmt.Printf(ps[0](x))`.
+		call = outer.raw
+	}
+	if len(call.Args) != 1 || call.Ellipsis.IsValid() {
+		return
+	}
+	res := t.goResults[asCall(ast.Unparen(call.Args[0]))]
+	if res == nil || !res.element {
+		return
+	}
+	if t.takesSpread(call, res.count()) {
+		call.Args[0] = res.raw
+	}
+}
+
+// takesSpread reports whether call's callee takes n results spread over its
+// parameters. It does unless it is known to have no parameter for each: one
+// that is not variadic takes the one value, which Go rejected n results for.
+func (t *galaASTTransformer) takesSpread(call *ast.CallExpr, n int) bool {
+	params, variadic := 0, false
+	shadows := false
+	sig := t.lookupGoCallSignature(call)
+	if sel, isSel := call.Fun.(*ast.SelectorExpr); isSel {
+		// A binding named like an imported package is the receiver, not the
+		// package.
+		if id, isIdent := sel.X.(*ast.Ident); isIdent && t.bindingScope(id.Name) != nil {
+			sig, shadows = t.goMethodSignature(t.getExprTypeNameManual(id), sel.Sel.Name), true
+		}
+	}
+	if sig != nil {
+		params, variadic = len(sig.Params), sig.IsVariadic
+	} else if fn, m, _ := t.galaCallee(call); m != nil {
+		params, variadic = len(m.ParamTypes), m.Variadic
+	} else if fn != nil {
+		params, variadic = len(fn.ParamTypes), fn.Variadic
+	} else if ft := t.calleeFuncType(call.Fun); ft != nil {
+		params, variadic = len(ft.Params), ft.Variadic
+	} else if shadows {
+		// Its type would be probed as the package's function.
+		return true
+	} else if ft := t.valueFuncType(call.Fun); ft != nil {
+		params, variadic = len(ft.Params), ft.Variadic
+	} else {
+		return true
+	}
+	return variadic && params-1 <= n || !variadic && params == n
+}
+
+// valueFuncType is the function type of fun, a callee that is any value: one
+// calleeFuncType knows, a lambda called at once, a Go struct's field or what a
+// pointer points to. Nil when it has none.
+func (t *galaASTTransformer) valueFuncType(fun ast.Expr) *transpiler.FuncType {
+	if ft := t.calleeFuncType(fun); ft != nil {
+		return ft
+	}
+	if lit, isLit := ast.Unparen(fun).(*ast.FuncLit); isLit {
+		return t.resolveTranspilerTypeAsFuncType(t.lambdaActualFuncType(lit))
+	}
+	return t.resolveTranspilerTypeAsFuncType(t.probeExprType(fun))
+}
+
+// noteSoleArg records the callee of a call with one argument that may be a call
+// of an element, for checkGoResultAgainst to let its results be spread.
+func (t *galaASTTransformer) noteSoleArg(base ast.Expr, c callSrc) {
+	if len(c.args.list) != 1 || c.args.list[0].spread() || c.args.list[0].named() {
+		return
+	}
+	at := c.args.list[0].at()
+	if !strings.Contains(at.sourceText(), "[") {
+		return
+	}
+	if t.soleArgs == nil {
+		t.soleArgs = make(map[[2]int]ast.Expr)
+	}
+	line, col := at.start()
+	t.soleArgs[[2]int{line, col}] = base
 }
 
 // tryThunkValue is the value a Try thunk computes from expr: Try(...) already
@@ -865,6 +967,13 @@ func (t *galaASTTransformer) checkGoResultAgainst(expr ast.Expr, expected transp
 	res := t.goResultOf(expr)
 	if res == nil || !t.cannotHold(expected, res.Type) {
 		return nil
+	}
+	if res.element {
+		// Spread over the parameters of the call (spreadElementResults).
+		line, col := at.start()
+		if fun := t.soleArgs[[2]int{line, col}]; fun != nil && t.takesSpread(&ast.CallExpr{Fun: fun}, res.count()) {
+			return nil
+		}
 	}
 	return t.goResultMisuseAt(res, fmt.Sprintf("`%s` is expected here", displayType(expected)), at)
 }

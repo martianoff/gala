@@ -1,0 +1,9 @@
+load("@rules_gala//gala:defs.bzl", "gala_exec_test")
+
+# Go functions with several results in a slice, array or map (#1951)
+gala_exec_test(
+    name = "go_element_results",
+    src = "main.gala",
+    expected = "main.out",
+    deps = ["//examples/go_struct_bridge"],
+)

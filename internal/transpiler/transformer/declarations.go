@@ -283,7 +283,7 @@ func (t *galaASTTransformer) lowerValDecl(d bindingDecl) (ast.Decl, error) {
 	// against the annotation.
 	if isMultiReturnFromSingleExpr {
 		// A Go call converted to one GALA value is read back as the call itself.
-		callValue := t.rawGoCall(t.unwrapImmutable(rhsExprs[0]))
+		callValue := t.rawBoundCall(t.unwrapImmutable(rhsExprs[0]))
 
 		// Infer each binding's type from the call's multi-return signature when
 		// no explicit annotation is given, so e.g. `val entries, err =
@@ -800,7 +800,7 @@ func (t *galaASTTransformer) lowerVarDecl(d bindingDecl) (ast.Decl, error) {
 	// `var a, err = goCall()`: each name takes the matching result's type.
 	var callReturns []transpiler.Type
 	if len(rhsExprs) == 1 && len(namesCtx) > 1 && !d.typ.ok() {
-		callReturns = t.multiValueTypes(t.rawGoCall(t.unwrapImmutable(rhsExprs[0])))
+		callReturns = t.multiValueTypes(t.rawBoundCall(t.unwrapImmutable(rhsExprs[0])))
 	}
 
 	inits := t.newDeclInits(rhsExprs, len(namesCtx), d.typ.ok())
@@ -869,7 +869,7 @@ func (t *galaASTTransformer) lowerVarDecl(d bindingDecl) (ast.Decl, error) {
 			unwrappedRhs[i] = t.unwrapImmutable(r)
 			if len(rhsExprs) == 1 && len(namesCtx) > 1 {
 				// `var a, err = goCall()` takes the results one by one.
-				unwrappedRhs[i] = t.rawGoCall(unwrappedRhs[i])
+				unwrappedRhs[i] = t.rawBoundCall(unwrappedRhs[i])
 			}
 		}
 		spec.Values = unwrappedRhs
