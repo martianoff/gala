@@ -61,9 +61,41 @@ func (t *galaASTTransformer) tryTransformSizeSugar(sel *ast.SelectorExpr) (ast.E
 
 // sizeSugarReceiverType returns the effective type of a .Size()/.ByteSize()
 // receiver, reading through an Immutable[T] wrapper so `val s = "x"` (typed
-// Immutable[string]) resolves to string.
+// Immutable[string]) resolves to string, and through type aliases.
 func (t *galaASTTransformer) sizeSugarReceiverType(recv ast.Expr) transpiler.Type {
-	return t.resolveNamedGoCollectionUnderlying(t.unboxedExprType(recv))
+	return t.resolveNamedGoCollectionUnderlying(t.aliasedGoValueType(t.unboxedExprType(recv)))
+}
+
+// aliasedGoValueType is the type an alias typ names when that is one GALA
+// gives no methods to: a string, a slice, a map, or a type of a Go package.
+// Any other typ is returned as it is, an alias of a type of a GALA package's
+// .go files included: it, or another alias of it, may declare the method.
+func (t *galaASTTransformer) aliasedGoValueType(typ transpiler.Type) transpiler.Type {
+	if name, bare := bareTypeName(typ); bare && t.isActiveTypeParam(name) {
+		return typ
+	}
+	// A block's own type hides the package's of its name, which typ may be.
+	if q, name := splitPackageQualifier(typ.BaseName()); (q == "" || q == t.packageName) && t.isLocalTypeName(name) {
+		return typ
+	}
+	// A Go type is not the alias a GALA package of its package's name has.
+	isGo := func(typ transpiler.Type) bool {
+		named, ok := receiverBase(typ).(transpiler.NamedType)
+		return ok && t.isGoTyped(named)
+	}
+	switch end := t.walkAliasChain(typ, isGo).(type) {
+	case transpiler.ArrayType, transpiler.MapType:
+		return end
+	case transpiler.BasicType:
+		if end.Name == "string" {
+			return end
+		}
+	default:
+		if isGo(end) {
+			return end
+		}
+	}
+	return typ
 }
 
 // elementBaseType is the type of x in an element read `x[i]`: read through

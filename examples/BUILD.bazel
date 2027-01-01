@@ -7010,6 +7010,13 @@ gala_exec_test(
     deps = ["//collection_immutable"],
 )
 
+# A Go call in parentheses fails its Try as one without them does (#1988)
+gala_exec_test(
+    name = "try_parenthesized_go_call",
+    src = "try_parenthesized_go_call.gala",
+    expected = "try_parenthesized_go_call.out",
+)
+
 # A Try thunk whose if or match yields an error-only call in every branch
 # fails on the error; a generic method returning its type parameter bound to
 # `error` yields a value.
@@ -7415,6 +7422,17 @@ gala_exec_test(
     src = "element_apply.gala",
     expected = "element_apply.out",
     deps = ["//go_interop"],
+)
+
+# Size() sees through a GALA alias of a Go map, slice or string (#1983)
+gala_exec_test(
+    name = "size_of_type_alias",
+    src = "size_of_type_alias.gala",
+    expected = "size_of_type_alias.out",
+    deps = [
+        "//collection_immutable",
+        "//go_interop",
+    ],
 )
 
 # The keys of a literal of a named Go map type are read in order (#1982)
