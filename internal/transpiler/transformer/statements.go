@@ -313,7 +313,7 @@ func (t *galaASTTransformer) lowerAssignment(d assignDecl) (ast.Stmt, error) {
 	// `a, err = goCall()` takes the call's results one by one, each filling
 	// its target as a value of its own would.
 	if len(unwrappedRhs) == 1 && len(lhsExprs) > 1 {
-		unwrappedRhs[0] = t.rawGoCall(unwrappedRhs[0])
+		unwrappedRhs[0] = t.rawBoundCall(unwrappedRhs[0])
 		if results := t.multiValueTypes(unwrappedRhs[0]); len(results) == len(lhsExprs) {
 			at := d.rhs.exprs()[0].at()
 			for i, result := range results {
@@ -460,7 +460,7 @@ func (t *galaASTTransformer) shortVarDeclFromMultiValue(
 	mutable bool,
 ) (ast.Stmt, error) {
 	idsCtx := d.names
-	callValue := t.rawGoCall(t.unwrapImmutable(rhs))
+	callValue := t.rawBoundCall(t.unwrapImmutable(rhs))
 	// Only a call, or a comma-ok form with two names (`v, ok := m[k]`,
 	// `v, ok := <-ch`), yields several values. Anything else — a literal, a
 	// name, an arithmetic expression — is one value, and binding it to
@@ -831,7 +831,7 @@ func (t *galaASTTransformer) lowerBlockTail(b blockSrc, dst []ast.Stmt, st stmtS
 		}
 	} else if !transpiler.IsUnusable(lastValueExpected.typ) &&
 		(t.needsExpectedType(value) || t.consumesSlotType(value, t.followAliasChain(lastValueExpected.typ)) ||
-			value.isNil() || lastValueExpected.goResults != nil) ||
+			value.isNil() || value.ok() && lastValueExpected.goResults != nil) ||
 		(lastValueExpected.funcResult != nil && t.carriesLambda(t.classifyExpr(value))) {
 		// The block's value fills a typed slot: a lambda, if or match tail is
 		// lowered against it, and so is a tuple literal, construction or call

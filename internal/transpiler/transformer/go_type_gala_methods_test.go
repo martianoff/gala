@@ -321,8 +321,12 @@ func TestGoTypeWithGalaMethods(t *testing.T) {
 // metadata keys without the package.
 func TestMainPackageGoTypeWithGalaMethods(t *testing.T) {
 	files, galaFile := samePackageModule(".",
-		"package main\n\ntype Plain struct{ N int }\n\nfunc (p Plain) Load() int { return p.N }\n\ntype Names []string\n\ntype Level int\n\ntype Adder struct{ N int }\n",
+		"package main\n\ntype Plain struct{ N int }\n\nfunc (p Plain) Load() int { return p.N }\n\ntype Names []string\n\ntype Level int\n\ntype Adder struct{ N int }\n\ntype Box[T any] struct{ V T }\n\nfunc MakeBox[T any](v T) Box[T] { return Box[T]{V: v} }\n",
 		`package main
+
+func (b Box[E]) Or(n int, o Option[E] = None[E]()) E = o.GetOrElse(b.V)
+
+func (b Box[E]) Twice(f func(E) E) E = f(f(b.V))
 
 func (a Adder) Apply(n int) int = a.N + n
 
@@ -335,6 +339,7 @@ func (l Level) Down() Level = l - 1
 func main() {
     val n = Names()
     Println(Plain(N = 1).Extra(), Plain().Load(), n.Count(), Level(2).Down(), Adder(N = 3)(4))
+    Println(MakeBox(1).Or(1), MakeBox(2).Twice((x) => x + 1))
 }
 `)
 	out, err := transpileInModule(t, files, galaFile)
@@ -342,6 +347,7 @@ func main() {
 	assert.Contains(t, out, "Plain{N: 1}")
 	assert.Contains(t, out, "Names{}")
 	assert.Contains(t, out, "Adder{N: 3}.Apply(4)")
+	assert.Contains(t, out, "std.None[int]{}")
 }
 
 // TestGoFileOutsideTheBuild covers a .go file in the package's directory that

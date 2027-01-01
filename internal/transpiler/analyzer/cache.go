@@ -374,9 +374,13 @@ import (
 // names the alias's own type parameters bare, also beside a type of the
 // package named like one (#1922).
 //
-// v82: a default's scope lists the package's unexported embed vals among its
-// private vals. A v81 payload leaves them out.
-const CacheVersion = "v82"
+// v82: a GALA method of a generic type declared in Go records the names its
+// receiver gives the type parameters (MethodMetadata.ReceiverTypeParams). A v81
+// payload lacks them, so a call would not substitute the type arguments.
+//
+// v83: a default's scope lists the package's unexported embed vals among its
+// private vals. A v82 payload leaves them out.
+const CacheVersion = "v83"
 
 // CompilerVersion is set by the CLI to include the compiler version and git commit
 // in the cache directory path. When the transpiler binary is upgraded, the cache path

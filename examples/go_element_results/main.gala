@@ -1,0 +1,66 @@
+package main
+
+import (
+    "fmt"
+    "martianoff/gala/examples/go_struct_bridge"
+    "strconv"
+    "strings"
+)
+
+// A call of a Go function with several results that a slice, array or map holds
+// is one GALA value, as a call of one bound to a name is.
+
+func parse(s string) (int, error) = go_struct_bridge.NewParser().Steps[0](s)
+
+func count(xs ...any) int = xs.Size()
+
+// A parameter named like an imported package
+func titled(strings go_struct_bridge.Sink) string =
+    strings.Title(go_struct_bridge.NewParser().Steps[0]("3"))
+
+func titledAs[S go_struct_bridge.Titler](strings S) string =
+    strings.Title(go_struct_bridge.NewParser().Steps[0]("4"))
+
+func labeled(n int, rest ...any) string = s"$n and ${rest.Size()}"
+
+func main() {
+    val p = go_struct_bridge.NewParser()
+    val steps = p.Steps
+    val r = steps[0]("4")
+    Println(r, p.Steps[0]("x").IsFailure(), p.Pair[0]("5").Map((n) => n + 1), p.Named["len"]("abc"))
+    Println(steps[0]("7"), "last")
+    val text = steps[0]("8") match {
+        case Success(n) => s"got $n"
+        case Failure(_) => "failed"
+    }
+    Println(text, parse("9").GetOrElse(0), Try(steps[0]("x")).GetOrElse(-1))
+
+    // Several names take the results one by one
+    val n, err = steps[0]("3")
+    Println(n, err == nil)
+
+    // So do the parameters of a function value, a variadic or a Go function
+    val both = (n int, e error) => if (e == nil) n else -1
+    Println(both(steps[0]("6")), both(p.Steps[0]("x")), go_struct_bridge.Both(steps[0]("2")))
+    Println(count(steps[0]("1")), labeled(steps[0]("1")), count(steps[0]("1"), 2))
+
+    // And those of any other callee
+    val sink = go_struct_bridge.NewSink()
+    var held = both
+    val pointer = &held
+    Println(sink.Put(steps[0]("3")), (*pointer)(steps[0]("4")), both((steps[0]("5"))))
+    Println(((xs ...any) => xs.Size())(steps[0]("3")), ((a int, e error) => a)(steps[0]("2")))
+    fmt.Println(steps[0]("6"))
+    val a, b, c, d, e, f, g, h, i, j, k = go_struct_bridge.Wide[0]()
+    Println(a + b + c + d + e + f + g + h + i + j + k)
+
+    // A lambda Go calls with several results
+    Println(go_struct_bridge.Parse((s) => steps[0](s), "7"), go_struct_bridge.Parse((s) => { return steps[0](s) }, "x"))
+    Println(go_struct_bridge.Parse((s) => { return strconv.Atoi(s) }, "8"))
+
+    // Several names bound to a call in parentheses
+    val x, xErr = (steps[0]("3"))
+    var y, yErr = ((steps[0]("4")))
+    y, yErr = (steps[0]("5"))
+    Println(x, xErr == nil, y, yErr == nil, titled(sink), titledAs(sink), strings.ToUpper("ok"))
+}

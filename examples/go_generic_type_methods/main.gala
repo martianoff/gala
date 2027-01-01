@@ -1,0 +1,54 @@
+package main
+
+import "martianoff/gala/examples/go_generic_type_methods/lib"
+
+// Named like a type parameter of the receivers
+struct A(X int)
+
+func main() {
+    val box = lib.MakeBox(3)
+    Println(box.Fold(0, (acc, x) => acc + x), box.Fold("n", (acc, x) => s"$acc$x"))
+    Println(box.Twice((x) => x * 2), box.Twice((x int) => x + 1), box.Twice(_ * 3))
+
+    // The results are typed, and by-name and default arguments fill in
+    val text = lib.MakeBox("ab").Twice((s) => s + "!")
+    Println(text.Size(), box.Or(None()), box.Or(Some(5), extra = 2).V1)
+    val folded = box.Fold(None[int](), (acc, x) => Some(acc.GetOrElse(1) + x))
+    Println(folded.Map((n) => n + 1))
+
+    var changing = lib.MakeBox(10)
+    changing.Update((x) => x + 1)
+    Println(changing.Get())
+
+    // Two parameters, which a receiver may name the other way round
+    val p = lib.Pair[string, int](Key = "k", Val = 2)
+    Println(p.Both((k, v) => s"$k=$v"), p.Swap().Both((v, k) => v * k.Size()))
+
+    lib.MakeBag("a", "bcd").Each((x) => Println(x.Size()))
+    Println(lib.SumTwice(), lib.Same("same"))
+
+    Println(box.With(1), box.Other(1), box.Opt("a"), box.Pick("u"), box.Uses(), box.Use2())
+    Println(box.Plain(), box.Check(1), box.InBody(), lib.TryOf(box))
+    val conv = box.Conv[string]
+    Println(conv((x) => s"c$x"), box.Value((x) => s"v$x"), lib.ValueOf(box, (x) => s"w$x"))
+    Println(p.ShowSwapped(p.Swap()), lib.TagNested(lib.MakeBox(Some(1))), p.Show(3), box.Tag(4), box.Same[int](6))
+    val q = lib.Pair[int, A](Key = 3, Val = A(1))
+    Println(q.Opt(3), q.Again(4), q.GetOr(A(2)), lib.OptOf(q))
+
+    // A rune prints as the character it is, as of a type GALA declares
+    val letter = lib.MakeBox('b')
+    Println(s"${letter.Twice((r) => r)}")
+
+    // Left-out defaults of receivers that reuse the names
+    val si = lib.Pair[string, int](Key = "k", Val = 2)
+    Println(lib.RedeclaredOf(lib.Pair[string, string](Key = "x", Val = "y")))
+    Println(si.KindsSwapped(si.Swap()), lib.KindsNested(lib.Pair[Option[int], string](Key = Some(1), Val = "v")))
+    Println(si.FlipSwapped(si.Swap()), q.Kinds(1), q.Flip(1))
+    val duo = lib.Duo("d", 3)
+    Println(duo.ShowSwapped(lib.Duo(4, "e")), duo.KindsSwapped(lib.Duo(4, "e")), lib.Duo(1, A(2)).Kinds(1))
+    Println(lib.PairSwapped("a", 1), lib.Nested(1, "x"), lib.Kind(lib.AmountSwapped(1, int64(2)).Of))
+    Println(lib.ShowSwapped(1, lib.Mark(5)), lib.LookSwapped(1, lib.Spot(3, 4)), lib.LookSwapped(1, lib.Plus(6)))
+    Println(lib.LookSwapped("s", Some(7)), lib.LookSwapped("s", 8))
+    Println(lib.Duo(1, lib.Spot(9, 0)).LookSwapped(lib.Duo(lib.Spot(9, 0), 1)), duo.LookSwapped(lib.Duo(4, "e")))
+    Println(lib.MeSwapped(lib.Kg(1), lib.Lb(2)), lib.HeadSwapped("x", lib.Row("first")))
+}

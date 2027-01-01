@@ -416,6 +416,7 @@ go_test(
         "recursive_immutable_test.go",
         "resource_inference_test.go",
         "resource_lambda_types_test.go",
+        "respelled_default_test.go",
         "returned_lambda_test.go",
         "rich_diagnostics_test.go",
         "same_name_import_test.go",

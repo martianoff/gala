@@ -251,3 +251,72 @@ func Hold[A any](v A, o Option[A] = Some(v)) Option[A] = o
 		})
 	}
 }
+
+// TestPlainNamesBesideRespelledTypeArgs pins that a library's .go names and
+// embed vals are read as the library's in a default whose type arguments reuse
+// the declaration's type parameter names (#1979), and in the default of a GALA
+// method of a generic Go type (#1956).
+func TestPlainNamesBesideRespelledTypeArgs(t *testing.T) {
+	files := map[string]string{
+		"go.mod":   "module example.com/def\n\ngo 1.25\n",
+		"gala.mod": "module example.com/def\n",
+		"lib/lib.gala": `package lib
+
+embed val Text = "t.txt"
+
+struct Pair[A any, B any](L A, R B)
+
+func (p Pair[A, B]) Swap() Pair[B, A] = Pair(p.R, p.L)
+
+func (p Pair[A, B]) Or(l Option[A] = Some(p.L), n int = Max + Text.Size()) string = s"$l $n"
+
+func Show[A any, B any](a A, b B, f func(A, B) string = (x, y) => s"$x $y $Max $Text") string = f(a, b)
+
+func (b Box[E]) Get(o Option[E] = Some(b.V), n int = Max) string = s"${o} $n"
+
+func (b Box[E]) Map(f func(E) string = (x) => s"$x $Text") string = f(b.V)
+`,
+		"lib/names.go": `package lib
+
+var Max = 5
+
+type Box[T any] struct{ V T }
+
+func MakeBox[T any](v T) Box[T] { return Box[T]{V: v} }
+
+type A struct{ N int }
+
+type User struct{ N int }
+`,
+		"lib/t.txt": "hey",
+		"main.gala": `package main
+
+import "example.com/def/lib"
+
+struct User(Name string)
+
+var Max = 100
+
+val Text = "mine"
+
+func flip[A any, B any](a A, b B) string = s"${lib.Pair(b, a).Or()} ${lib.Pair(a, b).Swap().Or()} ${lib.Show(b, a)}"
+
+func boxed[E any](e E) string = s"${lib.MakeBox(Some(e)).Get()} ${lib.MakeBox(e).Map()}"
+
+func main() {
+    Println(flip("a", 1), boxed(User("u")))
+    Println(lib.MakeBox(User("v")).Get(), lib.MakeBox(User("w")).Map(), lib.Show(User("x"), 2))
+}
+`,
+	}
+	got, err := transpileInModule(t, files, "main.gala")
+	require.NoError(t, err)
+	for _, want := range []string{
+		"std.Some[B]{}", "std.Some[User]{}", "std.Some[std.Option[E]]{}",
+		"lib.Max + utf8.RuneCountInString(lib.Text)", "func(x B, y A) string", "func(x User, y int) string", "func(x User) string", "func(x E) string",
+	} {
+		assert.Contains(t, got, want)
+	}
+	assert.NotContains(t, got, "lib.User")
+	assert.NotContains(t, got, "lib.A]")
+}

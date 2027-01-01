@@ -1,0 +1,195 @@
+package lib
+
+// Each receiver names the type parameters its own way.
+
+func (b Box[T]) Fold[U any](zero U, f func(U, T) U) U = f(zero, b.V)
+
+func (b Box[E]) Twice(f func(E) E) E = f(f(b.V))
+
+func (b Box[A]) Or(other Option[A], extra int = 1) Tuple[A, int] = (other.GetOrElse(b.V), extra)
+
+func (b *Box[E]) Update(f func(E) E) {
+    b.V = f(b.V)
+}
+
+func (p Pair[A, B]) Swap() Pair[B, A] = Pair[B, A](Key = p.Val, Val = p.Key)
+
+func (p Pair[V, K]) Both[R any](f func(V, K) R) R = f(p.Key, p.Val)
+
+func (b Bag[X]) Each(f func(X)) {
+    for _, x := range b {
+        f(x)
+    }
+}
+
+// Defaults that name the receiver's type parameter, left out below
+func (b Box[T]) With(n int, f func(T) T = (x T) => x) T = f(b.V)
+
+func (b Box[E]) Other(n int, f func(E) E = (x E) => x) E = f(b.V)
+
+func (b Box[E]) Opt[T any](x T, o Option[T] = None[T]()) T = o.GetOrElse(x)
+
+func (b Box[E]) Pick[U any](u U, o Option[E] = None[E]()) Tuple[U, E] = (u, o.GetOrElse(b.V))
+
+// Go results, and a method value
+func (b Box[E]) Plain() (E, error) = (b.V, nil)
+
+func (b Box[E]) Check[U any](u U) (E, error) = (b.V, nil)
+
+func (b Box[E]) Conv[U any](f func(E) U) U = f(b.V)
+
+// Calls from the type's other methods, and from functions whose type parameter
+// has a name of the receiver's or of the Go declaration
+func (b Box[T]) Uses() Tuple[T, T] = (b.With(1), b.Other(1))
+
+func (b Box[E]) Use2() Tuple[E, E] = (b.With(1), b.Other(n = 1))
+
+func (b Box[E]) InBody() Option[E] {
+    val r = b.Plain()
+    val c = b.Check("u")
+    return r.ToOption().FlatMap((x) => c.ToOption()).Map((x) => x)
+}
+
+func (b Box[E]) Value(f func(E) string) string {
+    val g = b.Conv[string]
+    return g(f)
+}
+
+func ValueOf[E any](b Box[E], f func(E) string) string {
+    val g = b.Conv[string]
+    return g(f)
+}
+
+func TryOf[T any](b Box[T]) Try[T] = b.Plain().Map((x) => x)
+
+// A receiver whose type arguments reuse the names in another place
+func (p Pair[A, B]) Show(n int, t Tuple[A, B] = (p.Key, p.Val)) string = s"$n ${t.V1} ${t.V2}"
+
+func (p Pair[A, B]) ShowSwapped(q Pair[B, A]) string = q.Show(1)
+
+func (b Box[A]) Tag(n int, t Tuple[A, int] = (b.V, 1)) string = s"$n ${t.V2}"
+
+func TagNested[A any](b Box[Option[A]]) string = b.Tag(7)
+
+// A type parameter of the receiver's that the method declares again
+func (p Pair[A, B]) Opt[A any](x A, f func(A) int = (a) => 5) int = f(x)
+
+func (p Pair[A, B]) Again[A any](x A, o Option[A] = Some(x)) A = o.GetOrElse(x)
+
+func (p Pair[K, V]) GetOr[V any](d V, pick func(V) V = (v) => v) V = pick(d)
+
+// Defaults that name the receiver's parameters, for receivers that reuse them
+func (p Pair[A, B]) Redeclared[A any](n int, t Tuple[A, Option[B]] = (p.Key, None[B]())) string = s"$t"
+
+func (p Pair[A, B]) Kinds(n int, a Option[A] = None[A](), b Option[B] = Some(p.Val)) string = s"${Kind(a)} ${Kind(b)}"
+
+func (p Pair[A, B]) Flip(n int, f func(A, B) Tuple[B, A] = (a, b) => (b, a)) Tuple[B, A] = f(p.Key, p.Val)
+
+func RedeclaredOf[B any](q Pair[B, B]) string = q.Redeclared(1)
+
+func (p Pair[A, B]) KindsSwapped(q Pair[B, A]) string = q.Kinds(1)
+
+func (p Pair[A, B]) FlipSwapped(q Pair[B, A]) Tuple[A, B] = q.Flip(1)
+
+func KindsNested[A any, B any](q Pair[Option[B], A]) string = q.Kinds(1)
+
+// The same on a type GALA declares
+struct Duo[A any, B any](Key A, Val B)
+
+func (p Duo[A, B]) Show(n int, t Tuple[A, B] = (p.Key, p.Val)) string = s"$n ${t.V1} ${t.V2}"
+
+func (p Duo[A, B]) ShowSwapped(q Duo[B, A]) string = q.Show(1)
+
+func (p Duo[A, B]) Kinds(n int, a Option[A] = None[A](), b Option[B] = None[B]()) string = s"${Kind(a)} ${Kind(b)}"
+
+func (p Duo[A, B]) KindsSwapped(q Duo[B, A]) string = q.Kinds(1)
+
+func pairUp[A any, B any](a A, b B, t Tuple[A, B] = (a, b)) Tuple[A, B] = t
+
+func PairSwapped[A any, B any](a A, b B) Tuple[B, A] = pairUp(b, a)
+
+// A default that leaves out another
+func inner[A any, B any](x A, y B, t string = Kind(None[A]()) + " " + Kind(None[B]())) string = t
+
+func outer[A any, B any](a A, b B, s string = inner(b, None[A]())) string = s
+
+func Nested[A any, B any](a A, b B) string = outer(b, a)
+
+// A default built from a constant of the use site's type
+struct Amount[T Num](Of T)
+
+func amount[A Num, B Num](a A, b B, q Amount[A] = Amount(1)) Amount[A] = q
+
+func AmountSwapped[A Num, B Num](a A, b B) Amount[B] = amount(b, a)
+
+// Defaults that print or match an earlier parameter or a field
+struct Mark(var N int)
+
+func (m *Mark) String() string = s"<${m.N}>"
+
+struct Spot(X int, Y int)
+
+sealed type Sign {
+    case Plus(N int)
+    case Zero()
+}
+
+func show[A any, B any](a A, b B, t string = s"$a") string = t
+
+func ShowSwapped[A any, B any](a A, b B) string = show(b, a)
+
+func look[A any, B any](a A, b B, t string = a match {
+    case Spot(x, _) => s"spot $x"
+    case Plus(n) => s"plus $n"
+    case Some[int](n) => s"some $n"
+    case _ => "other"
+}) string = t
+
+func LookSwapped[A any, B any](a A, b B) string = look(b, a)
+
+func (p Duo[A, B]) Look(n int, t string = p.Key match {
+    case Spot(x, _) => s"spot $x"
+    case _ => s"key ${p.Key}"
+}) string = t
+
+func (p Duo[A, B]) LookSwapped(q Duo[B, A]) string = q.Look(1)
+
+// Defaults that call a method of the type parameters' constraints
+type Self[T any] interface {
+    Me() T
+}
+
+type First[T any] interface {
+    Head() T
+}
+
+struct Kg(N int)
+
+func (k Kg) Me() Kg = k
+
+struct Row(Name string)
+
+func (r Row) Head() string = r.Name
+
+func force[T any](x func() T) string = s"${x()}"
+
+func me[A Self[A], B Self[B]](a A, b B, t string = force(() => a.Me())) string = t
+
+func MeSwapped[A Self[A], B Self[B]](a A, b B) string = me(b, a)
+
+func head[A First[B], B any](a A, b B, ok bool = Try(() => a.Head()).IsSuccess(), h B = a.Head()) string = s"$ok $h"
+
+func HeadSwapped[A any, B First[A]](a A, b B) string = head(b, a)
+
+struct Lb(N int)
+
+func (l Lb) Me() Lb = l
+
+func OptOf[A any](p Pair[int, A]) int = p.Opt(1)
+
+func (b Box[E]) Same[E any](e E) E = e
+
+// Calls in the package itself
+func SumTwice() int = MakeBox(3).Twice((x) => x * 2) + MakeBox(1).Fold(0, (acc, x) => acc + x)
+
+func Same[E any](x E) E = MakeBox(x).Twice((y) => y)
