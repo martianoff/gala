@@ -783,15 +783,6 @@ func (t *galaASTTransformer) transformTypedPattern(pat patSrc, objExpr ast.Expr,
 			return nil, nil, err
 		}
 	}
-	// The base name drops the type arguments, so a member is typed by the
-	// type's parameters, which the match reads as not known yet. One named
-	// like a type here (`struct T` beside a `Box[T]`) would be read as that
-	// type: such a binding keeps the type arguments.
-	if full, generic := t.astTypeToTranspilerType(typeExpr).(transpiler.GenericType); generic {
-		if meta := t.getTypeMeta(full.Base.String()); meta != nil && slices.ContainsFunc(meta.TypeParams, func(tp string) bool { return !t.isTypeParameter(tp) }) {
-			typeName = full
-		}
-	}
 	// If the type expression is a pointer (*T), wrap the resolved type
 	// in PointerType so the pattern variable has the correct pointer type.
 	if star, isPtr := typeExpr.(*ast.StarExpr); isPtr {

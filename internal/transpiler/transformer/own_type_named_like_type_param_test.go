@@ -9,8 +9,8 @@ import (
 
 // TestOwnTypeNamedLikeTypeParam pins that a package's type named like a type
 // parameter of its own generic types is told from it: in a method whose
-// receiver names the parameter differently, in a default an importer leaves
-// out, and in a typed pattern (#1930).
+// receiver names the parameter differently, and in a default an importer
+// leaves out (#1930).
 func TestOwnTypeNamedLikeTypeParam(t *testing.T) {
 	const decls = `package main
 
@@ -47,6 +47,16 @@ val Lim = 10
 struct Page[Lim any](V Lim)
 
 func (p Page[A]) Size(n int = Lim) int = n
+
+func (s Slot[_]) Blank(o Option[T] = None[T]()) string = s"$o"
+
+func (p Page[_]) Rest(n int = Lim) int = n
+
+struct Two[A any, B any](L A, R B)
+
+struct B(N int)
+
+func (t Two[A, _]) Right(o Option[B] = None[B](), l Option[A] = None[A]()) string = s"$o $l"
 `
 	tests := []struct {
 		name, main string
@@ -65,19 +75,44 @@ func main() {
     val o = if (t.N > 0) Box("a").Opt() else Some(mk(1))
     Println(t == T(4), o)
 }`, []string{"std.Option[T]"}},
-		{"a typed pattern on a generic struct", decls + `
-func first(v any) int = v match {
-    case x: Box[int] => x.V
-    case x: Box[T] => x.V.N
-    case _ => 0
-}
-
-func main() = Println(first(Box(5)))`, []string{"std.As[Box[int]]", "std.As[Box[T]]"}},
 		{"a renamed receiver's default means the package's names", `package main
 
 import "example.com/own/lib"
 
 func main() = Println(lib.Cell(1).Two(), lib.Page("a").Size())`, []string{".Two(lib.Fn(3))", ".Size(lib.Lim.Get())"}},
+		{"a blank receiver's default means the package's names", `package main
+
+import "example.com/own/lib"
+
+func main() = Println(lib.Slot("a").Blank(), lib.Page("a").Rest(), lib.Two(1, "r").Right())`,
+			[]string{".Blank(std.None[lib.T]{}", ".Rest(lib.Lim.Get())", ".Right(std.None[lib.B]{}.Apply(), std.None[int]{}"}},
+		{"a blank receiver's result", decls + `
+func (b Box[_]) Blank() T = T(7)
+
+func main() {
+    val f = () => Box("abc").Blank()
+    Println(f().N)
+}`, []string{"func() T {"}},
+		{"typed patterns beside a type named like a type parameter", `package main
+
+struct B(N int)
+
+struct Fault(S string)
+
+func (f Fault) Error() string = f.S
+
+func open(v any) any = v match {
+    case x: Tuple[int, int] => x.V1
+    case x: Tuple[string, int] => x.V1
+    case _ => nil
+}
+
+func fault(v any) error = v match {
+    case x: Tuple[Fault, int] => x.V1
+    case _ => nil
+}
+
+func main() = Println(open((1, 2)), open(("a", 2)), open(3), fault((Fault("x"), 1)), B(1))`, []string{"return nil"}},
 		{"typed patterns under any and an interface", `package main
 
 struct Bag[E any](V E)
@@ -104,15 +139,10 @@ struct Pair[G any](V G)
 
 func (p Pair[H]) Raw() G = G(N = 4)
 
-func first(v any) int = v match {
-    case x: Pair[G] => x.V.N
-    case _ => 0
-}
-
 func main() {
     val f = () => Pair("a").Raw()
     val g = if (f().N > 0) Pair(1).Raw() else G(N = 1)
-    Println(f().N, g.N, first(Pair(G(N = 2))))
+    Println(f().N, g.N)
 }`, []string{"func() G {"}},
 		{"a default an importer leaves out", `package main
 

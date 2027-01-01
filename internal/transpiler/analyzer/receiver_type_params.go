@@ -30,9 +30,10 @@ func methodTypeParamScope(recvNames, typeTypeParams, methodTypeParams []string) 
 // `func (b Box[U]) M[T any]` on a `Box[T]`) gets a name no other parameter
 // has. One of the package's types they would capture (the `T` of `func (b
 // Box[U]) Raw() T` beside a `struct T`, which package main records by its
-// bare name) is spelled with pkg, the package's name.
-// meta is left as is when the receiver names none of the type's
-// parameters differently, or does not name as many as the type declares.
+// bare name) is spelled with pkg, the package's name; a receiver that leaves
+// a parameter unnamed (`Box[_]`) leaves its name to the package too. meta is
+// left as is when the receiver names the type's parameters as the type does,
+// or does not name as many as the type declares.
 func renameReceiverTypeParams(meta *transpiler.MethodMetadata, recvNames, typeTypeParams []string, pkg string) {
 	if len(recvNames) != len(typeTypeParams) {
 		return
@@ -43,9 +44,6 @@ func renameReceiverTypeParams(meta *transpiler.MethodMetadata, recvNames, typeTy
 			renames[name] = transpiler.BasicType{Name: declared}
 		}
 	}
-	if len(renames) == 0 {
-		return
-	}
 	for _, name := range typeTypeParams {
 		// Neither the receiver nor the method declares it here, so a bare
 		// name in the signature is a type's.
@@ -53,6 +51,9 @@ func renameReceiverTypeParams(meta *transpiler.MethodMetadata, recvNames, typeTy
 			renames[name] = transpiler.NamedType{Package: pkg, Name: name}
 			meta.OuterNames = append(meta.OuterNames, name)
 		}
+	}
+	if len(renames) == 0 {
+		return
 	}
 	methodParams := slices.Clone(meta.TypeParams)
 	taken := slices.Concat(recvNames, typeTypeParams, meta.TypeParams)
