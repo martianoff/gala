@@ -2625,10 +2625,23 @@ func (t *galaASTTransformer) boundGoFuncSlot(sig *transpiler.GoFuncSignature, pa
 	if ft := t.resolveTranspilerTypeAsFuncType(bound); ft != nil {
 		return *ft
 	}
-	if ft := t.goNamedFuncTypeOf(bound); ft != nil {
-		return *ft
-	}
 	return transpiler.NilType{}
+}
+
+// isPlaceholderForTypeParam reports whether v, an argument for a parameter
+// typed param of the generic Go function sig, may be a placeholder lambda
+// filling a type parameter itself (boundGoFuncSlot). In an enclosing
+// placeholder lambda the `_` is that one's.
+func (t *galaASTTransformer) isPlaceholderForTypeParam(sig *transpiler.GoFuncSignature, param transpiler.Type, v argValue) bool {
+	if v.spread || !v.expr.ok() || !isTypeParamOf(sig, param) || countPlaceholders(v.expr) == 0 {
+		return false
+	}
+	for sc := t.currentScope; sc != nil && !sc.hidesPlaceholder; sc = sc.parent {
+		if sc.placeholder != nil {
+			return false
+		}
+	}
+	return true
 }
 
 // maskOpenResults is results, the substituted form of declared, with each
@@ -3594,9 +3607,7 @@ func (t *galaASTTransformer) transformFunctionArgs(
 		}
 		if genericGo && (t.readsGenericGoSlot(v, expectedType) || !v.spread && t.readsGenericGoSlot(v, goSigParamType(goSig, slotIdx))) {
 			expectedType = t.genericGoLambdaSlot(goSig, slotIdx, lowered(), fun)
-		} else if param := goSigParamType(goSig, slotIdx); genericGo && !v.spread && isTypeParamOf(goSig, param) && v.expr.ok() && countPlaceholders(v.expr) > 0 {
-			// A placeholder lambda where the type parameter is bound to a
-			// function type; else the `_` is an enclosing one's.
+		} else if param := goSigParamType(goSig, slotIdx); genericGo && t.isPlaceholderForTypeParam(goSig, param, v) {
 			if bound := t.boundGoFuncSlot(goSig, param, lowered(), fun); !transpiler.IsUnusable(bound) {
 				expectedType = bound
 			}
@@ -3840,7 +3851,7 @@ func (t *galaASTTransformer) transformFunctionArgs(
 		}
 
 		// Positional argument, or one passed by name to a Go function.
-		if argName != "" && genericGo && !v.spread && t.readsGenericGoSlot(v, goSigParamType(goSig, slotIdx)) {
+		if param := goSigParamType(goSig, slotIdx); argName != "" && genericGo && !v.spread && (t.readsGenericGoSlot(v, param) || t.isPlaceholderForTypeParam(goSig, param, v)) {
 			deferred = append(deferred, deferredArg{v, argName, slotIdx})
 			continue
 		}

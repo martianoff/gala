@@ -7394,7 +7394,10 @@ gala_exec_test(
     name = "go_generic_lambda_type_param",
     src = "go_generic_lambda_type_param.gala",
     expected = "go_generic_lambda_type_param.out",
-    deps = ["//go_interop"],
+    deps = [
+        "//collection_immutable",
+        "//go_interop",
+    ],
 )
 
 # A function in a slice or map field is called by its index (#1943)
