@@ -781,8 +781,7 @@ func (t *galaASTTransformer) inferCallIdentType(e *ast.CallExpr, id *ast.Ident, 
 	// In another package's default the function is one of that package's.
 	goPkg := t.packageName
 	if t.loweringForeignDefault() {
-		goPkg = ""
-		if scope := t.loweringDefault.src.Scope; scope != nil {
+		if scope := t.loweringDefault.src.Scope; scope != nil && !t.importManager.IsDotImportedPath(scope.PkgPath) {
 			goPkg = scope.PkgPath
 		}
 	}

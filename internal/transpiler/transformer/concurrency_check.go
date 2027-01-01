@@ -442,7 +442,7 @@ func (t *galaASTTransformer) isForeignDefaultName(name string) bool {
 		return false
 	}
 	s := t.bindingScope(name)
-	return s != nil && s.parent == nil
+	return s != nil && (s.parent == nil || s.defaultPlain[name])
 }
 
 // valueUses is c with only the uses that read a value, and false when it has

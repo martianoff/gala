@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"martianoff/gala/galaerr"
@@ -661,7 +662,6 @@ func (t *galaASTTransformer) lowerDefaultExpr(src defaultSource, useLine, useCol
 		// package, only those.
 		t.pushScope()
 		defer t.popScope()
-		t.currentScope.defaultPackage = true
 		register := func(vals map[string]*transpiler.PackageValMetadata) {
 			for name, meta := range vals {
 				if _, bound := t.currentScope.vals[name]; !bound && meta != nil {
@@ -738,7 +738,8 @@ func (t *galaASTTransformer) lowerDefaultExpr(src defaultSource, useLine, useCol
 		expr, err = t.qualifyDefaultExpr(expr, src)
 	}
 	if expr != nil {
-		// What is left as written is no name of a default this one is in.
+		// What is left as written is no name of a default this one is in
+		// (one of a package that default's file dot-imports: defaultNames).
 		ast.Inspect(expr, func(n ast.Node) bool {
 			if id, ok := n.(*ast.Ident); ok && t.marked(id, operandDefaultText) {
 				t.operandMarks[id] &^= operandDefaultText
@@ -890,39 +891,52 @@ func (t *galaASTTransformer) declaringPackageVals(src defaultSource) map[string]
 // names src's text spells that are plain Go variables or constants, read
 // without a `.Get()`: the embed vals of the packages its file dot-imports and,
 // for a default of another package (own), that package's and the variables and
-// constants its hand-written .go files declare. A name the use site's file
-// sees as the same one, through a dot import of its own, is left to that.
+// constants its hand-written .go files declare. Not those of a package the
+// use site's file dot-imports: it names them as the default does, with
+// nothing of its own in their place.
 func (t *galaASTTransformer) registerPlainPackageVals(src defaultSource, own bool) {
 	paths := slices.Sorted(maps.Keys(src.Scope.DotImports))
 	if own && src.Scope.PkgPath != "" {
 		paths = slices.Insert(paths, 0, src.Scope.PkgPath)
 	}
-	for _, name := range transpiler.ReferencedNames(src.Text) {
-		if slices.Contains(src.typeParams, name) {
+	paths = slices.DeleteFunc(paths, t.importManager.IsDotImportedPath)
+	if len(paths) == 0 {
+		return
+	}
+	notInName := func(r rune) bool { return r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r) }
+	for _, name := range strings.FieldsFunc(src.Text, notInName) {
+		if slices.Contains(src.typeParams, name) || t.bindingScope(name) != nil {
 			continue
 		}
 		for _, path := range paths {
-			var typ transpiler.Type
-			if embed := t.embedValOf(path, name); embed != nil {
-				typ = embed.Type
-			}
-			if typ == nil && own && path == src.Scope.PkgPath {
-				key := path + "." + name
-				if typ = t.goTypeInfo.ValueType(key); typ != nil && t.goTypeInfo.UntypedConstants[key] && typ.String() != "string" {
-					// A number takes its type from where it goes, so it has
-					// none to be bound with.
-					typ = nil
-				}
-			}
-			if typ == nil {
-				continue
-			}
-			if t.bindingScope(name) == nil {
+			if typ := t.plainValueType(path, name, own && path == src.Scope.PkgPath); typ != nil {
 				t.addVar(name, typ)
+				if t.currentScope.defaultPlain == nil {
+					t.currentScope.defaultPlain = map[string]bool{}
+				}
+				t.currentScope.defaultPlain[name] = true
+				break
 			}
-			break
 		}
 	}
+}
+
+// plainValueType is the type of the embed val name of the package at path or,
+// with goDecls, of the variable or constant its .go files declare; nil for
+// none, and for an untyped number, which takes its type from where it goes.
+func (t *galaASTTransformer) plainValueType(path, name string, goDecls bool) transpiler.Type {
+	if embed := t.embedValOf(path, name); embed != nil {
+		return embed.Type
+	}
+	if !goDecls {
+		return nil
+	}
+	key := path + "." + name
+	typ := t.goTypeInfo.ValueType(key)
+	if typ != nil && t.goTypeInfo.UntypedConstants[key] && typ.String() != "string" {
+		return nil
+	}
+	return typ
 }
 
 // embedValOf is importedEmbedVal of name, the package at path's, or nil.

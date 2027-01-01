@@ -10,8 +10,7 @@ import (
 
 // TestDefaultReadsPlainPackageNames pins that another package's default reads
 // its own package's Go-declared names (#1946) and embed vals (#1967), named or
-// dot-imported, whatever the caller declares under them, and that a default it
-// calls for does not take them for the caller's locals (#1964).
+// dot-imported, whatever the caller declares under them.
 func TestDefaultReadsPlainPackageNames(t *testing.T) {
 	const lib = `package lib
 
@@ -71,8 +70,8 @@ func main() = Println(lib.Run(), lib.Sum(), lib.Size(), lib.Same(), lib.Far(), l
 		{"functions of the names", "func Max() int = 1\n\nfunc Lim(s string) string = s\n\nfunc Text() int = 2", wantNamed},
 		{"a dot import", `import . "example.com/def/lib"
 
-func main() = Println(Run(), Sum(), Size(), Same(), Far(), Nested())`,
-			[]string{"Run(Max)", "Sum(Min + Lim())", "Same(Text)", "Nested(Run(Max) + Plain(Base.Get()))"}},
+func main() = Println(Run(), Sum(), Same(), Far())`,
+			[]string{"Run(Max)", "Sum(Min + Lim())", "Same(Text)", "Far(third.Third)"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -340,4 +339,115 @@ func main() {
 	}
 	assert.NotContains(t, got, "lib.User")
 	assert.NotContains(t, got, "lib.A]")
+}
+
+// TestPlainNamesLeaveTheRestAlone pins defaults that reading a library's .go
+// names and embed vals as the library's must not break: for a caller that
+// dot-imports the library, a lambda that crosses a concurrency boundary and a
+// value of an unexported type; and a name that only looks like an unexported
+// embed val.
+func TestPlainNamesLeaveTheRestAlone(t *testing.T) {
+	files := map[string]string{
+		"go.mod":   "module example.com/def\n\ngo 1.25\n",
+		"gala.mod": "module example.com/def\n",
+		"lib/lib.gala": `package lib
+
+import . "martianoff/gala/concurrent"
+
+embed val text = "t.txt"
+
+embed val banner = "t.txt"
+
+func Raw() string = text + banner
+
+func Logged(d Future[int] = Future(() => {
+    Log.Println("hi")
+    1
+})) int = d.Await().Get()
+
+func Ready(ok bool = Try(() => NewClient()).IsSuccess()) bool = ok
+
+func Shown(s string = s"${Try(() => Hidden)}") string = s
+
+func Opt[text any](v text, o Option[text] = Some[text](v)) string = s"$o"
+
+func Keep[A any](v A, f func(A) Option[A] = (x) => {
+    // no banner here
+    Some(x)
+}) string = s"${f(v)}"
+`,
+		"lib/names.go": `package lib
+
+import (
+	"log"
+	"os"
+)
+
+var Log = log.New(os.Stdout, "", 0)
+
+type client struct{ N int }
+
+func NewClient() *client { return &client{9} }
+
+var Hidden = client{8}
+`,
+		"lib/t.txt": "emb",
+	}
+	for name, main := range map[string]string{
+		"a dot import": `import . "example.com/def/lib"
+
+func main() = Println(Logged(), Ready(), Shown(), Opt(1))`,
+		"a named import": `import "example.com/def/lib"
+
+var Log = "mine"
+
+struct banner(S string)
+
+func main() = Println(lib.Logged(), lib.Opt(1), lib.Keep(banner("a")), Log)`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			files["main.gala"] = "package main\n\n" + main + "\n"
+			_, err := transpileInModule(t, files, "main.gala")
+			require.NoError(t, err)
+		})
+	}
+}
+
+// TestNestedDefaultEmbedVal pins that a default which calls for a default of a
+// package its own file dot-imports reads that package's embed val, whatever
+// the caller declares under the name.
+func TestNestedDefaultEmbedVal(t *testing.T) {
+	got, err := transpileInModule(t, map[string]string{
+		"go.mod":      "module example.com/def\n\ngo 1.25\n",
+		"gala.mod":    "module example.com/def\n",
+		"third/t.txt": "right",
+		"third/third.gala": `package third
+
+embed val Text = "t.txt"
+
+func Fe(s string = Text) string = s
+`,
+		"lib/lib.gala": `package lib
+
+import . "example.com/def/third"
+
+func F(s string = Fe()) string = s
+
+func G(s string = Text) string = s
+
+func H(s string = G() + Fe()) string = s
+`,
+		"main.gala": `package main
+
+import "example.com/def/lib"
+
+var Text = "mine"
+
+func main() = Println(lib.F(), lib.G(), lib.H(), Text)
+`,
+	}, "main.gala")
+	require.NoError(t, err)
+	assert.Contains(t, got, "lib.F(third.Fe(third.Text))")
+	assert.Contains(t, got, "lib.G(third.Text)")
+	assert.Contains(t, got, "lib.H(lib.G(third.Text) + third.Fe(third.Text))")
 }

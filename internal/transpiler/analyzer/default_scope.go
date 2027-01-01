@@ -196,12 +196,8 @@ func (r *defaultScopeRecorder) record(pkgAST *transpiler.RichAST, canonical func
 			if r.privateVals[word] && !slices.Contains(scope.PrivateVals, word) {
 				scope.PrivateVals = append(scope.PrivateVals, word)
 			}
-		}
-		if len(r.privateEmbeds) > 0 {
-			for _, name := range transpiler.ReferencedNames(def.Text) {
-				if r.privateEmbeds[name] && !slices.Contains(scope.PrivateVals, name) {
-					scope.PrivateVals = append(scope.PrivateVals, name)
-				}
+			if r.privateEmbeds[word] && !slices.Contains(scope.PrivateEmbeds, word) {
+				scope.PrivateEmbeds = append(scope.PrivateEmbeds, word)
 			}
 		}
 		def.Scope = scope

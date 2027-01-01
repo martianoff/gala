@@ -211,6 +211,7 @@ func (e *encoder) writeDefaultExpr(d transpiler.DefaultExpr) {
 		e.writeStringStringMap(d.Scope.Imports)
 		e.writeStringStringMap(d.Scope.DotImports)
 		e.writeStringSlice(d.Scope.PrivateVals)
+		e.writeStringSlice(d.Scope.PrivateEmbeds)
 	}
 }
 
@@ -757,6 +758,7 @@ func (d *decoder) readDefaultExpr() transpiler.DefaultExpr {
 		scope.Imports = d.readStringStringMap()
 		scope.DotImports = d.readStringStringMap()
 		scope.PrivateVals = d.readStringSlice()
+		scope.PrivateEmbeds = d.readStringSlice()
 		def.Scope = scope
 	}
 	return def

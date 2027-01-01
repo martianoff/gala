@@ -304,8 +304,9 @@ func (t *galaASTTransformer) qualifyDefaultExpr(expr ast.Expr, src defaultSource
 		// default's own text reads it: not a type of the use site that the
 		// call's type arguments bring, nor the qualifier of an import. A type
 		// parameter of the declaration is its own.
-		plain := scope.PkgPath != "" && t.marked(id, operandDefaultText) && !slices.Contains(src.typeParams, id.Name) &&
-			(t.embedValOf(scope.PkgPath, id.Name) != nil || t.goTypeInfo.HasQualified(scope.PkgPath+"."+id.Name))
+		written := scope.PkgPath != "" && t.marked(id, operandDefaultText) && !slices.Contains(src.typeParams, id.Name)
+		plain := written && (t.embedValOf(scope.PkgPath, id.Name) != nil || t.goTypeInfo.HasQualified(scope.PkgPath+"."+id.Name) ||
+			slices.Contains(scope.PrivateEmbeds, id.Name))
 		if !isVal && !private && !plain && !t.packageDeclares(owningPkg, id.Name) {
 			return t.qualifyDotImported(id, scope, qualified)
 		}
@@ -314,6 +315,9 @@ func (t *galaASTTransformer) qualifyDefaultExpr(expr ast.Expr, src defaultSource
 			return id
 		}
 		if dotted {
+			if plain {
+				t.noteDefaultName(id, scope.PkgPath, owningPkg)
+			}
 			return id
 		}
 		sel := &ast.SelectorExpr{X: ast.NewIdent(t.importQualifier(scope.PkgPath, owningPkg)), Sel: ast.NewIdent(id.Name)}
@@ -355,13 +359,40 @@ func (t *galaASTTransformer) qualifyDefaultExpr(expr ast.Expr, src defaultSource
 			}
 		}
 		for _, slot := range referenceSlots(n) {
-			if id, ok := (*slot).(*ast.Ident); ok && !bound[id.Name] {
+			id, ok := (*slot).(*ast.Ident)
+			if !ok {
+				continue
+			}
+			if from := t.defaultNames[id]; from != nil {
+				if !t.importManager.IsDotImportedPath(from.path) {
+					sel := &ast.SelectorExpr{X: ast.NewIdent(t.importQualifier(from.path, from.pkg)), Sel: ast.NewIdent(id.Name)}
+					qualified[sel] = true
+					*slot = sel
+				}
+				continue
+			}
+			if !bound[id.Name] {
 				*slot = rewriteIdent(id)
 			}
 		}
 		return true
 	})
 	return holder.X, err
+}
+
+// defaultName is the package a name a default reads belongs to.
+type defaultName struct{ path, pkg string }
+
+// noteDefaultName records that id, which a lowered default reads unqualified
+// because a dot import in force brings it, names a declaration of the package
+// at path, named pkg. The dot import may be that of a default this one is
+// lowered in, whose own use site has no such import: qualifying that one then
+// qualifies id too.
+func (t *galaASTTransformer) noteDefaultName(id *ast.Ident, path, pkg string) {
+	if t.defaultNames == nil {
+		t.defaultNames = map[*ast.Ident]*defaultName{}
+	}
+	t.defaultNames[id] = &defaultName{path, pkg}
 }
 
 // qualifyDotImported qualifies id, a bare name of a lowered default from
@@ -377,6 +408,9 @@ func (t *galaASTTransformer) qualifyDotImported(id *ast.Ident, scope *transpiler
 			continue
 		}
 		if t.importManager.IsDotImportedPath(path) {
+			if t.marked(id, operandDefaultText) {
+				t.noteDefaultName(id, path, pkgName)
+			}
 			return id
 		}
 		sel := &ast.SelectorExpr{X: ast.NewIdent(t.importQualifier(path, pkgName)), Sel: ast.NewIdent(id.Name)}

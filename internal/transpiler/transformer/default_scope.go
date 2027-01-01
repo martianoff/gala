@@ -196,7 +196,7 @@ func (t *galaASTTransformer) bindDefaultNames(expr ast.Expr, src defaultSource, 
 // scope binds name.
 func shadowedAt(s *scope, name string) bool {
 	for ; s != nil && s.parent != nil; s = s.parent {
-		if _, ok := s.vals[name]; ok && !s.defaultPackage {
+		if _, ok := s.vals[name]; ok && !s.defaultPlain[name] {
 			return true
 		}
 	}

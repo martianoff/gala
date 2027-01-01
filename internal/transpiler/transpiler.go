@@ -693,6 +693,9 @@ type DefaultScope struct {
 	// vals and vars that Text names. They are not visible to another
 	// package, so a use site there reports them.
 	PrivateVals []string
+	// PrivateEmbeds lists its unexported embed vals whose names occur in
+	// Text, as a reference or not: a use site reports one the default reads.
+	PrivateEmbeds []string
 }
 
 // ShorthandFieldType is the type recorded for a field of the shorthand form
