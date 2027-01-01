@@ -21,7 +21,8 @@ import (
 type defaultScopeRecorder struct {
 	pkgPath     string
 	quals       map[string]fileQualifiers // canonical file path -> its import table
-	privateVals map[string]bool           // the package's unexported package-level vals, vars and embed vals
+	privateVals map[string]bool           // the package's unexported package-level vals and vars
+	privateEmbeds map[string]bool         // and its unexported embed vals
 	// keepRecorded leaves a default that already has a scope as it is: one
 	// recorded when its package was loaded as a dependency, which also
 	// knows the package's private vals.
@@ -33,7 +34,7 @@ type defaultScopeRecorder struct {
 }
 
 func newDefaultScopeRecorder(pkgPath string) *defaultScopeRecorder {
-	return &defaultScopeRecorder{pkgPath: pkgPath, quals: map[string]fileQualifiers{}, privateVals: map[string]bool{}}
+	return &defaultScopeRecorder{pkgPath: pkgPath, quals: map[string]fileQualifiers{}, privateVals: map[string]bool{}, privateEmbeds: map[string]bool{}}
 }
 
 // addFile records one analyzed file of the package: its import table, and the
@@ -47,7 +48,7 @@ func (r *defaultScopeRecorder) addFile(canonFile string, quals fileQualifiers, r
 	}
 	for name := range res.PackageEmbedVals {
 		if !ast.IsExported(name) {
-			r.privateVals[name] = true
+			r.privateEmbeds[name] = true
 		}
 	}
 }
@@ -194,6 +195,13 @@ func (r *defaultScopeRecorder) record(pkgAST *transpiler.RichAST, canonical func
 			}
 			if r.privateVals[word] && !slices.Contains(scope.PrivateVals, word) {
 				scope.PrivateVals = append(scope.PrivateVals, word)
+			}
+		}
+		if len(r.privateEmbeds) > 0 {
+			for _, name := range transpiler.ReferencedNames(def.Text) {
+				if r.privateEmbeds[name] && !slices.Contains(scope.PrivateVals, name) {
+					scope.PrivateVals = append(scope.PrivateVals, name)
+				}
 			}
 		}
 		def.Scope = scope

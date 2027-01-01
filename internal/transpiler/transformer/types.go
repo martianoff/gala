@@ -98,6 +98,9 @@ func (t *galaASTTransformer) lowerType(s typeSrc) (ast.Expr, error) {
 				return ast.NewIdent("any"), nil
 			}
 			ident = ast.NewIdent(typeName)
+			if t.loweringDefault != nil {
+				t.markOperand(ident, operandDefaultText)
+			}
 			if t.activeTypeParams[typeName] && s.hasTypeArgs() {
 				return nil, t.typeParamMisuseErrorAt(s.at(), typeName, "takes no type arguments")
 			}

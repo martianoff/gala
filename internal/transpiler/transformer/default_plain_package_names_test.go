@@ -106,6 +106,8 @@ func main() = Println(Run(), Sum(), Size(), Same(), Far(), Nested())`,
 func TestDefaultKeepsUseSiteNames(t *testing.T) {
 	const lib = `package lib
 
+import "example.com/def/third"
+
 embed val hidden = "t.txt"
 
 func Hold[A any](v A, o Option[A] = Some(v)) Option[A] = o
@@ -119,12 +121,36 @@ func Scaled(x float64 = Two * 1.5) float64 = x
 func Lift(o Option[int] = Some(Lim()).Map((x) => x + 1)) Option[int] = o
 
 func Secret(s string = hidden) string = s
+
+func Plain[A any](v A, f func(A) string = (x) => "no $User") string = f(v)
+
+func Member[A any](v A, f func(A) string = (x) => s"${Def.User} $$User ${"User"} $x") string = f(v)
+
+func Both[A any, B any](v A, w B, f func(A) Option[A] = (x) => Some(x)) Option[A] = f(v)
+
+func MadeUser() User = MkUser()
+
+func Points() third.P = third.P(1)
+
+func HoldP[A any](v A, o Option[A] = Some(v), f func(A) A = (x) => x) Option[A] = o
+
+struct Token(Text string)
+
+func First(t Option[Token] = Some(Token("eof"))) Option[Token] = t
 `
 	const goSide = `package lib
 
 type User struct{ N int }
 
 type user struct{ N int }
+
+type lib struct{ pos int }
+
+func (l *lib) next() int { return l.pos }
+
+func MkUser() User { return User{1} }
+
+var Def = struct{ User string }{"u"}
 
 var Item = 3
 
@@ -157,6 +183,25 @@ func main() = Println(Hold(user("c")), App(user("d")))`, want: []string{"std.Som
 func wrap[User any](v User) Option[User] = lib.Hold(v)
 
 func main() = Println(wrap("a"))`, want: []string{"std.Some[User]{}"}},
+		{name: "the caller's type and the library's", main: `import "example.com/def/lib"
+
+struct User(Name string)
+
+func main() = Println(lib.Both(User("a"), lib.MadeUser()), lib.Both(lib.MadeUser(), User("b")))`,
+			want: []string{"func(x User) std.Option[User]", "func(x lib.User) std.Option[lib.User]"}},
+		{name: "a name in a string or of a member", main: `import "example.com/def/lib"
+
+struct User(Name string)
+
+func main() = Println(lib.Plain(User("a")), lib.Member(User("b")))`,
+			want: []string{"func(x User) string {", "lib.Def.User"}},
+		{name: "a package named like a Go type of the library", main: `import "example.com/def/lib"
+import "example.com/def/third"
+
+func main() = Println(lib.First(), lib.HoldP(third.P(2)))`, want: []string{"std.Some[lib.Token]{}", "std.Some[third.P]{}"}},
+		{name: "a type of a package the caller does not import", main: `import "example.com/def/other"
+
+func main() = Println(other.Hold(other.Point()))`, want: []string{"std.Some[third.P]{}"}},
 		{name: "an untyped constant", main: `import . "example.com/def/lib"
 
 func main() = Println(Scaled())`, want: []string{"Scaled(Two * 1.5)"}},
@@ -175,12 +220,21 @@ func main() = Println(lib.Secret())`, err: `refers to "hidden", which is unexpor
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			files := map[string]string{
-				"go.mod":       "module example.com/def\n\ngo 1.25\n",
-				"gala.mod":     "module example.com/def\n",
-				"lib/lib.gala": lib,
-				"lib/names.go": goSide,
-				"lib/t.txt":    "hey",
-				"main.gala":    "package main\n\n" + tt.main + "\n",
+				"go.mod":           "module example.com/def\n\ngo 1.25\n",
+				"gala.mod":         "module example.com/def\n",
+				"lib/lib.gala":     lib,
+				"lib/names.go":     goSide,
+				"lib/t.txt":        "hey",
+				"third/third.gala": "package third\n\nstruct P(N int)\n",
+				"other/other.gala": `package other
+
+import . "example.com/def/third"
+
+func Point() P = P(3)
+
+func Hold[A any](v A, o Option[A] = Some(v)) Option[A] = o
+`,
+				"main.gala": "package main\n\n" + tt.main + "\n",
 			}
 			if tt.goMain != "" {
 				files["own.go"] = tt.goMain

@@ -618,6 +618,15 @@ func (t *galaASTTransformer) lowerDefaultExpr(src defaultSource, useLine, useCol
 	if err == nil {
 		expr, err = t.qualifyDefaultExpr(expr, src)
 	}
+	if expr != nil {
+		// What is left as written is no name of a default this one is in.
+		ast.Inspect(expr, func(n ast.Node) bool {
+			if id, ok := n.(*ast.Ident); ok && t.marked(id, operandDefaultText) {
+				t.operandMarks[id] &^= operandDefaultText
+			}
+			return true
+		})
+	}
 	if err == nil {
 		err = t.outOfLexicalScope(def, expr, src)
 	}
@@ -768,16 +777,14 @@ func (t *galaASTTransformer) registerPlainPackageVals(src defaultSource, own boo
 	if own && src.Scope.PkgPath != "" {
 		paths = slices.Insert(paths, 0, src.Scope.PkgPath)
 	}
-	for _, name := range strings.FieldsFunc(src.Text, notInName) {
+	for _, name := range transpiler.ReferencedNames(src.Text) {
 		if slices.Contains(src.typeParams, name) {
 			continue
 		}
 		for _, path := range paths {
 			var typ transpiler.Type
-			if t.richAST != nil {
-				if embed := t.importedEmbedVal(path, name); embed != nil {
-					typ = embed.Type
-				}
+			if embed := t.embedValOf(path, name); embed != nil {
+				typ = embed.Type
 			}
 			if typ == nil && own && path == src.Scope.PkgPath {
 				key := path + "." + name
@@ -796,6 +803,14 @@ func (t *galaASTTransformer) registerPlainPackageVals(src defaultSource, own boo
 			break
 		}
 	}
+}
+
+// embedValOf is importedEmbedVal of name, the package at path's, or nil.
+func (t *galaASTTransformer) embedValOf(path, name string) *transpiler.PackageValMetadata {
+	if t.richAST == nil {
+		return nil
+	}
+	return t.importedEmbedVal(path, name)
 }
 
 // importedVals returns the exported package-level vals and vars of the GALA

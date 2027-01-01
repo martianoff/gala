@@ -30,6 +30,9 @@ func (t *galaASTTransformer) lowerIdentifier(name string, at srcNode) (ast.Expr,
 		return nil, err
 	}
 	ident := ast.NewIdent(name)
+	if t.loweringDefault != nil {
+		t.markOperand(ident, operandDefaultText)
+	}
 	s := t.bindingScope(name)
 	if name == "_" && s != nil && s.placeholder != nil && !s.placeholder.take(ident, at) {
 		// A `_` the placeholder lambda around it does not take, one in a

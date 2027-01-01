@@ -81,6 +81,10 @@ const (
 	// operandElement is `x[i]`, an element of a slice, array or map x, not
 	// type arguments `f[T]`.
 	operandElement
+	// operandDefaultText is a name that the text of the default being lowered
+	// reads, as against one the lowering wrote: a type of the use site, or an
+	// import's qualifier (see qualifyDefaultExpr).
+	operandDefaultText
 )
 
 func (t *galaASTTransformer) markOperand(n ast.Node, mark operandMark) {
