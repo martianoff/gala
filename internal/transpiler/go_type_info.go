@@ -183,6 +183,10 @@ type GoTypeData struct {
 	// compiles; an imported Go package is read on demand instead (see
 	// RichAST.GoReadOnlyMethods).
 	ReadOnlyMethods map[string]bool
+	// SplitMethods names the methods of a type of hand-written .go files that
+	// those may declare differently for another platform: what Methods has is one
+	// of the declarations, not known to be the build's.
+	SplitMethods map[string]bool
 	// NoCopy names the type that makes a value of this type unsafe to copy
 	// ("sync.Mutex" for a struct holding one), or "" when copying is fine.
 	// See noCopyReason in the analyzer.

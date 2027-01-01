@@ -9,17 +9,20 @@ type Plain struct {
 
 func MakePlain(n int) Plain { return Plain{N: n} }
 
-func (p Plain) Close() error            { return nil }
-func (p Plain) Load() (int, error)      { return p.N, nil }
-func (p Plain) Note() string            { return p.note }
-func (p Plain) Take(n int, _ error) int { return p.N + n }
-func (p Plain) Map(f func(int) int) int { return f(p.N) }
-func (p *Plain) Bump()                  { p.N++ }
+func (p Plain) Close() error               { return nil }
+func (p Plain) Load() (int, error)         { return p.N, nil }
+func (p Plain) Note() string               { return p.note }
+func (p Plain) Take(n int, _ error) int    { return p.N + n }
+func (p Plain) Map(f func(int) int) int    { return f(p.N) }
+func (p Plain) Next(f func(int) int) Plain { return Plain{N: f(p.N)} }
+func (p *Plain) Bump()                     { p.N++ }
 
 type Holder struct {
 	Base
 	Tag string
 }
+
+func (h Holder) Next(f func(string) string) Holder { return Holder{Tag: f(h.Tag)} }
 
 type Box[T any] struct{ V T }
 
