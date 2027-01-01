@@ -329,6 +329,7 @@ go_test(
         "lowered_interface_match_test.go",
         "lowercase_sealed_variant_test.go",
         "lsp_scope_test.go",
+        "map_literal_key_test.go",
         "marker_alias_captures_test.go",
         "marker_in_function_type_test.go",
         "mask_unbound_type_params_test.go",

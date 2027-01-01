@@ -878,6 +878,7 @@ func (t *galaASTTransformer) transformCompositeLiteral(c compositeSrc) (ast.Expr
 
 	// Transform the elements
 	var elts []ast.Expr
+	isMap := t.isGoMapType(t.astTypeToTranspilerType(typeExpr))
 	given := make(map[string]bool) // the fields a keyed literal names
 	keyed := false
 	elems := c.elems()
@@ -905,6 +906,9 @@ func (t *galaASTTransformer) transformCompositeLiteral(c compositeSrc) (ast.Expr
 			elt := &ast.KeyValueExpr{Key: key, Value: value}
 			if name == "" && t.goStructShape(t.followAliasChain(t.astTypeToTranspilerType(typeExpr))) == nil {
 				t.markOperand(elt, operandKeyExpr)
+			}
+			if isMap {
+				t.markOperand(elt, operandMapEntry)
 			}
 			elts = append(elts, elt)
 		} else {

@@ -123,6 +123,17 @@ func (t *galaASTTransformer) goNamedUnderlying(typ transpiler.Type) (transpiler.
 	return td.Underlying, true
 }
 
+// isGoMapType reports whether typ is a Go map, read through the aliases and
+// the Go named type that name it.
+func (t *galaASTTransformer) isGoMapType(typ transpiler.Type) bool {
+	typ = t.followAliasChain(typ)
+	if u, ok := t.goNamedUnderlying(typ); ok {
+		typ = u
+	}
+	_, isMap := typ.(transpiler.MapType)
+	return isMap
+}
+
 // resolveNamedGoCollectionUnderlying resolves a NAMED Go type whose underlying is
 // a slice or map (e.g. `url.Values` = map[string][]string, `sort.StringSlice` =
 // []string) to that underlying ArrayType/MapType, so the .Size() sugar classifies
