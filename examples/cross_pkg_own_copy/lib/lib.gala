@@ -114,3 +114,12 @@ func (w Wide) Copy[U any](more ...U) Wide = Wide(w.Name, w.n + more.Size())
 func (w Wide) Show() string = s"${w.Name} ${w.n}"
 
 func MakeWide() Wide = Wide("w", 1)
+
+// So is this one, unexported
+struct Hidden(Name string, n int)
+
+func (h Hidden) Copy() hiddenSelf = Hidden(h.Name, h.n + 10)
+
+func (h Hidden) Show() string = s"${h.Name} ${h.n}"
+
+func MakeHidden() Hidden = Hidden("h", 1)

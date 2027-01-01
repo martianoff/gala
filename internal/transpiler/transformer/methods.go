@@ -568,6 +568,8 @@ func (t *galaASTTransformer) declaresOtherCopy(meta *transpiler.TypeMetadata) bo
 
 // isTypeOf reports whether typ, as the package of the type meta describes
 // spells it, is that type or an instance of it, through the package's aliases.
+// A name of the package that nothing is known of counts as it: an alias its
+// .go files declare may be recorded without its target, or not at all.
 func (t *galaASTTransformer) isTypeOf(typ transpiler.Type, meta *transpiler.TypeMetadata) bool {
 	own := func(typ transpiler.Type) (name string, ok bool) {
 		switch base := receiverBase(typ).(type) {
@@ -590,11 +592,21 @@ func (t *galaASTTransformer) isTypeOf(typ transpiler.Type, meta *transpiler.Type
 			isAlias = next != nil && !next.IsNil()
 		}
 		if !isAlias {
-			return false
+			return !isPrimitiveType(name) && !t.isKnownStdType(name) && t.getTypeMeta(meta.Package+"."+name) == nil && !t.isGoDefinedType(meta.Package+"."+name)
 		}
 		typ = next
 	}
 	return false
+}
+
+// isGoDefinedType reports whether Go type info records key as a type that is
+// no alias.
+func (t *galaASTTransformer) isGoDefinedType(key string) bool {
+	if t.goTypeInfo == nil {
+		return false
+	}
+	data := t.goTypeInfo.GetTypeData(key)
+	return data != nil && data.Kind != "alias"
 }
 
 // callsOwnCopy reports whether `receiver.Copy(args)` calls a Copy method the

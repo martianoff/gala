@@ -30,4 +30,5 @@ func main() {
     val first = counted.Copy(Name = "x")
     Println(first.Name, first.Made(), counted.Made())
     Println(lib.MakeNamed().Copy(Name = "w").Show(), lib.MakeWide().Copy(Name = "v").Show())
+    Println(lib.MakeHidden().Copy(Name = "w").Show())
 }
