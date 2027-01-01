@@ -77,42 +77,147 @@ func main() = Println(SliceOf(1))
 	}
 }
 
-// TestElementFunctionCallInout checks the places lent to an `inout` function
-// held in a slice or map field.
-func TestElementFunctionCallInout(t *testing.T) {
+// TestInoutFunctionValueCalls checks the places lent to an `inout` function a
+// field holds, or a slice or map, wherever that is.
+func TestInoutFunctionValueCalls(t *testing.T) {
 	const program = `package main
 
-struct Table(var Fs []func(inout int, inout int), var Named map[string]func(inout int))
+type Two func(inout int, inout int)
 
-func run(t Table) {
+struct Table(
+    var Var Two,
+    val Val func(inout int, inout int),
+    var Vars []func(inout int, inout int),
+    val Vals []func(inout int, inout int),
+    val Named map[string]Two,
+    val Deep [][]func(inout int, inout int),
+)
+
+struct Holder(val T Table)
+
+type Block struct {
+    F func(inout int, inout int)
+}
+
+func run(t Table, h Holder, b Block, p *Table, fs []func(inout int, inout int), m map[string]Two) {
     var x = 1
     var y = 2
+    val local = fs
     CALL
-    Println(x, y)
+    Println(x, y, local.Size())
 }
 
 func main() {}
 `
-	cases := []struct {
-		call string
-		code galaerr.ErrorCode // "" when the program is accepted
-	}{
-		{"t.Fs[0](&x, &x)", galaerr.CodeInoutOverlap},
-		{"t.Fs[0](x, &y)", galaerr.CodeInoutArgument},
-		{`t.Named["a"](x)`, galaerr.CodeInoutArgument},
-		{"t.Fs[0](&x, &y)", ""},
-		{`t.Named["a"](&x)`, ""},
+	for _, callee := range []string{
+		"t.Var", "t.Val", "t.Vars[0]", "t.Vals[0]", `t.Named["a"]`, "t.Deep[0][1]", "h.T.Val", "h.T.Vals[0]",
+		"b.F", "p.Val", "p.Vals[0]", "fs[0]", "local[0]", `m["a"]`, "(t.Val)", "(fs[0])",
+	} {
+		cases := []struct {
+			args string
+			code galaerr.ErrorCode // "" when the program is accepted
+		}{
+			{"(&x, &y)", ""},
+			{"(&x, &x)", galaerr.CodeInoutOverlap},
+			{"(x, &y)", galaerr.CodeInoutArgument},
+		}
+		for _, tc := range cases {
+			t.Run(callee+tc.args, func(t *testing.T) {
+				_, err := newTranspiler().Transpile(strings.Replace(program, "CALL", callee+tc.args, 1), "")
+				if tc.code == "" {
+					require.NoError(t, err)
+					return
+				}
+				var semErr *galaerr.SemanticError
+				require.ErrorAs(t, err, &semErr)
+				assert.Equal(t, tc.code, semErr.Code, "%v", err)
+			})
+		}
 	}
-	for _, tc := range cases {
-		t.Run(tc.call, func(t *testing.T) {
-			_, err := newTranspiler().Transpile(strings.Replace(program, "CALL", tc.call, 1), "")
-			if tc.code == "" {
+}
+
+// TestInoutLambdaArgumentReads: a lambda argument reads a place its call lends
+// where it names the variable, not where a field has the variable's name.
+func TestInoutLambdaArgumentReads(t *testing.T) {
+	const program = `package main
+
+import (
+    "net/http"
+    "net/url"
+    . "martianoff/gala/go_interop"
+)
+
+struct Point(X int, Y int)
+
+struct Line(var From Point, To Point)
+
+struct Ops(Fill func(inout int, func() Point) int)
+
+func fill(inout n int, f func() Point) int = n + f().X
+
+func fillValues(inout k string, f func() url.Values) int = f().Size()
+
+func fillClient(inout k string, f func() http.Client) int = k.Size()
+
+func values() []string = SliceOf("v")
+
+type Counts map[string]int
+
+type Values url.Values
+
+type Spot Point
+
+type Web http.Client
+
+func fillCounts(inout k string, f func() Counts) int = MapLen(f())
+
+func fillSpot(inout n int, f func() Spot) int = n + f().X
+
+func fillWeb(inout k string, f func() Web) int = k.Size()
+
+func noCounts() Counts = MapEmpty[string, int]()
+
+func run(o Ops, line Line) {
+    var X = 5
+    var From = 6
+    var key = "k"
+    var Jar = "j"
+    Println(CALL, X, From, key, Jar)
+}
+
+func main() {}
+`
+	for call, rejected := range map[string]bool{
+		"o.Fill(&X, () => Point(1, 2))":                         false,
+		"o.Fill(&X, () => Point(Y = 1, X = 2))":                 false,
+		"o.Fill(&X, () => Point(line.From.X, 2))":               false,
+		"fill(&From, () => Point(line.From.X, 2))":              false,
+		"fill(&X, () => Point(1, 2))":                           false,
+		"o.Fill(&X, () => Point(X, 2))":                         true,
+		"fill(&X, () => Point(Y = X, X = 2))":                   true,
+		`fillValues(&key, () => url.Values{key: SliceOf("z")})`: true,
+		`fillValues(&key, () => url.Values{"q": SliceOf(key)})`: true,
+		`fillValues(&key, () => url.Values{"q": SliceOf("z")})`: false,
+		`fillCounts(&key, () => Counts{key: 1})`:                true,
+		`fillCounts(&key, () => Counts{"q": 1})`:                false,
+		`fillValues(&key, () => Values{key: SliceOf("z")})`:     true,
+		"fill(&X, () => {\n        type P struct { X int }\n        val p = P(1)\n        return Point(p.X, 2)\n    })":    false,
+		"fill(&X, () => {\n        type P struct { X int }\n        val p = P{X: 1}\n        return Point(p.X, 2)\n    })": false,
+		"fillCounts(&key, () => {\n        type Point map[string]int\n        return Point{key: 1}\n    })":                true,
+		`fillSpot(&X, () => Spot{X: 1, Y: 2})`:          false,
+		`fillSpot(&X, () => Spot{Y: X, X: 2})`:          true,
+		`fillWeb(&Jar, () => Web{Jar: nil})`:            false,
+		`fillClient(&Jar, () => http.Client{Jar: nil})`: false,
+	} {
+		t.Run(call, func(t *testing.T) {
+			_, err := newTranspiler().Transpile(strings.Replace(program, "CALL", call, 1), "")
+			if !rejected {
 				require.NoError(t, err)
 				return
 			}
 			var semErr *galaerr.SemanticError
 			require.ErrorAs(t, err, &semErr)
-			assert.Equal(t, tc.code, semErr.Code, "%v", err)
+			assert.Equal(t, galaerr.CodeInoutOverlap, semErr.Code, "%v", err)
 		})
 	}
 }
@@ -209,4 +314,46 @@ func f(js []Joiner, parts []string) int = js[0](parts...)
 func main() {}
 `, "")
 	require.ErrorContains(t, err, "Joiner.Apply")
+}
+
+// TestInoutFunctionValueNullablePointer: a pointer that may be nil, given to a
+// function value's inout parameter, is told of RequirePtr, as for a declared
+// function.
+func TestInoutFunctionValueNullablePointer(t *testing.T) {
+	for _, callee := range []string{"m.Run", "fs[0]", "bump"} {
+		_, err := newTranspiler().Transpile(`package main
+
+struct Move(Run func(inout int))
+
+func bump(inout n int) {
+    n = n + 1
+}
+
+func run(m Move, fs []func(inout int), np *int) {
+    `+callee+`(np)
+}
+
+func main() {}
+`, "")
+		require.ErrorContains(t, err, "RequirePtr(np)", callee)
+	}
+}
+
+// TestInoutLambdaArgumentDotImportedStruct: a Go struct written by its bare
+// name has field names for keys too.
+func TestInoutLambdaArgumentDotImportedStruct(t *testing.T) {
+	_, err := newTranspiler().Transpile(`package main
+
+import . "net/http"
+
+func fill(inout k string, f func() Client) int = k.Size()
+
+func run() {
+    var Jar = "j"
+    Println(fill(&Jar, () => Client{Jar: nil}), Jar)
+}
+
+func main() {}
+`, "")
+	require.NoError(t, err)
 }

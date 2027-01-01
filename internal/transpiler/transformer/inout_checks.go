@@ -390,7 +390,7 @@ func (t *galaASTTransformer) checkInoutOverlap(call *ast.CallExpr, callee inoutC
 		if !ok || len(lent) == 0 {
 			continue
 		}
-		if p, reads := lambdaReadsPlace(lit, lent); reads {
+		if p, reads := t.lambdaReadsPlace(lit, lent); reads {
 			return inoutCodedError(galaerr.CodeInoutOverlap, c.at(), fmt.Sprintf("a lambda argument reads %s, which the same call lends", p.root),
 				"compute the value before the call, or pass it to the lambda as a parameter")
 		}
@@ -402,7 +402,7 @@ func (t *galaASTTransformer) checkInoutOverlap(call *ast.CallExpr, callee inoutC
 // of a place in lent by name: a reference that is not a field selector, in a
 // literal none of whose parameters takes that name. A local of the literal
 // with the same name counts too, which can only make the check stricter.
-func lambdaReadsPlace(lit *ast.FuncLit, lent []lentPlace) (lentPlace, bool) {
+func (t *galaASTTransformer) lambdaReadsPlace(lit *ast.FuncLit, lent []lentPlace) (lentPlace, bool) {
 	params := map[string]bool{}
 	for _, f := range lit.Type.Params.List {
 		for _, n := range f.Names {
@@ -411,24 +411,31 @@ func lambdaReadsPlace(lit *ast.FuncLit, lent []lentPlace) (lentPlace, bool) {
 	}
 	var hit lentPlace
 	found := false
-	ast.Inspect(lit.Body, func(n ast.Node) bool {
+	var visit func(n ast.Node) bool
+	visit = func(n ast.Node) bool {
 		if found {
 			return false
 		}
 		switch e := n.(type) {
 		case *ast.SelectorExpr:
-			ast.Inspect(e.X, func(m ast.Node) bool {
-				if id, ok := m.(*ast.Ident); ok && !found {
-					hit, found = readsLent(id.Name, params, lent)
-				}
-				return !found
-			})
+			// Its name is a member, not a variable.
+			ast.Inspect(e.X, visit)
 			return false
+		case *ast.TypeSpec, *ast.Field:
+			// A type and the names it declares read nothing.
+			return false
+		case *ast.KeyValueExpr:
+			if !t.marked(e, operandKeyExpr) {
+				// So is the key of a struct literal, `Point{X: 1}`.
+				ast.Inspect(e.Value, visit)
+				return false
+			}
 		case *ast.Ident:
 			hit, found = readsLent(e.Name, params, lent)
 		}
 		return !found
-	})
+	}
+	ast.Inspect(lit.Body, visit)
 	return hit, found
 }
 

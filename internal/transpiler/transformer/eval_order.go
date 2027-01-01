@@ -81,6 +81,9 @@ const (
 	// operandElement is `x[i]`, an element of a slice, array or map x, not
 	// type arguments `f[T]`.
 	operandElement
+	// operandKeyExpr is the `k: v` of a brace literal whose key is an
+	// expression, as of a map, not the name of a struct's field.
+	operandKeyExpr
 )
 
 func (t *galaASTTransformer) markOperand(n ast.Node, mark operandMark) {
