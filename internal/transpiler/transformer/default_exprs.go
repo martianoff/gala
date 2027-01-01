@@ -35,6 +35,8 @@ type defaultSource struct {
 	declared    transpiler.Type            // the parameter's or field's declared type, type arguments substituted; nil when unknown
 	typeParams  []string                   // type parameters of the declaration; a declared type still mentioning one is not threaded
 	typeArgs    map[string]transpiler.Type // the use site's type arguments for typeParams (see bindDefaultTypeParams)
+	respelled   map[string]string          // names the type arguments use that are typeParams too, by the spelling they have while the default is lowered (see respellTypeArgs)
+	boundArgs   map[string]transpiler.Type // typeArgs with the names of respelled, nil when there are none
 	carried     []string                   // the use site's type parameters the type arguments carry into declared (see carriedTypeParams)
 	unspellable []string                   // those of carried the default's source must not spell (see substituteDeclared)
 	written     map[string]bool            // those of typeParams the use site writes type arguments for: an inferred one may be an untyped constant's binding
@@ -218,6 +220,7 @@ func (t *galaASTTransformer) shadowedByUse(expr ast.Expr, useSite map[string]boo
 // site's type parameters they carry into it (see carriedTypeParams).
 func (t *galaASTTransformer) substituteDeclared(src *defaultSource, declared transpiler.Type, subst map[string]transpiler.Type) {
 	src.typeArgs = subst
+	subst = src.respellTypeArgs(t, subst)
 	fn := declared
 	if inner, isSendable := transpiler.UnwrapSendable(declared); isSendable {
 		fn = inner
@@ -226,7 +229,7 @@ func (t *galaASTTransformer) substituteDeclared(src *defaultSource, declared tra
 		src.ownResult = !typeMentionsTypeParam(ft.Results[0], unwrittenTypeParams(src.typeParams, src.written))
 	}
 	src.declared = t.substituteInType(declared, subst)
-	src.carried = t.carriedTypeParams(src.declared, subst)
+	src.carried = t.carriedTypeParams(src.declared, subst, src.respelled)
 	for _, name := range src.carried {
 		// A default may spell its own type parameter that the call binds to
 		// the use site's type parameter of the same name: in the generated Go
@@ -238,19 +241,80 @@ func (t *galaASTTransformer) substituteDeclared(src *defaultSource, declared tra
 	}
 }
 
+// respellTypeArgs returns subst, the type arguments for src.typeParams, with a
+// spelling of its own for each name in them that is one of src.typeParams and
+// stands for another type there: the A and B of a `Pair[B, A]` whose type
+// declares A and B, or the A of an `Option[A]` given for A. The lowered default
+// names type parameters of the declaration as well as what the arguments put
+// in its declared type, and bindDefaultTypeParams could not tell the two apart.
+// restoreTypeArgs puts the names back after it.
+func (src *defaultSource) respellTypeArgs(t *galaASTTransformer, subst map[string]transpiler.Type) map[string]transpiler.Type {
+	rename := typeSubstMap{}
+	for _, arg := range subst {
+		typeNameMatches(arg, func(name string) bool {
+			if own := subst[name]; own != nil && slices.Contains(src.typeParams, name) && own.String() != name {
+				if src.respelled == nil {
+					src.respelled = map[string]string{}
+				}
+				src.respelled[respelledPrefix+name] = name
+				rename[name] = transpiler.BasicType{Name: respelledPrefix + name}
+			}
+			return false
+		})
+	}
+	if len(rename) == 0 {
+		return subst
+	}
+	out := make(map[string]transpiler.Type, len(subst))
+	for name, arg := range subst {
+		out[name] = t.substituteInType(arg, rename)
+	}
+	if src.recvType != nil {
+		src.recvType = t.substituteInType(src.recvType, rename)
+	}
+	src.boundArgs = out
+	return out
+}
+
+// respelledPrefix starts the spelling respellTypeArgs gives a name.
+const respelledPrefix = "useSite_"
+
+// restoreTypeArgs puts back the names respellTypeArgs respelled in expr, the
+// lowered default, and in the types recorded for it.
+func (t *galaASTTransformer) restoreTypeArgs(expr ast.Expr, src defaultSource) {
+	if len(src.respelled) == 0 {
+		return
+	}
+	back := typeSubstMap{}
+	for spelled, name := range src.respelled {
+		back[spelled] = transpiler.BasicType{Name: name}
+	}
+	ast.Inspect(expr, func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok && src.respelled[id.Name] != "" {
+			id.Name = src.respelled[id.Name]
+		}
+		if e, ok := n.(ast.Expr); ok {
+			if typ := t.exprTypeCache[e]; typ != nil {
+				t.exprTypeCache[e] = t.substituteInType(typ, back)
+			}
+		}
+		return true
+	})
+}
+
 // carriedTypeParams returns, sorted, the use site's type parameters that the
 // type arguments of subst carry into a default's declared type. The default
 // is lowered against them — `(a) => a` for a `func(A) A` parameter, at a call
 // inside `func g[Some any]` that binds A to Some, is `func(a Some) Some` — so
 // they are bound while it is, alongside its own declaration's.
-func (t *galaASTTransformer) carriedTypeParams(declared transpiler.Type, subst map[string]transpiler.Type) []string {
+func (t *galaASTTransformer) carriedTypeParams(declared transpiler.Type, subst map[string]transpiler.Type, respelled map[string]string) []string {
 	if len(t.activeTypeParams) == 0 {
 		return nil
 	}
 	inArgs := map[string]bool{}
 	for _, arg := range subst {
 		typeNameMatches(arg, func(name string) bool {
-			inArgs[name] = t.activeTypeParams[name]
+			inArgs[name] = t.activeTypeParams[name] || t.activeTypeParams[respelled[name]]
 			return false
 		})
 	}
@@ -524,7 +588,11 @@ func (t *galaASTTransformer) lowerDefaultExpr(src defaultSource, useLine, useCol
 	// spelled in the use site's package, in its own.
 	if !t.loweringDefault.unconstrained && (t.goCtor != nil || !t.loweringForeignDefault()) {
 		for _, name := range src.carried {
-			if c, ok := useConstraints[name]; ok {
+			use := name
+			if src.respelled[name] != "" {
+				use = src.respelled[name]
+			}
+			if c, ok := useConstraints[use]; ok {
 				t.typeParamConstraints[name] = c
 			}
 		}
@@ -572,8 +640,12 @@ func (t *galaASTTransformer) lowerDefaultExpr(src defaultSource, useLine, useCol
 		// The earlier parameters are bound as in the callee's body.
 		t.pushScope()
 		defer t.popScope()
+		args := src.typeArgs
+		if src.boundArgs != nil {
+			args = src.boundArgs
+		}
 		for _, p := range src.params {
-			t.addVal(p.name, t.substituteInType(p.typ, src.typeArgs))
+			t.addVal(p.name, t.substituteInType(p.typ, args))
 		}
 	}
 	useScope := t.loweringDefault.useScope
@@ -634,6 +706,7 @@ func (t *galaASTTransformer) lowerDefaultExpr(src defaultSource, useLine, useCol
 	if err != nil {
 		return nil, err
 	}
+	t.restoreTypeArgs(expr, src)
 	expr, err = t.bindDefaultNames(expr, src, useScope, useLine, useCol)
 	if err != nil {
 		return nil, err

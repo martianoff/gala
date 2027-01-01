@@ -13,3 +13,8 @@ c3 v3 w3
 1 2 k 7 1 3 k 2 4 1 6
 5 4 A(2) 5
 b
+(x, None())
+std.Option[int] std.Option[string] std.Option[martianoff/gala/std.Option[int]] std.Option[string]
+(k, 2) std.Option[int] std.Option[main.A] (A(1), 3)
+1 4 e std.Option[int] std.Option[string] std.Option[int] std.Option[main.A]
+(1, a)

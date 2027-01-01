@@ -78,6 +78,36 @@ func (p Pair[A, B]) Again[A any](x A, o Option[A] = Some(x)) A = o.GetOrElse(x)
 
 func (p Pair[K, V]) GetOr[V any](d V, pick func(V) V = (v) => v) V = pick(d)
 
+// Defaults that name the receiver's parameters, for receivers that reuse them
+func (p Pair[A, B]) Redeclared[A any](n int, t Tuple[A, Option[B]] = (p.Key, None[B]())) string = s"$t"
+
+func (p Pair[A, B]) Kinds(n int, a Option[A] = None[A](), b Option[B] = Some(p.Val)) string = s"${Kind(a)} ${Kind(b)}"
+
+func (p Pair[A, B]) Flip(n int, f func(A, B) Tuple[B, A] = (a, b) => (b, a)) Tuple[B, A] = f(p.Key, p.Val)
+
+func RedeclaredOf[B any](q Pair[B, B]) string = q.Redeclared(1)
+
+func (p Pair[A, B]) KindsSwapped(q Pair[B, A]) string = q.Kinds(1)
+
+func (p Pair[A, B]) FlipSwapped(q Pair[B, A]) Tuple[A, B] = q.Flip(1)
+
+func KindsNested[A any, B any](q Pair[Option[B], A]) string = q.Kinds(1)
+
+// The same on a type GALA declares
+struct Duo[A any, B any](Key A, Val B)
+
+func (p Duo[A, B]) Show(n int, t Tuple[A, B] = (p.Key, p.Val)) string = s"$n ${t.V1} ${t.V2}"
+
+func (p Duo[A, B]) ShowSwapped(q Duo[B, A]) string = q.Show(1)
+
+func (p Duo[A, B]) Kinds(n int, a Option[A] = None[A](), b Option[B] = None[B]()) string = s"${Kind(a)} ${Kind(b)}"
+
+func (p Duo[A, B]) KindsSwapped(q Duo[B, A]) string = q.Kinds(1)
+
+func pairUp[A any, B any](a A, b B, t Tuple[A, B] = (a, b)) Tuple[A, B] = t
+
+func PairSwapped[A any, B any](a A, b B) Tuple[B, A] = pairUp(b, a)
+
 func OptOf[A any](p Pair[int, A]) int = p.Opt(1)
 
 func (b Box[E]) Same[E any](e E) E = e

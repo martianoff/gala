@@ -38,4 +38,13 @@ func main() {
     // A rune prints as the character it is, as of a type GALA declares
     val letter = lib.MakeBox('b')
     Println(s"${letter.Twice((r) => r)}")
+
+    // Left-out defaults of receivers that reuse the names
+    val si = lib.Pair[string, int](Key = "k", Val = 2)
+    Println(lib.RedeclaredOf(lib.Pair[string, string](Key = "x", Val = "y")))
+    Println(si.KindsSwapped(si.Swap()), lib.KindsNested(lib.Pair[Option[int], string](Key = Some(1), Val = "v")))
+    Println(si.FlipSwapped(si.Swap()), q.Kinds(1), q.Flip(1))
+    val duo = lib.Duo("d", 3)
+    Println(duo.ShowSwapped(lib.Duo(4, "e")), duo.KindsSwapped(lib.Duo(4, "e")), lib.Duo(1, A(2)).Kinds(1))
+    Println(lib.PairSwapped("a", 1))
 }
