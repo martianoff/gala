@@ -6,6 +6,7 @@ import (
 	"go/ast"
 	"maps"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -570,6 +571,42 @@ func (t *galaASTTransformer) declaredInDefaultScope(name string, src defaultSour
 	return false
 }
 
+// constrainedArgs is the use site's type parameters, but those of bound, that
+// the type arguments of src name and constraints, the use site's, constrain:
+// what an earlier parameter's methods give is known by them
+// (`Some(a.Me())` of an `a A` called with an `X Self[X]`). One is left out where
+// its name or its constraint's would read otherwise in the default: src's text
+// spells it for a declaration, or it is a type parameter of src's that stands
+// for another type.
+func constrainedArgs(src defaultSource, constraints map[string]transpiler.Type, bound []string) []string {
+	// misread reports whether name is a type parameter of the declaration
+	// with another argument than the use site's of the name.
+	misread := func(name string) bool {
+		arg := src.typeArgs[name]
+		return slices.Contains(src.typeParams, name) && (arg == nil || arg.String() != name)
+	}
+	var names []string
+	for name, constraint := range constraints {
+		if constraint == nil || slices.Contains(bound, name) || misread(name) {
+			continue
+		}
+		mentioned := false
+		for _, arg := range src.typeArgs {
+			mentioned = mentioned || !transpiler.IsUnusable(arg) && typeMentionsTypeParam(arg, []string{name})
+		}
+		if !mentioned || slices.ContainsFunc(src.typeParams, func(param string) bool {
+			return misread(param) && typeMentionsTypeParam(constraint, []string{param})
+		}) {
+			continue
+		}
+		if slices.Contains(src.typeParams, name) || !regexp.MustCompile(`\b`+regexp.QuoteMeta(name)+`\b`).MatchString(src.Text) {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
 // lowerDefaultExpr lowers a default value at a call or construction site,
 // unconstrained by the use site's type parameters it carries when
 // unconstrained is set (see transformDefaultExpr).
@@ -617,6 +654,12 @@ func (t *galaASTTransformer) lowerDefaultExpr(src defaultSource, useLine, useCol
 			if !slices.Contains(bound, spelled) {
 				bound = append(bound, spelled)
 			}
+		}
+	}
+	carried := src.carried
+	if !t.loweringDefault.unconstrained && !t.loweringForeignDefault() {
+		for _, name := range constrainedArgs(src, useConstraints, bound) {
+			bound, carried = append(bound, name), append(slices.Clip(carried), name)
 		}
 	}
 	slices.Sort(bound)
@@ -739,7 +782,7 @@ func (t *galaASTTransformer) lowerDefaultExpr(src defaultSource, useLine, useCol
 		err = t.outOfLexicalScope(def, expr, src)
 	}
 	if err == nil {
-		if name := t.shadowedByUse(expr, useSite, src.carried); name != "" {
+		if name := t.shadowedByUse(expr, useSite, carried); name != "" {
 			err = shadowed(name)
 		}
 	}

@@ -1321,6 +1321,9 @@ func (t *galaASTTransformer) patternAssertSubject(objExpr ast.Expr, typeName, pa
 		return &ast.CallExpr{Fun: ast.NewIdent("any"), Args: []ast.Expr{objExpr}}, nil
 	}
 	if !t.isInterfaceType(subjectType) {
+		if t.neverOfType(subjectType, typeName) {
+			return &ast.CallExpr{Fun: ast.NewIdent("any"), Args: []ast.Expr{objExpr}}, nil
+		}
 		return nil, nil
 	}
 	required, _ := t.interfaceMethodNames(subjectType)
@@ -1343,6 +1346,28 @@ func (t *galaASTTransformer) patternAssertSubject(objExpr ast.Expr, typeName, pa
 				name, matchedType.String(), reason, matchedType.String(), pattern))
 	}
 	return objExpr, nil
+}
+
+// neverOfType reports whether a value of type subject, in a default of a
+// generic declaration, is none of the type named typeName. The default is
+// lowered with the types a call gives its parameters, so a pattern for one of
+// several types (`a match { case Spot(x, _) => … }` of an `a A`) is asserted,
+// as it is in the declaration's body, and does not match at the other calls.
+func (t *galaASTTransformer) neverOfType(subject transpiler.Type, typeName string) bool {
+	if t.loweringDefault == nil || len(t.loweringDefault.src.typeParams) == 0 {
+		return false
+	}
+	pattern := t.getTypeMeta(typeName)
+	if pattern == nil {
+		return false
+	}
+	if basic, ok := subject.(transpiler.BasicType); ok && transpiler.IsPrimitiveType(basic.Name) {
+		return true
+	}
+	meta := t.getTypeMeta(receiverBase(subject).BaseName())
+	return meta != nil && meta != pattern && !slices.ContainsFunc(meta.SealedVariants, func(v transpiler.SealedVariant) bool {
+		return v.Name == pattern.Name
+	})
 }
 
 // pointerReceiverMethods returns the methods of required that meta's type
