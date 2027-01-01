@@ -85,6 +85,9 @@ const (
 	// reads, as against one the lowering wrote: a type of the use site, or an
 	// import's qualifier (see qualifyDefaultExpr).
 	operandDefaultText
+	// operandKeyExpr is the `k: v` of a brace literal whose key is an
+	// expression, as of a map, not the name of a struct's field.
+	operandKeyExpr
 )
 
 func (t *galaASTTransformer) markOperand(n ast.Node, mark operandMark) {

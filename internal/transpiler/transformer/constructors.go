@@ -905,7 +905,11 @@ func (t *galaASTTransformer) transformCompositeLiteral(c compositeSrc) (ast.Expr
 			if name != "" {
 				given[name] = true
 			}
-			elts = append(elts, &ast.KeyValueExpr{Key: key, Value: value})
+			elt := &ast.KeyValueExpr{Key: key, Value: value}
+			if name == "" && t.goStructShape(t.followAliasChain(t.astTypeToTranspilerType(typeExpr))) == nil {
+				t.markOperand(elt, operandKeyExpr)
+			}
+			elts = append(elts, elt)
 		} else {
 			// Value only: it fills the i-th field.
 			value, err := t.lowerFieldValue(target, target.positionalField(i, len(elems)), el.value, line, col)
