@@ -407,18 +407,31 @@ func (t *galaASTTransformer) transformCopyCall(receiver ast.Expr, args argsSrc) 
 	}
 
 	// A kept field this package cannot name cannot be read into a new
-	// literal, so copy the receiver with its own Copy() and assign the
-	// overrides — every one of them visible, as checked above — to the copy.
+	// literal, so copy the receiver with the Copy() generated for its type, or
+	// by value where the type's own Copy method is in its place, and assign
+	// the overrides — every one of them visible, as checked above — to the copy.
 	if meta != nil && slices.ContainsFunc(fields, func(f string) bool { return !visibleFrom(f, meta, t.packageName) }) {
 		cp := ast.NewIdent(t.nextTempVar())
 		var body []ast.Stmt
+		byValue := t.declaresOtherCopy(receiver, meta)
 		for _, fn := range fields {
-			if val, ok := overrides[fn]; ok {
-				body = append(body, &ast.AssignStmt{
-					Lhs: []ast.Expr{&ast.SelectorExpr{X: cp, Sel: ast.NewIdent(fn)}},
-					Tok: token.ASSIGN,
-					Rhs: []ast.Expr{val},
-				})
+			val, overridden := overrides[fn]
+			if !overridden && byValue && visibleFrom(fn, meta, t.packageName) {
+				val = &ast.CallExpr{Fun: t.stdIdent(transpiler.FuncCopy), Args: []ast.Expr{&ast.SelectorExpr{X: cp, Sel: ast.NewIdent(fn)}}}
+			} else if !overridden {
+				continue
+			}
+			body = append(body, &ast.AssignStmt{
+				Lhs: []ast.Expr{&ast.SelectorExpr{X: cp, Sel: ast.NewIdent(fn)}},
+				Tok: token.ASSIGN,
+				Rhs: []ast.Expr{val},
+			})
+		}
+		var source ast.Expr = &ast.CallExpr{Fun: &ast.SelectorExpr{X: receiver, Sel: ast.NewIdent("Copy")}}
+		if byValue {
+			source = receiver
+			if _, isPtr := typeObj.(transpiler.PointerType); isPtr {
+				source = &ast.StarExpr{X: receiver}
 			}
 		}
 		body = append(body, &ast.ReturnStmt{Results: []ast.Expr{cp}})
@@ -430,7 +443,7 @@ func (t *galaASTTransformer) transformCopyCall(receiver ast.Expr, args argsSrc) 
 				},
 				Body: &ast.BlockStmt{List: body},
 			},
-			Args: []ast.Expr{&ast.CallExpr{Fun: &ast.SelectorExpr{X: receiver, Sel: ast.NewIdent("Copy")}}},
+			Args: []ast.Expr{source},
 		}, nil
 	}
 
@@ -505,9 +518,22 @@ func (t *galaASTTransformer) copyStructKey(typeName string) string {
 	return typeName
 }
 
+// declaresOtherCopy reports whether the type meta describes, that of receiver,
+// declares a Copy method which is no copy of the value: one with parameters,
+// or with another result.
+func (t *galaASTTransformer) declaresOtherCopy(receiver ast.Expr, meta *transpiler.TypeMetadata) bool {
+	if len(t.ownCopyParams(receiver)) > 0 {
+		return true
+	}
+	own := meta.Methods["Copy"]
+	return own != nil && !transpiler.IsUnusable(own.ReturnType) &&
+		stripPackagePrefix(stripTypeNameDecorations(own.ReturnType.String())) != meta.Name
+}
+
 // callsOwnCopy reports whether `receiver.Copy(args)` calls a Copy method the
 // receiver's type declares, rather than copying a struct with overrides: an
-// argument is positional, or names a parameter of the method that is no field.
+// argument is positional, or names a parameter of the method that is no field
+// this package can name.
 // Arguments that all name fields are overrides, whatever the method's
 // parameters are named. A struct takes a positional argument only where its
 // method has parameters; any other type has no overrides to mistake it for.
@@ -527,10 +553,13 @@ func (t *galaASTTransformer) callsOwnCopy(receiver ast.Expr, args argsSrc) bool 
 		return false
 	}
 	isField := func(name string) bool {
+		meta := t.getTypeMeta(key)
+		if meta != nil && !visibleFrom(name, meta, t.packageName) {
+			return false
+		}
 		if slices.Contains(fields, name) {
 			return true
 		}
-		meta := t.getTypeMeta(key)
 		return meta != nil && slices.ContainsFunc(meta.SealedVariants, func(v transpiler.SealedVariant) bool {
 			return slices.Contains(v.FieldNames, name)
 		})

@@ -1,0 +1,46 @@
+package lib
+
+import . "martianoff/gala/collection_immutable"
+
+// Each type has a field the importer cannot name and a Copy method that is no
+// copy of the value.
+
+struct Doc(Name string, Tags Array[string], n int)
+
+func (d Doc) Copy(n int) string = s"copy $n"
+
+func (d Doc) Show() string = s"${d.Name} ${d.Tags} ${d.n}"
+
+func MakeDoc() Doc = Doc("d", ArrayOf("a"), 1)
+
+struct Box[T any](Value T, label string)
+
+func (b Box[T]) Copy(label string, times int) string = s"$label$times"
+
+func (b Box[T]) Show() string = s"${b.Value} ${b.label}"
+
+func MakeBox[T any](v T) Box[T] = Box(v, "l")
+
+sealed type Shape {
+    case Circle(R int)
+    case Square(S int)
+}
+
+func (s Shape) Copy(label string) string = s"shape $label"
+
+struct Plain(Name string, n int)
+
+func (p Plain) Copy() string = "text"
+
+func (p Plain) Show() string = s"${p.Name} ${p.n}"
+
+func MakePlain() Plain = Plain("p", 2)
+
+// One with a Copy that is a copy of the value
+struct Own(Name string, n int)
+
+func (o Own) Copy() Own = Own(o.Name, o.n + 10)
+
+func (o Own) Show() string = s"${o.Name} ${o.n}"
+
+func MakeOwn() Own = Own("o", 1)

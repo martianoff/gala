@@ -1,0 +1,9 @@
+load("@rules_gala//gala:defs.bzl", "gala_exec_test")
+
+# Field overrides on another package's types that declare a Copy method (#1972)
+gala_exec_test(
+    name = "cross_pkg_own_copy",
+    src = "main.gala",
+    expected = "main.out",
+    deps = ["//examples/cross_pkg_own_copy/lib"],
+)
