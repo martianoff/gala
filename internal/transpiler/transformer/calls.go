@@ -2569,13 +2569,17 @@ func handleNamedArgsGoCall(fun ast.Expr, sig *transpiler.GoFuncSignature, params
 // function sig is lowered against, as an argument of a GALA function is: its
 // parameter's type, for a value that takes its type arguments from the slot
 // it fills (consumesSlotType) — `Id(5)` in `strconv.FormatInt(Id(5), 10)`
-// is an `Id[int64]`. NilType for any other argument, a parameter of a generic
-// Go function, or one of an interface type.
+// is an `Id[int64]`; and for a placeholder lambda (`_ + 1`), whose `_` it
+// types. NilType for any other argument, a parameter of a generic Go function,
+// or one of an interface type.
 func (t *galaASTTransformer) goParamSlot(sig *transpiler.GoFuncSignature, i int, e exprSrc) transpiler.Type {
 	if sig == nil || len(sig.TypeParams) > 0 {
 		return transpiler.NilType{}
 	}
 	param := goSigParamType(sig, i)
+	if t.isPlaceholderLambdaArg(e, param) && !t.slotOwnsNoPlaceholders(e, *t.resolveTranspilerTypeAsFuncType(param)) {
+		return param
+	}
 	if transpiler.IsUnusableOrAny(param) || !t.consumesSlotType(e, t.followAliasChain(param)) {
 		return transpiler.NilType{}
 	}
@@ -3587,6 +3591,12 @@ func (t *galaASTTransformer) transformFunctionArgs(
 		case v.spread && goSig != nil:
 			// A Go callee's spread fills its variadic parameter only.
 			expectedType = spreadArgType(goVariadicElem(goSig, slotIdx))
+		case transpiler.IsUnusable(expectedType) && v.lambda.ok() && goSig != nil && !genericGo:
+			// A Go named function type (`type Fn func(int) int`), which is no
+			// expected type of other arguments.
+			if param := goSigParamType(goSig, slotIdx); t.resolveTranspilerTypeAsFuncType(param) != nil {
+				expectedType = param
+			}
 		case transpiler.IsUnusable(expectedType) && !v.spread:
 			expectedType = t.goParamSlot(goSig, slotIdx, v.expr)
 		}

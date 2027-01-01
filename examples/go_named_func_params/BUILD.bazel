@@ -1,0 +1,9 @@
+load("@rules_gala//gala:defs.bzl", "gala_exec_test")
+
+# Functions passed to Go parameters of a named function type (#1968, #2013)
+gala_exec_test(
+    name = "go_named_func_params",
+    src = "main.gala",
+    expected = "main.out",
+    deps = ["//examples/go_named_func_params/lib"],
+)
