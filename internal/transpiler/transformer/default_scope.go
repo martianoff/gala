@@ -68,13 +68,13 @@ func defaultParams(names []string, types []transpiler.Type, i int, args []ast.Ex
 // lowered, nil when lowering it failed: a name it binds itself (a lambda
 // parameter) is no parameter, and when lowering failed, what it failed on may
 // be the later parameter.
-func laterParamError(def exprSrc, later []string, lowered ast.Expr) error {
+func (t *galaASTTransformer) laterParamError(def exprSrc, later []string, lowered ast.Expr) error {
 	if len(later) == 0 {
 		return nil
 	}
 	if lowered != nil {
 		reads := false
-		substituteFree(lowered, func(name string) ast.Expr {
+		t.substituteFree(lowered, func(name string) ast.Expr {
 			reads = reads || slices.Contains(later, name)
 			return nil
 		})
@@ -112,7 +112,7 @@ func laterParamError(def exprSrc, later []string, lowered ast.Expr) error {
 // the parameter's name, and is left to the check at a call that lowers it
 // (transformDefaultExpr). What it reports, that check reports in the same
 // words at the same place.
-func declaredDefaultsReadLaterParams(params []paramDecl) error {
+func (t *galaASTTransformer) declaredDefaultsReadLaterParams(params []paramDecl) error {
 	names := make([]string, len(params))
 	for i, p := range params {
 		names[i] = p.name
@@ -122,7 +122,7 @@ func declaredDefaultsReadLaterParams(params []paramDecl) error {
 			continue
 		}
 		_, later := defaultParams(names, nil, i, nil)
-		if err := laterParamError(p.def, later, nil); err != nil {
+		if err := t.laterParamError(p.def, later, nil); err != nil {
 			return err
 		}
 	}
@@ -159,7 +159,7 @@ func (t *galaASTTransformer) bindDefaultNames(expr ast.Expr, src defaultSource, 
 	}
 	var shadowErr error
 	values := map[string]ast.Expr{}
-	expr = substituteFree(expr, func(name string) ast.Expr {
+	expr = t.substituteFree(expr, func(name string) ast.Expr {
 		if arg, ok := bound[name]; ok {
 			if v, done := values[name]; done {
 				return v
@@ -189,7 +189,39 @@ func (t *galaASTTransformer) bindDefaultNames(expr ast.Expr, src defaultSource, 
 		}
 		return alias
 	})
+	t.hideConstantKeys(expr, func(key ast.Expr) transpiler.Type {
+		for name, v := range values {
+			if v == key {
+				return types[name]
+			}
+		}
+		return nil
+	})
 	return expr, shadowErr
+}
+
+// hideConstantKeys reads each string or bool constant that is the key of a
+// map literal's entry in the lowered default expr for a parameter, whose type
+// paramType gives, as the value of a call, as atParamType reads a number: Go
+// rejects a literal with two equal constant keys, and the default's author
+// cannot know that an argument equals another key.
+func (t *galaASTTransformer) hideConstantKeys(expr ast.Expr, paramType func(key ast.Expr) transpiler.Type) {
+	ast.Inspect(expr, func(n ast.Node) bool {
+		lit, ok := n.(*ast.CompositeLit)
+		if !ok || len(lit.Elts) < 2 {
+			return true
+		}
+		for _, elt := range lit.Elts {
+			kv, ok := elt.(*ast.KeyValueExpr)
+			if !ok || !t.marked(kv, operandMapEntry) || !t.isConstantArg(kv.Key) {
+				continue
+			}
+			if basic, ok := paramType(kv.Key).(transpiler.BasicType); ok && (basic.Name == "string" || basic.Name == "bool") && !t.namesSomethingElse(basic.Name) {
+				kv.Key = t.constantRead(kv.Key, basic.Name)
+			}
+		}
+		return true
+	})
 }
 
 // shadowedAt reports whether a local of the scopes from s up to the package
@@ -262,7 +294,7 @@ func (t *galaASTTransformer) packageNameAlias(name string, src defaultSource) (a
 // member or a name a function literal of expr binds — by what with returns
 // for its name, when that is not nil, in one pass: a replacement is not
 // itself searched.
-func substituteFree(expr ast.Expr, with func(name string) ast.Expr) ast.Expr {
+func (t *galaASTTransformer) substituteFree(expr ast.Expr, with func(name string) ast.Expr) ast.Expr {
 	inserted := map[ast.Node]bool{}
 	var walk func(n ast.Node, shadowed map[string]bool)
 	holder := &ast.ParenExpr{X: expr}
@@ -282,7 +314,7 @@ func substituteFree(expr ast.Expr, with func(name string) ast.Expr) ast.Expr {
 				walk(fl, inner)
 				return false
 			}
-			for _, slot := range referenceSlots(c) {
+			for _, slot := range t.defaultReferenceSlots(c) {
 				id, ok := (*slot).(*ast.Ident)
 				if !ok || shadowed[id.Name] {
 					continue

@@ -2268,7 +2268,7 @@ func (t *galaASTTransformer) lowerTypeParams(params []typeParam) (*ast.FieldList
 func (t *galaASTTransformer) lowerSignature(sig sigSrc, typeParams *ast.FieldList) (*ast.FuncType, []loweredParam, error) {
 	t.noteNativeShape(srcNode{node: sig.node.GalaNodeRef}, "sig")
 	params := sig.params()
-	if err := declaredDefaultsReadLaterParams(params); err != nil {
+	if err := t.declaredDefaultsReadLaterParams(params); err != nil {
 		return nil, nil, err
 	}
 	fieldList := &ast.FieldList{}
