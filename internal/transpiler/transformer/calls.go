@@ -11700,7 +11700,7 @@ func (t *galaASTTransformer) lookupGoCallSignature(callExpr *ast.CallExpr) *tran
 	if t.goTypeInfo == nil {
 		return nil
 	}
-	funExpr, _ := splitCallFunTypeArgs(callExpr.Fun)
+	funExpr, _ := t.splitCallee(callExpr.Fun)
 	switch fun := funExpr.(type) {
 	case *ast.SelectorExpr:
 		if id, ok := fun.X.(*ast.Ident); ok {
@@ -11800,6 +11800,16 @@ func splitCallFunTypeArgs(fun ast.Expr) (ast.Expr, []ast.Expr) {
 	return fun, nil
 }
 
+// splitCallee is splitCallFunTypeArgs for the callee of a call as lowered,
+// where the index of a function read from a slice, array or map (`ps[0](x)`,
+// operandElement) is no type argument.
+func (t *galaASTTransformer) splitCallee(fun ast.Expr) (ast.Expr, []ast.Expr) {
+	if t.marked(ast.Unparen(fun), operandElement) {
+		return fun, nil
+	}
+	return splitCallFunTypeArgs(fun)
+}
+
 // resolveGoCallReturnTypes resolves a Go call's return types with the callee's
 // own type parameters instantiated to whatever the call binds them to. A
 // generic callee's recorded signature still names its declared type parameters
@@ -11831,7 +11841,7 @@ func (t *galaASTTransformer) resolveGoCallReturnTypes(expr ast.Expr) []transpile
 
 // callSiteTypeArgs converts a call's explicit type arguments to transpiler types.
 func (t *galaASTTransformer) callSiteTypeArgs(callExpr *ast.CallExpr) []transpiler.Type {
-	_, typeArgExprs := splitCallFunTypeArgs(callExpr.Fun)
+	_, typeArgExprs := t.splitCallee(callExpr.Fun)
 	if len(typeArgExprs) == 0 {
 		return nil
 	}
