@@ -1,0 +1,23 @@
+package lib
+
+embed val Text = "text.txt"
+
+val Base = 3
+
+func Run(n int = Max) int = n
+
+func Sum(n int = Min + Lim() + Base) int = n
+
+func Size(n int = Name.Size() + Text.Size()) int = n
+
+func Shown(s string = s"$Text/$Name") string = s
+
+func Calls(f func(int) int = (x) => x + Max) int = f(1)
+
+func Outer(n int = Run() + Sum()) int = n
+
+func Or[T any](v T, o Option[T] = None[T](), n int = Max) string = s"${o.OrElse(Some(v))} $n"
+
+struct Config(N int = Max, S string = Text)
+
+func (c Config) Plus(n int = c.N + Min) int = n

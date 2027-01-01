@@ -1,0 +1,101 @@
+package transformer_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// TestDefaultReadsPlainPackageNames pins that another package's default reads
+// its own package's Go-declared names (#1946) and embed vals (#1967), named or
+// dot-imported, whatever the caller declares under them, and that a default it
+// calls for does not take them for the caller's locals (#1964).
+func TestDefaultReadsPlainPackageNames(t *testing.T) {
+	const lib = `package lib
+
+import . "example.com/def/third"
+
+embed val Text = "t.txt"
+
+val Base = 3
+
+func Run(n int = Max) int = n
+
+func Sum(n int = Min + Lim()) int = n
+
+func Size(n int = Name.Size() + Text.Size()) int = n
+
+func Same(s string = Text) string = s
+
+func Far(s string = Third) string = s
+
+func Plain(n int = Base) int = n
+
+func Nested(n int = Run() + Plain()) int = n
+
+func Own(f func(int) int = (Max) => Max + 1) int = f(1)
+
+struct Box[T any](V T, O Option[T] = None[T]())
+`
+	const goSide = `package lib
+
+var Max = 5
+
+var Name = "name"
+
+const Min = 2
+
+func Lim() int { return 9 }
+
+type T struct{ N int }
+`
+	const named = `import "example.com/def/lib"
+
+%DECLS
+
+func main() = Println(lib.Run(), lib.Sum(), lib.Size(), lib.Same(), lib.Far(), lib.Nested(), lib.Own(), lib.Box("v").O)`
+	wantNamed := []string{
+		"lib.Run(lib.Max)", "lib.Sum(lib.Min + lib.Lim())",
+		"lib.Size(utf8.RuneCountInString(lib.Name) + utf8.RuneCountInString(lib.Text))",
+		"lib.Same(lib.Text)", "lib.Far(third.Third)", "lib.Run(lib.Max) + lib.Plain(lib.Base.Get())", "return Max + 1", "std.None[string]{}",
+	}
+	tests := []struct {
+		name, main string
+		want       []string
+	}{
+		{"no such name in the caller", named, wantNamed},
+		{"vars of the names", "var Max = 100\n\nvar Min = 1\n\nvar Name = \"n\"\n\nvar Text = \"t\"\n\nvar Third = \"x\"", wantNamed},
+		{"vals of the names", "val Max = 1.5\n\nval Min = \"m\"\n\nval Lim = 1\n\nval Name = 2\n\nval Text = 7", wantNamed},
+		{"functions of the names", "func Max() int = 1\n\nfunc Lim(s string) string = s\n\nfunc Text() int = 2", wantNamed},
+		{"a dot import", `import . "example.com/def/lib"
+
+func main() = Println(Run(), Sum(), Size(), Same(), Far(), Nested())`,
+			[]string{"Run(Max)", "Sum(Min + Lim())", "Same(Text)", "Nested(Run(Max) + Plain(Base.Get()))"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			main := tt.main
+			if main == named {
+				main = strings.Replace(named, "%DECLS", "", 1)
+			} else if !strings.HasPrefix(main, "import") {
+				main = strings.Replace(named, "%DECLS", main, 1)
+			}
+			got, err := transpileInModule(t, map[string]string{
+				"go.mod":           "module example.com/def\n\ngo 1.25\n",
+				"gala.mod":         "module example.com/def\n",
+				"third/third.gala": "package third\n\nembed val Third = \"f.txt\"\n",
+				"third/f.txt":      "far",
+				"lib/lib.gala":     lib,
+				"lib/names.go":     goSide,
+				"lib/t.txt":        "hey",
+				"main.gala":        "package main\n\n" + main + "\n",
+			}, "main.gala")
+			require.NoError(t, err)
+			for _, w := range tt.want {
+				assert.Contains(t, got, w)
+			}
+		})
+	}
+}

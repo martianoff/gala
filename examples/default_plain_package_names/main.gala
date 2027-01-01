@@ -1,0 +1,22 @@
+package main
+
+import "martianoff/gala/examples/default_plain_package_names/lib"
+
+// The library's defaults read names of its .go files and its embed val. This
+// package declares the same names, which they never mean (#1946, #1967).
+
+var Max = 100
+
+val Min = 200
+
+var Text = "caller"
+
+val Name = "mine"
+
+func Lim(s string) string = s
+
+func main() {
+    Println(lib.Run(), lib.Sum(), lib.Size(), lib.Shown(), lib.Calls(), lib.Outer())
+    Println(lib.Or("v"), lib.Config().N, lib.Config().S, lib.Config(N = 1).Plus())
+    Println(Max, Min, Text, Name, Lim("lim"))
+}

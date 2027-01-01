@@ -1,0 +1,10 @@
+load("@rules_gala//gala:defs.bzl", "gala_exec_test")
+
+# #1946, #1967: another package's default reads the names of its package's .go
+# files and its embed vals, whatever the caller declares under them.
+gala_exec_test(
+    name = "default_plain_package_names",
+    src = "main.gala",
+    expected = "main.out",
+    deps = ["//examples/default_plain_package_names/lib"],
+)

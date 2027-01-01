@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"martianoff/gala/galaerr"
@@ -546,6 +547,7 @@ func (t *galaASTTransformer) lowerDefaultExpr(src defaultSource, useLine, useCol
 		// package, only those.
 		t.pushScope()
 		defer t.popScope()
+		t.currentScope.defaultPackage = true
 		register := func(vals map[string]*transpiler.PackageValMetadata) {
 			for name, meta := range vals {
 				if _, bound := t.currentScope.vals[name]; !bound && meta != nil {
@@ -560,6 +562,7 @@ func (t *galaASTTransformer) lowerDefaultExpr(src defaultSource, useLine, useCol
 			for path := range src.Scope.DotImports {
 				register(t.importedVals(path))
 			}
+			t.registerPlainPackageVals(src, foreignPkg)
 		}
 	}
 	if src.recv != "" {
@@ -753,6 +756,43 @@ func (t *galaASTTransformer) declaringPackageVals(src defaultSource) map[string]
 		return nil
 	}
 	return t.importedVals(entry.Path)
+}
+
+// registerPlainPackageVals binds, in the current scope, the package-level
+// names src's text spells that are plain Go variables or constants, read
+// without a `.Get()`: the embed vals of the packages its file dot-imports and,
+// for a default of another package (own), that package's and the variables and
+// constants its hand-written .go files declare. A name the use site's file
+// sees as the same one, through a dot import of its own, is left to that.
+func (t *galaASTTransformer) registerPlainPackageVals(src defaultSource, own bool) {
+	paths := slices.Sorted(maps.Keys(src.Scope.DotImports))
+	if own && src.Scope.PkgPath != "" {
+		paths = slices.Insert(paths, 0, src.Scope.PkgPath)
+	}
+	notInName := func(r rune) bool { return r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r) }
+	for _, name := range strings.FieldsFunc(src.Text, notInName) {
+		if slices.Contains(src.typeParams, name) {
+			continue
+		}
+		for _, path := range paths {
+			var typ transpiler.Type
+			if t.richAST != nil {
+				if embed := t.importedEmbedVal(path, name); embed != nil {
+					typ = embed.Type
+				}
+			}
+			if typ == nil && own && path == src.Scope.PkgPath {
+				typ = t.goTypeInfo.ValueType(path + "." + name)
+			}
+			if typ == nil {
+				continue
+			}
+			if t.bindingScope(name) == nil {
+				t.addVar(name, typ)
+			}
+			break
+		}
+	}
 }
 
 // importedVals returns the exported package-level vals and vars of the GALA

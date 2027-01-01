@@ -420,6 +420,22 @@ func copyPrefixed[V any](dst, src map[string]V, prefix string) {
 	}
 }
 
+// ValueType is the type of the variable or constant recorded under key, nil
+// for none or one whose type is not known.
+func (g *GoTypeInfo) ValueType(key string) Type {
+	if g == nil {
+		return nil
+	}
+	typ, ok := g.Variables[key]
+	if !ok {
+		typ = g.Constants[key]
+	}
+	if typ == nil || typ.IsNil() {
+		return nil
+	}
+	return typ
+}
+
 // HasQualified reports whether any entry is recorded under key.
 func (g *GoTypeInfo) HasQualified(key string) bool {
 	if g == nil {

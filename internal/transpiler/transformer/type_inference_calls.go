@@ -778,8 +778,16 @@ func (t *galaASTTransformer) inferCallIdentType(e *ast.CallExpr, id *ast.Ident, 
 	// qualifier so chained generic-method type inference (ArrayFromSlice ->
 	// FoldLeft lambda param type) sees a concrete element type instead of
 	// the un-substituted type-parameter name.
-	if t.packageName != "" {
-		if retType := t.getGoFuncReturnTypeForCall(t.packageName+"."+id.Name, e, typeArgs); !retType.IsNil() {
+	// In another package's default the function is one of that package's.
+	goPkg := t.packageName
+	if t.loweringForeignDefault() {
+		goPkg = ""
+		if scope := t.loweringDefault.src.Scope; scope != nil {
+			goPkg = scope.PkgPath
+		}
+	}
+	if goPkg != "" {
+		if retType := t.getGoFuncReturnTypeForCall(goPkg+"."+id.Name, e, typeArgs); !retType.IsNil() {
 			return retType
 		}
 	}

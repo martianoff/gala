@@ -300,7 +300,10 @@ func (t *galaASTTransformer) qualifyDefaultExpr(expr ast.Expr, src defaultSource
 		}
 		_, isVal := vals[id.Name]
 		private := slices.Contains(scope.PrivateVals, id.Name)
-		if !isVal && !private && !t.packageDeclares(owningPkg, id.Name) {
+		// An embed val, or a name of the package's .go files. A type parameter
+		// of the declaration is its own, not one of those.
+		plain := scope.PkgPath != "" && !slices.Contains(src.typeParams, id.Name) && t.importDeclares(scope.PkgPath, owningPkg, id.Name)
+		if !isVal && !private && !plain && !t.packageDeclares(owningPkg, id.Name) {
 			return t.qualifyDotImported(id, scope, qualified)
 		}
 		if private || !ast.IsExported(id.Name) {
@@ -385,6 +388,9 @@ func (t *galaASTTransformer) qualifyDotImported(id *ast.Ident, scope *transpiler
 // (`ToUpper` of `strings`), found by its path in the Go type info.
 func (t *galaASTTransformer) importDeclares(path, pkgName, name string) bool {
 	_, isVal := t.importedVals(path)[name]
+	if !isVal && t.richAST != nil {
+		_, isVal = t.richAST.ImportedEmbedVals[path][name]
+	}
 	return isVal || t.packageDeclares(pkgName, name) || t.goTypeInfo.HasQualified(path+"."+name)
 }
 

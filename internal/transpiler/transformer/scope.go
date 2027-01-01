@@ -97,6 +97,10 @@ type scope struct {
 	// whose type it does not know (`case t: Tuple[_, _]` on `any`), by the
 	// pattern (see transformWildcardTypedPattern). Allocated on first use.
 	wildcardOf map[string]wildcardBinding
+	// defaultPackage marks the scope that binds the package-level names a
+	// default of another package or file reads while it is lowered: they are
+	// no locals (see shadowedAt).
+	defaultPackage bool
 	// onPop runs, last first, when the scope is popped: it puts back what a
 	// declaration scoped to the block replaced, such as the metadata a local
 	// type declaration registers (see lowerLocalTypeDecl).
