@@ -7010,6 +7010,13 @@ gala_exec_test(
     deps = ["//collection_immutable"],
 )
 
+# A Go call in parentheses fails its Try as one without them does (#1988)
+gala_exec_test(
+    name = "try_parenthesized_go_call",
+    src = "try_parenthesized_go_call.gala",
+    expected = "try_parenthesized_go_call.out",
+)
+
 # A Try thunk whose if or match yields an error-only call in every branch
 # fails on the error; a generic method returning its type parameter bound to
 # `error` yields a value.
