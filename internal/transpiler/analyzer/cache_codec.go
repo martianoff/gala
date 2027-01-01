@@ -365,6 +365,7 @@ func (e *encoder) writeMethodMeta(m *transpiler.MethodMetadata) {
 	e.writeBool(m.InoutReceiver)
 	e.writeBoolSlice(m.InoutParams)
 	e.writeReceiverEffects(m.ReceiverEffects)
+	e.writeStringSlice(m.ReceiverTypeParams)
 }
 
 // writeReceiverEffects emits a method's ReceiverEffects.
@@ -952,6 +953,7 @@ func (d *decoder) readMethodMeta() *transpiler.MethodMetadata {
 	m.InoutReceiver = d.readBool()
 	m.InoutParams = d.readBoolSlice()
 	m.ReceiverEffects = d.readReceiverEffects()
+	m.ReceiverTypeParams = d.readStringSlice()
 	return m
 }
 

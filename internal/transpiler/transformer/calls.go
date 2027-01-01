@@ -758,7 +758,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 	typeMeta, resolvedName := t.getTypeMetaResolved(lookupBaseName)
 	var methodMeta *transpiler.MethodMetadata
 	if typeMeta != nil {
-		typeMeta = t.withDeclaredTypeParams(typeMeta)
+		typeMeta = withReceiverTypeParams(typeMeta, typeMeta.Methods[method])
 		methodMeta = t.hiddenSignatureMethod(typeMeta, typeMeta.Methods[method])
 		// Update lookupBaseName to the resolved name for later use.
 		lookupBaseName = resolvedName
@@ -2102,7 +2102,7 @@ func (t *galaASTTransformer) lowerMethodDefault(methodMeta *transpiler.MethodMet
 	}
 	// The receiver's own type arguments (`T` of a Box[int] receiver) are bound
 	// by the receiver, whichever call form reached here.
-	if recvMeta := t.getTypeMeta(t.resolveStructTypeName(recvType.BaseName())); recvMeta != nil && len(recvMeta.TypeParams) > 0 {
+	if recvMeta := withReceiverTypeParams(t.getTypeMeta(t.resolveStructTypeName(recvType.BaseName())), methodMeta); recvMeta != nil && len(recvMeta.TypeParams) > 0 {
 		typeSubst = receiverTypeSubst(recvMeta.TypeParams, recvType, typeSubst)
 		src.typeParams = append(slices.Clone(recvMeta.TypeParams), src.typeParams...)
 		// A case field's companion is no receiver a certain type settles:
@@ -2295,7 +2295,7 @@ func (t *galaASTTransformer) checkMethodTypeArgsMatchReceiver(at func() srcNode,
 // lifted to one GALA value as other calls of such functions are: the
 // receiver's type arguments substituted, and the receiver its first parameter.
 func (t *galaASTTransformer) recordGenericGoResultCall(call *ast.CallExpr, recvType transpiler.Type, baseName string, m *transpiler.MethodMetadata) {
-	subst := t.receiverTypeArgSubst(recvType, t.getTypeMeta(baseName))
+	subst := t.receiverTypeArgSubst(recvType, withReceiverTypeParams(t.getTypeMeta(baseName), m))
 	// A receiver type argument spelled like one of the method's own type
 	// parameters (`U` of an enclosing `Box[U]`) must not be taken for it when
 	// the call instantiates them: the method's are then renamed in the same
@@ -2402,7 +2402,7 @@ func (t *galaASTTransformer) transformRegularMethodCall(
 	// lambda arguments.
 	typeMeta := t.getTypeMeta(lookupBaseName)
 	if typeMeta != nil {
-		typeMeta = t.withDeclaredTypeParams(typeMeta)
+		typeMeta = withReceiverTypeParams(typeMeta, typeMeta.Methods[method])
 		methodMeta = t.hiddenSignatureMethod(typeMeta, typeMeta.Methods[method])
 		if methodMeta == nil {
 			methodMeta = t.synthesizedEqualMeta(typeMeta, method)
@@ -2448,18 +2448,18 @@ func (t *galaASTTransformer) transformRegularMethodCall(
 	return t.emitMethodCallWithFullTypes(c, receiver, method, methodMeta, typeSubst, typeMeta.TypeParams, recvType)
 }
 
-// withDeclaredTypeParams is meta with the type parameters a generic type
-// declared in Go has (GoTypeInfo.DeclaredTypeParams), which the signatures of
-// the methods GALA gives it name, for a call to substitute. They are left out
-// of the shared metadata, whose readers take a type with type parameters for
-// one GALA declares.
-func (t *galaASTTransformer) withDeclaredTypeParams(meta *transpiler.TypeMetadata) *transpiler.TypeMetadata {
-	params := t.goTypeInfo.DeclaredTypeParams(meta)
-	if len(params) == len(meta.TypeParams) {
+// withReceiverTypeParams is meta, the type of the receiver of its method m,
+// with the type parameters m's signature names where meta has none, a generic
+// type declared in Go (MethodMetadata.ReceiverTypeParams), for a use of m to
+// substitute the receiver's type arguments for. They are left out of the shared
+// metadata, whose readers take a type with type parameters for one GALA
+// declares.
+func withReceiverTypeParams(meta *transpiler.TypeMetadata, m *transpiler.MethodMetadata) *transpiler.TypeMetadata {
+	if meta == nil || m == nil || len(meta.TypeParams) > 0 || len(m.ReceiverTypeParams) == 0 {
 		return meta
 	}
 	full := *meta
-	full.TypeParams = params
+	full.TypeParams = m.ReceiverTypeParams
 	return &full
 }
 

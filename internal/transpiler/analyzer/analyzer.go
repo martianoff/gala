@@ -3717,12 +3717,17 @@ func (d *packageDecls) recordReceiver(meta *transpiler.MethodMetadata, recvNames
 }
 
 // renameReceivers gives each queued method's signature its type's parameter
-// names (renameReceiverTypeParams). It runs after the sibling pass, so a
-// receiver type declared in any file of the package is known.
+// names (renameReceiverTypeParams), or records those its receiver gives when
+// the type has none, being declared in Go (ReceiverTypeParams). It runs after
+// the sibling pass, so a receiver type declared in any file of the package is
+// known.
 func (d *packageDecls) renameReceivers(richAST *transpiler.RichAST) {
 	for _, r := range d.receivers {
 		if typeMeta, ok := richAST.Types[r.typeKey]; ok {
-			renameReceiverTypeParams(r.meta, r.recvNames, richAST.GoTypeInfo.DeclaredTypeParams(typeMeta))
+			if len(typeMeta.TypeParams) == 0 {
+				r.meta.ReceiverTypeParams = r.recvNames
+			}
+			renameReceiverTypeParams(r.meta, r.recvNames, typeMeta.TypeParams)
 		}
 	}
 }

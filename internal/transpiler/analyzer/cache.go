@@ -374,9 +374,9 @@ import (
 // names the alias's own type parameters bare, also beside a type of the
 // package named like one (#1922).
 //
-// v82: a method GALA gives a generic type declared in Go spells its signature
-// with the type parameters of the Go declaration, as of a GALA type. A v81
-// payload spells it with those its receiver names.
+// v82: a GALA method of a generic type declared in Go records the names its
+// receiver gives the type parameters (MethodMetadata.ReceiverTypeParams). A v81
+// payload lacks them, so a call would not substitute the type arguments.
 const CacheVersion = "v82"
 
 // CompilerVersion is set by the CLI to include the compiler version and git commit

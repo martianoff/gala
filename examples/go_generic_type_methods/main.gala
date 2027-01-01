@@ -23,4 +23,9 @@ func main() {
 
     lib.MakeBag("a", "bcd").Each((x) => Println(x.Size()))
     Println(lib.SumTwice(), lib.Same("same"))
+
+    Println(box.With(1), box.Other(1), box.Opt("a"), box.Pick("u"), box.Uses(), box.Use2())
+    Println(box.Plain(), box.Check(1), box.InBody(), lib.TryOf(box))
+    val conv = box.Conv[string]
+    Println(conv((x) => s"c$x"), box.Value((x) => s"v$x"), lib.ValueOf(box, (x) => s"w$x"))
 }

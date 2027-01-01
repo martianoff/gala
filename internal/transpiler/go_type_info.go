@@ -1,10 +1,6 @@
 package transpiler
 
-import (
-	"slices"
-	"strconv"
-	"strings"
-)
+import "strings"
 
 // GoTypeInfo holds type information extracted from Go source files and packages.
 // It bridges the gap between Go's type system and GALA's transpiler type system,
@@ -483,28 +479,6 @@ func (g *GoTypeInfo) GetTypeData(qualifiedName string) *GoTypeData {
 		return nil
 	}
 	return g.typeData(qualifiedName)
-}
-
-// DeclaredTypeParams is the type parameters of the type meta describes: its
-// own, or, for a type a hand-written .go file declares and GALA only gives
-// methods, whose metadata has none, those of the Go declaration. A blank one
-// (`type Phantom[_ any]`), which a method's receiver may name, is `_` and its
-// position.
-func (g *GoTypeInfo) DeclaredTypeParams(meta *TypeMetadata) []string {
-	if g == nil || len(meta.TypeParams) > 0 || meta.DefinedIn != "" || meta.Pos.Line > 0 {
-		return meta.TypeParams
-	}
-	data := g.typeData(meta.Package + "." + meta.Name)
-	if data == nil {
-		return nil
-	}
-	params := slices.Clone(data.TypeParams)
-	for i, name := range params {
-		if name == "_" {
-			params[i] = "_" + strconv.Itoa(i)
-		}
-	}
-	return params
 }
 
 // GetFieldType returns the type of a struct field, its own or promoted, or

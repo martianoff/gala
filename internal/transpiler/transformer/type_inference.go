@@ -382,7 +382,7 @@ func (t *galaASTTransformer) resolveMethodCallTypeWithParams(
 		receiverGenericParams = t.getReceiverTypeArgTypes(recv)
 	}
 
-	typeMeta = t.withDeclaredTypeParams(typeMeta)
+	typeMeta = withReceiverTypeParams(typeMeta, methodMeta)
 	// Alpha-rename the method's own type params to fresh sentinel names BEFORE
 	// substituting struct-level params. A method type param can share its source
 	// name with one of the receiver's type arguments — e.g. inside a generic

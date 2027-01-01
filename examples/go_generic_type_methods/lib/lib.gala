@@ -22,6 +22,46 @@ func (b Bag[X]) Each(f func(X)) {
     }
 }
 
+// Defaults that name the receiver's type parameter, left out below
+func (b Box[T]) With(n int, f func(T) T = (x T) => x) T = f(b.V)
+
+func (b Box[E]) Other(n int, f func(E) E = (x E) => x) E = f(b.V)
+
+func (b Box[E]) Opt[T any](x T, o Option[T] = None[T]()) T = o.GetOrElse(x)
+
+func (b Box[E]) Pick[U any](u U, o Option[E] = None[E]()) Tuple[U, E] = (u, o.GetOrElse(b.V))
+
+// Go results, and a method value
+func (b Box[E]) Plain() (E, error) = (b.V, nil)
+
+func (b Box[E]) Check[U any](u U) (E, error) = (b.V, nil)
+
+func (b Box[E]) Conv[U any](f func(E) U) U = f(b.V)
+
+// Calls from the type's other methods, and from functions whose type parameter
+// has a name of the receiver's or of the Go declaration
+func (b Box[T]) Uses() Tuple[T, T] = (b.With(1), b.Other(1))
+
+func (b Box[E]) Use2() Tuple[E, E] = (b.With(1), b.Other(n = 1))
+
+func (b Box[E]) InBody() Option[E] {
+    val r = b.Plain()
+    val c = b.Check("u")
+    return r.ToOption().FlatMap((x) => c.ToOption()).Map((x) => x)
+}
+
+func (b Box[E]) Value(f func(E) string) string {
+    val g = b.Conv[string]
+    return g(f)
+}
+
+func ValueOf[E any](b Box[E], f func(E) string) string {
+    val g = b.Conv[string]
+    return g(f)
+}
+
+func TryOf[T any](b Box[T]) Try[T] = b.Plain().Map((x) => x)
+
 // Calls in the package itself
 func SumTwice() int = MakeBox(3).Twice((x) => x * 2) + MakeBox(1).Fold(0, (acc, x) => acc + x)
 
