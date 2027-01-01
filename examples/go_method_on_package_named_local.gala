@@ -1,0 +1,46 @@
+package main
+
+import (
+    "math/big"
+    "os"
+    "strings"
+    "time"
+)
+
+// A method of a local named like an imported package is the local's: its
+// several results are one value, as on a local of any other name.
+
+struct Trip(time time.Time)
+
+func (time Trip) Day() string = s"${time.time.Date()}"
+
+func named(time time.Time) = Println(time.Date())
+
+func other(t time.Time) = Println(t.Date())
+
+func clock(time time.Time) string = s"${time.Clock()} ${time.Date().V2}"
+
+func main() {
+    val epoch = time.Unix(0, 0).UTC()
+    named(epoch)
+    other(epoch)
+    Println(clock(epoch), Trip(epoch).Day())
+
+    val dates = (time time.Time) => time.Date()
+    Println(dates(epoch))
+    Some(epoch) match {
+        case Some(time) => Println(time.Date(), time.Zone())
+        case None() => Println("none")
+    }
+
+    // The package where nothing hides it
+    Println(time.Date(1970, time.January, 2, 0, 0, 0, 0, time.UTC).Date())
+
+    // Calls with one result, and with an error
+    val strings = strings.NewReader("ab")
+    Println(strings.Len(), strings.ReadByte(), strings.ReadRune())
+    val big = big.NewInt(7)
+    Println(big.String(), big.Cmp(big))
+    val os = os.Getpid() > 0
+    Println(os)
+}

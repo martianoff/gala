@@ -298,7 +298,7 @@ func (t *galaASTTransformer) declaredGoResultsSignature(call *ast.CallExpr) *tra
 			return nil
 		}
 	case *ast.SelectorExpr:
-		if id, ok := f.X.(*ast.Ident); ok && t.importManager.IsPackage(id.Name) {
+		if id, ok := f.X.(*ast.Ident); ok && t.importManager.IsPackage(id.Name) && t.bindingScope(id.Name) == nil {
 			if fm := t.getFunction(id.Name + "." + f.Sel.Name); fm != nil && fm.GoResults != nil {
 				return goResultsSignature(fm.ParamTypes, fm.ParamNames, fm.Variadic, fm.GoResults, fm.TypeParams)
 			}
