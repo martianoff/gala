@@ -1,0 +1,9 @@
+load("@rules_gala//gala:defs.bzl", "gala_exec_test")
+
+# GALA methods of generic types declared in Go (#1956)
+gala_exec_test(
+    name = "go_generic_type_methods",
+    src = "main.gala",
+    expected = "main.out",
+    deps = ["//examples/go_generic_type_methods/lib"],
+)

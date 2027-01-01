@@ -310,7 +310,7 @@ func (t *galaASTTransformer) declaredGoResultsSignature(call *ast.CallExpr) *tra
 				if m.GoResults != nil {
 					// The receiver's type arguments in place of its
 					// type's parameters (`T` of a `Box[int]`).
-					subst := t.receiverTypeArgSubst(recvType, meta)
+					subst := t.receiverTypeArgSubst(recvType, withReceiverTypeParams(meta, m))
 					return goResultsSignature(t.substituteGoTypeParamsIn(m.ParamTypes, subst), m.ParamNames, m.Variadic, t.substituteGoTypeParamsIn(m.GoResults, subst), m.TypeParams)
 				}
 				return nil
