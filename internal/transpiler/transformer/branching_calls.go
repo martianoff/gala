@@ -48,6 +48,15 @@ func (t *galaASTTransformer) recordBranchingCall(call *ast.CallExpr, kind string
 	t.branchingCalls[call] = branchingSite{loopControlSite{line, col}, kind, t.stopLine(at)}
 }
 
+// recordMarkedType records typ as the type of call, the lowering of an if or a
+// match, when it has boundary markers: call's function literal is a Go type,
+// which has none.
+func (t *galaASTTransformer) recordMarkedType(call *ast.CallExpr, typ transpiler.Type) {
+	if transpiler.HasMarkers(typ) {
+		t.exprTypeCache[call] = typ
+	}
+}
+
 // recordUserReturn records ret as lowered from a source `return` at line:col.
 func (t *galaASTTransformer) recordUserReturn(ret *ast.ReturnStmt, line, col int) {
 	if t.userReturns == nil {

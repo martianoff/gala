@@ -612,6 +612,8 @@ val same = p1.Equal(p2)    // false
 
 A `Copy` override can be any expression, lambdas included. A lambda's parameter types come from the field's declared type, as with a named constructor argument: `calc.Copy(Op = (x) => x + 1)`.
 
+A type may declare a `Copy` method of its own with parameters. A call with a positional argument, or one named after a parameter that is no field, calls that method. A call whose arguments all name fields still copies the value with those fields replaced.
+
 #### Equality: `==` and `!=`
 
 `==` is structural, and uses a type's `Equal` method when it has one, in generic and concrete code alike. `a == b` means `a.Equal(b)`, and `a != b` means `!a.Equal(b)`, for every type with an `Equal(other T) bool` method: every struct, sealed type and tuple, `Option`, `Either` and `Try`, the immutable collections, any type that declares its own `Equal`, and a Go type such as `time.Time` whose `Equal` takes the type itself. Values compare by value, as Scala's case classes do: `ListOf(1, 2) == ListOf(1, 2)` is `true`, and so is `==` on two structs whose `List` fields hold the same elements.

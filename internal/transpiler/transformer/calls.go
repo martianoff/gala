@@ -2569,7 +2569,8 @@ func (t *galaASTTransformer) goParamSlot(sig *transpiler.GoFuncSignature, i int,
 // the lambda's body to give (`sync.OnceValues(() => strconv.Atoi(s))`). Go
 // then infers the rest from the lambda. NilType when the parameter is not a
 // function type, or when one of its parameters still names a type parameter,
-// which the lambda's parameters cannot be typed by.
+// which the lambda's parameters cannot be typed by. A parameter typed by a type
+// parameter itself (`v V`) is of the function type the others bind it to.
 func (t *galaASTTransformer) genericGoLambdaSlot(sig *transpiler.GoFuncSignature, i int, prior []ast.Expr, fun ast.Expr) transpiler.Type {
 	raw := goSigParamType(sig, i)
 	var ft *transpiler.FuncType
@@ -2583,6 +2584,9 @@ func (t *galaASTTransformer) genericGoLambdaSlot(sig *transpiler.GoFuncSignature
 	}
 	if ft == nil {
 		ft = t.resolveTranspilerTypeAsFuncType(raw)
+	}
+	if ft == nil && !transpiler.IsUnusable(raw) && slices.Contains(sig.TypeParams, raw.String()) {
+		return t.boundGoFuncSlot(sig, raw.String(), prior, fun)
 	}
 	if ft == nil {
 		return transpiler.NilType{}
@@ -2603,6 +2607,17 @@ func (t *galaASTTransformer) genericGoLambdaSlot(sig *transpiler.GoFuncSignature
 	}
 	inst.Results = maskOpenResults(ft.Results, inst.Results, open)
 	return inst
+}
+
+// boundGoFuncSlot is the function type explicit type arguments and the
+// arguments prior bind param, a type parameter of sig, to; NilType when they
+// bind it to none.
+func (t *galaASTTransformer) boundGoFuncSlot(sig *transpiler.GoFuncSignature, param string, prior []ast.Expr, fun ast.Expr) transpiler.Type {
+	bound := t.inferGoSignatureTypeArgs(sig, prior, t.callSiteTypeArgs(&ast.CallExpr{Fun: fun}), false)[param]
+	if ft := t.resolveTranspilerTypeAsFuncType(bound); ft != nil {
+		return *ft
+	}
+	return transpiler.NilType{}
 }
 
 // maskOpenResults is results, the substituted form of declared, with each
@@ -4872,7 +4887,8 @@ func (t *galaASTTransformer) valueApplyType(fun ast.Expr) *transpiler.TypeMetada
 
 // valueApplyCallee is `fun.Apply`, the method a call of fun calls when fun is
 // a value whose type has an Apply: a val, var or literal (valueApplyType), a
-// call's result (resultApplyType), a read of an inout place (`(*k)`), and one
+// call's result (resultApplyType), an element, a read of an inout place
+// (`(*k)`), and one
 // with type arguments, `v[int](...)` for `v.Apply[int](...)` of a generic
 // Apply. A struct field is found once
 // its receiver's type is known (fieldApplyType). The call is lowered as
@@ -4896,8 +4912,8 @@ func (t *galaASTTransformer) valueApplyCallee(fun ast.Expr) (ast.Expr, bool) {
 }
 
 // calleeApplyType is the metadata of the type of fun, a val, var, literal,
-// call's result or read of an inout place (`(*k)`) whose type has an Apply
-// method; nil otherwise.
+// call's result, element of a slice, array or map, or read of an inout place
+// (`(*k)`) whose type has an Apply method; nil otherwise.
 func (t *galaASTTransformer) calleeApplyType(fun ast.Expr) *transpiler.TypeMetadata {
 	if meta := t.valueApplyType(fun); meta != nil {
 		return meta
@@ -4905,7 +4921,27 @@ func (t *galaASTTransformer) calleeApplyType(fun ast.Expr) *transpiler.TypeMetad
 	if _, isInout := t.inoutAddr(fun); isInout {
 		return t.applyTypeOf(t.getExprTypeName(fun))
 	}
+	if t.marked(ast.Unparen(fun), operandElement) {
+		// An element of a function type is called as the function it is,
+		// whatever methods the type has.
+		typ := t.getExprTypeName(fun)
+		if t.isFuncTyped(typ) {
+			return nil
+		}
+		return t.applyTypeOf(typ)
+	}
 	return t.resultApplyType(fun)
+}
+
+// isFuncTyped reports whether typ is a function type, or a GALA alias or a Go
+// type that names one.
+func (t *galaASTTransformer) isFuncTyped(typ transpiler.Type) bool {
+	if t.resolveTranspilerTypeAsFuncType(typ) != nil {
+		return true
+	}
+	under, _ := t.goNamedUnderlying(typ)
+	_, isFunc := under.(transpiler.FuncType)
+	return isFunc
 }
 
 // fieldApplyCallee is `fun.Apply` when fun is `recv.field` of the receiver
@@ -5800,14 +5836,14 @@ func (t *galaASTTransformer) transformCallWithArgsCtx(fun ast.Expr, c callSrc) (
 		// receiver unknown".
 		if id, ok := sel.X.(*ast.Ident); ok && t.importManager.IsPackage(id.Name) {
 			// Fall through to package-qualified function dispatch.
-		} else {
+		} else if !t.callsOwnCopy(sel.X, c.args) {
 			return t.transformCopyCall(sel.X, c.args)
 		}
 	}
 
 	// --- Section 1.5: a value called through its Apply ---
 	// A value whose type has an Apply (a val, var, literal, struct field, call
-	// result or inout place) is called as `v.Apply(...)` written out is
+	// result, element or inout place) is called as `v.Apply(...)` written out is
 	// (valueApplyCallee): a generic Apply lowers to its free function (Section
 	// 3), any other is a method call whose arguments take its parameters'
 	// types (Section 4). The zero-argument call does the same in

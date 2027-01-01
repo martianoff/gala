@@ -256,3 +256,19 @@ func main() {}
 		assert.Equal(t, galaerr.CodeUnshareableCapture, semErr.Code, "%v", err)
 	}
 }
+
+// TestElementApplySpread: a misplaced spread in a call of an element through
+// its Apply names the element's type.
+func TestElementApplySpread(t *testing.T) {
+	_, err := newTranspiler().Transpile(`package main
+
+struct Joiner(Sep string)
+
+func (j Joiner) Apply(a string, xs ...string) int = xs.Size()
+
+func f(js []Joiner, parts []string) int = js[0](parts...)
+
+func main() {}
+`, "")
+	require.ErrorContains(t, err, "Joiner.Apply")
+}

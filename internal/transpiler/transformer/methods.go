@@ -243,12 +243,7 @@ func (t *galaASTTransformer) transformCopyCall(receiver ast.Expr, args argsSrc) 
 	// The type may be spelled with an import alias (`l.Point`, from a
 	// signature or a field), while struct fields are keyed by the package's
 	// own name: resolve it the way every other type lookup does.
-	if resolved, found := t.resolveTypeName(typeName, func(name string) bool {
-		_, ok := t.structFields[name]
-		return ok
-	}); found {
-		typeName = resolved
-	}
+	typeName = t.copyStructKey(typeName)
 	// An error names the type as the receiver has it, an alias by its own name.
 	shownName := typeName
 	if aliased {
@@ -442,6 +437,77 @@ func (t *galaASTTransformer) transformCopyCall(receiver ast.Expr, args argsSrc) 
 		},
 		Args: []ast.Expr{receiver},
 	}, nil
+}
+
+// copyStructKey is the key structFields has the struct typeName names under, or
+// typeName when it names none.
+func (t *galaASTTransformer) copyStructKey(typeName string) string {
+	if resolved, found := t.resolveTypeName(typeName, func(name string) bool {
+		_, ok := t.structFields[name]
+		return ok
+	}); found {
+		return resolved
+	}
+	return typeName
+}
+
+// callsOwnCopy reports whether `receiver.Copy(args)` calls a Copy method the
+// receiver's type declares, rather than copying a struct with overrides: an
+// argument is positional, or names a parameter of the method that is no field.
+// Arguments that all name fields are overrides, whatever the method's
+// parameters are named. A struct takes a positional argument only where its
+// method has parameters; any other type has no overrides to mistake it for.
+func (t *galaASTTransformer) callsOwnCopy(receiver ast.Expr, args argsSrc) bool {
+	if len(args.list) == 0 {
+		return false
+	}
+	typ, _ := t.copyReceiverType(t.getExprTypeNameManual(receiver))
+	key := stripTypeNameDecorations(typ.String())
+	if key == "" {
+		return false
+	}
+	key = t.copyStructKey(key)
+	fields, isStruct := t.structFields[key]
+	params := t.ownCopyParams(receiver)
+	if isStruct && len(params) == 0 {
+		return false
+	}
+	isField := func(name string) bool {
+		if slices.Contains(fields, name) {
+			return true
+		}
+		meta := t.getTypeMeta(key)
+		return meta != nil && slices.ContainsFunc(meta.SealedVariants, func(v transpiler.SealedVariant) bool {
+			return slices.Contains(v.FieldNames, name)
+		})
+	}
+	return slices.ContainsFunc(args.list, func(arg argSrc) bool {
+		name, _ := arg.name()
+		return name == "" || slices.Contains(params, name) && !isField(name)
+	})
+}
+
+// ownCopyParams is the names of the parameters of the Copy method the type of
+// receiver declares, in GALA or in Go, or its constraint does when it is a type
+// parameter. Nil when it declares none, or one with no parameters.
+func (t *galaASTTransformer) ownCopyParams(receiver ast.Expr) []string {
+	typ, key := t.resolveReceiverTypeAndLookupKey(receiver, "Copy")
+	meta := t.getTypeMeta(key)
+	if meta != nil && meta.Methods["Copy"] != nil {
+		return meta.Methods["Copy"].ParamNames
+	}
+	sig := t.goMethodSignature(typ, "Copy")
+	if sig == nil && meta != nil {
+		sig = t.goMethodsOnGalaType(meta)["Copy"]
+	}
+	if sig == nil {
+		return nil
+	}
+	names := make([]string, len(sig.Params))
+	for i, p := range sig.Params {
+		names[i] = p.Name
+	}
+	return names
 }
 
 // copyReceiverType is a Copy receiver's type with an alias replaced by the
