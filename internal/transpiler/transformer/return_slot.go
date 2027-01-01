@@ -191,6 +191,9 @@ func (t *galaASTTransformer) noteTryValue(value ast.Expr) {
 	if !t.returnSlot.fillable || t.returnSlot.givesTry || t.goResultFails(value) != nil {
 		return
 	}
+	if lit, _, _ := t.goCallBranches(value); lit != nil {
+		return
+	}
 	_, t.returnSlot.givesTry = transpiler.TryElem(t.followAliasChain(t.getExprTypeName(value)))
 }
 

@@ -100,8 +100,8 @@ func (t *galaASTTransformer) lambdaArgCall(l lambdaSrc) (callSrc, bool) {
 // with tryThunkValue. When some return yields an `error` that is a plain
 // value (or nil), not an error-only call, the thunk's value is that error, so the
 // error-only calls returned beside it stay values too: lowering them to Void
-// would give the thunk two result types. So do the Go calls in parentheses
-// where the thunk gives a Try: by its expected result, or, that not being
+// would give the thunk two result types. So do the Go calls in parentheses,
+// and an if or match of Go calls, where the thunk gives a Try: by its expected result, or, that not being
 // known, by another return (returnSlot.givesTry).
 func (t *galaASTTransformer) lowerTryThunkReturns(b *ast.BlockStmt) {
 	var returns []*ast.ReturnStmt
@@ -128,7 +128,7 @@ func (t *galaASTTransformer) lowerTryThunkReturns(b *ast.BlockStmt) {
 		if errorValue && t.isErrorOnlyCall(ret.Results[0]) {
 			continue
 		}
-		if t.returnSlot.givesTry && t.isParenthesizedFallible(ret.Results[0]) {
+		if t.returnSlot.givesTry && t.givesTryValue(ret.Results[0]) {
 			continue
 		}
 		ret.Results[0] = t.tryThunkIIFE(ret.Results[0])
@@ -487,6 +487,7 @@ func (t *galaASTTransformer) transformBlockLambdaBody(l lambdaSrc, block blockSr
 	// statement-position and forced to void.
 	var b *ast.BlockStmt
 	var err error
+	bodySlot.tryThunk = t.isTryThunk(l)
 	switch {
 	case isVoidExpected:
 		b, err = t.lowerBlock(block, tailDiscarded, slot{})
@@ -681,7 +682,7 @@ func (t *galaASTTransformer) transformExpressionLambdaBody(l lambdaSrc, bodyExpr
 	// The thunk of Try(...): a Go call's error is the Failure, so the body runs
 	// the call and panics on the error (see tryThunkValue). Anywhere else the
 	// body's value is the call converted to a Try or Tuple, like any value.
-	if t.isTryThunk(l) && !(t.returnSlot.givesTry && t.isParenthesizedFallible(expr)) {
+	if t.isTryThunk(l) && !(t.returnSlot.givesTry && t.givesTryValue(expr)) {
 		if thunkBody, thunkType, ok := t.tryThunkValue(expr); ok {
 			if !isConcreteExpectedType {
 				retType = thunkType

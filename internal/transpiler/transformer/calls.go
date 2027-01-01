@@ -9736,7 +9736,10 @@ func (t *galaASTTransformer) wrapExprAsThunkIfNeeded(expr ast.Expr, expectedType
 	// strconv.Atoi(s))` — not a Try of the Try the call converts to.
 	// A fallible Go call whose value is not the thunk's result is no such
 	// thunk: it is lifted as it is (an alias of its very Try), or reported.
-	if tryThunk && (!concreteResult || t.goResultFails(expr) == nil || t.tryThunkTakes(expr, resultType)) {
+	// An if or match of such calls is one too, but where the result is a Try.
+	_, givesTry := transpiler.TryElem(t.followAliasChain(resultType))
+	branches, _, _ := t.goCallBranches(expr)
+	if tryThunk && (!concreteResult || t.goResultFails(expr) == nil || t.tryThunkTakes(expr, resultType)) && !(givesTry && branches != nil) {
 		if thunkBody, thunkType, ok := t.tryThunkValue(ast.Unparen(expr)); ok {
 			retTypeExpr := thunkType
 			if concreteResult {
@@ -10784,7 +10787,7 @@ func (t *galaASTTransformer) byNameBindings(typeParams []string, constraints map
 		}
 		// A Go call's results are the thunk's (a Try thunk returns the
 		// value, or panics on the error), not what it converts to alone.
-		goCall := th.expr != nil && (t.goResults[asCall(ast.Unparen(th.expr))] != nil || t.isErrorOnlyCall(th.expr))
+		goCall := th.expr != nil && (t.goResults[asCall(ast.Unparen(th.expr))] != nil || t.isErrorOnlyCall(th.expr) || t.givesTryValue(th.expr))
 		switch {
 		case th.expr == nil || goCall || transpiler.ContainsUnusable(argType) || argType.IsAny() || t.mentionsUnboundTypeParam(argType) || t.mentionsGalaGoUntypedConst(th.expr):
 			t.collectReferencedParams(th.result, typeParams, blocked)

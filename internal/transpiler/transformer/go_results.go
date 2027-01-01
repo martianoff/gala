@@ -627,11 +627,11 @@ func (t *galaASTTransformer) noteSoleArg(base ast.Expr, c callSrc) {
 // catches instead of a Try inside the Try. For a call that returns (T, error),
 // or (A, B, error) and so on, that is a func body running the call and
 // panicking on the error; for a call returning only `error`, Go or GALA, one
-// that yields Void. ok is false when expr is neither.
+// that yields Void. An if or match with such a call in every branch runs the
+// one it takes (goCallBranches, errorBranches). Parentheses around any of them
+// change nothing. ok is false when expr is none of these.
 func (t *galaASTTransformer) tryThunkValue(expr ast.Expr) (body *ast.BlockStmt, resultType ast.Expr, ok bool) {
-	if bare := ast.Unparen(expr); t.goResults[asCall(bare)] != nil {
-		expr = bare
-	}
+	expr = ast.Unparen(expr)
 	if res := t.goResults[asCall(expr)]; res != nil && !res.Fails {
 		// A Tuple of values that cannot fail is the thunk's value as it is.
 		return nil, nil, false
@@ -650,6 +650,14 @@ func (t *galaASTTransformer) tryThunkValue(expr ast.Expr) (body *ast.BlockStmt, 
 		lit.Type.Results = &ast.FieldList{List: []*ast.Field{{Type: void}}}
 		return &ast.BlockStmt{List: []ast.Stmt{&ast.ReturnStmt{Results: []ast.Expr{raw}}}}, void, true
 	}
+	if lit, returns, value := t.goCallBranches(raw); lit != nil {
+		for _, ret := range returns {
+			ret.Results[0] = t.tryThunkIIFE(ret.Results[0])
+		}
+		lit.Type.Results = &ast.FieldList{List: []*ast.Field{{Type: t.typeToExpr(value)}}}
+		delete(t.exprTypeCache, raw)
+		return &ast.BlockStmt{List: []ast.Stmt{&ast.ReturnStmt{Results: []ast.Expr{raw}}}}, t.typeToExpr(value), true
+	}
 	if !t.isErrorOnlyCall(raw) {
 		return nil, nil, false
 	}
@@ -661,7 +669,7 @@ func (t *galaASTTransformer) tryThunkValue(expr ast.Expr) (body *ast.BlockStmt, 
 // Go or GALA, whose error a Try thunk turns into the Failure — or an if or
 // match whose every branch is one (see errorBranches).
 func (t *galaASTTransformer) isErrorOnlyCall(expr ast.Expr) bool {
-	raw := t.rawGoCall(expr)
+	raw := t.rawGoCall(ast.Unparen(expr))
 	if t.isErrorReturningCall(raw) {
 		return true
 	}
@@ -695,6 +703,31 @@ func (t *galaASTTransformer) errorBranches(expr ast.Expr) (lit *ast.FuncLit, ret
 		return nil, nil
 	}
 	return iifeReturns(expr, t.isErrorOnlyCall)
+}
+
+// goCallBranches is errorBranches for Go calls with a value: the func literal
+// of expr, an IIFE returning a Try, its returns, each a converted Go call that
+// can fail or a nested if or match of them, and the type of the value they all
+// have. lit is nil otherwise: beside a branch that gives a Try of its own the
+// calls stay the Trys they are.
+func (t *galaASTTransformer) goCallBranches(expr ast.Expr) (lit *ast.FuncLit, returns []*ast.ReturnStmt, value transpiler.Type) {
+	if len(t.goResults) == 0 {
+		return nil, nil, nil
+	}
+	lit, returns = iifeReturns(expr, func(branch ast.Expr) bool {
+		var typ transpiler.Type
+		if res := t.goResultFails(branch); res != nil {
+			typ, _ = transpiler.TryElem(res.Type)
+		} else if nested, _, of := t.goCallBranches(branch); nested != nil {
+			typ = of
+		}
+		if transpiler.IsUnusable(typ) || value != nil && value.String() != typ.String() {
+			return false
+		}
+		value = typ
+		return true
+	})
+	return lit, returns, value
 }
 
 // iifeReturns returns the func literal of expr, one called in place (an if,
@@ -926,13 +959,16 @@ func (t *galaASTTransformer) tryThunkTakes(expr ast.Expr, result transpiler.Type
 	return !t.cannotHold(result, elem)
 }
 
-// isParenthesizedFallible reports whether expr is a converted Go call in
-// parentheses that can fail. In a Try thunk whose result is itself a Try
-// (`Try[Try[int]](() => (strconv.Atoi(s)))`) it is that value, not the call
-// the thunk runs.
-func (t *galaASTTransformer) isParenthesizedFallible(expr ast.Expr) bool {
-	_, inParens := expr.(*ast.ParenExpr)
-	return inParens && t.goResultFails(expr) != nil
+// givesTryValue reports whether expr is a converted Go call in parentheses
+// that can fail, or an if or match of such calls (goCallBranches). In a Try
+// thunk whose result is itself a Try (`Try[Try[int]](() =>
+// (strconv.Atoi(s)))`) it is that value, not the call the thunk runs.
+func (t *galaASTTransformer) givesTryValue(expr ast.Expr) bool {
+	if _, inParens := expr.(*ast.ParenExpr); inParens && t.goResultFails(expr) != nil {
+		return true
+	}
+	lit, _, _ := t.goCallBranches(expr)
+	return lit != nil
 }
 
 // goResultFails is expr's converted Go call that can fail, parentheses
