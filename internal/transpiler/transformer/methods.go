@@ -74,6 +74,10 @@ func (t *galaASTTransformer) aliasedGoValueType(typ transpiler.Type) transpiler.
 	if name, bare := bareTypeName(typ); bare && t.isActiveTypeParam(name) {
 		return typ
 	}
+	// A block's own type hides the package's of its name, which typ may be.
+	if q, name := splitPackageQualifier(typ.BaseName()); (q == "" || q == t.packageName) && t.isLocalTypeName(name) {
+		return typ
+	}
 	// A Go type is not the alias a GALA package of its package's name has.
 	isGo := func(typ transpiler.Type) bool {
 		named, ok := receiverBase(typ).(transpiler.NamedType)

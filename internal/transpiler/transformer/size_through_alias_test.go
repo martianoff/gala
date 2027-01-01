@@ -47,6 +47,17 @@ type Header string
 
 func SizeOf(h nh.Header) int = h.Size()
 `, "len(h)"},
+		{"package type hidden by a local one", `package lib
+
+struct Bag(N int)
+
+func (b Bag) Size() int = b.N
+
+func SizeOf(b Bag) int {
+    type Bag []int
+    return b.Size()
+}
+`, "b.Size()"},
 		{"the alias", `package http
 
 type Header string
