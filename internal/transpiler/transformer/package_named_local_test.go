@@ -34,17 +34,21 @@ func read(os Disk) int = os.ReadFile("x").Map((b) => b.Size()).GetOrElse(0)
 
 func main() = Println(read(Disk((name) => os.ReadFile(name))))
 `, "std.GoTry(os.ReadFile"},
-		{"one result of a function field", `package main
+		{"function field on another local", `package main
 
-import "go/build"
+import "os/exec"
 
-func absolute(c bool, build build.Context) bool {
-    val found = if (c) build.IsAbsPath("x") else build.IsDir("x")
-    return found
+func stop(cmds []*exec.Cmd) {
+    for _, c := range cmds {
+        val end = () => {
+            c.Cancel()
+        }
+        end()
+    }
 }
 
-func main() = Println(absolute(true, build.Default))
-`, "func() bool {"},
+func main() = stop(nil)
+`, "c.Cancel()"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

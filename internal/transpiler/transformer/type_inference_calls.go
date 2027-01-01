@@ -313,8 +313,10 @@ func (t *galaASTTransformer) inferCallExprType(e *ast.CallExpr) transpiler.Type 
 				if result, ok := t.funcValueCallResult(t.inferSelectorExprType(sel)); ok {
 					return result
 				}
-			} else if result, ok := t.funcValueCallResult(t.getGoFieldType(t.unboxedExprType(sel.X), sel.Sel.Name)); ok {
-				return result // of a Go struct
+			} else if t.hidesGoFunction(sel) {
+				if result, ok := t.funcValueCallResult(t.getGoFieldType(t.unboxedExprType(sel.X), sel.Sel.Name)); ok {
+					return result // of a Go struct
+				}
 			}
 		}
 	}
@@ -601,6 +603,15 @@ func (t *galaASTTransformer) inferCallSelectorType(e *ast.CallExpr, sel *ast.Sel
 		return transpiler.BasicType{Name: sel.Sel.Name}
 	}
 	return transpiler.NilType{}
+}
+
+// hidesGoFunction reports whether sel selects from a local named like a Go
+// package that has a function of sel's name. A function field of a Go struct
+// called on any other local has no type here (#2011).
+func (t *galaASTTransformer) hidesGoFunction(sel *ast.SelectorExpr) bool {
+	id, ok := sel.X.(*ast.Ident)
+	return ok && t.goTypeInfo != nil && t.bindingScope(id.Name) != nil &&
+		t.goTypeInfo.GetFuncSignature(id.Name+"."+sel.Sel.Name) != nil
 }
 
 // funcValueCallResult is the type of a call of a value of type fnType: a
