@@ -131,7 +131,7 @@ func buildSyntheticCache() *CachedRichAST {
 		FieldOrder:     []string{"a"},
 		PromotedFields: map[string]transpiler.Type{"Name": transpiler.BasicType{Name: "string"}},
 		PointerMethods: map[string]bool{"Reset": true},
-		SplitMethods:   map[string]bool{"Reset": true},
+		UnsureMethods:  map[string]bool{"Reset": true},
 		NoCopy:         "sync.Mutex",
 		Embeds:         true,
 	}

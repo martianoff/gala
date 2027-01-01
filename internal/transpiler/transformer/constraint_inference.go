@@ -204,10 +204,9 @@ func (t *galaASTTransformer) inferFromConstraint(c, arg transpiler.Type, typePar
 
 // goMethodOf is the method name a value of type typ has from Go: of a type Go
 // declares, whether or not GALA gives it methods too. A method Go declares on
-// the pointer is not a value's. One that is not found may still exist: promoted
-// from an embedded GALA type, or declared once per platform, where it is not
-// known which declaration the build has (GoTypeData.SplitMethods). So its
-// absence says nothing.
+// the pointer is not a value's. One that is not found may still exist, promoted
+// or declared once per platform, where it is not known which one the value has
+// (GoTypeData.UnsureMethods). So its absence says nothing.
 func (t *galaASTTransformer) goMethodOf(typ transpiler.Type, name string) (ifaceMethod, bool) {
 	typ = t.followAliasChain(typ)
 	sig := t.goMethodSignature(typ, name)
@@ -218,7 +217,7 @@ func (t *galaASTTransformer) goMethodOf(typ transpiler.Type, name string) (iface
 	if isPtr {
 		typ = ptr.Elem
 	}
-	if _, data := t.goTypeDataFor(receiverBase(typ)); data == nil || data.SplitMethods[name] || !isPtr && data.PointerMethods[name] {
+	if _, data := t.goTypeDataFor(receiverBase(typ)); data == nil || data.UnsureMethods[name] || !isPtr && data.PointerMethods[name] {
 		return ifaceMethod{}, false
 	}
 	m := ifaceMethod{name: name, results: sig.Returns, variadic: sig.IsVariadic, exact: !sig.Inexact && !sig.IsVariadic}

@@ -374,8 +374,8 @@ import (
 // names the alias's own type parameters bare, also beside a type of the
 // package named like one (#1922).
 //
-// v82: a Go type records the methods its .go files declare more than once
-// (GoTypeData.SplitMethods).
+// v82: a Go type records the methods it is not known to have in every build
+// (GoTypeData.UnsureMethods).
 const CacheVersion = "v82"
 
 // CompilerVersion is set by the CLI to include the compiler version and git commit

@@ -21,8 +21,8 @@ go_library(
         "go_module_importer.go",
         "go_nocopy.go",
         "go_receiver_effects.go",
-        "go_split_methods.go",
         "go_types.go",
+        "go_unsure_methods.go",
         "infer_native.go",
         "internal_error.go",
         "opaque.go",
@@ -133,7 +133,7 @@ go_test(
         "//strings:gala_sources",
         # std dot-imports go_builtins, so loading std pulls it in. If it is
         # not staged, that import fails under the Linux sandbox, which now
-        # stands the undefined-symbol check down for every file â€” silently
+        # stands the undefined-symbol check down for every file — silently
         # turning the positive tests below into no-ops.
         "//go_builtins:builtins.go",
     ],

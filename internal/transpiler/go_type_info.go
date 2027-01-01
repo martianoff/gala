@@ -160,17 +160,17 @@ func ConstDefaultOf(name string) ConstDefaults {
 
 // GoTypeData describes a Go type (struct, interface, or named type).
 type GoTypeData struct {
-	Kind       string                    // "struct", "interface", "alias", "named", GoKindMethodsOnly
-	Fields     map[string]Type           // struct fields (exported only)
-	FieldOrder []string                  // exported struct fields in declaration order (parallel keys to Fields)
+	Kind       string          // "struct", "interface", "alias", "named", GoKindMethodsOnly
+	Fields     map[string]Type // struct fields (exported only)
+	FieldOrder []string        // exported struct fields in declaration order (parallel keys to Fields)
 	// PromotedFields are the fields a struct gets through its embedded fields
 	// (`zip.File.Name`, from the embedded FileHeader), by Go's promotion
 	// rules: the shallowest, and none of a name two fields at that depth
 	// have. They are not in Fields, which a positional literal is built from.
 	PromotedFields map[string]Type
-	Methods    map[string]*GoFuncSignature // method set (exported only)
-	Underlying Type                      // underlying type for aliases and named types
-	TypeParams []string                  // type parameter names for generic types (empty for non-generic)
+	Methods        map[string]*GoFuncSignature // method set (exported only)
+	Underlying     Type                        // underlying type for aliases and named types
+	TypeParams     []string                    // type parameter names for generic types (empty for non-generic)
 	// PointerMethods names the exported methods declared on *T only (in the
 	// method set of *T but not of T). Go calls these only on an addressable
 	// receiver.
@@ -183,10 +183,11 @@ type GoTypeData struct {
 	// compiles; an imported Go package is read on demand instead (see
 	// RichAST.GoReadOnlyMethods).
 	ReadOnlyMethods map[string]bool
-	// SplitMethods names the methods of a type of hand-written .go files that
-	// those may declare differently for another platform: what Methods has is one
-	// of the declarations, not known to be the build's.
-	SplitMethods map[string]bool
+	// UnsureMethods names the methods of a type of hand-written .go files that it
+	// may not have as Methods records them: one the files may declare differently
+	// for another platform, and a promoted one, which a method GALA declares may
+	// hide. Empty for a compiled Go package's type.
+	UnsureMethods map[string]bool
 	// NoCopy names the type that makes a value of this type unsafe to copy
 	// ("sync.Mutex" for a struct holding one), or "" when copying is fine.
 	// See noCopyReason in the analyzer.
