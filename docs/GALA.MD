@@ -3130,6 +3130,11 @@ var n, parseErr = strconv.Atoi("42")     // var: raw values, reassignable
 The sole argument of a Go function whose parameters take the results one for
 one is passed the same way, as Go does: `template.Must(tmpl.Parse(text))`.
 
+A call of a function read from a slice, array or map, `steps[0](s)`, is one value
+too. As the sole argument of a call it gives its results one by one wherever the
+callee has a parameter for each, or is variadic: `check(steps[0](s))` for a
+`check func(int, error) bool`. `Println(steps[0](s))` prints the one value.
+
 **Using the Try where the plain value is expected** is a compile-time error,
 [GALA-E0049](errors/GALA-E0049.md), which names the call and the ways to the
 value:

@@ -133,6 +133,27 @@ func NewParser() Parser {
 	}
 }
 
+// Sink holds a function taking a number and its error.
+type Sink struct {
+	Put func(int, error) string
+}
+
+// NewSink returns a Sink of Both.
+func NewSink() Sink { return Sink{Put: Both} }
+
+// Wide holds a function with more results than a Tuple.
+var Wide = []func() (int, int, int, int, int, int, int, int, int, int, int){
+	func() (int, int, int, int, int, int, int, int, int, int, int) {
+		return 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11
+	},
+}
+
+// Parse calls f, which gives Go its results.
+func Parse(f func(string) (int, error), s string) string {
+	n, err := f(s)
+	return Both(n, err)
+}
+
 // Both takes a number and its error.
 func Both(n int, err error) string { return fmt.Sprint(n, err == nil) }
 

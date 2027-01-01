@@ -1,6 +1,10 @@
 package main
 
-import "martianoff/gala/examples/go_struct_bridge"
+import (
+    "fmt"
+    "martianoff/gala/examples/go_struct_bridge"
+    "strconv"
+)
 
 // A call of a Go function with several results that a slice, array or map holds
 // is one GALA value, as a call of one bound to a name is.
@@ -31,4 +35,18 @@ func main() {
     val both = (n int, e error) => if (e == nil) n else -1
     Println(both(steps[0]("6")), both(p.Steps[0]("x")), go_struct_bridge.Both(steps[0]("2")))
     Println(count(steps[0]("1")), labeled(steps[0]("1")), count(steps[0]("1"), 2))
+
+    // And those of any other callee
+    val sink = go_struct_bridge.NewSink()
+    var held = both
+    val pointer = &held
+    Println(sink.Put(steps[0]("3")), (*pointer)(steps[0]("4")), both((steps[0]("5"))))
+    Println(((xs ...any) => xs.Size())(steps[0]("3")), ((a int, e error) => a)(steps[0]("2")))
+    fmt.Println(steps[0]("6"))
+    val a, b, c, d, e, f, g, h, i, j, k = go_struct_bridge.Wide[0]()
+    Println(a + b + c + d + e + f + g + h + i + j + k)
+
+    // A lambda Go calls with several results
+    Println(go_struct_bridge.Parse((s) => steps[0](s), "7"), go_struct_bridge.Parse((s) => { return steps[0](s) }, "x"))
+    Println(go_struct_bridge.Parse((s) => { return strconv.Atoi(s) }, "8"))
 }
