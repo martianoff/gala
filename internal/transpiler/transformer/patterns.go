@@ -404,6 +404,11 @@ func (t *galaASTTransformer) isStableIdentifierIn(name string, s *scope) bool {
 	if t.goTypeInfo == nil || t.packageName == "" {
 		return false
 	}
+	// In another package's default the name is that package's, by its path.
+	if t.loweringForeignDefault() {
+		scope := t.loweringDefault.src.Scope
+		return scope != nil && scope.PkgPath != "" && t.goTypeInfo.ValueType(scope.PkgPath+"."+name) != nil
+	}
 	for _, imp := range t.importManager.All() {
 		if imp.PkgName == t.packageName {
 			return false

@@ -107,6 +107,7 @@ func TestDefaultKeepsUseSiteNames(t *testing.T) {
 	const lib = `package lib
 
 import "example.com/def/third"
+import . "martianoff/gala/concurrent"
 
 embed val hidden = "t.txt"
 
@@ -117,6 +118,18 @@ func App[A any](v A, f func(A) A = (x) => x) A = f(v)
 func Tell[A any](v A, f func(A) string = (x) => s"User is $x") string = f(v)
 
 func Scaled(x float64 = Two * 1.5) float64 = x
+
+func Later(f Future[int] = Future(() => Two + 1)) Future[int] = f
+
+func Hit(n int = Some(3) match {
+    case Some(Two) => 1
+    case _ => 0
+}) int = n
+
+func HitVar(n int = Some(4) match {
+    case Some(Item) => 1
+    case _ => 0
+}) int = n
 
 func Lift(o Option[int] = Some(Lim()).Map((x) => x + 1)) Option[int] = o
 
@@ -208,6 +221,14 @@ func main() = Println(Scaled())`, want: []string{"Scaled(Two * 1.5)"}},
 		{name: "an untyped constant, named import", main: `import "example.com/def/lib"
 
 func main() = Println(lib.Scaled())`, want: []string{"lib.Scaled(lib.Two * 1.5)"}},
+		{name: "an untyped constant in a lambda", main: `import . "example.com/def/lib"
+
+func main() = Println(Later().Await())`, want: []string{"return Two + 1"}},
+		{name: "a pattern that compares with the library's name", main: `import "example.com/def/lib"
+
+var Two = "mine"
+
+func main() = Println(lib.Hit(), lib.HitVar(), Two)`, want: []string{"== lib.Two", "== lib.Item"}},
 		{name: "a variable of the caller's .go file", goMain: "package main\n\nvar Lim = func() string { return \"x\" }\n", main: `import "example.com/def/lib"
 
 func main() = Println(lib.Lift())`, want: []string{"func(x int) int"}},

@@ -909,9 +909,9 @@ func (t *galaASTTransformer) registerPlainPackageVals(src defaultSource, own boo
 			if typ == nil && own && path == src.Scope.PkgPath {
 				key := path + "." + name
 				if typ = t.goTypeInfo.ValueType(key); typ != nil && t.goTypeInfo.UntypedConstants[key] && typ.String() != "string" {
-					// A number takes its type from where it goes: it is bound,
-					// but with no type.
-					typ = transpiler.NilType{}
+					// A number takes its type from where it goes, so it has
+					// none to be bound with.
+					typ = nil
 				}
 			}
 			if typ == nil {
