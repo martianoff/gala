@@ -1,0 +1,92 @@
+package transformer_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const namedFuncParamGo = `package lib
+
+type Fn func(int) int
+
+type Mapper[T any] func(T) T
+
+func Run(f Fn) int { return f(2) }
+
+func RunAll(n int, fs ...Fn) int { return fs[0](n) }
+
+func Apply(m Mapper[string]) string { return m("a") }
+
+type Picker interface {
+	Pick(n int, f func(int) int) int
+	PickFn(f Fn) int
+	Each(f func(int))
+}
+
+func NewPicker() Picker { return nil }
+
+type T struct{ N int }
+
+func MkT() T { return T{N: 1} }
+
+func (t T) Use(f Fn) int { return f(t.N) }
+`
+
+// TestGoNamedFuncParam: a lambda or a placeholder lambda passed to a Go function
+// or method is typed by the parameter it fills, a Go named function type as one
+// written out (#1968, #2013). Any other argument is lowered as it was.
+func TestGoNamedFuncParam(t *testing.T) {
+	for name, tc := range map[string]struct{ use, want, err string }{
+		"a lambda":                     {use: `Run((x) => x + 1)`, want: "Run(func(x int) int {"},
+		"a placeholder":                {use: `Run(_ + 1)`, want: "Run(func("},
+		"a lambda by name":             {use: `Run(f = (x) => x + 1)`, want: "Run(func(x int) int {"},
+		"a variadic parameter":         {use: `RunAll(1, (x) => x, _ + 1)`, want: "RunAll(1, func(x int) int {"},
+		"an instance of a generic one": {use: `Apply(_ + "b")`, want: " string) string {"},
+		"a method":                     {use: `MkT().Use(_ + 1)`, want: "MkT().Use(func("},
+		"an interface's method":        {use: `NewPicker().PickFn(_ + 1)`, want: "PickFn(func("},
+		"one written out":              {use: `NewPicker().Pick(3, _ + 1)`, want: "Pick(3, func("},
+		"a placeholder in a call":      {use: `NewPicker().Pick(3, double(_))`, want: "Pick(3, func("},
+		"a placeholder a call takes":   {use: `NewPicker().PickFn(twice(_ + 1))`, want: "PickFn(twice(func("},
+		"a function":                   {use: `NewPicker().PickFn(double)`, want: "PickFn(double)"},
+		"no function of the other's":   {use: `NewPicker().Pick(3, same(_ + 1))`, want: "Pick(3, same"},
+		"a placeholder left unbound":   {use: `NewPicker().PickFn(1 + (_ + "a"))`, err: "GALA-E0139"},
+		"a value for no result":        {use: `NewPicker().Each(_ + 1)`, err: "GALA-E0139"},
+		"a result of another type":     {use: `Run((x) => "a")`, err: "GALA-E0033"},
+		"a parameter too many":         {use: `Run((x, y) => x)`, err: "GALA-E0033"},
+	} {
+		for imp, q := range map[string]string{"imported": "lib.", "own": ""} {
+			t.Run(name+", "+imp, func(t *testing.T) {
+				use := tc.use
+				pkg, dir := "lib", "lib/"
+				header := ""
+				if q != "" {
+					pkg, dir = "main", ""
+					header = "import \"example.com/sibs/lib\"\n\n"
+					for _, fn := range []string{"RunAll(", "Run(", "Apply(", "NewPicker(", "MkT("} {
+						if len(use) >= len(fn) && use[:len(fn)] == fn {
+							use = q + use
+							break
+						}
+					}
+				}
+				files, _ := samePackageModule("lib", namedFuncParamGo, "package lib\n\nfunc One() int = 1\n")
+				call := "Println(" + use + ")"
+				if strings.Contains(use, ".Each(") {
+					call = use // it gives no value to print
+				}
+				file := dir + "use.gala"
+				files[file] = "package " + pkg + "\n\n" + header + "func double(x int) int = x * 2\n\nfunc twice(f func(int) int) func(int) int = (x int) => f(f(x))\n\nfunc same[T any](f func(T) T) func(T) T = f\n\nfunc Use() {\n    " + call + "\n}\n"
+				out, err := transpileInModule(t, files, file)
+				if tc.err != "" {
+					require.ErrorContains(t, err, tc.err)
+					return
+				}
+				require.NoError(t, err)
+				assert.Contains(t, out, tc.want)
+			})
+		}
+	}
+}
