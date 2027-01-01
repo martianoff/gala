@@ -48,6 +48,7 @@ lowers the size methods and infers `int`:
 | Receiver | `.Size()` lowers to | `.ByteSize()` lowers to |
 |---|---|---|
 | `string` | `utf8.RuneCountInString(s)` (character count) | `len(s)` (bytes) |
+| Go named string (`template.HTML`) | `utf8.RuneCountInString(string(s))` | `len(s)` |
 | Go slice `[]T` / map | `len(x)` | — |
 | GALA `Array`/`List`/`HashMap` | the type's real `Size()` method | — |
 

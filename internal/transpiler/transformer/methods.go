@@ -11,8 +11,8 @@ import (
 )
 
 // tryTransformSizeSugar lowers the `.Size()` / `.ByteSize()` sugar for Go
-// primitive receivers (string, slice, map), where bare len() is not part of
-// GALA's surface:
+// primitive receivers (string, slice, map, and a Go named type over one),
+// where bare len() is not part of GALA's surface:
 //
 //	"abc".Size()        -> utf8.RuneCountInString("abc")  // character count
 //	"abc".ByteSize()    -> len("abc")                      // raw byte count
@@ -24,11 +24,16 @@ import (
 // falls through to normal method dispatch. `sel.X` is already the transformed
 // Go receiver expression at this point, so it can be wrapped directly.
 func (t *galaASTTransformer) tryTransformSizeSugar(sel *ast.SelectorExpr) (ast.Expr, bool) {
-	recvType := t.sizeSugarReceiverType(sel.X)
+	recvType := t.sizeSugarReceiverType(sel.X, sel.Sel.Name)
 	// Read through an Immutable[T] val wrapper (`val s = "x"` -> `s.Get()`).
 	recv := t.unwrapImmutable(sel.X)
 	basic, isString := recvType.(transpiler.BasicType)
 	isString = isString && basic.Name == "string"
+	text := sel.X
+	if _, isNamed := t.goNamedUnderlying(t.aliasedGoValueType(t.unboxedExprType(sel.X))); isString && isNamed {
+		// RuneCountInString takes no value of a named string type.
+		text = &ast.CallExpr{Fun: ast.NewIdent("string"), Args: []ast.Expr{recv}}
+	}
 
 	lenCall := func() ast.Expr {
 		return &ast.CallExpr{Fun: ast.NewIdent("len"), Args: []ast.Expr{recv}}
@@ -48,7 +53,7 @@ func (t *galaASTTransformer) tryTransformSizeSugar(sel *ast.SelectorExpr) (ast.E
 					X:   t.utf8Package(),
 					Sel: ast.NewIdent("RuneCountInString"),
 				},
-				Args: []ast.Expr{sel.X},
+				Args: []ast.Expr{text},
 			}, true
 		}
 		switch recvType.(type) {
@@ -61,9 +66,10 @@ func (t *galaASTTransformer) tryTransformSizeSugar(sel *ast.SelectorExpr) (ast.E
 
 // sizeSugarReceiverType returns the effective type of a .Size()/.ByteSize()
 // receiver, reading through an Immutable[T] wrapper so `val s = "x"` (typed
-// Immutable[string]) resolves to string, and through type aliases.
-func (t *galaASTTransformer) sizeSugarReceiverType(recv ast.Expr) transpiler.Type {
-	return t.resolveNamedGoCollectionUnderlying(t.aliasedGoValueType(t.unboxedExprType(recv)))
+// Immutable[string]) resolves to string, and through type aliases. method is
+// the one called: a type that declares it is returned as it is.
+func (t *galaASTTransformer) sizeSugarReceiverType(recv ast.Expr, method string) transpiler.Type {
+	return t.sizedGoUnderlying(t.aliasedGoValueType(t.unboxedExprType(recv)), method)
 }
 
 // aliasedGoValueType is the type an alias typ names when that is one GALA
@@ -177,31 +183,71 @@ func (t *galaASTTransformer) isGoMapType(typ transpiler.Type) bool {
 	return isMap
 }
 
-// resolveNamedGoCollectionUnderlying resolves a NAMED Go type whose underlying is
-// a slice or map (e.g. `url.Values` = map[string][]string, `sort.StringSlice` =
-// []string) to that underlying ArrayType/MapType, so the .Size() sugar classifies
-// it and lowers to len(). Only slice/map underlyings qualify — never a Go struct
-// or a GALA type — so this never mis-fires on a real .Size() method. Returns the
-// type unchanged when it is not a resolvable named Go collection.
-func (t *galaASTTransformer) resolveNamedGoCollectionUnderlying(typ transpiler.Type) transpiler.Type {
+// sizedGoUnderlying resolves a NAMED Go type whose underlying is a slice, a map
+// or a string (e.g. `url.Values` = map[string][]string, `sort.StringSlice` =
+// []string, `template.HTML` = string) to that underlying, so the .Size() and
+// .ByteSize() sugar classifies it. No other underlying qualifies, and no type
+// that declares method, the one of the two that is called, nor a string that
+// another name of its type may declare it on. Returns the type unchanged when
+// it is not such a type.
+func (t *galaASTTransformer) sizedGoUnderlying(typ transpiler.Type, method string) transpiler.Type {
 	u, ok := t.goNamedUnderlying(typ)
 	if !ok {
 		return typ
 	}
-	switch u.(type) {
+	sized := false
+	switch v := u.(type) {
 	case transpiler.ArrayType, transpiler.MapType:
+		sized = true
+	case transpiler.BasicType:
+		sized = v.Name == "string" && !t.aliasDeclaresMethod(typ, method)
+	}
+	if sized {
 		// Don't shadow a real Size() method the named type declares — call it
 		// instead of lowering to len(). (url.Values / sort.StringSlice have none.)
 		// The key Go type info files it under, a bare name's included; or one
 		// GALA declares on it, in any package.
 		base := receiverBase(typ)
-		if key, _ := t.goTypeDataFor(base); t.goTypeInfo.GetMethodSignature(key, "Size") != nil ||
-			t.galaDeclaresGoTypeMethod(base, "Size") {
+		if key, _ := t.goTypeDataFor(base); t.goTypeInfo.GetMethodSignature(key, method) != nil ||
+			t.galaDeclaresGoTypeMethod(base, method) {
 			return typ
 		}
 		return u
 	}
 	return typ
+}
+
+// aliasDeclaresMethod reports whether GALA declares method on an alias, of any
+// type, in the package of typ, a Go named type: it may then be a method of typ,
+// which has those of each of its aliases.
+func (t *galaASTTransformer) aliasDeclaresMethod(typ transpiler.Type, method string) bool {
+	pkgOf := func(name string) (pkg, bare string) {
+		pkg, bare = splitPackageQualifier(name)
+		if pkg = transpiler.PackageDisplayName(pkg); pkg == "" {
+			pkg = t.packageName
+		}
+		return pkg, bare
+	}
+	pkg, _ := pkgOf(typ.BaseName())
+	for key, meta := range t.typeMetas {
+		if meta == nil || meta.Methods[method] == nil {
+			continue
+		}
+		declared, bare := pkgOf(key)
+		if declared != pkg {
+			continue
+		}
+		if _, isAlias := t.typeAliases[key]; isAlias {
+			return true
+		}
+		if _, isAlias := t.typeAliases[bare]; isAlias && pkg == t.packageName {
+			return true
+		}
+		if t.goTypeInfo.ResolveTypeAlias(pkg+"."+bare) != nil {
+			return true
+		}
+	}
+	return false
 }
 
 // galaDeclaresGoTypeMethod reports whether GALA declares method on typ, a Go

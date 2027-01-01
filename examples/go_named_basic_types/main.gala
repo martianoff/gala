@@ -1,0 +1,33 @@
+package main
+
+import (
+    "html/template"
+    "martianoff/gala/examples/go_named_basic_types/lib"
+)
+
+func length(n lib.Name) int = n.Size()
+
+func word(f lib.Flag) string = f match {
+    case true => "on"
+    case false => "off"
+}
+
+func maybe(f Option[lib.Flag]) string = f match {
+    case Some(true) => "yes"
+    case Some(false) => "no"
+    case None() => "unknown"
+}
+
+func main() {
+    // Characters and bytes of a Go named string, as of a string (#2006)
+    val user = lib.NewUser()
+    Println(user.Name.Size(), user.Name.ByteSize(), length("abc"), lib.NewTitle().Size())
+    val chars = user.Name.Size() + 1
+    Println(chars, Some(user.Name).Map((n) => n.ByteSize()), template.HTML("<b>").Size())
+    // Its own Size method is called
+    Println(lib.NewPadded().Size(), lib.NewPadded().ByteSize())
+
+    // true and false are all the values of a Go named bool (#2012)
+    Println(word(user.Active), word(lib.Off()))
+    Println(maybe(Some(user.Active)), maybe(Some(lib.Off())), maybe(None()))
+}

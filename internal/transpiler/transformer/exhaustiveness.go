@@ -234,7 +234,7 @@ func (c *coverage) constructors(typ transpiler.Type, nested bool) ([]covCtor, bo
 		return nil, false
 	}
 	typ = c.t.followAliasChain(typ)
-	if bt, ok := typ.(transpiler.BasicType); ok && bt.Name == "bool" {
+	if c.t.isBoolType(typ) {
 		return []covCtor{{name: "true"}, {name: "false"}}, true
 	}
 	if gen, ok := typ.(transpiler.GenericType); ok && gen.Base != nil && c.t.isTupleTypeName(gen.Base.BaseName()) {
@@ -253,6 +253,16 @@ func (c *coverage) constructors(typ transpiler.Type, nested bool) ([]covCtor, bo
 		return nil, false // a struct is enumerated only inside another pattern
 	}
 	return ctors, ctors != nil
+}
+
+// isBoolType reports whether typ, no alias, is bool or a Go named type over it,
+// whose only values are true and false too.
+func (t *galaASTTransformer) isBoolType(typ transpiler.Type) bool {
+	if u, ok := t.goNamedUnderlying(typ); ok {
+		typ = u
+	}
+	bt, ok := typ.(transpiler.BasicType)
+	return ok && bt.Name == "bool"
 }
 
 // typeConstructors returns the variants of the sealed type typ, or the one constructor of a struct whose pattern reads its
@@ -332,7 +342,7 @@ func (c *coverage) constructorOf(cell covCell, typ transpiler.Type) (string, []c
 	inner := unparenPattern(*cell)
 	cell = &inner
 	typ = c.t.followAliasChain(typ)
-	if bt, ok := typ.(transpiler.BasicType); ok && bt.Name == "bool" {
+	if c.t.isBoolType(typ) {
 		if text := cell.text(); text == "true" || text == "false" {
 			return text, nil
 		}

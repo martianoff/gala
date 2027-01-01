@@ -1,0 +1,9 @@
+load("@rules_gala//gala:defs.bzl", "gala_exec_test")
+
+# Size() of Go named strings, and matches on Go named bools (#2006, #2012)
+gala_exec_test(
+    name = "go_named_basic_types",
+    src = "main.gala",
+    expected = "main.out",
+    deps = ["//examples/go_named_basic_types/lib"],
+)
