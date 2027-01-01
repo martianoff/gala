@@ -44,3 +44,44 @@ func (o Own) Copy() Own = Own(o.Name, o.n + 10)
 func (o Own) Show() string = s"${o.Name} ${o.n}"
 
 func MakeOwn() Own = Own("o", 1)
+
+type Self Aliased
+
+struct Aliased(Name string, n int)
+
+func (a Aliased) Copy() Self = Aliased(a.Name, a.n + 10)
+
+func (a Aliased) Show() string = s"${a.Name} ${a.n}"
+
+func MakeAliased() Aliased = Aliased("a", 1)
+
+struct Extra(Name string, n int)
+
+func (e Extra) Copy(more ...int) Extra = Extra(e.Name, e.n + 10 + more.Size())
+
+func (e Extra) Show() string = s"${e.Name} ${e.n}"
+
+func MakeExtra() Extra = Extra("e", 1)
+
+// A Copy of a pointer, one that gives a pointer, and one declared in Go
+struct ByPtr(Name string, n int)
+
+func (b *ByPtr) Copy() ByPtr = ByPtr(b.Name, b.n + 10)
+
+func (b ByPtr) Show() string = s"${b.Name} ${b.n}"
+
+func MakeByPtr() ByPtr = ByPtr("b", 1)
+
+struct ToPtr(Name string, n int)
+
+func (p ToPtr) Copy() *ToPtr = &ToPtr(p.Name, p.n + 10)
+
+func (p ToPtr) Show() string = s"${p.Name} ${p.n}"
+
+func MakeToPtr() ToPtr = ToPtr("t", 1)
+
+struct InGo(Name string, n int)
+
+func (g InGo) Show() string = s"${g.Name} ${g.n}"
+
+func MakeInGo() InGo = InGo("g", 1)

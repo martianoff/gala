@@ -612,7 +612,7 @@ val same = p1.Equal(p2)    // false
 
 A `Copy` override can be any expression, lambdas included. A lambda's parameter types come from the field's declared type, as with a named constructor argument: `calc.Copy(Op = (x) => x + 1)`.
 
-A type may declare a `Copy` method of its own with parameters. A call with a positional argument, or one named after a parameter that is no field, calls that method. A call whose arguments all name fields still copies the value with those fields replaced.
+A type may declare a `Copy` method of its own with parameters. A call with a positional argument, or one named after a parameter that is no field the calling package can name, calls that method. A call whose arguments all name fields still copies the value with those fields replaced.
 
 #### Equality: `==` and `!=`
 

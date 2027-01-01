@@ -413,7 +413,17 @@ func (t *galaASTTransformer) transformCopyCall(receiver ast.Expr, args argsSrc) 
 	if meta != nil && slices.ContainsFunc(fields, func(f string) bool { return !visibleFrom(f, meta, t.packageName) }) {
 		cp := ast.NewIdent(t.nextTempVar())
 		var body []ast.Stmt
-		byValue := t.declaresOtherCopy(receiver, meta)
+		byValue := t.declaresOtherCopy(meta)
+		_, isPtr := typeObj.(transpiler.PointerType)
+		// A Copy of a pointer receiver is called on the parameter, which has an
+		// address where receiver may have none.
+		onCopy := !byValue && !isPtr && t.hasPointerReceiverMethod(typeObj, "Copy")
+		if onCopy {
+			body = append(body, &ast.AssignStmt{
+				Lhs: []ast.Expr{cp}, Tok: token.ASSIGN,
+				Rhs: []ast.Expr{&ast.CallExpr{Fun: &ast.SelectorExpr{X: cp, Sel: ast.NewIdent("Copy")}}},
+			})
+		}
 		for _, fn := range fields {
 			val, overridden := overrides[fn]
 			if !overridden && byValue && visibleFrom(fn, meta, t.packageName) {
@@ -428,9 +438,9 @@ func (t *galaASTTransformer) transformCopyCall(receiver ast.Expr, args argsSrc) 
 			})
 		}
 		var source ast.Expr = &ast.CallExpr{Fun: &ast.SelectorExpr{X: receiver, Sel: ast.NewIdent("Copy")}}
-		if byValue {
+		if byValue || onCopy {
 			source = receiver
-			if _, isPtr := typeObj.(transpiler.PointerType); isPtr {
+			if isPtr {
 				source = &ast.StarExpr{X: receiver}
 			}
 		}
@@ -518,16 +528,52 @@ func (t *galaASTTransformer) copyStructKey(typeName string) string {
 	return typeName
 }
 
-// declaresOtherCopy reports whether the type meta describes, that of receiver,
-// declares a Copy method which is no copy of the value: one with parameters,
-// or with another result.
-func (t *galaASTTransformer) declaresOtherCopy(receiver ast.Expr, meta *transpiler.TypeMetadata) bool {
-	if len(t.ownCopyParams(receiver)) > 0 {
+// declaresOtherCopy reports whether the type meta describes declares a Copy
+// method, in GALA or in a .go file of its package, which is no copy of the
+// value: one that needs an argument, or whose result is not the type.
+func (t *galaASTTransformer) declaresOtherCopy(meta *transpiler.TypeMetadata) bool {
+	var result transpiler.Type
+	params, variadic := 0, false
+	if own := meta.Methods["Copy"]; own != nil {
+		result, params, variadic = own.ReturnType, len(own.ParamTypes), own.Variadic
+	} else if sig := t.goMethodsOnGalaType(meta)["Copy"]; sig != nil {
+		if len(sig.Returns) != 1 {
+			return true
+		}
+		result, params, variadic = sig.Returns[0], len(sig.Params), sig.IsVariadic
+	} else {
+		return false // the generated one
+	}
+	if params > 1 || params == 1 && !variadic {
 		return true
 	}
-	own := meta.Methods["Copy"]
-	return own != nil && !transpiler.IsUnusable(own.ReturnType) &&
-		stripPackagePrefix(stripTypeNameDecorations(own.ReturnType.String())) != meta.Name
+	return !transpiler.IsUnusable(result) && !t.isTypeOf(result, meta)
+}
+
+// isTypeOf reports whether typ, as the package of the type meta describes
+// spells it, is that type or an instance of it, through the package's aliases.
+func (t *galaASTTransformer) isTypeOf(typ transpiler.Type, meta *transpiler.TypeMetadata) bool {
+	own := func(typ transpiler.Type) (name string, ok bool) {
+		switch base := receiverBase(typ).(type) {
+		case transpiler.BasicType:
+			return base.Name, true
+		case transpiler.NamedType:
+			return base.Name, base.Package == "" || base.Package == meta.Package
+		}
+		return "", false
+	}
+	for hop := 0; hop < 16; hop++ {
+		name, ok := own(typ)
+		if !ok || name == meta.Name {
+			return ok
+		}
+		next, isAlias := t.aliasTargetByKey(meta.Package+"."+name, typ)
+		if !isAlias {
+			return false
+		}
+		typ = next
+	}
+	return false
 }
 
 // callsOwnCopy reports whether `receiver.Copy(args)` calls a Copy method the

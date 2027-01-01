@@ -20,4 +20,9 @@ func main() {
 
     Println(lib.MakePlain().Copy(Name = "q").Show(), lib.MakePlain().Copy())
     Println(lib.MakeOwn().Copy(Name = "w").Show(), lib.MakeOwn().Copy().Show())
+    Println(lib.MakeAliased().Copy(Name = "w").Show(), lib.MakeExtra().Copy(Name = "w").Show())
+
+    val byPtr = lib.MakeByPtr()
+    Println(byPtr.Copy(Name = "w").Show(), lib.MakeByPtr().Copy(Name = "v").Show(), byPtr.Show())
+    Println(lib.MakeToPtr().Copy(Name = "w").Show(), lib.MakeInGo().Copy(Name = "w").Show())
 }
