@@ -3895,8 +3895,9 @@ type genericGoArg struct {
 
 // checkGenericGoInoutArgs checks each of args, those of the call of fun, a
 // generic Go function of signature sig, whose parameter is a type parameter
-// the call binds to a function type: the two must agree on which parameters
-// are `inout` (checkInoutFuncSlot).
+// the call's other arguments or written type arguments bind to a function
+// type: the two must agree on which parameters are `inout`
+// (checkInoutFuncSlot).
 func (t *galaASTTransformer) checkGenericGoInoutArgs(sig *transpiler.GoFuncSignature, args []genericGoArg, fun ast.Expr) error {
 	if len(args) == 0 || !t.inoutTypesSeen {
 		return nil
@@ -3913,7 +3914,13 @@ func (t *galaASTTransformer) checkGenericGoInoutArgs(sig *transpiler.GoFuncSigna
 		if transpiler.IsUnusable(param) || !slices.Contains(sig.TypeParams, param.String()) {
 			continue
 		}
-		if err := t.checkInoutFuncSlot(a.expr, t.boundGoFuncSlot(sig, param.String(), filled, fun), a.at); err != nil {
+		// The argument itself would bind the type parameter to its own type.
+		var others []ast.Expr
+		if len(args) > 1 {
+			others = slices.Clone(filled)
+			others[a.slot] = nil
+		}
+		if err := t.checkInoutFuncSlot(a.expr, t.boundGoFuncSlot(sig, param.String(), others, fun), a.at); err != nil {
 			return err
 		}
 	}

@@ -420,7 +420,10 @@ func main() {
 func TestInoutTypeArgumentRules(t *testing.T) {
 	const program = `package main
 
-import . "martianoff/gala/go_interop"
+import (
+    . "martianoff/gala/go_interop"
+    "slices"
+)
 
 struct Counter(var N int)
 
@@ -451,7 +454,7 @@ func run(np *int) {
     val rs = SliceAppend(SliceEmpty[func(inout int, func() int)](), reads)
     val ps = SliceAppend(SliceEmpty[func(Ptr[int])](), viaPtr)
     BODY
-    Println(n, xs.Size(), fs.Size(), rs.Size(), ps.Size(), np == nil)
+    Println(n, xs.Size(), fs.Size(), rs.Size(), ps.Size(), np == nil, slices.Contains(xs, 1))
 }
 
 func main() = applyPtr(viaPtr)
@@ -468,6 +471,8 @@ func main() = applyPtr(viaPtr)
 		{"Println(SliceAppend(s = fs, value = one).Size(), SliceAppend(value = one, s = fs).Size())", ""},
 		{"Println(SliceAppend(SliceEmpty[func(inout int, int)](), Counter(1).putIn[int]).Size())", ""},
 		{"Println(SliceOf(one, one).Size(), SliceOf(viaPtr, viaPtr).Size())", ""},
+		{"Println(slices.Insert(fs, 0, one).Size(), slices.Insert(ps, 0, viaPtr, viaPtr).Size())", ""},
+		{"Println(SliceOf(one).Size(), SliceOf(viaPtr).Size(), SliceOf[func(inout int)](one).Size())", ""},
 		{"fs[0](np)", galaerr.CodeInoutArgument},
 		{"fs[0](&xs[0])", galaerr.CodeInoutArgument},
 		{"rs[0](&n, () => n)", galaerr.CodeInoutOverlap},
@@ -479,6 +484,11 @@ func main() = applyPtr(viaPtr)
 		{"Println(SliceAppend(ps, one).Size())", galaerr.CodeInoutEscape},
 		{"Println(SliceAppend(s = fs, value = viaPtr).Size())", galaerr.CodeInoutEscape},
 		{"Println(SliceAppend(value = viaPtr, s = fs).Size())", galaerr.CodeInoutEscape},
+		{"Println(slices.Insert(fs, 0, viaPtr).Size())", galaerr.CodeInoutEscape},
+		{"Println(slices.Insert(fs, 0, one, viaPtr).Size())", galaerr.CodeInoutEscape},
+		{"Println(slices.Insert(ps, 0, one).Size())", galaerr.CodeInoutEscape},
+		{"Println(slices.Replace(fs, 0, 1, viaPtr).Size())", galaerr.CodeInoutEscape},
+		{"Println(SliceOf[func(inout int)](viaPtr).Size())", galaerr.CodeInoutEscape},
 		{"Println(SliceOf(one, viaPtr).Size())", galaerr.CodeInoutEscape},
 	}
 	for _, tc := range cases {
