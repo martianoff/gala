@@ -414,3 +414,74 @@ func main() {
 		}
 	}
 }
+
+// TestInoutTypeArgumentRules: a value typed by an `inout` function type written
+// as a type argument is held to every rule of such a type.
+func TestInoutTypeArgumentRules(t *testing.T) {
+	const program = `package main
+
+import . "martianoff/gala/go_interop"
+
+struct Counter(var N int)
+
+struct Held[T any](F T)
+
+func one(inout a int) {
+    a = a + 1
+}
+
+func viaPtr(p Ptr[int]) {
+    *p = *p + 10
+}
+
+func applyPtr(f func(Ptr[int])) = Println(1)
+
+func reads(inout a int, f func() int) {
+    a = a + f()
+}
+
+func run(np *int) {
+    var n = 1
+    var xs = SliceOf(1, 2)
+    val fs = SliceAppend(SliceEmpty[func(inout int)](), one)
+    val rs = SliceAppend(SliceEmpty[func(inout int, func() int)](), reads)
+    val ps = SliceAppend(SliceEmpty[func(Ptr[int])](), viaPtr)
+    BODY
+    Println(n, xs.Size(), fs.Size(), rs.Size(), ps.Size(), np == nil)
+}
+
+func main() = applyPtr(viaPtr)
+`
+	cases := []struct {
+		body string
+		code galaerr.ErrorCode // "" when the program is accepted
+	}{
+		{"fs[0](&n)", ""},
+		{"fs[0](RequirePtr(np))", ""},
+		{"ps[0](&n)", ""},
+		{"rs[0](&n, () => 1)", ""},
+		{"Println(SliceAppend(fs, one).Size(), SliceAppend(ps, viaPtr).Size())", ""},
+		{"fs[0](np)", galaerr.CodeInoutArgument},
+		{"fs[0](&xs[0])", galaerr.CodeInoutArgument},
+		{"rs[0](&n, () => n)", galaerr.CodeInoutOverlap},
+		{"applyPtr(fs[0])", galaerr.CodeInoutEscape},
+		{"Println(Held[func(inout int)](viaPtr))", galaerr.CodeInoutEscape},
+		{"Println(SliceAppend(fs, viaPtr).Size())", galaerr.CodeInoutEscape},
+		{"Println(SliceAppend(SliceEmpty[func(inout int)](), viaPtr).Size())", galaerr.CodeInoutEscape},
+		{"Println(SliceAppend(fs, (p) => { *p = 1 }).Size())", galaerr.CodeInoutEscape},
+		{"Println(SliceAppend(ps, one).Size())", galaerr.CodeInoutEscape},
+		{"Println(SliceOf(one, viaPtr).Size())", galaerr.CodeInoutEscape},
+	}
+	for _, tc := range cases {
+		t.Run(tc.body, func(t *testing.T) {
+			_, err := newTranspiler().Transpile(strings.Replace(program, "BODY", tc.body, 1), "")
+			if tc.code == "" {
+				require.NoError(t, err)
+				return
+			}
+			var semErr *galaerr.SemanticError
+			require.ErrorAs(t, err, &semErr)
+			assert.Equal(t, tc.code, semErr.Code, "%v", err)
+		})
+	}
+}

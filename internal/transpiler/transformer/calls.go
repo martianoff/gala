@@ -3644,6 +3644,13 @@ func (t *galaASTTransformer) transformFunctionArgs(
 			if cerr := t.checkGoResultGoArg(goSig, slotIdx, expr, v.at()); cerr != nil {
 				return nil, cerr
 			}
+			if param := goSigParamType(goSig, slotIdx); genericGo && t.inoutTypesSeen && !transpiler.IsUnusable(param) && slices.Contains(goSig.TypeParams, param.String()) {
+				// A function for a type parameter the arguments before it
+				// bind to an `inout` function type, or the other way round.
+				if cerr := t.checkInoutFuncSlot(expr, t.boundGoFuncSlot(goSig, param.String(), positional, fun), v.at()); cerr != nil {
+					return nil, cerr
+				}
+			}
 		}
 		return expr, nil
 	}
