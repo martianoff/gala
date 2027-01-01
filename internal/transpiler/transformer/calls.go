@@ -4872,7 +4872,8 @@ func (t *galaASTTransformer) valueApplyType(fun ast.Expr) *transpiler.TypeMetada
 
 // valueApplyCallee is `fun.Apply`, the method a call of fun calls when fun is
 // a value whose type has an Apply: a val, var or literal (valueApplyType), a
-// call's result (resultApplyType), a read of an inout place (`(*k)`), and one
+// call's result (resultApplyType), an element, a read of an inout place
+// (`(*k)`), and one
 // with type arguments, `v[int](...)` for `v.Apply[int](...)` of a generic
 // Apply. A struct field is found once
 // its receiver's type is known (fieldApplyType). The call is lowered as
@@ -4896,8 +4897,8 @@ func (t *galaASTTransformer) valueApplyCallee(fun ast.Expr) (ast.Expr, bool) {
 }
 
 // calleeApplyType is the metadata of the type of fun, a val, var, literal,
-// call's result or read of an inout place (`(*k)`) whose type has an Apply
-// method; nil otherwise.
+// call's result, element of a slice, array or map, or read of an inout place
+// (`(*k)`) whose type has an Apply method; nil otherwise.
 func (t *galaASTTransformer) calleeApplyType(fun ast.Expr) *transpiler.TypeMetadata {
 	if meta := t.valueApplyType(fun); meta != nil {
 		return meta
@@ -4905,7 +4906,27 @@ func (t *galaASTTransformer) calleeApplyType(fun ast.Expr) *transpiler.TypeMetad
 	if _, isInout := t.inoutAddr(fun); isInout {
 		return t.applyTypeOf(t.getExprTypeName(fun))
 	}
+	if t.marked(ast.Unparen(fun), operandElement) {
+		// An element of a function type is called as the function it is,
+		// whatever methods the type has.
+		typ := t.getExprTypeName(fun)
+		if t.isFuncTyped(typ) {
+			return nil
+		}
+		return t.applyTypeOf(typ)
+	}
 	return t.resultApplyType(fun)
+}
+
+// isFuncTyped reports whether typ is a function type, or a GALA alias or a Go
+// type that names one.
+func (t *galaASTTransformer) isFuncTyped(typ transpiler.Type) bool {
+	if t.resolveTranspilerTypeAsFuncType(typ) != nil {
+		return true
+	}
+	under, _ := t.goNamedUnderlying(typ)
+	_, isFunc := under.(transpiler.FuncType)
+	return isFunc
 }
 
 // fieldApplyCallee is `fun.Apply` when fun is `recv.field` of the receiver
@@ -5807,7 +5828,7 @@ func (t *galaASTTransformer) transformCallWithArgsCtx(fun ast.Expr, c callSrc) (
 
 	// --- Section 1.5: a value called through its Apply ---
 	// A value whose type has an Apply (a val, var, literal, struct field, call
-	// result or inout place) is called as `v.Apply(...)` written out is
+	// result, element or inout place) is called as `v.Apply(...)` written out is
 	// (valueApplyCallee): a generic Apply lowers to its free function (Section
 	// 3), any other is a method call whose arguments take its parameters'
 	// types (Section 4). The zero-argument call does the same in

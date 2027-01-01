@@ -39,3 +39,9 @@ type Level int
 type Handler func(int) int
 
 func (h Handler) Apply(n int) int { return h(n) }
+
+// Op is a function type given an Apply method in GALA.
+type Op func(int) int
+
+// MakeOps returns the function adding 1.
+func MakeOps() []Op { return []Op{func(n int) int { return n + 1 }} }
