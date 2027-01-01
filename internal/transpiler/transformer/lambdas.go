@@ -190,8 +190,14 @@ func (t *galaASTTransformer) lowerLambda(l lambdaSrc, expectedRetType ast.Expr, 
 			}
 			// If param has no type annotation and we have an expected type, use it
 			var expType transpiler.Type
-			if i < len(expectedParamTypes) {
-				expType = expectedParamTypes[i]
+			sendable := false
+			if i < len(expectedParamTypes) && expectedParamTypes[i] != nil {
+				// The body sees the type a boundary marker marks. A function
+				// a Sendable slot takes was checked when it was passed; any
+				// other value was not.
+				expType, _ = transpiler.UnwrapSendable(expectedParamTypes[i])
+				sendable = transpiler.IsSendable(t.boundarySlot(expectedParamTypes[i], false)) &&
+					t.resolveTranspilerTypeAsFuncType(expType) != nil
 			}
 			// The slot names this parameter but (part of) its type could not be
 			// resolved: see the check below.
@@ -225,6 +231,9 @@ func (t *galaASTTransformer) lowerLambda(l lambdaSrc, expectedRetType ast.Expr, 
 					default:
 						t.addParam(p.name, expType, p.isVar)
 						t.markInferredParam(p.name)
+					}
+					if sendable {
+						t.markSendable(p.name)
 					}
 					// The user wrote a type, `_`, where the hint would go.
 					if t.lspVarTypes != nil && t.loweringDefault == nil && !wildcard {
@@ -1033,8 +1042,12 @@ func (t *galaASTTransformer) unifyBlockReturnTypes(types []ast.Expr) ast.Expr {
 // pickMoreSpecificType compares two types and returns the more specific one.
 // For generic types with the same base (e.g., Future[string] vs Future[Response]),
 // it picks the one whose inner type parameter is a non-primitive named type.
+// Types that differ only in boundary markers are one type.
 // Returns nil if neither is clearly more specific or the types are incompatible.
 func (t *galaASTTransformer) pickMoreSpecificType(a, b transpiler.Type) transpiler.Type {
+	if transpiler.SameButMarkers(a, b) {
+		return transpiler.UnionMarkers(a, b)
+	}
 	genA, aIsGen := a.(transpiler.GenericType)
 	genB, bIsGen := b.(transpiler.GenericType)
 
@@ -1791,10 +1804,11 @@ func (t *galaASTTransformer) tryRewriteAsPlaceholderLambda(
 	paramTypes := make([]transpiler.Type, placeholderCount)
 	for i := 0; i < placeholderCount; i++ {
 		if i < len(ft.Params) && ft.Params[i] != nil && !ft.Params[i].IsNil() {
-			paramTypes[i] = ft.Params[i]
+			// The body sees the type a boundary marker marks.
+			paramTypes[i], _ = transpiler.UnwrapSendable(ft.Params[i])
 			// A variadic slot's `...T` parameter is a slice of T in the body.
 			if ft.IsVariadicParam(i) {
-				paramTypes[i] = transpiler.ArrayType{Elem: ft.Params[i]}
+				paramTypes[i] = transpiler.ArrayType{Elem: paramTypes[i]}
 			}
 		} else {
 			paramTypes[i] = transpiler.BasicType{Name: "any"}

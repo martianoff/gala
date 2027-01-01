@@ -7384,6 +7384,13 @@ gala_exec_test(
     deps = ["//collection_immutable"],
 )
 
+# A boundary marker inside a function type is the type it marks (#1960)
+gala_exec_test(
+    name = "marker_in_function_type",
+    src = "marker_in_function_type.gala",
+    expected = "marker_in_function_type.out",
+)
+
 # A type's own Copy method with parameters (#1942)
 gala_exec_test(
     name = "own_copy_method",
