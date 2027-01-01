@@ -415,9 +415,9 @@ func (t *galaASTTransformer) transformCopyCall(receiver ast.Expr, args argsSrc) 
 		var body []ast.Stmt
 		byValue := t.declaresOtherCopy(meta)
 		_, isPtr := typeObj.(transpiler.PointerType)
-		// A Copy of a pointer receiver is called on the parameter, which has an
-		// address where receiver may have none.
-		onCopy := !byValue && !isPtr && t.hasPointerReceiverMethod(typeObj, "Copy")
+		// A Copy of a pointer receiver is called on the parameter where
+		// receiver has no address.
+		onCopy := !byValue && !isPtr && t.hasPointerReceiverMethod(typeObj, "Copy") && !t.isAddressable(receiver) && !readsVariable(receiver)
 		if onCopy {
 			body = append(body, &ast.AssignStmt{
 				Lhs: []ast.Expr{cp}, Tok: token.ASSIGN,
@@ -528,13 +528,29 @@ func (t *galaASTTransformer) copyStructKey(typeName string) string {
 	return typeName
 }
 
+// readsVariable reports whether expr is a variable or a field path from one,
+// which Go can take the address of, also where it is a local val.
+func readsVariable(expr ast.Expr) bool {
+	switch e := ast.Unparen(expr).(type) {
+	case *ast.Ident:
+		return true
+	case *ast.SelectorExpr:
+		return readsVariable(e.X)
+	}
+	return false
+}
+
 // declaresOtherCopy reports whether the type meta describes declares a Copy
 // method, in GALA or in a .go file of its package, which is no copy of the
-// value: one that needs an argument, or whose result is not the type.
+// value: one that needs an argument, or whose result is not the type. One with
+// type parameters of its own is lowered to a function, so no method is there.
 func (t *galaASTTransformer) declaresOtherCopy(meta *transpiler.TypeMetadata) bool {
 	var result transpiler.Type
 	params, variadic := 0, false
 	if own := meta.Methods["Copy"]; own != nil {
+		if len(own.TypeParams) > 0 {
+			return true
+		}
 		result, params, variadic = own.ReturnType, len(own.ParamTypes), own.Variadic
 	} else if sig := t.goMethodsOnGalaType(meta)["Copy"]; sig != nil {
 		if len(sig.Returns) != 1 {
@@ -568,6 +584,11 @@ func (t *galaASTTransformer) isTypeOf(typ transpiler.Type, meta *transpiler.Type
 			return ok
 		}
 		next, isAlias := t.aliasTargetByKey(meta.Package+"."+name, typ)
+		if !isAlias && t.goTypeInfo != nil {
+			// One its .go files declare.
+			next = t.goTypeInfo.ResolveTypeAlias(meta.Package + "." + name)
+			isAlias = next != nil && !next.IsNil()
+		}
 		if !isAlias {
 			return false
 		}

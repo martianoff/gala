@@ -85,3 +85,32 @@ struct InGo(Name string, n int)
 func (g InGo) Show() string = s"${g.Name} ${g.n}"
 
 func MakeInGo() InGo = InGo("g", 1)
+
+// Copies of a variable are counted on it
+struct Counted(Name string, var made int)
+
+func (c *Counted) Copy() Counted {
+    c.made = c.made + 1
+    Counted(c.Name, 0)
+}
+
+func (c Counted) Made() int = c.made
+
+func MakeCounted() Counted = Counted("c", 0)
+
+// The alias of its result is declared in Go
+struct Named(Name string, n int)
+
+func (n Named) Copy() NamedSelf = Named(n.Name, n.n + 10)
+
+func (n Named) Show() string = s"${n.Name} ${n.n}"
+
+func MakeNamed() Named = Named("n", 1)
+
+struct Wide(Name string, n int)
+
+func (w Wide) Copy[U any](more ...U) Wide = Wide(w.Name, w.n + more.Size())
+
+func (w Wide) Show() string = s"${w.Name} ${w.n}"
+
+func MakeWide() Wide = Wide("w", 1)

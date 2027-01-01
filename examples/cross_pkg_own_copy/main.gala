@@ -25,4 +25,9 @@ func main() {
     val byPtr = lib.MakeByPtr()
     Println(byPtr.Copy(Name = "w").Show(), lib.MakeByPtr().Copy(Name = "v").Show(), byPtr.Show())
     Println(lib.MakeToPtr().Copy(Name = "w").Show(), lib.MakeInGo().Copy(Name = "w").Show())
+
+    var counted = lib.MakeCounted()
+    val first = counted.Copy(Name = "x")
+    Println(first.Name, first.Made(), counted.Made())
+    Println(lib.MakeNamed().Copy(Name = "w").Show(), lib.MakeWide().Copy(Name = "v").Show())
 }
