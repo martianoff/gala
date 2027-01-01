@@ -32,22 +32,6 @@ func TestLeftOutDefaultsByCallerNames(t *testing.T) {
 
 import . "martianoff/gala/collection_immutable"
 
-type Self[T any] interface {
-    Me() T
-}
-
-type Seq[T any] interface {
-    Head() T
-}
-
-struct Kg(N int)
-
-func (k Kg) Me() Kg = k
-
-struct Row(Name string)
-
-func (r Row) Head() string = r.Name
-
 struct Spot(X int, Y int)
 
 struct Duo[A any, B any](Key A, Val B)
@@ -78,7 +62,7 @@ func inLambda[A any, B any](a A, b B) func() string = () => s"${make(b, a)}"
 
 func main() {
     Println(sameNames(1, "x"), swapped(1, "x"), shared(1, "x"), repeated(1, 2), nested(1, "x"), apart(1, "x"))
-    Println(inLambda(1, "x")(), swapped(Spot(1, 2), ArrayOf(1)), Kg(1).Me(), Row("r").Head(), force(() => same(1)))
+    Println(inLambda(1, "x")(), swapped(Spot(1, 2), ArrayOf(1)), force(() => same(1)))
 }
 `
 	defaults := []struct{ typ, expr string }{
@@ -124,8 +108,9 @@ func main() {
 	}
 }
 
-// TestLeftOutDefaultsOfConstrainedParams is the same for defaults that call a
-// method of a type parameter's constraint, which names the type parameters.
+// TestLeftOutDefaultsOfConstrainedParams does so for string defaults that call a
+// method of a type parameter's constraint, which names the type parameters. The
+// example go_generic_type_methods has one whose type names them too.
 func TestLeftOutDefaultsOfConstrainedParams(t *testing.T) {
 	const program = `package main
 

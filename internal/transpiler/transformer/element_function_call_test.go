@@ -357,3 +357,60 @@ func main() {}
 `, "")
 	require.NoError(t, err)
 }
+
+// TestInoutInTypeArgument: an `inout` function type written as a type argument,
+// of a call or a type, keeps its parameters `inout` for the value it types.
+func TestInoutInTypeArgument(t *testing.T) {
+	const program = `package main
+
+import (
+    "martianoff/gala/collection_immutable"
+    . "martianoff/gala/go_interop"
+)
+
+type Two func(inout int, inout int)
+
+struct Held[T any](val F T, var Fs []T)
+
+func two(inout a int, inout b int) {
+    a = a + 1
+    b = b + 1
+}
+
+func empty[T any]() []T = SliceEmpty[T]()
+
+func main() {
+    DECL
+    var n = 1
+    var m = 2
+    CALL
+    Println(n, m, collection_immutable.EmptyArray[int]().Size(), SliceOf(1).Size())
+}
+`
+	decls := []struct{ decl, callee string }{
+		{`val fs = MapPut(MapEmpty[string, func(inout int, inout int)](), "a", two)`, `fs["a"]`},
+		{`val fs = SliceAppend(SliceEmpty[func(inout int, inout int)](), two)`, "fs[0]"},
+		{`val fs = SliceAppend(SliceEmpty[Two](), two)`, "fs[0]"},
+		{`val fs = SliceAppend(empty[func(inout int, inout int)](), two)`, "fs[0]"},
+		{`val fs = SliceOf[func(inout int, inout int)](two)`, "fs[0]"},
+		{`val h = Held[Two](two, SliceOf(two))`, "h.F"},
+		{`val h = Held[func(inout int, inout int)](two, SliceOf(two))`, "h.F"},
+		{`val h = Held[func(inout int, inout int)](two, SliceOf(two))`, "h.Fs[0]"},
+		{`val fs = collection_immutable.ArrayOf[func(inout int, inout int)](two).ToGoSlice()`, "fs[0]"},
+		{`val fs = SliceOf(two)`, "fs[0]"},
+	}
+	for _, d := range decls {
+		for args, code := range map[string]galaerr.ErrorCode{"(&n, &m)": "", "(&n, &n)": galaerr.CodeInoutOverlap, "(n, &m)": galaerr.CodeInoutArgument} {
+			t.Run(d.decl+"; "+d.callee+args, func(t *testing.T) {
+				_, err := newTranspiler().Transpile(strings.NewReplacer("DECL", d.decl, "CALL", d.callee+args).Replace(program), "")
+				if code == "" {
+					require.NoError(t, err)
+					return
+				}
+				var semErr *galaerr.SemanticError
+				require.ErrorAs(t, err, &semErr)
+				assert.Equal(t, code, semErr.Code, "%v", err)
+			})
+		}
+	}
+}
