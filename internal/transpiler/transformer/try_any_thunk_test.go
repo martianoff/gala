@@ -33,3 +33,28 @@ func main() = Println(parse("x").IsFailure())
 		})
 	}
 }
+
+// TestTryThunkKeepsTheTryItsResultTakes: a Go call in parentheses stays a Try
+// in a thunk whose result is a Try of the call's value, a type parameter's too.
+func TestTryThunkKeepsTheTryItsResultTakes(t *testing.T) {
+	const program = `package main
+
+import "strconv"
+
+func attempt[T any](f func() (T, error)) Try[Try[T]] = Try[Try[T]](() => (f()))
+
+func orElse[T any](c bool, x T, f func() (T, error)) Try[Try[T]] = Try(() => {
+    if (c) {
+        return Success(x)
+    }
+    (f())
+})
+
+func main() {
+    Println(attempt(() => strconv.Atoi("3")).IsSuccess(), orElse(false, 1, () => strconv.Atoi("3")).IsSuccess())
+}
+`
+	out, err := newTranspiler().Transpile(program, "")
+	require.NoError(t, err)
+	assert.Equal(t, 2, strings.Count(out, "GoTry(f())"), out)
+}
