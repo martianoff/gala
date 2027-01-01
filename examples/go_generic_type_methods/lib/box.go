@@ -26,3 +26,6 @@ func MakeBag[T any](xs ...T) Bag[T] { return xs }
 
 // Kind names the Go type of v.
 func Kind(v any) string { return fmt.Sprintf("%T", v) }
+
+// Num is an integer type.
+type Num interface{ ~int | ~int64 }

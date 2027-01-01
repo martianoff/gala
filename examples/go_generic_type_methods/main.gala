@@ -46,5 +46,5 @@ func main() {
     Println(si.FlipSwapped(si.Swap()), q.Kinds(1), q.Flip(1))
     val duo = lib.Duo("d", 3)
     Println(duo.ShowSwapped(lib.Duo(4, "e")), duo.KindsSwapped(lib.Duo(4, "e")), lib.Duo(1, A(2)).Kinds(1))
-    Println(lib.PairSwapped("a", 1))
+    Println(lib.PairSwapped("a", 1), lib.Nested(1, "x"), lib.Kind(lib.AmountSwapped(1, int64(2)).Of))
 }

@@ -131,7 +131,16 @@ func (t *galaASTTransformer) emitsTypeParam(typ transpiler.Type) bool {
 		params = t.loweringDefault.emitTypeParams
 	}
 	param, ok := typ.(transpiler.BasicType)
-	return ok && params[param.Name]
+	if !ok {
+		return false
+	}
+	name := param.Name
+	for l := t.loweringDefault; l != nil; l = l.outer {
+		if own := l.src.respelled[name]; own != "" {
+			name = own
+		}
+	}
+	return params[name]
 }
 
 // trialCheckpoint returns what puts back the scoped state and what a trial
@@ -151,17 +160,21 @@ func (t *galaASTTransformer) trialCheckpoint() func() {
 // that does not fail the same way, they made it fail, and it is reported at
 // the use site (useSiteDefaultError).
 func (t *galaASTTransformer) transformDefaultExpr(src defaultSource, useLine, useCol int) (ast.Expr, error) {
+	lower := func(unconstrained bool) (ast.Expr, error) {
+		expr, err := t.lowerDefaultExpr(src, useLine, useCol, unconstrained)
+		return expr, src.restoreInError(err)
+	}
 	if t.loweringDefault != nil || t.goCtor != nil || len(src.carried) == 0 {
-		return t.lowerDefaultExpr(src, useLine, useCol, false)
+		return lower(false)
 	}
 	reset := t.trialCheckpoint()
-	expr, err := t.lowerDefaultExpr(src, useLine, useCol, false)
+	expr, err := lower(false)
 	var se *galaerr.SemanticError
 	if err == nil || isDefaultCycle(err) || !errors.As(err, &se) {
 		return expr, err
 	}
 	reset()
-	_, retryErr := t.lowerDefaultExpr(src, useLine, useCol, true)
+	_, retryErr := lower(true)
 	reset()
 	var retrySe *galaerr.SemanticError
 	if errors.As(retryErr, &retrySe) && retrySe.Code == se.Code && retrySe.Msg == se.Msg {
@@ -249,6 +262,13 @@ func (t *galaASTTransformer) substituteDeclared(src *defaultSource, declared tra
 // in its declared type, and bindDefaultTypeParams could not tell the two apart.
 // restoreTypeArgs puts the names back after it.
 func (src *defaultSource) respellTypeArgs(t *galaASTTransformer, subst map[string]transpiler.Type) map[string]transpiler.Type {
+	// A default lowered in another takes type arguments that may hold that
+	// one's spellings, so its own are told apart by the nesting.
+	depth := 0
+	for l := t.loweringDefault; l != nil; l = l.outer {
+		depth++
+	}
+	prefix := fmt.Sprintf("%suse%d_", transpiler.ReservedNamePrefix, depth)
 	rename := typeSubstMap{}
 	for _, arg := range subst {
 		typeNameMatches(arg, func(name string) bool {
@@ -256,8 +276,8 @@ func (src *defaultSource) respellTypeArgs(t *galaASTTransformer, subst map[strin
 				if src.respelled == nil {
 					src.respelled = map[string]string{}
 				}
-				src.respelled[respelledPrefix+name] = name
-				rename[name] = transpiler.BasicType{Name: respelledPrefix + name}
+				src.respelled[prefix+name] = name
+				rename[name] = transpiler.BasicType{Name: prefix + name}
 			}
 			return false
 		})
@@ -276,8 +296,18 @@ func (src *defaultSource) respellTypeArgs(t *galaASTTransformer, subst map[strin
 	return out
 }
 
-// respelledPrefix starts the spelling respellTypeArgs gives a name.
-const respelledPrefix = "useSite_"
+// restoreInError is err, a failure to lower src, with the names respellTypeArgs
+// respelled put back in its text.
+func (src defaultSource) restoreInError(err error) error {
+	var se *galaerr.SemanticError
+	if len(src.respelled) == 0 || !errors.As(err, &se) {
+		return err
+	}
+	for spelled, name := range src.respelled {
+		se.Msg, se.Hint = strings.ReplaceAll(se.Msg, spelled, name), strings.ReplaceAll(se.Hint, spelled, name)
+	}
+	return err
+}
 
 // restoreTypeArgs puts back the names respellTypeArgs respelled in expr, the
 // lowered default, and in the types recorded for it.

@@ -108,6 +108,20 @@ func pairUp[A any, B any](a A, b B, t Tuple[A, B] = (a, b)) Tuple[A, B] = t
 
 func PairSwapped[A any, B any](a A, b B) Tuple[B, A] = pairUp(b, a)
 
+// A default that leaves out another
+func inner[A any, B any](x A, y B, t string = Kind(None[A]()) + " " + Kind(None[B]())) string = t
+
+func outer[A any, B any](a A, b B, s string = inner(b, None[A]())) string = s
+
+func Nested[A any, B any](a A, b B) string = outer(b, a)
+
+// A default built from a constant of the use site's type
+struct Amount[T Num](Of T)
+
+func amount[A Num, B Num](a A, b B, q Amount[A] = Amount(1)) Amount[A] = q
+
+func AmountSwapped[A Num, B Num](a A, b B) Amount[B] = amount(b, a)
+
 func OptOf[A any](p Pair[int, A]) int = p.Opt(1)
 
 func (b Box[E]) Same[E any](e E) E = e

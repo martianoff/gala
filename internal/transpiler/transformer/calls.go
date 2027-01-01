@@ -2102,7 +2102,12 @@ func (t *galaASTTransformer) lowerMethodDefault(methodMeta *transpiler.MethodMet
 	}
 	// The receiver's own type arguments (`T` of a Box[int] receiver) are bound
 	// by the receiver, whichever call form reached here.
-	recvMeta := withReceiverTypeParams(t.getTypeMeta(t.resolveStructTypeName(recvType.BaseName())), methodMeta)
+	typeMeta := t.getTypeMeta(t.resolveStructTypeName(recvType.BaseName()))
+	if bare := strings.TrimPrefix(recvType.BaseName(), t.packageName+"."); typeMeta == nil {
+		// A type of package main's own .go files is filed by its bare name.
+		typeMeta = t.typeMetas[bare]
+	}
+	recvMeta := withReceiverTypeParams(typeMeta, methodMeta)
 	if recvMeta != nil && len(recvMeta.TypeParams) > 0 {
 		typeSubst = receiverTypeSubst(recvMeta.TypeParams, recvType, typeSubst)
 		src.typeParams = append(slices.Clone(recvMeta.TypeParams), src.typeParams...)
