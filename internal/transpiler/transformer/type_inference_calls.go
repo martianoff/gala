@@ -506,7 +506,7 @@ func (t *galaASTTransformer) inferCallSelectorType(e *ast.CallExpr, sel *ast.Sel
 			if _, ok := t.structFields[fullName]; ok {
 				return transpiler.NamedType{Package: pkgName, Name: sel.Sel.Name}
 			}
-		} else {
+		} else if t.bindingScope(id.Name) == nil {
 			// For external Go packages not in t.imports, check Go type info
 			if retType := t.getGoFuncReturnTypeForCall(t.goQualifiedName(id.Name, sel.Sel.Name), e, typeArgs); !retType.IsNil() {
 				return retType

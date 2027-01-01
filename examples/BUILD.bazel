@@ -512,6 +512,13 @@ gala_exec_test(
     deps = ["//go_interop"],
 )
 
+# A method of a local named like a package gives one value (#1989)
+gala_exec_test(
+    name = "go_method_on_package_named_local",
+    src = "go_method_on_package_named_local.gala",
+    expected = "go_method_on_package_named_local.out",
+)
+
 gala_exec_test(
     name = "go_generic_multireturn_destructure",
     src = "go_generic_multireturn_destructure.gala",
