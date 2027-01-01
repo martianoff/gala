@@ -19,6 +19,26 @@ type FileInfo string
 
 func SizeOf(info gofs.FileInfo) int64 = info.Size()
 `, "info.Size()"},
+		{"alias of the Go type", `package fs
+
+import gofs "io/fs"
+
+type Info gofs.FileInfo
+
+type FileInfo string
+
+func SizeOf(info Info) int64 = info.Size()
+`, "info.Size()"},
+		{"alias of a Go map type", `package main
+
+import "net/http"
+
+type Headers http.Header
+
+func sizeOf(h Headers) int = h.Size()
+
+func main() = Println(sizeOf(http.Header{}))
+`, "len(h)"},
 		{"Go map", `package http
 
 import nh "net/http"

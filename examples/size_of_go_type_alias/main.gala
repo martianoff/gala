@@ -2,7 +2,12 @@ package main
 
 import "martianoff/gala/examples/size_of_go_type_alias/lib"
 
+// An alias of the importer's
+type Box lib.Bag
+
+func boxSize(b Box) int = b.Size()
+
 func main() {
     Println(lib.BagSize(lib.NewInner()), lib.SackSize(lib.NewInner()), lib.SizeOf(lib.NewInner()))
-    Println(lib.WordsSize(lib.NewRaw()), lib.KeptSize(lib.NewSized()), lib.SizeOf(lib.NewSized()))
+    Println(lib.CrateSize(lib.NewInner(), 1), lib.KeptSize(lib.NewSized()), lib.SizeOf(lib.NewSized()), boxSize(lib.NewInner()))
 }

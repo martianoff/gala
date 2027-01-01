@@ -1,0 +1,7 @@
+package lib
+
+// Another file's alias of the same type, beside a type parameter of the name
+// of the alias that declares Size
+type Crate Inner
+
+func CrateSize[Bag any](c Crate, x Bag) int = c.Size()
