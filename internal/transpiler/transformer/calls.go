@@ -2569,7 +2569,8 @@ func (t *galaASTTransformer) goParamSlot(sig *transpiler.GoFuncSignature, i int,
 // the lambda's body to give (`sync.OnceValues(() => strconv.Atoi(s))`). Go
 // then infers the rest from the lambda. NilType when the parameter is not a
 // function type, or when one of its parameters still names a type parameter,
-// which the lambda's parameters cannot be typed by.
+// which the lambda's parameters cannot be typed by. A parameter typed by a type
+// parameter itself (`v V`) is of the function type the others bind it to.
 func (t *galaASTTransformer) genericGoLambdaSlot(sig *transpiler.GoFuncSignature, i int, prior []ast.Expr, fun ast.Expr) transpiler.Type {
 	raw := goSigParamType(sig, i)
 	var ft *transpiler.FuncType
@@ -2583,6 +2584,9 @@ func (t *galaASTTransformer) genericGoLambdaSlot(sig *transpiler.GoFuncSignature
 	}
 	if ft == nil {
 		ft = t.resolveTranspilerTypeAsFuncType(raw)
+	}
+	if ft == nil && !transpiler.IsUnusable(raw) && slices.Contains(sig.TypeParams, raw.String()) {
+		return t.boundGoFuncSlot(sig, raw.String(), prior, fun)
 	}
 	if ft == nil {
 		return transpiler.NilType{}
@@ -2603,6 +2607,17 @@ func (t *galaASTTransformer) genericGoLambdaSlot(sig *transpiler.GoFuncSignature
 	}
 	inst.Results = maskOpenResults(ft.Results, inst.Results, open)
 	return inst
+}
+
+// boundGoFuncSlot is the function type explicit type arguments and the
+// arguments prior bind param, a type parameter of sig, to; NilType when they
+// bind it to none.
+func (t *galaASTTransformer) boundGoFuncSlot(sig *transpiler.GoFuncSignature, param string, prior []ast.Expr, fun ast.Expr) transpiler.Type {
+	bound := t.inferGoSignatureTypeArgs(sig, prior, t.callSiteTypeArgs(&ast.CallExpr{Fun: fun}), false)[param]
+	if ft := t.resolveTranspilerTypeAsFuncType(bound); ft != nil {
+		return *ft
+	}
+	return transpiler.NilType{}
 }
 
 // maskOpenResults is results, the substituted form of declared, with each
