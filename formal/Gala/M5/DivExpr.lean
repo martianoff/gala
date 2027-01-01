@@ -1528,7 +1528,7 @@ theorem newImm_zero {p : PkgCtx} (hs : StdOK cx p) (q : Nat) (env : Env) (la : E
     simp only [evalArgs, grun_bind, hr]; rw [kv_results hkv]; rfl
   rw [hargs]
   simp only
-  have hinf : ∃ t, (inferTArgs (typeDefs cx stdDEnv) (noCoreType cx stdDEnv) immTps newImmSig [] [w] false).run.run g' = (.ok [t], g') := by
+  have hinf : ∃ t, (inferTArgs (typeDefs cx (stdDEnv (immFile p))) (noCoreType cx (stdDEnv (immFile p))) immTps newImmSig [] [w] false).run.run g' = (.ok [t], g') := by
     cases k with
     | struct_ S fs =>
       obtain ⟨vs, ws, rfl, rfl, -⟩ := kv_struct hkv

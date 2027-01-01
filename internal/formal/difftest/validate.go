@@ -60,7 +60,8 @@ type ValidateRecord struct {
 	// K is the least K the lowering accepts the program at; 0 when it does
 	// not, or the program was rejected before.
 	K int
-	// Reason is why a program is rejected or not lowered.
+	// Reason is why a program is rejected or not lowered; for a validated
+	// program that runs std, its initialization's depth and steps.
 	Reason string
 }
 
@@ -95,6 +96,7 @@ func (v Validator) Check(core, gocore string) (ValidateRecord, error) {
 }
 
 // ParseValidate reads validate check's verdict line: `validated K=<k>`,
+// `validated K=<k>: init D=<d> S=<s>` (a program that runs std),
 // `rejected K=<k>: <why>`, `rejected: <why>`, `not-lowered cap=<c>` or
 // `incomplete K=<k>`.
 func ParseValidate(stdout string, exitCode int) (ValidateRecord, error) {
@@ -204,7 +206,11 @@ func RenderValidator(records []Record) string {
 		}
 		switch r.Validate.Outcome {
 		case Validated:
-			validated = append(validated, fmt.Sprintf("- `%s` (K=%d)", r.ID, r.Validate.K))
+			line := fmt.Sprintf("- `%s` (K=%d)", r.ID, r.Validate.K)
+			if r.Validate.Reason != "" {
+				line += ": " + r.Validate.Reason
+			}
+			validated = append(validated, line)
 		case NotLowered:
 			notLowered++
 		default:
