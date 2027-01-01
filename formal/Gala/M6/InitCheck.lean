@@ -142,4 +142,21 @@ def initReport (q : Program) : Except String (Nat × Nat × St) :=
       | some σ => .ok (D, S, σ)
       | none => .error s!"initialization at depth {D} needs more than the {S} steps it took"
 
+theorem initReport_check {q : Program} {D S : Nat} {σ : St} (h : initReport q = .ok (D, S, σ)) :
+    initCheck q D S = some σ := by
+  unfold initReport at h
+  dsimp only at h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    split at h
+    · cases h
+    split at h
+    · rename_i σ' hσ
+      simp only [Except.ok.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, rfl, rfl⟩ := h
+      exact hσ
+    · cases h
+
 end Gala.M6

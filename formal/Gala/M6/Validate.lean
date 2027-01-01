@@ -15,6 +15,7 @@
 -/
 import Gala.M6.SynEq
 import Gala.M6.InitCheck
+import Gala.M6.StdRoute
 import Gala.M5.Program
 
 namespace Gala.M6
@@ -77,6 +78,23 @@ def leastK (p : Spec.Program) (cap : Nat) : Option (Nat × Program) :=
     ((List.range (cap + 1 - 11)).map (· + 11)).findSome? fun K => (lowerProgram K p).map (K, ·)
   else none
 
+theorem leastK_lower {p : Spec.Program} {cap K : Nat} {lq : Program} (h : leastK p cap = some (K, lq)) :
+    lowerProgram K p = some lq := by
+  unfold leastK at h
+  split at h
+  · obtain ⟨a, -, ha⟩ := List.exists_of_findSome?_eq_some h
+    obtain ⟨x, hx, he⟩ := Option.map_eq_some_iff.mp ha
+    cases he
+    exact hx
+  · cases h
+
+/-- `validate check`'s std route decides `validateStd`: with the lowering `leastK` found
+    and the depth, steps and state `initReport` found, `stdRoute` is all that is left. -/
+theorem validateStd_of {p : Spec.Program} {q lq : Program} {cap K D S : Nat} {σ : St}
+    (hk : leastK p cap = some (K, lq)) (hi : initReport q = .ok (D, S, σ)) (hr : stdRoute lq q = true) :
+    validateStd K D S p q = true := by
+  simp [validateStd, leastK_lower hk, hr, initReport_check hi]
+
 /-! ## The tool's verdict (`formal/Validate.lean`, `validate check`) -/
 
 /-- The main package's files, in the order the document lists them. -/
@@ -113,11 +131,15 @@ def whyDiffers (lq q : Program) : String :=
       if gd.length != ld.length then s!"{gd.length} declarations, the lowering's {ld.length}"
       else "the files differ (names or package)"
 
+/-- An accepted initialization, as the verdict reports it. -/
+def initOk (D S : Nat) (σ : St) : String :=
+  s!"init ok D={D} S={S} globals={σ.globals.size} cells={σ.cells.size} maps={σ.maps.size}"
+
 /-- What `initCheck` says of `q`'s initialization: its least depth `D`, steps `S` and the
     size of the state it leaves, or why it is not accepted (`initReport`). -/
 def initNote (q : Program) : String :=
   match initReport q with
-  | .ok (D, S, σ) => s!"init ok D={D} S={S} globals={σ.globals.size} cells={σ.cells.size} maps={σ.maps.size}"
+  | .ok (D, S, σ) => initOk D S σ
   | .error why => s!"init rejected: {why}"
 
 /-- The packages of `q` besides main. -/
@@ -140,7 +162,10 @@ def shapeError (q : Program) : Option String :=
 /-- The verdict line and exit code of `validate check`, on a program's Core JSON `p` and
     the GoCore JSON `q` of the transpiler's Go for it, every package it runs included:
     `validated K=<k>` (0) exactly when `q` is one file of package main and `validate k p q`
-    holds at the least `k` the lowering accepts; `rejected K=<k>: <why>` or
+    holds at the least `k` the lowering accepts; where `q` also holds `initPackages`,
+    `validated K=<k>: init D=<d> S=<s>` (0) exactly when `validateStd k d s p q` holds at the
+    least depth `d` and the steps `s` of `q`'s initialization (`validateStd_correct`);
+    `rejected K=<k>: <why>` or
     `not-lowered cap=<kCap>` (1); `incomplete K=<k>` (3) where the derived `==` calls the
     lowering equal to `q` but `progEq` does not. `accept lq q` decides the validator
     against the lowering `lq` at that `k`, and `why lq q` names a rejection. -/
@@ -153,11 +178,16 @@ def checkWith (accept : Program → Program → Bool) (why : Program → Program
     else match shapeError q with
       | some why => (s!"rejected K={K}: {why}", 1)
       | none =>
-        -- Initialization is checked; that `main` then runs as from the empty state is not
-        -- proved yet, so Go with packages besides main is rejected, with the check's verdict.
         match otherPackages q with
         | [] => if accept lq q then (s!"validated K={K}", 0) else (s!"rejected K={K}: {why lq q}", 1)
-        | others => (s!"rejected K={K}: the transpiler's Go has packages besides main: {others}; {initNote q}", 1)
+        | _ =>
+          -- The std route: `validateStd` at the initialization's least depth and its steps
+          -- (`validateStd_of`).
+          match initReport q with
+          | .error w => (s!"rejected K={K}: init rejected: {w}", 1)
+          | .ok (D, S, σ) =>
+            if stdRoute lq q then (s!"validated K={K}: init D={D} S={S}", 0)
+            else (s!"rejected K={K}: {whyStd lq q}; {initOk D S σ}", 1)
 
 /-- `checkWith` deciding `validate`: `progEq` against the lowering `leastK` found. -/
 def check (p : Gala.Spec.Program) (q : Program) : String × UInt32 :=

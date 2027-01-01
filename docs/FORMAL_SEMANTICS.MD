@@ -1539,14 +1539,65 @@ M7's steps so far:
   `#guard`s of the compiled evaluator.
   Six of `std`'s seven variables are poisoned (their initializers call `reflect` or
   declare a `sync.Map`). There GoCore's state after initialization differs from Go's,
-  which runs those initializers. That is harmless only as long as no code a validated
-  program runs reads those variables. The next step proves this (`noStdGlobals`, decided
-  on the lowering), and any later widening of the lowering has to keep it. Until then,
-  programs whose Go has packages besides `main` stay rejected, with the check's result in
-  the reason: `match_nested_subject_unread` and `trailing_comma_params`. `errors` is Go's
+  which runs those initializers. Step 2 shows this is harmless: `validateStd_correct` is
+  proved from every start state that meets `Inv3`, so no validated run depends on a
+  global's value. A widening that lets lowered code read a variable of `std` has to
+  re-establish that, and in practice the simulation would no longer go through. `errors` is Go's
   standard library run by GoCore, so it rests on GoCore's fidelity to Go, as every other
   Go code GoCore runs. The stdlib export in the validator lane is the Go AST exporter's,
   already trusted. No new assumption: `quietInitPackages` is unchanged.
+- **The std route, step 2: `main` runs from the initialized state**
+  (`formal/Gala/M6/StdRoute.lean`). M5's simulation of `main` (`main_correct`,
+  `main_fuel`) holds for every context that meets `FunRel` and every state that meets
+  `Inv3`. So it applies to the transpiler's own program `q` directly, in the context
+  `buildCtx (Order.gc q)` its run reads, from the state its initialization ends in. No
+  frame lemma between two GoCore runs is needed. The rest of the real program (every
+  other declaration and method of `std`, `go_builtins` and `errors`, and their
+  variables, poisoned or not) gives just another context that meets the hypotheses.
+  - `runProgramAt_init`: a run of `q` is `initRun q d f`, then `main`, called from the
+    state that loop ends in, the state `initCheck` examined.
+  - `init_end`: from `initCheck_sound`, at depth `d ≥ D` with `f ≥ S` steps that state is
+    the accepted one with `f - S` more steps. Nothing has been printed and no deferred
+    call is pending (`footOK`). Cells and types are in step (`initLoop_sync`).
+  - `stdRoute lq q` is decided on `Order.gc q`, the program the run reads:
+    - its first package is `main`, equal to the lowering's `main` and read with the
+      same import names (`mainEqb`, `buildPkg_names`);
+    - no package is `fmt`;
+    - its `std` holds the excerpt (`stdOptOKb`).
+  - `funRel_tr`: `FunRel` carries over from the lowering's context to that one.
+  - `validateStd K D S p q`: the lowering at `K` meets `stdRoute` against `q`, and
+    `initCheck q D S` accepts.
+
+  `validateStd_correct` and `validateStd_diverge` are M5's statements for `q` itself,
+  at every depth and fuel `m ≥ max(D, (K + progS) * n + 3 + S)`: M6's bound, with the
+  initialization's steps added and its depth as a floor. `validate check` decides
+  `validateStd` at the least `D` and the `S` it finds (`validateStd_of`: with the
+  lowering and initialization it already has, only `stdRoute` is left), and prints
+  `validated K=<k>: init D=<d> S=<s>`.
+
+  Every hypothesis the simulation uses is decided by the validator on `Order.gc q`:
+
+  | Hypothesis | Where it is used | Decided by, and its soundness lemma |
+  |---|---|---|
+  | `MainOK`, `StructOK`, `SealedOK`, `CaseOK`, `UnapplyOK`, `KindOK`, `FieldsOK`, `FunRel.pkg`, `.std`, `.fmt` imports, `Predeclared` (`true`, `false` not declared in `main`) | facts of package `main` only | `mainEqb`: `main` equal to the lowering's (`mainEqb_sound`, `buildPkg_names`), then `funRel_tr` from `progOf_funRel` |
+  | `StdOK`, `StdOptOK`: `Immutable`, `NewImmutable`, `Immutable.Get`, `Option`, `Some`, `None`, `Tuple`, the tag constants, `Apply`, `isSome`, `IsDefined`, each in the file the package's table gives | the excerpt's bodies | `stdOptOKb` (`stdOptOKb_sound`), comparing with `SynEq`'s sound equalities |
+  | No `uint8` and no `bool` declared by `std` (negative) | `std`'s `uint8` tag and `bool` results resolve to Go's | `stdOptOKb` |
+  | No package `fmt` (negative) | GoCore's model of `fmt` | `stdRoute` (`buildCtx_none`) |
+  | `c.main = "main"` and `main`'s `func main` | calling `main` | `stdRoute` (first package) and `mainEqb` |
+  | `Inv3` at `main`'s body: no local, output empty, cells and types in step | the start state | `init_end`, from `initCheck_sound`, `footOK` and `initLoop_sync` |
+
+  No hypothesis states that a type has no method of a given name. No separate check is
+  needed for run-time method lookups or reads of `std`'s globals: a lookup or a read the
+  proofs do not account for would make the simulation fail, not hold vacuously.
+  `StdRouteInst.lean` pins the route:
+  - a program whose `std` has a method of `Option` beyond the excerpt validates;
+  - refused: a `std` declaring `uint8` (a name the excerpt treats as predeclared), a
+    `std` missing an excerpt declaration, a dot import in `main`, and two packages of
+    one path.
+
+  No corpus program gains yet. Every program whose Go imports `std` declares a struct or
+  a sealed type, and the transpiler gives each one generated `Copy`, `Equal` and
+  `String` methods that the lowering's `main` does not have (step 3).
 
 **What stays trusted at the end:** the galop parser and the interpolated-string splitter
 (shared by both sides), the analyzer's type annotations, the Core JSON and Go AST

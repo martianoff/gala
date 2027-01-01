@@ -5,7 +5,8 @@
   pinned `tco_factorial` text validates at `K = 11` (`fact_validates`, so
   `validate_correct` applies to it); and `check` rejects, each with its own reason, a
   transpiler document that imports anything the lowering does not (the GALA `std`
-  included), that has more than one package, or more than one file. The CI lane runs the
+  included), that has a package besides main that is not a `std` holding the excerpt, or more than one
+  file. The CI lane runs the
   same `check` on the transpiler's actual output (`formal/Validate.lean`).
 -/
 import Gala.M6.Validate
@@ -36,9 +37,13 @@ def twoFiles (q : Program) : Program :=
 -- The GALA `std` imported where the lowering does not import it.
 #guard (check factProg (withImport factProgGo ⟨"", "martianoff/gala/std"⟩)).1.startsWith "rejected K=11: imports differ"
 #guard (check factProg (withImport factProgGo ⟨"", "os"⟩)).1.startsWith "rejected K=11: imports differ"
--- Another package besides main.
+-- Another package besides main: the std route (`StdRouteInst.lean`) refuses a `std`
+-- that lacks the excerpt's `Option` and `Tuple`.
 #guard (check factProg ⟨factProgGo.packages ++ [stdExcerpt]⟩).1.startsWith
-  "rejected K=11: the transpiler's Go has packages besides main"
+  "rejected K=11: the standard library does not hold the excerpt: [Option, Some, None, Tuple,"
+-- A package outside `initPackages`.
+#guard (check factProg ⟨factProgGo.packages ++ [{ stdExcerpt with path := "os" }]⟩).1.startsWith
+  "rejected K=11: the transpiler's Go has packages besides main and"
 -- More than one file.
 #guard check factProg (twoFiles factProgGo) ==
   ("rejected K=11: the transpiler's main package is not one file", 1)
