@@ -3895,36 +3895,53 @@ type genericGoArg struct {
 
 // checkGenericGoInoutArgs checks each of args, those of the call of fun, a
 // generic Go function of signature sig, whose parameter is a type parameter
-// the call's other arguments or written type arguments bind to a function
-// type: the two must agree on which parameters are `inout`
-// (checkInoutFuncSlot).
+// the call binds to a function type: the two must agree on which parameters
+// are `inout` (checkInoutFuncSlot). The written type arguments and the
+// arguments of other parameters bind it (`fs` in `slices.Insert(fs, 0, f)`),
+// else the first argument that fills it (`SliceOf(f, g)`).
 func (t *galaASTTransformer) checkGenericGoInoutArgs(sig *transpiler.GoFuncSignature, args []genericGoArg, fun ast.Expr) error {
 	if len(args) == 0 || !t.inoutTypesSeen {
 		return nil
 	}
-	var filled []ast.Expr // by parameter, nil for one no argument here fills
-	for _, a := range args {
-		if a.slot >= len(filled) {
-			filled = append(filled, make([]ast.Expr, a.slot+1-len(filled))...)
+	paramOf := func(a genericGoArg) string {
+		if typ := goSigParamType(sig, a.slot); !transpiler.IsUnusable(typ) {
+			return typ.String()
 		}
-		filled[a.slot] = a.expr
+		return ""
 	}
-	for _, a := range args {
-		param := goSigParamType(sig, a.slot)
-		if transpiler.IsUnusable(param) || !slices.Contains(sig.TypeParams, param.String()) {
+	for _, param := range sig.TypeParams {
+		var fills []genericGoArg
+		var others []ast.Expr // by parameter, nil for one not in it
+		for _, a := range args {
+			if paramOf(a) == param {
+				fills = append(fills, a)
+			} else {
+				others = putArg(others, a)
+			}
+		}
+		if len(fills) == 0 {
 			continue
 		}
-		// The argument itself would bind the type parameter to its own type.
-		var others []ast.Expr
-		if len(args) > 1 {
-			others = slices.Clone(filled)
-			others[a.slot] = nil
+		slot := t.boundGoFuncSlot(sig, param, others, fun)
+		if transpiler.IsUnusable(slot) {
+			slot = t.boundGoFuncSlot(sig, param, putArg(others, fills[0]), fun)
 		}
-		if err := t.checkInoutFuncSlot(a.expr, t.boundGoFuncSlot(sig, param.String(), others, fun), a.at); err != nil {
-			return err
+		for _, a := range fills {
+			if err := t.checkInoutFuncSlot(a.expr, slot, a.at); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
+}
+
+// putArg puts a at its parameter in args, which it grows with nils.
+func putArg(args []ast.Expr, a genericGoArg) []ast.Expr {
+	if n := a.slot + 1 - len(args); n > 0 {
+		args = append(args, make([]ast.Expr, n)...)
+	}
+	args[a.slot] = a.expr
+	return args
 }
 
 // argsRerun is where transformFunctionArgs lowers its arguments again from

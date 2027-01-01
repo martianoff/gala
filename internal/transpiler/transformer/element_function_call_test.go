@@ -487,6 +487,8 @@ func main() = applyPtr(viaPtr)
 		{"Println(slices.Insert(fs, 0, viaPtr).Size())", galaerr.CodeInoutEscape},
 		{"Println(slices.Insert(fs, 0, one, viaPtr).Size())", galaerr.CodeInoutEscape},
 		{"Println(slices.Insert(ps, 0, one).Size())", galaerr.CodeInoutEscape},
+		{"Println(slices.Insert(fs, 0, viaPtr, viaPtr).Size())", galaerr.CodeInoutEscape},
+		{"Println(slices.Insert(ps, 0, one, one).Size())", galaerr.CodeInoutEscape},
 		{"Println(slices.Replace(fs, 0, 1, viaPtr).Size())", galaerr.CodeInoutEscape},
 		{"Println(SliceOf[func(inout int)](viaPtr).Size())", galaerr.CodeInoutEscape},
 		{"Println(SliceOf(one, viaPtr).Size())", galaerr.CodeInoutEscape},
@@ -501,6 +503,37 @@ func main() = applyPtr(viaPtr)
 			var semErr *galaerr.SemanticError
 			require.ErrorAs(t, err, &semErr)
 			assert.Equal(t, tc.code, semErr.Code, "%v", err)
+		})
+	}
+}
+
+// TestInoutTypeArgumentBlamesTheMismatch: the error is at the function that
+// does not fit the slice, or the functions before it, not at one that does.
+func TestInoutTypeArgumentBlamesTheMismatch(t *testing.T) {
+	const program = `package main
+
+import (
+    . "martianoff/gala/go_interop"
+    "slices"
+)
+
+func one(inout a int) {
+    a = a + 1
+}
+
+func viaPtr(p Ptr[int]) {
+    *p = *p + 10
+}
+
+func main() {
+    Println(CALL.Size(), slices.Contains(SliceOf(1), 1))
+}
+`
+	for _, call := range []string{"slices.Insert(SliceOf(one), 0, one, viaPtr)", "SliceOf(one, viaPtr)", "SliceOf(one, one, viaPtr)"} {
+		t.Run(call, func(t *testing.T) {
+			_, err := newTranspiler().Transpile(strings.Replace(program, "CALL", call, 1), "")
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "a func(Ptr[int]) cannot fill a func(inout int)")
 		})
 	}
 }
