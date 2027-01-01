@@ -2633,7 +2633,7 @@ func (t *galaASTTransformer) genericGoLambdaSlot(sig *transpiler.GoFuncSignature
 }
 
 // boundGoFuncSlot is the function type explicit type arguments and the
-// arguments prior bind param, a type parameter of sig, to; NilType when they
+// arguments prior, each at its parameter, bind param, a type parameter of sig, to; NilType when they
 // bind it to none.
 func (t *galaASTTransformer) boundGoFuncSlot(sig *transpiler.GoFuncSignature, param string, prior []ast.Expr, fun ast.Expr) transpiler.Type {
 	bound := t.inferGoSignatureTypeArgs(sig, prior, t.callSiteTypeArgs(&ast.CallExpr{Fun: fun}), false)[param]
@@ -3546,6 +3546,9 @@ func (t *galaASTTransformer) transformFunctionArgs(
 		writtenFunc = t.writtenCalleeType(fun)
 	}
 
+	// The arguments of a generic Go function but its spreads, as lowered.
+	var genericGoArgs []genericGoArg
+
 	// lowerSlot lowers v, the argument filling parameter slotIdx of a Go
 	// function or any positional argument, against that parameter.
 	lowerSlot := func(v argValue, argName string, slotIdx int) (ast.Expr, error) {
@@ -3643,6 +3646,9 @@ func (t *galaASTTransformer) transformFunctionArgs(
 			}
 			if cerr := t.checkGoResultGoArg(goSig, slotIdx, expr, v.at()); cerr != nil {
 				return nil, cerr
+			}
+			if genericGo {
+				genericGoArgs = append(genericGoArgs, genericGoArg{expr, slotIdx, v.at()})
 			}
 		}
 		return expr, nil
@@ -3873,7 +3879,77 @@ func (t *galaASTTransformer) transformFunctionArgs(
 		}
 		named[l.name] = expr
 	}
+	if err := t.checkGenericGoInoutArgs(goSig, genericGoArgs, fun); err != nil {
+		return nil, nil, false, err
+	}
 	return positional, named, hasSpread, nil
+}
+
+// genericGoArg is an argument of a generic Go function, written at at and
+// lowered to expr, which fills the function's parameter slot.
+type genericGoArg struct {
+	expr ast.Expr
+	slot int
+	at   srcNode
+}
+
+// checkGenericGoInoutArgs checks each of args, those of the call of fun, a
+// generic Go function of signature sig, whose parameter is a type parameter
+// the call binds to a function type: the two must agree on which parameters
+// are `inout` (checkInoutFuncSlot). The written type arguments and the
+// arguments of other parameters bind it (`fs` in `slices.Insert(fs, 0, f)`),
+// else the first argument with a type that fills it (`SliceOf(nil, f, g)`).
+func (t *galaASTTransformer) checkGenericGoInoutArgs(sig *transpiler.GoFuncSignature, args []genericGoArg, fun ast.Expr) error {
+	if len(args) == 0 || !t.inoutTypesSeen {
+		return nil
+	}
+	paramOf := func(a genericGoArg) string {
+		if typ := goSigParamType(sig, a.slot); !transpiler.IsUnusable(typ) {
+			return typ.String()
+		}
+		return ""
+	}
+	for _, param := range sig.TypeParams {
+		var fills []genericGoArg
+		var others []ast.Expr // by parameter, nil for one not in it
+		for _, a := range args {
+			if paramOf(a) == param {
+				fills = append(fills, a)
+			} else {
+				others = putArg(others, a)
+			}
+		}
+		if len(fills) == 0 {
+			continue
+		}
+		typeArgs := t.callSiteTypeArgs(&ast.CallExpr{Fun: fun})
+		bound := t.inferGoSignatureTypeArgs(sig, others, typeArgs, false)[param]
+		for i := 0; i < len(fills) && transpiler.IsUnusable(bound); i++ {
+			// Each in turn at the first one's parameter, of the same type.
+			first := genericGoArg{expr: fills[i].expr, slot: fills[0].slot}
+			others = putArg(others, first)
+			bound = t.inferGoSignatureTypeArgs(sig, others, typeArgs, false)[param]
+		}
+		slot := t.resolveTranspilerTypeAsFuncType(bound)
+		if slot == nil {
+			continue // an `any` holds functions of either kind
+		}
+		for _, a := range fills {
+			if err := t.checkInoutFuncSlot(a.expr, *slot, a.at); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// putArg puts a at its parameter in args, which it grows with nils.
+func putArg(args []ast.Expr, a genericGoArg) []ast.Expr {
+	if n := a.slot + 1 - len(args); n > 0 {
+		args = append(args, make([]ast.Expr, n)...)
+	}
+	args[a.slot] = a.expr
+	return args
 }
 
 // argsRerun is where transformFunctionArgs lowers its arguments again from

@@ -7428,6 +7428,14 @@ gala_exec_test(
     ],
 )
 
+# The keys of a literal of a named Go map type are read in order (#1982)
+gala_exec_test(
+    name = "map_literal_key_order",
+    src = "map_literal_key_order.gala",
+    expected = "map_literal_key_order.out",
+    deps = ["//go_interop"],
+)
+
 # A function in a slice or map field is called by its index (#1943)
 gala_exec_test(
     name = "element_function_call",
