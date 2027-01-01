@@ -22,6 +22,18 @@ func send(k string, m url.Values = url.Values{k: SliceOf("v")}) string = m.Encod
 
 func count(k string, n int = 2, m Counts = Counts{k: n, "all": n + 1}) int = m[k] + m["all"]
 
+func size(k string, m Counts = Counts{k: 1, "all": 2}) int = m.Size()
+
+func pair(a string, b string, m Counts = Counts{a: 1, b: 2}) int = m.Size()
+
+type Flags map[bool]int
+
+func flags(on bool, m Flags = Flags{on: 1, true: 2}) int = m.Size()
+
+type Codes map[int]string
+
+func codes(n int, m Codes = Codes{n: "n", 1: "one"}) int = m.Size()
+
 func lazy(k string, f func() url.Values = () => url.Values{k: SliceOf("l")}) string = f().Encode()
 
 // The key of a struct literal is a field's name
@@ -33,5 +45,7 @@ func main() {
     Println(send("id"), send(Key), send(k + "s"))
     Println(Query("q").Args.Encode(), Query("q").With("w"), count("one"), count("one", 5), lazy("z"))
     Println(cookie("n"))
+    // An argument that equals another key gives one entry
+    Println(size("all"), pair("x", "x"), pair("x", "y"), flags(true), codes(1))
     Println(lib.Send("id"), lib.Named(), lib.Called(Key))
 }

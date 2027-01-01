@@ -189,7 +189,39 @@ func (t *galaASTTransformer) bindDefaultNames(expr ast.Expr, src defaultSource, 
 		}
 		return alias
 	})
+	t.hideConstantKeys(expr, func(key ast.Expr) transpiler.Type {
+		for name, v := range values {
+			if v == key {
+				return types[name]
+			}
+		}
+		return nil
+	})
 	return expr, shadowErr
+}
+
+// hideConstantKeys reads each string or bool constant that is the key of a
+// map literal's entry in the lowered default expr for a parameter, whose type
+// paramType gives, as the value of a call, as atParamType reads a number: Go
+// rejects a literal with two equal constant keys, and the default's author
+// cannot know that an argument equals another key.
+func (t *galaASTTransformer) hideConstantKeys(expr ast.Expr, paramType func(key ast.Expr) transpiler.Type) {
+	ast.Inspect(expr, func(n ast.Node) bool {
+		lit, ok := n.(*ast.CompositeLit)
+		if !ok || len(lit.Elts) < 2 {
+			return true
+		}
+		for _, elt := range lit.Elts {
+			kv, ok := elt.(*ast.KeyValueExpr)
+			if !ok || !t.marked(kv, operandMapEntry) || !t.isConstantArg(kv.Key) {
+				continue
+			}
+			if basic, ok := paramType(kv.Key).(transpiler.BasicType); ok && (basic.Name == "string" || basic.Name == "bool") && !t.namesSomethingElse(basic.Name) {
+				kv.Key = t.constantRead(kv.Key, basic.Name)
+			}
+		}
+		return true
+	})
 }
 
 // shadowedAt reports whether a local of the scopes from s up to the package
