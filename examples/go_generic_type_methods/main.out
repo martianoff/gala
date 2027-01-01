@@ -18,3 +18,6 @@ std.Option[int] std.Option[string] std.Option[martianoff/gala/std.Option[int]] s
 (k, 2) std.Option[int] std.Option[main.A] (A(1), 3)
 1 4 e std.Option[int] std.Option[string] std.Option[int] std.Option[main.A]
 (1, a) std.Option[int] std.Option[martianoff/gala/std.Option[string]] int64
+<5> spot 3 plus 6
+some 7 other
+spot 9 key 4

@@ -608,7 +608,19 @@ func (t *galaASTTransformer) lowerDefaultExpr(src defaultSource, useLine, useCol
 	// The use-site type parameters its declared type carries are the
 	// exception: they are bound, and the default must not read their names.
 	useConstraints := t.typeParamConstraints
-	defer t.onlyTypeParams(append(slices.Clip(src.typeParams), src.carried...))()
+	// So are the names its type arguments have while it is lowered: a value of
+	// one, an earlier parameter say, is of no known type, as one typed by the
+	// declaration's own is.
+	bound := slices.Clone(src.carried)
+	for l := t.loweringDefault; l != nil; l = l.outer {
+		for spelled := range l.src.respelled {
+			if !slices.Contains(bound, spelled) {
+				bound = append(bound, spelled)
+			}
+		}
+	}
+	slices.Sort(bound)
+	defer t.onlyTypeParams(append(slices.Clip(src.typeParams), bound...))()
 	// The carried ones keep their constraints: the default is lowered
 	// against them, so what Go cannot write for every type argument of the
 	// use site (`Some(1)` for an `Option[T]` of a `T any`) is reported at the
@@ -617,7 +629,7 @@ func (t *galaASTTransformer) lowerDefaultExpr(src defaultSource, useLine, useCol
 	// in a default of another package, which would read the constraints,
 	// spelled in the use site's package, in its own.
 	if !t.loweringDefault.unconstrained && (t.goCtor != nil || !t.loweringForeignDefault()) {
-		for _, name := range src.carried {
+		for _, name := range bound {
 			use := name
 			if src.respelled[name] != "" {
 				use = src.respelled[name]

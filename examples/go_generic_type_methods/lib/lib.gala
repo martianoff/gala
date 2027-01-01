@@ -122,6 +122,38 @@ func amount[A Num, B Num](a A, b B, q Amount[A] = Amount(1)) Amount[A] = q
 
 func AmountSwapped[A Num, B Num](a A, b B) Amount[B] = amount(b, a)
 
+// Defaults that print or match an earlier parameter or a field
+struct Mark(var N int)
+
+func (m *Mark) String() string = s"<${m.N}>"
+
+struct Spot(X int, Y int)
+
+sealed type Sign {
+    case Plus(N int)
+    case Zero()
+}
+
+func show[A any, B any](a A, b B, t string = s"$a") string = t
+
+func ShowSwapped[A any, B any](a A, b B) string = show(b, a)
+
+func look[A any, B any](a A, b B, t string = a match {
+    case Spot(x, _) => s"spot $x"
+    case Plus(n) => s"plus $n"
+    case Some[int](n) => s"some $n"
+    case _ => "other"
+}) string = t
+
+func LookSwapped[A any, B any](a A, b B) string = look(b, a)
+
+func (p Duo[A, B]) Look(n int, t string = p.Key match {
+    case Spot(x, _) => s"spot $x"
+    case _ => s"key ${p.Key}"
+}) string = t
+
+func (p Duo[A, B]) LookSwapped(q Duo[B, A]) string = q.Look(1)
+
 func OptOf[A any](p Pair[int, A]) int = p.Opt(1)
 
 func (b Box[E]) Same[E any](e E) E = e
