@@ -5,7 +5,7 @@ name: Repo Policy
 # changes: the check takes seconds, and a re-run reuses the old event payload.
 on:
   pull_request:
-    branches: [master]
+    branches: [master, release/0.115.1-base]
     types: [opened, synchronize, reopened, edited]
 
 permissions:

@@ -15,7 +15,7 @@ name: Tree-sitter grammar
 # here.
 on:
   pull_request:
-    branches: [master]
+    branches: [master, release/0.115.1-base]
     paths:
       - "ide/tree-sitter-gala/**"
       - "**/*.gala"

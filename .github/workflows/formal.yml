@@ -11,7 +11,7 @@ name: Formal
 # changes to the Bazel setup the opt-in build depends on.
 on:
   pull_request:
-    branches: [master]
+    branches: [master, release/0.115.1-base]
     paths:
       - 'formal/**'
       - 'internal/formal/**'

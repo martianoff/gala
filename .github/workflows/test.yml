@@ -2,7 +2,7 @@ name: Test
 
 on:
   pull_request:
-    branches: [master]
+    branches: [master, release/0.115.1-base]
 
 # Checkout, build and test only; the token never needs to write.
 permissions:

@@ -26,7 +26,7 @@ name: CLI path and downstream
 on:
   workflow_dispatch:
   pull_request:
-    branches: [master]
+    branches: [master, release/0.115.1-base]
 
 # Checkouts, artifacts and builds only; the token never needs to write.
 permissions:
