@@ -9124,11 +9124,12 @@ func (t *galaASTTransformer) conversionFuncType(fun ast.Expr) *transpiler.FuncTy
 // givenMethodsLambdaSlot returns the function type a lambda converted by
 // fun(args) is typed by, where fun is a generic Go function type, written with
 // its type arguments, that GALA gives methods (`Pred[int]((x) => x > 1)`); nil
-// for any other call. It is for what has no type without it: a placeholder
-// lambda, or a lambda with a parameter whose type is not written. One that
-// writes them all converts as it is, held to nothing the signature says, and
-// so does any other argument, whose own type may be one GALA gives methods
-// too, which hides that it is a function. Nil too for a signature with a part
+// for any other call. It is for a lambda that leaves out the type of a
+// parameter, which is an error without it. One that writes them all converts
+// as it is, held to nothing the signature says, and so does any other
+// argument: its own type may be one GALA gives methods too, which hides that
+// it is a function, and a `_` in it may be that of a lambda around the call.
+// Nil too for a signature with a part
 // Go type info spells without its type arguments (`func(T) Box[T]` recorded
 // as `func(T) Box`), which is no type to give.
 func (t *galaASTTransformer) givenMethodsLambdaSlot(fun ast.Expr, args argsSrc) *transpiler.FuncType {
@@ -9139,14 +9140,7 @@ func (t *galaASTTransformer) givenMethodsLambdaSlot(fun ast.Expr, args argsSrc) 
 		return nil
 	}
 	v, err := t.argContent(args.list[0])
-	if err != nil || v.spread {
-		return nil
-	}
-	if v.lambda.ok() {
-		if !slices.ContainsFunc(v.lambda.params(), func(p paramDecl) bool { return !p.typ.ok() }) {
-			return nil
-		}
-	} else if _, outside := placeholderSites(v.expr); !outside || !t.isPlaceholderFunc(v.expr) {
+	if err != nil || !v.lambda.ok() || !slices.ContainsFunc(v.lambda.params(), func(p paramDecl) bool { return !p.typ.ok() }) {
 		return nil
 	}
 	data := t.goTypeGivenMethods(fun)
