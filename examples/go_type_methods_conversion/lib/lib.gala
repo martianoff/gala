@@ -15,3 +15,9 @@ func (s Src) Run() int = s()
 func (t Thunk[T]) Force() T = t()
 
 func (v Ver) Next() Ver = v + 1
+
+func (l level) Up() level = l + 1
+
+func (a Act[T]) Run(x T) = a(x)
+
+func (v Vis[T]) Nil() bool = VisitNil[T](v)

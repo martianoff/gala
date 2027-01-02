@@ -9080,8 +9080,8 @@ func (t *galaASTTransformer) goTypeKey(name string) string {
 // (`Pred[int]`, `iter.Seq[string]`) instantiated with them. It returns nil
 // otherwise, including for a generic alias or Go named type written without
 // its type arguments, which names no type yet, for an indexed value
-// (`fns[0](...)`), and for a generic Go type that GALA gives methods (see
-// givenMethodsLambdaSlot). A type with a companion Apply that GALA gives
+// (`fns[0](...)`), and for a generic Go type of an imported package that GALA gives
+// methods (see givenMethodsLambdaSlot). A type with a companion Apply that GALA gives
 // methods is called through that.
 func (t *galaASTTransformer) conversionFuncType(fun ast.Expr) *transpiler.FuncType {
 	name := t.extractFuncName(fun)
@@ -9124,10 +9124,13 @@ func (t *galaASTTransformer) conversionFuncType(fun ast.Expr) *transpiler.FuncTy
 // givenMethodsLambdaSlot returns the function type a lambda converted by
 // fun(args) is typed by, where fun is a generic Go function type, written with
 // its type arguments, that GALA gives methods (`Pred[int]((x) => x > 1)`); nil
-// for any other call. Any other argument converts as it is: its own type may
-// be one GALA gives methods too, which hides that it is a function. Nil too
-// for a signature with a part Go type info spells without its type arguments
-// (`func(T) Box[T]` recorded as `func(T) Box`), which is no type to give.
+// for any other call. It is for what has no type without it: a placeholder
+// lambda, or a lambda with a parameter whose type is not written. One that
+// writes them all converts as it is, held to nothing the signature says, and
+// so does any other argument, whose own type may be one GALA gives methods
+// too, which hides that it is a function. Nil too for a signature with a part
+// Go type info spells without its type arguments (`func(T) Box[T]` recorded
+// as `func(T) Box`), which is no type to give.
 func (t *galaASTTransformer) givenMethodsLambdaSlot(fun ast.Expr, args argsSrc) *transpiler.FuncType {
 	if len(args.list) != 1 {
 		return nil
@@ -9135,15 +9138,16 @@ func (t *galaASTTransformer) givenMethodsLambdaSlot(fun ast.Expr, args argsSrc) 
 	if _, written := splitCallFunTypeArgs(fun); len(written) == 0 {
 		return nil
 	}
-	arg := args.list[0]
-	if !arg.lambda() {
-		v, err := t.argContent(arg)
-		if err != nil || v.spread {
+	v, err := t.argContent(args.list[0])
+	if err != nil || v.spread {
+		return nil
+	}
+	if v.lambda.ok() {
+		if !slices.ContainsFunc(v.lambda.params(), func(p paramDecl) bool { return !p.typ.ok() }) {
 			return nil
 		}
-		if _, placeholder := placeholderSites(v.expr); !placeholder {
-			return nil
-		}
+	} else if _, outside := placeholderSites(v.expr); !outside || !t.isPlaceholderFunc(v.expr) {
+		return nil
 	}
 	data := t.goTypeGivenMethods(fun)
 	if data == nil || data.Kind != "named" || t.getTypeMeta(t.getBaseTypeName(fun)).Methods["Apply"] != nil {

@@ -33,6 +33,11 @@ func main() {
     // two conversions written out is Go's under a dot import
     val n int = run(Src(One))
     Println(n, run(Thunk[int](One)) + 1, Ver(11) == Ver(12), Ver(11).Next())
+    // A lambda that writes its types is held to nothing more than it was
+    Act[int]((x int) => {
+        Fails()
+    }).Run(1)
+    Println(Vis[int]((p Ptr[int]) => true).Nil())
     // A value of the type is indexed as before
     val bag = Bag[int](Ints())
     Println(bag[1], Bag[int](Ints())[0])

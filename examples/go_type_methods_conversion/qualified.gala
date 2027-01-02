@@ -22,6 +22,11 @@ func main() {
     val src = lib.Src(lib.One)
     val thunk = lib.Thunk[int](src)
     Println(thunk.Force(), lib.Thunk[int](thunk).Force(), lib.Thunk[int](() => 7).Force(), down())
+    // A lambda that writes its types is held to nothing more than it was
+    lib.Act[int]((x int) => {
+        lib.Fails()
+    }).Run(1)
+    Println(lib.Vis[int]((p Ptr[int]) => true).Nil())
     // A value of the type is indexed as before
     val bag = lib.Bag[int](lib.Ints())
     Println(bag[1], lib.Bag[int](lib.Ints())[0])
