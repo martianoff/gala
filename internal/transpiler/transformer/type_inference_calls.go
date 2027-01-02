@@ -606,9 +606,8 @@ func (t *galaASTTransformer) inferCallSelectorType(e *ast.CallExpr, sel *ast.Sel
 }
 
 // hidesGoFunction reports whether sel selects from a local named like a Go
-// package that has a function of sel's name. The call of a Go struct's
-// function field on any other local has no type: what reads its error knows it
-// by isGoErrorFieldCall.
+// package that has a function of sel's name. A function field of a Go struct
+// called on any other local has no type here (#2011).
 func (t *galaASTTransformer) hidesGoFunction(sel *ast.SelectorExpr) bool {
 	id, ok := sel.X.(*ast.Ident)
 	return ok && t.goTypeInfo != nil && t.bindingScope(id.Name) != nil &&

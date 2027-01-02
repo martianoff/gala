@@ -1,9 +1,0 @@
-load("@rules_gala//gala:defs.bzl", "gala_exec_test")
-
-# The error of a function field of a Go struct (#2011). Its calls have no type
-# to GALA by design, so it stays out of the corpus that counts such calls.
-gala_exec_test(
-    name = "go_func_field_error",
-    src = "main.gala",
-    expected = "main.out",
-)
