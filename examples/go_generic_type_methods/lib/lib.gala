@@ -42,6 +42,16 @@ func (b *Box[_]) Put(x any) {
 
 func (p Pair[_, W]) Value() W = p.Val
 
+// Functions in the generated Go: they name another instance of the type, or
+// lend a place
+func (b Box[_]) Ints() Box[int] = Box[int](V = 7)
+
+func (p Pair[_, W]) Tagged(tag string) Pair[string, W] = Pair[string, W](Key = tag, Val = p.Val)
+
+func (inout p Pair[_, W]) Replace(w W) {
+    p.Val = w
+}
+
 func (p Pair[_, W]) OnlyTwice[U any](f func(W) U) Tuple[U, U] = (p.Only(f), p.Only[U](f))
 
 func (b Bag[X]) Each(f func(X)) {

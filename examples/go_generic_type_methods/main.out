@@ -15,6 +15,7 @@ c3 v3 w3
 2 6 (c, 1) k o n
 (<5>, <5>) v5
 3 true 6
+8 t 8 8
 b
 (x, None())
 std.Option[int] std.Option[string] std.Option[martianoff/gala/std.Option[int]] std.Option[string]

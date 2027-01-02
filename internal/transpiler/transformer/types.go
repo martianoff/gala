@@ -630,6 +630,8 @@ func (t *galaASTTransformer) isAnyType(typeExpr ast.Expr) bool {
 // extractTypeParams is the type parameters the receiver type typ declares
 // (`Box[T]`, `*Pair[A, B]`), each with the constraint its type declares for
 // it, named as the receiver names the parameters (constrainReceiverTypeParams).
+// Where one of them is called `any` (nameWildcardReceiverTypeArgs), a
+// constraint cannot be: no constraint is spelled `interface{}` there.
 func (t *galaASTTransformer) extractTypeParams(typ ast.Expr) []*ast.Field {
 	var args []ast.Expr
 	switch e := typ.(type) {
@@ -641,6 +643,7 @@ func (t *galaASTTransformer) extractTypeParams(typ ast.Expr) []*ast.Field {
 	case *ast.IndexListExpr:
 		args = e.Indices
 	}
+	anyIsParam := slices.ContainsFunc(args, t.isAnyType)
 	var params []*ast.Field
 	for _, arg := range args {
 		id, ok := arg.(*ast.Ident)
@@ -648,6 +651,9 @@ func (t *galaASTTransformer) extractTypeParams(typ ast.Expr) []*ast.Field {
 			continue
 		}
 		constraint := ast.Expr(ast.NewIdent("any"))
+		if anyIsParam {
+			constraint = &ast.InterfaceType{Methods: &ast.FieldList{}}
+		}
 		if c, ok := t.typeParamConstraints[id.Name]; ok {
 			constraint = t.typeToExpr(c)
 		}

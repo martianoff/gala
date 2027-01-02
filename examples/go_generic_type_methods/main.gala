@@ -44,6 +44,8 @@ func main() {
     var put = lib.MakeBox(1)
     put.Put(2)
     Println(put.Self().V + 1, put.KindOfBoth(put) == lib.Kind(put) + lib.Kind(put), w.Value() + 1)
+    w.Replace(8)
+    Println(lib.MakeBox("s").Ints().V + 1, w.Tagged("t").Key, w.Tagged("t").Val, w.Val)
 
     // A rune prints as the character it is, as of a type GALA declares
     val letter = lib.MakeBox('b')
