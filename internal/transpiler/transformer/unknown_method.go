@@ -110,7 +110,7 @@ func (t *galaASTTransformer) checkUnknownMethodZeroArg(
 	}
 	// A package-qualified call (`time.Now()`) has a package, not a value, on
 	// the left; it is not a method call and has no receiver type to judge.
-	if id, isIdent := sel.X.(*ast.Ident); isIdent && t.importManager.IsPackage(id.Name) {
+	if t.isImportIdent(sel.X) {
 		return nil
 	}
 
@@ -275,7 +275,7 @@ func (t *galaASTTransformer) checkMethodVisibility(
 	}
 	// A package-qualified call (`shapes.helper()`) has no receiver value; a
 	// lower-case function of another package is not this check's concern.
-	if id, isIdent := receiver.(*ast.Ident); isIdent && t.importManager.IsPackage(id.Name) {
+	if t.isImportIdent(receiver) {
 		return nil
 	}
 	typeMeta := t.getTypeMeta(lookupBaseName)

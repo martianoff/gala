@@ -303,7 +303,7 @@ func (t *galaASTTransformer) isAddressable(expr ast.Expr) bool {
 	case *ast.ParenExpr:
 		return t.isAddressable(e.X)
 	case *ast.SelectorExpr:
-		if id, ok := e.X.(*ast.Ident); ok && t.importManager.IsPackage(id.Name) {
+		if t.isImportIdent(e.X) {
 			return true // a package-level variable
 		}
 		xType := t.getExprTypeName(e.X)

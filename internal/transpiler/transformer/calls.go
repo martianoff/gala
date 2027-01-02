@@ -697,7 +697,7 @@ func (t *galaASTTransformer) methodReceiverType(recv transpiler.Type, method str
 func (t *galaASTTransformer) splitCallTarget(fun ast.Expr) (receiver ast.Expr, method string, typeArgs []ast.Expr) {
 	isPkgHead := func(x ast.Expr) bool {
 		id, ok := x.(*ast.Ident)
-		return ok && (t.importManager.IsPackage(id.Name) || id.Name == registry.StdPackageName)
+		return ok && (t.isImportIdent(id) || id.Name == registry.StdPackageName)
 	}
 
 	switch f := fun.(type) {
@@ -750,7 +750,7 @@ func (t *galaASTTransformer) tryTransformGenericMethodAsFunction(
 ) (handled bool, result ast.Expr, err error) {
 	// Skip if the "receiver" is actually a package identifier — that is a
 	// package-qualified function call and belongs to a later section.
-	if id, ok := receiver.(*ast.Ident); ok && t.importManager.IsPackage(id.Name) {
+	if t.isImportIdent(receiver) {
 		return false, nil, nil
 	}
 
@@ -3061,7 +3061,7 @@ func (t *galaASTTransformer) tryTransformCompanionApplyOrStructCtor(
 		}
 	} else if sel, ok := baseExpr.(*ast.SelectorExpr); ok {
 		if id, ok := sel.X.(*ast.Ident); ok {
-			if t.importManager.IsPackage(id.Name) || id.Name == registry.StdPackageName {
+			if t.isImportIdent(id) || id.Name == registry.StdPackageName {
 				isType = true
 			}
 		}
@@ -5933,7 +5933,7 @@ func (t *galaASTTransformer) transformCallWithArgsCtx(fun ast.Expr, c callSrc) (
 		// Without this guard, the dispatcher tried to type-infer the package
 		// name "io" as a struct receiver and bailed out with "type of
 		// receiver unknown".
-		if id, ok := sel.X.(*ast.Ident); ok && t.importManager.IsPackage(id.Name) {
+		if t.isImportIdent(sel.X) {
 			// Fall through to package-qualified function dispatch.
 		} else if !t.callsOwnCopy(sel.X, c.args) {
 			return t.transformCopyCall(sel.X, c.args)
@@ -7673,8 +7673,7 @@ func (t *galaASTTransformer) spellsTypeName(fun ast.Expr) bool {
 	case *ast.Ident:
 		return !t.isVal(e.Name) && !t.isVar(e.Name)
 	case *ast.SelectorExpr:
-		id, ok := e.X.(*ast.Ident)
-		return ok && t.importManager.IsPackage(id.Name)
+		return t.isImportIdent(e.X)
 	}
 	return false
 }
@@ -7685,9 +7684,7 @@ func (t *galaASTTransformer) isGoImportedType(expr ast.Expr) bool {
 	switch e := expr.(type) {
 	case *ast.SelectorExpr:
 		// pkg.Type — check if 'pkg' is an imported package
-		if id, ok := e.X.(*ast.Ident); ok {
-			return t.importManager.IsPackage(id.Name)
-		}
+		return t.isImportIdent(e.X)
 	case *ast.IndexExpr:
 		// Type[T] or pkg.Type[T] — recurse into the base
 		return t.isGoImportedType(e.X)

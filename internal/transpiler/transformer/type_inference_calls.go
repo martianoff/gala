@@ -78,7 +78,7 @@ func (t *galaASTTransformer) inferSelectorExprType(e *ast.SelectorExpr) transpil
 	}
 	// It might be a package-qualified name
 	if x, ok := e.X.(*ast.Ident); ok {
-		if t.importManager.IsPackage(x.Name) {
+		if t.isImportIdent(x) {
 			pkgName := x.Name
 			if actual, ok := t.importManager.ResolveAlias(pkgName); ok {
 				pkgName = actual
