@@ -132,12 +132,19 @@ func computeSourceHash(files []string, tc toolchainKey, shape, depsKey string) s
 }
 
 // hashFiles writes each file's path and contents to h, in sorted path order.
-// It reports false when a file cannot be read.
+// and, for the folder of a .go file, whether any file there, a test too, declares
+// a method Size or ByteSize, which the analyzer reads. It reports false when a
+// file cannot be read.
 func hashFiles(h hash.Hash, files []string) bool {
 	sorted := make([]string, len(files))
 	copy(sorted, files)
 	sort.Strings(sorted)
+	dirs := make(map[string]bool)
 	for _, f := range sorted {
+		if dir := filepath.Dir(f); filepath.Ext(f) == ".go" && !dirs[dir] {
+			dirs[dir] = true
+			fmt.Fprintf(h, "%s:%s\n", analyzer.SizeMethodsKey(dir), filepath.ToSlash(dir))
+		}
 		content, err := os.ReadFile(f)
 		if err != nil {
 			return false

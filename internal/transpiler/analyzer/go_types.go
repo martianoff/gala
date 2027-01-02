@@ -972,6 +972,7 @@ func analyzeGoFiles(dirPath, importPath, pkgName string, goSrcDirs map[string]st
 	repairUnresolvedSignatures(files, pkg.Name(), info, own)
 	extractMethodsOnForeignTypes(files, typesInfo, pkg, info, own)
 	recordReadOnlyMethods(files, pkg, info)
+	recordNoSizeMethods(dirPath, pkg, info)
 	info.AddImportPathKeys(pkg.Name(), importPath)
 	result.exports = portableExports(pkg, fset, files)
 	result.ownTypes = make(map[string]bool)
@@ -2229,6 +2230,7 @@ func extractTypeData(tn *types.TypeName, forceKind string, own bool) *transpiler
 		data.SatisfiedByDefaults = defaultsSatisfying(iface)
 	} else if !isGenericGoType(typ) {
 		data.SelfEqual = hasSelfEqual(typ)
+		data.NoSizeMethods = stdNoSizeMethods(tn, typ)
 	}
 
 	// Extract struct fields. Preserve declaration order in FieldOrder so

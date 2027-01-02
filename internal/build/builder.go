@@ -80,6 +80,7 @@ func NewBuilder(projectDir string, stdlibVersion string, verbose bool) (*Builder
 // NewBuilderForMode creates a new builder against the workspace for mode.
 func NewBuilderForMode(projectDir string, stdlibVersion string, verbose bool, mode Mode) (*Builder, error) {
 	config := DefaultConfig()
+	analyzer.UseWholePackages()
 
 	// Ensure all directories exist
 	if err := config.EnsureDirs(); err != nil {

@@ -229,6 +229,9 @@ type GoTypeData struct {
 	// those promoted from a type the checker could not load, such as a GALA
 	// struct of the package.
 	Embeds bool
+	// NoSizeMethods is true for a named string type that surely has no method
+	// Size or ByteSize of its own (see the analyzer's go_size_methods.go).
+	NoSizeMethods bool
 }
 
 // NewGoTypeInfo creates an empty GoTypeInfo.

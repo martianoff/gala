@@ -11,8 +11,8 @@ import (
 )
 
 // tryTransformSizeSugar lowers the `.Size()` / `.ByteSize()` sugar for Go
-// primitive receivers (string, slice, map), where bare len() is not part of
-// GALA's surface:
+// primitive receivers (string, slice, map, and a Go named type over one),
+// where bare len() is not part of GALA's surface:
 //
 //	"abc".Size()        -> utf8.RuneCountInString("abc")  // character count
 //	"abc".ByteSize()    -> len("abc")                      // raw byte count
@@ -29,6 +29,11 @@ func (t *galaASTTransformer) tryTransformSizeSugar(sel *ast.SelectorExpr) (ast.E
 	recv := t.unwrapImmutable(sel.X)
 	basic, isString := recvType.(transpiler.BasicType)
 	isString = isString && basic.Name == "string"
+	text := sel.X
+	if isString && t.isSizedGoString(t.aliasedGoValueType(t.unboxedExprType(sel.X))) {
+		// RuneCountInString takes no value of a named string type.
+		text = &ast.CallExpr{Fun: ast.NewIdent("string"), Args: []ast.Expr{recv}}
+	}
 
 	lenCall := func() ast.Expr {
 		return &ast.CallExpr{Fun: ast.NewIdent("len"), Args: []ast.Expr{recv}}
@@ -48,7 +53,7 @@ func (t *galaASTTransformer) tryTransformSizeSugar(sel *ast.SelectorExpr) (ast.E
 					X:   t.utf8Package(),
 					Sel: ast.NewIdent("RuneCountInString"),
 				},
-				Args: []ast.Expr{sel.X},
+				Args: []ast.Expr{text},
 			}, true
 		}
 		switch recvType.(type) {
@@ -63,7 +68,31 @@ func (t *galaASTTransformer) tryTransformSizeSugar(sel *ast.SelectorExpr) (ast.E
 // receiver, reading through an Immutable[T] wrapper so `val s = "x"` (typed
 // Immutable[string]) resolves to string, and through type aliases.
 func (t *galaASTTransformer) sizeSugarReceiverType(recv ast.Expr) transpiler.Type {
-	return t.resolveNamedGoCollectionUnderlying(t.aliasedGoValueType(t.unboxedExprType(recv)))
+	typ := t.aliasedGoValueType(t.unboxedExprType(recv))
+	if t.isSizedGoString(typ) {
+		return transpiler.BasicType{Name: "string"}
+	}
+	return t.resolveNamedGoCollectionUnderlying(typ)
+}
+
+// isSizedGoString reports whether typ is a Go named string type that surely has
+// no method Size or ByteSize of its own (GoTypeData.NoSizeMethods), and is no
+// type of its name that GALA or a block declares.
+func (t *galaASTTransformer) isSizedGoString(typ transpiler.Type) bool {
+	if t.goTypeInfo == nil || transpiler.IsUnusable(typ) {
+		return false
+	}
+	pkg, name := splitPackageQualifier(typ.BaseName())
+	nt, isNamed := typ.(transpiler.NamedType)
+	carriesPath := isNamed && nt.ImportPath != ""
+	if own := pkg == "" || pkg == t.packageName; own && (t.isLocalTypeName(name) || t.isActiveTypeParam(name)) || !carriesPath && !(own && t.isOwnGoType(name)) {
+		return false
+	}
+	if meta := t.getTypeMeta(typ.BaseName()); meta != nil && (declaredInGala(meta) || meta.Methods["Size"] != nil || meta.Methods["ByteSize"] != nil) {
+		return false
+	}
+	data, _ := t.goTypeDataThroughAliases(typ)
+	return data != nil && data.NoSizeMethods
 }
 
 // aliasedGoValueType is the type an alias typ names when that is one GALA

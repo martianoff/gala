@@ -7,6 +7,7 @@ import (
 	"io/ioutil"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -377,7 +378,10 @@ import (
 // v82: a GALA method of a generic type declared in Go records the names its
 // receiver gives the type parameters (MethodMetadata.ReceiverTypeParams). A v81
 // payload lacks them, so a call would not substitute the type arguments.
-const CacheVersion = "v82"
+//
+// v83: a Go named string type records that it has no method Size or ByteSize
+// (GoTypeData.NoSizeMethods).
+const CacheVersion = "v83"
 
 // CompilerVersion is set by the CLI to include the compiler version and git commit
 // in the cache directory path. When the transpiler binary is upgraded, the cache path
@@ -1166,6 +1170,10 @@ func pkgFingerprintForDir(dirPath string) pkgFingerprint {
 		if e.isGala {
 			scanImportsLineByLine(content, importSet)
 		}
+	}
+	// Read from files that are no other input, tests among them.
+	if slices.ContainsFunc(entries, func(e fileEntry) bool { return !e.isGala }) {
+		contentH.Write([]byte(SizeMethodsKey(dirPath)))
 	}
 	directImports := make([]string, 0, len(importSet))
 	for p := range importSet {

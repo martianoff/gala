@@ -68,6 +68,7 @@ go_test(
         "go_alias_reached_test.go",
         "go_cmd_main_test.go",
         "go_module_closure_test.go",
+        "go_named_string_size_test.go",
         "go_subpackage_test.go",
         "go_toolchain_test.go",
         "generate_test.go",

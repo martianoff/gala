@@ -48,8 +48,17 @@ lowers the size methods and infers `int`:
 | Receiver | `.Size()` lowers to | `.ByteSize()` lowers to |
 |---|---|---|
 | `string` | `utf8.RuneCountInString(s)` (character count) | `len(s)` (bytes) |
+| Go named string (`template.HTML`), see below | `utf8.RuneCountInString(string(s))` | `len(s)` |
 | Go slice `[]T` / map | `len(x)` | — |
 | GALA `Array`/`List`/`HashMap` | the type's real `Size()` method | — |
+
+A Go named string type may declare a `Size` or `ByteSize` of its own, in a file GALA
+does not read for its types (a test, a build tag), which is then the method
+called. So the sugar applies to one only where that is ruled out
+(`GoTypeData.NoSizeMethods`): for the types of Go's standard library, and, in
+`gala build`, `run`, `test` and the language server, for a package none of whose
+`.go` and `.gala` files declares a method of that name. Elsewhere, as in a Bazel
+build, the call is emitted as written.
 
 Both are inferred as `int` (see `inferCallSelectorType`). The sugar fires once
 the receiver's type is known — including the value component of a multi-return

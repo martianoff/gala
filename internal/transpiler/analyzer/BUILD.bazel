@@ -21,6 +21,7 @@ go_library(
         "go_module_importer.go",
         "go_nocopy.go",
         "go_receiver_effects.go",
+        "go_size_methods.go",
         "go_types.go",
         "infer_native.go",
         "internal_error.go",
