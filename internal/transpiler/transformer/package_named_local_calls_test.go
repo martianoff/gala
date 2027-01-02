@@ -195,3 +195,39 @@ func main() {
 	require.NoError(t, err)
 	assert.Contains(t, out, "func(x string) string")
 }
+
+// TestLocalNamedStdKeepsThePrelude: a prelude function is called through a
+// `std` the source does not write, which no binding of that name hides.
+func TestLocalNamedStdKeepsThePrelude(t *testing.T) {
+	const head = `package main
+
+struct Point(X int)
+
+struct Counter(N int)
+
+func (c Counter) Plus(n int) int = c.N + n
+
+`
+	cases := []struct{ name, program, want string }{
+		{"result type beside a val", `func main() {
+    val std = 7
+    Println(When(true, 1).Map((x) => x + std))
+}
+`, "func(x int) int"},
+		{"result type beside a package-level val", `val std = 7
+
+func main() = Println(When(true, 1).Map((x) => x + std))
+`, "func(x int) int"},
+		{"Copy beside a struct", `func run(std Counter, p Point) = Println(Copy(p), std.Plus(1))
+
+func main() = run(Counter(1), Point(2))
+`, "std.Copy(p)"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			out, err := newTranspiler().Transpile(head+c.program, "")
+			require.NoError(t, err)
+			assert.Contains(t, out, c.want)
+		})
+	}
+}

@@ -5070,10 +5070,15 @@ func genericApply(meta *transpiler.TypeMetadata) bool {
 }
 
 // isImportIdent reports whether e names an import, not a binding that
-// shadows one: what it selects is a package's member, never a field.
+// shadows one: what it selects is a package's member, never a field. A `std`
+// the source did not write (markSourceRef) is the package whatever binds std.
 func (t *galaASTTransformer) isImportIdent(e ast.Expr) bool {
 	id, ok := e.(*ast.Ident)
-	return ok && t.importManager.IsPackage(id.Name) && t.shadowingScope(id.Name) == nil
+	if !ok || !t.importManager.IsPackage(id.Name) {
+		return false
+	}
+	generated := id.Name == registry.StdPackageName && !t.localRefs[id] && !t.topLevelRefs[id]
+	return generated || t.shadowingScope(id.Name) == nil
 }
 
 // takesArgs reports whether meta's Apply is not generic and has a parameter
