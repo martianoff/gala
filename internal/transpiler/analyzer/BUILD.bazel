@@ -4,6 +4,7 @@ go_library(
     name = "analyzer",
     srcs = [
         "analyzer.go",
+        "build_target.go",
         "cache.go",
         "cache_codec.go",
         "collect.go",
@@ -67,6 +68,7 @@ go_test(
         "analyzer_test.go",
         "anonymous_struct_fields_test.go",
         "batch_reuse_test.go",
+        "build_target_test.go",
         "cache_codec_test.go",
         "cache_e2e_test.go",
         "cache_test.go",

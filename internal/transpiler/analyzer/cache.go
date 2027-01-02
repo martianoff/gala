@@ -783,10 +783,10 @@ type analysisCache struct {
 // goSDKTag is a short hash of GoSDKIdentity for the analysis cache directory:
 // cached metadata includes the Go types of hand-written Go packages, which
 // depend on the SDK they were read from and its cgo setting.
-var goSDKTag = sync.OnceValue(func() string {
+func goSDKTag() string {
 	sum := sha256.Sum256([]byte(GoSDKIdentity()))
 	return "go" + hex.EncodeToString(sum[:])[:8]
-})
+}
 
 // newAnalysisCache creates a cache rooted at the given project directory.
 // Returns a disabled cache if the directory can't be created.

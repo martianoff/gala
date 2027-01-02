@@ -60,7 +60,7 @@ func TestPortableExports(t *testing.T) {
 			if tc.portable {
 				want = []string{"Common", "Exported"}
 			}
-			assert.Equal(t, want, portableExports(pkg, fset, files))
+			assert.Equal(t, want, portableExports(pkg, topLevelDeclarers(files, fset)))
 		})
 	}
 }

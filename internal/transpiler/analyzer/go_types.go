@@ -213,16 +213,29 @@ func GoImporterAvailable() bool {
 // VERSION file, and the cgo setting packages are read with. Upgrading Go in
 // place keeps the root and changes VERSION; switching SDKs changes the root;
 // installing or removing a C compiler can flip cgo, which selects the files
-// type-checked. "none" when there is no SDK.
-func GoSDKIdentity() string { return goSDKIdentity() }
+// type-checked. "none" when there is no SDK. The target the process builds for
+// (UseBuildTarget), which decides between two platforms' declarations, is part
+// of it when it is known.
+func GoSDKIdentity() string {
+	target := buildTargetKey()
+	if target != "" {
+		target = "|" + target
+	}
+	if sdk := goSDKVersion(); sdk != "" {
+		return sdk + target + fmt.Sprintf("|cgo=%t", GoCgoEnabled())
+	}
+	return "none" + target
+}
 
-var goSDKIdentity = sync.OnceValue(func() string {
+// goSDKVersion is the SDK's root and the contents of its VERSION file, "" when
+// there is no SDK.
+var goSDKVersion = sync.OnceValue(func() string {
 	root := GoSDKRoot()
 	if root == "" {
-		return "none"
+		return ""
 	}
 	version, _ := os.ReadFile(filepath.Join(root, "VERSION"))
-	return fmt.Sprintf("%s|%s|cgo=%t", root, strings.TrimSpace(string(version)), GoCgoEnabled())
+	return root + "|" + strings.TrimSpace(string(version))
 })
 
 // GoCgoEnabled reports whether the analyzer reads Go packages with cgo enabled:
@@ -853,7 +866,7 @@ func AnalyzeOwnGoFiles(dirPath, importPath, pkgName string) (*transpiler.GoTypeI
 // the same way (see moduleDirs).
 func analyzeGoFilesMemo(dirPath, importPath, pkgName string, goSrcDirs map[string]string) goFilesResult {
 	importPath = goFilesImportPath(dirPath, importPath)
-	cacheKey := dirPath + "\x00" + importPath + "\x00" + pkgName
+	cacheKey := dirPath + "\x00" + importPath + "\x00" + pkgName + "\x00" + buildTargetKey()
 
 	goFilesCache.mu.Lock()
 	for _, cached := range goFilesCache.cache[cacheKey] {
@@ -937,6 +950,11 @@ func analyzeGoFiles(dirPath, importPath, pkgName string, goSrcDirs map[string]st
 		return result
 	}
 
+	declaredIn := topLevelDeclarers(files, fset)
+	if t := buildTarget.Load(); t != nil {
+		preferBuilt(files, fset, *t)
+	}
+
 	// Type-check the parsed files, the imports the shared importer serves
 	// resolved in one batch first (a wired module's are read from source).
 	prefetchGoPackages(listedImports(imports, goSrcDirs))
@@ -973,7 +991,7 @@ func analyzeGoFiles(dirPath, importPath, pkgName string, goSrcDirs map[string]st
 	extractMethodsOnForeignTypes(files, typesInfo, pkg, info, own)
 	recordReadOnlyMethods(files, pkg, info)
 	info.AddImportPathKeys(pkg.Name(), importPath)
-	result.exports = portableExports(pkg, fset, files)
+	result.exports = portableExports(pkg, declaredIn)
 	result.ownTypes = make(map[string]bool)
 	for _, name := range pkg.Scope().Names() {
 		if tn, ok := pkg.Scope().Lookup(name).(*types.TypeName); ok && (own || tn.Exported()) {
@@ -983,13 +1001,9 @@ func analyzeGoFiles(dirPath, importPath, pkgName string, goSrcDirs map[string]st
 	return result
 }
 
-// portableExports is the scopeExports of pkg, type-checked from files, that
-// every target in portableTargets builds: the files declaring a name build
-// on each of them between them (open_unix.go and open_windows.go). The files
-// are those of every platform (neverBuilt), so a name only some targets get
-// (foo_windows.go alone, `//go:build linux`) may be absent from the build;
-// it is left out.
-func portableExports(pkg *types.Package, fset *token.FileSet, files []*ast.File) []string {
+// topLevelDeclarers maps each package-level name files declare to the builds of
+// the files declaring it.
+func topLevelDeclarers(files []*ast.File, fset *token.FileSet) map[string][]fileBuild {
 	declaredIn := make(map[string][]fileBuild)
 	for _, f := range files {
 		fb := newFileBuild(f, fset.Position(f.Package).Filename)
@@ -997,6 +1011,17 @@ func portableExports(pkg *types.Package, fset *token.FileSet, files []*ast.File)
 			declaredIn[name] = append(declaredIn[name], fb)
 		}
 	}
+	return declaredIn
+}
+
+// portableExports is the scopeExports of pkg, whose files declaredIn describes
+// (topLevelDeclarers), that
+// every target in portableTargets builds: the files declaring a name build
+// on each of them between them (open_unix.go and open_windows.go). The files
+// are those of every platform (neverBuilt), so a name only some targets get
+// (foo_windows.go alone, `//go:build linux`) may be absent from the build;
+// it is left out.
+func portableExports(pkg *types.Package, declaredIn map[string][]fileBuild) []string {
 	return slices.DeleteFunc(scopeExports(pkg), func(name string) bool {
 		for _, target := range portableTargets {
 			for _, cgo := range []bool{true, false} {
@@ -1122,9 +1147,16 @@ var unixGOOS = map[string]bool{"aix": true, "android": true, "darwin": true, "dr
 // Go release on and cgo as given.
 func buildsFor(expr constraint.Expr, goos, goarch string, cgo bool) bool {
 	return expr.Eval(func(tag string) bool {
-		return tag == goos || tag == goarch || (tag == "cgo" && cgo) || tag == "gc" ||
-			(tag == "unix" && unixGOOS[goos]) || strings.HasPrefix(tag, "go1.")
+		return targetHasTag(tag, goos, goarch, cgo) || strings.HasPrefix(tag, "go1.")
 	})
+}
+
+// targetHasTag reports whether gc building for goos/goarch, with cgo as given,
+// sets tag, a release tag aside. An android build is a linux one too, an
+// illumos one a solaris one and an ios one a darwin one.
+func targetHasTag(tag, goos, goarch string, cgo bool) bool {
+	return tag == goos || tag == goarch || (tag == "cgo" && cgo) || tag == "gc" || (tag == "unix" && unixGOOS[goos]) ||
+		(goos == "android" && tag == "linux") || (goos == "illumos" && tag == "solaris") || (goos == "ios" && tag == "darwin")
 }
 
 // knownGOOS and knownGOARCH are every GOOS and GOARCH go/build matches in a

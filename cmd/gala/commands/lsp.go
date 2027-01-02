@@ -10,6 +10,7 @@ import (
 
 	"martianoff/gala/internal/build"
 	"martianoff/gala/internal/lsp"
+	"martianoff/gala/internal/transpiler/analyzer"
 )
 
 var lspCmd = &cobra.Command{
@@ -35,6 +36,9 @@ func init() {
 }
 
 func runLsp(cmd *cobra.Command, args []string) {
+	// The platform the editor's environment builds for, read once: it stays
+	// the same for as long as the server runs.
+	analyzer.UseBuildTarget()
 	handler := lsp.NewGalaHandler()
 
 	// Stamp the LSP server version with the build-time GALA release.
