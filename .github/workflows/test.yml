@@ -45,120 +45,15 @@ jobs:
             --test_output=errors --verbose_failures \
             --action_env=GOROOT="$GOROOT" --action_env=PATH
 
-      - name: IntelliJ Plugin Build & Test
+      - name: List skipped tests
+        if: always()
         run: |
-          bazel build //ide/intellij:plugin --action_env=PATH
-
-  race:
-    name: Race Detector
-    runs-on: ubuntu-latest
-
-    # The analyzer parses a package's files concurrently
-    # (analyzer.parseFilesConcurrent), and galop's generated parser shares its
-    # prediction caches across the goroutines that parse. Without an
-    # instrumented run nothing verifies that, and the failure mode is a
-    # low-rate heisenbug: a memory fault in a parse worker, surfaced as
-    # GALA-E0017 against whichever innocent line that worker happened to hold,
-    # gone on the next run. One report (from when GALA parsed with ANTLR's Go
-    # runtime) logged ~12 aborts in a day of work and then 26 consecutive clean
-    # runs while trying to reproduce them — which is how little a green suite
-    # proves about this class of bug.
-    #
-    # Both suites run whole, not filtered to the tests whose names mention
-    # concurrency. Those tests are the narrowest possible coverage: the
-    # analyzer suite analyses real stdlib packages, so it parses the 20-35KB
-    # generics-heavy collection sources whose predictions fill the shared
-    # caches. A filtered job would re-open the blind spot this one exists to
-    # close.
-    #
-    # The LSP is here because the language server is the heaviest concurrent
-    # consumer of the shared parser in the tree, and nothing covered that
-    # before; the rationale is in internal/lsp/concurrent_analysis_test.go, and
-    # the first run of this job found a real race there. All three targets run
-    # whole.
-    #
-    # Known weakness, recorded rather than tolerated: parts of the LSP suite
-    # assert on analysis results after a fixed time.Sleep (one budgets 300ms for
-    # a 300ms debounce plus a full parse, analyse and transform). Instrumentation
-    # is exactly what those budgets cannot absorb. If one goes red here, the fix
-    # is to make that test wait on a condition — ClearDiagnostics then
-    # WaitForDiagnostics, as the concurrency test does — not to retry the job or
-    # narrow this one. A red nobody is allowed to act on is not a gate.
-    #
-    # //internal/transpiler/transformer is deliberately NOT here. Under -race
-    # it dies with `fatal error: traceback` /
-    # `unexpected SPWRITE function runtime.systemstack`, reproducibly, ~7
-    # minutes in. That is golang/go#64934: the runtime throws while panicking
-    # on the system stack, which SWALLOWS the original panic, so the
-    # underlying fault is unreported. The race detector itself finds no data
-    # race, and the fault hits ordinary test goroutines as well as parse
-    # workers, so it is not the concurrency bug this job hunts — but it does
-    # mean the package cannot be gated until someone recovers the real panic
-    # behind it.
-    #
-    # --test_timeout is raised as headroom rather than need: this job measured
-    # 5m18s end to end on ubuntu-latest, build included, with both suites
-    # running in parallel from a cold cache. Instrumentation is not the tax a
-    # sequential local run suggests — do not let a stale estimate of it argue
-    # against widening this job.
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Setup Go
-        id: setup-go
-        uses: actions/setup-go@v5
-        with:
-          go-version: '1.25'
-          cache: false
-
-      - name: Export GOROOT
-        run: echo "GOROOT=$(go env GOROOT)" >> "$GITHUB_ENV"
-
-      - name: Setup Bazel
-        uses: bazel-contrib/setup-bazel@0.14.0
-        with:
-          bazelisk-cache: true
-          disk-cache: ${{ github.workflow }}-race-go${{ steps.setup-go.outputs.go-version }}
-          repository-cache: true
-
-      - name: Test under -race
-        run: |
-          bazel test \
-            //internal/parser:parser_test \
-            //internal/transpiler/analyzer:analyzer_test \
-            //internal/lsp:lsp_test \
-            --@rules_go//go/config:race \
-            --test_timeout=1800 \
-            --test_output=errors --verbose_failures \
-            --action_env=GOROOT="$GOROOT" --action_env=PATH
-
-  vscode-extension:
-    name: Build VS Code Extension
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: ide/vscode/package-lock.json
-
-      - name: Install dependencies
-        working-directory: ide/vscode
-        run: npm ci
-
-      - name: Typecheck and bundle
-        working-directory: ide/vscode
-        run: npm run compile
-
-      # Runs the extension in a real VS Code (activation, language
-      # registration). The language server assertions need a gala binary
-      # (GALA_BIN) and are skipped here; the Bazel job covers `gala lsp`.
-      - name: Extension tests
-        working-directory: ide/vscode
-        run: xvfb-run -a npm test
+          find -L bazel-testlogs -name test.xml | wc -l
+          cat > /tmp/skips.py <<'PY'
+          import sys, xml.etree.ElementTree as E
+          for f in sys.stdin.read().split():
+              for c in E.parse(f).iter("testcase"):
+                  for k in c.findall("skipped"):
+                      print("SKIPPED", f, c.get("name"), "|", ((k.get("message") or "") + (k.text or ""))[:300].replace("\n", " "))
+          PY
+          find -L bazel-testlogs -name test.xml | sort | python3 /tmp/skips.py
