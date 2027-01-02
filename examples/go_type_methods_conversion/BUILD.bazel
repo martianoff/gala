@@ -1,0 +1,16 @@
+load("@rules_gala//gala:defs.bzl", "gala_exec_test")
+
+# Conversions to Go types that GALA gives methods (#1966)
+gala_exec_test(
+    name = "qualified",
+    src = "qualified.gala",
+    expected = "qualified.out",
+    deps = ["//examples/go_type_methods_conversion/lib"],
+)
+
+gala_exec_test(
+    name = "dot",
+    src = "dot.gala",
+    expected = "dot.out",
+    deps = ["//examples/go_type_methods_conversion/lib"],
+)

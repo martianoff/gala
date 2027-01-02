@@ -1,0 +1,48 @@
+package main
+
+import . "martianoff/gala/examples/go_type_methods_conversion/lib"
+
+// Names of the program's own that are like the library's: a local alias
+// hides the type, and an unexported name is not the library's
+func level(n int) string = s"<$n>"
+
+func own() string {
+    type Level string
+    Level("local")
+}
+
+func run[T any](f func() T) T = f()
+
+func wrap(f func(func(int) bool) Pred[int]) Pred[int] = f((x int) => x > 1)
+
+func pick[T any](x T, b Bag[T] = Bag[T](MakeBag[T]())) T = x
+
+func main() {
+    Println(level(1).Size(), own())
+    // The argument holds a call
+    Println(Bag[int](Ints()).Count(), (Bag[int])(Ints()).Count())
+    // The lambda takes its parameter's type from the conversion
+    val big = Pred[int]((x) => x > 1)
+    Println(big.Not(2), Pred[int]((x) => x > 1).Not(1), big(5))
+    Println(Level(2).Down())
+    // A signature with a generic struct, and a conversion in a default
+    Println(Build[int]((x int) => Box[int](V = x + 1)).Value(1), Some(Pick(4)).Map((n) => n + 1), Some(pick(6)).Map((n) => n + 1))
+    // A function value converts as it is, also one of a type with methods
+    val src = Src(One)
+    val thunk = Thunk[int](src)
+    Println(thunk.Force(), Thunk[int](thunk).Force(), Thunk[int](() => 7).Force())
+    // A function value passed for a func() T is itself, not its result; == of
+    // two conversions written out is Go's under a dot import
+    val n int = run(Src(One))
+    Println(n, run(Thunk[int](One)) + 1, Ver(11) == Ver(12), Ver(11).Next())
+    // A lambda that writes its types is held to nothing more than it was
+    Act[int]((x int) => {
+        Fails()
+    }).Run(1)
+    Println(Vis[int]((p Ptr[int]) => true).Nil())
+    // The `_` of a lambda around the conversion
+    Println(wrap(Pred[int](_)).Not(2))
+    // A value of the type is indexed as before
+    val bag = Bag[int](Ints())
+    Println(bag[1], Bag[int](Ints())[0])
+}
