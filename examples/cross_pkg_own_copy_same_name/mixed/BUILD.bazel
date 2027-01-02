@@ -1,0 +1,10 @@
+load("@rules_gala//gala:defs.bzl", "gala_library")
+
+gala_library(
+    name = "mixed",
+    srcs = ["mixed.gala"],
+    go_srcs = ["copy.go"],
+    importpath = "martianoff/gala/examples/cross_pkg_own_copy_same_name/mixed",
+    visibility = ["//visibility:public"],
+    deps = ["//examples/cross_pkg_own_copy_same_name/other"],
+)

@@ -1,0 +1,19 @@
+package main
+
+import (
+    "martianoff/gala/examples/cross_pkg_own_copy/lib"
+    other "martianoff/gala/examples/cross_pkg_own_copy_same_name/lib"
+    mixed "martianoff/gala/examples/cross_pkg_own_copy_same_name/mixed"
+)
+
+func main() {
+    Println(other.Other())
+    // The type's own Copy makes the copy, also where it is declared in Go
+    Println(lib.MakeCoded().Copy(Name = "w").Show(), lib.MakeCoded().Copy().Show())
+    Println(lib.MakeRenamed().Copy(Name = "w").Show(), lib.MakeOwn().Copy(Name = "w").Show())
+    Println(lib.MakeAliased().Copy(Name = "w").Show(), lib.MakeNamed().Copy(Name = "w").Show(), lib.MakeHidden().Copy(Name = "w").Show())
+    // One that is no copy of the value does not
+    Println(lib.MakePlain().Copy(Name = "q").Show(), lib.MakeInGo().Copy(Name = "w").Show())
+    // Nor one that gives the Doc of another package of the name
+    Println(mixed.MakeMixed().Copy(Name = "w").Show())
+}

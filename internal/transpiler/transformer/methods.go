@@ -576,7 +576,7 @@ func (t *galaASTTransformer) isTypeOf(typ transpiler.Type, meta *transpiler.Type
 		case transpiler.BasicType:
 			return base.Name, true
 		case transpiler.NamedType:
-			return base.Name, base.Package == "" || base.Package == meta.Package
+			return base.Name, t.isPackageOf(base, meta)
 		}
 		return "", false
 	}
@@ -597,6 +597,22 @@ func (t *galaASTTransformer) isTypeOf(typ transpiler.Type, meta *transpiler.Type
 		typ = next
 	}
 	return false
+}
+
+// isPackageOf reports whether named, as the package of the type meta describes
+// spells it, is of that package. Where another package of its name is reached
+// too, GALA metadata names the package by its key (transpiler.PackageKey), and
+// a signature read from its .go files by its own name, without an import path:
+// one with the path of another package is of that.
+func (t *galaASTTransformer) isPackageOf(named transpiler.NamedType, meta *transpiler.TypeMetadata) bool {
+	if named.Package == "" || named.Package == meta.Package {
+		return true
+	}
+	if named.Package != transpiler.PackageDisplayName(meta.Package) {
+		return false
+	}
+	path := t.galaPackagePath(meta.Package)
+	return named.ImportPath == "" || named.ImportPath == path || path != "" && named.ImportPath == t.richAST.ImportPathMap[path]
 }
 
 // isGoDefinedType reports whether Go type info records key as a type that is
