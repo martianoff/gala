@@ -1,0 +1,86 @@
+package main
+
+import (
+    "errors"
+    "os"
+    "strconv"
+)
+
+// A Go call in parentheses stays the value it is where another value of the
+// Try's thunk, or the type expected of it, may be a Try or an error.
+
+type Outcome interface {
+    IsFailure() bool
+}
+
+func fail() error = errors.New("boom")
+
+func pick(n int) func(string) (int, error) = (s) => strconv.Atoi(s)
+
+// The error is the value where a Try[error] is expected
+func asValue(c bool) Try[error] = Try(() => if (c) (fail()) else (fail()))
+
+// Another return gives an interface that a Try fills
+func besideOutcome(o Outcome, s string) bool {
+    val r = Try(() => {
+        if (s == "") {
+            return o
+        }
+        (strconv.Atoi("3"))
+    })
+    r.Get().IsFailure()
+}
+
+func expectedOutcome() Try[Outcome] = Try(() => (strconv.Atoi("x")))
+
+// A return from a match arm that holds a use
+func besideUse(s string) string {
+    val r = Try(() => {
+        s match {
+            case "" => {
+                use f = os.Stdin
+                return strconv.Atoi("7")
+            }
+            case _ => {}
+        }
+        (strconv.Atoi("8"))
+    })
+    s"$r"
+}
+
+// A call of a function value that is local to the thunk
+func besideLocal(c bool) string {
+    val r = Try(() => {
+        val g = pick(1)
+        if (c) {
+            return (strconv.Atoi("3"))
+        }
+        g("4")
+    })
+    s"$r"
+}
+
+// The local f hides the parameter f, which returns something else
+func ofLocal(f func(string) (string, error)) string {
+    val r = Try(() => {
+        val f = pick(1)
+        (f("7"))
+    })
+    s"$r"
+}
+
+func main() {
+    val err Try[error] = Try(() => (fail()))
+    Println("expected error", err.IsSuccess(), asValue(true).IsSuccess(), asValue(false))
+    Println("outcome", besideOutcome(Success(0), "a"), besideOutcome(Success(0), ""), expectedOutcome().IsSuccess())
+    Println("use", besideUse("x"))
+    Println("local", besideLocal(true), besideLocal(false), ofLocal((s) => os.Readlink(s)))
+    // Beside a value that is no Try the call runs
+    val beside = Try(() => {
+        if (err.IsSuccess()) {
+            return 1
+        }
+        (strconv.Atoi("x"))
+    })
+    Println("value", beside)
+}

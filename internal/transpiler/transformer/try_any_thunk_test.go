@@ -232,3 +232,142 @@ func main() {
 	assert.NotContains(t, out, "return os.Remove(")
 	assert.NotContains(t, out, "GoTry(")
 }
+
+// TestTryKeepsACallItMayNotRun: beside a return that may give a Try, or for a
+// type that may hold one, a Go call in parentheses stays one; beside a value no
+// Try goes with it is run.
+func TestTryKeepsACallItMayNotRun(t *testing.T) {
+	const program = `package main
+
+import (
+    "errors"
+    "fmt"
+    "os"
+    "strconv"
+)
+
+type Outcome interface {
+    IsFailure() bool
+}
+
+type Named interface {
+    Name() string
+}
+
+type Value any
+
+func fail() error = errors.New("boom")
+
+func pick(n int) func(string) (int, error) = (s) => strconv.Atoi(s)
+
+func run[T any](c bool, o Outcome, s fmt.Stringer, named Named, v Value, x T, g func() (T, error), f func(string) (string, error)) {
+    val r = THUNK
+    Println(r)
+}
+
+func main() = run(true, Success(0), Success(1), os.Stdin, 1, 2, () => strconv.Atoi("5"), (s) => os.Readlink(s))
+`
+	tests := []struct {
+		name, thunk string
+		runs        bool
+	}{
+		{"alone", "Try(() => {\n        (strconv.Atoi(\"3\"))\n    })", true},
+		{"beside an interface a Try fills", "Try(() => {\n        if (c) {\n            return o\n        }\n        (strconv.Atoi(\"3\"))\n    })", false},
+		{"beside nil and such an interface", "Try(() => {\n        if (c) {\n            return nil\n        }\n        if (!c) {\n            return o\n        }\n        (strconv.Atoi(\"3\"))\n    })", false},
+		{"beside an int", "Try(() => {\n        if (c) {\n            return 1\n        }\n        (strconv.Atoi(\"3\"))\n    })", true},
+		{"beside a call on its own", "Try(() => {\n        if (c) {\n            return strconv.Atoi(\"4\")\n        }\n        (strconv.Atoi(\"3\"))\n    })", true},
+		{"beside another in parentheses", "Try(() => {\n        if (c) {\n            return (strconv.Atoi(\"4\"))\n        }\n        (strconv.Atoi(\"3\"))\n    })", false},
+		{"of a function that hides another", "Try(() => {\n        val f = pick(1)\n        (f(\"7\"))\n    })", false},
+		{"for an interface a Try fills", "Try[Outcome](() => (strconv.Atoi(\"3\")))", false},
+		{"for a Stringer, by an if", "Try[fmt.Stringer](() => if (c) strconv.Atoi(\"1\") else strconv.Atoi(\"2\"))", false},
+		{"for a Stringer, by name", "Try[fmt.Stringer](if (c) strconv.Atoi(\"1\") else strconv.Atoi(\"2\"))", false},
+		{"beside a Stringer", "Try(() => {\n        if (c) {\n            return s\n        }\n        (strconv.Atoi(\"3\"))\n    })", false},
+		{"beside an interface no Try fills", "Try(() => {\n        if (c) {\n            return named\n        }\n        (os.Open(\"a\"))\n    })", true},
+		{"beside a value of its type parameter", "Try(() => {\n        if (c) {\n            return x\n        }\n        (g())\n    })", true},
+		{"beside an alias of any", "Try(() => {\n        if (c) {\n            return v\n        }\n        (strconv.Atoi(\"3\"))\n    })", true},
+		{"beside an int held for a use", "Try(() => {\n        c match {\n            case true => {\n                use h = os.Stdin\n                return 1\n            }\n            case _ => {}\n        }\n        (strconv.Atoi(\"3\"))\n    })", true},
+		{"an error-only beside Void", "Try(() => {\n        if (c) {\n            return Void()\n        }\n        (fail())\n    })", true},
+		{"for an any", "Try[any](() => (strconv.Atoi(\"3\")))", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out, err := newTranspiler().Transpile(strings.Replace(program, "THUNK", tt.thunk, 1), "")
+			require.NoError(t, err)
+			_, thunk, found := strings.Cut(out, "func run[T any](")
+			require.True(t, found, out)
+			assert.Equal(t, !tt.runs, strings.Contains(thunk, "GoTry(") || strings.Contains(thunk, "return (fail())"), out)
+		})
+	}
+}
+
+// TestTryBranchesThatFitNothing: an if or match of Go calls at the end of a
+// block whose Try is of another type is GALA-E0049, not an error of go build.
+func TestTryBranchesThatFitNothing(t *testing.T) {
+	_, err := newTranspiler().Transpile(`package main
+
+import "strconv"
+
+func f(s string) Try[string] = Try[string](() => {
+    val t = s
+    t match {
+        case "" => strconv.Atoi("0")
+        case _ => strconv.Atoi(t)
+    }
+})
+
+func main() = Println(f("1"))
+`, "")
+	require.ErrorContains(t, err, "GALA-E0049")
+}
+
+// TestTryKnownSilentSuccesses pins what is known to be wrong (#2042): where
+// every value of a Try's block is a failing Go call, one of them in parentheses
+// or in an if or match, no call in parentheses is run and its failure counts as
+// a success. Running it is only right where the thunk cannot give a Try or
+// an error itself, which is not worked out for these.
+func TestTryKnownSilentSuccesses(t *testing.T) {
+	const program = `package main
+
+import (
+    "errors"
+    "strconv"
+)
+
+func fail() error = errors.New("boom")
+
+func plain(n int) error = nil
+
+func run(c bool) {
+    val r = Try(() => {
+        if (c) {
+            return EARLY
+        }
+        LAST
+    })
+    Println(r)
+}
+
+func main() {
+    Println(strconv.Itoa(1), plain(1), fail())
+    run(false)
+}
+`
+	const branches = `if (c) strconv.Atoi("4") else strconv.Atoi("x")`
+	tests := []struct{ name, early, last, kept string }{
+		{"two in parentheses", `(strconv.Atoi("3"))`, `(strconv.Atoi("x"))`, `GoTry(strconv.Atoi("x"))`},
+		{"one in parentheses and an if", `(strconv.Atoi("3"))`, branches, `GoTry(strconv.Atoi("x"))`},
+		{"two ifs", branches, branches, `GoTry(strconv.Atoi("x"))`},
+		{"two error-only in parentheses", "(fail())", "(fail())", "return (fail())"},
+		{"error-only, the last in parentheses", "fail()", "(fail())", "return (fail())"},
+		{"another error-only and one in parentheses", "plain(1)", "(fail())", "return (fail())"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out, err := newTranspiler().Transpile(strings.NewReplacer("EARLY", tt.early, "LAST", tt.last).Replace(program), "")
+			require.NoError(t, err)
+			_, thunk, _ := strings.Cut(out, "func run(")
+			assert.Contains(t, thunk, tt.kept)
+			assert.NotContains(t, thunk, "panic(")
+		})
+	}
+}

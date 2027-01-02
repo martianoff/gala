@@ -100,11 +100,10 @@ func (t *galaASTTransformer) lambdaArgCall(l lambdaSrc) (callSrc, bool) {
 // with tryThunkValue. When some return yields a plain value that is no Void (an
 // `error`, an interface of its method, nil), not an error-only call, the
 // thunk's value is that, so the error-only calls returned beside it stay values
-// too: lowering them to Void
-// would give the thunk two result types. So do the Go calls in parentheses,
-// and an if or match of Go calls, where the thunk gives a Try: by its expected result, or, that not being
-// known, by another return (returnSlot.givesTry).
-func (t *galaASTTransformer) lowerTryThunkReturns(b *ast.BlockStmt) {
+// too: lowering them to Void would give the thunk two result types. A call in
+// parentheses, and an if or match of calls, is run only where no Try can be
+// the thunk's value (runsHiddenCall).
+func (t *galaASTTransformer) lowerTryThunkReturns(b *ast.BlockStmt) error {
 	var returns []*ast.ReturnStmt
 	ast.Inspect(b, func(n ast.Node) bool {
 		switch n := n.(type) {
@@ -117,25 +116,100 @@ func (t *galaASTTransformer) lowerTryThunkReturns(b *ast.BlockStmt) {
 		}
 		return true
 	})
+	var result transpiler.Type
+	if !t.returnSlot.fillable {
+		result = t.returnSlot.typ
+	}
+	beside := t.besideHiddenCalls(returns)
+	stays := make([]bool, len(returns))
+	for i, ret := range returns {
+		value := ret.Results[0]
+		if !t.isHiddenCall(value) {
+			continue
+		}
+		if stays[i] = t.returnSlot.givesTry || !t.runsHiddenCall(value, result, beside); stays[i] {
+			if err := t.checkThunkBranches(value, result); err != nil {
+				return err
+			}
+			continue
+		}
+		ret.Results[0] = t.openHiddenCall(value)
+	}
 	errorValue := false
 	// An `any` holds the Void of a call beside any value but an `error`.
 	givesAny := !t.returnSlot.fillable && t.holdsAny(t.returnSlot.typ)
 	for _, ret := range returns {
 		value := ret.Results[0]
-		t.noteTryValue(value)
 		if !t.isErrorOnlyCall(value) && (isNilIdent(value) || isErrorType(t.getExprTypeName(value)) || !givesAny && t.takesError(t.getExprTypeName(value))) {
 			errorValue = true
 		}
 	}
-	for _, ret := range returns {
-		if errorValue && t.isErrorOnlyCall(ret.Results[0]) {
-			continue
-		}
-		if t.staysThunkValue(ret.Results[0]) {
+	for i, ret := range returns {
+		if stays[i] || errorValue && t.isErrorOnlyCall(ret.Results[0]) || t.keepsErrorCall(ret.Results[0]) {
 			continue
 		}
 		ret.Results[0] = t.tryThunkIIFE(ret.Results[0])
 	}
+	return nil
+}
+
+// besideHiddenCalls is what returns, those of a Try thunk with no known result,
+// give beside its hidden calls. A value whose type is not known may be a Try.
+func (t *galaASTTransformer) besideHiddenCalls(returns []*ast.ReturnStmt) besideCall {
+	found, onlyVoid := false, true
+	for _, ret := range returns {
+		value := ret.Results[0]
+		if t.isHiddenCall(value) {
+			continue
+		}
+		found = true
+		if res := t.goResultFails(value); res != nil {
+			if !t.calleeStillKnown(res) {
+				return besideCall{}
+			}
+			onlyVoid = false
+			continue
+		}
+		typ := t.thunkValueType(value)
+		switch {
+		case isNilIdent(value):
+			onlyVoid = false
+		case t.holdsAny(typ), isStdVoid(t.followAliasChain(typ)):
+		case t.mayHoldTry(typ, nil):
+			return besideCall{}
+		default:
+			onlyVoid = false
+		}
+	}
+	return besideCall{alone: len(returns) == 1, noTry: found, onlyVoid: found && onlyVoid}
+}
+
+// thunkValueType is the type of value, one a Try thunk returns: that of the
+// value a construct that releases a `use` holds, where value is its temporary
+// (scopeReleases), whose scope is closed by now.
+func (t *galaASTTransformer) thunkValueType(value ast.Expr) transpiler.Type {
+	if id, ok := value.(*ast.Ident); ok {
+		if typ := t.returnSlot.held[id.Name]; typ != nil {
+			return typ
+		}
+	}
+	return t.getExprTypeName(value)
+}
+
+// checkThunkBranches reports (GALA-E0049) an if or match of Go calls at the end
+// of a Try thunk that is to give result, when neither the Trys the calls
+// convert to nor their values fit it: in a thunk no branch is checked as it is
+// lowered.
+func (t *galaASTTransformer) checkThunkBranches(expr ast.Expr, result transpiler.Type) error {
+	lit, returns, value := t.goCallBranches(expr)
+	if lit == nil || transpiler.IsUnusable(result) || t.fitsResult(result, value) {
+		return nil
+	}
+	first := returns[0].Results[0]
+	if res := t.goResultFails(first); res != nil {
+		return t.checkGoResultAgainst(ast.Unparen(first), t.followAliasChain(result), res.site.at())
+	}
+	return t.checkThunkBranches(first, result)
 }
 
 // isTryThunk reports whether l is the lambda being lowered as the thunk of
@@ -360,7 +434,8 @@ func (t *galaASTTransformer) lowerLambda(l lambdaSrc, expectedRetType ast.Expr, 
 	// value of a Go call its body lifts to a Try.
 	writtenResult = (writtenResult || explicitRetType != nil) && !t.isTryThunk(l)
 	lambdaSlot.written = writtenResult && isConcreteExpectedType
-	if t.isTryThunk(l) && !isVoidExpected {
+	lambdaSlot.tryThunk = t.isTryThunk(l)
+	if lambdaSlot.tryThunk && !isVoidExpected {
 		result := explicitRetType
 		if result == nil {
 			result = expectedRetType
@@ -566,7 +641,9 @@ func (t *galaASTTransformer) transformBlockLambdaBody(l lambdaSrc, block blockSr
 	// tryThunkValue), not a Try inside the Try. Every return of the thunk is
 	// lowered alike, so an early `return f()` agrees with the trailing one.
 	if t.isTryThunk(l) {
-		t.lowerTryThunkReturns(b)
+		if err := t.lowerTryThunkReturns(b); err != nil {
+			return nil, nil, err
+		}
 	}
 	// Returns deferred until the slot was known are lowered now, before the
 	// result type is read off the body.
@@ -688,7 +765,17 @@ func (t *galaASTTransformer) transformExpressionLambdaBody(l lambdaSrc, bodyExpr
 	// The thunk of Try(...): a Go call's error is the Failure, so the body runs
 	// the call and panics on the error (see tryThunkValue). Anywhere else the
 	// body's value is the call converted to a Try or Tuple, like any value.
-	if t.isTryThunk(l) && !t.staysThunkValue(expr) {
+	runs := t.isTryThunk(l) && !t.keepsErrorCall(expr)
+	if runs && t.isHiddenCall(expr) {
+		var result transpiler.Type
+		if !t.returnSlot.fillable {
+			result = t.returnSlot.typ
+		}
+		if runs = !t.returnSlot.givesTry && t.runsHiddenCall(expr, result, besideCall{alone: true}); runs {
+			expr = t.openHiddenCall(expr)
+		}
+	}
+	if runs {
 		if thunkBody, thunkType, ok := t.tryThunkValue(expr); ok {
 			if !isConcreteExpectedType {
 				retType = thunkType

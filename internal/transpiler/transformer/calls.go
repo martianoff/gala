@@ -9750,14 +9750,21 @@ func (t *galaASTTransformer) wrapExprAsThunkIfNeeded(expr ast.Expr, expectedType
 	// thunk: it is lifted as it is (an alias of its very Try), or reported.
 	// An if or match of such calls is one too, where its value fits.
 	runs := !concreteResult || t.goResultFails(expr) == nil || t.tryThunkTakes(expr, resultType)
-	if branches, _, _ := t.goCallBranches(expr); branches != nil {
+	value := ast.Unparen(expr)
+	if tryThunk && t.isHiddenCall(value) {
+		var result transpiler.Type
 		_, givesTry := transpiler.TryElem(t.followAliasChain(resultType))
-		runs = !givesTry && (!concreteResult || t.branchesRun(expr, resultType))
+		if concreteResult {
+			result = resultType
+		}
+		if runs = !givesTry && t.runsHiddenCall(value, result, besideCall{alone: true}); runs {
+			value = t.openHiddenCall(value)
+		}
 	} else if concreteResult && t.takesError(resultType) && !isErrorType(resultType) && t.isErrorOnlyCall(expr) {
 		runs = false
 	}
 	if tryThunk && runs {
-		if thunkBody, thunkType, ok := t.tryThunkValue(ast.Unparen(expr)); ok {
+		if thunkBody, thunkType, ok := t.tryThunkValue(value); ok {
 			retTypeExpr := thunkType
 			if concreteResult {
 				retTypeExpr = t.typeToExpr(resultType)
@@ -10054,12 +10061,18 @@ func (t *galaASTTransformer) checkSlotTryError(thunk ast.Expr, at srcNode) error
 		"or expect a Try[Void]")
 }
 
+// isStdVoid reports whether typ is std's Void.
+func isStdVoid(typ transpiler.Type) bool {
+	named, ok := typ.(transpiler.NamedType)
+	return ok && named.Name == "Void" && (named.Package == registry.StdPackageName || named.Package == "")
+}
+
 // returnsVoid reports whether thunk, a lowered Try thunk, gives Void: its
 // type's result is Void (a function value or a call wrapped as a thunk), or,
 // for a lambda typed by its slot, its body returns Void (tryThunkValue).
 func (t *galaASTTransformer) returnsVoid(thunk ast.Expr) bool {
 	if ft := t.resolveTranspilerTypeAsFuncType(t.getExprTypeName(thunk)); ft != nil && len(ft.Results) == 1 {
-		if named, ok := ft.Results[0].(transpiler.NamedType); ok && named.Name == "Void" && (named.Package == registry.StdPackageName || named.Package == "") {
+		if isStdVoid(ft.Results[0]) {
 			return true
 		}
 	}
@@ -10804,7 +10817,7 @@ func (t *galaASTTransformer) byNameBindings(typeParams []string, constraints map
 		}
 		// A Go call's results are the thunk's (a Try thunk returns the
 		// value, or panics on the error), not what it converts to alone.
-		goCall := th.expr != nil && (t.goResults[asCall(ast.Unparen(th.expr))] != nil || t.isErrorOnlyCall(th.expr) || t.givesTryValue(th.expr))
+		goCall := th.expr != nil && (t.goResults[asCall(ast.Unparen(th.expr))] != nil || t.isErrorOnlyCall(ast.Unparen(th.expr)) || t.isHiddenCall(ast.Unparen(th.expr)))
 		switch {
 		case th.expr == nil || goCall || transpiler.ContainsUnusable(argType) || argType.IsAny() || t.mentionsUnboundTypeParam(argType) || t.mentionsGalaGoUntypedConst(th.expr):
 			t.collectReferencedParams(th.result, typeParams, blocked)

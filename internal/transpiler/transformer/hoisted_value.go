@@ -366,6 +366,12 @@ func (t *galaASTTransformer) scopeReleases(stmts []ast.Stmt, line, col int) ([]a
 				"cannot infer the result type of this lambda, which holds the value a `return` beside a `use` in this construct returns — annotate the lambda's result type (e.g. `(x int) Option[int] => { ... }`)")
 		}
 		t.addVar(r.result, retType)
+		if t.returnSlot.tryThunk {
+			if t.returnSlot.held == nil {
+				t.returnSlot.held = make(map[string]transpiler.Type)
+			}
+			t.returnSlot.held[r.result] = retType
+		}
 		out = append(out, seqVarDecl(r.result, t.typeToExpr(retType)))
 	}
 	out = append(append(out, call), dispatch...)

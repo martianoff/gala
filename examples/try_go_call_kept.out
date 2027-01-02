@@ -1,0 +1,5 @@
+expected error true true Success(boom)
+outcome false false true
+use Success(Success(8))
+local Success(Success(3)) Success(Success(4)) Success(Success(7))
+value Success(1)

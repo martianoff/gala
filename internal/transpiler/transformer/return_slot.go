@@ -37,10 +37,15 @@ type returnSlot struct {
 	// ending in `error` (see resultSlot); nil for any other body.
 	goResults *goResultsBody
 	// givesTry is set for a lambda whose result is to be a Try, its type
-	// argument known or not, or, with no expected result, one of whose values
-	// is a Try other than a fallible Go call's (noteTryValue). Read for the
-	// thunk of a Try (see lowerTryThunkReturns).
+	// argument known or not, or, with no expected result, one of whose returned
+	// values is or may hold a Try other than a fallible Go call's
+	// (noteTryValue). Read for the thunk of a Try (see lowerTryThunkReturns).
 	givesTry bool
+	// tryThunk is set for the thunk of a Try(...).
+	tryThunk bool
+	// held is the type of each temporary a construct with a `use` holds its
+	// `return` value in, in the thunk of a Try(...).
+	held map[string]transpiler.Type
 	// writtenError is set for the thunk of a Try written with the result type
 	// `error`: an error-only call is that value.
 	writtenError bool
@@ -188,16 +193,18 @@ func (t *galaASTTransformer) lowerReturnValue(e exprSrc) (*ast.ReturnStmt, error
 	return &ast.ReturnStmt{Results: []ast.Expr{expr}}, nil
 }
 
-// noteTryValue records on a fillable slot that value, one of the lambda's, is
-// a Try (returnSlot.givesTry).
+// noteTryValue records on the slot of a Try thunk with no known result that
+// value, one it returns, is a Try or may hold one (returnSlot.givesTry). It is
+// asked here, where the names value reads are still in scope.
 func (t *galaASTTransformer) noteTryValue(value ast.Expr) {
-	if !t.returnSlot.fillable || t.returnSlot.givesTry || t.goResultFails(value) != nil {
+	if !t.returnSlot.fillable || t.returnSlot.givesTry || !t.returnSlot.tryThunk {
 		return
 	}
-	if lit, _, _ := t.goCallBranches(value); lit != nil {
+	if isNilIdent(value) || t.isNoReturnCallExpr(value) || t.goResultFails(value) != nil || t.isHiddenCall(value) || t.isErrorOnlyCall(value) {
 		return
 	}
-	_, t.returnSlot.givesTry = transpiler.TryElem(t.followAliasChain(t.getExprTypeName(value)))
+	typ := t.getExprTypeName(value)
+	t.returnSlot.givesTry = !t.holdsAny(typ) && t.mayHoldTry(typ, nil)
 }
 
 // resultSlot is the slot of type typ a result value of the current function

@@ -7024,6 +7024,12 @@ gala_exec_test(
     expected = "try_go_call_branches.out",
 )
 
+gala_exec_test(
+    name = "try_go_call_kept",
+    src = "try_go_call_kept.gala",
+    expected = "try_go_call_kept.out",
+)
+
 # A Go call in parentheses fails its Try as one without them does (#1988)
 gala_exec_test(
     name = "try_parenthesized_go_call",
