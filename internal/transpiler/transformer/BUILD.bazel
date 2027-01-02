@@ -7,6 +7,7 @@ go_library(
         "addressable_receiver.go",
         "alternative_pattern.go",
         "anonymous_struct.go",
+        "arg_probes.go",
         "args_source.go",
         "bind.go",
         "blank_reads.go",
@@ -651,6 +652,7 @@ go_test(
 # gazelle:exclude native_parsed_walk_test.go
 # gazelle:exclude native_stmt_walk_test.go
 # gazelle:exclude native_decls_walk_test.go
+# gazelle:exclude native_call_work_test.go
 go_test(
     # keep
     name = "native_walk_test",
@@ -666,6 +668,7 @@ go_test(
     shard_count = 3,
     srcs = [
         "native_args_walk_test.go",
+        "native_call_work_test.go",
         "native_decls_walk_test.go",
         "native_expr_walk_test.go",
         "native_golden_test.go",

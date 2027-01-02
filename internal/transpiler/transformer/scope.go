@@ -100,7 +100,10 @@ type scope struct {
 	// onPop runs, last first, when the scope is popped: it puts back what a
 	// declaration scoped to the block replaced, such as the metadata a local
 	// type declaration registers (see lowerLocalTypeDecl).
-	onPop  []func()
+	onPop []func()
+	// rebound counts the bindings made by addVal and addVar, one of a name
+	// bound before included (see probeState).
+	rebound int
 	parent *scope
 }
 
@@ -159,6 +162,7 @@ func (t *galaASTTransformer) addVar(name string, typeName transpiler.Type) {
 // forgetBinding drops what s records of the binding name had before it is
 // bound again (a `bind a` after a `var a`).
 func (s *scope) forgetBinding(name string) {
+	s.rebound++
 	delete(s.mutable, name)
 	delete(s.sendable, name)
 	delete(s.closureVar, name)

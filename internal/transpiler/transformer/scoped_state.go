@@ -73,6 +73,7 @@ func (t *galaASTTransformer) scopedStateChecks() []struct {
 		{"typeNameDepth", t.typeNameDepth != 0},
 		{"mismatchProbes", t.mismatchProbes != 0},
 		{"mismatchTypes", len(t.mismatchTypes) != 0},
+		{"argProbes", t.argProbes != nil},
 	}
 }
 
@@ -248,7 +249,7 @@ func (t *galaASTTransformer) captureScopedState() func() {
 	ownArgTrial, tailLoop := t.ownArgTrial, t.tailLoop
 	dots, owner, nameDepth, probes := t.signatureDots, t.equalOwner, t.typeNameDepth, t.mismatchProbes
 	calleeTypeParams, mismatchTypes := t.calleeTypeParams, slices.Clone(t.mismatchTypes)
-	markers := t.droppedMarkers
+	markers, argProbes := t.droppedMarkers, t.argProbes
 	return func() {
 		// Pop the scopes the failure left open, running what each puts
 		// back on pop (a local type's metadata, see lowerLocalTypeDecl).
@@ -268,7 +269,7 @@ func (t *galaASTTransformer) captureScopedState() func() {
 		t.ownArgTrial, t.tailLoop = ownArgTrial, tailLoop
 		t.signatureDots, t.equalOwner, t.typeNameDepth, t.mismatchProbes = dots, owner, nameDepth, probes
 		t.calleeTypeParams, t.mismatchTypes = calleeTypeParams, mismatchTypes
-		t.droppedMarkers = markers
+		t.droppedMarkers, t.argProbes = markers, argProbes
 	}
 }
 
@@ -288,6 +289,7 @@ func (t *galaASTTransformer) restoreScopedState(s scopedStateSnapshot) {
 	t.ownArgTrial, t.tailLoop = false, nil
 	t.signatureDots, t.equalOwner, t.typeNameDepth = nil, nil, 0
 	t.mismatchProbes, t.mismatchTypes = 0, nil
+	t.argProbes = nil
 }
 
 // scopedStateResidue reports the scoped fields that are still set. It is the
