@@ -1,0 +1,14 @@
+package main
+
+import (
+    . "martianoff/gala/examples/go_type_named_like_gala/http"
+    nh "net/http"
+)
+
+// GALA's types by their bare names, Go's by the qualifier
+
+func main() {
+    val c = nh.Cookie{Name: "a", Value: "go"}
+    val own = Cookie("own")
+    Println(c.Value, own.Value, own)
+}

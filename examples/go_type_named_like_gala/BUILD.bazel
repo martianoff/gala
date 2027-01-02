@@ -11,3 +11,10 @@ gala_exec_test(
         "//go_interop",
     ],
 )
+
+gala_exec_test(
+    name = "dot",
+    src = "dot.gala",
+    expected = "dot.out",
+    deps = ["//examples/go_type_named_like_gala/http"],
+)

@@ -36,7 +36,7 @@ func Partial() string {
 
 func Param(c nh.Cookie, p *nh.Cookie) string = s"${c.Value} ${p.Value}"
 
-// An alias of a struct with Go's fields
+// An alias named like Go's Request, of a struct with other fields
 struct Item(Name string, Value string)
 
 type Request Item

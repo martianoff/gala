@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"martianoff/gala/internal/transpiler"
 	"martianoff/gala/internal/transpiler/registry"
+	"slices"
 	"strings"
 )
 
@@ -196,11 +197,12 @@ func (t *galaASTTransformer) isGoTyped(nt transpiler.NamedType) bool {
 
 // isGoNamesake reports whether typ, a pointer to it or an instance of it, is
 // a Go type that the GALA type found under its package's name and its own is
-// not (`http.Header` of net/http in or beside a GALA package http). It is
-// asked only of what is known for certain: Go type info describes typ, and the
-// GALA package of that name, this one or one the file imports, has another
-// path. A package's own .go files may declare the type GALA gives methods, or
-// bring in a GALA package the file does not import.
+// not (`http.Header` of net/http in or beside a GALA package http). Go type
+// info has to describe a type so named, typ's path must be no GALA package's
+// under either of its paths, and a GALA package of that name must be this one
+// or imported by the file. Short of that the name decides, as it did: a
+// package's .go files may declare a type that GALA gives methods, or bring in
+// a GALA package the file does not import.
 func (t *galaASTTransformer) isGoNamesake(typ transpiler.Type) bool {
 	if p, ok := typ.(transpiler.PointerType); ok {
 		typ = p.Elem
@@ -209,14 +211,15 @@ func (t *galaASTTransformer) isGoNamesake(typ transpiler.Type) bool {
 		typ = g.Base
 	}
 	nt, ok := typ.(transpiler.NamedType)
-	if !ok || !t.isGoTyped(nt) || t.isOwnPath(nt.ImportPath) || t.goTypeInfo.GetTypeData(t.goTypeLookupName(nt)) == nil {
+	if !ok || t.isOwnPath(nt.ImportPath) || t.isGalaPackagePath(nt.ImportPath) || t.goTypeInfo.GetTypeData(t.goTypeLookupName(nt)) == nil {
 		return false
 	}
 	if nt.Package == t.packageName {
 		return t.richAST != nil && t.richAST.OwnImportPath != ""
 	}
+	isGala := func(entry *ImportEntry) bool { return entry.PkgName == nt.Package && t.galaPkgPaths[entry.Path] }
 	entry, ok := t.importManager.Qualifier(nt.Package)
-	return ok && t.galaPkgPaths[entry.Path] && entry.Path != nt.ImportPath
+	return ok && isGala(entry) || slices.ContainsFunc(t.importManager.dotImports, isGala)
 }
 
 // declaredNamed is the GALA type of the name typ spells, for the type of a
