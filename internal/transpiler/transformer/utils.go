@@ -194,11 +194,14 @@ func (t *galaASTTransformer) isGoTyped(nt transpiler.NamedType) bool {
 	return nt.ImportPath != "" && !t.galaPkgPaths[nt.ImportPath]
 }
 
-// isGoNamed reports whether typ, a pointer to it or an instance of it, is a
-// type Go type info describes. A type of a path that is not known as GALA's
-// (isGoTyped) is not enough: a GALA package that only the package's own .go
-// files import has such a path.
-func (t *galaASTTransformer) isGoNamed(typ transpiler.Type) bool {
+// isGoNamesake reports whether typ, a pointer to it or an instance of it, is
+// a Go type that the GALA type found under its package's name and its own is
+// not (`http.Header` of net/http in or beside a GALA package http). It is
+// asked only of what is known for certain: Go type info describes typ, and the
+// GALA package of that name, this one or one the file imports, has another
+// path. A package's own .go files may declare the type GALA gives methods, or
+// bring in a GALA package the file does not import.
+func (t *galaASTTransformer) isGoNamesake(typ transpiler.Type) bool {
 	if p, ok := typ.(transpiler.PointerType); ok {
 		typ = p.Elem
 	}
@@ -206,17 +209,20 @@ func (t *galaASTTransformer) isGoNamed(typ transpiler.Type) bool {
 		typ = g.Base
 	}
 	nt, ok := typ.(transpiler.NamedType)
-	return ok && t.isGoTyped(nt) && t.goTypeInfo.GetTypeData(t.goTypeLookupName(nt)) != nil
+	if !ok || !t.isGoTyped(nt) || t.isOwnPath(nt.ImportPath) || t.goTypeInfo.GetTypeData(t.goTypeLookupName(nt)) == nil {
+		return false
+	}
+	if nt.Package == t.packageName {
+		return t.richAST != nil && t.richAST.OwnImportPath != ""
+	}
+	entry, ok := t.importManager.Qualifier(nt.Package)
+	return ok && t.galaPkgPaths[entry.Path] && entry.Path != nt.ImportPath
 }
 
 // declaredNamed is the GALA type of the name typ spells, for the type of a
-// binding, or typ where GALA declares none. A Go type is itself, whatever
-// GALA type shares its package's name and its own.
+// binding, or typ where GALA declares none or another (isGoNamesake).
 func (t *galaASTTransformer) declaredNamed(typ transpiler.Type) transpiler.Type {
-	if t.isGoNamed(typ) {
-		return typ
-	}
-	if named := t.lookupTypeName(typ.String()); !named.IsNil() {
+	if named := t.lookupTypeName(typ.String()); !named.IsNil() && !t.isGoNamesake(typ) {
 		return named
 	}
 	return typ

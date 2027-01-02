@@ -286,7 +286,7 @@ func (t *galaASTTransformer) lowerCallSuffix(base ast.Expr, c callSrc) (ast.Expr
 		// the paths below that read the callee as a type are skipped for it.
 		ownFunc := t.namesOwnFunction(base)
 		// Empty argument list - check for zero-argument Apply method
-		typeName := t.getBaseTypeName(base)
+		typeName := t.typeLookupName(base, t.getBaseTypeName(base))
 		if typeName != "" && !ownFunc {
 			// An alias declared further down is bound for the Apply paths
 			// below, as tryTransformCompanionApplyOrStructCtor binds it.

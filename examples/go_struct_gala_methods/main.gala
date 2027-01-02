@@ -25,6 +25,7 @@ func main() {
     val p = lib.Plain(N = 1, Name = "a")
     Println(p.N, p.Name, p.Extra(), p.Load())
     Println(shut(p), shut(lib.MakePlain(2)))
+    Println(lib.SharedShown())
 
     val noted = lib.Noted(5)
     Println(noted.N, noted.Note(), noted.Extra())

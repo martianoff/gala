@@ -52,3 +52,11 @@ func Doubled(n int) int = Handler((x) => x * 2).Twice(n)
 func RunSlot() int = MakeSlot().Run()
 
 func (o Op) Apply(n int) int = n * 1000
+
+// shared is a val of a Go type, whose GALA method takes a pointer.
+val shared = MakePlain(3)
+
+func (p *Plain) Shown() string = s"shown ${p.N}"
+
+// SharedShown calls it on a copy of the val.
+func SharedShown() string = shared.Shown()

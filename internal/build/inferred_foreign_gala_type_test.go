@@ -101,3 +101,28 @@ func main() {
 		})
 	}
 }
+
+// TestBuild_OwnMethodOfAnotherPackagesGoType: a type of a GALA package's .go
+// file, which main reaches through its own .go file only, keeps the methods
+// GALA gives it on a val: its Size, not the length.
+func TestBuild_OwnMethodOfAnotherPackagesGoType(t *testing.T) {
+	projectDir := newForeignGenGoProject(t, "example.com/ownmethod", map[string]string{
+		"sub/sub.go":   "package sub\n\ntype Tags []string\n",
+		"sub/sub.gala": "package sub\n\nfunc (t Tags) Size() int = 42\n",
+		"helper.go":    "package main\n\nimport \"example.com/ownmethod/sub\"\n\nfunc load() sub.Tags { return sub.Tags{\"a\"} }\n",
+		"main.gala":    "package main\n\nfunc main() {\n    val t = load()\n    Println(t.Size())\n}\n",
+	})
+	chdirForTest(t, projectDir)
+	b, err := NewBuilder(projectDir, "test", false)
+	require.NoError(t, err)
+	binPath, err := b.Build("")
+	if err != nil {
+		if isToolchainEnvError(err.Error()) {
+			t.Skipf("skipping end-to-end check: Go toolchain unavailable/mismatched in this environment: %v", err)
+		}
+		t.Fatalf("gala build failed: %v", err)
+	}
+	out, err := runBuiltBinary(binPath)
+	require.NoError(t, err, "built binary failed to run; output:\n%s", out)
+	assert.Equal(t, "42", strings.TrimSpace(out))
+}

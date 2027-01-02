@@ -27,7 +27,7 @@ func (t *galaASTTransformer) inferSelectorExprType(e *ast.SelectorExpr) transpil
 	baseTypeName := stripTypeNameDecorations(xTypeName)
 	// Resolve to fully qualified name for map lookup
 	resolvedTypeName := t.resolveStructTypeName(baseTypeName)
-	if !xType.IsNil() && t.structFieldTypes[resolvedTypeName] != nil && !t.isGoNamed(xType) {
+	if !xType.IsNil() && t.structFieldTypes[resolvedTypeName] != nil && !t.isGoNamesake(xType) {
 		if fType, ok := t.structFieldTypes[resolvedTypeName][e.Sel.Name]; ok && !fType.IsNil() {
 			// The field's type is spelled at package scope, where a type
 			// parameter of the code here does not reach.

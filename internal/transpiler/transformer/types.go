@@ -866,7 +866,8 @@ func (t *galaASTTransformer) getBaseTypeName(expr ast.Expr) string {
 // typeLookupName is name, which the caller reads from fun to look up the GALA
 // type it names, or a name of no type where fun is the Go namesake of that
 // one: `nh.Header` of net/http in or beside a GALA package http, whose own
-// Header is filed as `http.Header` too.
+// Header is filed as `http.Header` too. That name has no dot, after which it
+// could still be found as a bare one.
 func (t *galaASTTransformer) typeLookupName(fun ast.Expr, name string) string {
 	base, _ := splitCallFunTypeArgs(fun)
 	sel, ok := base.(*ast.SelectorExpr)
@@ -878,7 +879,7 @@ func (t *galaASTTransformer) typeLookupName(fun ast.Expr, name string) string {
 	if isGala || entry.IsDot || t.typeMetas[entry.PkgName+"."+sel.Sel.Name] == nil {
 		return name
 	}
-	return "go " + entry.Path + "." + sel.Sel.Name
+	return "go " + strings.ReplaceAll(entry.Path+"/"+sel.Sel.Name, ".", "/")
 }
 
 // isTypeBaseExpr reports whether a call-target expression names a type (as
