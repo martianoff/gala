@@ -1,0 +1,57 @@
+package main
+
+import (
+    "martianoff/gala/examples/hidden_type_alias/lib"
+    . "martianoff/gala/go_interop"
+)
+
+struct Bag(N int)
+
+func (b Bag) Size() int = b.N
+
+type Crate Bag
+
+type Box Crate
+
+func mk() Bag = Bag(42)
+
+func show(n int = mk().Size()) int = n
+
+func ofAlias(c Crate) int {
+    type Bag []int
+    c.Size()
+}
+
+func ofDefault() int {
+    type Bag []int
+    show()
+}
+
+// Through an alias of the alias
+func ofChain(b Box) int {
+    type Crate []int
+    b.Size()
+}
+
+// An alias declared in the block means the block's type
+func ofLocal() int {
+    type Bag []int
+    type Crate Bag
+    val c Crate = SliceOf(1, 2)
+    c[1]
+}
+
+func count[T any](xs T, n int = xs.Size()) int = n
+
+// The type argument is the block's Bag, not the package's
+func ofTypeArg() int {
+    type Bag []int
+    val b Bag = SliceOf(1, 2, 3)
+    count[Bag](b)
+}
+
+func main() {
+    Println("package", lib.Plain(), lib.Hidden())
+    Println("struct", ofAlias(Bag(42)), ofDefault(), ofChain(Bag(42)))
+    Println("local", ofLocal(), ofTypeArg())
+}

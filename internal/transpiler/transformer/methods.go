@@ -24,7 +24,7 @@ import (
 // falls through to normal method dispatch. `sel.X` is already the transformed
 // Go receiver expression at this point, so it can be wrapped directly.
 func (t *galaASTTransformer) tryTransformSizeSugar(sel *ast.SelectorExpr) (ast.Expr, bool) {
-	recvType := t.sizeSugarReceiverType(sel.X)
+	recvType := t.sizeSugarReceiverType(sel.X, sel.Sel.Name)
 	// Read through an Immutable[T] val wrapper (`val s = "x"` -> `s.Get()`).
 	recv := t.unwrapImmutable(sel.X)
 	basic, isString := recvType.(transpiler.BasicType)
@@ -61,9 +61,30 @@ func (t *galaASTTransformer) tryTransformSizeSugar(sel *ast.SelectorExpr) (ast.E
 
 // sizeSugarReceiverType returns the effective type of a .Size()/.ByteSize()
 // receiver, reading through an Immutable[T] wrapper so `val s = "x"` (typed
-// Immutable[string]) resolves to string, and through type aliases.
-func (t *galaASTTransformer) sizeSugarReceiverType(recv ast.Expr) transpiler.Type {
-	return t.resolveNamedGoCollectionUnderlying(t.aliasedGoValueType(t.unboxedExprType(recv)))
+// Immutable[string]) resolves to string, and through type aliases, unless a type
+// on the way declares method itself.
+func (t *galaASTTransformer) sizeSugarReceiverType(recv ast.Expr, method string) transpiler.Type {
+	typ := t.unboxedExprType(recv)
+	end := t.aliasedGoValueType(typ)
+	if end.String() != typ.String() {
+		if _, declared := t.aliasMethodResult(typ, end, method); declared {
+			return typ
+		}
+	}
+	return t.resolveNamedGoCollectionUnderlying(end)
+}
+
+// ownSizeResult is the result type of method, called without arguments on recv,
+// where sizeSugarReceiverType leaves it to the method a type declares and the
+// result is known; nil otherwise.
+func (t *galaASTTransformer) ownSizeResult(recv ast.Expr, method string) transpiler.Type {
+	typ := t.unboxedExprType(recv)
+	end := t.aliasedGoValueType(typ)
+	if end.String() == typ.String() {
+		return nil
+	}
+	result, _ := t.aliasMethodResult(typ, end, method)
+	return result
 }
 
 // aliasedGoValueType is the type an alias typ names when that is one GALA
@@ -96,6 +117,175 @@ func (t *galaASTTransformer) aliasedGoValueType(typ transpiler.Type) transpiler.
 		}
 	}
 	return typ
+}
+
+// aliasMethodResult reports whether a type declares method, callable without
+// arguments, that typ, which aliasedGoValueType follows to end, is by the
+// package's own declarations: typ, a type of the package on the way to what it
+// means at package level, or, of a library named `test`, end or an alias of it.
+// result is the method's, nil where it is not known. The walk to end goes by the
+// tables, where a type a block declares answers for the package's of its name,
+// and where a type of such a library passes for a Go package's.
+func (t *galaASTTransformer) aliasMethodResult(typ, end transpiler.Type, method string) (result transpiler.Type, declared bool) {
+	if t.defaultHasLocalTypeArg() {
+		return nil, false // a name may be the use site's type or the package's
+	}
+	cur := typ
+	for range len(t.typeAliases) + 1 { // an alias cycle in malformed input cannot loop
+		name, own := t.ownTypeName(cur)
+		if !own {
+			break
+		}
+		next, _ := t.aliasTarget(cur)
+		meta := t.typeMetas[t.packageName+"."+name]
+		bare := t.typeMetas[name]
+		if hides, hidden := t.hiddenByLocalType(name); hidden {
+			next, bare = hides.alias, hides.meta
+		}
+		if bare != nil && bare.Package == t.packageName {
+			meta = bare
+		}
+		if result, declared := t.declaredNullary(meta, method); declared {
+			return result, true
+		}
+		if t.isOwnGoType(name) {
+			if sig := t.goTypeInfo.GetMethodSignature(t.ownGoKey(name), method); sig != nil {
+				return nullarySignature(sig)
+			}
+		}
+		if next == nil || next.IsNil() || next.BaseName() == cur.BaseName() {
+			break
+		}
+		cur = next
+	}
+	nt, named := receiverBase(end).(transpiler.NamedType)
+	if !named || !t.hasBareMetadata(nt) {
+		return nil, false
+	}
+	// declares is what the library declares under name.
+	declares := func(name string) (transpiler.Type, bool) {
+		meta := t.typeMetas[name]
+		if meta == nil || meta.Package != nt.Package {
+			return nil, false
+		}
+		return t.declaredNullary(meta, method)
+	}
+	if result, declared := declares(nt.Name); declared {
+		return result, true
+	}
+	for alias := range t.typeAliases {
+		q, name := splitPackageQualifier(alias)
+		if q != nt.Package {
+			continue
+		}
+		target := transpiler.Type(transpiler.NamedType{Package: q, Name: name})
+		for range len(t.typeAliases) {
+			next, ok := t.typeAliases[q+"."+stripPackagePrefix(target.BaseName())]
+			if !ok || next == nil || next.IsNil() {
+				break
+			}
+			if at, _ := splitPackageQualifier(next.BaseName()); at != "" && at != q {
+				break
+			}
+			target = next
+		}
+		if stripPackagePrefix(target.BaseName()) != nt.Name {
+			continue
+		}
+		if result, declared := declares(name); declared {
+			return result, true
+		}
+	}
+	return nil, false
+}
+
+// declaredNullary reports whether the type meta describes declares method, in
+// GALA or in a .go file of its package, so that it can be called without
+// arguments, and its result, nil where it is not known.
+func (t *galaASTTransformer) declaredNullary(meta *transpiler.TypeMetadata, method string) (result transpiler.Type, declared bool) {
+	if meta == nil {
+		return nil, false
+	}
+	if m := meta.Methods[method]; m != nil {
+		required := len(m.ParamTypes) - len(m.DefaultExprs)
+		if m.Variadic {
+			required--
+		}
+		if required > 0 {
+			return nil, false
+		}
+		if typeMentionsTypeParam(m.ReturnType, meta.TypeParams) {
+			return nil, true
+		}
+		return m.ReturnType, true
+	}
+	if sig := t.goMethodsOnGalaType(meta)[method]; sig != nil {
+		return nullarySignature(sig)
+	}
+	return nil, false
+}
+
+// nullarySignature is declaredNullary for the signature of a Go method.
+func nullarySignature(sig *transpiler.GoFuncSignature) (result transpiler.Type, ok bool) {
+	if len(sig.Params) > 1 || len(sig.Params) == 1 && !sig.IsVariadic {
+		return nil, false
+	}
+	if len(sig.Returns) == 1 {
+		result = sig.Returns[0]
+	}
+	return result, true
+}
+
+// hasBareMetadata reports whether nt, a type with an import path, is of a GALA
+// library whose declarations are recorded under bare names, and of the only one
+// of its name the build read: one named `test`.
+func (t *galaASTTransformer) hasBareMetadata(nt transpiler.NamedType) bool {
+	if t.richAST == nil || nt.ImportPath == "" {
+		return false
+	}
+	of, same := "", 0
+	for path, name := range t.richAST.ReachedGalaPackages {
+		if name != nt.Package {
+			continue
+		}
+		same++
+		if path == nt.ImportPath || t.richAST.ImportPathMap[path] == nt.ImportPath {
+			of = path
+		}
+	}
+	if of == "" || same != 1 {
+		return false
+	}
+	_, keyed := t.richAST.Packages[of]
+	return !keyed
+}
+
+// ownTypeName is the name of typ where it is a type of this package: written
+// bare, or qualified with the package and without another's import path.
+func (t *galaASTTransformer) ownTypeName(typ transpiler.Type) (name string, own bool) {
+	q, name := splitPackageQualifier(typ.BaseName())
+	if nt, named := receiverBase(typ).(transpiler.NamedType); named && nt.ImportPath != "" && !t.isOwnPackageType(nt) {
+		return name, false
+	}
+	return name, q == "" || q == t.packageName
+}
+
+// defaultHasLocalTypeArg reports whether a default value is being lowered whose
+// use site gives as a type argument, or in one, a type that a block there
+// declares. A name in the types of the default's values may then mean that type,
+// or one it is made of, where the package has one of the name too.
+func (t *galaASTTransformer) defaultHasLocalTypeArg() bool {
+	for d := t.loweringDefault; d != nil; d = d.outer {
+		for _, arg := range d.src.typeArgs {
+			if typeNameMatches(arg, func(name string) bool {
+				_, local := t.hiddenByLocalType(name)
+				return local
+			}) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // elementBaseType is the type of x in an element read `x[i]`: read through

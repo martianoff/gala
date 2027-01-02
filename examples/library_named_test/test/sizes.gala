@@ -1,0 +1,21 @@
+package test
+
+type Bag Inner
+
+func (b Bag) Size() int = 42
+
+type Mid Deep
+
+type Sack Mid
+
+func (s Sack) Size() int = 41
+
+type Cut Limited
+
+func (c Cut) Size(limit int) int = limit
+
+struct Names(N int)
+
+func (n Names) Size() int = n.N
+
+func Version() int = 1

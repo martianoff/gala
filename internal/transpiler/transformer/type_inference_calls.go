@@ -375,7 +375,10 @@ func (t *galaASTTransformer) inferCallSelectorType(e *ast.CallExpr, sel *ast.Sel
 	// collections have their own Size() method and must fall through to their
 	// declared return type.
 	if len(e.Args) == 0 && (sel.Sel.Name == "Size" || sel.Sel.Name == "ByteSize") {
-		recvType := t.sizeSugarReceiverType(sel.X)
+		if result := t.ownSizeResult(sel.X, sel.Sel.Name); !transpiler.IsUnusable(result) {
+			return result
+		}
+		recvType := t.sizeSugarReceiverType(sel.X, sel.Sel.Name)
 		if basic, ok := recvType.(transpiler.BasicType); ok && basic.Name == "string" {
 			return transpiler.BasicType{Name: "int"}
 		}

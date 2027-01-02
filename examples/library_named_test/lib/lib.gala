@@ -1,0 +1,8 @@
+package lib
+
+import "martianoff/gala/examples/library_named_test/test"
+
+// Not test's Names, which has a Size
+type Names []string
+
+func Count(n Names) int = n.Size() + test.Version()

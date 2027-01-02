@@ -1,0 +1,15 @@
+package lib
+
+type Crate Inner
+
+// The local type of the same name is not the one Crate is
+func Hidden() int {
+    val c Crate = NewInner()
+    type Inner []string
+    c.Size()
+}
+
+func Plain() int {
+    val c Crate = NewInner()
+    c.Size()
+}

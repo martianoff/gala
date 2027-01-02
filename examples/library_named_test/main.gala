@@ -1,0 +1,40 @@
+package main
+
+import (
+    "martianoff/gala/examples/library_named_test/lib"
+    "martianoff/gala/examples/library_named_test/test"
+    . "martianoff/gala/go_interop"
+)
+
+type Crate test.Inner
+
+type Box Crate
+
+type Deep test.Deep
+
+type Plain test.Plain
+
+type Limited test.Limited
+
+func size(c Crate) int = c.Size()
+
+func boxed(b Box) int = b.Size()
+
+func deep(d Deep) int = d.Size()
+
+func plain(p Plain) int = p.Size()
+
+func limited(l Limited) int = l.Size()
+
+func count[T any](xs T, n int = xs.Size()) int = n
+
+func kind(c Crate) string = c.Size() match {
+    case 42 => "own"
+    case _ => "length"
+}
+
+func main() {
+    val c Crate = test.NewInner()
+    Println("declared", size(c), boxed(c), count[Crate](c), kind(c), deep(test.NewDeep()))
+    Println("length", plain(test.NewPlain()), limited(test.NewLimited()), lib.Count(SliceOf("a", "b", "c")))
+}
