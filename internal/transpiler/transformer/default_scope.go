@@ -189,23 +189,27 @@ func (t *galaASTTransformer) bindDefaultNames(expr ast.Expr, src defaultSource, 
 		}
 		return alias
 	})
-	t.hideConstantKeys(expr, func(key ast.Expr) transpiler.Type {
+	t.hideConstantKeys(expr, func(key ast.Expr) (transpiler.Type, bool) {
 		for name, v := range values {
 			if v == key {
-				return types[name]
+				typ := t.substituteInType(types[name], src.typeArgs)
+				return typ, types[name] != nil && typ.String() == types[name].String()
 			}
 		}
-		return nil
+		return nil, true
 	})
 	return expr, shadowErr
 }
 
-// hideConstantKeys reads each string or bool constant that is the key of a
-// map literal's entry in the lowered default expr for a parameter, whose type
-// paramType gives, as the value of a call, as atParamType reads a number: Go
-// rejects a literal with two equal constant keys, and the default's author
-// cannot know that an argument equals another key.
-func (t *galaASTTransformer) hideConstantKeys(expr ast.Expr, paramType func(key ast.Expr) transpiler.Type) {
+// hideConstantKeys reads each constant that is the key of a map literal's
+// entry in the lowered default expr for a parameter, whose type at the call
+// paramType gives, as the value of a call where that type is a predeclared
+// string, bool or numeric one (atParamType does so for a parameter declared
+// with a numeric type). One given for a type parameter stays a constant unless
+// that is the type of the map's keys: a value does not convert to another as
+// the constant does. Go rejects a literal with two equal constant keys, and
+// the default's author cannot know that an argument equals another key.
+func (t *galaASTTransformer) hideConstantKeys(expr ast.Expr, paramType func(key ast.Expr) (typ transpiler.Type, declared bool)) {
 	ast.Inspect(expr, func(n ast.Node) bool {
 		lit, ok := n.(*ast.CompositeLit)
 		if !ok || len(lit.Elts) < 2 {
@@ -216,8 +220,74 @@ func (t *galaASTTransformer) hideConstantKeys(expr ast.Expr, paramType func(key 
 			if !ok || !t.marked(kv, operandMapEntry) || !t.isConstantArg(kv.Key) {
 				continue
 			}
-			if basic, ok := paramType(kv.Key).(transpiler.BasicType); ok && (basic.Name == "string" || basic.Name == "bool") && !t.namesSomethingElse(basic.Name) {
+			typ, declared := paramType(kv.Key)
+			if !declared {
+				if m, ok := t.goMapType(t.astTypeToTranspilerType(lit.Type)); !ok || typ == nil || m.Key.String() != typ.String() {
+					continue
+				}
+			}
+			if basic, ok := typ.(transpiler.BasicType); ok && (basic.Name == "string" || basic.Name == "bool" || isConstantNumericType(basic.Name)) && !t.namesSomethingElse(basic.Name) {
 				kv.Key = t.constantRead(kv.Key, basic.Name)
+			}
+		}
+		return true
+	})
+}
+
+// mapTypeParams is, for src, a default about to be lowered, those of its type
+// parameters whose type argument is a map, and those of these arguments that
+// are type parameters of the use site. It is asked at the use site, where the
+// constraint of such an argument is known; in another default, by what the use
+// site of that one gave it for a type parameter, as mapParams and mapArgs tell.
+func (t *galaASTTransformer) mapTypeParams(src defaultSource) (params, args map[string]bool) {
+	spelled := src.typeArgs
+	if src.boundArgs != nil {
+		spelled = src.boundArgs
+	}
+	add := func(set map[string]bool, name string) map[string]bool {
+		if set == nil {
+			set = map[string]bool{}
+		}
+		set[name] = true
+		return set
+	}
+	for _, param := range src.typeParams {
+		arg := src.typeArgs[param]
+		if arg == nil {
+			continue
+		}
+		name := arg.String()
+		outer := t.loweringDefault != nil && (t.loweringDefault.mapParams[name] || t.loweringDefault.mapArgs[name])
+		if !outer && !t.isGoMapType(arg) {
+			continue
+		}
+		params = add(params, param)
+		if outer || t.activeTypeParams[name] {
+			args = add(args, spelled[param].String())
+		}
+	}
+	return params, args
+}
+
+// markMapEntries marks the entries of each literal in the lowered default expr
+// of a type parameter that the call makes a map (`M{k: 1}`): what it is was
+// not known while the default was lowered, so its keys still need to be read
+// as the expressions they are.
+func (t *galaASTTransformer) markMapEntries(expr ast.Expr) {
+	params := t.loweringDefault.mapParams
+	if len(params) == 0 {
+		return
+	}
+	ast.Inspect(expr, func(n ast.Node) bool {
+		lit, ok := n.(*ast.CompositeLit)
+		if !ok {
+			return true
+		}
+		if id, ok := lit.Type.(*ast.Ident); ok && params[id.Name] {
+			for _, elt := range lit.Elts {
+				if kv, ok := elt.(*ast.KeyValueExpr); ok {
+					t.markOperand(kv, operandMapEntry)
+				}
 			}
 		}
 		return true

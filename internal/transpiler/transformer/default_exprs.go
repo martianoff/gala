@@ -90,6 +90,10 @@ type defaultLowering struct {
 	// without what the use site's type parameters require, and those nested
 	// in it.
 	unconstrained bool
+	// mapParams is those of src.typeParams the use site makes a map, and
+	// mapArgs the type parameters of the use site it gives for them, which the
+	// types of src's parameters name (see mapTypeParams).
+	mapParams, mapArgs map[string]bool
 }
 
 // root is the lowering at the use site, in the file being transformed: the
@@ -596,7 +600,9 @@ func (t *galaASTTransformer) lowerDefaultExpr(src defaultSource, useLine, useCol
 	if err := t.defaultCycle(src, useLine, useCol); err != nil {
 		return nil, err
 	}
+	mapParams, mapArgs := t.mapTypeParams(src)
 	t.loweringDefault = &defaultLowering{foreign: !local, useScope: t.currentScope, emitTypeParams: useSite, src: src, outer: prev, useLine: useLine, useCol: useCol, unconstrained: unconstrained || prev != nil && prev.unconstrained}
+	t.loweringDefault.mapParams, t.loweringDefault.mapArgs = mapParams, mapArgs
 	// A default is not written in an interpolation it is lowered in.
 	prevInterp := t.interpolationScope
 	t.interpolationScope = nil
@@ -719,6 +725,7 @@ func (t *galaASTTransformer) lowerDefaultExpr(src defaultSource, useLine, useCol
 		expr, err = t.lowerDefault(def, src)
 		switch {
 		case err == nil:
+			t.markMapEntries(expr)
 			err = t.laterParamError(def, src.later, expr)
 		case isDefaultCycle(err):
 			// A cycle a nested default found is reported as it is.
