@@ -921,6 +921,9 @@ func (t *galaASTTransformer) buildMatchExpressionFromClauses(subject ast.Expr, p
 				// Exhaustive: the if-chain ends in a panic only a zero value
 				// of a sealed type without a default case reaches.
 				defaultBody = t.exhaustiveDefaultBody(matchedType)
+				if t.isNamedGoBool(t.followAliasChain(matchedType)) {
+					defaultBody = append(boolCheck(paramName, t.startMark(at)), defaultBody...)
+				}
 			default:
 				// The remediation lives in the hint only — repeating
 				// `case _ => ...` in the message duplicated what the

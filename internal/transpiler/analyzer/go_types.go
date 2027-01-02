@@ -972,7 +972,6 @@ func analyzeGoFiles(dirPath, importPath, pkgName string, goSrcDirs map[string]st
 	repairUnresolvedSignatures(files, pkg.Name(), info, own)
 	extractMethodsOnForeignTypes(files, typesInfo, pkg, info, own)
 	recordReadOnlyMethods(files, pkg, info)
-	recordPerPlatformTypes(files, pkg.Name(), info)
 	info.AddImportPathKeys(pkg.Name(), importPath)
 	result.exports = portableExports(pkg, fset, files)
 	result.ownTypes = make(map[string]bool)
@@ -982,53 +981,6 @@ func analyzeGoFiles(dirPath, importPath, pkgName string, goSrcDirs map[string]st
 		}
 	}
 	return result
-}
-
-// recordPerPlatformTypes sets GoTypeData.PerPlatform for the types files, those of
-// the package pkgName for every platform, declare more than once, and for those
-// declared as, or as an alias of, such a type. One built on another package's
-// type counts too: that package is not looked into.
-func recordPerPlatformTypes(files []*ast.File, pkgName string, info *transpiler.GoTypeInfo) {
-	specs := make(map[string][]*ast.TypeSpec)
-	declared := make(map[string]int)
-	for _, f := range files {
-		for _, name := range topLevelNames(f) {
-			declared[name]++
-		}
-		for _, decl := range f.Decls {
-			if gen, ok := decl.(*ast.GenDecl); ok && gen.Tok == token.TYPE {
-				for _, spec := range gen.Specs {
-					ts := spec.(*ast.TypeSpec)
-					specs[ts.Name.Name] = append(specs[ts.Name.Name], ts)
-				}
-			}
-		}
-	}
-	varies := func(name string) bool {
-		for seen := map[string]bool{}; !seen[name]; {
-			seen[name] = true
-			if declared[name] > 1 {
-				return true
-			}
-			if len(specs[name]) == 0 {
-				return false // predeclared, or a type parameter
-			}
-			switch typ := specs[name][0].Type.(type) {
-			case *ast.Ident:
-				name = typ.Name
-			case *ast.SelectorExpr, *ast.IndexExpr, *ast.IndexListExpr, *ast.ParenExpr:
-				return true
-			default:
-				return false
-			}
-		}
-		return false
-	}
-	for name := range specs {
-		if data := info.Types[pkgName+"."+name]; data != nil && varies(name) {
-			data.PerPlatform = true
-		}
-	}
 }
 
 // portableExports is the scopeExports of pkg, type-checked from files, that

@@ -8,15 +8,12 @@ func word(f lib.Flag) string = f match {
     case false => "off"
 }
 
-func maybe(f Option[lib.Flag]) string = f match {
-    case Some(true) => "yes"
-    case Some(false) => "no"
-    case None() => "unknown"
-}
-
 func main() {
     Println(word(lib.On()), word(lib.Off()))
-    Println(maybe(Some(lib.On())), maybe(Some(lib.Off())), maybe(None()))
+    lib.On() match {
+        case true => Println("is on")
+        case false => Println("is off")
+    }
 
     // A type of its own that only shares the name
     type Flag struct {

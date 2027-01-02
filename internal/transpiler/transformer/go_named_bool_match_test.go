@@ -1,6 +1,7 @@
 package transformer_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -23,7 +24,7 @@ func TestMatchOnGoNamedBool(t *testing.T) {
 		"one":               {"Flag", "case true => 1", "missing cases: false"},
 		"a guarded one":     {"Flag", "case true if 1 > 2 => 1\n    case false => 2", "missing cases: true"},
 		"a default":         {"Flag", "case true => 1\n    case _ => 2", ""},
-		"in an Option":      {"Option[Flag]", "case Some(true) => 1\n    case Some(false) => 2\n    case None() => 3", ""},
+		"in an Option":      {"Option[Flag]", "case Some(true) => 1\n    case Some(false) => 2\n    case None() => 3", "missing cases: Some(...)"},
 		"one in an Option":  {"Option[Flag]", "case Some(true) => 1\n    case None() => 3", "missing cases: Some(...)"},
 		"a bool, for scale": {"bool", "case true => 1", "missing cases: false"},
 	} {
@@ -86,22 +87,23 @@ func H() bool = bool(gt.Yes())
 	require.NoError(t, err)
 }
 
-// TestMatchOnUncertainGoBool: a Go type that may not be a bool on the platform
-// built for, or whose Equal decides what equals true, still needs a default.
-func TestMatchOnUncertainGoBool(t *testing.T) {
-	for name, files := range map[string]map[string]string{
-		"another type per platform": {"a_linux.go": "type Flag bool", "b_windows.go": "type Flag interface{}"},
-		"its base per platform":     {"v.go": "type Flag Base", "a_linux.go": "type Base = bool", "b_windows.go": "type Base = int"},
-		"an alias per platform":     {"v.go": "type Yes bool\n\ntype No int", "a_linux.go": "type Flag = Yes", "b_windows.go": "type Flag = No"},
-		"an Equal method":           {"v.go": "type Flag bool\n\nfunc (f Flag) Equal(o Flag) bool { return bool(f) && bool(o) }"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			all, galaFile := samePackageModule(".", "package main\n", "package main\n\nfunc f(x Flag) int = x match {\n    case true => 1\n    case false => 2\n}\n")
-			for file, src := range files {
-				all[file] = "package main\n\n" + src + "\n"
-			}
-			_, err := transpileInModule(t, all, galaFile)
-			require.ErrorContains(t, err, "GALA-E0003")
-		})
-	}
+// TestMatchOnGoBoolWithEqual: a literal is compared with a named bool by its Equal
+// method, if it has one, which need not find true or false equal. Such a type
+// still needs a default.
+func TestMatchOnGoBoolWithEqual(t *testing.T) {
+	files, galaFile := samePackageModule(".", "package main\n\ntype Flag bool\n\nfunc (f Flag) Equal(o Flag) bool { return bool(f) && bool(o) }\n",
+		"package main\n\nfunc f(x Flag) int = x match {\n    case true => 1\n    case false => 2\n}\n")
+	_, err := transpileInModule(t, files, galaFile)
+	require.ErrorContains(t, err, "GALA-E0003")
+}
+
+// TestMatchOnGoNamedBoolIsChecked: GALA may know the type from the file of another
+// platform. The generated Go compiles only where it is a bool, and the line it
+// fails on is that of the match.
+func TestMatchOnGoNamedBoolIsChecked(t *testing.T) {
+	files, galaFile := samePackageModule(".", namedBoolGo, "package main\n\nfunc f(x Flag) int = x match {\n    case true => 1\n    case false => 2\n}\n\nfunc g(x bool) int = x match {\n    case true => 1\n    case false => 2\n}\n")
+	out, err := transpileInModule(t, files, galaFile)
+	require.NoError(t, err)
+	assert.Regexp(t, `//line [^\n]*program\.gala:3\n\s*_ = bool_or_add_a_default_case\(`, out)
+	assert.Equal(t, 1, strings.Count(out, "type bool_or_add_a_default_case bool"), "a plain bool needs no check")
 }
