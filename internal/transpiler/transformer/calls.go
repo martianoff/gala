@@ -2519,17 +2519,7 @@ func (t *galaASTTransformer) emitDirectMethodCall(c callSrc, receiver ast.Expr, 
 		}
 		s := typedSlot(expected)
 		s.settledResult = typed && goSig != nil && len(goSig.TypeParams) == 0
-		var expr ast.Expr
-		var err error
-		if lower := func() (ast.Expr, error) { return t.lowerArg(v, s, false) }; typed && !v.lambda.ok() && transpiler.IsUnusable(expected) {
-			expr, err = t.lowerByGoParam(v, goSig, idx, lower, func(param transpiler.Type) (ast.Expr, error) {
-				byParam := s
-				byParam.typ = param
-				return t.lowerArg(v, byParam, false)
-			})
-		} else {
-			expr, err = lower()
-		}
+		expr, err := t.lowerArg(v, s, false)
 		if err != nil {
 			return nil, err
 		}
@@ -3637,10 +3627,8 @@ func (t *galaASTTransformer) transformFunctionArgs(
 		var expr ast.Expr
 		var aerr error
 		if callCtx.funcMeta == nil && callCtx.applyMethodMeta == nil && !v.spread && transpiler.IsUnusable(expectedType) {
-			expr, aerr = t.lowerByGoParam(v, goSig, slotIdx, func() (ast.Expr, error) {
-				return t.lowerOrTypeBy(func() (ast.Expr, error) { return lowerAs(expectedType) },
-					func() transpiler.Type { return t.valueCalleeParam(fun, slotIdx) }, lowerAs)
-			}, lowerAs)
+			expr, aerr = t.lowerOrTypeBy(func() (ast.Expr, error) { return lowerAs(expectedType) },
+				func() transpiler.Type { return t.valueCalleeParam(fun, slotIdx) }, lowerAs)
 		} else {
 			expr, aerr = lowerAs(expectedType)
 		}
