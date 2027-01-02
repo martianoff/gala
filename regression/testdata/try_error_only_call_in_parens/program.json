@@ -1,0 +1,9 @@
+{
+  "issues": [
+    2041
+  ],
+  "open": {
+    "issue": 2041,
+    "symptom": "is a Try[Void], not the Try[error] expected here"
+  }
+}

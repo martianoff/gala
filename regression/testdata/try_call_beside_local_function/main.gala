@@ -1,0 +1,20 @@
+package main
+
+import (
+    "strconv"
+)
+
+func pick(n int) func(string) (int, error) = (s) => strconv.Atoi(s)
+
+func run(c bool) string {
+    val r = Try(() => {
+        val g = pick(1)
+        if (c) {
+            return (strconv.Atoi("3"))
+        }
+        g("4")
+    })
+    return s"$r"
+}
+
+func main() = Println(run(true), run(false))

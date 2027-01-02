@@ -1,0 +1,19 @@
+package main
+
+import (
+    . "martianoff/gala/go_interop"
+)
+
+func reads(inout a int, f func() int) {
+    a = a + f()
+}
+
+func main() {
+    val rs = SliceAppend(SliceEmpty[func(inout int, func() int)](), reads)
+    var n = 1
+    rs[0](&n, () => {
+        val n = 5
+        n
+    })
+    Println(n)
+}

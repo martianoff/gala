@@ -1,0 +1,18 @@
+package main
+
+import (
+    . "martianoff/gala/go_interop"
+)
+
+type Counts map[string]int
+
+var names = SliceEmpty[string]()
+
+func load() int {
+    names = SliceOf("a")
+    1
+}
+
+func main() {
+    Println(Counts{names[0]: load()}["a"])
+}

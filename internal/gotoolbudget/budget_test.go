@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"martianoff/gala/cmd/gala/commands/worker"
+	"martianoff/gala/internal/pinnedgo"
 )
 
 // budgetCase is one transpile and the most go commands it may run.
@@ -410,7 +411,7 @@ func readManifest(t *testing.T, path string) toolchain {
 		f := strings.Fields(line)
 		switch {
 		case len(f) == 2 && f[0] == "goroot":
-			tc.goroot = sdkRoot(t, f[1])
+			tc.goroot = pinnedgo.Root(t, f[1])
 		case len(f) == 2 && f[0] == "stdlib":
 			tc.stdlibDir = filepath.Dir(rlocation(t, f[1]))
 		case len(f) == 4 && f[0] == "pkg":
@@ -423,37 +424,6 @@ func readManifest(t *testing.T, path string) toolchain {
 		}
 	}
 	return tc
-}
-
-// sdkRoot returns the Go SDK on disk whose root marker file is marker, a
-// runfiles path. The runfiles hold only part of the SDK, as links or, on
-// Windows, copies; the whole SDK is where the runfiles manifest, or the
-// marker's link, leads.
-func sdkRoot(t *testing.T, marker string) string {
-	t.Helper()
-	candidates := []string{}
-	for _, m := range []string{os.Getenv("RUNFILES_MANIFEST_FILE"), filepath.Join(os.Getenv("RUNFILES_DIR"), "MANIFEST")} {
-		if m == "" {
-			continue
-		}
-		if r, err := runfiles.New(runfiles.ManifestFile(m)); err == nil {
-			if p, err := r.Rlocation(marker); err == nil {
-				candidates = append(candidates, p)
-			}
-		}
-	}
-	if p, err := filepath.EvalSymlinks(rlocation(t, marker)); err == nil {
-		candidates = append(candidates, p)
-	}
-	for _, c := range candidates {
-		// The go command's own sources, which the runfiles never hold.
-		root := filepath.Dir(c)
-		if info, err := os.Stat(filepath.Join(root, "src", "cmd", "go")); err == nil && info.IsDir() {
-			return root
-		}
-	}
-	t.Fatalf("no Go SDK with sources at %v", candidates)
-	return ""
 }
 
 // copySDK makes dst a Go SDK that is goroot with its go command replaced by

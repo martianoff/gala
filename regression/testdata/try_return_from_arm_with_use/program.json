@@ -1,0 +1,9 @@
+{
+  "issues": [
+    2041
+  ],
+  "open": {
+    "issue": 2041,
+    "symptom": "cannot use _tmp_2"
+  }
+}

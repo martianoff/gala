@@ -1,0 +1,15 @@
+package main
+
+import (
+    . "math/bits"
+)
+
+type Sizes map[int64]int
+
+var n = 1
+
+func one() int = 1
+
+func main() {
+    Println(Sizes{UintSize << n: one()}[128])
+}

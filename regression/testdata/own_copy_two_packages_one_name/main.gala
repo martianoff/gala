@@ -1,0 +1,10 @@
+package main
+
+import (
+    "example.com/app/a/lib"
+    other "example.com/app/b/lib"
+)
+
+func main() {
+    Println(lib.MakeDoc().Copy(Name = "w").Show(), other.Other())
+}

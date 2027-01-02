@@ -1,0 +1,16 @@
+package main
+
+import (
+    "strings"
+)
+
+func main() {
+    val f = (b bool) => {
+        if (b) {
+            return Left(strings.Fields("a b").Size())
+        }
+        val strings = 5
+        Right[int, int](strings)
+    }
+    Println(f(true), f(false))
+}

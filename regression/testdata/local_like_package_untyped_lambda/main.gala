@@ -1,0 +1,14 @@
+package main
+
+import (
+    . "martianoff/gala/go_interop"
+    "slices"
+)
+
+struct Finder(base int)
+
+func (s Finder) IndexFunc(xs []int, f func(int) bool) int = s.base + slices.IndexFunc(xs, f)
+
+func find(slices Finder) int = slices.IndexFunc(SliceOf(1, 2, 3), (x) => x > 1)
+
+func main() = Println(find(Finder(10)))

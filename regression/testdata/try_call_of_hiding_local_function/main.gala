@@ -1,0 +1,18 @@
+package main
+
+import (
+    "os"
+    "strconv"
+)
+
+func pick(n int) func(string) (int, error) = (s) => strconv.Atoi(s)
+
+func run(f func(string) (string, error)) string {
+    val r = Try(() => {
+        val f = pick(1)
+        (f("7"))
+    })
+    return s"$r"
+}
+
+func main() = Println(run((s) => os.Readlink(s)))

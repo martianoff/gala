@@ -75,3 +75,20 @@ go_toolchain_manifest = rule(
     },
     toolchains = ["@rules_go//go:toolchain"],
 )
+
+def _go_sdk_marker_impl(ctx):
+    sdk = go_context(ctx, include_deprecated_properties = False).sdk
+    return [DefaultInfo(
+        files = depset([sdk.root_file]),
+        runfiles = ctx.runfiles(
+            files = [sdk.root_file, sdk.go],
+            transitive_files = depset(transitive = [sdk.srcs, sdk.tools, sdk.headers, sdk.libs]),
+        ),
+    )]
+
+go_sdk_marker = rule(
+    implementation = _go_sdk_marker_impl,
+    doc = "The pinned Go SDK, as its root marker file: internal/pinnedgo resolves it to the SDK on disk.",
+    attrs = {"_go_context_data": attr.label(default = "@rules_go//:go_context_data")},
+    toolchains = ["@rules_go//go:toolchain"],
+)

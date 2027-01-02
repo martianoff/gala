@@ -1,0 +1,16 @@
+package main
+
+struct Bag(N int)
+
+func (b Bag) Size() int = b.N
+
+type Crate Bag
+
+func size(c Crate) int {
+    type Bag []int
+    return c.Size()
+}
+
+func main() {
+    Println(size(Bag(42)))
+}

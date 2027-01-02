@@ -1,0 +1,7 @@
+package main
+
+import (
+    "example.com/app/greet"
+)
+
+func main() = Println(greet.Loud("app"))

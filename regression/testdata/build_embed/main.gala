@@ -1,0 +1,5 @@
+package main
+
+embed val greeting = "assets/greeting.txt"
+
+func main() = Print(greeting)

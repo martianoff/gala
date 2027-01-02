@@ -22,3 +22,5 @@ ide/tree-sitter-gala/src/parser.c linguist-generated
 ide/tree-sitter-gala/src/grammar.json linguist-generated
 ide/tree-sitter-gala/src/node-types.json linguist-generated
 ide/tree-sitter-gala/src/tree_sitter/** linguist-generated
+# The regression corpus compares output exactly.
+regression/testdata/** text eol=lf

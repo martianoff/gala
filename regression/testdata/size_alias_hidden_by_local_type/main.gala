@@ -1,0 +1,12 @@
+package main
+
+type Crate Inner
+
+func size(c Crate) int {
+    type Inner []string
+    return c.Size()
+}
+
+func main() {
+    Println(size(NewInner()))
+}

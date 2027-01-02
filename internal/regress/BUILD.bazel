@@ -1,0 +1,28 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "regress",
+    srcs = [
+        "outcome.go",
+        "program.go",
+        "runner.go",
+        "transpile.go",
+    ],
+    importpath = "martianoff/gala/internal/regress",
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//cmd/gala/commands/worker",
+        "//internal/goexport",
+        "//internal/transpiler/genheader",
+    ],
+)
+
+go_test(
+    name = "regress_test",
+    srcs = ["regress_test.go"],
+    embed = [":regress"],
+    deps = [
+        "@com_github_stretchr_testify//assert",
+        "@com_github_stretchr_testify//require",
+    ],
+)

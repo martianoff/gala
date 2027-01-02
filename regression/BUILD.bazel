@@ -1,0 +1,34 @@
+load("@rules_go//go:def.bzl", "go_test")
+load("//internal/gotoolbudget:defs.bzl", "go_sdk_marker")
+
+# The corpus: every directory of testdata/ is a program (README.md). They are
+# built by the gala binary under test, never by Bazel rules.
+# gazelle:exclude testdata
+
+go_sdk_marker(
+    name = "go_sdk",
+    testonly = True,
+)
+
+go_test(
+    name = "regression_test",
+    # Two Go standard library builds' worth of work on a cold cache, then a
+    # link per program.
+    size = "large",
+    srcs = ["corpus_test.go"],
+    data = [
+        ":go_sdk",
+        "//cmd/gala",
+    ] + glob(["testdata/**"]),
+    env = {
+        "GALA_BIN": "$(rlocationpath //cmd/gala)",
+        "GO_SDK_MARKER": "$(rlocationpath :go_sdk)",
+    },
+    # It compiles and runs programs on every core it is given.
+    tags = ["cpu:4"],
+    deps = [
+        "//internal/pinnedgo",
+        "//internal/regress",
+        "@rules_go//go/runfiles",
+    ],
+)

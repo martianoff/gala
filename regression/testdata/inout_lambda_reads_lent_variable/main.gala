@@ -1,0 +1,11 @@
+package main
+
+func reads(inout a int, f func() int) {
+    a = a + f()
+}
+
+func main() {
+    var n = 1
+    reads(&n, () => n + 1)
+    Println(n)
+}
