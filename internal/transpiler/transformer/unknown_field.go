@@ -25,7 +25,7 @@ import (
 // GALA source. A sealed type is goOnlyFieldError's.
 func (t *galaASTTransformer) checkUnknownField(base ast.Expr, xType transpiler.Type, m memberSrc) error {
 	name := m.ident()
-	if id, ok := base.(*ast.Ident); ok && (t.importManager.IsPackage(id.Name) || t.bindingScope(id.Name) == nil && t.getTypeMeta(id.Name) != nil) {
+	if id, ok := base.(*ast.Ident); ok && (t.isImportIdent(id) || t.bindingScope(id.Name) == nil && t.getTypeMeta(id.Name) != nil) {
 		// A package's member, or a type's (`Point.Apply`).
 		return nil
 	}

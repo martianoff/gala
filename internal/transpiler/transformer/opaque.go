@@ -602,8 +602,7 @@ func (t *galaASTTransformer) opaqueConversionCallee(fun ast.Expr) *transpiler.Ty
 		}
 	case *ast.SelectorExpr:
 		// Only `pkg.Type`: `x.Name(...)` on a value is a method call.
-		pkg, ok := b.X.(*ast.Ident)
-		if !ok || !t.importManager.IsPackage(pkg.Name) {
+		if !t.isImportIdent(b.X) {
 			return nil
 		}
 	default:

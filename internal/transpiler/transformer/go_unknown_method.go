@@ -178,7 +178,7 @@ func (t *galaASTTransformer) calleeGoSignature(fun ast.Expr) *transpiler.GoFuncS
 			}
 		}
 	case *ast.SelectorExpr:
-		if pkg, ok := f.X.(*ast.Ident); ok && t.importManager.IsPackage(pkg.Name) {
+		if pkg, ok := f.X.(*ast.Ident); ok && t.isImportIdent(pkg) {
 			if e, ok := t.importManager.GetByAlias(pkg.Name); ok {
 				return t.goTypeInfo.Functions[e.PkgName+"."+f.Sel.Name]
 			}

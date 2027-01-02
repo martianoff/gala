@@ -1,0 +1,71 @@
+package main
+
+import (
+    "flag"
+    "sort"
+    "time"
+    . "martianoff/gala/collection_immutable"
+)
+
+// A call on a local named like an imported package is the local's, with all
+// that a call on a local of another name has: typed lambdas, defaults, named
+// and by-name arguments, overrides and generic methods.
+
+struct Counter(var N int, Name string)
+
+func (c Counter) Each(f func(int) int) int = f(c.N)
+
+func (c Counter) Plus(a int, b int = 2, d int = a + b) int = c.N + a + b + d
+
+func (c Counter) As[U any](f func(int) U) U = f(c.N)
+
+func (c Counter) Lazy(f func() int) int = f()
+
+func (c Counter) Slice(f func(string) string) string = f(c.Name)
+
+func (c *Counter) Inc(by int) int {
+    c.N = c.N + by
+    c.N
+}
+
+struct Pair[A any, B any](First A, Second B)
+
+func (p Pair[A, B]) Swap() Pair[B, A] = Pair(p.Second, p.First)
+
+func onStruct(time Counter) {
+    Println(time.Each((x) => x + 1), time.Each(_ * 3), time.As((x) => s"<$x>"))
+    Println(time.Plus(1), time.Plus(b = 1, a = 2), time.Lazy(1 + 2), time.Copy(N = 9).N)
+}
+
+// sort.Slice takes other functions
+func likeItsPackage(sort Counter) string = sort.Slice((s) => s + "!")
+
+func onCollections(time Option[int], flag Array[int]) {
+    Println(time.Map((x) => x + 1), time.GetOrElse(0), time match {
+        case Some(x) => x
+        case None() => 0
+    })
+    Println(flag.Map((x) => s"$x").MkString("-"), flag.FoldLeft(0, (acc, x) => acc + x), flag.Size())
+}
+
+func onPair(time Pair[int, string]) = Println(time.Swap().First)
+
+func onGo(sort *flag.FlagSet) = sort.VisitAll((f) => Println(f.Name, f.Usage))
+
+func main() {
+    onStruct(Counter(4, "c"))
+    Println(likeItsPackage(Counter(1, "name")))
+    onCollections(Some(1), ArrayOf(1, 2, 3))
+    onPair(Pair(1, "second"))
+
+    var time = Counter(1, "var")
+    Println(time.Inc(2), time.N)
+
+    val flags = flag.NewFlagSet("x", flag.ContinueOnError)
+    val verbose = flags.Bool("v", false, "verbose")
+    onGo(flags)
+    Println(*verbose, sort.SearchInts(ArrayOf(1, 3).ToGoSlice(), 3), zero().IsZero())
+}
+
+// The package where nothing hides it
+func zero() time.Time = time.Time{}

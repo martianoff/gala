@@ -879,7 +879,7 @@ func (t *galaASTTransformer) isTypeBaseExpr(expr ast.Expr) bool {
 		return !t.isVal(e.Name) && !t.isVar(e.Name) && !t.lookupTypeName(e.Name).IsNil()
 	case *ast.SelectorExpr:
 		if id, ok := e.X.(*ast.Ident); ok {
-			return t.importManager.IsPackage(id.Name) || id.Name == registry.StdPackageName
+			return t.isImportIdent(id) || id.Name == registry.StdPackageName
 		}
 	}
 	return false

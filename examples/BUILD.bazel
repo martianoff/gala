@@ -512,6 +512,14 @@ gala_exec_test(
     deps = ["//go_interop"],
 )
 
+# Calls on a local named like an imported package (#2009)
+gala_exec_test(
+    name = "calls_on_package_named_local",
+    src = "calls_on_package_named_local.gala",
+    expected = "calls_on_package_named_local.out",
+    deps = ["//collection_immutable"],
+)
+
 # A method of a local named like a package gives one value (#1989)
 gala_exec_test(
     name = "go_method_on_package_named_local",

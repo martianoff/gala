@@ -139,7 +139,7 @@ func (t *galaASTTransformer) checkValFieldCalledAsFunction(fun ast.Expr, c callS
 	if !ok || sel.Sel.Name != member {
 		return nil
 	}
-	if id, isIdent := sel.X.(*ast.Ident); isIdent && t.importManager.IsPackage(id.Name) {
+	if t.isImportIdent(sel.X) {
 		return nil // a package member, not a field
 	}
 	_, lookupBaseName := t.resolveReceiverTypeAndLookupKey(sel.X, sel.Sel.Name)
