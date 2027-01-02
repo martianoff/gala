@@ -49,4 +49,5 @@ func main() {
     Println(tally(Counts{"b": 2}, "a"), outer(Counts{"b": 2}, "a"), throughOuter(Counts{"b": 2}))
     Println(place[Point](7).X)
     Println(lib.Total[Counts]("id"))
+    Println(lib.Own(Squares{1: 2}, 7))
 }

@@ -202,9 +202,10 @@ func (t *galaASTTransformer) bindDefaultNames(expr ast.Expr, src defaultSource, 
 
 // hideConstantKeys reads each constant that is the key of a map literal's
 // entry in the lowered default expr for a parameter, whose type at the call
-// paramType gives, as the value of a call, as atParamType reads a number where
-// the parameter is declared with that type: Go rejects a literal with two equal constant keys, and the default's author
-// cannot know that an argument equals another key.
+// paramType gives, as the value of a call where that type is a predeclared
+// string, bool or numeric one (atParamType does so for a parameter declared
+// with a numeric type). Go rejects a literal with two equal constant keys, and
+// the default's author cannot know that an argument equals another key.
 func (t *galaASTTransformer) hideConstantKeys(expr ast.Expr, paramType func(key ast.Expr) transpiler.Type) {
 	ast.Inspect(expr, func(n ast.Node) bool {
 		lit, ok := n.(*ast.CompositeLit)
@@ -224,32 +225,39 @@ func (t *galaASTTransformer) hideConstantKeys(expr ast.Expr, paramType func(key 
 	})
 }
 
-// mapTypeParams is those of the type parameters of src, a default about to be
-// lowered, whose type argument is a map, and the names of those arguments,
-// which an earlier parameter's type has. It is asked at the use site, where
-// the constraint of a type parameter given as one is known; in another default
-// that is the one its own use site gives it.
-func (t *galaASTTransformer) mapTypeParams(src defaultSource) map[string]bool {
-	args := src.typeArgs
+// mapTypeParams is, for src, a default about to be lowered, those of its type
+// parameters whose type argument is a map, and those of these arguments that
+// are type parameters of the use site. It is asked at the use site, where the
+// constraint of such an argument is known; in another default, the use site of
+// that one has told (mapArgs, and mapParams for its own type parameters).
+func (t *galaASTTransformer) mapTypeParams(src defaultSource) (params, args map[string]bool) {
+	spelled := src.typeArgs
 	if src.boundArgs != nil {
-		args = src.boundArgs
+		spelled = src.boundArgs
 	}
-	var params map[string]bool
+	add := func(set map[string]bool, name string) map[string]bool {
+		if set == nil {
+			set = map[string]bool{}
+		}
+		set[name] = true
+		return set
+	}
 	for _, param := range src.typeParams {
 		arg := src.typeArgs[param]
 		if arg == nil {
 			continue
 		}
-		if !t.isGoMapType(arg) && (t.loweringDefault == nil || !t.loweringDefault.mapParams[arg.String()]) {
+		name := arg.String()
+		outer := t.loweringDefault != nil && (t.loweringDefault.mapParams[name] || t.loweringDefault.mapArgs[name])
+		if !outer && !t.isGoMapType(arg) {
 			continue
 		}
-		if params == nil {
-			params = map[string]bool{}
+		params = add(params, param)
+		if outer || t.activeTypeParams[name] {
+			args = add(args, spelled[param].String())
 		}
-		params[param] = true
-		params[args[param].String()] = true
 	}
-	return params
+	return params, args
 }
 
 // markMapEntries marks the entries of each literal in the lowered default expr
