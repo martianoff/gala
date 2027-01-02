@@ -16,6 +16,23 @@ func (p Pair[A, B]) Swap() Pair[B, A] = Pair[B, A](Key = p.Val, Val = p.Key)
 
 func (p Pair[V, K]) Both[R any](f func(V, K) R) R = f(p.Key, p.Val)
 
+// A receiver that leaves type parameters unnamed
+func (p Pair[_, _]) Two() int = 2
+
+func (p Pair[_, W]) Only[U any](f func(W) U) U = f(p.Val)
+
+func (p Pair[_, _]) Const[U any](u U, n int = 1) Tuple[U, int] = (u, n)
+
+func (p Pair[K, _]) KeyOr(o Option[K] = None[K]()) K = o.GetOrElse(p.Key)
+
+func (p *Pair[_, W]) SetVal(w W) {
+    p.Val = w
+}
+
+func (b Box[_]) Name[U any](u U) any = u
+
+func (p Pair[_, W]) OnlyTwice[U any](f func(W) U) Tuple[U, U] = (p.Only(f), p.Only[U](f))
+
 func (b Bag[X]) Each(f func(X)) {
     for _, x := range b {
         f(x)

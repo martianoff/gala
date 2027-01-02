@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/token"
 	"slices"
+	"strconv"
 
 	"martianoff/gala/internal/transpiler"
 )
@@ -317,7 +318,8 @@ func (t *galaASTTransformer) onlyTypeParams(names []string) func() {
 // nameWildcardReceiverTypeArgs gives each type argument written `_` in src,
 // a receiver type (`Holder[_, C]`), a name of its own under the reserved
 // prefix in recvType, its lowering (`Holder[_gala_wild_T, C]`, T being meta's
-// parameter at that position), which no source name has. Another
+// parameter at that position, or the position where a type declared in Go
+// records none), which no source name has. Another
 // parameter's constraint can name the parameter `_` stands for
 // (`C Seq[T, C]`): the receiver's constraints, and those of the function a
 // generic method lowers to, must then be able to name it too. It returns the
@@ -330,7 +332,11 @@ func nameWildcardReceiverTypeArgs(src typeSrc, recvType ast.Expr, meta *transpil
 	}
 	_, args := splitCallFunTypeArgs(recvType)
 	written := receiverTypeArgTexts(src)
-	if meta == nil || len(args) != len(meta.TypeParams) || len(written) != len(args) || !slices.Contains(written, "_") {
+	if meta == nil || len(written) != len(args) || !slices.Contains(written, "_") {
+		return nil
+	}
+	declared := meta.TypeParams
+	if len(declared) > 0 && len(declared) != len(args) {
 		return nil
 	}
 	params := make([]*ast.Field, 0, len(args))
@@ -343,7 +349,11 @@ func nameWildcardReceiverTypeArgs(src typeSrc, recvType ast.Expr, meta *transpil
 		// `_` is lowered as Go's wildcard type, `any`.
 		id := arg.(*ast.Ident)
 		if written[i] == "_" {
-			id.Name = transpiler.WildcardTypeParamPrefix + meta.TypeParams[i]
+			name := strconv.Itoa(i + 1)
+			if len(declared) > 0 {
+				name = declared[i]
+			}
+			id.Name = transpiler.WildcardTypeParamPrefix + name
 		}
 		params = append(params, &ast.Field{Names: []*ast.Ident{ast.NewIdent(id.Name)}})
 	}
