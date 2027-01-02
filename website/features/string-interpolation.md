@@ -1,10 +1,10 @@
 ---
 layout: default
-title: "Golang String Interpolation Without fmt.Sprintf"
-description: "Go has no string interpolation: you use fmt.Sprintf, + or strings.Builder. GALA compiles to Go and adds s\"Hello $name\" and f\"$pi%.2f\" strings with type-checked format verbs."
+title: "Golang String Interpolation: fmt.Sprintf, + and s-Strings"
+description: "Does Go have string interpolation? No. Use fmt.Sprintf, + concatenation or strings.Builder, with examples of each. Or use GALA, which compiles to Go and adds s\"Hello $name\" strings."
 keywords: "golang string interpolation, go string interpolation, go template string, golang sprintf alternative, go f string, golang string format, go string template literal, gala string interpolation"
 permalink: /features/string-interpolation/
-last_modified_at: 2026-12-10
+last_modified_at: 2027-01-02
 ---
 
 <p class="breadcrumb"><a href="/">Home</a> / <a href="/features/">Features</a> / String Interpolation</p>

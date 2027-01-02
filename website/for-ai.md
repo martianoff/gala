@@ -1,10 +1,10 @@
 ---
 layout: default
-title: "GALA for AI — a stricter compiler is a tighter agent loop"
-description: "Why GALA suits AI coding agents: a strict, expressive compiler turns bugs into an instant, precise, deterministic worklist — the exact feedback an agent's generate-check-fix loop converges on."
-keywords: "gala for ai, ai coding agents, llm code generation, compiler feedback loop, exhaustive pattern matching ai, sealed types refactoring, ai code correctness, agent friendly language, static types llm, go for ai agents"
+title: "GALA for AI Coding Agents: Go With a Stricter Compiler"
+description: "A programming language for AI coding agents that compiles to Go. GALA's compiler turns an agent's mistakes, like a missed match case or an unhandled error, into precise JSON diagnostics at build time, before they ship."
+keywords: "gala for ai, programming language for ai agents, language for ai coding agents, ai-native programming language, ai coding agents, llm code generation, compiler feedback loop, exhaustive pattern matching ai, sealed types refactoring, ai code correctness, agent friendly language, static types llm, go for ai agents"
 permalink: /for-ai/
-last_modified_at: 2026-10-03
+last_modified_at: 2027-01-02
 ---
 
 <div class="breadcrumb">
@@ -13,7 +13,7 @@ last_modified_at: 2026-10-03
 
 *Go, the functional way — and the feedback loop an AI coding agent actually wants.*
 
-# GALA for AI — the compiler is the agent's feedback loop
+# GALA for AI coding agents: the compiler is the agent's feedback loop
 
 A coding agent is only as fast as its feedback signal. It works in discrete
 generate → check → fix turns, and the quality of "check" decides how many turns
@@ -171,6 +171,17 @@ Every one converts a "write a test and hope" turn into a "read the compiler" tur
   *authoring* loop, not execution.
 - It's a real compile step. For throwaway one-liners, a dynamic REPL loop is still
   faster.
+
+---
+
+## Other languages built for AI-written code
+
+GALA isn't the only language designed for a world where agents write most of the code. Two launched in December 2026 and take different approaches:
+
+- **[Rattle](https://github.com/anthropics/rattle)** (Anthropic, research preview) is a Rust-like language whose `requires` and `ensures` contracts are proved, down to the bytes of an x86-64 Linux executable. It gives the strongest guarantee of the three, but someone has to write the proofs, and Anthropic doesn't maintain the project.
+- **[Blood](https://github.com/anomalyco/blood)** (Anomaly, pre-alpha) is a systems language for native code and WebAssembly with no garbage collector. Functions declare the services they use, such as the file system or the clock, so tests can replace them, and property-based testing and model checking are built in.
+
+GALA's bet is smaller: keep Go's runtime and libraries, and make the compiler stricter. If you need verified code or no garbage collector, look at those two. If you ship Go, GALA fits in front of the code and libraries you already have.
 
 ---
 
