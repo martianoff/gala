@@ -46,4 +46,7 @@ func main() {
         os.Remove("no such file")
     })
     Println(lib.LendTo((p Ptr[int]) => 5))
+
+    // An if that picks between calls is made for their effect
+    lib.Visit(if (_ > 1) Println("more") else Println("one"))
 }

@@ -24,6 +24,8 @@ func Apply(m Mapper[string]) string { return m("a") }
 type Picker interface {
 	Pick(n int, f func(int) int) int
 	PickFn(f Fn) int
+	Make(f func(int) Fn) int
+	Take(f func(Fn) int) int
 	Each(f func(int))
 }
 
@@ -57,6 +59,14 @@ func TestGoNamedFuncParam(t *testing.T) {
 		"a function for an int":        {use: `Run(adder(_))`, err: "GALA-E0139"},
 		"one an if picks":              {use: `NewPicker().PickFn(if (_ > 1) double else adder(3))`, err: "GALA-E0139"},
 		"a function dropped":           {use: `NewPicker().Each(adder(_))`, err: "GALA-E0139"},
+		"an if of plain values":        {use: `NewPicker().Each(if (_ > 1) 1 else 2)`, err: "GALA-E0139"},
+		"one of a value and a call":    {use: `NewPicker().Each(if (_ > 1) double(1) else 2)`, err: "GALA-E0139"},
+		"an if of calls":               {use: `NewPicker().Each(if (_ > 1) double(1) else double(2))`, want: "Each(func("},
+		"a conversion":                 {use: `NewPicker().Each(string(_))`, err: "GALA-E0139"},
+		"a bare one for a function":    {use: `NewPicker().Make(_)`, err: "GALA-E0139"},
+		"a bare function for an int":   {use: `NewPicker().Take(_)`, err: "GALA-E0139"},
+		"a bare one":                   {use: `Run(_)`, want: "Run(func("},
+		"a call of a bare one":         {use: `NewPicker().Take(_(1))`, want: "Take(func("},
 		"a call for its effect":        {use: `NewPicker().Each(double(_))`, want: "Each(func("},
 		"a value for no result":        {use: `NewPicker().Each(_ + 1)`, err: "GALA-E0139"},
 		"a result of another type":     {use: `Run((x) => "a")`, err: "GALA-E0033"},

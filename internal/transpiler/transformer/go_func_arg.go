@@ -113,15 +113,35 @@ func (t *galaASTTransformer) readsUnbound(expr ast.Expr) bool {
 // without a result must not return a value, and it gives a function just where
 // that is the result: `adder(_)`, which gives one, does not fill a `func(int) int`,
 // nor a `func(int)`, which would drop it. Any other call for a function without a
-// result is made for its effect, as a lambda's is.
+// result is made for its effect, as a lambda's is (madeForEffect).
 func (t *galaASTTransformer) fillsGoFunc(expr ast.Expr, ft *transpiler.FuncType) bool {
 	lit, ok := ast.Unparen(expr).(*ast.FuncLit)
 	if !ok {
 		return true
 	}
+	// The types below are read with the placeholders' in scope, as in the body.
+	t.pushScope()
+	defer t.popScope()
+	i := 0
+	for _, field := range lit.Type.Params.List {
+		for _, name := range field.Names {
+			if i < len(ft.Params) {
+				// Not by addVar, which would record a name of the program's.
+				t.currentScope.vals[name.Name], t.currentScope.valTypes[name.Name] = false, ft.Params[i]
+			}
+			i++
+		}
+	}
 	return !slices.ContainsFunc(lit.Body.List, func(stmt ast.Stmt) bool {
-		if call, isCall := stmt.(*ast.ExprStmt); isCall && len(ft.Results) == 0 {
-			have := t.getExprTypeNameManual(call.X)
+		if s, isExpr := stmt.(*ast.ExprStmt); isExpr && len(ft.Results) == 0 {
+			call, isCall := s.X.(*ast.CallExpr)
+			if !isCall {
+				return false // a line marker
+			}
+			if !t.madeForEffect(call) {
+				return true
+			}
+			have := t.getExprTypeNameManual(call)
 			return !transpiler.IsUnusableOrAny(have) && t.resolveTranspilerTypeAsFuncType(have) != nil
 		}
 		ret, returns := stmt.(*ast.ReturnStmt)
@@ -135,4 +155,32 @@ func (t *galaASTTransformer) fillsGoFunc(expr ast.Expr, ft *transpiler.FuncType)
 		return !transpiler.IsUnusableOrAny(want) && !transpiler.IsUnusableOrAny(have) &&
 			(t.resolveTranspilerTypeAsFuncType(have) != nil) != (t.resolveTranspilerTypeAsFuncType(want) != nil)
 	})
+}
+
+// madeForEffect reports whether expr, lowered as a statement, is a call, whose
+// value may be dropped, and no value computed for its own sake: a conversion, or an
+// if or match, lowered to a function literal called at once, that gives a value
+// other than that of such a call in one of its branches.
+func (t *galaASTTransformer) madeForEffect(expr ast.Expr) bool {
+	call, ok := ast.Unparen(expr).(*ast.CallExpr)
+	if !ok || t.isConversion(call) {
+		return false
+	}
+	lit, ok := ast.Unparen(call.Fun).(*ast.FuncLit)
+	if !ok {
+		return true
+	}
+	effect := true
+	ast.Inspect(lit.Body, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncLit:
+			return false // its returns are its own
+		case *ast.ReturnStmt:
+			for _, result := range n.Results {
+				effect = effect && t.madeForEffect(result)
+			}
+		}
+		return effect
+	})
+	return effect
 }
