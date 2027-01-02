@@ -544,3 +544,44 @@ func main() = Println(lib.F(), lib.G(), lib.H(), Text)
 	assert.Contains(t, got, "lib.G(third.Text)")
 	assert.Contains(t, got, "lib.H(lib.G(third.Text) + third.Fe(third.Text))")
 }
+
+// TestPlainNamesBesidePackageNamedLocal pins a library's default that reads
+// the library's .go names through a local named like a Go package.
+func TestPlainNamesBesidePackageNamedLocal(t *testing.T) {
+	got, err := transpileInModule(t, map[string]string{
+		"go.mod":   "module example.com/def\n\ngo 1.25\n",
+		"gala.mod": "module example.com/def\n",
+		"lib/lib.gala": `package lib
+
+func Use(f func(int) int = (n) => {
+    val strings = Pool
+    strings.Count() + n + Max
+}) int = f(1)
+`,
+		"lib/names.go": `package lib
+
+type Tool struct{ Count func() int }
+
+var Pool = Tool{Count: func() int { return 4 }}
+
+var Max = 5
+`,
+		"main.gala": `package main
+
+import (
+    "strings"
+
+    "example.com/def/lib"
+)
+
+var Max = "mine"
+
+var Pool = "mine too"
+
+func main() = Println(lib.Use(), strings.ToUpper(Max), Pool)
+`,
+	}, "main.gala")
+	require.NoError(t, err)
+	assert.Contains(t, got, "= lib.Pool")
+	assert.Contains(t, got, "+ lib.Max")
+}
