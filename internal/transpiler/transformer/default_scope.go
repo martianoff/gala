@@ -192,7 +192,7 @@ func (t *galaASTTransformer) bindDefaultNames(expr ast.Expr, src defaultSource, 
 	t.hideConstantKeys(expr, func(key ast.Expr) transpiler.Type {
 		for name, v := range values {
 			if v == key {
-				return types[name]
+				return t.substituteInType(types[name], src.typeArgs)
 			}
 		}
 		return nil
@@ -224,21 +224,43 @@ func (t *galaASTTransformer) hideConstantKeys(expr ast.Expr, paramType func(key 
 	})
 }
 
-// markMapEntries marks the entries of each literal of a type parameter of src
-// in the lowered default expr that the call makes a map (`M{k: 1}`): what it
-// is was not known while the default was lowered, so its keys still need to be
-// read as the expressions they are.
-func (t *galaASTTransformer) markMapEntries(expr ast.Expr, src defaultSource) {
-	args := src.typeArgs
-	if src.boundArgs != nil {
-		args = src.boundArgs
+// mapTypeParams is those of the type parameters of src, a default about to be
+// lowered, whose type argument is a map. It is asked at the use site, where
+// the constraint of a type parameter given as one is known; in another default
+// that is the one its own use site gives it.
+func (t *galaASTTransformer) mapTypeParams(src defaultSource) map[string]bool {
+	var params map[string]bool
+	for _, param := range src.typeParams {
+		arg := src.typeArgs[param]
+		if arg == nil {
+			continue
+		}
+		if !t.isGoMapType(arg) && (t.loweringDefault == nil || !t.loweringDefault.mapParams[arg.String()]) {
+			continue
+		}
+		if params == nil {
+			params = map[string]bool{}
+		}
+		params[param] = true
+	}
+	return params
+}
+
+// markMapEntries marks the entries of each literal in the lowered default expr
+// of a type parameter that the call makes a map (`M{k: 1}`): what it is was
+// not known while the default was lowered, so its keys still need to be read
+// as the expressions they are.
+func (t *galaASTTransformer) markMapEntries(expr ast.Expr) {
+	params := t.loweringDefault.mapParams
+	if len(params) == 0 {
+		return
 	}
 	ast.Inspect(expr, func(n ast.Node) bool {
 		lit, ok := n.(*ast.CompositeLit)
 		if !ok {
 			return true
 		}
-		if id, ok := lit.Type.(*ast.Ident); ok && args[id.Name] != nil && t.isGoMapType(args[id.Name]) {
+		if id, ok := lit.Type.(*ast.Ident); ok && params[id.Name] {
 			for _, elt := range lit.Elts {
 				if kv, ok := elt.(*ast.KeyValueExpr); ok {
 					t.markOperand(kv, operandMapEntry)

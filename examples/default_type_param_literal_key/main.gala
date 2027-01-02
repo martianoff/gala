@@ -15,12 +15,28 @@ func equal[M lib.Counted](a string, b string, m M = M{a: 1, b: 2}) int = m[a] * 
 
 func throughGeneric[N lib.Counted](k string) int = count[N](k)
 
+// Through a type parameter of the caller's own, also into another package
+func prefixed[N lib.Counted](k string) int = lib.Total[N](s"${k}d")
+
+// In the default of another function, with a parameter of the same name
+func nested[N lib.Counted](k string, n int = count[N](s"z$k")) int = n
+
+func sum[M lib.Counted](m M) int = m["a"]
+
+func summed[M lib.Counted](k string, n int = sum[M](M{k: 1})) int = n
+
+func throughSummed[N lib.Counted](k string) int = summed[N](s"${k}a")
+
+func dict[K comparable, M lib.Dict[K]](a K, b K, m M = M{a: 1, b: 2}) int = m[b]
+
 func place[P lib.Placed](X int, p P = P{X: X}) P = p
 
 func main() {
     val k = "caller"
     Println(count[Counts]("a"), count[Counts](k), throughGeneric[Counts]("a"))
     Println(equal[Counts]("x", "y"), equal[Counts]("x", "x"))
+    Println(prefixed[Counts]("i"), nested[Counts]("a"), summed[Counts]("a"), throughSummed[Counts](""), throughSummed[Counts]("a"))
+    Println(dict[string, Counts]("x", "y"), dict[string, Counts]("x", "x"))
     Println(place[Point](7).X)
     Println(lib.Total[Counts]("id"))
 }
