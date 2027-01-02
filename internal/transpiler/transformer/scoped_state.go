@@ -194,6 +194,7 @@ var accumulatedStateFields = []string{
 	"operandMarks",
 	"defaultRefDecls",
 	"defaultRefNames",
+	"defaultValues",
 	"userReturns",
 	"voidCalls",
 	"blankReads",

@@ -125,6 +125,7 @@ type galaASTTransformer struct {
 	callFrames             []*callFrame                                  // one per call being lowered, innermost last; see call_order.go
 	defaultRefDecls        []ast.Decl                                    // package-level aliases through which a default reads a package-level name a local shadows at its use site; see default_scope.go
 	defaultRefNames        map[string]bool                               // names of defaultRefDecls
+	defaultValues          map[ast.Expr]bool                             // the values lowered from declared defaults (see holdsDefaultValue)
 	mutableVars            map[string]transpiler.Type                    // every local `var` and `var` parameter of the file by Go name, with its type (nil when two disagree); see eval_order.go
 	operandMarks           map[ast.Node]operandMark                      // how lowered selectors, derefs and Get calls reach storage, for orderOperands; see eval_order.go
 	returnSlot             returnSlot                                    // result type of the innermost function or lambda body (see return_slot.go)
@@ -461,7 +462,7 @@ func (t *galaASTTransformer) transform(richAST *transpiler.RichAST, collectLSPMe
 	t.lambdaEnds = nil
 	t.mutableVars = nil
 	t.operandMarks = nil
-	t.defaultRefDecls, t.defaultRefNames = nil, nil
+	t.defaultRefDecls, t.defaultRefNames, t.defaultValues = nil, nil, nil
 	t.userReturns = nil
 	t.voidCalls = nil
 	t.blankReads = nil

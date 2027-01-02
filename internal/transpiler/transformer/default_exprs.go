@@ -160,6 +160,19 @@ func (t *galaASTTransformer) trialCheckpoint() func() {
 // that does not fail the same way, they made it fail, and it is reported at
 // the use site (useSiteDefaultError).
 func (t *galaASTTransformer) transformDefaultExpr(src defaultSource, useLine, useCol int) (ast.Expr, error) {
+	expr, err := t.transformDefault(src, useLine, useCol)
+	if err == nil {
+		if t.defaultValues == nil {
+			t.defaultValues = map[ast.Expr]bool{}
+		}
+		t.defaultValues[expr] = true
+	}
+	return expr, err
+}
+
+// transformDefault is transformDefaultExpr without the record of its result in
+// defaultValues.
+func (t *galaASTTransformer) transformDefault(src defaultSource, useLine, useCol int) (ast.Expr, error) {
 	lower := func(unconstrained bool) (ast.Expr, error) {
 		expr, err := t.lowerDefaultExpr(src, useLine, useCol, unconstrained)
 		return expr, src.restoreInError(err)

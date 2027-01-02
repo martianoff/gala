@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
+	"maps"
 	"slices"
 
 	"martianoff/gala/galaerr"
@@ -398,11 +399,43 @@ func (t *galaASTTransformer) checkInoutOverlap(call *ast.CallExpr, callee inoutC
 	return nil
 }
 
-// lambdaReadsPlace reports whether the function literal lit reads the root
-// of a place in lent by name: a reference that is not a field selector, in a
+// lambdaReadsPlace reports whether the function literal lit reads the root of
+// a place in lent. One that does not name it, or names it only as a parameter,
+// does not (lambdaNamesPlace). Nor does one where each such name is a local of
+// its own in scope there, as long as no default value is involved: a default
+// reads names of its own scope, in spellings that the locals of the code it is
+// lowered into do not hide, or hide by mistake.
+func (t *galaASTTransformer) lambdaReadsPlace(lit *ast.FuncLit, lent []lentPlace) (lentPlace, bool) {
+	p, named := t.lambdaNamesPlace(lit, lent)
+	if !named || t.loweringDefault != nil || t.holdsDefaultValue(lit) {
+		return p, named
+	}
+	r := placeReads{t: t, lent: lent}
+	r.visit(lit, nil)
+	if r.hit == nil {
+		return lentPlace{}, false
+	}
+	return *r.hit, true
+}
+
+// holdsDefaultValue reports whether n is or holds the value lowered from a
+// declared default (transformDefaultExpr).
+func (t *galaASTTransformer) holdsDefaultValue(n ast.Node) bool {
+	found := false
+	ast.Inspect(n, func(n ast.Node) bool {
+		if e, ok := n.(ast.Expr); ok && t.defaultValues[e] {
+			found = true
+		}
+		return !found
+	})
+	return found
+}
+
+// lambdaNamesPlace reports whether the function literal lit names the root
+// of a place in lent: a reference that is not a field selector, in a
 // literal none of whose parameters takes that name. A local of the literal
 // with the same name counts too, which can only make the check stricter.
-func (t *galaASTTransformer) lambdaReadsPlace(lit *ast.FuncLit, lent []lentPlace) (lentPlace, bool) {
+func (t *galaASTTransformer) lambdaNamesPlace(lit *ast.FuncLit, lent []lentPlace) (lentPlace, bool) {
 	params := map[string]bool{}
 	for _, f := range lit.Type.Params.List {
 		for _, n := range f.Names {
@@ -451,4 +484,186 @@ func readsLent(name string, params map[string]bool, lent []lentPlace) (lentPlace
 		}
 	}
 	return lentPlace{}, false
+}
+
+// placeReads finds the first read of a place of lent in lowered code. Each
+// visit takes the names that locals of the code around it hide there.
+type placeReads struct {
+	t    *galaASTTransformer
+	lent []lentPlace
+	hit  *lentPlace
+}
+
+// visit looks for a read in n, where hidden are the names locals hide.
+func (r *placeReads) visit(n ast.Node, hidden map[string]bool) {
+	if n == nil || r.hit != nil {
+		return
+	}
+	ast.Inspect(n, func(n ast.Node) bool {
+		if r.hit != nil {
+			return false
+		}
+		switch e := n.(type) {
+		case *ast.SelectorExpr:
+			// Its name is a member, not a variable.
+			r.visit(e.X, hidden)
+			return false
+		case *ast.TypeSpec, *ast.Field:
+			// A type and the names it declares read nothing.
+			return false
+		case *ast.KeyValueExpr:
+			if !r.t.marked(e, operandKeyExpr) {
+				// So is the key of a struct literal, `Point{X: 1}`.
+				r.visit(e.Value, hidden)
+				return false
+			}
+		case *ast.Ident:
+			if i := slices.IndexFunc(r.lent, func(p lentPlace) bool { return p.root == e.Name && !hidden[e.Name] }); i >= 0 {
+				r.hit = &r.lent[i]
+			}
+		case *ast.FuncLit:
+			inner := maps.Clone(hidden)
+			for _, f := range e.Type.Params.List {
+				for _, name := range f.Names {
+					hideName(&inner, name)
+				}
+			}
+			r.statements(e.Body.List, inner)
+			return false
+		case ast.Stmt:
+			return r.scoped(e, hidden)
+		}
+		return true
+	})
+}
+
+// statements visits list, the statements of a block, in order: a local one of
+// them declares hides its name from those after it.
+func (r *placeReads) statements(list []ast.Stmt, hidden map[string]bool) {
+	hidden = maps.Clone(hidden)
+	for _, s := range list {
+		r.declaring(s, &hidden)
+	}
+}
+
+// declaring visits s and adds to hidden the names it declares.
+func (r *placeReads) declaring(s ast.Stmt, hidden *map[string]bool) {
+	if s == nil {
+		return
+	}
+	r.visit(s, *hidden)
+	switch s := s.(type) {
+	case *ast.AssignStmt:
+		if s.Tok == token.DEFINE {
+			for _, lhs := range s.Lhs {
+				hideName(hidden, lhs)
+			}
+		}
+	case *ast.DeclStmt:
+		if decl, ok := s.Decl.(*ast.GenDecl); ok {
+			for _, spec := range decl.Specs {
+				if v, ok := spec.(*ast.ValueSpec); ok {
+					for _, name := range v.Names {
+						hideName(hidden, name)
+					}
+				}
+			}
+		}
+	}
+}
+
+// scoped visits s where it is a statement with a scope of its own, or one that
+// declares names, which are no reads. It reports whether s is neither, and its
+// parts are to be visited as they are.
+func (r *placeReads) scoped(s ast.Stmt, hidden map[string]bool) bool {
+	inner := maps.Clone(hidden)
+	switch s := s.(type) {
+	case *ast.AssignStmt:
+		if s.Tok != token.DEFINE {
+			return true
+		}
+		for _, v := range s.Rhs {
+			r.visit(v, hidden)
+		}
+	case *ast.DeclStmt:
+		decl, ok := s.Decl.(*ast.GenDecl)
+		if !ok {
+			return true
+		}
+		for _, spec := range decl.Specs {
+			if v, ok := spec.(*ast.ValueSpec); ok {
+				for _, value := range v.Values {
+					r.visit(value, hidden)
+				}
+			}
+		}
+	case *ast.BlockStmt:
+		r.statements(s.List, hidden)
+	case *ast.IfStmt:
+		r.declaring(s.Init, &inner)
+		r.visit(s.Cond, inner)
+		r.statements(s.Body.List, inner)
+		if s.Else != nil {
+			r.visit(s.Else, inner)
+		}
+	case *ast.ForStmt:
+		r.declaring(s.Init, &inner)
+		if s.Cond != nil {
+			r.visit(s.Cond, inner)
+		}
+		if s.Post != nil {
+			r.visit(s.Post, inner)
+		}
+		r.statements(s.Body.List, inner)
+	case *ast.RangeStmt:
+		r.visit(s.X, hidden)
+		for _, v := range []ast.Expr{s.Key, s.Value} {
+			if v == nil {
+				continue
+			}
+			if s.Tok == token.DEFINE {
+				hideName(&inner, v)
+			} else {
+				r.visit(v, hidden)
+			}
+		}
+		r.statements(s.Body.List, inner)
+	case *ast.SwitchStmt:
+		r.declaring(s.Init, &inner)
+		if s.Tag != nil {
+			r.visit(s.Tag, inner)
+		}
+		r.clauses(s.Body, inner)
+	case *ast.TypeSwitchStmt:
+		r.declaring(s.Init, &inner)
+		r.declaring(s.Assign, &inner)
+		r.clauses(s.Body, inner)
+	default:
+		return true
+	}
+	return false
+}
+
+// clauses visits the cases of a switch, each a scope of its own.
+func (r *placeReads) clauses(body *ast.BlockStmt, hidden map[string]bool) {
+	for _, s := range body.List {
+		if c, ok := s.(*ast.CaseClause); ok {
+			for _, v := range c.List {
+				r.visit(v, hidden)
+			}
+			r.statements(c.Body, hidden)
+		}
+	}
+}
+
+// hideName adds to hidden the name v declares, if it is one.
+func hideName(hidden *map[string]bool, v ast.Expr) {
+	id, ok := v.(*ast.Ident)
+	if !ok {
+		return
+	}
+	if *hidden == nil {
+		*hidden = map[string]bool{}
+	}
+	(*hidden)[id.Name] = true
 }
