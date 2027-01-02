@@ -1170,6 +1170,11 @@ func (t *galaASTTransformer) generateDirectStructFieldMatch(objExpr ast.Expr, ar
 	if err != nil {
 		return nil, nil, err
 	}
+	if meta := t.getTypeMeta(structName); assertFrom != nil && meta != nil && len(meta.TypeParams) > 0 && len(explicitTypeArgs) == 0 &&
+		t.neverOfType(t.followAliasChain(matchedType), structName) && !slices.ContainsFunc(args.list, func(arg argSrc) bool { return !isWildcard(arg.pattern().text()) }) {
+		// It binds nothing, so nothing needs the instantiation it would name.
+		return ast.NewIdent("false"), nil, nil
+	}
 	if assertFrom != nil {
 		// A generic struct can only be asserted to one of its instantiations,
 		// which an interface subject cannot supply: the pattern must name the

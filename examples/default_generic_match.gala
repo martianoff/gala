@@ -30,13 +30,30 @@ func again[A Self[A]](a A, d string = s"${Some(a.Me())}") string = d
 
 func same[A Self[A]](a A) string = again(a)
 
-func other[X Self[X]](x X) string = again(x)
+func other[Z Self[Z]](z Z) string = again(z)
 
 func lookFor[B any](b B) string = look(b)
+
+struct Box[T any](V T)
+
+func boxed[A any](a A, d string = a match {
+    case Box(_) => "box"
+    case _ => "other"
+}) string = d
+
+// The caller's type parameter has the name of the type of another parameter
+struct X(N int)
+
+func second[A any](a A, h X, d int = h.N) int = d
+
+func hiding[X Self[X]](x X) int = second(x, fixed())
+
+func fixed() X = X(3)
 
 func main() {
     Println(look(Spot(1, 2)), look(Dot(3)), look(Some(1)), look(4), look("s"))
     Println(Spot(5, 6).Kind(Spot(7, 8)), Spot(5, 6).Kind(9))
     Println(lookFor(Spot(1, 2)), lookFor(Some("x")))
     Println(again(Kg(1)), same(Kg(2)), other(Kg(3)))
+    Println(boxed(Box(1)), boxed(4), boxed("s"), hiding(Kg(1)))
 }
