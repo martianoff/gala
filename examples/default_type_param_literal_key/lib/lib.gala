@@ -1,0 +1,5 @@
+package lib
+
+val Base = "base"
+
+func Total[M Counted](k string, m M = M{Base: 1, k: 2}) int = m["base"] + m["id"]

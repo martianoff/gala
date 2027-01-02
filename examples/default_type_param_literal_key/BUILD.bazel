@@ -1,0 +1,9 @@
+load("@rules_gala//gala:defs.bzl", "gala_exec_test")
+
+# The keys of a literal of a type parameter in a default value (#2010)
+gala_exec_test(
+    name = "default_type_param_literal_key",
+    src = "main.gala",
+    expected = "main.out",
+    deps = ["//examples/default_type_param_literal_key/lib"],
+)

@@ -224,6 +224,31 @@ func (t *galaASTTransformer) hideConstantKeys(expr ast.Expr, paramType func(key 
 	})
 }
 
+// markMapEntries marks the entries of each literal of a type parameter of src
+// in the lowered default expr that the call makes a map (`M{k: 1}`): what it
+// is was not known while the default was lowered, so its keys still need to be
+// read as the expressions they are.
+func (t *galaASTTransformer) markMapEntries(expr ast.Expr, src defaultSource) {
+	args := src.typeArgs
+	if src.boundArgs != nil {
+		args = src.boundArgs
+	}
+	ast.Inspect(expr, func(n ast.Node) bool {
+		lit, ok := n.(*ast.CompositeLit)
+		if !ok {
+			return true
+		}
+		if id, ok := lit.Type.(*ast.Ident); ok && args[id.Name] != nil && t.isGoMapType(args[id.Name]) {
+			for _, elt := range lit.Elts {
+				if kv, ok := elt.(*ast.KeyValueExpr); ok {
+					t.markOperand(kv, operandMapEntry)
+				}
+			}
+		}
+		return true
+	})
+}
+
 // shadowedAt reports whether a local of the scopes from s up to the package
 // scope binds name.
 func shadowedAt(s *scope, name string) bool {

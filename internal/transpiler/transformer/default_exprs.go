@@ -733,6 +733,7 @@ func (t *galaASTTransformer) lowerDefaultExpr(src defaultSource, useLine, useCol
 		}
 	}
 	if err == nil {
+		t.markMapEntries(expr, src)
 		expr, err = t.qualifyDefaultExpr(expr, src)
 	}
 	if err == nil {

@@ -1,0 +1,26 @@
+package main
+
+import "martianoff/gala/examples/default_type_param_literal_key/lib"
+
+// A literal of a type parameter in a default value: the keys of a map are
+// expressions, so a parameter is the argument; those of a struct are fields.
+
+type Counts map[string]int
+
+struct Point(var X int, var Y int)
+
+func count[M lib.Counted](k string, m M = M{k: 1}) int = m["a"]
+
+func equal[M lib.Counted](a string, b string, m M = M{a: 1, b: 2}) int = m[a] * 10 + m[b]
+
+func throughGeneric[N lib.Counted](k string) int = count[N](k)
+
+func place[P lib.Placed](X int, p P = P{X: X}) P = p
+
+func main() {
+    val k = "caller"
+    Println(count[Counts]("a"), count[Counts](k), throughGeneric[Counts]("a"))
+    Println(equal[Counts]("x", "y"), equal[Counts]("x", "x"))
+    Println(place[Point](7).X)
+    Println(lib.Total[Counts]("id"))
+}
