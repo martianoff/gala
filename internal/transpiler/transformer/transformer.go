@@ -1171,8 +1171,13 @@ func (t *galaASTTransformer) resolutionPackage() string {
 
 // lookupTypeAlias resolves name to the type it aliases. typeAliases is keyed by
 // simple name while callers often hold a package-qualified one, so a qualified
-// miss retries on the bare half.
+// miss retries on the bare half. In a default of another package a bare name
+// is that package's alias, keyed by its qualified name, never this package's.
 func (t *galaASTTransformer) lookupTypeAlias(name string) (transpiler.Type, bool) {
+	if t.loweringForeignDefault() && !strings.Contains(name, ".") {
+		underlying, ok := t.typeAliases[t.resolutionPackage()+"."+name]
+		return underlying, ok
+	}
 	if underlying, ok := t.typeAliases[name]; ok {
 		return underlying, true
 	}
