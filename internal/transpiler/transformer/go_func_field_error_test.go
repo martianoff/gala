@@ -105,3 +105,18 @@ func main() = run(exec.Command("x"))
 		})
 	}
 }
+
+// TestGoFuncFieldErrorFailsATryOfAny: an `any` takes the call's Void as well as
+// its error, so the error is the Failure.
+func TestGoFuncFieldErrorFailsATryOfAny(t *testing.T) {
+	out, err := newTranspiler().Transpile(`package main
+
+import "os/exec"
+
+func run(cmd *exec.Cmd) bool = Try[any](() => cmd.Cancel()).IsFailure()
+
+func main() = Println(run(exec.Command("x")))
+`, "")
+	require.NoError(t, err)
+	assert.Contains(t, out, "_err := cmd.Cancel(); _err != nil")
+}

@@ -41,7 +41,6 @@ func main() {
     Println(describe(Try(() => if (bad.Path == "") good.Cancel() else bad.Cancel())))
 
     Println(Try(() => (bad.Cancel())).IsFailure(), describe(Try(() => if (bad.Path == "") (good.Cancel()) else (bad.Cancel()))))
-    Println(Try[any](() => bad.Cancel()).IsFailure())
 
     // Through an alias, and on a local named like its package
     Println(aliased(bad), Try(() => {
