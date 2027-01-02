@@ -35,6 +35,19 @@ func main() {
     val q = lib.Pair[int, A](Key = 3, Val = A(1))
     Println(q.Opt(3), q.Again(4), q.GetOr(A(2)), lib.OptOf(q))
 
+    // Receivers that leave type parameters unnamed
+    var w = lib.Pair[string, int](Key = "k", Val = 2)
+    w.SetVal(5)
+    val only = w.Only[string]
+    Println(w.Two(), w.Only((n) => n + 1), w.Const("c"), w.KeyOr(), w.KeyOr(Some("o")), box.Name("n"))
+    Println(w.OnlyTwice((n) => s"<$n>"), only((n) => s"v$n"))
+    var put = lib.MakeBox(1)
+    put.Put(2)
+    Println(put.Self().V + 1, put.KindOfBoth(put) == lib.Kind(put) + lib.Kind(put), w.Value() + 1)
+    w.Replace(8)
+    Println(lib.Kind(lib.MakeBox(1).Erase()) == lib.Kind(lib.MakeBox("s").Erase()), lib.MakeBox(1).IntsOf("four").V)
+    Println(lib.MakeBox("s").Ints().V + 1, w.Tagged("t").Key, w.Tagged("t").Val, w.Val)
+
     // A rune prints as the character it is, as of a type GALA declares
     val letter = lib.MakeBox('b')
     Println(s"${letter.Twice((r) => r)}")
