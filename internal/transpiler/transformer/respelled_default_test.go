@@ -193,11 +193,18 @@ func apart[U Self[U], V Seq[U]](u U, v V) string = two(u, v)
 
 func swapped[B Self[B], A Seq[B]](b B, a A) string = two(b, a)
 
+struct P(N int)
+
+// The constraint names a type parameter with the name of a type here
+func heads[B comparable, A Seq[B]](a A, b B, d bool = a.Head() == a.Head()) bool = d
+
+func named[P comparable, Q Seq[P]](q Q, p P) bool = heads(q, p)
+
 func force[T any](x func() T) string = s"${x()}"
 
 func tag[A Seq[B], B any](a A, d Tuple[A, string] = (a, force(() => a.Head()))) Tuple[A, string] = d
 
-func carried[P any, Q Seq[P]](q Q) Tuple[Q, string] = tag[Q, P](q)
+func carried[R any, Q Seq[R]](q Q) Tuple[Q, string] = tag[Q, R](q)
 
 func crossed[A any, B Seq[A]](b B) Tuple[B, string] = tag[B, A](b)
 

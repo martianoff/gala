@@ -41,6 +41,12 @@ func boxed[A any](a A, d string = a match {
     case _ => "other"
 }) string = d
 
+func instance[A any](a A, d string = a match {
+    case Box[int](v) => s"box $v"
+    case Spot(_, _) => "spot"
+    case _ => "other"
+}) string = d
+
 // The caller's type parameter has the name of the type of another parameter
 struct X(N int)
 
@@ -56,4 +62,5 @@ func main() {
     Println(lookFor(Spot(1, 2)), lookFor(Some("x")))
     Println(again(Kg(1)), same(Kg(2)), other(Kg(3)))
     Println(boxed(Box(1)), boxed(4), boxed("s"), hiding(Kg(1)))
+    Println(instance(Box(1)), instance(Spot(1, 2)), instance(3))
 }

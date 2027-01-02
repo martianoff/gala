@@ -613,8 +613,9 @@ func (t *galaASTTransformer) constrainedArgs(src defaultSource, constraints map[
 		for _, arg := range src.typeArgs {
 			mentioned = mentioned || !transpiler.IsUnusable(arg) && typeMentionsTypeParam(arg, []string{name})
 		}
-		if !mentioned || slices.ContainsFunc(src.typeParams, func(param string) bool {
-			return misread(param) && typeMentionsTypeParam(constraint, []string{param})
+		if !mentioned || typeNameMatches(constraint, func(other string) bool {
+			_, isParam := constraints[other]
+			return misread(other) || isParam && t.packageDeclaresType(other)
 		}) {
 			continue
 		}
