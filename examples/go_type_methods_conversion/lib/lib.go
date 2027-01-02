@@ -14,3 +14,9 @@ type Box[T any] struct{ V T }
 type Build[T any] func(T) Box[T]
 
 func MakeBag[T any](xs ...T) Bag[T] { return xs }
+
+type Src func() int
+
+type Thunk[T any] func() T
+
+func One() int { return 1 }

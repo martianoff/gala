@@ -3053,11 +3053,12 @@ func (t *galaASTTransformer) tryTransformCompanionApplyOrStructCtor(
 		if ok && len(args) > len(fields) && !typeMeta.IsSealed && !t.positionalCtorIsUnavailable(typeMeta, fields, len(fields)) {
 			if len(args) == 1 && !spread && t.convertsToGoTypeWithGalaMethods(fun, typeMeta, args[0]) {
 				// Its type is recorded here, where fun is known to be the type:
-				// later a bare name could be read as another's. Not in a default,
-				// where it may name type parameters the call still binds.
+				// later a bare name could be read as another's. Not one of a
+				// default that names type parameters the call still binds.
 				conversion := &ast.CallExpr{Fun: fun, Args: args}
-				if t.loweringDefault == nil {
-					t.exprTypeCache[conversion] = t.astTypeToTranspilerType(fun)
+				typ := t.astTypeToTranspilerType(fun)
+				if t.loweringDefault == nil || !typeMentionsTypeParam(typ, t.loweringDefault.src.typeParams) {
+					t.exprTypeCache[conversion] = typ
 				}
 				return true, conversion, nil
 			}
@@ -4680,7 +4681,11 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 	// converted to an instantiated generic alias (`Conv[int, string]((x) =>
 	// …)`) by the alias's signature with the type arguments substituted.
 	if ctx.funcMeta == nil && !shadowed && ctx.goFuncParamTypes == nil {
-		if ft := t.conversionFuncType(ast.Unparen(fun)); ft != nil {
+		ft := t.conversionFuncType(ast.Unparen(fun))
+		if ft == nil {
+			ft = t.givenMethodsLambdaSlot(ast.Unparen(fun), args)
+		}
+		if ft != nil {
 			ctx.goFuncParamTypes = []transpiler.Type{*ft}
 		}
 	}
@@ -9082,8 +9087,10 @@ func (t *galaASTTransformer) goTypeKey(name string) string {
 // (`http.HandlerFunc`), a generic Go one written with its type arguments
 // (`Pred[int]`, `iter.Seq[string]`) instantiated with them. It returns nil
 // otherwise, including for a generic alias or Go named type written without
-// its type arguments, which names no type yet, and for an indexed value
-// (`fns[0](...)`).
+// its type arguments, which names no type yet, for an indexed value
+// (`fns[0](...)`), and for a generic Go type that GALA gives methods (see
+// givenMethodsLambdaSlot). A type with a companion Apply that GALA gives
+// methods is called through that.
 func (t *galaASTTransformer) conversionFuncType(fun ast.Expr) *transpiler.FuncType {
 	name := t.extractFuncName(fun)
 	if name == "" {
@@ -9105,16 +9112,6 @@ func (t *galaASTTransformer) conversionFuncType(fun ast.Expr) *transpiler.FuncTy
 		if ft, ok := t.goDefinedUnderlying(t.astTypeToTranspilerType(fun), nil).(transpiler.FuncType); ok {
 			return &ft
 		}
-		// As below: GALA's metadata hides the type's from goDefinedUnderlying.
-		// As there, not with a part Go type info spells without its type
-		// arguments (`func(T) Box[T]` recorded as `func(T) Box`).
-		if data := t.goTypeGivenMethods(f); data != nil && data.Kind == "named" && t.getTypeMeta(name).Methods["Apply"] == nil {
-			if gen, ok := t.astTypeToTranspilerType(fun).(transpiler.GenericType); ok && len(gen.Params) == len(data.TypeParams) {
-				if ft, ok := t.instantiateGoType(data.Underlying, data.TypeParams, gen.Params).(transpiler.FuncType); ok && !transpiler.ContainsUnusable(ft) && !t.namesBareGoGeneric(ft) {
-					return &ft
-				}
-			}
-		}
 		return nil
 	}
 	if ft := t.goNamedFuncType(name); ft != nil {
@@ -9130,6 +9127,45 @@ func (t *galaASTTransformer) conversionFuncType(fun ast.Expr) *transpiler.FuncTy
 		}
 	}
 	return nil
+}
+
+// givenMethodsLambdaSlot returns the function type a lambda converted by
+// fun(args) is typed by, where fun is a generic Go function type, written with
+// its type arguments, that GALA gives methods (`Pred[int]((x) => x > 1)`); nil
+// for any other call. Any other argument converts as it is: its own type may
+// be one GALA gives methods too, which hides that it is a function. Nil too
+// for a signature with a part Go type info spells without its type arguments
+// (`func(T) Box[T]` recorded as `func(T) Box`), which is no type to give.
+func (t *galaASTTransformer) givenMethodsLambdaSlot(fun ast.Expr, args argsSrc) *transpiler.FuncType {
+	if len(args.list) != 1 {
+		return nil
+	}
+	if _, written := splitCallFunTypeArgs(fun); len(written) == 0 {
+		return nil
+	}
+	arg := args.list[0]
+	if !arg.lambda() {
+		v, err := t.argContent(arg)
+		if err != nil || v.spread {
+			return nil
+		}
+		if _, placeholder := placeholderSites(v.expr); !placeholder {
+			return nil
+		}
+	}
+	data := t.goTypeGivenMethods(fun)
+	if data == nil || data.Kind != "named" || t.getTypeMeta(t.getBaseTypeName(fun)).Methods["Apply"] != nil {
+		return nil
+	}
+	gen, ok := t.astTypeToTranspilerType(fun).(transpiler.GenericType)
+	if !ok || len(gen.Params) != len(data.TypeParams) {
+		return nil
+	}
+	ft, ok := t.instantiateGoType(data.Underlying, data.TypeParams, gen.Params).(transpiler.FuncType)
+	if !ok || transpiler.ContainsUnusable(ft) || t.namesBareGoGeneric(ft) {
+		return nil
+	}
+	return &ft
 }
 
 // goNamedFuncType returns the underlying function type of the non-generic Go

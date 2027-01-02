@@ -9,3 +9,7 @@ func (p Pred[T]) Not(x T) bool = !p(x)
 func (b Build[T]) Value(x T) T = b(x).V
 
 func Pick[T any](x T, b Bag[T] = Bag[T](MakeBag[T]())) T = if (b.Count() == 0) x else b[0]
+
+func (s Src) Run() int = s()
+
+func (t Thunk[T]) Force() T = t()
