@@ -1,0 +1,28 @@
+package main
+
+import . "martianoff/gala/examples/go_type_methods_conversion/lib"
+
+// Names of the program's own that are like the library's: a local alias
+// hides the type, and an unexported name is not the library's
+func level(n int) string = s"<$n>"
+
+func own() string {
+    type Level string
+    Level("local")
+}
+
+func main() {
+    Println(level(1).Size(), own())
+    // The argument holds a call
+    Println(Bag[int](Ints()).Count(), (Bag[int])(Ints()).Count())
+    // The lambda takes its parameter's type from the conversion
+    val big = Pred[int]((x) => x > 1)
+    Println(big.Not(2), Pred[int](_ > 1).Not(1), big(5))
+    Println(Level(2).Down() match {
+        case 1 => "one"
+        case _ => "other"
+    }, Some(Level(3)).Map((l) => l.Down()))
+    // A value of the type is indexed as before
+    val bag = Bag[int](Ints())
+    Println(bag[1], Bag[int](Ints())[0])
+}

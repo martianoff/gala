@@ -1,0 +1,7 @@
+package lib
+
+func (l Level) Down() Level = l - 1
+
+func (b Bag[T]) Count() int = b.Size()
+
+func (p Pred[T]) Not(x T) bool = !p(x)

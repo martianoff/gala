@@ -2899,6 +2899,26 @@ func (t *galaASTTransformer) goDataWithGalaMethods(fun ast.Expr, meta *transpile
 	return t.dotImportedGoTypeWithGalaMethods(name)
 }
 
+// goTypeGivenMethods is the Go type info of the type expr names, type
+// arguments aside, where GALA gives a type declared in Go methods; nil for
+// any other, and for a value.
+func (t *galaASTTransformer) goTypeGivenMethods(expr ast.Expr) *transpiler.GoTypeData {
+	base, _ := splitCallFunTypeArgs(ast.Unparen(expr))
+	switch b := base.(type) {
+	case *ast.Ident:
+		if t.shadowingScope(b.Name) != nil {
+			return nil
+		}
+	case *ast.SelectorExpr:
+		if !t.isImportIdent(b.X) {
+			return nil
+		}
+	default:
+		return nil
+	}
+	return t.goDataWithGalaMethods(base, t.getTypeMeta(t.getBaseTypeName(base)))
+}
+
 // tryTransformCompanionApplyOrStructCtor handles Section 10 of the call
 // dispatcher. When the call target is a registered type with either:
 //
@@ -3032,7 +3052,11 @@ func (t *galaASTTransformer) tryTransformCompanionApplyOrStructCtor(
 		fields, ok := t.structFields[resolvedTypeName]
 		if ok && len(args) > len(fields) && !typeMeta.IsSealed && !t.positionalCtorIsUnavailable(typeMeta, fields, len(fields)) {
 			if len(args) == 1 && !spread && t.convertsToGoTypeWithGalaMethods(fun, typeMeta, args[0]) {
-				return true, &ast.CallExpr{Fun: fun, Args: args}, nil
+				// Its type is recorded here, where fun is known to be the type:
+				// later a bare name could be read as another's.
+				conversion := &ast.CallExpr{Fun: fun, Args: args}
+				t.exprTypeCache[conversion] = t.astTypeToTranspilerType(fun)
+				return true, conversion, nil
 			}
 			return true, nil, structTooManyArgsError(origTypeName, fields, len(args), line, col)
 		}
@@ -9056,7 +9080,8 @@ func (t *galaASTTransformer) goTypeKey(name string) string {
 // (`Pred[int]`, `iter.Seq[string]`) instantiated with them. It returns nil
 // otherwise, including for a generic alias or Go named type written without
 // its type arguments, which names no type yet, and for an indexed value
-// (`fns[0](...)`).
+// (`fns[0](...)`). A Go type with a companion Apply that GALA gives it is
+// called through that.
 func (t *galaASTTransformer) conversionFuncType(fun ast.Expr) *transpiler.FuncType {
 	name := t.extractFuncName(fun)
 	if name == "" {
@@ -9077,6 +9102,14 @@ func (t *galaASTTransformer) conversionFuncType(fun ast.Expr) *transpiler.FuncTy
 		// Any number of results, as goNamedFuncType allows.
 		if ft, ok := t.goDefinedUnderlying(t.astTypeToTranspilerType(fun), nil).(transpiler.FuncType); ok {
 			return &ft
+		}
+		// As below: GALA's metadata hides the type's from goDefinedUnderlying.
+		if data := t.goTypeGivenMethods(f); data != nil && data.Kind == "named" && t.getTypeMeta(name).Methods["Apply"] == nil {
+			if gen, ok := t.astTypeToTranspilerType(fun).(transpiler.GenericType); ok && len(gen.Params) == len(data.TypeParams) {
+				if ft, ok := t.instantiateGoType(data.Underlying, data.TypeParams, gen.Params).(transpiler.FuncType); ok {
+					return &ft
+				}
+			}
 		}
 		return nil
 	}

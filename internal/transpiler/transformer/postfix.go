@@ -504,7 +504,7 @@ func (t *galaASTTransformer) resolveIndexAccess(base ast.Expr, ix indexSrc) (ast
 	}
 	if len(indices) == 1 {
 		idx := &ast.IndexExpr{X: base, Index: indices[0]}
-		if !instantiates && !genericMethod {
+		if !instantiates && !genericMethod && t.goTypeGivenMethods(written) == nil {
 			t.markIndex(idx, written)
 		}
 		return idx, nil
