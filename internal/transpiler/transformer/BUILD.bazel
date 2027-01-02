@@ -677,6 +677,7 @@ go_test(
         "native_walk_export_test.go",
         "native_walk_helpers_test.go",
         "native_walk_test.go",
+        "package_named_gala_local_test.go",
     ],
     data = glob(["testdata/walk_golden/**"]) + [
         "//:all_gala_sources",

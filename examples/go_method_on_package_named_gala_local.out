@@ -1,0 +1,6 @@
+env:HOME env:PATH
+11
+15
+a/|b
+true 3 0 h:1
+Left(2) Right(5) Left(3) Right(5)

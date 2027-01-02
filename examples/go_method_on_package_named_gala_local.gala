@@ -1,0 +1,67 @@
+package main
+
+import (
+    . "martianoff/gala/go_interop"
+    "math/rand"
+    "net"
+    "os"
+    "path"
+    "slices"
+    "strings"
+)
+
+// Calls of methods on GALA values in locals named like an imported Go package,
+// where the package has a function of the method's name
+
+struct Env(prefix string)
+
+func (e Env) Getenv(name string) string = e.prefix + name
+
+struct Finder(base int)
+
+func (f Finder) IndexFunc(xs []int, pred func(int) bool) int = f.base + slices.IndexFunc(xs, pred)
+
+struct Dice(base int64)
+
+func (d Dice) Int63n(n int64) int64 = d.base + n
+
+struct Hosts(sep string)
+
+func (h Hosts) JoinHostPort(host string, port string) string = host + h.sep + port
+
+func same[T any](x T) T = x
+
+func named(os Env) = Println(os.Getenv(name = "HOME"), os.Getenv("PATH"))
+
+func lambda(slices Finder) = Println(slices.IndexFunc(SliceOf(1, 2, 3), (x) => x > 1))
+
+func generic(rand Dice) = Println(rand.Int63n(same(5)))
+
+func spread(net Hosts) = Println(net.JoinHostPort(path.Split("a/b")))
+
+val rate = "abc"
+
+func main() {
+    named(Env("env:"))
+    lambda(Finder(10))
+    generic(Dice(10))
+    spread(Hosts("|"))
+    // The package, where no local has its name
+    Println(os.Getpid() > 0, slices.Max(SliceOf(1, 3, 2)), rand.Intn(1), net.JoinHostPort("h", "1"))
+    // A name the block binds further down is not bound at an early return
+    val words = (b bool) => {
+        if (b) {
+            return Left(strings.Fields("a b").Size())
+        }
+        val strings = 5
+        Right[int, int](strings)
+    }
+    val size = (b bool) => {
+        if (b) {
+            return Left(rate.Size())
+        }
+        val rate = 5
+        Right[int, int](rate)
+    }
+    Println(words(true), words(false), size(true), size(false))
+}

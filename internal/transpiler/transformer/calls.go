@@ -4820,9 +4820,82 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 
 	if ctx.funcMeta == nil && ctx.applyMethodMeta == nil && ctx.goFuncParamTypes != nil && len(args.list) > 0 {
 		ctx.goSig = t.lookupGoCallSignature(&ast.CallExpr{Fun: fun})
+		if ctx.goSig == nil {
+			ctx.goSig, ctx.goFuncParamTypes = t.galaSignatureLikeGo(fun, ctx.goFuncParamTypes)
+		}
 	}
 
 	return ctx
+}
+
+// galaSignatureLikeGo is the signature of fun, a method or function field of a
+// GALA value in a local named like a Go package, where the package has a
+// function of the name: params are that function's parameter types, which the
+// arguments are typed by. The signature is the callee's own, with its parameter
+// names, and nil unless each of its parameters has the type the function's has.
+// Of a generic function, a parameter that is a function over its type
+// parameters is replaced in params by the callee's own, the other being no type
+// here; there is no signature then.
+func (t *galaASTTransformer) galaSignatureLikeGo(fun ast.Expr, params []transpiler.Type) (*transpiler.GoFuncSignature, []transpiler.Type) {
+	sel, ok := ast.Unparen(fun).(*ast.SelectorExpr)
+	if !ok {
+		return nil, params
+	}
+	id, ok := sel.X.(*ast.Ident)
+	if !ok || t.bindingScope(id.Name) == nil || !t.importManager.IsPackage(id.Name) {
+		return nil, params
+	}
+	pkg := t.goTypeInfo.GetFuncSignature(id.Name + "." + sel.Sel.Name)
+	own := t.galaMemberSignature(t.getExprTypeNameManual(id), sel.Sel.Name)
+	if pkg == nil || own == nil || len(own.Params) != len(pkg.Params) || len(params) != len(pkg.Params) || own.IsVariadic != pkg.IsVariadic {
+		return nil, params
+	}
+	if len(pkg.TypeParams) == 0 {
+		for i, p := range own.Params {
+			if !t.sameGoType(p.Type, pkg.Params[i].Type) {
+				return nil, params
+			}
+		}
+		return own, params
+	}
+	typed := slices.Clone(params)
+	for i, p := range own.Params {
+		want, isFunc := p.Type.(transpiler.FuncType)
+		generic, ok := params[i].(transpiler.FuncType)
+		if isFunc && ok && typeMentionsTypeParam(generic, pkg.TypeParams) && len(want.Params) == len(generic.Params) && len(want.Results) == len(generic.Results) {
+			typed[i] = want
+		}
+	}
+	return nil, typed
+}
+
+// galaMemberSignature is the signature of the method, or field of a function
+// type, name of a GALA type that is not generic; nil where there is none, or a
+// method is generic or lends a parameter.
+func (t *galaASTTransformer) galaMemberSignature(typ transpiler.Type, name string) *transpiler.GoFuncSignature {
+	_, meta, _, ok := t.receiverTypeInfo(typ)
+	if !ok || meta == nil || len(meta.TypeParams) > 0 {
+		return nil
+	}
+	if m := meta.Methods[name]; m != nil {
+		if len(m.TypeParams) > 0 || m.IsGeneric || m.InoutParams != nil || len(m.ParamNames) != len(m.ParamTypes) {
+			return nil
+		}
+		sig := &transpiler.GoFuncSignature{IsVariadic: m.Variadic}
+		for i, typ := range m.ParamTypes {
+			sig.Params = append(sig.Params, transpiler.GoParam{Name: m.ParamNames[i], Type: typ})
+		}
+		return sig
+	}
+	field, ok := t.structFieldTypes[t.resolveStructTypeName(stripTypeNameDecorations(receiverBase(typ).String()))][name].(transpiler.FuncType)
+	if !ok {
+		return nil
+	}
+	sig := &transpiler.GoFuncSignature{IsVariadic: field.Variadic}
+	for _, typ := range field.Params {
+		sig.Params = append(sig.Params, transpiler.GoParam{Type: typ})
+	}
+	return sig
 }
 
 // structCtorSlotArgs returns, for the construction fun of the generic struct

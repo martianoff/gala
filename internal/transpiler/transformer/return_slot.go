@@ -3,6 +3,7 @@ package transformer
 import (
 	"errors"
 	"go/ast"
+	"maps"
 	"slices"
 
 	"martianoff/gala/galaerr"
@@ -50,11 +51,42 @@ type returnSlot struct {
 // value) in a fillable slot that had no settled type when it was reached.
 // value is the expression emitted for it so far, replaced wherever it appears
 // once the value is settled; scope is the lexical scope it is lowered in
-// again.
+// again, and bound the names bound there then (boundNow): one the block binds
+// further down is not in scope at the return.
 type deferredReturn struct {
 	value ast.Expr
 	expr  exprSrc
 	scope *scope
+	bound []map[string]bool
+}
+
+// boundNow is the names bound in s and each scope around it, innermost first.
+func (s *scope) boundNow() []map[string]bool {
+	var bound []map[string]bool
+	for ; s != nil; s = s.parent {
+		bound = append(bound, maps.Clone(s.vals))
+	}
+	return bound
+}
+
+// withBound takes the names bound in s, and the scopes around it, since bound
+// (boundNow) out of them, and returns the function that puts them back.
+func (s *scope) withBound(bound []map[string]bool) func() {
+	var back []func()
+	for _, then := range bound {
+		for name := range maps.Clone(s.vals) {
+			if _, ok := then[name]; !ok {
+				back = append(back, saveEntry(s.vals, name), saveEntry(s.valTypes, name),
+					saveEntry(s.boxedVals, name), saveEntry(s.mutable, name), saveEntry(s.sendable, name))
+			}
+		}
+		s = s.parent
+	}
+	return func() {
+		for _, restore := range back {
+			restore()
+		}
+	}
 }
 
 // enterReturnSlot makes s the current return slot and returns the function
@@ -244,7 +276,7 @@ func (t *galaASTTransformer) lowerFillingValue(e exprSrc, deferUnsettled bool) (
 		t.returnSlot.givesTry = true // a `Failure(e)`, or no value a Go call goes with
 	}
 	t.returnSlot.deferred = append(t.returnSlot.deferred, deferredReturn{
-		value: expr, expr: e, scope: t.currentScope,
+		value: expr, expr: e, scope: t.currentScope, bound: t.currentScope.boundNow(),
 	})
 	return expr, nil
 }
@@ -321,7 +353,14 @@ func (t *galaASTTransformer) settleReturnSlot(body *ast.BlockStmt) error {
 		t.currentScope = d.scope
 		// Against the body's slot, so a value of a Go-results lambda is
 		// checked (see lowerGoResultsValue).
+		rebind := d.scope.withBound(d.bound)
 		expr, err := t.lowerResultAgainst(d.expr, t.resultSlot(s.typ), false)
+		settles := filled
+		if err == nil {
+			expr = t.unwrapImmutable(expr)
+			settles = settles || t.isSettledType(t.getExprTypeName(expr))
+		}
+		rebind()
 		// A constructor with no type argument that is itself the value of an
 		// unfilled slot (`return Failure(e)`) is the lambda's missing result
 		// type, which is what the user has to annotate. One nested deeper
@@ -332,8 +371,7 @@ func (t *galaASTTransformer) settleReturnSlot(body *ast.BlockStmt) error {
 			}
 			return t.semanticErrorAtNode(d.expr.at(), unresolvedLambdaResultMsg)
 		}
-		expr = t.unwrapImmutable(expr)
-		if !filled && !t.isSettledType(t.getExprTypeName(expr)) {
+		if !settles {
 			return t.semanticErrorAtNode(d.expr.at(), unresolvedLambdaResultMsg)
 		}
 		settled[d.value] = expr

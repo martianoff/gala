@@ -519,6 +519,14 @@ gala_exec_test(
     expected = "go_method_on_package_named_local.out",
 )
 
+# ... and on a local of a GALA type (#2048)
+gala_exec_test(
+    name = "go_method_on_package_named_gala_local",
+    src = "go_method_on_package_named_gala_local.gala",
+    expected = "go_method_on_package_named_gala_local.out",
+    deps = ["//go_interop"],
+)
+
 gala_exec_test(
     name = "go_generic_multireturn_destructure",
     src = "go_generic_multireturn_destructure.gala",
