@@ -834,6 +834,9 @@ func (t *galaASTTransformer) unmarkedAstType(expr ast.Expr) transpiler.Type {
 	return transpiler.NilType{}
 }
 
+// getBaseTypeName is the name the type expr spells is looked up by, without
+// its type arguments or pointer: `pkg.Name`, under the package's own name, for
+// a qualified one (see goNamesake).
 func (t *galaASTTransformer) getBaseTypeName(expr ast.Expr) string {
 	switch e := expr.(type) {
 	case *ast.Ident:
@@ -848,6 +851,9 @@ func (t *galaASTTransformer) getBaseTypeName(expr ast.Expr) string {
 		return t.getBaseTypeName(e.X)
 	case *ast.SelectorExpr:
 		if x, ok := e.X.(*ast.Ident); ok {
+			if name := t.goNamesake(x.Name, e.Sel.Name); name != "" {
+				return name
+			}
 			if t.importManager.IsPackage(x.Name) {
 				pkgName := x.Name
 				if actual, ok := t.importManager.ResolveAlias(pkgName); ok {
@@ -861,6 +867,41 @@ func (t *galaASTTransformer) getBaseTypeName(expr ast.Expr) string {
 		return "func"
 	}
 	return ""
+}
+
+// goNamesake is the name to look up `qualifier.name` by where the qualifier is
+// a Go import and a GALA package of the same name has a type of that name
+// (`nh.Header` of net/http in or beside a GALA package http), "" elsewhere:
+// GALA's type is filed as `http.Header`, and the Go one is not it. Spelled
+// with the import's path, `net/http.Header`, it is the name of no GALA type.
+func (t *galaASTTransformer) goNamesake(qualifier, name string) string {
+	if t.importManager == nil {
+		return ""
+	}
+	entry, isGala, ok := t.importForQualifier(qualifier)
+	if !ok || isGala || entry.IsDot {
+		return ""
+	}
+	pkg, _ := t.importManager.ResolveAlias(qualifier)
+	if t.typeMetas[pkg+"."+name] == nil {
+		return ""
+	}
+	return entry.Path + "." + name
+}
+
+// typeLookupName is the name to look up the GALA type a callee names by: the
+// qualified name extractTypeNameFromExpr gives, or goNamesake's.
+func (t *galaASTTransformer) typeLookupName(fun ast.Expr) string {
+	base, _ := splitCallFunTypeArgs(fun)
+	if sel, ok := base.(*ast.SelectorExpr); ok {
+		if x, ok := sel.X.(*ast.Ident); ok {
+			if name := t.goNamesake(x.Name, sel.Sel.Name); name != "" {
+				return name
+			}
+		}
+	}
+	_, qualified := extractTypeNameFromExpr(fun)
+	return qualified
 }
 
 // isTypeBaseExpr reports whether a call-target expression names a type (as

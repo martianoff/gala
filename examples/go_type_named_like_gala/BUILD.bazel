@@ -1,0 +1,12 @@
+load("@rules_gala//gala:defs.bzl", "gala_exec_test")
+
+# A Go type with the name of a GALA one in a package of the same name (#2002)
+gala_exec_test(
+    name = "go_type_named_like_gala",
+    src = "main.gala",
+    expected = "main.out",
+    deps = [
+        "//examples/go_type_named_like_gala/http",
+        "//go_interop",
+    ],
+)

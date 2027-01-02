@@ -229,11 +229,7 @@ func (t *galaASTTransformer) isImmutableField(xType transpiler.Type, selExpr *as
 	// A Go type has no Immutable fields. Its package NAME can match a GALA
 	// package (io/fs's `fs.FileInfo` beside GALA's `fs.FileInfo`), so the
 	// name-keyed lookups below must not see it.
-	base := xType
-	if p, ok := base.(transpiler.PointerType); ok {
-		base = p.Elem
-	}
-	if nt, ok := base.(transpiler.NamedType); ok && t.isGoTyped(nt) {
+	if t.isGoNamed(xType) {
 		return false
 	}
 	xTypeName := xType.String()

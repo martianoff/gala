@@ -1,0 +1,18 @@
+package main
+
+import (
+    "martianoff/gala/examples/go_type_named_like_gala/http"
+    "martianoff/gala/go_interop"
+    nh "net/http"
+)
+
+// Both packages called http are imported here
+func both(key string) nh.Header = nh.Header{key: go_interop.SliceOf("both")}
+
+func main() {
+    Println(http.Make().Get("n"), http.Conv(http.Make()).Get("n"), both("K").Get("k"))
+    var c = nh.Cookie{Name: "m", Value: "main"}
+    val own = http.Cookie("own", 4)
+    Println(http.Lit().Value, http.Named().Value, http.Partial(), http.Param(c, &c))
+    Println(http.Addr(), http.Own(), c.Value, own.Value + 1, http.Header(Name = "x", Value = "y"))
+}

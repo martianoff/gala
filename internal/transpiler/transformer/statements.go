@@ -419,9 +419,7 @@ func (t *galaASTTransformer) lowerShortVarDecl(d shortVarDecl, mutable bool) (as
 	for i, idCtx := range idsCtx {
 		name := idCtx.text
 		typeName := t.getExprTypeName(rhsExprs[i])
-		if qName := t.lookupTypeName(typeName.String()); !qName.IsNil() {
-			typeName = qName
-		}
+		typeName = t.declaredNamed(typeName)
 		captured := t.closureVarIn(typeName, inits[i])
 		if mutable {
 			t.addVar(name, typeName)
@@ -493,9 +491,7 @@ func (t *galaASTTransformer) shortVarDeclFromMultiValue(
 		if typeName.IsNil() {
 			return typeName
 		}
-		if qName := t.lookupTypeName(typeName.String()); !qName.IsNil() {
-			typeName = qName
-		}
+		typeName = t.declaredNamed(typeName)
 		return typeName
 	}
 

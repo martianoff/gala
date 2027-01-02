@@ -1,0 +1,41 @@
+package http
+
+import (
+    . "martianoff/gala/go_interop"
+    nh "net/http"
+)
+
+// Types named like those of net/http, in a package named like it: nh.Header
+// and nh.Cookie are still Go's.
+
+struct Header(Name string, Value string)
+
+struct Cookie(Name string, Value int = 3)
+
+sealed type Server {
+    case Up(Addr string)
+    case Down()
+}
+
+val Key = "N"
+
+func Make() nh.Header = nh.Header{Key: SliceOf("v")}
+
+func Conv(m map[string][]string) nh.Header = nh.Header(m)
+
+func Lit() nh.Cookie = nh.Cookie{Name: "a", Value: "lit"}
+
+func Named() nh.Cookie = nh.Cookie(Name = "a", Value = "named")
+
+func Partial() string {
+    val c = nh.Cookie{Name: "p"}
+    var d = nh.Cookie(Name = "q")
+    d.Value = "set"
+    s"${c.Name}[${c.Value}] ${d.Name}[${d.Value}]"
+}
+
+func Param(c nh.Cookie, p *nh.Cookie) string = s"${c.Value} ${p.Value}"
+
+func Addr() string = nh.Server{Addr: "x"}.Addr
+
+func Own() string = s"${Cookie("o")} ${Header(Name = "h", Value = "v").Value} ${Up("up").Addr}"

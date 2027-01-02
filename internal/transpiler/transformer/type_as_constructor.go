@@ -43,7 +43,7 @@ func (t *galaASTTransformer) checkTypeUsedAsConstructor(fun ast.Expr, line, col 
 	// already been qualified into a SelectorExpr by the time it gets here, so
 	// both spellings have to be decoded. Anything else (an index expression, a
 	// call result) is not a type name and is left alone.
-	typeName, qualifiedName := extractTypeNameFromExpr(fun)
+	typeName, _ := extractTypeNameFromExpr(fun)
 	if typeName == "" {
 		return nil
 	}
@@ -69,7 +69,7 @@ func (t *galaASTTransformer) checkTypeUsedAsConstructor(fun ast.Expr, line, col 
 	case *ast.Ident:
 		meta = t.getTypeMeta(typeName)
 	case *ast.SelectorExpr:
-		meta = t.getTypeMeta(qualifiedName)
+		meta = t.getTypeMeta(t.typeLookupName(fun))
 	default:
 		return nil
 	}

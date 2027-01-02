@@ -194,6 +194,28 @@ func (t *galaASTTransformer) isGoTyped(nt transpiler.NamedType) bool {
 	return nt.ImportPath != "" && !t.galaPkgPaths[nt.ImportPath]
 }
 
+// isGoNamed reports whether typ, or what it points to, is a Go type (isGoTyped).
+func (t *galaASTTransformer) isGoNamed(typ transpiler.Type) bool {
+	if p, ok := typ.(transpiler.PointerType); ok {
+		typ = p.Elem
+	}
+	nt, ok := typ.(transpiler.NamedType)
+	return ok && t.isGoTyped(nt)
+}
+
+// declaredNamed is the GALA type of the name typ spells, for the type of a
+// binding, or typ where GALA declares none. A Go type is itself, whatever
+// GALA type shares its package's name and its own.
+func (t *galaASTTransformer) declaredNamed(typ transpiler.Type) transpiler.Type {
+	if t.isGoNamed(typ) {
+		return typ
+	}
+	if named := t.lookupTypeName(typ.String()); !named.IsNil() {
+		return named
+	}
+	return typ
+}
+
 // resolveTypeQualifier emits the package-qualified type v (v.Package != "",
 // not std) as this file refers to it — the transformer's one resolver for a
 // type's qualifier:

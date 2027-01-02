@@ -306,9 +306,7 @@ func (t *galaASTTransformer) lowerValDecl(d bindingDecl) (ast.Decl, error) {
 					typeName = callReturns[i]
 				}
 			}
-			if qName := t.lookupTypeName(typeName.String()); !qName.IsNil() {
-				typeName = qName
-			}
+			typeName = t.declaredNamed(typeName)
 			t.addDeclaredVal(name, typeName)
 			if annotType != nil && t.certainType(annotType) {
 				t.markWrittenType(name)
@@ -375,9 +373,7 @@ func (t *galaASTTransformer) lowerValDecl(d bindingDecl) (ast.Decl, error) {
 			}
 		}
 
-		if qName := t.lookupTypeName(typeName.String()); !qName.IsNil() {
-			typeName = qName
-		}
+		typeName = t.declaredNamed(typeName)
 
 		init := initializerOf(t.exprsOf(d.exprs), i, len(namesCtx))
 		certain := t.certainBinding(annotType, init, typeName, inits, i) ||
@@ -575,9 +571,7 @@ func (t *galaASTTransformer) lowerTupleDestructure(d bindingDecl, mutable bool) 
 		}
 		if mutable {
 			// As lowerVarDecl registers a var's type.
-			if qName := t.lookupTypeName(componentType.String()); !qName.IsNil() {
-				componentType = qName
-			}
+			componentType = t.declaredNamed(componentType)
 			t.addVar(name, componentType)
 			t.markMutable(name)
 		} else {
@@ -824,9 +818,7 @@ func (t *galaASTTransformer) lowerVarDecl(d bindingDecl) (ast.Decl, error) {
 			}
 		}
 
-		if qName := t.lookupTypeName(typeName.String()); !qName.IsNil() {
-			typeName = qName
-		}
+		typeName = t.declaredNamed(typeName)
 
 		var annot transpiler.Type
 		if d.typ.ok() {
@@ -2105,10 +2097,7 @@ func (t *galaASTTransformer) lowerParam(p paramDecl, requireType bool) (*ast.Fie
 		}
 		declared = t.astTypeToTranspilerType(typ)
 	}
-	qualified := declared
-	if qName := t.lookupTypeName(declared.String()); !qName.IsNil() {
-		qualified = qName
-	}
+	qualified := t.declaredNamed(declared)
 	// A parameter is a plain Go parameter whatever its keyword; only `var`
 	// makes it reassignable, for a function and a lambda alike. An `inout`
 	// one is a place the body reads and writes through its pointer.

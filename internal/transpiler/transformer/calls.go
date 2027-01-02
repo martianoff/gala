@@ -4299,8 +4299,8 @@ func (t *galaASTTransformer) resolveNamedArgExpectedFuncType(fun ast.Expr, argNa
 	// AND non-lambda named args (so the call-site expected type can drive
 	// inference of nested generic method calls).
 	if callCtx.structFieldExpectedTypes != nil {
-		if funcName := t.extractFuncName(fun); funcName != "" {
-			_, resolvedTypeName := t.getTypeMetaResolved(funcName)
+		if typeName := t.typeLookupName(fun); typeName != "" {
+			_, resolvedTypeName := t.getTypeMetaResolved(typeName)
 			if resolvedTypeName != "" {
 				resolved := t.resolveStructTypeName(resolvedTypeName)
 				if fieldTypes, ok := t.structFieldTypes[resolved]; ok {
@@ -4385,12 +4385,12 @@ func (t *galaASTTransformer) resolveNamedArgExpectedFuncType(fun ast.Expr, argNa
 // package (from the call's qualified name) so a same-named variant in a
 // sibling package cannot shadow the local one; see findSealedVariant.
 func (t *galaASTTransformer) sealedVariantForCall(fun ast.Expr, line, col int) (*transpiler.SealedVariant, *transpiler.TypeMetadata, error) {
-	typeName, qualifiedName := extractTypeNameFromExpr(fun)
+	typeName, _ := extractTypeNameFromExpr(fun)
 	if typeName == "" {
 		return nil, nil, nil
 	}
 	variantPkg := ""
-	if qualifiedName != "" {
+	if qualifiedName := t.typeLookupName(fun); qualifiedName != "" {
 		resolvedTypeName := t.resolveStructTypeName(qualifiedName)
 		if idx := strings.LastIndex(resolvedTypeName, "."); idx != -1 {
 			variantPkg = resolvedTypeName[:idx]
@@ -4671,7 +4671,7 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 
 	// Struct construction context: collect field types so lambdas passed
 	// as positional struct args can infer their parameter types.
-	if funcName := t.extractFuncName(fun); funcName != "" {
+	if funcName := t.typeLookupName(fun); funcName != "" {
 		typeMeta, resolvedTypeName := t.getTypeMetaResolved(funcName)
 		if typeMeta != nil {
 			resolved := t.resolveStructTypeName(resolvedTypeName)
@@ -4752,7 +4752,7 @@ func (t *galaASTTransformer) collectFunctionCallContext(fun ast.Expr, args argsS
 	// the lambda body with no expected return type and fail to emit the
 	// `func() string` return signature.
 	if ctx.funcMeta == nil {
-		if funcName := t.extractFuncName(fun); funcName != "" {
+		if funcName := t.typeLookupName(fun); funcName != "" {
 			typeMeta, _ := t.getTypeMetaResolved(funcName)
 			if typeMeta != nil {
 				if applyMeta, hasApply := typeMeta.Methods["Apply"]; hasApply {
@@ -6281,7 +6281,7 @@ func (t *galaASTTransformer) handleNamedArgsCall(fun ast.Expr, args []ast.Expr, 
 	// 2. GALA struct or sealed variant companion? Use qualifiedName so a
 	// Go struct type (e.g., "go_struct_bridge.Cookie") does NOT resolve
 	// to a same-named GALA type.
-	resolvedTypeName := t.resolveStructTypeName(qualifiedName)
+	resolvedTypeName := t.resolveStructTypeName(t.typeLookupName(fun))
 	if fields, ok := t.structFields[resolvedTypeName]; ok && t.goStructWithGalaMethods(fun, resolvedTypeName) == nil {
 		meta := t.getTypeMeta(resolvedTypeName)
 		// Sealed variant companion (empty struct with Apply method).
