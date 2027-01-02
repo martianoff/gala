@@ -2251,7 +2251,9 @@ func (t *galaASTTransformer) snapshotTrialLowering() func() {
 	mismatches, mismatchTypes := t.operandMismatches, len(t.mismatchTypes)
 	usedDot, mutable := maps.Clone(t.importManager.usedDotImports), maps.Clone(t.mutableVars)
 	goCtor, untypable := t.goCtor, t.goCtor != nil && t.goCtor.untypable
+	probes := t.argProbes.count()
 	return func() {
+		t.argProbes.forget(probes)
 		// What a Go constructor's default noted is its own lowering's.
 		if goCtor != nil {
 			goCtor.untypable = untypable

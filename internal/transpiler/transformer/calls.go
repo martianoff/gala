@@ -5896,6 +5896,8 @@ func (t *galaASTTransformer) transformCallWithArgsCtx(fun ast.Expr, c callSrc) (
 		return nil, err
 	}
 
+	defer t.keepArgProbes()()
+
 	// Consume the expected-type hint (pushed by lowerAgainst
 	// for the immediately-enclosing call). Removed eagerly so nested arg
 	// transforms inside this call don't pick up the outer call's expectation
@@ -10678,7 +10680,7 @@ func (t *galaASTTransformer) inferTypeArgsFromNonLambdaArgs(typeParams []string,
 			t.collectReferencedParams(paramType, typeParams, otherBlocked)
 			continue
 		}
-		expr, err := t.lowerExpr(a.expr)
+		expr, err := t.probeArg(a.expr)
 		if err != nil {
 			t.collectReferencedParams(paramType, typeParams, unseen)
 			t.collectReferencedParams(paramType, typeParams, otherBlocked)
@@ -11994,22 +11996,25 @@ func withoutKeys(subst typeSubstMap, drop map[string]transpiler.Type) typeSubstM
 // the slot's type when lowered against it (`id(1)` against a float64 slot);
 // against its own default type it keeps the binding either way. The
 // lowerings are trials: what they record, and any scoped state a failed one
-// leaves, is undone.
+// leaves, is undone. The answer is kept with the probes of the call being
+// lowered (see keepByNameAnswer).
 func (t *galaASTTransformer) hasOwnByNameType(expr exprSrc, weakSlot transpiler.Type) bool {
 	if t.needsExpectedType(expr) {
 		return false
 	}
-	restore := t.captureScopedState()
-	undo := t.snapshotTrialLowering()
-	defer func() {
-		undo()
-		restore()
-	}()
-	lowered, err := t.lowerExpr(expr)
-	if err != nil {
-		return false
-	}
-	return t.ownByNameType(expr, lowered, weakSlot)
+	return t.keepByNameAnswer(expr, nil, weakSlot, func() bool {
+		restore := t.captureScopedState()
+		undo := t.snapshotTrialLowering()
+		defer func() {
+			undo()
+			restore()
+		}()
+		lowered, err := t.lowerExpr(expr)
+		if err != nil {
+			return false
+		}
+		return t.ownByNameType(expr, lowered, weakSlot)
+	})
 }
 
 // hasOwnLoweredByNameType is hasOwnByNameType for expr already lowered, as
@@ -12018,13 +12023,15 @@ func (t *galaASTTransformer) hasOwnLoweredByNameType(expr exprSrc, lowered ast.E
 	if t.needsExpectedType(expr) {
 		return false
 	}
-	restore := t.captureScopedState()
-	undo := t.snapshotTrialLowering()
-	defer func() {
-		undo()
-		restore()
-	}()
-	return t.ownByNameType(expr, lowered, weakSlot)
+	return t.keepByNameAnswer(expr, lowered, weakSlot, func() bool {
+		restore := t.captureScopedState()
+		undo := t.snapshotTrialLowering()
+		defer func() {
+			undo()
+			restore()
+		}()
+		return t.ownByNameType(expr, lowered, weakSlot)
+	})
 }
 
 // ownByNameType is hasOwnByNameType's test of expr, lowered on its own as
