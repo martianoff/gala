@@ -1,0 +1,14 @@
+m Array(a) 1 | d Array(a) 1
+m Array(a) 1
+copy 5 copy 5
+2 l x3
+Circle(3) shape c shape d
+p Array(a) 1 d Array(a) 1
+q 2 text
+w 11 o 11
+w 11 w 11
+w 11 v 11 b 1
+w 1 w 1
+x 0 1
+w 11 v 1
+w 11

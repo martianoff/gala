@@ -1,0 +1,59 @@
+package main
+
+import (
+    "errors"
+    "os"
+    "strconv"
+)
+
+// A Try fails on the error of a Go call its thunk ends in, also where the call
+// is a branch of an if or a match, or an error-only one stands in parentheses.
+
+func fail() error = errors.New("boom")
+
+func branch(s string, other bool) Try[int] = Try(() => if (other) strconv.Atoi(s + "0") else strconv.Atoi(s))
+
+func kind(s string) Try[int] = Try(() => s match {
+    case "" => strconv.Atoi("0")
+    case "n" => if (s.Size() > 1) strconv.Atoi("1") else strconv.Atoi("x")
+    case _ => (strconv.Atoi(s))
+})
+
+func inBlock(s string) Try[int] = Try(() => {
+    val t = s + "1"
+    if (t.Size() > 2) strconv.Atoi(t) else strconv.Atoi("x")
+})
+
+// Where the thunk gives a Try the branches stay one
+func nested(s string, c bool) Try[Try[int]] = Try(() => if (c) strconv.Atoi(s) else strconv.Atoi("0"))
+
+func beside(s string) Try[Try[int]] = Try(() => {
+    if (s == "") {
+        return Success(0)
+    }
+    val t = if (s == "x") strconv.Atoi("x") else strconv.Atoi(s)
+    t
+})
+
+func main() {
+    Println("if", branch("4", true), branch("4", false), branch("x", false).IsFailure())
+    Println("match", kind(""), kind("n").IsFailure(), kind("5"))
+    Println("block", inBlock("23"), inBlock("2").IsFailure())
+    val c = 1 < 2
+    val inferred = Try(() => if (c) strconv.Atoi("x") else strconv.Atoi("4"))
+    Println("inferred", inferred.IsFailure(), inferred.Map((n) => n + 1).GetOrElse(-1))
+    val early = Try(() => {
+        if (!c) {
+            return strconv.Atoi("7")
+        }
+        if (c) strconv.Atoi("8") else strconv.Atoi("9")
+    })
+    Println("early", early)
+    Println("by name", Try(if (c) strconv.Atoi("3") else strconv.Atoi("4")), Try(if (!c) 1 else 2))
+    Println("error only", Try(() => (fail())).IsFailure(), Try(() => (os.Remove("no-such-file"))).IsFailure(), Try((fail())).IsFailure())
+    Println("error branch", Try(() => if (c) (fail()) else (os.Remove("no-such-file"))).IsFailure())
+    Println("nested", nested("3", true), nested("x", true).IsSuccess(), Try[Try[int]](if (c) strconv.Atoi("3") else strconv.Atoi("4")))
+    Println("beside", beside(""), beside("x").IsSuccess(), beside("5"))
+    // A branch with a Try of its own keeps every branch one
+    Println("own", Try(() => if (c) Success(1) else strconv.Atoi("4")))
+}

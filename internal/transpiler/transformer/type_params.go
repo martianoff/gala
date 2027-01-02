@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/token"
 	"slices"
+	"strconv"
 
 	"martianoff/gala/internal/transpiler"
 )
@@ -323,15 +324,37 @@ func (t *galaASTTransformer) onlyTypeParams(names []string) func() {
 // generic method lowers to, must then be able to name it too. It returns the
 // type parameters of the renamed receiver, in order, so that each lines up
 // with meta's parameter at its position; nil, renaming nothing, when src
-// writes no `_`.
-func nameWildcardReceiverTypeArgs(src typeSrc, recvType ast.Expr, meta *transpiler.TypeMetadata) []*ast.Field {
+// writes no `_` or not one argument per parameter.
+//
+// The metadata of a type declared in Go names no parameters, and package
+// main's own has none (meta is nil): `_` is named after its position there
+// (`_gala_wild_1`). One `_` alone keeps the name `any` in what stays a method
+// in Go (asFunc unset): another `_` or `any` in it means that parameter in the
+// generated Go (`func (b Box[_]) Self() Box[_]`). A function declares its type
+// parameters with constraints, where no parameter can be called `any`.
+func nameWildcardReceiverTypeArgs(src typeSrc, recvType ast.Expr, meta *transpiler.TypeMetadata, asFunc bool) []*ast.Field {
 	if star, ok := recvType.(*ast.StarExpr); ok {
 		recvType = star.X
 	}
 	_, args := splitCallFunTypeArgs(recvType)
 	written := receiverTypeArgTexts(src)
-	if meta == nil || len(args) != len(meta.TypeParams) || len(written) != len(args) || !slices.Contains(written, "_") {
+	if len(written) != len(args) || !slices.Contains(written, "_") {
 		return nil
+	}
+	var declared []string
+	if meta != nil {
+		declared = meta.TypeParams
+	}
+	if len(declared) != len(args) {
+		unnamed := 0
+		for _, name := range written {
+			if name == "_" {
+				unnamed++
+			}
+		}
+		if len(declared) > 0 || unnamed == 1 && !asFunc {
+			return nil
+		}
 	}
 	params := make([]*ast.Field, 0, len(args))
 	for _, arg := range args {
@@ -343,7 +366,11 @@ func nameWildcardReceiverTypeArgs(src typeSrc, recvType ast.Expr, meta *transpil
 		// `_` is lowered as Go's wildcard type, `any`.
 		id := arg.(*ast.Ident)
 		if written[i] == "_" {
-			id.Name = transpiler.WildcardTypeParamPrefix + meta.TypeParams[i]
+			name := strconv.Itoa(i + 1)
+			if len(declared) > 0 {
+				name = declared[i]
+			}
+			id.Name = transpiler.WildcardTypeParamPrefix + name
 		}
 		params = append(params, &ast.Field{Names: []*ast.Ident{ast.NewIdent(id.Name)}})
 	}

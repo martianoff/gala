@@ -1,0 +1,34 @@
+package main
+
+import "martianoff/gala/examples/cross_pkg_own_copy/lib"
+
+func main() {
+    val doc = lib.MakeDoc()
+    Println(doc.Copy(Name = "m").Show(), "|", doc.Show())
+    Println(lib.MakeDoc().Copy(Name = "m").Show())
+
+    // A parameter named like a field only the library can set is the method's
+    Println(doc.Copy(n = 5), doc.Copy(5))
+
+    Println(lib.MakeBox(1).Copy(Value = 2).Show(), lib.MakeBox("s").Copy(label = "x", times = 3))
+    Println(lib.Circle(2).Copy(R = 3), lib.Circle(2).Copy("c"), lib.Circle(2).Copy(label = "d"))
+
+    // Through a pointer the copy is a struct of its own
+    var held = lib.MakeDoc()
+    val ptr = &held
+    Println(ptr.Copy(Name = "p").Show(), held.Show())
+
+    Println(lib.MakePlain().Copy(Name = "q").Show(), lib.MakePlain().Copy())
+    Println(lib.MakeOwn().Copy(Name = "w").Show(), lib.MakeOwn().Copy().Show())
+    Println(lib.MakeAliased().Copy(Name = "w").Show(), lib.MakeExtra().Copy(Name = "w").Show())
+
+    val byPtr = lib.MakeByPtr()
+    Println(byPtr.Copy(Name = "w").Show(), lib.MakeByPtr().Copy(Name = "v").Show(), byPtr.Show())
+    Println(lib.MakeToPtr().Copy(Name = "w").Show(), lib.MakeInGo().Copy(Name = "w").Show())
+
+    var counted = lib.MakeCounted()
+    val first = counted.Copy(Name = "x")
+    Println(first.Name, first.Made(), counted.Made())
+    Println(lib.MakeNamed().Copy(Name = "w").Show(), lib.MakeWide().Copy(Name = "v").Show())
+    Println(lib.MakeHidden().Copy(Name = "w").Show())
+}

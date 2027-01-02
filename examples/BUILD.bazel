@@ -512,6 +512,13 @@ gala_exec_test(
     deps = ["//go_interop"],
 )
 
+# A method of a local named like a package gives one value (#1989)
+gala_exec_test(
+    name = "go_method_on_package_named_local",
+    src = "go_method_on_package_named_local.gala",
+    expected = "go_method_on_package_named_local.out",
+)
+
 gala_exec_test(
     name = "go_generic_multireturn_destructure",
     src = "go_generic_multireturn_destructure.gala",
@@ -7008,6 +7015,13 @@ gala_exec_test(
     src = "try_gala_error_call.gala",
     expected = "try_gala_error_call.out",
     deps = ["//collection_immutable"],
+)
+
+# Go calls in the branches of an if or match fail their Try (#2004)
+gala_exec_test(
+    name = "try_go_call_branches",
+    src = "try_go_call_branches.gala",
+    expected = "try_go_call_branches.out",
 )
 
 # A Go call in parentheses fails its Try as one without them does (#1988)
