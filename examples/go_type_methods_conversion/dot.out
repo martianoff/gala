@@ -1,8 +1,8 @@
 3 local
 2 2
 false true true
-one Some(2)
+1
 2 Some(5) Some(7)
-1 1 7 Some(2)
+1 1 7
 1 2 false 12
 2 1

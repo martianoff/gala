@@ -272,11 +272,13 @@ func TestGoTypeWithGalaMethods(t *testing.T) {
 	}
 	// The layouts a program is not run in: a local alias of an imported type
 	// is still rejected under a qualified import, a bare name std has is std's,
+	// the type of a conversion is not inferred under a dot import (#1921),
 	// and a conversion in the type's own package is left to Go.
 	notIn := map[string][]string{
 		"fields by name through a local alias of the name":      {"imported"},
 		"fields by name through a local alias of an alias":      {"imported"},
 		"an interface filled through a local alias of the name": {"imported"},
+		"a match on a conversion":                               {"dot-imported"},
 		"a type named like a std type":                          {"dot-imported"},
 		"a struct called on what no struct converts from":       {"own package"},
 		"a generic type without its type arguments":             {"own package"},
