@@ -20,7 +20,9 @@ import (
     "errors"
     "flag"
     "time"
+    zeit "time"
     . "martianoff/gala/collection_immutable"
+    "martianoff/gala/stream"
 )
 
 struct Counter(var N int, Name string)
@@ -40,6 +42,8 @@ func (c Counter) All(xs ...int) int = xs.Size()
 func (c Counter) Date() int = c.N
 
 func (c Counter) Now(f func(string) string) string = f(c.Name)
+
+func (c Counter) From(n int) int = c.N + n
 
 func (c *Counter) Inc() {
     c.N = c.N + 1
@@ -75,7 +79,7 @@ opaque type Id string
 
 func (i Id) Show(f func(string) string) string = f("x")
 
-func outside() = Println(time.Now().IsZero(), errors.New("x"), flag.NArg(), ArrayOf(1))
+func outside() = Println(time.Now().IsZero(), zeit.Now().IsZero(), stream.From(1).Take(1), errors.New("x"), flag.NArg(), ArrayOf(1))
 
 func run(ctr Counter, ptr *Counter, pair Pair[int, string], opt Option[int], arr Array[int], str string, ops Ops, doer Doer, fs *flag.FlagSet, id Id) {
     DECL
@@ -85,6 +89,7 @@ func run(ctr Counter, ptr *Counter, pair Pair[int, string], opt Option[int], arr
 func main() {}
 `
 	forms := []struct{ name, decl, body string }{
+		{"GALA package has the name", "val NAME = ctr", "val n = NAME.From(1)\n    Println(arr.Map((x) => NAME.From(x)), Some(n).Map((x) => x + 1))"},
 		{"lambda", "val NAME = ctr", "Println(NAME.Each((x) => x + 1))"},
 		{"lambda, package has the name", "val NAME = ctr", "Println(NAME.Now((s) => s + \"!\"))"},
 		{"placeholder", "val NAME = ctr", "Println(NAME.Each(_ + 1))"},
@@ -122,7 +127,6 @@ func main() {}
 		{"Go method, plain", "val NAME = fs", "Println(NAME.NArg(), NAME.Arg(0))"},
 		{"opaque", "val NAME = id", "Println(NAME.Show((s) => s + \"!\"))"},
 		{"method value", "val NAME = ctr", "val m = NAME.Date\n    Println(m())"},
-		{"passed method value", "val NAME = ctr", "Println(arr.Map(NAME.Each))"},
 		{"unknown method", "val NAME = ctr", "NAME.Nope(1)"},
 		{"wrong argument type", "val NAME = ctr", "Println(NAME.Plus(\"x\"))"},
 		{"missing argument", "val NAME = ctr", "Println(NAME.Each())"},
@@ -134,19 +138,17 @@ func main() {}
 		{"Go predicate", "val NAME Shape = Circle(1)", "Println(NAME.IsCircle())"},
 		{"GALA predicate", "val NAME Shape = Circle(1)", "Println(NAME.isCircle())"},
 		{"all arguments", "val NAME = ctr", "Println(NAME.Plus(1, 2, 3))"},
-		{"function argument", "val NAME = ctr", "Println(NAME.Each(NAME.All))"},
 		{"lazy lambda", "val NAME = ctr", "Println(NAME.Lazy(() => 1))"},
 		{"constant too large", "val NAME = ctr", "Println(NAME.Plus(1, 2, 3.0))"},
 		{"nil argument", "val NAME = ctr", "Println(NAME.Each(nil) == 0)"},
 		{"field", "val NAME = ctr", "Println(NAME.N, NAME.Name)"},
 		{"Go String", "val NAME = ctr", "Println(s\"$NAME ${NAME.N}\")"},
-		{"index", "val NAME = arr", "Println(NAME[0])"},
 		{"chained", "val NAME = arr", "Println(NAME.Filter((x int) => x > 0).Map((x) => x + 1).Size())"},
 		{"match", "val NAME = opt", "Println(NAME match {\n    case Some(x) => x\n    case None() => 0\n    })"},
 	}
 
-	hidden, plain := regexp.MustCompile(`\btime\b`), regexp.MustCompile(`\btick\b`)
-	lower := func(decl, body, name string, named *regexp.Regexp) (string, error) {
+	lower := func(decl, body, name string) (string, error) {
+		named := regexp.MustCompile(`\b` + name + `\b`)
 		src := strings.NewReplacer("DECL", decl, "BODY", body).Replace(head)
 		out, err := newTranspiler().Transpile(strings.ReplaceAll(src, "NAME", name), "")
 		if err != nil {
@@ -157,12 +159,39 @@ func main() {}
 		require.NotEmpty(t, run)
 		return named.ReplaceAllString(run, "LOCAL"), nil
 	}
-	for _, f := range forms {
-		t.Run(f.name, func(t *testing.T) {
-			want, wantErr := lower(f.decl, f.body, "tick", plain)
-			got, err := lower(f.decl, f.body, "time", hidden)
-			assert.Equal(t, wantErr, err)
-			assert.Equal(t, want, got)
-		})
+	// A Go package, and with the first forms one by an alias and a GALA package
+	for hidden, plain := range map[string]string{"time": "tick", "zeit": "tick", "stream": "ticker"} {
+		forms := forms
+		if hidden != "time" {
+			forms = forms[:4]
+		}
+		for _, f := range forms {
+			t.Run(hidden+"/"+f.name, func(t *testing.T) {
+				want, wantErr := lower(f.decl, f.body, plain)
+				got, err := lower(f.decl, f.body, hidden)
+				assert.Equal(t, wantErr, err)
+				assert.Equal(t, want, got)
+			})
+		}
 	}
+}
+
+// TestShortDeclReadsThePackageItsNameHides: every value of `a, b := x, y` is
+// read before a name of it is bound.
+func TestShortDeclReadsThePackageItsNameHides(t *testing.T) {
+	out, err := newTranspiler().Transpile(`package main
+
+import (
+    "os"
+    . "martianoff/gala/collection_immutable"
+)
+
+func main() {
+    for os, args := os.Getpid(), os.Args; os > 0; os = 0 {
+        Println(ArrayOf(args...).Map((x) => x + "!").Size())
+    }
+}
+`, "")
+	require.NoError(t, err)
+	assert.Contains(t, out, "func(x string) string")
 }

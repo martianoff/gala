@@ -416,9 +416,15 @@ func (t *galaASTTransformer) lowerShortVarDecl(d shortVarDecl, mutable bool) (as
 	inits := d.exprs.exprs()
 	lhs := make([]ast.Expr, 0)
 	rhs := make([]ast.Expr, 0)
+	// Go reads every value before it binds a name, which may hide what a
+	// later value names.
+	types := make([]transpiler.Type, len(rhsExprs))
+	for i, e := range rhsExprs {
+		types[i] = t.getExprTypeName(e)
+	}
 	for i, idCtx := range idsCtx {
 		name := idCtx.text
-		typeName := t.getExprTypeName(rhsExprs[i])
+		typeName := types[i]
 		if qName := t.lookupTypeName(typeName.String()); !qName.IsNil() {
 			typeName = qName
 		}
