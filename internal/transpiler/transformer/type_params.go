@@ -319,7 +319,7 @@ func (t *galaASTTransformer) onlyTypeParams(names []string) func() {
 // a receiver type (`Holder[_, C]`), a name of its own under the reserved
 // prefix in recvType, its lowering (`Holder[_gala_wild_T, C]`, T being meta's
 // parameter at that position, or the position where a type declared in Go
-// records none), which no source name has. Another
+// records none, and has no meta in package main), which no source name has. Another
 // parameter's constraint can name the parameter `_` stands for
 // (`C Seq[T, C]`): the receiver's constraints, and those of the function a
 // generic method lowers to, must then be able to name it too. It returns the
@@ -332,10 +332,13 @@ func nameWildcardReceiverTypeArgs(src typeSrc, recvType ast.Expr, meta *transpil
 	}
 	_, args := splitCallFunTypeArgs(recvType)
 	written := receiverTypeArgTexts(src)
-	if meta == nil || len(written) != len(args) || !slices.Contains(written, "_") {
+	if len(written) != len(args) || !slices.Contains(written, "_") {
 		return nil
 	}
-	declared := meta.TypeParams
+	var declared []string
+	if meta != nil {
+		declared = meta.TypeParams
+	}
 	if len(declared) > 0 && len(declared) != len(args) {
 		return nil
 	}

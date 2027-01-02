@@ -269,6 +269,8 @@ const ReservedNamePrefix = "_gala_"
 // WildcardTypeParamPrefix starts the name the transpiler gives a type
 // parameter a receiver writes as `_` (`Holder[_, C]` lowers to
 // `Holder[_gala_wild_T, C]`, T being the type's parameter there).
+// For a type declared in Go, which has no such name on record, the position
+// stands in its place (`_gala_wild_1`).
 const WildcardTypeParamPrefix = ReservedNamePrefix + "wild_"
 
 // IsWildcardTypeParamName reports whether name is one WildcardTypeParamPrefix
