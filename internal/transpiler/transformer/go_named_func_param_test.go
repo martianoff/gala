@@ -53,6 +53,8 @@ func TestGoNamedFuncParam(t *testing.T) {
 		"a function":                   {use: `NewPicker().PickFn(double)`, want: "PickFn(double)"},
 		"no function of the other's":   {use: `NewPicker().Pick(3, same(_ + 1))`, want: "Pick(3, same"},
 		"a placeholder left unbound":   {use: `NewPicker().PickFn(1 + (_ + "a"))`, err: "GALA-E0139"},
+		"a function for an int":        {use: `Run(adder(_))`, err: "GALA-E0139"},
+		"one an if picks":              {use: `NewPicker().PickFn(if (_ > 1) double else adder(3))`, err: "GALA-E0139"},
 		"a value for no result":        {use: `NewPicker().Each(_ + 1)`, err: "GALA-E0139"},
 		"a result of another type":     {use: `Run((x) => "a")`, err: "GALA-E0033"},
 		"a parameter too many":         {use: `Run((x, y) => x)`, err: "GALA-E0033"},
@@ -78,7 +80,7 @@ func TestGoNamedFuncParam(t *testing.T) {
 					call = use // it gives no value to print
 				}
 				file := dir + "use.gala"
-				files[file] = "package " + pkg + "\n\n" + header + "func double(x int) int = x * 2\n\nfunc twice(f func(int) int) func(int) int = (x int) => f(f(x))\n\nfunc same[T any](f func(T) T) func(T) T = f\n\nfunc Use() {\n    " + call + "\n}\n"
+				files[file] = "package " + pkg + "\n\n" + header + "func double(x int) int = x * 2\n\nfunc adder(n int) func(int) int = (x int) => x + n\n\nfunc twice(f func(int) int) func(int) int = (x int) => f(f(x))\n\nfunc same[T any](f func(T) T) func(T) T = f\n\nfunc Use() {\n    " + call + "\n}\n"
 				out, err := transpileInModule(t, files, file)
 				if tc.err != "" {
 					require.ErrorContains(t, err, tc.err)

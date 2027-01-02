@@ -36,7 +36,7 @@ func (t *galaASTTransformer) lowerByGoParam(v argValue, sig *transpiler.GoFuncSi
 	}
 	restore()
 	typed, typedErr := against(goSigParamType(sig, i))
-	if typedErr == nil && !t.readsUnbound(typed) && (v.lambda.ok() || fillsGoFunc(typed, ft)) {
+	if typedErr == nil && !t.readsUnbound(typed) && (v.lambda.ok() || t.fillsGoFunc(typed, ft)) {
 		return typed, nil
 	}
 	restore()
@@ -92,12 +92,25 @@ func (t *galaASTTransformer) readsUnbound(expr ast.Expr) bool {
 }
 
 // fillsGoFunc reports whether expr, an argument written with a `_` and lowered
-// for a parameter of type ft, can fill it: a placeholder lambda for a function
-// without a result must not return a value.
-func fillsGoFunc(expr ast.Expr, ft *transpiler.FuncType) bool {
+// for a parameter of type ft, can fill it. A placeholder lambda for a function
+// without a result must not return a value, and it returns a function just where
+// that is the result: the `_` of `adder(_)`, which gives a function, is no
+// argument of the one a `func(int) int` takes.
+func (t *galaASTTransformer) fillsGoFunc(expr ast.Expr, ft *transpiler.FuncType) bool {
 	lit, ok := ast.Unparen(expr).(*ast.FuncLit)
-	return !ok || len(ft.Results) > 0 || !slices.ContainsFunc(lit.Body.List, func(stmt ast.Stmt) bool {
+	if !ok {
+		return true
+	}
+	return !slices.ContainsFunc(lit.Body.List, func(stmt ast.Stmt) bool {
 		ret, returns := stmt.(*ast.ReturnStmt)
-		return returns && len(ret.Results) > 0
+		if !returns || len(ret.Results) == 0 {
+			return false
+		}
+		if len(ft.Results) == 0 {
+			return true
+		}
+		want, have := ft.Results[0], t.getExprTypeNameManual(ret.Results[0])
+		return !transpiler.IsUnusableOrAny(want) && !transpiler.IsUnusableOrAny(have) &&
+			(t.resolveTranspilerTypeAsFuncType(have) != nil) != (t.resolveTranspilerTypeAsFuncType(want) != nil)
 	})
 }
