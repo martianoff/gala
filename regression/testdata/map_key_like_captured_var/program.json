@@ -1,0 +1,9 @@
+{
+  "issues": [
+    2049
+  ],
+  "open": {
+    "issue": 2049,
+    "symptom": "as int64 value in map literal"
+  }
+}

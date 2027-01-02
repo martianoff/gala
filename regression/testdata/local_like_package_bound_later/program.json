@@ -1,0 +1,9 @@
+{
+  "issues": [
+    2048
+  ],
+  "open": {
+    "issue": 2048,
+    "symptom": "has no field or method Size"
+  }
+}

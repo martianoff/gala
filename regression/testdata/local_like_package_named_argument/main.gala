@@ -1,0 +1,16 @@
+package main
+
+import (
+    "os"
+)
+
+struct Env(prefix string)
+
+func (e Env) Getenv(key string) string = e.prefix + key
+
+func show(os Env) = Println(os.Getenv(key = "HOME"))
+
+func main() {
+    show(Env("env:"))
+    Println(os.Getpid() > 0)
+}

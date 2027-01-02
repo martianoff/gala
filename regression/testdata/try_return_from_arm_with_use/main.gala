@@ -1,0 +1,22 @@
+package main
+
+import (
+    "os"
+    "strconv"
+)
+
+func early(s string) string {
+    val r = Try(() => {
+        s match {
+            case "" => {
+                use f = os.Stdin
+                return strconv.Atoi("7")
+            }
+            case _ => {}
+        }
+        (strconv.Atoi("8"))
+    })
+    return s"$r"
+}
+
+func main() = Println(early("x"))

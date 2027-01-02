@@ -1,0 +1,12 @@
+package main
+
+import (
+    "errors"
+)
+
+func fail() error = errors.New("boom")
+
+func main() {
+    val r Try[error] = Try(() => (fail()))
+    Println(r.IsSuccess())
+}

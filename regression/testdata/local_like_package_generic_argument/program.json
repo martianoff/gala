@@ -1,0 +1,9 @@
+{
+  "issues": [
+    2048
+  ],
+  "open": {
+    "issue": 2048,
+    "symptom": "as int64 value in argument to rand.Int63n"
+  }
+}

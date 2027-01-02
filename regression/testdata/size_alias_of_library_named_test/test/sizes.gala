@@ -1,0 +1,5 @@
+package test
+
+type Bag Inner
+
+func (b Bag) Size() int = 42

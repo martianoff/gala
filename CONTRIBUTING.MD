@@ -108,7 +108,7 @@ bazel test //... --test_output=errors --verbose_failures
 
 Use `bazel test`, not `go test` — CI runs Bazel, and some packages only build under it.
 
-GALA has two categories of tests:
+GALA has three categories of tests:
 
 - **Unit tests** (Go `testing` package with `testify`): Located under `internal/` and `std/`.
   These test transpiler internals, type inference, and code generation.
@@ -116,6 +116,9 @@ GALA has two categories of tests:
   has a corresponding `.out` file with expected output. The test compiles and runs the GALA
   program, then compares stdout against the `.out` file. (`gala_test` targets are tests written
   with GALA's own `test` framework.)
+- **Regression corpus** (`//regression:regression_test`): Located under `regression/testdata/`.
+  Programs of one or more packages, each with the output or the error it must have, built with the
+  `gala` CLI. Adding one takes no BUILD changes; see [regression/README.md](regression/README.md).
 
 Pull requests run three CI jobs (`.github/workflows/test.yml`): `bazel build //...` and
 `bazel test //...`; the IntelliJ plugin build (`bazel build //ide/intellij:plugin`, tagged

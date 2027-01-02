@@ -1,0 +1,4 @@
+{
+  "builds": true,
+  "via": "build"
+}

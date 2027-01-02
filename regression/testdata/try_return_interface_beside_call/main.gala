@@ -1,0 +1,21 @@
+package main
+
+import (
+    "strconv"
+)
+
+type Outcome interface {
+    IsFailure() bool
+}
+
+func pick(o Outcome, s string) bool {
+    val r = Try(() => {
+        if (s == "") {
+            return o
+        }
+        (strconv.Atoi("3"))
+    })
+    return r.Get().IsFailure()
+}
+
+func main() = Println(pick(Success(0), "a"))

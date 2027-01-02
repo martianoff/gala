@@ -1,0 +1,18 @@
+package main
+
+struct Bag(N int)
+
+func (b Bag) Size() int = b.N
+
+func mk() Bag = Bag(42)
+
+func show(n int = mk().Size()) int = n
+
+func run() int {
+    type Bag []int
+    return show()
+}
+
+func main() {
+    Println(run())
+}

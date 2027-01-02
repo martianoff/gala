@@ -178,6 +178,14 @@ if hits="$(git grep -nE '@rules_lean//lean:defs\.bzl' -- '*.bazel' '*.bzl' ':!fo
   echo "$hits" >&2
 fi
 
+# --- 9. no Bazel packages in the regression corpus ---------------------------
+# A BUILD file would take its directory out of the glob that feeds
+# //regression:regression_test, and its programs would silently not run.
+if hits="$(git ls-files 'regression/testdata/**/BUILD' 'regression/testdata/**/BUILD.bazel' | grep .)"; then
+  fail "BUILD files in regression/testdata; the corpus takes none (regression/README.md):"
+  echo "$hits" >&2
+fi
+
 if (( failed )); then
   echo "Repo policy check FAILED." >&2
   exit 1

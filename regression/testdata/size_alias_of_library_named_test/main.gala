@@ -1,0 +1,13 @@
+package main
+
+import (
+    "example.com/app/test"
+)
+
+type Crate test.Inner
+
+func size(c Crate) int = c.Size()
+
+func main() {
+    Println(size(test.NewInner()))
+}

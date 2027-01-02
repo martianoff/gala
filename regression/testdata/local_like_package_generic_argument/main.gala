@@ -1,0 +1,18 @@
+package main
+
+import (
+    "math/rand"
+)
+
+struct Dice(base int64)
+
+func (d Dice) Int63n(n int64) int64 = d.base + n
+
+func same[T any](x T) T = x
+
+func roll(rand Dice) = Println(rand.Int63n(same(5)))
+
+func main() {
+    roll(Dice(10))
+    Println(rand.Intn(1))
+}
