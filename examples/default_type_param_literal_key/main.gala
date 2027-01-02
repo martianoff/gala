@@ -7,6 +7,8 @@ import "martianoff/gala/examples/default_type_param_literal_key/lib"
 
 type Counts map[string]int
 
+type Squares map[int]int
+
 struct Point(var X int, var Y int)
 
 func count[M lib.Counted](k string, m M = M{k: 1}) int = m["a"]
@@ -27,6 +29,13 @@ func summed[M lib.Counted](k string, n int = sum[M](M{k: 1})) int = n
 
 func throughSummed[N lib.Counted](k string) int = summed[N](s"${k}a")
 
+// The nested call infers its type parameter from an earlier parameter
+func tally[M lib.Counted](base M, k string, m M = M{k: 1}) int = m["a"]
+
+func outer[N lib.Counted](n N, k string, x int = tally(n, k)) int = x
+
+func throughOuter[Q lib.Counted](q Q) int = outer(q, "a")
+
 func dict[K comparable, M lib.Dict[K]](a K, b K, m M = M{a: 1, b: 2}) int = m[b]
 
 func place[P lib.Placed](X int, p P = P{X: X}) P = p
@@ -36,7 +45,8 @@ func main() {
     Println(count[Counts]("a"), count[Counts](k), throughGeneric[Counts]("a"))
     Println(equal[Counts]("x", "y"), equal[Counts]("x", "x"))
     Println(prefixed[Counts]("i"), nested[Counts]("a"), summed[Counts]("a"), throughSummed[Counts](""), throughSummed[Counts]("a"))
-    Println(dict[string, Counts]("x", "y"), dict[string, Counts]("x", "x"))
+    Println(dict[string, Counts]("x", "y"), dict[string, Counts]("x", "x"), dict[int, Squares](3, 3))
+    Println(tally(Counts{"b": 2}, "a"), outer(Counts{"b": 2}, "a"), throughOuter(Counts{"b": 2}))
     Println(place[Point](7).X)
     Println(lib.Total[Counts]("id"))
 }

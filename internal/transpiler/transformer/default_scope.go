@@ -200,10 +200,10 @@ func (t *galaASTTransformer) bindDefaultNames(expr ast.Expr, src defaultSource, 
 	return expr, shadowErr
 }
 
-// hideConstantKeys reads each string or bool constant that is the key of a
-// map literal's entry in the lowered default expr for a parameter, whose type
-// paramType gives, as the value of a call, as atParamType reads a number: Go
-// rejects a literal with two equal constant keys, and the default's author
+// hideConstantKeys reads each constant that is the key of a map literal's
+// entry in the lowered default expr for a parameter, whose type at the call
+// paramType gives, as the value of a call, as atParamType reads a number where
+// the parameter is declared with that type: Go rejects a literal with two equal constant keys, and the default's author
 // cannot know that an argument equals another key.
 func (t *galaASTTransformer) hideConstantKeys(expr ast.Expr, paramType func(key ast.Expr) transpiler.Type) {
 	ast.Inspect(expr, func(n ast.Node) bool {
@@ -216,7 +216,7 @@ func (t *galaASTTransformer) hideConstantKeys(expr ast.Expr, paramType func(key 
 			if !ok || !t.marked(kv, operandMapEntry) || !t.isConstantArg(kv.Key) {
 				continue
 			}
-			if basic, ok := paramType(kv.Key).(transpiler.BasicType); ok && (basic.Name == "string" || basic.Name == "bool") && !t.namesSomethingElse(basic.Name) {
+			if basic, ok := paramType(kv.Key).(transpiler.BasicType); ok && (basic.Name == "string" || basic.Name == "bool" || isConstantNumericType(basic.Name)) && !t.namesSomethingElse(basic.Name) {
 				kv.Key = t.constantRead(kv.Key, basic.Name)
 			}
 		}
@@ -225,10 +225,15 @@ func (t *galaASTTransformer) hideConstantKeys(expr ast.Expr, paramType func(key 
 }
 
 // mapTypeParams is those of the type parameters of src, a default about to be
-// lowered, whose type argument is a map. It is asked at the use site, where
+// lowered, whose type argument is a map, and the names of those arguments,
+// which an earlier parameter's type has. It is asked at the use site, where
 // the constraint of a type parameter given as one is known; in another default
 // that is the one its own use site gives it.
 func (t *galaASTTransformer) mapTypeParams(src defaultSource) map[string]bool {
+	args := src.typeArgs
+	if src.boundArgs != nil {
+		args = src.boundArgs
+	}
 	var params map[string]bool
 	for _, param := range src.typeParams {
 		arg := src.typeArgs[param]
@@ -242,6 +247,7 @@ func (t *galaASTTransformer) mapTypeParams(src defaultSource) map[string]bool {
 			params = map[string]bool{}
 		}
 		params[param] = true
+		params[args[param].String()] = true
 	}
 	return params
 }
