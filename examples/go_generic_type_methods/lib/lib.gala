@@ -31,6 +31,17 @@ func (p *Pair[_, W]) SetVal(w W) {
 
 func (b Box[_]) Name[U any](u U) any = u
 
+// One of them alone: written again, it is the same type parameter
+func (b Box[_]) Self() Box[_] = b
+
+func (b Box[_]) KindOfBoth(o Box[_]) string = Kind(b) + Kind(o)
+
+func (b *Box[_]) Put(x any) {
+    b.V = x
+}
+
+func (p Pair[_, W]) Value() W = p.Val
+
 func (p Pair[_, W]) OnlyTwice[U any](f func(W) U) Tuple[U, U] = (p.Only(f), p.Only[U](f))
 
 func (b Bag[X]) Each(f func(X)) {

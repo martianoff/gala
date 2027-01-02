@@ -985,7 +985,7 @@ func (t *galaASTTransformer) lowerFuncDecl(d funcDecl) (ast.Decl, error) {
 		receiverType := t.resolveType(recvBaseName)
 		receiverBaseName := receiverType.BaseName()
 		recvMeta := t.getTypeMeta(receiverBaseName)
-		if named := nameWildcardReceiverTypeArgs(recv.typ, recvTypeExpr, recvMeta); named != nil {
+		if named := nameWildcardReceiverTypeArgs(recv.typ, recvTypeExpr, recvMeta, len(d.typeParams) > 0); named != nil {
 			defer t.bindTypeParams(named...)()
 			recvTypeParams = named
 		}

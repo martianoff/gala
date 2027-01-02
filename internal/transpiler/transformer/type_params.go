@@ -318,15 +318,20 @@ func (t *galaASTTransformer) onlyTypeParams(names []string) func() {
 // nameWildcardReceiverTypeArgs gives each type argument written `_` in src,
 // a receiver type (`Holder[_, C]`), a name of its own under the reserved
 // prefix in recvType, its lowering (`Holder[_gala_wild_T, C]`, T being meta's
-// parameter at that position, or the position where a type declared in Go
-// records none, and has no meta in package main), which no source name has. Another
+// parameter at that position), which no source name has. Another
 // parameter's constraint can name the parameter `_` stands for
 // (`C Seq[T, C]`): the receiver's constraints, and those of the function a
 // generic method lowers to, must then be able to name it too. It returns the
 // type parameters of the renamed receiver, in order, so that each lines up
 // with meta's parameter at its position; nil, renaming nothing, when src
-// writes no `_`.
-func nameWildcardReceiverTypeArgs(src typeSrc, recvType ast.Expr, meta *transpiler.TypeMetadata) []*ast.Field {
+// writes no `_` or not one argument per parameter.
+//
+// The metadata of a type declared in Go names no parameters, and package
+// main's own has none (meta is nil): `_` is named after its position there
+// (`_gala_wild_1`). One `_` alone of a method with no type parameters of its
+// own (generic unset) keeps the name `any`: another `_` or `any` in the method
+// means that parameter in the generated Go (`func (b Box[_]) Self() Box[_]`).
+func nameWildcardReceiverTypeArgs(src typeSrc, recvType ast.Expr, meta *transpiler.TypeMetadata, generic bool) []*ast.Field {
 	if star, ok := recvType.(*ast.StarExpr); ok {
 		recvType = star.X
 	}
@@ -339,8 +344,16 @@ func nameWildcardReceiverTypeArgs(src typeSrc, recvType ast.Expr, meta *transpil
 	if meta != nil {
 		declared = meta.TypeParams
 	}
-	if len(declared) > 0 && len(declared) != len(args) {
-		return nil
+	if len(declared) != len(args) {
+		unnamed := 0
+		for _, name := range written {
+			if name == "_" {
+				unnamed++
+			}
+		}
+		if len(declared) > 0 || unnamed == 1 && !generic {
+			return nil
+		}
 	}
 	params := make([]*ast.Field, 0, len(args))
 	for _, arg := range args {
