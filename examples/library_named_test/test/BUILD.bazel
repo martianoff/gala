@@ -1,0 +1,9 @@
+load("@rules_gala//gala:defs.bzl", "gala_library")
+
+gala_library(
+    name = "test",
+    srcs = ["sizes.gala"],
+    go_srcs = ["types.go"],
+    importpath = "martianoff/gala/examples/library_named_test/test",
+    visibility = ["//visibility:public"],
+)

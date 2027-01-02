@@ -1,0 +1,15 @@
+package main
+
+import "martianoff/gala/examples/library_named_test/test"
+
+type Crate test.Inner
+
+type Box Crate
+
+func size(c Crate) int = c.Size()
+
+func boxed(b Box) int = b.Size()
+
+func main() {
+    Println(size(test.NewInner()), boxed(test.NewInner()))
+}

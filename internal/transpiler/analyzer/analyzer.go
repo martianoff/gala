@@ -3159,6 +3159,7 @@ func (a *galaAnalyzer) mergeClosure(target *transpiler.RichAST, path string, vis
 		src = a.renamedPkg(path, cached, renames)
 	}
 	target.Merge(src)
+	setEntry(&target.ReachedGalaPaths, path, true)
 	target.AddImportedVals(path, src.PackageVals)
 	target.AddImportedEmbedVals(path, src.EmbedExports)
 	a.addReachedGo(target, path, cached)

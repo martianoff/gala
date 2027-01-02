@@ -69,21 +69,52 @@ func (t *galaASTTransformer) sizeSugarReceiverType(recv ast.Expr) transpiler.Typ
 // aliasedGoValueType is the type an alias typ names when that is one GALA
 // gives no methods to: a string, a slice, a map, or a type of a Go package.
 // Any other typ is returned as it is, an alias of a type of a GALA package's
-// .go files included: it, or another alias of it, may declare the method.
+// .go files included: it, or another alias of it, may declare the method. An
+// alias of the package means the type the package declares, also where a block
+// declares another of that type's name.
 func (t *galaASTTransformer) aliasedGoValueType(typ transpiler.Type) transpiler.Type {
 	if name, bare := bareTypeName(typ); bare && t.isActiveTypeParam(name) {
 		return typ
 	}
-	// A block's own type hides the package's of its name, which typ may be.
-	if q, name := splitPackageQualifier(typ.BaseName()); (q == "" || q == t.packageName) && t.isLocalTypeName(name) {
-		return typ
+	if name, own := t.ownTypeName(typ); own {
+		// A block's own type hides the package's of its name, which typ may be:
+		// it is that in a default, which sees no type of the blocks it is used
+		// in, if the package has one.
+		if hides, hidden := t.hiddenByLocalType(name); hidden && (hides.declared || t.isLocalTypeName(name)) {
+			return typ
+		}
 	}
 	// A Go type is not the alias a GALA package of its package's name has.
 	isGo := func(typ transpiler.Type) bool {
 		named, ok := receiverBase(typ).(transpiler.NamedType)
-		return ok && t.isGoTyped(named)
+		return ok && t.isGoTyped(named) && !t.isReachedGalaPath(named.ImportPath)
 	}
-	switch end := t.walkAliasChain(typ, isGo).(type) {
+	// stop ends the walk at a name that a block's type answers for in the alias
+	// table: it is the package's type there, which may itself be an alias.
+	stop := func(at transpiler.Type) bool {
+		if isGo(at) {
+			return true
+		}
+		name, own := t.ownTypeName(at)
+		if !own || at.BaseName() == typ.BaseName() {
+			return false
+		}
+		_, hidden := t.hiddenByLocalType(name)
+		return hidden
+	}
+	end := t.walkAliasChain(typ, stop)
+	for range len(t.typeAliases) + 1 { // an alias cycle in malformed input cannot loop
+		name, own := t.ownTypeName(end)
+		if _, generic := end.(transpiler.GenericType); !own || generic || end.BaseName() == typ.BaseName() {
+			break
+		}
+		hides, hidden := t.hiddenByLocalType(name)
+		if !hidden || hides.alias == nil || hides.alias.IsNil() {
+			break
+		}
+		end = t.walkAliasChain(hides.alias, stop)
+	}
+	switch end := end.(type) {
 	case transpiler.ArrayType, transpiler.MapType:
 		return end
 	case transpiler.BasicType:
@@ -96,6 +127,30 @@ func (t *galaASTTransformer) aliasedGoValueType(typ transpiler.Type) transpiler.
 		}
 	}
 	return typ
+}
+
+// ownTypeName is the name of typ where it is written as a type of this package:
+// bare, or qualified with the package.
+func (t *galaASTTransformer) ownTypeName(typ transpiler.Type) (name string, own bool) {
+	q, name := splitPackageQualifier(typ.BaseName())
+	return name, q == "" || q == t.packageName
+}
+
+// isReachedGalaPath reports whether path, a Go import path, is that of a GALA
+// package the build read, whatever its name (RichAST.ReachedGalaPaths).
+func (t *galaASTTransformer) isReachedGalaPath(path string) bool {
+	if t.richAST == nil {
+		return false
+	}
+	if t.richAST.ReachedGalaPaths[path] {
+		return true
+	}
+	for galaPath, goPath := range t.richAST.ImportPathMap {
+		if goPath == path && t.richAST.ReachedGalaPaths[galaPath] {
+			return true
+		}
+	}
+	return false
 }
 
 // elementBaseType is the type of x in an element read `x[i]`: read through

@@ -92,7 +92,7 @@ type scope struct {
 	hidesPlaceholder bool
 	// localTypes records the names the type declarations of the block declare
 	// (see scopeLocalTypeName). Allocated on first use.
-	localTypes map[string]bool
+	localTypes map[string]localType
 	// wildcardOf records the names a wildcard typed pattern binds on a subject
 	// whose type it does not know (`case t: Tuple[_, _]` on `any`), by the
 	// pattern (see transformWildcardTypedPattern). Allocated on first use.

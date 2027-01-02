@@ -1,0 +1,9 @@
+load("@rules_gala//gala:defs.bzl", "gala_exec_test")
+
+# Size() of an alias of a type of a library named test (#2045)
+gala_exec_test(
+    name = "library_named_test",
+    src = "main.gala",
+    expected = "main.out",
+    deps = ["//examples/library_named_test/test"],
+)
