@@ -3,6 +3,7 @@ package transformer_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -55,6 +56,8 @@ func TestGoNamedFuncParam(t *testing.T) {
 		"a placeholder left unbound":   {use: `NewPicker().PickFn(1 + (_ + "a"))`, err: "GALA-E0139"},
 		"a function for an int":        {use: `Run(adder(_))`, err: "GALA-E0139"},
 		"one an if picks":              {use: `NewPicker().PickFn(if (_ > 1) double else adder(3))`, err: "GALA-E0139"},
+		"a function dropped":           {use: `NewPicker().Each(adder(_))`, err: "GALA-E0139"},
+		"a call for its effect":        {use: `NewPicker().Each(double(_))`, want: "Each(func("},
 		"a value for no result":        {use: `NewPicker().Each(_ + 1)`, err: "GALA-E0139"},
 		"a result of another type":     {use: `Run((x) => "a")`, err: "GALA-E0033"},
 		"a parameter too many":         {use: `Run((x, y) => x)`, err: "GALA-E0033"},
@@ -90,5 +93,34 @@ func TestGoNamedFuncParam(t *testing.T) {
 				assert.Contains(t, out, tc.want)
 			})
 		}
+	}
+}
+
+// TestGoFuncArgNestedFailures: the time to report an argument no type settles does
+// not multiply with each call around it. The placeholder form would take the
+// product of each level's lowerings, the lambda form that of each retry.
+func TestGoFuncArgNestedFailures(t *testing.T) {
+	const depth = 24
+	nest := func(open, inner string) string {
+		return strings.Repeat(open, depth) + inner + strings.Repeat(")", depth)
+	}
+	for name, tc := range map[string]struct{ use, err string }{
+		"placeholders":             {nest("NewPicker().Pick(3, double(", `_ + "a"`) + strings.Repeat(")", depth), "GALA-E0139"},
+		"lambdas with their types": {nest("Run((x int) => x + ", "Run((a, b) => 1)"), "GALA-E0033"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			files, _ := samePackageModule("lib", namedFuncParamGo, "package lib\n\nfunc double(x int) int = x * 2\n\nfunc Use() {\n    Println("+tc.use+")\n}\n")
+			done := make(chan error, 1)
+			go func() {
+				_, err := transpileInModule(t, files, "lib/program.gala")
+				done <- err
+			}()
+			select {
+			case err := <-done:
+				require.ErrorContains(t, err, tc.err)
+			case <-time.After(time.Minute):
+				t.Fatal("still lowering after a minute")
+			}
+		})
 	}
 }
