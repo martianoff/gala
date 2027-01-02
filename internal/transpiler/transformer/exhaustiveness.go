@@ -1,6 +1,8 @@
 package transformer
 
 import (
+	"go/ast"
+	"go/token"
 	"go/types"
 
 	"martianoff/gala/internal/transpiler"
@@ -234,7 +236,9 @@ func (c *coverage) constructors(typ transpiler.Type, nested bool) ([]covCtor, bo
 		return nil, false
 	}
 	typ = c.t.followAliasChain(typ)
-	if bt, ok := typ.(transpiler.BasicType); ok && bt.Name == "bool" {
+	// A named bool counts only as the match's own subject, which the generated
+	// Go checks to be one (boolCheck).
+	if isPlainBool(typ) || !nested && c.t.isNamedGoBool(typ) {
 		return []covCtor{{name: "true"}, {name: "false"}}, true
 	}
 	if gen, ok := typ.(transpiler.GenericType); ok && gen.Base != nil && c.t.isTupleTypeName(gen.Base.BaseName()) {
@@ -253,6 +257,76 @@ func (c *coverage) constructors(typ transpiler.Type, nested bool) ([]covCtor, bo
 		return nil, false // a struct is enumerated only inside another pattern
 	}
 	return ctors, ctors != nil
+}
+
+func isPlainBool(typ transpiler.Type) bool {
+	bt, ok := typ.(transpiler.BasicType)
+	return ok && bt.Name == "bool"
+}
+
+// boolOrDefault names the type boolCheck converts to. Go's error names it.
+const boolOrDefault = "bool_or_add_a_default_case"
+
+// boolCheck declares a bool type and converts the variable name to it, which
+// compiles only when name is a bool: what GALA knows of a Go type may come from the
+// file of another platform than the one built for, where it may be none. Go then
+// reports that it cannot convert the value "to type bool_or_add_a_default_case",
+// at mark, the line of the match.
+func boolCheck(name string, mark ast.Stmt) []ast.Stmt {
+	check := []ast.Stmt{
+		&ast.DeclStmt{Decl: &ast.GenDecl{Tok: token.TYPE, Specs: []ast.Spec{
+			&ast.TypeSpec{Name: ast.NewIdent(boolOrDefault), Type: ast.NewIdent("bool")},
+		}}},
+		&ast.AssignStmt{
+			Lhs: []ast.Expr{ast.NewIdent("_")},
+			Tok: token.ASSIGN,
+			Rhs: []ast.Expr{&ast.CallExpr{Fun: ast.NewIdent(boolOrDefault), Args: []ast.Expr{ast.NewIdent(name)}}},
+		},
+	}
+	if mark == nil {
+		return check
+	}
+	return []ast.Stmt{check[0], mark, check[1]}
+}
+
+// isNamedGoBool reports whether typ, no alias, is a Go named type over bool, whose
+// only values are true and false too. A type that GALA or a block declares is
+// none, though a Go type may have its name; nor is one with an Equal method, which
+// a literal is compared by: it may match neither.
+func (t *galaASTTransformer) isNamedGoBool(typ transpiler.Type) bool {
+	if isPlainBool(typ) {
+		return false
+	}
+	pkg, name := splitPackageQualifier(typ.BaseName())
+	if own := pkg == "" || pkg == t.packageName; own {
+		if t.isLocalTypeName(name) || !t.isOwnGoType(name) && !t.carriesImportPath(typ) {
+			return false
+		}
+	} else if !t.carriesImportPath(typ) {
+		return false
+	}
+	if meta := t.getTypeMeta(typ.BaseName()); meta != nil && declaredInGala(meta) {
+		return false
+	}
+	u, ok := t.goNamedUnderlying(typ)
+	if !ok {
+		return false
+	}
+	_, named := t.goTypeDataFor(typ)
+	end, _ := t.goTypeDataThroughAliases(typ)
+	for _, data := range []*transpiler.GoTypeData{named, end} {
+		if data != nil && data.SelfEqual {
+			return false
+		}
+	}
+	return isPlainBool(u)
+}
+
+// carriesImportPath reports whether typ is a named type that records the path of
+// the Go package declaring it, which tells it from another of its name.
+func (t *galaASTTransformer) carriesImportPath(typ transpiler.Type) bool {
+	nt, ok := typ.(transpiler.NamedType)
+	return ok && nt.ImportPath != ""
 }
 
 // typeConstructors returns the variants of the sealed type typ, or the one constructor of a struct whose pattern reads its
@@ -332,7 +406,7 @@ func (c *coverage) constructorOf(cell covCell, typ transpiler.Type) (string, []c
 	inner := unparenPattern(*cell)
 	cell = &inner
 	typ = c.t.followAliasChain(typ)
-	if bt, ok := typ.(transpiler.BasicType); ok && bt.Name == "bool" {
+	if isPlainBool(typ) || c.t.isNamedGoBool(typ) {
 		if text := cell.text(); text == "true" || text == "false" {
 			return text, nil
 		}
