@@ -117,6 +117,10 @@ GALA has two categories of tests:
   program, then compares stdout against the `.out` file. (`gala_test` targets are tests written
   with GALA's own `test` framework.)
 
+CI fails when a `_test.go` or `_test.gala` file, or an `.out` file of an example, belongs to no Bazel
+test target, and when a test target is tagged `manual`. A test that must stay out of `bazel test //...`
+goes into `tools/ci/tests_not_run.tsv` with the reason.
+
 Pull requests run three CI jobs (`.github/workflows/test.yml`): `bazel build //...` and
 `bazel test //...`; the IntelliJ plugin build (`bazel build //ide/intellij:plugin`, tagged
 `manual` so `//...` skips it); and the parser and analyzer test suites under the Go race
