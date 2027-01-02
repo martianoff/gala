@@ -158,6 +158,12 @@ func (t *galaASTTransformer) goNamedUnderlying(typ transpiler.Type) (transpiler.
 // isGoMapType reports whether typ is a Go map, read through the aliases and
 // the Go named type that name it, or a type parameter constrained to one.
 func (t *galaASTTransformer) isGoMapType(typ transpiler.Type) bool {
+	_, isMap := t.goMapType(typ)
+	return isMap
+}
+
+// goMapType is the map isGoMapType finds typ to be.
+func (t *galaASTTransformer) goMapType(typ transpiler.Type) (transpiler.MapType, bool) {
 	typ = t.followAliasChain(typ)
 	if _, c, ok := t.constrainedTypeParam(typ); ok {
 		typ = t.followAliasChain(c)
@@ -173,8 +179,8 @@ func (t *galaASTTransformer) isGoMapType(typ transpiler.Type) bool {
 			typ = target
 		}
 	}
-	_, isMap := typ.(transpiler.MapType)
-	return isMap
+	m, isMap := typ.(transpiler.MapType)
+	return m, isMap
 }
 
 // resolveNamedGoCollectionUnderlying resolves a NAMED Go type whose underlying is

@@ -38,6 +38,11 @@ func throughOuter[Q lib.Counted](q Q) int = outer(q, "a")
 
 func dict[K comparable, M lib.Dict[K]](a K, b K, m M = M{a: 1, b: 2}) int = m[b]
 
+type Wide map[int64]int
+
+// A constant takes the type of the map's keys
+func wide[K any](k K, m Wide = Wide{k: 1, 5: 2}) int = m[3] + m[5]
+
 func place[P lib.Placed](X int, p P = P{X: X}) P = p
 
 func main() {
@@ -45,7 +50,7 @@ func main() {
     Println(count[Counts]("a"), count[Counts](k), throughGeneric[Counts]("a"))
     Println(equal[Counts]("x", "y"), equal[Counts]("x", "x"))
     Println(prefixed[Counts]("i"), nested[Counts]("a"), summed[Counts]("a"), throughSummed[Counts](""), throughSummed[Counts]("a"))
-    Println(dict[string, Counts]("x", "y"), dict[string, Counts]("x", "x"), dict[int, Squares](3, 3))
+    Println(dict[string, Counts]("x", "y"), dict[string, Counts]("x", "x"), dict[int, Squares](3, 3), wide(3))
     Println(tally(Counts{"b": 2}, "a"), outer(Counts{"b": 2}, "a"), throughOuter(Counts{"b": 2}))
     Println(place[Point](7).X)
     Println(lib.Total[Counts]("id"))
