@@ -39,6 +39,11 @@ jobs:
           echo "GOROOT=$GOROOT"
           bazel build //... --action_env=GOROOT="$GOROOT" --action_env=PATH
 
+      # The formal workflow runs by path; its lists must cover what its tests are
+      # built from. Here because it asks Bazel, which has loaded everything.
+      - name: Formal workflow's path lists
+        run: tools/ci/check_formal_paths.sh
+
       - name: Test
         run: |
           bazel test //... \
