@@ -1,0 +1,13 @@
+# Checked-in tests that `bazel test //...` does not run, and why
+# (tools/ci/check_tests_run.sh): a path, a directory as dir/**, or a label; a tab; the reason.
+tools/ci/cli_path/testdata/**	sample projects: cli-path.yml runs their tests with `gala test`
+collection_immutable/perf_test.gala	a benchmark program, not a test: bazel run //collection_immutable:perf_gala
+collection_immutable/go_native_perf_test.go	a benchmark program, not a test: bazel run //collection_immutable:perf_go
+collection_mutable/perf_test.gala	a benchmark program, not a test: bazel run //collection_mutable:perf_gala
+collection_mutable/go_native_perf_test.go	a benchmark program, not a test: bazel run //collection_mutable:perf_go
+strings/perf_test.gala	a benchmark program, not a test: bazel run //strings:perf_gala
+strings/go_native_perf_test.go	a benchmark program, not a test: bazel run //strings:perf_go
+//internal/formal/difftest/differential:differential_test	needs Lean: formal.yml runs it
+//internal/formal/difftest/pins:pins_test	needs Lean: formal.yml runs it
+//internal/formal/gala2lean:lean_test	needs Lean: formal.yml runs it
+examples/match_interface_return.out	its program does not compile yet: match arms of different types for an interface result; its target in examples/BUILD.bazel is commented out

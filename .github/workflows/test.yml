@@ -44,6 +44,10 @@ jobs:
       - name: Formal workflow's path lists
         run: tools/ci/check_formal_paths.sh
 
+      # This too asks Bazel.
+      - name: No test is left out
+        run: tools/ci/check_tests_run.sh
+
       - name: Test
         run: |
           bazel test //... \
