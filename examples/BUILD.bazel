@@ -7024,6 +7024,13 @@ gala_exec_test(
     deps = ["//collection_immutable"],
 )
 
+# Go calls in the branches of an if or match fail their Try (#2004)
+gala_exec_test(
+    name = "try_go_call_branches",
+    src = "try_go_call_branches.gala",
+    expected = "try_go_call_branches.out",
+)
+
 # A Go call in parentheses fails its Try as one without them does (#1988)
 gala_exec_test(
     name = "try_parenthesized_go_call",

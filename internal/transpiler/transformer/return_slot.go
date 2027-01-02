@@ -41,6 +41,9 @@ type returnSlot struct {
 	// is a Try other than a fallible Go call's (noteTryValue). Read for the
 	// thunk of a Try (see lowerTryThunkReturns).
 	givesTry bool
+	// writtenError is set for the thunk of a Try written with the result type
+	// `error`: an error-only call is that value.
+	writtenError bool
 }
 
 // deferredReturn is a result value (a `return` value or the body's trailing
@@ -189,6 +192,9 @@ func (t *galaASTTransformer) lowerReturnValue(e exprSrc) (*ast.ReturnStmt, error
 // a Try (returnSlot.givesTry).
 func (t *galaASTTransformer) noteTryValue(value ast.Expr) {
 	if !t.returnSlot.fillable || t.returnSlot.givesTry || t.goResultFails(value) != nil {
+		return
+	}
+	if lit, _, _ := t.goCallBranches(value); lit != nil {
 		return
 	}
 	_, t.returnSlot.givesTry = transpiler.TryElem(t.followAliasChain(t.getExprTypeName(value)))
