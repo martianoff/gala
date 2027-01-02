@@ -229,6 +229,11 @@ type GoTypeData struct {
 	// those promoted from a type the checker could not load, such as a GALA
 	// struct of the package.
 	Embeds bool
+	// PerPlatform is true when the .go files of its package, which are read for
+	// every platform, declare this type more than once, or a type of the
+	// package its declaration is built on: the build may have another
+	// Underlying than the one recorded.
+	PerPlatform bool
 }
 
 // NewGoTypeInfo creates an empty GoTypeInfo.

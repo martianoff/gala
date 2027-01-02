@@ -377,7 +377,10 @@ import (
 // v82: a GALA method of a generic type declared in Go records the names its
 // receiver gives the type parameters (MethodMetadata.ReceiverTypeParams). A v81
 // payload lacks them, so a call would not substitute the type arguments.
-const CacheVersion = "v82"
+//
+// v83: a Go type records whether it may differ per platform
+// (GoTypeData.PerPlatform).
+const CacheVersion = "v83"
 
 // CompilerVersion is set by the CLI to include the compiler version and git commit
 // in the cache directory path. When the transpiler binary is upgraded, the cache path

@@ -85,3 +85,23 @@ func H() bool = bool(gt.Yes())
 	_, err = transpileInModule(t, files, file)
 	require.NoError(t, err)
 }
+
+// TestMatchOnUncertainGoBool: a Go type that may not be a bool on the platform
+// built for, or whose Equal decides what equals true, still needs a default.
+func TestMatchOnUncertainGoBool(t *testing.T) {
+	for name, files := range map[string]map[string]string{
+		"another type per platform": {"a_linux.go": "type Flag bool", "b_windows.go": "type Flag interface{}"},
+		"its base per platform":     {"v.go": "type Flag Base", "a_linux.go": "type Base = bool", "b_windows.go": "type Base = int"},
+		"an alias per platform":     {"v.go": "type Yes bool\n\ntype No int", "a_linux.go": "type Flag = Yes", "b_windows.go": "type Flag = No"},
+		"an Equal method":           {"v.go": "type Flag bool\n\nfunc (f Flag) Equal(o Flag) bool { return bool(f) && bool(o) }"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			all, galaFile := samePackageModule(".", "package main\n", "package main\n\nfunc f(x Flag) int = x match {\n    case true => 1\n    case false => 2\n}\n")
+			for file, src := range files {
+				all[file] = "package main\n\n" + src + "\n"
+			}
+			_, err := transpileInModule(t, all, galaFile)
+			require.ErrorContains(t, err, "GALA-E0003")
+		})
+	}
+}

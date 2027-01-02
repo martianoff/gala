@@ -257,7 +257,9 @@ func (c *coverage) constructors(typ transpiler.Type, nested bool) ([]covCtor, bo
 
 // isBoolType reports whether typ, no alias, is bool or certainly a Go named type
 // over it, whose only values are true and false too. A type that GALA or a block
-// declares is none, though a Go type may have its name.
+// declares is none, though a Go type may have its name; nor is one that may be
+// another type on the platform built for, or one with an Equal method, which a
+// literal is compared by: it may match neither.
 func (t *galaASTTransformer) isBoolType(typ transpiler.Type) bool {
 	if bt, ok := typ.(transpiler.BasicType); ok && bt.Name == "bool" {
 		return true
@@ -276,6 +278,13 @@ func (t *galaASTTransformer) isBoolType(typ transpiler.Type) bool {
 	u, ok := t.goNamedUnderlying(typ)
 	if !ok {
 		return false
+	}
+	_, named := t.goTypeDataFor(typ)
+	end, _ := t.goTypeDataThroughAliases(typ)
+	for _, data := range []*transpiler.GoTypeData{named, end} {
+		if data != nil && (data.PerPlatform || data.SelfEqual) {
+			return false
+		}
 	}
 	bt, ok := u.(transpiler.BasicType)
 	return ok && bt.Name == "bool"
