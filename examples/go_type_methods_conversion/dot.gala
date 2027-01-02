@@ -13,6 +13,8 @@ func own() string {
 
 func down(o Option[Level] = Some(Level(3)).Map((l) => l.Down())) string = s"$o"
 
+func run[T any](f func() T) T = f()
+
 func pick[T any](x T, b Bag[T] = Bag[T](MakeBag[T]())) T = x
 
 func main() {
@@ -32,6 +34,10 @@ func main() {
     val src = Src(One)
     val thunk = Thunk[int](src)
     Println(thunk.Force(), Thunk[int](thunk).Force(), Thunk[int](() => 7).Force(), down())
+    // A function value passed for a func() T is itself, not its result; == of
+    // two conversions written out is Go's under a dot import
+    val n int = run(Src(One))
+    Println(n, run(Thunk[int](One)) + 1, Ver(11) == Ver(12), Ver(11).Next())
     // A value of the type is indexed as before
     val bag = Bag[int](Ints())
     Println(bag[1], Bag[int](Ints())[0])

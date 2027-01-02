@@ -20,3 +20,7 @@ type Src func() int
 type Thunk[T any] func() T
 
 func One() int { return 1 }
+
+type Ver int
+
+func (v Ver) Equal(o Ver) bool { return v/10 == o/10 }

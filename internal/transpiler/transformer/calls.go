@@ -2899,6 +2899,20 @@ func (t *galaASTTransformer) goDataWithGalaMethods(fun ast.Expr, meta *transpile
 	return t.dotImportedGoTypeWithGalaMethods(name)
 }
 
+// recordsConversionTo reports whether the type of a conversion to fun, a Go
+// type whose metadata is meta and that GALA gives methods, is recorded. It is
+// not where a program that leaves it open would change with it: a function
+// type is not seen to be one, so its value would be wrapped for a `func() T`
+// parameter, and `==` would call an Equal of the type's own, not Go's `==`.
+func (t *galaASTTransformer) recordsConversionTo(fun ast.Expr, meta *transpiler.TypeMetadata) bool {
+	data := t.goDataWithGalaMethods(fun, meta)
+	if data == nil || data.Methods["Equal"] != nil || meta.Methods["Equal"] != nil {
+		return false
+	}
+	_, isFunc := data.Underlying.(transpiler.FuncType)
+	return !isFunc
+}
+
 // goTypeGivenMethods is the Go type info of the type expr names, type
 // arguments aside, where GALA gives a type declared in Go methods; nil for
 // any other, and for a value.
@@ -3057,7 +3071,7 @@ func (t *galaASTTransformer) tryTransformCompanionApplyOrStructCtor(
 				// default that names type parameters the call still binds.
 				conversion := &ast.CallExpr{Fun: fun, Args: args}
 				typ := t.astTypeToTranspilerType(fun)
-				if t.loweringDefault == nil || !typeMentionsTypeParam(typ, t.loweringDefault.src.typeParams) {
+				if t.recordsConversionTo(fun, typeMeta) && (t.loweringDefault == nil || !typeMentionsTypeParam(typ, t.loweringDefault.src.typeParams)) {
 					t.exprTypeCache[conversion] = typ
 				}
 				return true, conversion, nil

@@ -13,3 +13,5 @@ func Pick[T any](x T, b Bag[T] = Bag[T](MakeBag[T]())) T = if (b.Count() == 0) x
 func (s Src) Run() int = s()
 
 func (t Thunk[T]) Force() T = t()
+
+func (v Ver) Next() Ver = v + 1
