@@ -49,7 +49,7 @@ func (t *galaASTTransformer) lowerByGoParam(v argValue, sig *transpiler.GoFuncSi
 	case err == nil && !v.lambda.ok() && t.readsUnbound(expr):
 		undoSecond := t.trialCheckpoint()
 		typed, typedErr := against(param)
-		if typedErr != nil || t.readsUnbound(typed) || !t.fillsGoFunc(typed, ft) {
+		if typedErr != nil || t.readsUnbound(typed) || !t.fillsGoFunc(v.expr, typed, ft) {
 			undoSecond()
 			return expr, nil
 		}
@@ -108,13 +108,12 @@ func (t *galaASTTransformer) readsUnbound(expr ast.Expr) bool {
 	return found
 }
 
-// fillsGoFunc reports whether expr, an argument written with a `_` and lowered
-// for a parameter of type ft, can fill it. A placeholder lambda for a function
-// without a result must not return a value, and it gives a function just where
-// that is the result: `adder(_)`, which gives one, does not fill a `func(int) int`,
-// nor a `func(int)`, which would drop it. Any other call for a function without a
-// result is made for its effect, as a lambda's is (madeForEffect).
-func (t *galaASTTransformer) fillsGoFunc(expr ast.Expr, ft *transpiler.FuncType) bool {
+// fillsGoFunc reports whether expr, the argument e written with a `_` and lowered
+// for a parameter of type ft, can fill it. A placeholder lambda gives a function
+// just where that is the result: `adder(_)`, which gives one, does not fill a
+// `func(int) int`. For a function without a result it must be what the body of a
+// lambda may be there (dropsValue).
+func (t *galaASTTransformer) fillsGoFunc(e exprSrc, expr ast.Expr, ft *transpiler.FuncType) bool {
 	lit, ok := ast.Unparen(expr).(*ast.FuncLit)
 	if !ok {
 		return true
@@ -127,60 +126,100 @@ func (t *galaASTTransformer) fillsGoFunc(expr ast.Expr, ft *transpiler.FuncType)
 		for _, name := range field.Names {
 			if i < len(ft.Params) {
 				// Not by addVar, which would record a name of the program's.
-				t.currentScope.vals[name.Name], t.currentScope.valTypes[name.Name] = false, ft.Params[i]
+				t.currentScope.vals[name.Name], t.currentScope.valTypes[name.Name] = false, bodyParamType(ft, i)
 			}
 			i++
 		}
 	}
 	return !slices.ContainsFunc(lit.Body.List, func(stmt ast.Stmt) bool {
-		if s, isExpr := stmt.(*ast.ExprStmt); isExpr && len(ft.Results) == 0 {
+		switch s := stmt.(type) {
+		case *ast.ExprStmt:
 			call, isCall := s.X.(*ast.CallExpr)
-			if !isCall {
-				return false // a line marker
+			return isCall && len(ft.Results) == 0 && t.dropsValue(e, call, ft)
+		case *ast.ReturnStmt:
+			if len(s.Results) == 0 {
+				return false
 			}
-			if !t.madeForEffect(call) {
+			if len(ft.Results) == 0 {
 				return true
 			}
-			have := t.getExprTypeNameManual(call)
-			return !transpiler.IsUnusableOrAny(have) && t.resolveTranspilerTypeAsFuncType(have) != nil
+			want, have := ft.Results[0], t.getExprTypeNameManual(s.Results[0])
+			if transpiler.IsUnusableOrAny(want) || transpiler.IsUnusableOrAny(have) {
+				return false
+			}
+			if _, isIface := t.interfaceMethodNames(want); isIface {
+				return false // which a function type may implement
+			}
+			return t.isFunction(have) != t.isFunction(want)
 		}
-		ret, returns := stmt.(*ast.ReturnStmt)
-		if !returns || len(ret.Results) == 0 {
-			return false
-		}
-		if len(ft.Results) == 0 {
-			return true
-		}
-		want, have := ft.Results[0], t.getExprTypeNameManual(ret.Results[0])
-		return !transpiler.IsUnusableOrAny(want) && !transpiler.IsUnusableOrAny(have) &&
-			(t.resolveTranspilerTypeAsFuncType(have) != nil) != (t.resolveTranspilerTypeAsFuncType(want) != nil)
+		return false
 	})
 }
 
-// madeForEffect reports whether expr, lowered as a statement, is a call, whose
-// value may be dropped, and no value computed for its own sake: a conversion, or an
-// if or match, lowered to a function literal called at once, that gives a value
-// other than that of such a call in one of its branches.
-func (t *galaASTTransformer) madeForEffect(expr ast.Expr) bool {
-	call, ok := ast.Unparen(expr).(*ast.CallExpr)
-	if !ok || t.isConversion(call) {
-		return false
+// bodyParamType is the type parameter i of a function literal for ft has in its
+// body: a slice for the variadic one.
+func bodyParamType(ft *transpiler.FuncType, i int) transpiler.Type {
+	if ft.IsVariadicParam(i) {
+		return transpiler.ArrayType{Elem: ft.Params[i]}
 	}
-	lit, ok := ast.Unparen(call.Fun).(*ast.FuncLit)
-	if !ok {
+	return ft.Params[i]
+}
+
+func (t *galaASTTransformer) isFunction(typ transpiler.Type) bool {
+	return !transpiler.IsUnusableOrAny(typ) && t.resolveTranspilerTypeAsFuncType(typ) != nil
+}
+
+// dropsValue reports whether call, the body of the placeholder lambda e lowers to
+// for ft, a function without a result, gives a value that is lost and was not a
+// call made for its effect: a function, a conversion, the read of a val or a field,
+// or what an explicit lambda with an if or a match as its body is rejected for, a
+// plain value in a branch or the error of a call.
+func (t *galaASTTransformer) dropsValue(e exprSrc, call *ast.CallExpr, ft *transpiler.FuncType) bool {
+	if _, branches := t.branchingCalls[call]; branches {
+		return !t.fillsAsLambdaBody(e, ft)
+	}
+	return t.isFunction(t.getExprTypeNameManual(call)) || t.convertsValue(call) ||
+		isZeroArgGetCall(call) && t.isUnwrittenValRead(e)
+}
+
+// fillsAsLambdaBody reports whether e, an if or a match, lowers as the body of a
+// lambda for ft, a function without a result: on trial, nothing of it is kept.
+func (t *galaASTTransformer) fillsAsLambdaBody(e exprSrc, ft *transpiler.FuncType) bool {
+	count := len(newPlaceholderTakes(e).index)
+	if count > len(ft.Params) {
 		return true
 	}
-	effect := true
-	ast.Inspect(lit.Body, func(n ast.Node) bool {
-		switch n := n.(type) {
-		case *ast.FuncLit:
-			return false // its returns are its own
-		case *ast.ReturnStmt:
-			for _, result := range n.Results {
-				effect = effect && t.madeForEffect(result)
-			}
+	types := make([]transpiler.Type, count)
+	for i := range types {
+		types[i] = bodyParamType(ft, i)
+		if i > 0 && types[i].String() != types[0].String() {
+			return true // no one type of `_` to lower it with
 		}
-		return effect
+	}
+	temps := t.tempVarCount
+	defer func() { t.tempVarCount = temps }()
+	defer t.trialCheckpoint()()
+	t.bindPlaceholderScope(e, placeholderScopeType(types))
+	body, err := t.transformVoidExpressionBody(e, lambdaDiscardHint)
+	if err != nil || t.checkDiscardedErrors(body, 0, 0) != nil {
+		return false
+	}
+	converts := false
+	ast.Inspect(body, func(n ast.Node) bool {
+		if s, ok := n.(*ast.ExprStmt); ok {
+			call, isCall := ast.Unparen(s.X).(*ast.CallExpr)
+			converts = converts || isCall && t.convertsValue(call)
+		}
+		return !converts
 	})
-	return effect
+	return !converts
+}
+
+// convertsValue reports whether call is a conversion, one to `any` included, which
+// Go does not take for a statement.
+func (t *galaASTTransformer) convertsValue(call *ast.CallExpr) bool {
+	if id, ok := ast.Unparen(call.Fun).(*ast.Ident); ok && id.Name == "any" && len(call.Args) == 1 {
+		return t.bindingScope(id.Name) == nil
+	}
+	return t.isConversion(call)
 }

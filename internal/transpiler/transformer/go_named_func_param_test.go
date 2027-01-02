@@ -27,9 +27,17 @@ type Picker interface {
 	Make(f func(int) Fn) int
 	Take(f func(Fn) int) int
 	Each(f func(int))
+	Many(f func(...Fn) []Fn) int
+	Wrap(f func(Ran) Runs) int
 }
 
 func NewPicker() Picker { return nil }
+
+type Runs interface{ Go() int }
+
+type Ran func() int
+
+func (r Ran) Go() int { return r() }
 
 type T struct{ N int }
 
@@ -67,6 +75,14 @@ func TestGoNamedFuncParam(t *testing.T) {
 		"a bare function for an int":   {use: `NewPicker().Take(_)`, err: "GALA-E0139"},
 		"a bare one":                   {use: `Run(_)`, want: "Run(func("},
 		"a call of a bare one":         {use: `NewPicker().Take(_(1))`, want: "Take(func("},
+		"an if of reads of a val":      {use: `NewPicker().Each(if (_ > 1) five else five)`, err: "GALA-E0139"},
+		"a read of a field":            {use: `NewPicker().Each(Held(_).N)`, err: "GALA-E0139"},
+		"an if that loses an error":    {use: `NewPicker().Each(if (_ > 1) fails(1) else fails(2))`, err: "GALA-E0139"},
+		"a conversion to any":          {use: `NewPicker().Each(any(_))`, err: "GALA-E0139"},
+		"an if of conversions":         {use: `NewPicker().Each(if (_ > 1) string(1) else string(2))`, err: "GALA-E0139"},
+		"a copy made with a call":      {use: `NewPicker().Each(held.Copy(N = double(_)))`, want: "Each(func("},
+		"a variadic one of functions":  {use: `NewPicker().Many(_)`, want: "Many(func("},
+		"a function as an interface":   {use: `NewPicker().Wrap(_)`, want: "Wrap(func("},
 		"a call for its effect":        {use: `NewPicker().Each(double(_))`, want: "Each(func("},
 		"a value for no result":        {use: `NewPicker().Each(_ + 1)`, err: "GALA-E0139"},
 		"a result of another type":     {use: `Run((x) => "a")`, err: "GALA-E0033"},
@@ -93,7 +109,7 @@ func TestGoNamedFuncParam(t *testing.T) {
 					call = use // it gives no value to print
 				}
 				file := dir + "use.gala"
-				files[file] = "package " + pkg + "\n\n" + header + "func double(x int) int = x * 2\n\nfunc adder(n int) func(int) int = (x int) => x + n\n\nfunc twice(f func(int) int) func(int) int = (x int) => f(f(x))\n\nfunc same[T any](f func(T) T) func(T) T = f\n\nfunc Use() {\n    " + call + "\n}\n"
+				files[file] = "package " + pkg + "\n\n" + header + "func double(x int) int = x * 2\n\nstruct Held(N int)\n\nval held = Held(1)\n\nval five = 5\n\nfunc fails(x int) error = nil\n\nfunc adder(n int) func(int) int = (x int) => x + n\n\nfunc twice(f func(int) int) func(int) int = (x int) => f(f(x))\n\nfunc same[T any](f func(T) T) func(T) T = f\n\nfunc Use() {\n    " + call + "\n}\n"
 				out, err := transpileInModule(t, files, file)
 				if tc.err != "" {
 					require.ErrorContains(t, err, tc.err)
