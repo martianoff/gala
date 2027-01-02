@@ -1,0 +1,10 @@
+package time
+
+import gotime "time"
+
+// Named like gotime.Month, of a Go package whose path is its name
+struct Month(Name string, Days int = 30)
+
+func Third() gotime.Month = gotime.Month(3)
+
+func Own() Month = Month("own")

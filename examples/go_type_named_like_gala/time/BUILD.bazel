@@ -1,0 +1,8 @@
+load("@rules_gala//gala:defs.bzl", "gala_library")
+
+gala_library(
+    name = "time",
+    srcs = ["time.gala"],
+    importpath = "martianoff/gala/examples/go_type_named_like_gala/time",
+    visibility = ["//visibility:public"],
+)

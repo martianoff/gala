@@ -194,13 +194,19 @@ func (t *galaASTTransformer) isGoTyped(nt transpiler.NamedType) bool {
 	return nt.ImportPath != "" && !t.galaPkgPaths[nt.ImportPath]
 }
 
-// isGoNamed reports whether typ, or what it points to, is a Go type (isGoTyped).
+// isGoNamed reports whether typ, a pointer to it or an instance of it, is a
+// type Go type info describes. A type of a path that is not known as GALA's
+// (isGoTyped) is not enough: a GALA package that only the package's own .go
+// files import has such a path.
 func (t *galaASTTransformer) isGoNamed(typ transpiler.Type) bool {
 	if p, ok := typ.(transpiler.PointerType); ok {
 		typ = p.Elem
 	}
+	if g, ok := typ.(transpiler.GenericType); ok {
+		typ = g.Base
+	}
 	nt, ok := typ.(transpiler.NamedType)
-	return ok && t.isGoTyped(nt)
+	return ok && t.isGoTyped(nt) && t.goTypeInfo.GetTypeData(t.goTypeLookupName(nt)) != nil
 }
 
 // declaredNamed is the GALA type of the name typ spells, for the type of a

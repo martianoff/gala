@@ -870,7 +870,7 @@ func (t *galaASTTransformer) transformCompositeLiteral(c compositeSrc) (ast.Expr
 
 	// What the literal knows of its struct: its fields' types, which are
 	// immutable (wrapped in NewImmutable, see lowerFieldValue) and their order.
-	typeName := t.getBaseTypeName(typeExpr)
+	typeName := t.typeLookupName(typeExpr, t.getBaseTypeName(typeExpr))
 	resolvedTypeName := t.resolveStructTypeName(typeName)
 	typeArgSubst := t.structTypeArgSubst(typeExpr, resolvedTypeName)
 	meta := t.getTypeMeta(resolvedTypeName)

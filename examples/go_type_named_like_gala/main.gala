@@ -2,6 +2,7 @@ package main
 
 import (
     "martianoff/gala/examples/go_type_named_like_gala/http"
+    "martianoff/gala/examples/go_type_named_like_gala/time"
     "martianoff/gala/go_interop"
     nh "net/http"
 )
@@ -15,4 +16,5 @@ func main() {
     val own = http.Cookie("own", 4)
     Println(http.Lit().Value, http.Named().Value, http.Partial(), http.Param(c, &c))
     Println(http.Addr(), http.Own(), c.Value, own.Value + 1, http.Header(Name = "x", Value = "y"))
+    Println(time.Third(), time.Own(), time.Third() + 1)
 }
