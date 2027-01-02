@@ -100,9 +100,7 @@ func (t *galaASTTransformer) lambdaArgCall(l lambdaSrc) (callSrc, bool) {
 // with tryThunkValue. When some return yields an `error` that is a plain
 // value (or nil), not an error-only call, the thunk's value is that error, so the
 // error-only calls returned beside it stay values too: lowering them to Void
-// would give the thunk two result types. So do the Go calls in parentheses
-// where the thunk gives a Try: by its expected result, or, that not being
-// known, by another return (returnSlot.givesTry).
+// would give the thunk two result types.
 func (t *galaASTTransformer) lowerTryThunkReturns(b *ast.BlockStmt) {
 	var returns []*ast.ReturnStmt
 	ast.Inspect(b, func(n ast.Node) bool {
@@ -119,16 +117,12 @@ func (t *galaASTTransformer) lowerTryThunkReturns(b *ast.BlockStmt) {
 	errorValue := false
 	for _, ret := range returns {
 		value := ret.Results[0]
-		t.noteTryValue(value)
 		if !t.isErrorOnlyCall(value) && (isNilIdent(value) || isErrorType(t.getExprTypeName(value))) {
 			errorValue = true
 		}
 	}
 	for _, ret := range returns {
 		if errorValue && t.isErrorOnlyCall(ret.Results[0]) {
-			continue
-		}
-		if t.returnSlot.givesTry && t.isParenthesizedFallible(ret.Results[0]) {
 			continue
 		}
 		ret.Results[0] = t.tryThunkIIFE(ret.Results[0])
@@ -357,15 +351,6 @@ func (t *galaASTTransformer) lowerLambda(l lambdaSrc, expectedRetType ast.Expr, 
 	// value of a Go call its body lifts to a Try.
 	writtenResult = (writtenResult || explicitRetType != nil) && !t.isTryThunk(l)
 	lambdaSlot.written = writtenResult && isConcreteExpectedType
-	if t.isTryThunk(l) && !isVoidExpected {
-		result := explicitRetType
-		if result == nil {
-			result = expectedRetType
-		}
-		if result != nil {
-			_, lambdaSlot.givesTry = transpiler.TryElem(t.followAliasChain(t.astTypeToTranspilerType(result)))
-		}
-	}
 	block := l.block()
 	lambdaSlot.body = block
 	defer t.enterReturnSlot(lambdaSlot)()
@@ -681,7 +666,7 @@ func (t *galaASTTransformer) transformExpressionLambdaBody(l lambdaSrc, bodyExpr
 	// The thunk of Try(...): a Go call's error is the Failure, so the body runs
 	// the call and panics on the error (see tryThunkValue). Anywhere else the
 	// body's value is the call converted to a Try or Tuple, like any value.
-	if t.isTryThunk(l) && !(t.returnSlot.givesTry && t.isParenthesizedFallible(expr)) {
+	if t.isTryThunk(l) {
 		if thunkBody, thunkType, ok := t.tryThunkValue(expr); ok {
 			if !isConcreteExpectedType {
 				retType = thunkType
