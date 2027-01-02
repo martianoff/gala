@@ -1086,6 +1086,13 @@ gala_exec_test(
     deps = ["//collection_immutable"],
 )
 
+# Defaults of a generic function that match on a parameter (#1992)
+gala_exec_test(
+    name = "default_generic_match",
+    src = "default_generic_match.gala",
+    expected = "default_generic_match.out",
+)
+
 # Regression: a default naming its declaration's type parameter (`None[T]()`)
 # takes each use site's type argument instead of leaking the callee's `T`.
 gala_exec_test(

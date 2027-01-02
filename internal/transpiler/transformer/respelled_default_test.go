@@ -170,3 +170,47 @@ func main() {
 		})
 	}
 }
+
+// TestDefaultsReadTheConstraintsOfTheirCaller: what a method of an earlier
+// parameter gives is known where the caller's own type parameter types it,
+// whatever the names of the two.
+func TestDefaultsReadTheConstraintsOfTheirCaller(t *testing.T) {
+	const program = `package main
+
+type Self[T any] interface {
+    Me() T
+}
+
+type Seq[T any] interface {
+    Head() T
+}
+
+func two[A Self[A], B Seq[A]](a A, b B, d string = s"${Some(a.Me()).IsDefined()} ${Some(b.Head()).IsDefined()}") string = d
+
+func same[A Self[A], B Seq[A]](a A, b B) string = two(a, b)
+
+func apart[U Self[U], V Seq[U]](u U, v V) string = two(u, v)
+
+func swapped[B Self[B], A Seq[B]](b B, a A) string = two(b, a)
+
+struct P(N int)
+
+// The constraint names a type parameter with the name of a type here
+func heads[B comparable, A Seq[B]](a A, b B, d bool = a.Head() == a.Head()) bool = d
+
+func named[P comparable, Q Seq[P]](q Q, p P) bool = heads(q, p)
+
+func force[T any](x func() T) string = s"${x()}"
+
+func tag[A Seq[B], B any](a A, d Tuple[A, string] = (a, force(() => a.Head()))) Tuple[A, string] = d
+
+func carried[R any, Q Seq[R]](q Q) Tuple[Q, string] = tag[Q, R](q)
+
+func crossed[A any, B Seq[A]](b B) Tuple[B, string] = tag[B, A](b)
+
+func main() {}
+`
+	out, err := newTranspiler().Transpile(program, "")
+	require.NoError(t, err)
+	assert.NotContains(t, out, "_gala_use")
+}

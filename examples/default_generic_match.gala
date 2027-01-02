@@ -1,0 +1,66 @@
+package main
+
+// A default value of a generic function that matches on an earlier parameter,
+// or calls a method of its constraint, works for every type a call gives it.
+
+struct Spot(X int, Y int)
+
+struct Dot(Z int)
+
+type Self[T any] interface {
+    Me() T
+}
+
+struct Kg(N int)
+
+func (k Kg) Me() Kg = Kg(k.N + 1)
+
+func look[A any](a A, d string = a match {
+    case Spot(x, _) => s"spot $x"
+    case Dot(z) => s"dot $z"
+    case _ => "other"
+}) string = d
+
+func (s Spot) Kind[A any](a A, d string = a match {
+    case Spot(x, _) => s"${s.X} and $x"
+    case _ => s"${s.X} alone"
+}) string = d
+
+func again[A Self[A]](a A, d string = s"${Some(a.Me())}") string = d
+
+func same[A Self[A]](a A) string = again(a)
+
+func other[Z Self[Z]](z Z) string = again(z)
+
+func lookFor[B any](b B) string = look(b)
+
+struct Box[T any](V T)
+
+func boxed[A any](a A, d string = a match {
+    case Box(_) => "box"
+    case _ => "other"
+}) string = d
+
+func instance[A any](a A, d string = a match {
+    case Box[int](v) => s"box $v"
+    case Spot(_, _) => "spot"
+    case _ => "other"
+}) string = d
+
+// The caller's type parameter has the name of the type of another parameter
+struct X(N int)
+
+func second[A any](a A, h X, d int = h.N) int = d
+
+func hiding[X Self[X]](x X) int = second(x, fixed())
+
+func fixed() X = X(3)
+
+func main() {
+    Println(look(Spot(1, 2)), look(Dot(3)), look(Some(1)), look(4), look("s"))
+    Println(Spot(5, 6).Kind(Spot(7, 8)), Spot(5, 6).Kind(9))
+    Println(lookFor(Spot(1, 2)), lookFor(Some("x")))
+    Println(again(Kg(1)), same(Kg(2)), other(Kg(3)))
+    Println(boxed(Box(1)), boxed(4), boxed("s"), hiding(Kg(1)))
+    Println(instance(Box(1)), instance(Spot(1, 2)), instance(3))
+}

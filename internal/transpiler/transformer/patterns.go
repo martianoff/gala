@@ -1170,6 +1170,15 @@ func (t *galaASTTransformer) generateDirectStructFieldMatch(objExpr ast.Expr, ar
 	if err != nil {
 		return nil, nil, err
 	}
+	if assertFrom == nil && t.neverOfType(matchedType, structName) {
+		switch meta := t.getTypeMeta(structName); {
+		case len(meta.TypeParams) == 0 || len(explicitTypeArgs) > 0:
+			assertFrom = anyOf(objExpr)
+		case len(args.list) <= len(fields) && !slices.ContainsFunc(args.list, func(arg argSrc) bool { return !isWildcard(arg.pattern().text()) }):
+			// It names no instantiation to assert, and binds nothing of one.
+			return ast.NewIdent("false"), nil, nil
+		}
+	}
 	if assertFrom != nil {
 		// A generic struct can only be asserted to one of its instantiations,
 		// which an interface subject cannot supply: the pattern must name the
@@ -1318,7 +1327,7 @@ func (t *galaASTTransformer) patternAssertSubject(objExpr ast.Expr, typeName, pa
 	}
 	subjectType := t.followAliasChain(matchedType)
 	if t.isTypeParamSubject(subjectType) {
-		return &ast.CallExpr{Fun: ast.NewIdent("any"), Args: []ast.Expr{objExpr}}, nil
+		return anyOf(objExpr), nil
 	}
 	if !t.isInterfaceType(subjectType) {
 		return nil, nil
@@ -1343,6 +1352,36 @@ func (t *galaASTTransformer) patternAssertSubject(objExpr ast.Expr, typeName, pa
 				name, matchedType.String(), reason, matchedType.String(), pattern))
 	}
 	return objExpr, nil
+}
+
+// anyOf is `any(obj)`, which Go can assert to a type obj is known not to be.
+func anyOf(obj ast.Expr) ast.Expr {
+	return &ast.CallExpr{Fun: ast.NewIdent("any"), Args: []ast.Expr{obj}}
+}
+
+// neverOfType reports whether a value of type subject, in a default of a
+// generic declaration, is none of the type named typeName. The default is
+// lowered with the types a call gives its parameters, so a pattern for one of
+// several types (`a match { case Spot(x, _) => … }` of an `a A`) is asserted,
+// as it is in the declaration's body, and does not match at the other calls.
+func (t *galaASTTransformer) neverOfType(subject transpiler.Type, typeName string) bool {
+	if subject == nil || t.loweringDefault == nil || len(t.loweringDefault.src.typeParams) == 0 {
+		return false
+	}
+	if subject = t.followAliasChain(subject); t.isTypeParamSubject(subject) || t.isInterfaceType(subject) {
+		return false
+	}
+	pattern := t.getTypeMeta(typeName)
+	if pattern == nil {
+		return false
+	}
+	if basic, ok := subject.(transpiler.BasicType); ok && transpiler.IsPrimitiveType(basic.Name) {
+		return true
+	}
+	meta := t.getTypeMeta(receiverBase(subject).BaseName())
+	return meta != nil && meta != pattern && !slices.ContainsFunc(meta.SealedVariants, func(v transpiler.SealedVariant) bool {
+		return v.Name == pattern.Name
+	})
 }
 
 // pointerReceiverMethods returns the methods of required that meta's type
@@ -2295,6 +2334,9 @@ func (t *galaASTTransformer) assertedUnapplyPattern(
 	assertFrom, err := t.patternAssertSubject(objExpr, paramType.BaseName(), patternName, matchedType, pat)
 	if err != nil {
 		return nil, nil, err
+	}
+	if assertFrom == nil && t.neverOfType(matchedType, paramType.BaseName()) {
+		assertFrom = anyOf(objExpr)
 	}
 	if assertFrom == nil {
 		return lower(objExpr, matchedType)

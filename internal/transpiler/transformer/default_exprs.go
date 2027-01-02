@@ -6,6 +6,7 @@ import (
 	"go/ast"
 	"maps"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -41,6 +42,11 @@ type defaultSource struct {
 	unspellable []string                   // those of carried the default's source must not spell (see substituteDeclared)
 	written     map[string]bool            // those of typeParams the use site writes type arguments for: an inferred one may be an untyped constant's binding
 	ownResult   bool                       // declared, as written, is a function whose result names none of typeParams but those written (see substituteDeclared)
+
+	// argConstraints is set where the constraints of the use site's type
+	// parameters that typeArgs names are known to the default (see
+	// transformDefaultExpr).
+	argConstraints bool
 
 	// A method parameter's default may use the method's receiver. It is
 	// lowered with recv bound to recvType, as in the method body, and recvExpr
@@ -159,7 +165,21 @@ func (t *galaASTTransformer) trialCheckpoint() func() {
 // constraints, and that a value of a type of its own is none of them. When
 // that does not fail the same way, they made it fail, and it is reported at
 // the use site (useSiteDefaultError).
+//
+// Before that it is lowered with the constraints of the other type parameters
+// of the use site that its type arguments name (constrainedArgs), which only
+// give more of it a type. Where that fails they are left out.
 func (t *galaASTTransformer) transformDefaultExpr(src defaultSource, useLine, useCol int) (ast.Expr, error) {
+	if t.loweringDefault == nil && t.goCtor == nil && len(t.typeParamConstraints) > 0 {
+		reset := t.trialCheckpoint()
+		constrained := src
+		constrained.argConstraints = true
+		expr, err := t.lowerDefaultExpr(constrained, useLine, useCol, false)
+		if err == nil {
+			return expr, nil
+		}
+		reset()
+	}
 	lower := func(unconstrained bool) (ast.Expr, error) {
 		expr, err := t.lowerDefaultExpr(src, useLine, useCol, unconstrained)
 		return expr, src.restoreInError(err)
@@ -570,6 +590,43 @@ func (t *galaASTTransformer) declaredInDefaultScope(name string, src defaultSour
 	return false
 }
 
+// constrainedArgs is the use site's type parameters, but those of bound, that
+// the type arguments of src name and constraints, the use site's, constrain:
+// what an earlier parameter's methods give is known by them
+// (`Some(a.Me())` of an `a A` called with an `X Self[X]`). One is left out where
+// its name or its constraint's would read otherwise in the default: src's text
+// spells it, or the package declares a type of the name, or it is a type
+// parameter of src's that stands for another type.
+func (t *galaASTTransformer) constrainedArgs(src defaultSource, constraints map[string]transpiler.Type, bound []string) []string {
+	// misread reports whether name is a type parameter of the declaration
+	// with another argument than the use site's of the name.
+	misread := func(name string) bool {
+		arg := src.typeArgs[name]
+		return slices.Contains(src.typeParams, name) && (arg == nil || arg.String() != name)
+	}
+	var names []string
+	for name, constraint := range constraints {
+		if constraint == nil || !transpiler.IsInterfaceConstraint(constraint) || slices.Contains(bound, name) || misread(name) || t.packageDeclaresType(name) {
+			continue
+		}
+		mentioned := false
+		for _, arg := range src.typeArgs {
+			mentioned = mentioned || !transpiler.IsUnusable(arg) && typeMentionsTypeParam(arg, []string{name})
+		}
+		if !mentioned || typeNameMatches(constraint, func(other string) bool {
+			_, isParam := constraints[other]
+			return misread(other) || isParam && t.packageDeclaresType(other)
+		}) {
+			continue
+		}
+		if slices.Contains(src.typeParams, name) || !regexp.MustCompile(`\b`+regexp.QuoteMeta(name)+`\b`).MatchString(src.Text) {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
 // lowerDefaultExpr lowers a default value at a call or construction site,
 // unconstrained by the use site's type parameters it carries when
 // unconstrained is set (see transformDefaultExpr).
@@ -596,6 +653,8 @@ func (t *galaASTTransformer) lowerDefaultExpr(src defaultSource, useLine, useCol
 	if err := t.defaultCycle(src, useLine, useCol); err != nil {
 		return nil, err
 	}
+	// A default this one leaves out is lowered as it is.
+	src.argConstraints = src.argConstraints || prev != nil && prev.src.argConstraints
 	t.loweringDefault = &defaultLowering{foreign: !local, useScope: t.currentScope, emitTypeParams: useSite, src: src, outer: prev, useLine: useLine, useCol: useCol, unconstrained: unconstrained || prev != nil && prev.unconstrained}
 	// A default is not written in an interpolation it is lowered in.
 	prevInterp := t.interpolationScope
@@ -617,6 +676,12 @@ func (t *galaASTTransformer) lowerDefaultExpr(src defaultSource, useLine, useCol
 			if !slices.Contains(bound, spelled) {
 				bound = append(bound, spelled)
 			}
+		}
+	}
+	carried := src.carried
+	if t.loweringDefault.src.argConstraints && !t.loweringForeignDefault() {
+		for _, name := range t.constrainedArgs(src, useConstraints, bound) {
+			bound, carried = append(bound, name), append(slices.Clip(carried), name)
 		}
 	}
 	slices.Sort(bound)
@@ -739,7 +804,7 @@ func (t *galaASTTransformer) lowerDefaultExpr(src defaultSource, useLine, useCol
 		err = t.outOfLexicalScope(def, expr, src)
 	}
 	if err == nil {
-		if name := t.shadowedByUse(expr, useSite, src.carried); name != "" {
+		if name := t.shadowedByUse(expr, useSite, carried); name != "" {
 			err = shadowed(name)
 		}
 	}
