@@ -46,6 +46,10 @@ func (p Pair[_, W]) Value() W = p.Val
 // lend a place
 func (b Box[_]) Ints() Box[int] = Box[int](V = 7)
 
+func (b Box[_]) Erase() Box[any] = Box[any](V = b.V)
+
+func (b Box[_]) IntsOf(x any) Box[int] = Box[int](V = s"$x".Size())
+
 func (p Pair[_, W]) Tagged(tag string) Pair[string, W] = Pair[string, W](Key = tag, Val = p.Val)
 
 func (inout p Pair[_, W]) Replace(w W) {

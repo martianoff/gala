@@ -985,7 +985,11 @@ func (t *galaASTTransformer) lowerFuncDecl(d funcDecl) (ast.Decl, error) {
 		receiverType := t.resolveType(recvBaseName)
 		receiverBaseName := receiverType.BaseName()
 		recvMeta := t.getTypeMeta(receiverBaseName)
-		if named := nameWildcardReceiverTypeArgs(recv.typ, recvTypeExpr, recvMeta, len(d.typeParams) > 0); named != nil {
+		// A generic method is a function in Go, and so is one the analyzer
+		// lowers, and the body of an exported one that lends a place.
+		asFunc := len(d.typeParams) > 0 || t.isMethodGenericViaTypeMeta(receiverBaseName, name) ||
+			ast.IsExported(name) && (recv.isInout || slices.ContainsFunc(d.sig.params(), func(p paramDecl) bool { return p.isInout }))
+		if named := nameWildcardReceiverTypeArgs(recv.typ, recvTypeExpr, recvMeta, asFunc); named != nil {
 			defer t.bindTypeParams(named...)()
 			recvTypeParams = named
 		}

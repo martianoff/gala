@@ -328,10 +328,11 @@ func (t *galaASTTransformer) onlyTypeParams(names []string) func() {
 //
 // The metadata of a type declared in Go names no parameters, and package
 // main's own has none (meta is nil): `_` is named after its position there
-// (`_gala_wild_1`). One `_` alone of a method with no type parameters of its
-// own (generic unset) keeps the name `any`: another `_` or `any` in the method
-// means that parameter in the generated Go (`func (b Box[_]) Self() Box[_]`).
-func nameWildcardReceiverTypeArgs(src typeSrc, recvType ast.Expr, meta *transpiler.TypeMetadata, generic bool) []*ast.Field {
+// (`_gala_wild_1`). One `_` alone keeps the name `any` in what stays a method
+// in Go (asFunc unset): another `_` or `any` in it means that parameter in the
+// generated Go (`func (b Box[_]) Self() Box[_]`). A function declares its type
+// parameters with constraints, where no parameter can be called `any`.
+func nameWildcardReceiverTypeArgs(src typeSrc, recvType ast.Expr, meta *transpiler.TypeMetadata, asFunc bool) []*ast.Field {
 	if star, ok := recvType.(*ast.StarExpr); ok {
 		recvType = star.X
 	}
@@ -351,7 +352,7 @@ func nameWildcardReceiverTypeArgs(src typeSrc, recvType ast.Expr, meta *transpil
 				unnamed++
 			}
 		}
-		if len(declared) > 0 || unnamed == 1 && !generic {
+		if len(declared) > 0 || unnamed == 1 && !asFunc {
 			return nil
 		}
 	}
