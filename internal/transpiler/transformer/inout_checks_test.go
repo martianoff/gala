@@ -49,6 +49,19 @@ func both(inout a Counter, inout b Counter) {
 
 func withFn(inout c Counter, f func() int) int = c.n + f()
 
+func withInt(inout c Counter, f func(int) int) int = f(c.n)
+
+func add(inout a int, f func(int) int) int = f(a)
+
+struct AtLeast(var Min int)
+
+func (a AtLeast) Unapply(x int) Option[int] = if (x >= a.Min) Some(x) else None[int]()
+
+func raise(inout a AtLeast, f func(int) int) int {
+    a.Min = a.Min + 5
+    f(3)
+}
+
 func store(p Ptr[Counter]) int = p.n
 
 func each(inout c Counter, f func(inout Counter)) = f(&c)
@@ -133,6 +146,14 @@ func TestInoutOverlapRejected(t *testing.T) {
 		{"the same place twice", "var c = Counter(0)\n    both(&c, &c)", "&c and &c overlap"},
 		{"a place and its field", "var p = Pair(Counter(0), Counter(0))\n    p.settle(&p.left)", "the receiver and &p.left overlap"},
 		{"a lambda reading a lent place", "var c = Counter(0)\n    Println(withFn(&c, () => c.n))", "a lambda argument reads c, which the same call lends"},
+		{"a lambda reading it before a local of its name", "var c = Counter(0)\n    Println(withFn(&c, () => {\n        val n = c.n\n        val c = Counter(1)\n        n + c.n\n    }))", "a lambda argument reads c, which the same call lends"},
+		{"a lambda reading it beside a local of its name in a block", "var c = Counter(0)\n    Println(withFn(&c, () => {\n        if (true) {\n            val c = Counter(1)\n            Println(c.n)\n        }\n        c.n\n    }))", "a lambda argument reads c, which the same call lends"},
+		{"a lambda reading it in an interpolated string", "var c = Counter(0)\n    Println(withFn(&c, () => s\"${c.n}\".Size()))", "a lambda argument reads c, which the same call lends"},
+		{"a pattern comparing with it", "var C = 1\n    Println(add(&C, (x) => x match {\n        case C => 10\n        case _ => 0\n    }))", "a lambda argument reads C, which the same call lends"},
+		{"a pattern comparing with a field of it", "var c = Counter(0)\n    Println(withInt(&c, (x) => x match {\n        case c.n => 10\n        case _ => 0\n    }))", "a lambda argument reads c, which the same call lends"},
+		{"a pattern extracting with it", "var m = AtLeast(1)\n    Println(raise(&m, (x) => x match {\n        case m(y) => y\n        case _ => 0\n    }))", "a lambda argument reads m, which the same call lends"},
+		{"a local of its name made from it", "var c = Counter(0)\n    Println(withFn(&c, () => {\n        val c = Counter(c.n)\n        c.n\n    }))", "a lambda argument reads c, which the same call lends"},
+		{"an expression by name reading it", "var c = Counter(0)\n    Println(withFn(&c, c.n + 1))", "a lambda argument reads c, which the same call lends"},
 		{"a lambda reading an inout receiver", "var c = Counter(0)\n    c.apply(() => c.n)", "a lambda argument reads c, which the same call lends"},
 	}
 	for _, tc := range tests {
@@ -195,6 +216,20 @@ func viaPtr(inout c Counter) {
     viaPtr(&c)
     var other = Counter(1)
     Println(withFn(&c, () => other.n))
+    Println(withFn(&c, () => {
+        val c = Counter(4)
+        c.n
+    }))
+    Println(withInt(&c, (x) => x match {
+        case c => c + 1
+    }))
+    Println(withFn(&c, () => {
+        var sum = 0
+        for c := 0; c < 3; c++ {
+            sum = sum + c
+        }
+        sum
+    }))
     Println(c.n, p.left.n, withFn(&c, () => 1))`
 	_, err := trans.Transpile(inoutCheckSource(decl, body), "inout_checks_test.gala")
 	require.NoError(t, err)
