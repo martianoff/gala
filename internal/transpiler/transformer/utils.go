@@ -5,7 +5,6 @@ import (
 	"go/ast"
 	"martianoff/gala/internal/transpiler"
 	"martianoff/gala/internal/transpiler/registry"
-	"slices"
 	"strings"
 )
 
@@ -196,13 +195,10 @@ func (t *galaASTTransformer) isGoTyped(nt transpiler.NamedType) bool {
 }
 
 // isGoNamesake reports whether typ, a pointer to it or an instance of it, is
-// a Go type that the GALA type found under its package's name and its own is
-// not (`http.Header` of net/http in or beside a GALA package http). Go type
-// info has to describe a type so named, typ's path must be no GALA package's
-// under either of its paths, and a GALA package of that name must be this one
-// or imported by the file. Short of that the name decides, as it did: a
-// package's .go files may declare a type that GALA gives methods, or bring in
-// a GALA package the file does not import.
+// a type of a Go package this file imports, and so not the GALA type found
+// under its package's name and its own (`nh.Header` of net/http in or beside a
+// GALA package http). Any other type that only looks like a Go one, a GALA
+// package's under a path not known as GALA's, say, is left to the name.
 func (t *galaASTTransformer) isGoNamesake(typ transpiler.Type) bool {
 	if p, ok := typ.(transpiler.PointerType); ok {
 		typ = p.Elem
@@ -211,15 +207,11 @@ func (t *galaASTTransformer) isGoNamesake(typ transpiler.Type) bool {
 		typ = g.Base
 	}
 	nt, ok := typ.(transpiler.NamedType)
-	if !ok || t.isOwnPath(nt.ImportPath) || t.isGalaPackagePath(nt.ImportPath) || t.goTypeInfo.GetTypeData(t.goTypeLookupName(nt)) == nil {
+	if !ok || nt.ImportPath == "" || t.isGalaPackagePath(nt.ImportPath) {
 		return false
 	}
-	if nt.Package == t.packageName {
-		return t.richAST != nil && t.richAST.OwnImportPath != ""
-	}
-	isGala := func(entry *ImportEntry) bool { return entry.PkgName == nt.Package && t.galaPkgPaths[entry.Path] }
-	entry, ok := t.importManager.Qualifier(nt.Package)
-	return ok && isGala(entry) || slices.ContainsFunc(t.importManager.dotImports, isGala)
+	entry, ok := t.importManager.GetByPath(nt.ImportPath)
+	return ok && !entry.Implicit()
 }
 
 // declaredNamed is the GALA type of the name typ spells, for the type of a
