@@ -40,6 +40,7 @@ go_test(
         "docs_test.go",
         "empty_line_unicode_test.go",
         "fuzz_test.go",
+        "go_directive_test.go",
         "go_func_literal_test.go",
         "go_habits_test.go",
         "go_type_in_expression_test.go",
