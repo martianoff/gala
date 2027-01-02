@@ -33,7 +33,7 @@ func (c Conf) Plus(n int = Limit() + c.N) int = n
 
 func main() = Println(lib.Run(), lib.Reads(), lib.Nested(), lib.Lambda(), lib.Conf().Plus())
 `
-	want := []string{"lib.Run(lib.Limit())", "lib.Reads(lib.Base.Get())", "lib.Nested(lib.Run(lib.Limit()))", "x + lib.Limit()", ".Plus(lib.Limit() + "}
+	want := []string{"lib.Run(lib.Limit())", "lib.Reads(lib.Base.Get())", "lib.Nested(lib.Run(lib.Limit()))", "x + lib.Limit()", "lib.Limit() + _tmp_1.N.Get()"}
 	for name, decls := range map[string]string{
 		"none":          "",
 		"a var":         "var Limit = 10",
@@ -84,7 +84,7 @@ func Shown(s string = s"${1 + 1}") string = s
 		{"a dot-imported embed val", `import . "example.com/def/lib"
 import . "example.com/def/third"
 
-func main() = Println(Size(), Same(), Mapped(), Far)`, []string{"Size(utf8.RuneCountInString(Text) + utf8.RuneCountInString(Far))", "Same(Text)"}},
+func main() = Println(Size(), Same(), Mapped(), Far)`, []string{"Size(utf8.RuneCountInString(Text)+utf8.RuneCountInString(Far))", "Same(Text)"}},
 		{"a dot-imported embed val a local shadows", `import . "example.com/def/lib"
 
 func main() {
