@@ -8,3 +8,9 @@ type Bag[T any] []T
 type Pred[T any] func(T) bool
 
 func Ints() []int { return []int{1, 2} }
+
+type Box[T any] struct{ V T }
+
+type Build[T any] func(T) Box[T]
+
+func MakeBag[T any](xs ...T) Bag[T] { return xs }

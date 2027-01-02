@@ -3053,9 +3053,12 @@ func (t *galaASTTransformer) tryTransformCompanionApplyOrStructCtor(
 		if ok && len(args) > len(fields) && !typeMeta.IsSealed && !t.positionalCtorIsUnavailable(typeMeta, fields, len(fields)) {
 			if len(args) == 1 && !spread && t.convertsToGoTypeWithGalaMethods(fun, typeMeta, args[0]) {
 				// Its type is recorded here, where fun is known to be the type:
-				// later a bare name could be read as another's.
+				// later a bare name could be read as another's. Not in a default,
+				// where it may name type parameters the call still binds.
 				conversion := &ast.CallExpr{Fun: fun, Args: args}
-				t.exprTypeCache[conversion] = t.astTypeToTranspilerType(fun)
+				if t.loweringDefault == nil {
+					t.exprTypeCache[conversion] = t.astTypeToTranspilerType(fun)
+				}
 				return true, conversion, nil
 			}
 			return true, nil, structTooManyArgsError(origTypeName, fields, len(args), line, col)
@@ -9080,8 +9083,7 @@ func (t *galaASTTransformer) goTypeKey(name string) string {
 // (`Pred[int]`, `iter.Seq[string]`) instantiated with them. It returns nil
 // otherwise, including for a generic alias or Go named type written without
 // its type arguments, which names no type yet, and for an indexed value
-// (`fns[0](...)`). A Go type with a companion Apply that GALA gives it is
-// called through that.
+// (`fns[0](...)`).
 func (t *galaASTTransformer) conversionFuncType(fun ast.Expr) *transpiler.FuncType {
 	name := t.extractFuncName(fun)
 	if name == "" {
@@ -9104,9 +9106,11 @@ func (t *galaASTTransformer) conversionFuncType(fun ast.Expr) *transpiler.FuncTy
 			return &ft
 		}
 		// As below: GALA's metadata hides the type's from goDefinedUnderlying.
+		// As there, not with a part Go type info spells without its type
+		// arguments (`func(T) Box[T]` recorded as `func(T) Box`).
 		if data := t.goTypeGivenMethods(f); data != nil && data.Kind == "named" && t.getTypeMeta(name).Methods["Apply"] == nil {
 			if gen, ok := t.astTypeToTranspilerType(fun).(transpiler.GenericType); ok && len(gen.Params) == len(data.TypeParams) {
-				if ft, ok := t.instantiateGoType(data.Underlying, data.TypeParams, gen.Params).(transpiler.FuncType); ok {
+				if ft, ok := t.instantiateGoType(data.Underlying, data.TypeParams, gen.Params).(transpiler.FuncType); ok && !transpiler.ContainsUnusable(ft) && !t.namesBareGoGeneric(ft) {
 					return &ft
 				}
 			}
