@@ -11,6 +11,7 @@ import (
 	"go/token"
 	"go/types"
 	"go/version"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1517,7 +1518,13 @@ func syntacticGoType(expr ast.Expr, imports map[string]string, pkgName string, t
 		if !ok {
 			return transpiler.NilType{}
 		}
-		return transpiler.NamedType{Package: x.Name, Name: e.Sel.Name, ImportPath: imports[x.Name]}
+		path := imports[x.Name]
+		if path == "" && x.Name == pkgName && len(imports) == 1 {
+			// Not this package, which its files name by no qualifier, but one
+			// of its name in a directory of another.
+			path = slices.Collect(maps.Values(imports))[0]
+		}
+		return transpiler.NamedType{Package: x.Name, Name: e.Sel.Name, ImportPath: path}
 
 	case *ast.ParenExpr:
 		return syntacticGoType(e.X, imports, pkgName, typeParams)

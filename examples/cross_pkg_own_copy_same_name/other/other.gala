@@ -1,0 +1,6 @@
+package lib
+
+// A package named lib in a directory of another name
+struct Doc(Title string)
+
+func MakeDoc() Doc = Doc("other")

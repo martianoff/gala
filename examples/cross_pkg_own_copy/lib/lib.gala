@@ -123,3 +123,16 @@ func (h Hidden) Copy() hiddenSelf = Hidden(h.Name, h.n + 10)
 func (h Hidden) Show() string = s"${h.Name} ${h.n}"
 
 func MakeHidden() Hidden = Hidden("h", 1)
+
+// Copies of the value declared in Go
+struct Coded(Name string, var N int, n int)
+
+func (c Coded) Show() string = s"${c.Name} ${c.N}"
+
+func MakeCoded() Coded = Coded("c", 1, 0)
+
+struct Renamed(Name string, var N int, n int)
+
+func (c Renamed) Show() string = s"${c.Name} ${c.N}"
+
+func MakeRenamed() Renamed = Renamed("r", 1, 0)

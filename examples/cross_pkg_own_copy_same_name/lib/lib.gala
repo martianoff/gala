@@ -1,0 +1,3 @@
+package lib
+
+func Other() string = "other"

@@ -1,0 +1,7 @@
+package lib
+
+struct Doc(Name string, var n int)
+
+func (d Doc) Show() string = s"${d.Name} ${d.n}"
+
+func MakeMixed() Doc = Doc("m", 1)
