@@ -195,6 +195,7 @@ var accumulatedStateFields = []string{
 	"defaultRefDecls",
 	"defaultRefNames",
 	"defaultValues",
+	"partialFuncs",
 	"userReturns",
 	"voidCalls",
 	"blankReads",

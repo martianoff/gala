@@ -53,6 +53,12 @@ func withInt(inout c Counter, f func(int) int) int = f(c.n)
 
 func add(inout a int, f func(int) int) int = f(a)
 
+func withPair(inout c Counter, f func(Tuple[int, Counter]) Option[int]) int = f((1, Counter(c.n))).GetOrElse(-1)
+
+func raiseSome(inout a AtLeast, f func(Option[int]) Option[int]) int = f(Some(a.Min)).GetOrElse(-1)
+
+func addSome(inout a int, f func(int) Option[int]) int = f(a).GetOrElse(0)
+
 var total = 1
 
 func pick(x int = total) int = x
@@ -170,6 +176,11 @@ func TestInoutOverlapRejected(t *testing.T) {
 		{"a local of its name made from it", "var c = Counter(0)\n    Println(withFn(&c, () => {\n        val c = Counter(c.n)\n        c.n\n    }))", "a lambda argument reads c, which the same call lends"},
 		{"a default reading it beside a local of its name", "add(&total, (x) => {\n        val total = 5\n        pick() + total + x\n    })", "a lambda argument reads total, which the same call lends"},
 		{"a default's lambda with a local of the receiver's name at the call", "var d = Counter(1)\n    Println(d.mixed())", "a lambda argument reads d, which the same call lends"},
+		{"an assignment to it beside a local of its name", "var c = Counter(0)\n    Println(withFn(&c, () => {\n        c = Counter(9)\n        val c = Counter(1)\n        c.n\n    }))", "a lambda argument reads c, which the same call lends"},
+		{"a nested lambda reading it", "var c = Counter(0)\n    Println(withFn(&c, () => {\n        val g = () => c.n\n        g()\n    }))", "a lambda argument reads c, which the same call lends"},
+		{"a partial function whose pattern reads it and binds its name", "var c = Counter(1)\n    Println(withPair(&c, { case (c.n, c) => c.n * 10 }))", "a lambda argument reads c, which the same call lends"},
+		{"a partial function that extracts with it and binds its name", "var m = AtLeast(1)\n    Println(raiseSome(&m, { case Some(m(m)) => m }))", "a lambda argument reads m, which the same call lends"},
+		{"a partial function that only binds its name", "var n = 1\n    Println(addSome(&n, { case n => n }))", "a lambda argument reads n, which the same call lends"},
 		{"an expression by name reading it", "var c = Counter(0)\n    Println(withFn(&c, c.n + 1))", "a lambda argument reads c, which the same call lends"},
 		{"a lambda reading an inout receiver", "var c = Counter(0)\n    c.apply(() => c.n)", "a lambda argument reads c, which the same call lends"},
 	}

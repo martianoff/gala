@@ -1420,6 +1420,10 @@ func (t *galaASTTransformer) transformPartialFunctionLiteral(f partialSrc, s slo
 		},
 		Body: &ast.BlockStmt{List: stmts},
 	}
+	if t.partialFuncs == nil {
+		t.partialFuncs = map[ast.Expr]bool{}
+	}
+	t.partialFuncs[funcLit] = true
 
 	return funcLit, nil
 }

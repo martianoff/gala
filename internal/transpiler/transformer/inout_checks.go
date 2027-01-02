@@ -402,12 +402,14 @@ func (t *galaASTTransformer) checkInoutOverlap(call *ast.CallExpr, callee inoutC
 // lambdaReadsPlace reports whether the function literal lit reads the root of
 // a place in lent. One that does not name it, or names it only as a parameter,
 // does not (lambdaNamesPlace). Nor does one where each such name is a local of
-// its own in scope there, as long as no default value is involved: a default
-// reads names of its own scope, in spellings that the locals of the code it is
-// lowered into do not hide, or hide by mistake.
+// its own in scope there, as long as neither a default value nor a partial
+// function is involved. A default reads names of its own scope, in spellings that
+// the locals of the code it is lowered into do not hide, or hide by mistake. A
+// partial function is lowered with the names a pattern binds declared ahead of
+// what the pattern reads (`case (c.n, c)`).
 func (t *galaASTTransformer) lambdaReadsPlace(lit *ast.FuncLit, lent []lentPlace) (lentPlace, bool) {
 	p, named := t.lambdaNamesPlace(lit, lent)
-	if !named || t.loweringDefault != nil || t.holdsDefaultValue(lit) {
+	if !named || t.loweringDefault != nil || t.holdsDefaultOrPartial(lit) {
 		return p, named
 	}
 	r := placeReads{t: t, lent: lent}
@@ -418,12 +420,12 @@ func (t *galaASTTransformer) lambdaReadsPlace(lit *ast.FuncLit, lent []lentPlace
 	return *r.hit, true
 }
 
-// holdsDefaultValue reports whether n is or holds the value lowered from a
-// declared default (transformDefaultExpr).
-func (t *galaASTTransformer) holdsDefaultValue(n ast.Node) bool {
+// holdsDefaultOrPartial reports whether n is or holds the value lowered from a
+// declared default (transformDefaultExpr), or a partial function.
+func (t *galaASTTransformer) holdsDefaultOrPartial(n ast.Node) bool {
 	found := false
 	ast.Inspect(n, func(n ast.Node) bool {
-		if e, ok := n.(ast.Expr); ok && t.defaultValues[e] {
+		if e, ok := n.(ast.Expr); ok && (t.defaultValues[e] || t.partialFuncs[e]) {
 			found = true
 		}
 		return !found
