@@ -189,6 +189,10 @@ type RichAST struct {
 	// files a package's names under its name, which every package of that
 	// name shares (math/rand, crypto/rand), beside the types its API reaches.
 	GoDotImportExports map[string][]string
+	// ReachedGalaPaths holds the import path of every GALA package merged into
+	// r, whatever its name: Packages leaves out one named like a program's own
+	// (`test`).
+	ReachedGalaPaths map[string]bool
 	// PackageImportPaths holds the GALA import paths written by this file or a sibling.
 	PackageImportPaths map[string]bool
 	FilePath         string                              // source file path (for error reporting)

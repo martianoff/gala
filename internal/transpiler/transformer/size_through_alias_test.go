@@ -58,6 +58,45 @@ func SizeOf(b Bag) int {
     return b.Size()
 }
 `, "b.Size()"},
+		{"alias of a package type hidden by a local one", `package lib
+
+struct Bag(N int)
+
+func (b Bag) Size() int = b.N
+
+type Crate Bag
+
+func SizeOf(c Crate) int {
+    type Bag []int
+    return c.Size()
+}
+`, "c.Size()"},
+		{"alias of an alias hidden by a local one", `package lib
+
+type Names []string
+
+type Words Names
+
+func SizeOf(w Words) int {
+    type Names string
+    return w.Size()
+}
+`, "len(w)"},
+		{"default used where a local type hides its", `package lib
+
+struct Bag(N int)
+
+func (b Bag) Size() int = b.N
+
+func mk() Bag = Bag(42)
+
+func show(n int = mk().Size()) int = n
+
+func Run() int {
+    type Bag []int
+    return show()
+}
+`, "show(mk().Size())"},
 		{"the alias", `package http
 
 type Header string

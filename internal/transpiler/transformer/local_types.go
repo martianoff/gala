@@ -77,6 +77,7 @@ func (t *galaASTTransformer) scopeLocalTypeName(name string) {
 	if t.currentScope == nil {
 		return
 	}
+	hides := localType{alias: t.typeAliases[name], declared: t.packageDeclaresType(name)}
 	t.currentScope.onPop = append(t.currentScope.onPop,
 		saveEntry(t.structFields, name),
 		saveEntry(t.structFieldTypes, name),
@@ -92,9 +93,31 @@ func (t *galaASTTransformer) scopeLocalTypeName(name string) {
 	// declared (#1661).
 	t.currentScope.onPop = append(t.currentScope.onPop, t.unbindForwardAliasesNaming(name)...)
 	if t.currentScope.localTypes == nil {
-		t.currentScope.localTypes = map[string]bool{}
+		t.currentScope.localTypes = map[string]localType{}
 	}
-	t.currentScope.localTypes[name] = true
+	t.currentScope.localTypes[name] = hides
+}
+
+// localType is what a type declared in a block hides under its name: whether
+// the package declares a type of the name, and what the name means as an alias,
+// nil when it is none.
+type localType struct {
+	alias    transpiler.Type
+	declared bool
+}
+
+// hiddenByLocalType is what the outermost type a block in scope declares as
+// name hides, the package's own type of the name if it has one. The blocks a
+// default value is used in count too: their types answer for a name in the
+// transformer's tables while the default is lowered. ok is false when no block
+// declares name.
+func (t *galaASTTransformer) hiddenByLocalType(name string) (hides localType, ok bool) {
+	for s := t.currentScope; s != nil; s = s.parent {
+		if l, declares := s.localTypes[name]; declares {
+			hides, ok = l, true
+		}
+	}
+	return hides, ok
 }
 
 // isLocalStruct reports whether name is a struct declared in a block in scope,
@@ -107,7 +130,7 @@ func (t *galaASTTransformer) isLocalStruct(name string) bool {
 // declares name.
 func (t *galaASTTransformer) isLocalTypeName(name string) bool {
 	for s := t.skipUseSite(t.currentScope); s != nil; s = t.skipUseSite(s.parent) {
-		if s.localTypes[name] {
+		if _, declares := s.localTypes[name]; declares {
 			return true
 		}
 	}

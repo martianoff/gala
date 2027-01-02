@@ -1,0 +1,64 @@
+package main
+
+import (
+    "martianoff/gala/examples/hidden_type_alias/lib"
+    . "martianoff/gala/go_interop"
+)
+
+struct Bag(N int)
+
+func (b Bag) Size() int = b.N
+
+type Crate Bag
+
+type Names []string
+
+type Words Names
+
+func mk() Bag = Bag(42)
+
+func show(n int = mk().Size()) int = n
+
+func ofAlias(c Crate) int {
+    type Bag []int
+    c.Size()
+}
+
+func ofDefault() int {
+    type Bag []int
+    show()
+}
+
+// An alias of an alias, the second hidden by a type with another Size
+func ofChain(w Words) int {
+    type Names string
+    w.Size()
+}
+
+// An alias declared in the block means the block's type
+func ofLocal() int {
+    type Bag []int
+    type Crate Bag
+    val c Crate = SliceOf(1, 2)
+    c[1]
+}
+
+// In a block of its own, one declared after the alias hides it from the code
+// but not from the alias
+func ofInner(w Words) int {
+    type Names []string
+    type Mine Names
+    val m Mine = w
+    if (m[0] == "a") {
+        type Names string
+        return w.Size()
+    }
+    0
+}
+
+func main() {
+    Println("package", lib.Plain(), lib.Hidden())
+    Println("struct", ofAlias(Bag(42)), ofDefault())
+    Println("chain", ofChain(SliceOf("a", "b")), ofInner(SliceOf("a", "b", "c")))
+    Println("local", ofLocal())
+}

@@ -1,0 +1,13 @@
+load("@rules_gala//gala:defs.bzl", "gala_exec_test")
+
+# An alias means the type of its package, also where a block declares another of
+# that name (#2045)
+gala_exec_test(
+    name = "hidden_type_alias",
+    src = "main.gala",
+    expected = "main.out",
+    deps = [
+        "//examples/hidden_type_alias/lib",
+        "//go_interop",
+    ],
+)
